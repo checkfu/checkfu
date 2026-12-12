@@ -52,6 +52,12 @@ Preinstalled tools include `git`, `gh`, `node`, `npm`, `python3`, `uv`, `ripgrep
 
 Set `config.packages.apt`, `config.packages.npm`, or `config.packages.pip` to install packages whenever a machine starts. Set `config.setup.script` to run Bash after the packages install. Setup runs after repository mounts are ready, uses the same networking rules as the turn, and has a five-minute limit. With `limited` networking, enable `allow_package_managers` or include the package registries you use in `allowed_hosts`.
 
+## Browser
+
+Set `config.browser` to `{ "type": "cloud" }` to give the environment's Sessions a Cloudflare Browser Run browser. An Agent uses it through the [`browser_toolset`](/concepts/tools#browser-tools), and a Session whose Agent has one is refused on an environment without a browser.
+
+The browser is separate from the Linux machine and does not follow the environment's networking rules yet: it can reach any public site.
+
 ## Self-hosted environments
 
 A `self_hosted` environment runs its Sessions' machines in Docker on a host you operate. The host needs Docker and outbound HTTPS to your deployment; Checkfu never connects to it.

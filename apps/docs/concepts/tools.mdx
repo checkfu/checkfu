@@ -53,6 +53,46 @@ Checkfu rejects an `agent_toolset` when `replies_only` is true. A Session uses t
 
 Harnesses that run their own native workspace tools (file read/write/edit, search, and shell) record those executions as `agent.tool_use` / `agent.tool_result` events with an optional normalized `tool_kind` (`read`, `search`, `write`, `execute`, `web`, `checkfu`, or `other`) without counting them against Checkfu's per-turn tool journal cap. Checkfu-owned tools—including MCP servers, OpenAPI toolsets, custom tools, and artifact tools—always execute through Checkfu's Durable Object control plane with durable approvals, Vault credentials, and per-turn limits; on container harnesses, auto-approved Checkfu tools run inline over the turn-scoped relay without restarting the vendor engine, while approval pauses and custom tools park durably until answered. Provider-hosted web search tools are gated by the Environment's networking policy: blocked under `limited` networking and metered per search request under `unrestricted` networking.
 
+## Browser tools
+
+Add one `browser_toolset` entry to `tools` to give the Agent a real web browser. Its Sessions must use an Environment with a browser, and Checkfu refuses a Session whose Environment has none:
+
+```json
+{ "name": "Browsing", "config": { "type": "cloud", "browser": { "type": "cloud" } } }
+```
+
+The deployment must also turn the browser on with `CHECKFU_BROWSER_ENABLED`; see [Configuration](/self-hosting/configuration).
+
+```json
+{
+	"tools": [
+		{
+			"type": "browser_toolset",
+			"configs": [{ "name": "browser", "permission_policy": { "type": "always_ask" } }]
+		}
+	]
+}
+```
+
+| Tool                      | What it does                                                                                              | Default                |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `browser`                 | Runs the model's JavaScript against the browser over the Chrome DevTools Protocol.                        | Runs without approval. |
+| `request_browser_handoff` | Pauses the turn so a person can do what the Agent cannot: sign in, pass a second factor, solve a CAPTCHA. | Always waits.          |
+
+Each Session has its own browser. Tabs, cookies and sign-ins carry over between calls while the browser lives. An idle browser closes after 10 minutes, and a closed browser loses its sign-ins.
+
+To let a person watch or use the browser, ask for a live view link:
+
+```ts
+const { url, expires_at } = await client.sessions.browser.createLiveView(sessionId)
+```
+
+The link shows the tab the Agent is on; open it in a new window or an iframe. It is a bearer credential that accepts new connections for a few minutes: ask again instead of storing it, and never pass it to the Agent. Until the Agent first opens a page, and after the browser closes, the call returns `409`.
+
+A handoff pauses the Session the way an approval does: the call appears with `mcp_server_name: "builtin"` and `evaluated_permission: "ask"`, with the Agent's `instructions` in its input. Answer with `user.tool_confirmation` and `result: "allow"` when the person is done, or `"deny"` when they will not do it. `request_browser_handoff` waits whatever its `permission_policy` says. In an unattended automation run nobody can answer, so the handoff is refused.
+
+Checkfu rejects more than one `browser_toolset`, a `browser_toolset` when `replies_only` is true, and a custom tool named `browser` or `request_browser_handoff` beside one. On a deployment without the browser, both tools tell the model that no browser is available.
+
 ## MCP tools
 
 The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. By default, every MCP call pauses for approval (`evaluated_permission: "ask"`) unless an `mcp_toolset` allows it with `always_allow` or `allow_read_only` (which runs tools the server marks read-only without asking, and asks for the rest):
