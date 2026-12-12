@@ -39,6 +39,7 @@ import {
 	webhookPollEvent,
 	webhooks,
 } from "@checkfu/integrations/webhooks"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import type {
 	NativeWebhookId,
@@ -565,7 +566,12 @@ const inboundObject = Effect.gen(function* () {
 				deliveryId: string,
 				incoming_event?: IncomingAutomationEvent,
 				delivery?: AutomationDelivery,
-			): Effect.fn.Return<RunRef | { readonly limited: true; readonly retry_at: number } | null> {
+			): Effect.fn.Return<
+				| RunRef
+				| { readonly limited: true; readonly retry_at: number }
+				| { readonly paused: true }
+				| null
+			> {
 				const commandId = yield* idempotentCommandId(digest, "inbound-run", [bindingId, deliveryId])
 				const cached = yield* storage.get<RunRef>(deliveryKey(commandId))
 				if (cached !== undefined) {
@@ -585,6 +591,9 @@ const inboundObject = Effect.gen(function* () {
 					started.status === "paused"
 				) {
 					return null
+				}
+				if (started.status === "workspace_paused") {
+					return { paused: true as const }
 				}
 				if (started.status === "at_capacity") {
 					return { limited: true as const, retry_at: started.retry_at_ms }
@@ -626,6 +635,9 @@ const inboundObject = Effect.gen(function* () {
 						...response(429, { error: "This automation reached its firing limit." }),
 						retry_at: run.retry_at,
 					}
+				}
+				if (run !== null && "paused" in run) {
+					return response(409, { error: ERROR_CODES.workspacePaused })
 				}
 				return run === null
 					? response(404, { error: "Automation not found." })
@@ -835,7 +847,8 @@ const inboundObject = Effect.gen(function* () {
 						undefined,
 						job.delivery,
 					))
-				const run = started !== null && "limited" in started ? null : started
+				const run =
+					started !== null && ("limited" in started || "paused" in started) ? null : started
 				if (job.run === null && run !== null) {
 					yield* storage.put(jobKey(id), { ...job, run })
 				}

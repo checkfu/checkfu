@@ -10339,6 +10339,14 @@ const workspacesUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "admission",
+			flagName: "admission",
+			wireName: "admission",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -10361,11 +10369,18 @@ const workspacesUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		admission: FlagString("admission").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone. An omitted reason is cleared. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(workspacesUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Update a workspace's name, description, or metadata. (accepts flags and/or JSON/YAML on stdin)",
+		"Update a workspace's name, description, metadata, or admission of new work. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

@@ -142,6 +142,12 @@ export const reject = <S extends ErrorStatus>(
 		Effect.fail(apiError(status, message, request_id, extra)),
 	)
 
+/** Refuses a request that would start new work in a workspace its operator paused. */
+export const rejectWorkspacePaused = (workspaceId: string) =>
+	reject(409, `Workspace ${workspaceId} is paused and is not starting new work.`, {
+		code: ERROR_CODES.workspacePaused,
+	})
+
 export const present = <A, S extends HandlerErrorStatus>(
 	result: Option.Option<A | null>,
 	status: S,

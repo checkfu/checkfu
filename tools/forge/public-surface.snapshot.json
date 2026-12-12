@@ -6418,7 +6418,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "28effc2ea02841335dc2daf97bfd97716706163a8682aa6df18db9232475ab25"
+						"schemaHash": "597ee49682069809fc0771c68fd3dc1f3ad7018915ea91ed4665c2f55c907358"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6468,6 +6468,7 @@
 					"200": {
 						"contentTypes": ["application/json"],
 						"fields": [
+							"admission",
 							"archived_at",
 							"created_at",
 							"description",
@@ -6480,6 +6481,7 @@
 							"updated_at"
 						],
 						"requiredFields": [
+							"admission",
 							"archived_at",
 							"created_at",
 							"description",
@@ -6491,7 +6493,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "c3f994ac8aa6092e8061eb1ca24e3ed6fe213e3391bc14286ba1ed65bca4b4ca"
+						"schemaHash": "28e353d88f7639b3286bce7e6c1b8566e41e2a385605a8d96f14c28fabdc3d4c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13098,6 +13100,7 @@
 					"201": {
 						"contentTypes": ["application/json"],
 						"fields": [
+							"admission",
 							"archived_at",
 							"created_at",
 							"description",
@@ -13110,6 +13113,7 @@
 							"updated_at"
 						],
 						"requiredFields": [
+							"admission",
 							"archived_at",
 							"created_at",
 							"description",
@@ -13121,7 +13125,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "c3f994ac8aa6092e8061eb1ca24e3ed6fe213e3391bc14286ba1ed65bca4b4ca"
+						"schemaHash": "28e353d88f7639b3286bce7e6c1b8566e41e2a385605a8d96f14c28fabdc3d4c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13178,14 +13182,15 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["description", "metadata", "name"],
+					"fields": ["admission", "description", "metadata", "name"],
 					"requiredFields": [],
-					"schemaHash": "7e17486837a24dbd2d1df38c1f3d6426913ff2ee13ad780d43fc6b055700f438"
+					"schemaHash": "e771197b6b0e3f554547a06d7a8a9a993583f4297469fac6f720e8ed4bb6c27d"
 				},
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
 						"fields": [
+							"admission",
 							"archived_at",
 							"created_at",
 							"description",
@@ -13198,6 +13203,7 @@
 							"updated_at"
 						],
 						"requiredFields": [
+							"admission",
 							"archived_at",
 							"created_at",
 							"description",
@@ -13209,7 +13215,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "c3f994ac8aa6092e8061eb1ca24e3ed6fe213e3391bc14286ba1ed65bca4b4ca"
+						"schemaHash": "28e353d88f7639b3286bce7e6c1b8566e41e2a385605a8d96f14c28fabdc3d4c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13267,6 +13273,7 @@
 					"200": {
 						"contentTypes": ["application/json"],
 						"fields": [
+							"admission",
 							"archived_at",
 							"created_at",
 							"description",
@@ -13279,6 +13286,7 @@
 							"updated_at"
 						],
 						"requiredFields": [
+							"admission",
 							"archived_at",
 							"created_at",
 							"description",
@@ -13290,7 +13298,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "c3f994ac8aa6092e8061eb1ca24e3ed6fe213e3391bc14286ba1ed65bca4b4ca"
+						"schemaHash": "28e353d88f7639b3286bce7e6c1b8566e41e2a385605a8d96f14c28fabdc3d4c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13340,6 +13348,7 @@
 					"200": {
 						"contentTypes": ["application/json"],
 						"fields": [
+							"admission",
 							"archived_at",
 							"created_at",
 							"description",
@@ -13352,6 +13361,7 @@
 							"updated_at"
 						],
 						"requiredFields": [
+							"admission",
 							"archived_at",
 							"created_at",
 							"description",
@@ -13363,7 +13373,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "c3f994ac8aa6092e8061eb1ca24e3ed6fe213e3391bc14286ba1ed65bca4b4ca"
+						"schemaHash": "28e353d88f7639b3286bce7e6c1b8566e41e2a385605a8d96f14c28fabdc3d4c"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15482,9 +15492,12 @@
 					"WorkflowToolUrl",
 					"Workspace",
 					"WORKSPACE_HEADER",
+					"WorkspaceAdmission",
+					"WorkspaceAdmissionReason",
 					"WorkspaceDescription",
 					"WorkspaceId",
 					"WorkspaceName",
+					"WorkspaceNewWork",
 					"WorkspaceStatus",
 					"WritePrecondition"
 				],
@@ -17182,9 +17195,12 @@
 					"WorkflowToolUrl",
 					"Workspace",
 					"WORKSPACE_HEADER",
+					"WorkspaceAdmission",
+					"WorkspaceAdmissionReason",
 					"WorkspaceDescription",
 					"WorkspaceId",
 					"WorkspaceName",
+					"WorkspaceNewWork",
 					"WorkspaceStatus",
 					"WritePrecondition"
 				],
@@ -18250,9 +18266,12 @@
 					"WorkflowToolUrl",
 					"Workspace",
 					"WORKSPACE_HEADER",
+					"WorkspaceAdmission",
+					"WorkspaceAdmissionReason",
 					"WorkspaceDescription",
 					"WorkspaceId",
 					"WorkspaceName",
+					"WorkspaceNewWork",
 					"WorkspaceStatus",
 					"WritePrecondition"
 				],
@@ -24283,6 +24302,12 @@
 			"command": "checkfu workspaces update",
 			"args": [],
 			"flags": [
+				{
+					"name": "admission",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
 				{
 					"name": "description",
 					"aliases": [],

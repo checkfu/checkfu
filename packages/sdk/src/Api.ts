@@ -253,9 +253,11 @@ import {
 	UsageSeriesGranularity,
 	UsageSeriesResponse,
 	Workspace,
+	WorkspaceAdmissionReason,
 	WorkspaceDescription,
 	WorkspaceId,
 	WorkspaceName,
+	WorkspaceNewWork,
 } from "./Schemas.ts"
 import type { SessionEventType } from "./Schemas.ts"
 
@@ -7735,7 +7737,7 @@ export const CreateWorkspaceBody = Schema.Struct({
 /** Decoded request body type for creating a new workspace. */
 export type CreateWorkspaceBody = typeof CreateWorkspaceBody.Type
 
-/** Request body schema for updating a workspace's name, description, or metadata. */
+/** Request body schema for updating a workspace's name, description, metadata, or admission. */
 export const UpdateWorkspaceBody = Schema.Struct({
 	name: Schema.optionalKey(
 		Schema.NullOr(WorkspaceName).annotate({ description: "Updated workspace name." }),
@@ -7748,6 +7750,15 @@ export const UpdateWorkspaceBody = Schema.Struct({
 	metadata: Schema.optionalKey(
 		Schema.NullOr(ResourceMetadataPatch).annotate({
 			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
+	),
+	admission: Schema.optionalKey(
+		Schema.Struct({
+			new_work: WorkspaceNewWork,
+			reason: Schema.optionalKey(Schema.NullOr(WorkspaceAdmissionReason)),
+		}).annotate({
+			description:
+				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone. An omitted reason is cleared.",
 		}),
 	),
 })
@@ -7826,10 +7837,13 @@ const Workspaces = HttpApiGroup.make("workspaces")
 			params: workspaceParams,
 			payload: UpdateWorkspaceBody,
 			success: Workspace,
-			error: BodyErrors,
+			error: [...BodyErrors, ERRORS[403]],
 		})
 			.annotate(OpenApi.Summary, "Update a workspace")
-			.annotate(OpenApi.Description, "Update a workspace's name, description, or metadata.")
+			.annotate(
+				OpenApi.Description,
+				"Update a workspace's name, description, metadata, or admission of new work.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "workspaces",
 				"x-forge-method-name": "update",

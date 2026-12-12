@@ -13,7 +13,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantWorkspaceMutationError, TenantWorkspaceRecord } from "../Tenant/TenantStore.ts"
-import { CheckfuApi } from "./Api.ts"
+import { ApiCaller, CheckfuApi } from "./Api.ts"
 import { handled, randomId, reject, reusedKey, sha256Json } from "./HttpHelpers.ts"
 import { byResourceName } from "./Listing.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
@@ -25,6 +25,11 @@ const workspaceResource = (ws: TenantWorkspaceRecord): WorkspaceResource => ({
 	description: ws.description === "" ? null : ws.description,
 	status: ws.status,
 	is_default: ws.is_default,
+	admission: {
+		new_work: ws.paused ? "paused" : "allowed",
+		reason: ws.admission_reason === "" ? null : ws.admission_reason,
+		changed_at: ws.admission_changed_at === 0 ? null : DateTime.makeUnsafe(ws.admission_changed_at),
+	},
 	...resourceMetadataFields(ws.metadata_json),
 	created_at: DateTime.makeUnsafe(ws.created_at),
 	updated_at: DateTime.makeUnsafe(ws.updated_at),
@@ -173,11 +178,37 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 							name: nextName,
 							description: nextDescription,
 							metadata_json: nextMetadata,
+							...(payload.admission === undefined
+								? {}
+								: {
+										admission: {
+											paused: payload.admission.new_work === "paused",
+											reason: payload.admission.reason ?? "",
+										},
+									}),
 						})
 						if (!updated.ok) {
 							return yield* rejectWorkspaceMutation(params.workspace_id, updated.error)
 						}
+						if (updated.workspace.admission_changed_at !== state.admission_changed_at) {
+							yield* appendWorkspaceAudit({
+								workspace_id: params.workspace_id,
+								action: updated.workspace.paused ? "workspace.paused" : "workspace.resumed",
+								resource_id: params.workspace_id,
+								detail: { reason: updated.workspace.admission_reason },
+							})
+						}
 						return workspaceResource(updated.workspace)
+					}),
+				).pipe((update) =>
+					Effect.gen(function* () {
+						if (payload.admission !== undefined && (yield* ApiCaller) !== "root") {
+							return yield* reject(
+								403,
+								"Only the deployment's root API key can pause or resume a workspace.",
+							)
+						}
+						return yield* update
 					}),
 				),
 			)

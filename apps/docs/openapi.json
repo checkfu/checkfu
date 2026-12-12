@@ -572,6 +572,41 @@
 										"is_default": {
 											"type": "boolean"
 										},
+										"admission": {
+											"type": "object",
+											"properties": {
+												"new_work": {
+													"type": "string",
+													"enum": ["allowed", "paused"],
+													"description": "Whether the workspace starts new turns, runs, and machines."
+												},
+												"reason": {
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^[a-z0-9_]{1,64}$"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "Operator-supplied reason code for the last change."
+												},
+												"changed_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When new_work or reason last changed. Null until the first change."
+												}
+											},
+											"required": ["new_work", "reason", "changed_at"],
+											"additionalProperties": false
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -608,6 +643,7 @@
 										"description",
 										"status",
 										"is_default",
+										"admission",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -1265,6 +1301,41 @@
 													"is_default": {
 														"type": "boolean"
 													},
+													"admission": {
+														"type": "object",
+														"properties": {
+															"new_work": {
+																"type": "string",
+																"enum": ["allowed", "paused"],
+																"description": "Whether the workspace starts new turns, runs, and machines."
+															},
+															"reason": {
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"pattern": "^[a-z0-9_]{1,64}$"
+																	},
+																	{
+																		"type": "null"
+																	}
+																],
+																"description": "Operator-supplied reason code for the last change."
+															},
+															"changed_at": {
+																"anyOf": [
+																	{
+																		"type": "string"
+																	},
+																	{
+																		"type": "null"
+																	}
+																],
+																"description": "When new_work or reason last changed. Null until the first change."
+															}
+														},
+														"required": ["new_work", "reason", "changed_at"],
+														"additionalProperties": false
+													},
 													"metadata": {
 														"type": "object",
 														"additionalProperties": {
@@ -1301,6 +1372,7 @@
 													"description",
 													"status",
 													"is_default",
+													"admission",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -1798,6 +1870,41 @@
 										"is_default": {
 											"type": "boolean"
 										},
+										"admission": {
+											"type": "object",
+											"properties": {
+												"new_work": {
+													"type": "string",
+													"enum": ["allowed", "paused"],
+													"description": "Whether the workspace starts new turns, runs, and machines."
+												},
+												"reason": {
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^[a-z0-9_]{1,64}$"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "Operator-supplied reason code for the last change."
+												},
+												"changed_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When new_work or reason last changed. Null until the first change."
+												}
+											},
+											"required": ["new_work", "reason", "changed_at"],
+											"additionalProperties": false
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -1834,6 +1941,7 @@
 										"description",
 										"status",
 										"is_default",
+										"admission",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -2305,6 +2413,41 @@
 										"is_default": {
 											"type": "boolean"
 										},
+										"admission": {
+											"type": "object",
+											"properties": {
+												"new_work": {
+													"type": "string",
+													"enum": ["allowed", "paused"],
+													"description": "Whether the workspace starts new turns, runs, and machines."
+												},
+												"reason": {
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^[a-z0-9_]{1,64}$"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "Operator-supplied reason code for the last change."
+												},
+												"changed_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When new_work or reason last changed. Null until the first change."
+												}
+											},
+											"required": ["new_work", "reason", "changed_at"],
+											"additionalProperties": false
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -2341,6 +2484,7 @@
 										"description",
 										"status",
 										"is_default",
+										"admission",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -2832,7 +2976,7 @@
 						}
 					}
 				},
-				"description": "Update a workspace's name, description, or metadata.",
+				"description": "Update a workspace's name, description, metadata, or admission of new work.",
 				"summary": "Update a workspace",
 				"requestBody": {
 					"content": {
@@ -2891,6 +3035,29 @@
 											}
 										],
 										"description": "Patch metadata. Null values remove keys. A null map clears metadata."
+									},
+									"admission": {
+										"type": "object",
+										"properties": {
+											"new_work": {
+												"type": "string",
+												"enum": ["allowed", "paused"]
+											},
+											"reason": {
+												"anyOf": [
+													{
+														"type": "string",
+														"pattern": "^[a-z0-9_]{1,64}$"
+													},
+													{
+														"type": "null"
+													}
+												]
+											}
+										},
+										"required": ["new_work"],
+										"additionalProperties": false,
+										"description": "Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone. An omitted reason is cleared."
 									}
 								},
 								"additionalProperties": false
@@ -3420,6 +3587,41 @@
 										"is_default": {
 											"type": "boolean"
 										},
+										"admission": {
+											"type": "object",
+											"properties": {
+												"new_work": {
+													"type": "string",
+													"enum": ["allowed", "paused"],
+													"description": "Whether the workspace starts new turns, runs, and machines."
+												},
+												"reason": {
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^[a-z0-9_]{1,64}$"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "Operator-supplied reason code for the last change."
+												},
+												"changed_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When new_work or reason last changed. Null until the first change."
+												}
+											},
+											"required": ["new_work", "reason", "changed_at"],
+											"additionalProperties": false
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -3456,6 +3658,7 @@
 										"description",
 										"status",
 										"is_default",
+										"admission",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -3930,6 +4133,41 @@
 										"is_default": {
 											"type": "boolean"
 										},
+										"admission": {
+											"type": "object",
+											"properties": {
+												"new_work": {
+													"type": "string",
+													"enum": ["allowed", "paused"],
+													"description": "Whether the workspace starts new turns, runs, and machines."
+												},
+												"reason": {
+													"anyOf": [
+														{
+															"type": "string",
+															"pattern": "^[a-z0-9_]{1,64}$"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "Operator-supplied reason code for the last change."
+												},
+												"changed_at": {
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "When new_work or reason last changed. Null until the first change."
+												}
+											},
+											"required": ["new_work", "reason", "changed_at"],
+											"additionalProperties": false
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -3966,6 +4204,7 @@
 										"description",
 										"status",
 										"is_default",
+										"admission",
 										"metadata",
 										"created_at",
 										"updated_at",

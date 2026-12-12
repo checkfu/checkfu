@@ -75,6 +75,11 @@ export interface TenantClientService {
 	readonly getMemoryStoreById: (storeId: string) => Effect.Effect<TenantMemoryStoreRecord | null>
 	readonly resolveSessionWorkspace: (sessionId: string) => Effect.Effect<string>
 	readonly resolveAutomationWorkspace: (automationId: string) => Effect.Effect<string>
+	/**
+	 * Whether the operator paused new work in the workspace. Every start of a turn, run, or machine
+	 * asks this first. A failed read fails the caller, so nothing starts on an unknown answer.
+	 */
+	readonly workspacePaused: (workspaceId: string) => Effect.Effect<boolean>
 }
 
 /** Effect service tag for accessing `TenantDO` stubs and directory lookups. */
@@ -118,6 +123,8 @@ const makeClientService = (forTenant: (tenantId: string) => TenantStub): TenantC
 	return {
 		forTenant,
 		directory,
+		workspacePaused: (workspaceId) =>
+			Effect.map(directory.getWorkspace(workspaceId), (workspace) => workspace?.paused === true),
 		getWebhookById: (webhookId) =>
 			Effect.flatMap(resolveWebhookWorkspace(webhookId), (workspaceId) =>
 				forTenant(workspaceId).getWebhookEndpoint(webhookId),

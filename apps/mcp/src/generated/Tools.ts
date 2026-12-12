@@ -1448,7 +1448,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "workspaces_updateWorkspace",
 		title: "Update a workspace",
-		description: "Update a workspace's name, description, or metadata.",
+		description: "Update a workspace's name, description, metadata, or admission of new work.",
 		method: "POST",
 		path: "/v1/workspaces/{workspace_id}",
 		readOnly: false,

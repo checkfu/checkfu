@@ -174,6 +174,7 @@ export type TenantObjectShape = {
 		readonly name: string | null
 		readonly description: string | null
 		readonly metadata_json: string | null
+		readonly admission?: { readonly paused: boolean; readonly reason: string }
 	}) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly archiveWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly restoreWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>

@@ -300,6 +300,10 @@ const KILLED_EXIT_CODE = 137
 
 const byteLength = (text: string): number => new TextEncoder().encode(text).byteLength
 
+/** The error a call gets when its machine may not start because the workspace is paused. */
+const MACHINE_START_PAUSED =
+	"workspace_paused: the workspace is paused and is not starting new work."
+
 export interface MachineStore {
 	readonly get: <A>(key: string) => A | undefined
 	readonly put: (key: string, value: unknown) => void
@@ -330,6 +334,8 @@ export const makeWorkspaceMachine = (options: {
 	readonly setup?: () => MachineSetupPlan | null
 	/** Told of each operation once it ends, however it ends: when it started in the ready machine and how long it ran. */
 	readonly ran?: (startedAt: number, ms: number) => void
+	/** Asked before a machine starts for a call. True, or a failed read, refuses the start. */
+	readonly startPaused?: () => Promise<boolean>
 	readonly now?: () => number
 	readonly environment?: () => Readonly<Record<string, string>>
 	readonly onEvent?: (event: WorkspaceMachineEvent) => void
@@ -371,6 +377,7 @@ export const makeWorkspaceMachine = (options: {
 
 	const settle = async (
 		signal?: AbortSignal,
+		forCall = false,
 	): Promise<{ readonly sandbox: Sandbox; readonly fresh: boolean }> => {
 		const before = record()
 		let pending = before
@@ -379,7 +386,13 @@ export const makeWorkspaceMachine = (options: {
 			pending = machineStartRequested(before)
 			write(pending)
 		}
+		const refuseWhenPaused = async (): Promise<void> => {
+			if (forCall && (await options.startPaused?.()) === true) {
+				throw new Error(MACHINE_START_PAUSED)
+			}
+		}
 		if (before.incarnation === "") {
+			await refuseWhenPaused()
 			starting()
 		}
 		try {
@@ -388,6 +401,9 @@ export const makeWorkspaceMachine = (options: {
 			if (fresh) {
 				previousLost = before.incarnation !== ""
 				starting()
+				if (previousLost) {
+					await refuseWhenPaused()
+				}
 				const startedAt = clock()
 				let bytes = 0
 				const saved = options.disk.read()
@@ -627,7 +643,7 @@ export const makeWorkspaceMachine = (options: {
 		attached === undefined
 			? inTurn(async () => {
 					signal?.throwIfAborted()
-					attached ??= (await settle()).sandbox
+					attached ??= (await settle(undefined, true)).sandbox
 					return attached
 				})
 			: Promise.resolve(attached)

@@ -23,6 +23,11 @@ export type TenantWorkspaceRecord = {
 	readonly description: string
 	readonly metadata_json: string
 	readonly is_default: boolean
+	/** True while the workspace refuses to start new work. */
+	readonly paused: boolean
+	readonly admission_reason: string
+	/** Milliseconds of the last admission change, 0 when it never changed. */
+	readonly admission_changed_at: number
 	readonly revision: number
 	readonly created_at: number
 	readonly updated_at: number
@@ -322,6 +327,9 @@ const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 		description: rowString(row, "description"),
 		metadata_json: rowString(row, "metadata_json"),
 		is_default: rowNumber(row, "is_default") !== 0,
+		paused: rowString(row, "admission") === "paused",
+		admission_reason: rowString(row, "admission_reason"),
+		admission_changed_at: rowNumber(row, "admission_changed_at"),
 		revision: rowNumber(row, "revision"),
 		created_at: rowNumber(row, "created_at"),
 		updated_at: rowNumber(row, "updated_at"),
@@ -469,7 +477,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	const getWorkspace = (id: string): TenantWorkspaceRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, status, name, description, metadata_json, is_default, revision, created_at, updated_at, archived_at FROM workspaces WHERE id = ?",
+			"SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, revision, created_at, updated_at, archived_at FROM workspaces WHERE id = ?",
 			id,
 		)
 		return row === undefined ? null : decodeWorkspace(row)
@@ -562,6 +570,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					description: input.description,
 					metadata_json: input.metadata_json,
 					is_default: isDefault !== 0,
+					paused: false,
+					admission_reason: "",
+					admission_changed_at: 0,
 					revision: 1,
 					created_at: ts,
 					updated_at: ts,
@@ -576,6 +587,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		readonly name: string | null
 		readonly description: string | null
 		readonly metadata_json: string | null
+		readonly admission?: { readonly paused: boolean; readonly reason: string }
 		readonly now_ms?: number
 	}): TenantWorkspaceMutationResult =>
 		sql.transaction(() => {
@@ -595,21 +607,29 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const nextName = input.name ?? existing.name
 			const nextDescription = input.description ?? existing.description
 			const nextMetadata = input.metadata_json ?? existing.metadata_json
+			const paused = input.admission?.paused ?? existing.paused
+			const reason = input.admission?.reason ?? existing.admission_reason
+			const admitted = paused === existing.paused && reason === existing.admission_reason
 			if (
 				nextName === existing.name &&
 				nextDescription === existing.description &&
-				nextMetadata === existing.metadata_json
+				nextMetadata === existing.metadata_json &&
+				admitted
 			) {
 				return { ok: true as const, workspace: existing }
 			}
 			const ts = input.now_ms ?? now()
+			const admissionChangedAt = admitted ? existing.admission_changed_at : ts
 			const nextRevision = existing.revision + 1
 			sql.exec(
-				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, revision = ?, updated_at = ? WHERE id = ?",
+				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, revision = ?, updated_at = ? WHERE id = ?",
 				nextName,
 				normalizeSearchKey(nextName),
 				nextDescription,
 				nextMetadata,
+				paused ? "paused" : "",
+				reason,
+				admissionChangedAt,
 				nextRevision,
 				ts,
 				input.id,
@@ -621,6 +641,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					name: nextName,
 					description: nextDescription,
 					metadata_json: nextMetadata,
+					paused,
+					admission_reason: reason,
+					admission_changed_at: admissionChangedAt,
 					revision: nextRevision,
 					updated_at: ts,
 				},
@@ -798,7 +821,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, status, name, description, metadata_json, is_default, revision, created_at, updated_at, archived_at
+			`SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, revision, created_at, updated_at, archived_at
 			 FROM workspaces WHERE ${clauses.join(" AND ")}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,

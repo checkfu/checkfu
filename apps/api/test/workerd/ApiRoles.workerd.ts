@@ -35,6 +35,7 @@ const expected = {
 	],
 	memoryMounts: ["harness", []],
 	machineCredentials: ["harness", []],
+	newWorkPaused: ["harness", false],
 	memoryList: ["harness", []],
 	memoryStat: ["harness", null],
 	memoryRead: ["harness", null],

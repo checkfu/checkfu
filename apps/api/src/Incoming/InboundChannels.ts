@@ -776,7 +776,11 @@ const channelObject = Effect.gen(function* () {
 					...(image === null ? {} : { images: [image] }),
 					event_id: commandId,
 				})
-				if (sent.status === "not_found" || sent.status === "terminated") {
+				if (
+					sent.status === "not_found" ||
+					sent.status === "terminated" ||
+					sent.status === "workspace_paused"
+				) {
 					return null
 				}
 				if (sent.status === "queue_full") {

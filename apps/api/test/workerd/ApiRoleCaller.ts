@@ -107,6 +107,7 @@ const probes: Record<
 		),
 	memoryMounts: (api, session) => probe(api.memoryMounts(session)),
 	machineCredentials: (api, session) => probe(api.machineCredentials(session)),
+	newWorkPaused: (api, session) => probe(api.newWorkPaused(session)),
 	memoryList: (api, session) => probe(api.memoryList(session, store, [])),
 	memoryStat: (api, session) => probe(api.memoryStat(session, store, path)),
 	memoryRead: (api, session) => probe(api.memoryRead(session, store, path)),
