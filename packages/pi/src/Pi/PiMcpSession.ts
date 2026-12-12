@@ -401,12 +401,22 @@ export const makeSessionMcp = (options: {
 	}
 
 	let local: McpCaller | undefined
+	let disposed = false
 	const loaded = async (): Promise<McpCaller> => {
+		if (local !== undefined) {
+			return local
+		}
 		const { makeMcpCaller } = await import("./PiMcpCaller.ts")
 		local ??= makeMcpCaller({
 			capacity: MAX_MCP_SERVERS,
 			...(options.fetch === undefined ? {} : { fetch: options.fetch }),
 		})
+		if (disposed) {
+			const created = local
+			local = undefined
+			await created.dispose()
+			return created
+		}
 		return local
 	}
 	const peerOf = (binding: McpServerBinding): McpPeer => ({
@@ -888,6 +898,12 @@ export const makeSessionMcp = (options: {
 				return
 			}
 			await Promise.all(kept.servers.map((binding) => listOnce(binding, kept, admission, signal)))
+		},
+		dispose: async (): Promise<void> => {
+			disposed = true
+			const caller = local
+			local = undefined
+			await caller?.dispose()
 		},
 	}
 }

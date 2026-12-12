@@ -1,0 +1,451 @@
+import { DatabaseSync } from "node:sqlite"
+import type { SQLInputValue } from "node:sqlite"
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
+import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
+import type {
+	AgentChange,
+	Harness,
+	SignalResult,
+	SignalToken,
+	Storage,
+	TaskId,
+	UserInput,
+} from "@earendil-works/pi-durable"
+import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare"
+import * as Effect from "effect/Effect"
+import { describe, expect, it, vi } from "vitest"
+import type * as PiEventPreviewsModule from "../src/Pi/PiEventPreviews.ts"
+import type * as SubagentModule from "../src/Pi/Subagent.ts"
+
+const captured = vi.hoisted(() => ({
+	onChild: undefined as ((providerSessionId: string) => void) | undefined,
+	unpreviewed: undefined as ((providerSessionId: string | undefined) => boolean) | undefined,
+}))
+
+vi.mock("../src/Pi/Subagent.ts", async (importOriginal) => {
+	const actual = await importOriginal<typeof SubagentModule>()
+	return {
+		...actual,
+		subagentExtension: (options: Parameters<typeof actual.subagentExtension>[0]) => {
+			captured.onChild = options.onChild
+			return actual.subagentExtension(options)
+		},
+	}
+})
+
+vi.mock("../src/Pi/PiEventPreviews.ts", async (importOriginal) => {
+	const actual = await importOriginal<typeof PiEventPreviewsModule>()
+	return {
+		...actual,
+		previewModelRequests: (...args: Parameters<typeof actual.previewModelRequests>) => {
+			captured.unpreviewed = args[4]
+			return actual.previewModelRequests(...args)
+		},
+	}
+})
+
+vi.mock("agents/lifecycle", () => {
+	class LifecycleCapability {
+		readonly name: string
+		lifecycle!: {
+			readonly ctx: { readonly storage: WorkerObjectState["storage"] }
+			readonly jobs: {
+				readonly get: (id: string) => { readonly time: number } | undefined
+				readonly push: (job: { readonly id: string; readonly time: number }) => Promise<void>
+			}
+		}
+		constructor(name: string) {
+			this.name = name
+		}
+	}
+
+	class Lifecycle {
+		readonly #host: { readonly ctx: WorkerObjectState }
+		readonly #jobs = new Map<string, { readonly id: string; readonly time: number }>()
+
+		constructor(host: { readonly ctx: WorkerObjectState }) {
+			this.#host = host
+		}
+
+		use(capability: LifecycleCapability) {
+			capability.lifecycle = {
+				ctx: this.#host.ctx,
+				jobs: {
+					get: (id) => this.#jobs.get(id),
+					push: async (job) => {
+						this.#jobs.set(job.id, job)
+					},
+				},
+			}
+			return this
+		}
+
+		async alarm() {
+			return undefined
+		}
+	}
+
+	return { Lifecycle, LifecycleCapability }
+})
+
+vi.mock("agents/harness/pi", () => {
+	class PiHarness {
+		readonly #factory: (args: {
+			readonly storage: Storage
+			readonly context: typeof BACKGROUND_CONTEXT
+			readonly onWake: () => void
+		}) => Promise<Harness>
+		lifecycle!: { readonly ctx: { readonly storage: WorkerObjectState["storage"] } }
+		#opened: Promise<Harness> | undefined
+
+		constructor(options: {
+			readonly harness: (args: {
+				readonly storage: Storage
+				readonly context: typeof BACKGROUND_CONTEXT
+				readonly onWake: () => void
+			}) => Promise<Harness>
+		}) {
+			this.#factory = options.harness
+		}
+
+		async pi(): Promise<Harness> {
+			if (this.#opened === undefined) {
+				this.#opened = (async () => {
+					const storage = await openDurableObjectSqliteStorage(this.lifecycle.ctx.storage, {
+						prefix: "pi_",
+					})
+					const opened = await this.#factory({
+						storage,
+						context: BACKGROUND_CONTEXT,
+						onWake: () => undefined,
+					})
+					opened.resume()
+					return opened
+				})()
+			}
+			return this.#opened
+		}
+
+		async root(options?: { readonly agent?: AgentChange }) {
+			const pi = await this.pi()
+			const existing = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+			if (existing === undefined) {
+				await pi.root(
+					BACKGROUND_CONTEXT,
+					options?.agent === undefined ? {} : { agent: options.agent },
+				)
+				return { created: true }
+			}
+			return { created: false }
+		}
+
+		async submit(
+			input: UserInput,
+			options?: {
+				readonly operationId?: string
+				readonly whenBusy?: "followUp" | "steer" | "reject"
+				readonly onAbort?: "withdraw" | "keep"
+			},
+		) {
+			const pi = await this.pi()
+			const root = await pi.root(BACKGROUND_CONTEXT)
+			await root.submit(
+				{
+					type: "input",
+					content: input,
+					whenBusy: options?.whenBusy ?? "followUp",
+					onAbort: options?.onAbort ?? "keep",
+					...(options?.operationId === undefined ? {} : { requestId: options.operationId }),
+				},
+				BACKGROUND_CONTEXT,
+			)
+		}
+
+		async wait(operationId: string, options?: { readonly signal?: AbortSignal }) {
+			const pi = await this.pi()
+			const ctx =
+				options?.signal === undefined
+					? BACKGROUND_CONTEXT
+					: withAbortSignal(options.signal, BACKGROUND_CONTEXT)
+			const record = await pi.commit(
+				(tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, operationId),
+				ctx,
+			)
+			if (record === undefined) {
+				return { status: "unanswered" as const, reason: "not_found" }
+			}
+			const submission = await pi.submission(record.id, ctx)
+			if (submission === undefined) {
+				return { status: "unanswered" as const, reason: "not_found" }
+			}
+			const settled = await submission.wait(ctx)
+			return settled.status === "done"
+				? { status: "done" as const }
+				: { status: "unanswered" as const, reason: settled.reason }
+		}
+
+		async signal<T>(
+			taskId: TaskId,
+			token: SignalToken<T>,
+			key: string,
+			value: T,
+		): Promise<SignalResult> {
+			const pi = await this.pi()
+			return pi.signal(taskId, token, key, value, BACKGROUND_CONTEXT)
+		}
+
+		async dispose(): Promise<void> {
+			const opened = this.#opened
+			this.#opened = undefined
+			if (opened !== undefined) {
+				const pi = await opened.catch(() => undefined)
+				await pi?.close(BACKGROUND_CONTEXT)
+			}
+		}
+	}
+
+	return { PiHarness }
+})
+
+import { makePiSession } from "../src/Pi/Session.ts"
+import type { WorkerObjectState } from "../src/Protocol/Cloudflare.ts"
+import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
+
+const bindSqliteValue = (value: unknown): SQLInputValue => {
+	if (ArrayBuffer.isView(value)) {
+		return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+	}
+	if (Object.prototype.toString.call(value) === "[object ArrayBuffer]") {
+		return new Uint8Array(value as ArrayBuffer)
+	}
+	return value as SQLInputValue
+}
+
+const createMinimalDoState = (name: string) => {
+	const db = new DatabaseSync(":memory:")
+	const kvStore = new Map<string, unknown>()
+	let txDepth = 0
+
+	const execSql = <T extends Record<string, unknown>>(
+		query: string,
+		...bindings: Array<unknown>
+	) => {
+		let rows: Array<T> = []
+		if (bindings.length === 0 && query.trim().includes(";")) {
+			db.exec(query)
+		} else {
+			const statement = db.prepare(query)
+			const params = bindings.map(bindSqliteValue)
+			if (statement.columns().length > 0) {
+				rows = statement.all(...params) as Array<T>
+			} else {
+				statement.run(...params)
+			}
+		}
+		let index = 0
+		const cursor = {
+			columnNames: [] as Array<string>,
+			rowsRead: rows.length,
+			rowsWritten: 0,
+			next: (): IteratorResult<T, undefined> => {
+				const value = rows[index]
+				if (value !== undefined) {
+					index += 1
+					return { done: false, value }
+				}
+				return { done: true, value: undefined }
+			},
+			toArray: () => rows.slice(index),
+			one: () => {
+				const value = rows[index]
+				if (value === undefined) {
+					throw new Error("Expected one SQLite row")
+				}
+				index += 1
+				return value
+			},
+			close: () => {
+				index = rows.length
+			},
+			raw: () => {
+				let rawIndex = index
+				const iter = {
+					next: (): IteratorResult<Array<unknown>, undefined> => {
+						const row = rows[rawIndex]
+						if (row !== undefined) {
+							rawIndex += 1
+							return { done: false, value: Object.values(row) }
+						}
+						return { done: true, value: undefined }
+					},
+					[Symbol.iterator]() {
+						return iter
+					},
+				}
+				return iter
+			},
+			[Symbol.iterator]() {
+				return cursor
+			},
+		}
+		return cursor
+	}
+
+	const storage = {
+		sql: { exec: execSql, databaseSize: 0 },
+		kv: {
+			get: <T = unknown>(key: string): T | undefined => {
+				const found = kvStore.get(key)
+				return found === undefined ? undefined : (structuredClone(found) as T)
+			},
+			put: <T = unknown>(key: string, value: T): void => {
+				kvStore.set(key, structuredClone(value))
+			},
+			delete: (key: string): boolean => kvStore.delete(key),
+			list: <T = unknown>(options?: { readonly prefix?: string }) => {
+				const prefix = options?.prefix ?? ""
+				const matched: Array<[string, T]> = []
+				for (const [key, value] of kvStore.entries()) {
+					if (key.startsWith(prefix)) {
+						matched.push([key, structuredClone(value) as T])
+					}
+				}
+				return matched[Symbol.iterator]()
+			},
+		},
+		get: async () => undefined,
+		put: async () => undefined,
+		delete: async () => false,
+		list: async () => new Map(),
+		deleteAll: async () => {
+			kvStore.clear()
+			const tables = db
+				.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+				.all() as Array<{ readonly name: string }>
+			for (const table of tables) {
+				db.exec(`DROP TABLE IF EXISTS "${table.name.replaceAll('"', '""')}"`)
+			}
+		},
+		transaction: async <T>(closure: () => Promise<T>): Promise<T> => {
+			const savepoint = `sp_${txDepth}`
+			txDepth += 1
+			db.exec(txDepth === 1 ? "BEGIN" : `SAVEPOINT ${savepoint}`)
+			try {
+				const result = await closure()
+				db.exec(txDepth === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`)
+				return result
+			} catch (error) {
+				db.exec(txDepth === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${savepoint}`)
+				throw error
+			} finally {
+				txDepth -= 1
+			}
+		},
+		transactionSync: <T>(closure: () => T): T => {
+			const savepoint = `sp_${txDepth}`
+			txDepth += 1
+			db.exec(txDepth === 1 ? "BEGIN" : `SAVEPOINT ${savepoint}`)
+			try {
+				const result = closure()
+				db.exec(txDepth === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`)
+				return result
+			} catch (error) {
+				db.exec(txDepth === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${savepoint}`)
+				throw error
+			} finally {
+				txDepth -= 1
+			}
+		},
+		getAlarm: async () => null,
+		setAlarm: async () => undefined,
+		deleteAlarm: async () => undefined,
+		sync: async () => undefined,
+	}
+
+	const state = {
+		id: { name },
+		storage,
+		waitUntil: (promise: Promise<unknown>) => {
+			void promise.catch(() => undefined)
+		},
+		blockConcurrencyWhile: <T>(callback: () => Promise<T>) => callback(),
+		abort: (reason?: string) => {
+			throw new Error(reason ?? "Durable Object aborted")
+		},
+	} as unknown as WorkerObjectState
+
+	return { state, close: () => db.close() }
+}
+
+describe("PiSession subagentRequests bounded capacity", () => {
+	it("caps tracked subagent provider session IDs at 256 and evicts oldest insertion order", async () => {
+		const fakeDo = createMinimalDoState("sess_subagent_cap")
+		const models = makeScriptedPiModels(async (model) =>
+			makeAssistantReply(model, null, "ok", 4, 2),
+		)
+
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: {
+					forSession: () =>
+						Effect.succeed({
+							createModels: () => models,
+							pricingFor: () => ({ type: "unknown", reason: "price_unavailable" }) as const,
+							checkCredentials: () => ({ ok: true }) as const,
+						}),
+				},
+				workspace: () => ({
+					declarations: async () => [],
+					enter: async () => true,
+					call: async () => ({ content: [], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: { begin: async () => undefined, settle: async () => undefined },
+			}),
+		)
+
+		try {
+			const turn = await Effect.runPromise(
+				session.runTurn({
+					operationId: "turn:1",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "init",
+				}),
+			)
+			expect(turn.ok).toBe(true)
+			expect(captured.onChild).toBeDefined()
+			expect(captured.unpreviewed).toBeDefined()
+
+			for (let i = 0; i < 300; i += 1) {
+				captured.onChild!(`child-${i}`)
+			}
+
+			// Oldest 44 entries (0..43) must have been evicted to stay within the 256 cap.
+			expect(captured.unpreviewed!("child-0")).toBe(false)
+			expect(captured.unpreviewed!("child-43")).toBe(false)
+			// Most recent 256 entries (44..299) remain tracked.
+			expect(captured.unpreviewed!("child-44")).toBe(true)
+			expect(captured.unpreviewed!("child-299")).toBe(true)
+
+			// Re-adding an existing entry refreshes its recency; next new entry evicts child-45, not child-44.
+			captured.onChild!("child-44")
+			captured.onChild!("child-300")
+			expect(captured.unpreviewed!("child-44")).toBe(true)
+			expect(captured.unpreviewed!("child-45")).toBe(false)
+			expect(captured.unpreviewed!("child-300")).toBe(true)
+
+			// eraseConversation clears all tracked subagent IDs.
+			await Effect.runPromise(session.eraseConversation())
+			expect(captured.unpreviewed!("child-300")).toBe(false)
+		} finally {
+			fakeDo.close()
+		}
+	})
+})

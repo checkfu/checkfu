@@ -3,7 +3,7 @@ import type { McpToolOf, TurnCalls } from "../Protocol/ToolEventBounds.ts"
 import type { ModelUsage, ToolEvent } from "../Protocol/SessionFields.ts"
 import type { CredentialReference } from "../Providers/Credentials.ts"
 import { providerFailureStatus } from "../Providers/ProviderFailures.ts"
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context"
 import { clampThinkingLevel } from "@earendil-works/pi-ai"
 import type {
 	Api,
@@ -31,9 +31,11 @@ import type {
 	EntryId,
 	EntryRecord,
 	Harness,
+	Observation,
 	SignalResult,
 	SignalToken,
 	SubmissionRecord,
+	TaskGraph,
 	TaskId,
 	UserInput,
 } from "@earendil-works/pi-durable"
@@ -47,7 +49,12 @@ import * as Result from "effect/Result"
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
 import { compactionTailBudgetTokens } from "./Compaction.ts"
 import { PI_HARNESS_SETTINGS } from "./PiContextBudget.ts"
-import { deliverAnswer, parkedActions, waitedOnAnAnswer } from "./PiActions.ts"
+import {
+	deliverAnswer,
+	mayHaveParkedActions,
+	parkedActions,
+	waitedOnAnAnswer,
+} from "./PiActions.ts"
 import type { ActionAnswer, ParkedAction } from "./PiActions.ts"
 import {
 	hasAssistantReply,
@@ -726,6 +733,22 @@ type Settled =
 
 const PAUSE_POLL_MS = 100
 
+const checkPaused = async (
+	pi: Harness,
+	operationId: string,
+	turn: number,
+): Promise<ReadonlyArray<ParkedAction> | undefined> => {
+	const record = await submissionOf(pi, operationId)
+	if (record?.type === "input" && record.status === "placed") {
+		const calls = await parkedActions(pi, turn)
+		// Inspecting live tasks can race with settlement and a successor's submission.
+		if (calls !== undefined && (await submissionOf(pi, operationId))?.status === "placed") {
+			return calls
+		}
+	}
+	return undefined
+}
+
 const settleOrPause = async (
 	backend: PiDurableBackend,
 	operationId: string,
@@ -738,27 +761,135 @@ const settleOrPause = async (
 	const settled = backend.wait(operationId, AbortSignal.any([signal, stop.signal]))
 	settled.catch(() => undefined)
 	try {
-		while (true) {
-			const tick = new Promise<undefined>((resolve) => {
-				setTimeout(resolve, PAUSE_POLL_MS)
-			})
-			const winner = await Promise.race([settled, tick])
-			if (winner !== undefined) {
-				return winner
-			}
-			if (signal.aborted) {
-				return await settled
-			}
-			const pi = await backend.pi()
-			const record = await submissionOf(pi, operationId)
-			if (record?.type === "input" && record.status === "placed") {
-				const calls = await parkedActions(pi, turn)
-				// Inspecting live tasks can race with settlement and a successor's submission.
-				if (calls !== undefined && (await submissionOf(pi, operationId))?.status === "placed") {
+		const pi = await backend.pi()
+		if (typeof pi.observeTaskGraph !== "function") {
+			while (true) {
+				let clearTick: (() => void) | undefined
+				const tick = new Promise<undefined>((resolve) => {
+					const handle = setTimeout(resolve, PAUSE_POLL_MS)
+					clearTick = () => {
+						clearTimeout(handle)
+					}
+				})
+				let winner: Settled | undefined
+				try {
+					winner = await Promise.race([settled, tick])
+				} finally {
+					clearTick?.()
+				}
+				if (winner !== undefined) {
+					return winner
+				}
+				if (signal.aborted) {
+					return await settled
+				}
+				const calls = await checkPaused(await backend.pi(), operationId, turn)
+				if (calls !== undefined) {
 					stop.abort()
 					return { status: "paused", calls }
 				}
 			}
+		}
+
+		const observeStop = new AbortController()
+		let observation: Observation<TaskGraph> | undefined
+		let finished = false
+		let ended = false
+		let checkPending = false
+		let wake: (() => void) | undefined
+		const notify = () => {
+			const pendingWake = wake
+			wake = undefined
+			pendingWake?.()
+		}
+		const detachObservation = () => {
+			const current = observation
+			observation = undefined
+			current?.detach()
+		}
+		try {
+			const attach = pi
+				.observeTaskGraph(
+					{
+						advance: (call) => {
+							if (call.kind === "value" && mayHaveParkedActions(call.value)) {
+								checkPending = true
+								notify()
+							}
+						},
+						end: () => {
+							ended = true
+							notify()
+						},
+					},
+					withAbortSignal(AbortSignal.any([signal, observeStop.signal]), BACKGROUND_CONTEXT),
+				)
+				.then(
+					(obs) => {
+						if (finished) {
+							obs.detach()
+							return undefined
+						}
+						observation = obs
+						return obs
+					},
+					() => {
+						ended = true
+						return undefined
+					},
+				)
+			const initial = await Promise.race([
+				settled.then((result) => ({ kind: "settled" as const, result })),
+				attach.then((obs) => ({ kind: "attached" as const, obs })),
+			])
+			if (initial.kind === "settled") {
+				return initial.result
+			}
+			if (initial.obs !== undefined && mayHaveParkedActions(initial.obs.value)) {
+				checkPending = true
+			}
+			while (true) {
+				if (checkPending) {
+					checkPending = false
+					if (signal.aborted) {
+						return await settled
+					}
+					const check = checkPaused(pi, operationId, turn)
+					check.catch(() => undefined)
+					const checked = await Promise.race([
+						settled.then((result) => ({ kind: "settled" as const, result })),
+						check.then((calls) => ({ kind: "checked" as const, calls })),
+					])
+					if (checked.kind === "settled") {
+						return checked.result
+					}
+					if (checked.calls !== undefined) {
+						stop.abort()
+						return { status: "paused", calls: checked.calls }
+					}
+					if (checkPending) {
+						continue
+					}
+				}
+				if (ended || signal.aborted) {
+					return await settled
+				}
+				const next = await Promise.race([
+					settled.then((result) => ({ kind: "settled" as const, result })),
+					new Promise<{ readonly kind: "wake" }>((resolve) => {
+						wake = () => resolve({ kind: "wake" })
+					}),
+				])
+				wake = undefined
+				if (next.kind === "settled") {
+					return next.result
+				}
+			}
+		} finally {
+			finished = true
+			observeStop.abort()
+			notify()
+			detachObservation()
 		}
 	} catch (error) {
 		stop.abort()
