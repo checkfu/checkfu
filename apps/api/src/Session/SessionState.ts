@@ -6,13 +6,19 @@ import {
 
 export { MAX_RECOVERY_STRIKES, RECOVERY_STRIKE_WINDOW_MS }
 
+/** Current schema version stamped on rows written to the session step journal. */
 export const CURRENT_STEP_SCHEMA_VERSION = 1
+/** Interval in milliseconds between session recovery check alarm ticks. */
 export const RECOVERY_TICK_INTERVAL_MS = 30_000
+/** Settled-spend multiplier above the spend limit that triggers runaway session abort. */
 export const RUNAWAY_SPEND_MULTIPLIER = 2
+/** Maximum number of concurrent child sessions permitted under one parent session. */
 export const MAX_PARALLEL_CHILDREN = 16
 
+/** Coarse lifecycle state of a session state machine. */
 export type SessionLifecycleStatus = "idle" | "running" | "paused" | "terminated"
 
+/** Terminal reason explaining why a session turn stopped. */
 export type SessionStopReason =
 	| "end_turn"
 	| "budget_reached"
@@ -22,6 +28,7 @@ export type SessionStopReason =
 	| "recovery_exhausted"
 	| "error"
 
+/** Actual-spend counters and limits tracked inside `SessionCoreState`. */
 export interface SessionSpendState {
 	readonly limitMicroUsd: number | undefined
 	readonly settledMicroUsd: number
@@ -31,12 +38,14 @@ export interface SessionSpendState {
 	readonly tenantBudgetBlocked: boolean
 }
 
+/** In-flight tool invocation tracked on the active session turn. */
 export interface OpenToolCall {
 	readonly callId: string
 	readonly toolName: string
 	readonly startedAt: number
 }
 
+/** Authoritative pure state persisted in `SessionDO` for lifecycle, spend, and recovery tracking. */
 export interface SessionCoreState {
 	readonly status: SessionLifecycleStatus
 	readonly turn: number
@@ -52,6 +61,7 @@ export interface SessionCoreState {
 	readonly headCommitId: string | null
 }
 
+/** Creates an idle initial `SessionCoreState` with optional spend and step limits. */
 export const initialSessionCoreState = (options?: {
 	readonly limitMicroUsd?: number
 	readonly maxSteps?: number
@@ -77,6 +87,7 @@ export const initialSessionCoreState = (options?: {
 	headCommitId: null,
 })
 
+/** Admission decision returned when evaluating whether a new model request may start. */
 export type SpendAdmissionDecision =
 	| { readonly ok: true }
 	| { readonly ok: false; readonly stopReason: "budget_reached" | "budget_unavailable" }
@@ -118,6 +129,7 @@ export const shouldAbortSessionSpend = (spend: SessionSpendState): boolean => {
 		: spend.settledMicroUsd >= spend.limitMicroUsd * RUNAWAY_SPEND_MULTIPLIER
 }
 
+/** Discriminated union of state-machine actions applied by `reduceSession`. */
 export type SessionAction =
 	| { readonly type: "enqueue_input"; readonly inputId: string }
 	| { readonly type: "start_turn"; readonly runId: string }
@@ -140,6 +152,7 @@ export type SessionAction =
 	| { readonly type: "interrupt_turn" }
 	| { readonly type: "archive" }
 
+/** Transition output produced by `reduceSession`, including runaway-abort and interruption flags. */
 export interface SessionTransitionResult {
 	readonly state: SessionCoreState
 	readonly abortedForRunawaySpend: boolean
@@ -147,6 +160,7 @@ export interface SessionTransitionResult {
 	readonly failedByRecoveryExhaustion: boolean
 }
 
+/** Pure state transition function updating `SessionCoreState` for a `SessionAction`. */
 export const reduceSession = (
 	state: SessionCoreState,
 	action: SessionAction,
@@ -402,6 +416,7 @@ export const reduceSession = (
 	}
 }
 
+/** Summarized step journal row used when reconstructing session execution history. */
 export interface JournalStepSummary {
 	readonly stepSeq: number
 	readonly turn: number
@@ -412,6 +427,7 @@ export interface JournalStepSummary {
 	readonly compactionSummary: string | null
 }
 
+/** Bounded compaction summary, recent steps, and head commit used to rebuild a lost container. */
 export interface ContainerRebuildSeed {
 	readonly latestCompactionSummary: string | null
 	readonly compactionStepSeq: number | null

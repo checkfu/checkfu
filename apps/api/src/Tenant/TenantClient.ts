@@ -26,8 +26,10 @@ import type {
 } from "./TenantStore.ts"
 import { TenantWorker } from "./TenantWorkerDef.ts"
 
+/** Typed RPC stub for interacting with a single `TenantDO` instance. */
 export type TenantStub = TenantObjectShape
 
+/** Service interface for resolving per-tenant `TenantDO` stubs and cross-workspace directory lookups. */
 export interface TenantClientService {
 	readonly forTenant: (tenantId: string) => TenantStub
 	readonly directory: TenantStub
@@ -75,6 +77,7 @@ export interface TenantClientService {
 	readonly resolveAutomationWorkspace: (automationId: string) => Effect.Effect<string>
 }
 
+/** Effect service tag for accessing `TenantDO` stubs and directory lookups. */
 export class TenantClient extends Context.Service<TenantClient, TenantClientService>()(
 	"@checkfu/api/TenantClient",
 ) {}
@@ -517,10 +520,12 @@ const makeTenantClientLayer = <E, R>(
 		}),
 	)
 
+/** Live `TenantClient` layer routing calls to `TenantDO` hosted on `TenantWorker`. */
 export const TenantClientLive = makeTenantClientLayer(
 	TenantDO.from(Cloudflare.Worker.ref(TenantWorker)),
 )
 
+/** Live `TenantClient` layer routing calls to a co-located `TenantDO` namespace binding. */
 export const TenantClientLocalLive = makeTenantClientLayer(TenantDO)
 
 /**

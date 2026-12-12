@@ -44,8 +44,10 @@ const holdsOrIsHeldBy = (a: string, b: string): boolean =>
 
 // ─── File Types ──────────────────────────────────────────────────────────────
 
+/** Lifecycle status of a tenant file record (`""` while reserved before upload finalization). */
 export type TenantFileStatus = "" | "ready" | "deleted"
 
+/** Persisted tenant file metadata and upload reservation row. */
 export interface TenantFileRecord {
 	readonly id: string
 	readonly workspace_id: string
@@ -66,16 +68,19 @@ export interface TenantFileRecord {
 	readonly internal: boolean
 }
 
+/** Outcome of reserving a file identifier prior to writing bytes to object storage. */
 export type TenantFileReserveResult =
 	| { readonly status: "reserved"; readonly reservation: number }
 	| { readonly status: "already_exists"; readonly file: TenantFileRecord }
 
+/** Outcome of finalizing a reserved tenant file record. */
 export type TenantFileCreateResult =
 	| { readonly status: "created"; readonly file: TenantFileRecord }
 	| { readonly status: "already_exists"; readonly file: TenantFileRecord }
 	| { readonly status: "reservation_lapsed" }
 	| { readonly status: "origin_incomplete" }
 
+/** Cursor-paginated page of tenant file records. */
 export interface TenantFilePage {
 	readonly data: ReadonlyArray<TenantFileRecord>
 	readonly next_cursor: string | null
@@ -83,8 +88,10 @@ export interface TenantFilePage {
 
 // ─── Environment Types ───────────────────────────────────────────────────────
 
+/** Lifecycle status of a tenant execution environment. */
 export type TenantEnvironmentStatus = "active" | "archived" | "deleted"
 
+/** Persisted environment definition, runner key digest, and versioning metadata. */
 export interface TenantEnvironmentRecord {
 	readonly id: string
 	readonly workspace_id: string
@@ -101,12 +108,14 @@ export interface TenantEnvironmentRecord {
 	readonly archived_at: number | null
 }
 
+/** Outcome of creating a tenant environment with idempotency support. */
 export type TenantEnvironmentCreateResult =
 	| { readonly status: "created"; readonly environment: TenantEnvironmentRecord }
 	| { readonly status: "reused"; readonly environment: TenantEnvironmentRecord }
 	| { readonly status: "conflict" }
 	| { readonly status: "already_exists" }
 
+/** Outcome of updating, archiving, or rotating credentials on a tenant environment. */
 export type TenantEnvironmentMutationResult =
 	| { readonly status: "ok"; readonly environment: TenantEnvironmentRecord }
 	| { readonly status: "not_found" }
@@ -116,6 +125,7 @@ export type TenantEnvironmentMutationResult =
 	| { readonly status: "type_change" }
 	| { readonly status: "runner_key_needs_self_hosted" }
 
+/** Cursor-paginated page of tenant environment records. */
 export interface TenantEnvironmentPage {
 	readonly data: ReadonlyArray<TenantEnvironmentRecord>
 	readonly next_cursor: string | null
@@ -123,8 +133,10 @@ export interface TenantEnvironmentPage {
 
 // ─── Agent Types ─────────────────────────────────────────────────────────────
 
+/** Lifecycle status of a tenant agent definition. */
 export type TenantAgentStatus = "active" | "archived"
 
+/** Persisted current-head definition of a tenant agent. */
 export interface TenantAgentRecord {
 	readonly id: string
 	readonly workspace_id: string
@@ -152,6 +164,7 @@ export interface TenantAgentRecord {
 	readonly archived_at: number | null
 }
 
+/** Immutable snapshot row representing a single published version of an agent. */
 export interface TenantAgentVersionRecord {
 	readonly agent_id: string
 	readonly version: number
@@ -175,12 +188,14 @@ export interface TenantAgentVersionRecord {
 	readonly created_at: number
 }
 
+/** Outcome of creating a tenant agent with idempotency support. */
 export type TenantAgentCreateResult =
 	| { readonly status: "created"; readonly agent: TenantAgentRecord }
 	| { readonly status: "reused"; readonly agent: TenantAgentRecord }
 	| { readonly status: "conflict" }
 	| { readonly status: "already_exists" }
 
+/** Outcome of updating or archiving a tenant agent. */
 export type TenantAgentMutationResult =
 	| { readonly status: "ok"; readonly agent: TenantAgentRecord }
 	| { readonly status: "not_found" }
@@ -188,6 +203,7 @@ export type TenantAgentMutationResult =
 	| { readonly status: "version_conflict" }
 	| { readonly status: "in_use"; readonly automation_id: string }
 
+/** Validation result when claiming agent and environment references for an automation. */
 export type TenantAutomationResourceClaimResult =
 	| { readonly status: "ok" }
 	| { readonly status: "agent_not_found"; readonly id: string }
@@ -195,11 +211,13 @@ export type TenantAutomationResourceClaimResult =
 	| { readonly status: "environment_not_found"; readonly id: string }
 	| { readonly status: "environment_archived"; readonly id: string }
 
+/** Cursor-paginated page of tenant agent records. */
 export interface TenantAgentPage {
 	readonly data: ReadonlyArray<TenantAgentRecord>
 	readonly next_cursor: string | null
 }
 
+/** Cursor-paginated page of immutable tenant agent version records. */
 export interface TenantAgentVersionPage {
 	readonly data: ReadonlyArray<TenantAgentVersionRecord>
 	readonly next_cursor: string | null
@@ -207,9 +225,12 @@ export interface TenantAgentVersionPage {
 
 // ─── Artifact Types ──────────────────────────────────────────────────────────
 
+/** Lifecycle status of a tenant artifact record (`""` while reserved before first commit). */
 export type TenantArtifactStatus = "" | "active" | "deleted"
+/** Access level granted to unauthenticated visitors of a published artifact. */
 export type TenantArtifactPublicAccess = "" | "view" | "read" | "write"
 
+/** Persisted metadata, publication settings, and reservation state for a tenant artifact. */
 export interface TenantArtifactRecord {
 	readonly id: string
 	readonly workspace_id: string
@@ -235,6 +256,7 @@ export interface TenantArtifactRecord {
 	readonly updated_at: number
 }
 
+/** Immutable manifest snapshot row for a single published version of an artifact. */
 export interface TenantArtifactVersionRecord {
 	readonly artifact_id: string
 	readonly version: number
@@ -247,10 +269,12 @@ export interface TenantArtifactVersionRecord {
 	readonly created_at: number
 }
 
+/** Outcome of reserving an artifact identifier prior to uploading bundle objects. */
 export type TenantArtifactReserveResult =
 	| { readonly status: "reserved"; readonly reservation: number }
 	| { readonly status: "already_exists"; readonly artifact: TenantArtifactRecord }
 
+/** Outcome of finalizing, versioning, publishing, or deleting a tenant artifact. */
 export type TenantArtifactMutationResult =
 	| { readonly status: "ok"; readonly artifact: TenantArtifactRecord }
 	| { readonly status: "already_exists"; readonly artifact: TenantArtifactRecord }
@@ -260,11 +284,13 @@ export type TenantArtifactMutationResult =
 	| { readonly status: "version_not_found" }
 	| { readonly status: "publication_conflict" }
 
+/** Cursor-paginated page of tenant artifact records. */
 export interface TenantArtifactPage {
 	readonly data: ReadonlyArray<TenantArtifactRecord>
 	readonly next_cursor: string | null
 }
 
+/** Cursor-paginated page of tenant artifact version records. */
 export interface TenantArtifactVersionPage {
 	readonly data: ReadonlyArray<TenantArtifactVersionRecord>
 	readonly next_cursor: string | null
@@ -272,8 +298,10 @@ export interface TenantArtifactVersionPage {
 
 // ─── Memory Store & Memory Types ─────────────────────────────────────────────
 
+/** Lifecycle status of a tenant memory store. */
 export type TenantMemoryStoreStatus = "active" | "archived" | "deleted"
 
+/** Persisted memory store metadata and repo-lineage pointer row. */
 export interface TenantMemoryStoreRecord {
 	readonly id: string
 	readonly workspace_id: string
@@ -290,6 +318,7 @@ export interface TenantMemoryStoreRecord {
 	readonly archived_at: number | null
 }
 
+/** Persisted memory entry row stored under a tenant memory store path. */
 export interface TenantMemoryRecord {
 	readonly id: string
 	readonly workspace_id: string
@@ -306,23 +335,27 @@ export interface TenantMemoryRecord {
 	readonly updated_at: number
 }
 
+/** Outcome of creating a tenant memory store with idempotency support. */
 export type TenantMemoryStoreCreateResult =
 	| { readonly status: "created"; readonly store: TenantMemoryStoreRecord }
 	| { readonly status: "reused"; readonly store: TenantMemoryStoreRecord }
 	| { readonly status: "conflict" }
 	| { readonly status: "already_exists" }
 
+/** Outcome of updating, archiving, or deleting a tenant memory store. */
 export type TenantMemoryStoreMutationResult =
 	| { readonly status: "ok"; readonly store: TenantMemoryStoreRecord }
 	| { readonly status: "not_found" }
 	| { readonly status: "archived" }
 	| { readonly status: "configuration_conflict" }
 
+/** Optimistic concurrency precondition checked before writing or deleting a memory entry. */
 export type TenantMemoryWritePrecondition =
 	| { readonly type: "none" }
 	| { readonly type: "if_not_exists" }
 	| { readonly type: "content_sha256"; readonly content_sha256: string }
 
+/** Outcome of writing a memory entry to a tenant memory store. */
 export type TenantMemoryWriteResult =
 	| { readonly status: "written"; readonly memory: TenantMemoryRecord; readonly created: boolean }
 	| { readonly status: "store_not_found" }
@@ -331,6 +364,7 @@ export type TenantMemoryWriteResult =
 	| { readonly status: "precondition_failed" }
 	| { readonly status: "limit_reached" }
 
+/** Outcome of deleting a memory entry from a tenant memory store. */
 export type TenantMemoryDeleteResult =
 	| { readonly status: "deleted"; readonly memory: TenantMemoryRecord }
 	| { readonly status: "store_not_found" }
@@ -338,11 +372,13 @@ export type TenantMemoryDeleteResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "precondition_failed" }
 
+/** Cursor-paginated page of tenant memory store records. */
 export interface TenantMemoryStorePage {
 	readonly data: ReadonlyArray<TenantMemoryStoreRecord>
 	readonly next_cursor: string | null
 }
 
+/** Path-cursor paginated page of memory entries within a memory store. */
 export interface TenantMemoryPage {
 	readonly data: ReadonlyArray<TenantMemoryRecord>
 	readonly next_after_path: string | null
@@ -521,6 +557,7 @@ const decodeMemoryRow = (row: SqlRow): TenantMemoryRecord => ({
 
 // ─── Store Factory ───────────────────────────────────────────────────────────
 
+/** Creates the SQLite store for files, environments, agents, artifacts, memory stores, and directories. */
 export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	// ─── Cross-tenant directories (hosted on DEFAULT_WORKSPACE_ID TenantDO) ───
 
@@ -2385,4 +2422,5 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 	}
 }
 
+/** Return type of `makeTenantResourceStore` exposing tenant resource table operations. */
 export type TenantResourceStore = ReturnType<typeof makeTenantResourceStore>

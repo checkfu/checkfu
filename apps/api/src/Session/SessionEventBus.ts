@@ -5,21 +5,25 @@ import * as Queue from "effect/Queue"
 import * as Stream from "effect/Stream"
 import type { SessionEventRow } from "./SessionStore.ts"
 
+/** Active subscription handle for streaming live events from a session. */
 export interface SessionEventSubscription {
 	readonly stream: Stream.Stream<SessionEventRow>
 	readonly close: Effect.Effect<void>
 }
 
+/** Service interface for publishing and subscribing to live session events. */
 export interface SessionEventBusService {
 	readonly publish: (sessionId: string, event: SessionEventRow) => Effect.Effect<void>
 	readonly subscribe: (sessionId: string) => Stream.Stream<SessionEventRow>
 	readonly open: (sessionId: string) => Effect.Effect<SessionEventSubscription>
 }
 
+/** Effect service tag for the in-process session event pub/sub bus. */
 export class SessionEventBus extends Context.Service<SessionEventBus, SessionEventBusService>()(
 	"@checkfu/api/Session/SessionEventBus",
 ) {}
 
+/** Creates an in-memory `SessionEventBusService` fanout map keyed by session ID. */
 export const makeSessionEventBus = (): SessionEventBusService => {
 	const subscribers = new Map<string, Set<Queue.Queue<SessionEventRow>>>()
 
@@ -72,4 +76,5 @@ export const makeSessionEventBus = (): SessionEventBusService => {
 	}
 }
 
+/** Live `SessionEventBus` layer providing an in-process session event fanout bus. */
 export const SessionEventBusLive = Layer.sync(SessionEventBus, makeSessionEventBus)

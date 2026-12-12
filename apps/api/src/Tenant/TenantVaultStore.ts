@@ -36,16 +36,21 @@ const decodeRowCursor = (
 
 // --- Vault & Credential Types ---
 
+/** Lifecycle status of a tenant credential vault. */
 export type TenantVaultStatus = "active" | "archived" | "deleted"
+/** Lifecycle status of a credential stored inside a tenant vault. */
 export type TenantCredentialStatus = "active" | "archived" | "deleted"
+/** Secret-custody state machine tracking storage and erasure of a credential's material. */
 export type TenantCredentialCustody = "storing" | "held" | "erasing" | "erased"
 
+/** Count of vault credentials currently in each active secret-custody state. */
 export interface TenantVaultCustodyCounts {
 	readonly storing: number
 	readonly held: number
 	readonly erasing: number
 }
 
+/** Persisted credential vault metadata and computed custody summary row. */
 export interface TenantVaultRecord {
 	readonly id: string
 	readonly workspace_id: string
@@ -61,11 +66,13 @@ export interface TenantVaultRecord {
 	readonly archived_at: number | null
 }
 
+/** Cursor-paginated page of tenant credential vault records. */
 export interface TenantVaultPage {
 	readonly data: ReadonlyArray<TenantVaultRecord>
 	readonly next_page: string | null
 }
 
+/** Outcome of creating a credential vault with idempotency and end-user uniqueness checks. */
 export type TenantVaultCreateResult =
 	| { readonly status: "created"; readonly vault: TenantVaultRecord }
 	| { readonly status: "idempotent"; readonly vault: TenantVaultRecord }
@@ -73,11 +80,13 @@ export type TenantVaultCreateResult =
 	| { readonly status: "already_exists" }
 	| { readonly status: "end_user_taken" }
 
+/** Result of upserting an end-user-keyed credential vault. */
 export interface TenantVaultUpsertResult {
 	readonly created: boolean
 	readonly vault: TenantVaultRecord
 }
 
+/** Outcome of updating a credential vault's metadata or sealing configuration. */
 export type TenantVaultUpdateResult =
 	| { readonly status: "updated"; readonly vault: TenantVaultRecord }
 	| { readonly status: "noop"; readonly vault: TenantVaultRecord }
@@ -85,6 +94,7 @@ export type TenantVaultUpdateResult =
 	| { readonly status: "archived" }
 	| { readonly status: "configuration_conflict" }
 
+/** Outcome of archiving or ending a credential vault and retiring its active credentials. */
 export type TenantVaultEndResult =
 	| {
 			readonly status: "ended"
@@ -99,6 +109,7 @@ export type TenantVaultEndResult =
 	| { readonly status: "not_found" }
 	| { readonly status: "configuration_conflict" }
 
+/** Persisted credential record belonging to a tenant vault. */
 export interface TenantCredentialRecord {
 	readonly id: string
 	readonly workspace_id: string
@@ -114,11 +125,13 @@ export interface TenantCredentialRecord {
 	readonly archived_at: number | null
 }
 
+/** Cursor-paginated page of vault credential records. */
 export interface TenantCredentialPage {
 	readonly data: ReadonlyArray<TenantCredentialRecord>
 	readonly next_page: string | null
 }
 
+/** Outcome of creating a credential inside a vault with URL-claim and quota checks. */
 export type TenantCredentialCreateResult =
 	| { readonly status: "created"; readonly credential: TenantCredentialRecord }
 	| { readonly status: "idempotent"; readonly credential: TenantCredentialRecord }
@@ -129,6 +142,7 @@ export type TenantCredentialCreateResult =
 	| { readonly status: "vault_archived" }
 	| { readonly status: "limit_reached" }
 
+/** Outcome of updating, rotating, or archiving a vault credential. */
 export type TenantCredentialMutationResult =
 	| { readonly status: "updated"; readonly credential: TenantCredentialRecord }
 	| { readonly status: "noop"; readonly credential: TenantCredentialRecord }
@@ -138,6 +152,7 @@ export type TenantCredentialMutationResult =
 
 // --- MCP Event Subscription Types ---
 
+/** Lifecycle state of a durable MCP event subscription registration. */
 export type TenantMcpEventStatus =
 	| "ready"
 	| "requesting"
@@ -146,8 +161,10 @@ export type TenantMcpEventStatus =
 	| "revoked"
 	| "erased"
 
+/** Remote-unsubscribe cleanup state for a revoked MCP event subscription. */
 export type TenantMcpEventCleanup = "unclaimed" | "claimed" | "removed" | "uncertain"
 
+/** Stored configuration binding an MCP event subscription to an automation and credential. */
 export interface TenantMcpEventConfiguration {
 	readonly workspace_id: string
 	readonly automation_id: string
@@ -161,11 +178,13 @@ export interface TenantMcpEventConfiguration {
 	readonly reconcile_by_subscribe: boolean
 }
 
+/** Active remote subscription identifier and lease refresh deadline for an MCP event subscription. */
 export interface TenantMcpEventLease {
 	readonly remote_id: string
 	readonly refresh_before: number
 }
 
+/** Persisted state row for an MCP event subscription and its lease/cleanup lifecycle. */
 export interface TenantMcpEventSubscriptionRecord {
 	readonly id: string
 	readonly status: TenantMcpEventStatus
@@ -180,6 +199,7 @@ export interface TenantMcpEventSubscriptionRecord {
 	readonly updated_at: number
 }
 
+/** Authorization and deduplication outcome for an incoming MCP event callback delivery. */
 export type TenantMcpEventAuthorizeResult =
 	| {
 			readonly status: "authorized"
@@ -271,6 +291,7 @@ const mayRequestMcpLease = (sub: TenantMcpEventSubscriptionRecord): boolean =>
 		sub.configuration?.reconcile_by_subscribe === true &&
 		sub.reconciliations < MAX_MCP_EVENT_RECONCILIATIONS)
 
+/** Creates the SQLite store managing tenant vaults, credentials, custody receipts, and MCP subscriptions. */
 export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) => {
 	// --- Custody counter calculation (exact SQLite aggregation) ---
 	const custodyCountsForVault = (vaultId: string): TenantVaultCustodyCounts => {

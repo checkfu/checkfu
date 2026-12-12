@@ -105,6 +105,7 @@ const decodeWebhookExpirePayload = Schema.decodeUnknownOption(
 	),
 )
 
+/** RPC surface exposed by a per-tenant `TenantDO` Durable Object. */
 export type TenantObjectShape = {
 	readonly verifyApiKey: (rawKey: string) => Effect.Effect<ApiKeyRecord | null>
 	readonly createApiKey: (input: {
@@ -899,8 +900,10 @@ export type TenantObjectShape = {
 	readonly clearAutomationResourceRefs: (automationId: string) => Effect.Effect<void>
 }
 
+/** Durable Object binding for tenant metadata, resources, vaults, budgets, API keys, and audit trails. */
 export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
 
+/** Live `TenantDO` Durable Object implementation backed by SQLite storage and scheduled alarms. */
 export const TenantDOLive = TenantDO.make(
 	Effect.map(
 		Effect.all({

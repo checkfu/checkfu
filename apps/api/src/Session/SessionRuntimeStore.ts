@@ -8,6 +8,7 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 
+/** Mutable per-session details row stored in `SessionDO.session_details`. */
 export interface SessionDetailsRecord {
 	readonly title: string | null
 	readonly metadata_json: string
@@ -29,6 +30,7 @@ export interface SessionDetailsRecord {
 	readonly model_spend_stop: string | null
 }
 
+/** Persisted tool confirmation or custom tool return record awaiting or after resolution. */
 export interface SessionToolConfirmationRecord {
 	readonly id: string
 	readonly turn: number
@@ -44,6 +46,7 @@ export interface SessionToolConfirmationRecord {
 	readonly resolved_at: number | null
 }
 
+/** Saved and skipped session outputs recorded for a single turn. */
 export interface SessionOutputRecord {
 	readonly turn: number
 	readonly saved_json: string
@@ -51,6 +54,7 @@ export interface SessionOutputRecord {
 	readonly saved_at: number
 }
 
+/** Individual model request accounting row persisted in `session_model_requests`. */
 export interface SessionModelRequestRecord {
 	readonly request_id: string
 	readonly turn: number
@@ -67,10 +71,12 @@ export interface SessionModelRequestRecord {
 	readonly settled_at: number | null
 }
 
+/** Paginated model request record annotated with its monotonic sequence cursor. */
 export interface SessionModelRequestPageItem extends SessionModelRequestRecord {
 	readonly seq: number
 }
 
+/** Aggregated model request counts, token totals, and settled cost for a session. */
 export interface SessionUsageSummaryRecord {
 	readonly requests_started: number
 	readonly requests_settled: number
@@ -82,11 +88,13 @@ export interface SessionUsageSummaryRecord {
 	readonly recorded_since: number
 }
 
+/** Cursor-paginated page of per-turn session output records. */
 export interface SessionOutputPage {
 	readonly data: ReadonlyArray<SessionOutputRecord>
 	readonly next_cursor: string | null
 }
 
+/** Cursor-paginated page of session model request records. */
 export interface SessionModelRequestPage {
 	readonly data: ReadonlyArray<SessionModelRequestPageItem>
 	readonly next_cursor: string | null
@@ -186,6 +194,7 @@ const decodeModelRequest = (row: SqlRow): SessionModelRequestRecord => {
 	}
 }
 
+/** Creates the SQLite store managing session details, confirmations, outputs, requests, and idempotency. */
 export const makeSessionRuntimeStore = (sql: DoSql, now: () => number) => {
 	const ensureDetailsRow = () => {
 		sql.exec("INSERT OR IGNORE INTO session_details (id) VALUES (1)")
@@ -570,4 +579,5 @@ export const makeSessionRuntimeStore = (sql: DoSql, now: () => number) => {
 	}
 }
 
+/** Return type of `makeSessionRuntimeStore` exposing runtime table operations. */
 export type SessionRuntimeStore = ReturnType<typeof makeSessionRuntimeStore>

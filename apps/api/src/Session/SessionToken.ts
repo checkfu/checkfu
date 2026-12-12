@@ -1,7 +1,9 @@
 import * as Schema from "effect/Schema"
 
+/** Prefix prepended to all signed session-scoped bearer tokens. */
 export const SESSION_TOKEN_PREFIX = "ses_tok_"
 
+/** Permission scope granted to a session-scoped bearer token. */
 export type SessionTokenScope = "events:read" | "events:write" | "actions:respond"
 
 const SessionTokenClaimsSchema = Schema.Struct({
@@ -16,6 +18,7 @@ const decodeSessionTokenClaims = Schema.decodeUnknownSync(
 	Schema.fromJsonString(SessionTokenClaimsSchema),
 )
 
+/** Verified payload claims embedded in a signed session-scoped bearer token. */
 export interface SessionTokenClaims {
 	readonly tenantId: string
 	readonly sessionId: string
@@ -72,6 +75,7 @@ export const mintSessionToken = async (
 	return `${SESSION_TOKEN_PREFIX}${payload}.${toBase64Url(sigBytes)}`
 }
 
+/** Verifies a session token's HMAC-SHA256 signature and expiry, returning its claims or null. */
 export const verifySessionToken = async (
 	token: string,
 	signingSecret: string,

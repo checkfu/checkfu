@@ -4,16 +4,8 @@ import { resolve } from "node:path"
 import { parseSync } from "oxc-parser"
 import { KERNEL_PATHS, REPO_ROOT } from "./CheckPrPolicy.ts"
 
-/**
- * Kernel path prefixes currently enforced for documented exports.
- * Expanded PR-by-PR until all `KERNEL_PATHS` are covered unconditionally.
- */
-export const ENFORCED_KERNEL_DOC_PATHS: ReadonlyArray<string> = [
-	"apps/api/src/Sqlite/",
-	"apps/api/src/Repo/",
-	"apps/api/src/Pi/",
-	"packages/pi/src/Pi/",
-]
+/** Kernel path prefixes enforced unconditionally for documented exports across all `KERNEL_PATHS`. */
+export const ENFORCED_KERNEL_DOC_PATHS: ReadonlyArray<string> = KERNEL_PATHS
 
 export interface MissingExportDoc {
 	readonly file: string
