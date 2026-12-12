@@ -1,0 +1,584 @@
+import { DatabaseSync } from "node:sqlite"
+import { Harness, SessionId } from "@checkfu/domain/Session"
+import type { HarnessReply, HarnessTurnInput } from "@checkfu/domain/Session"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Latch from "effect/Latch"
+import * as Layer from "effect/Layer"
+import * as Scope from "effect/Scope"
+import { describe, expect, it } from "vitest"
+import {
+	RECOVERY_JOB_ID,
+	RECOVERY_JOB_KIND,
+	makeSessionObjectController,
+} from "../src/Session/Session.do.ts"
+import type { SessionRecoveryDriverService } from "../src/Session/Session.do.ts"
+import { SessionClient, makeSessionClientFromStores } from "../src/Session/SessionClient.ts"
+import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
+import type { SessionRunnerService } from "../src/Session/SessionRunner.ts"
+import {
+	RECOVERY_TICK_INTERVAL_MS,
+	initialSessionCoreState,
+	reduceSession,
+} from "../src/Session/SessionState.ts"
+import { makeSessionStore } from "../src/Session/SessionStore.ts"
+import type { SessionStore } from "../src/Session/SessionStore.ts"
+import type { DoSql, SqlBinding, SqlRow } from "../src/Sqlite/SqlStorage.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+
+const WORKSPACE_ID = WorkspaceId.make("ws_correctness")
+
+const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
+	exec: (query: string, ...bindings: ReadonlyArray<SqlBinding>): Iterable<SqlRow> => {
+		const stmt = db.prepare(query)
+		if (stmt.columns().length > 0) {
+			return stmt.all(...bindings) as ReadonlyArray<SqlRow>
+		}
+		stmt.run(...bindings)
+		return []
+	},
+	transaction: <A>(fn: () => A): A => {
+		db.exec("BEGIN IMMEDIATE")
+		try {
+			const out = fn()
+			db.exec("COMMIT")
+			return out
+		} catch (error) {
+			db.exec("ROLLBACK")
+			throw error
+		}
+	},
+})
+
+const makeReply = (text: string): HarnessReply => ({
+	thinking: null,
+	text,
+	input_tokens: 10,
+	output_tokens: 5,
+	stop_reason: { type: "end_turn" },
+})
+
+const makeStubHarness = (
+	onRunTurn: (args: HarnessTurnInput) => Effect.Effect<HarnessReply>,
+): Harness["Service"] => ({
+	runTurn: onRunTurn,
+	interrupt: () => Effect.void,
+	storeRepositoryToken: () => Effect.void,
+	discardWorkspace: () => Effect.void,
+	eraseSession: () => Effect.void,
+})
+
+const openTestSession = (runner: SessionRunnerService, sessionId: SessionId) =>
+	runner.openSession({
+		session_id: sessionId,
+		workspace_id: WORKSPACE_ID,
+		agent_id: "agnt_test",
+		agent_version: 1,
+		environment_id: "env_test",
+		harness: "pi",
+		model: "openai/gpt-4o-mini",
+		title: "Correctness Test",
+		metadata_json: "{}",
+		resources: [],
+		mcp_server_credentials: [],
+		machine_credentials: [],
+		vault_ids: [],
+	})
+
+const makeIsolatedRunner = (
+	sessionClientLayer: Layer.Layer<SessionClient>,
+	tenantClientLayer: ReturnType<typeof makeTenantClientMemory>["layer"],
+	harness: Harness["Service"],
+) =>
+	Effect.gen(function* () {
+		const scope = yield* Scope.make()
+		const layer = SessionRunnerLive.pipe(
+			Layer.provide([
+				sessionClientLayer,
+				tenantClientLayer,
+				SessionEventBusLive,
+				Layer.succeed(Harness, harness),
+			]),
+		)
+		const services = yield* Layer.buildWithScope(layer, scope)
+		const runner = yield* SessionRunner.pipe(Effect.provide(services))
+		return { runner, scope }
+	})
+
+const waitUntilCondition = (
+	check: () => boolean,
+	label: string,
+	timeoutMs = 5000,
+): Effect.Effect<void> =>
+	Effect.gen(function* () {
+		const deadline = (yield* Clock.currentTimeMillis) + timeoutMs
+		while ((yield* Clock.currentTimeMillis) < deadline) {
+			if (check()) {
+				return
+			}
+			yield* Effect.sleep("10 millis")
+		}
+		throw new Error(`Timed out waiting for: ${label}`)
+	})
+
+describe("Session correctness (cross-isolate lock, SQLite queue, autonomous recovery alarm)", () => {
+	it("serializes concurrent cross-isolate start_turn races without duplicate turn 1 or dropped messages", async () => {
+		// 1. Pure reducer contract: turnStarted is true ONLY when idle -> running for caller's runId.
+		const idle = initialSessionCoreState()
+		const winner = reduceSession(idle, { type: "start_turn", runId: "run-winner" })
+		expect(winner.turnStarted).toBe(true)
+		expect(winner.state.status).toBe("running")
+		expect(winner.state.turn).toBe(1)
+		expect(winner.state.activeRunId).toBe("run-winner")
+
+		const loser = reduceSession(winner.state, { type: "start_turn", runId: "run-loser" })
+		expect(loser.turnStarted).toBe(false)
+		expect(loser.state.turn).toBe(1)
+		expect(loser.state.activeRunId).toBe("run-winner")
+
+		const nonStart = reduceSession(winner.state, { type: "complete_turn", stopReason: "end_turn" })
+		expect(nonStart.turnStarted).toBe(false)
+
+		// 2. Two separate SessionRunner isolates sharing one SQLite SessionDO database.
+		const db = new DatabaseSync(":memory:")
+		const sql = wrapNodeSqlite(db)
+		const fixedClock = 1_700_000_000_000
+		const store: SessionStore = makeSessionStore(sql, { now: () => fixedClock })
+		const sharedClient = makeSessionClientFromStores(() => store)
+		const sessionClientLayer = Layer.succeed(SessionClient, sharedClient)
+		const tenantMem = makeTenantClientMemory(() => fixedClock)
+
+		const turn1Started = Latch.makeUnsafe(false)
+		const releaseTurn1 = Latch.makeUnsafe(false)
+		const executedTurns: Array<{
+			readonly turn: number
+			readonly input: ReadonlyArray<string>
+		}> = []
+
+		const harness = makeStubHarness((args) =>
+			Effect.gen(function* () {
+				executedTurns.push({ turn: args.turn, input: args.input })
+				if (args.turn === 1) {
+					yield* turn1Started.open
+					yield* releaseTurn1.await
+				}
+				return makeReply(`Echo: ${args.input.join(" + ")}`)
+			}),
+		)
+
+		const sessionId = SessionId.make("sesn_race_01")
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const isoA = yield* makeIsolatedRunner(sessionClientLayer, tenantMem.layer, harness)
+					const isoB = yield* makeIsolatedRunner(sessionClientLayer, tenantMem.layer, harness)
+					try {
+						yield* openTestSession(isoA.runner, sessionId)
+
+						const [resA, resB] = yield* Effect.all(
+							[
+								isoA.runner.sendUserMessage({
+									session_id: sessionId,
+									workspace_id: WORKSPACE_ID,
+									text: "M1",
+								}),
+								isoB.runner.sendUserMessage({
+									session_id: sessionId,
+									workspace_id: WORKSPACE_ID,
+									text: "M2",
+								}),
+							],
+							{ concurrency: "unbounded" },
+						)
+
+						expect(resA.status).toBe("ok")
+						expect(resB.status).toBe("ok")
+						if (resA.status !== "ok" || resB.status !== "ok") {
+							throw new Error("Expected both user messages to be accepted")
+						}
+
+						// Exactly one isolate wins turn 1; the other queues into turn 2.
+						const results = [resA, resB]
+						const starters = results.filter((r) => r.started)
+						const queuers = results.filter((r) => !r.started)
+						expect(starters).toHaveLength(1)
+						expect(queuers).toHaveLength(1)
+						expect(starters[0]?.turn).toBe(1)
+						expect(queuers[0]?.turn).toBe(2)
+
+						yield* turn1Started.await
+
+						// Event log must NEVER append both messages under turn 1.
+						const userMessages = store
+							.listEvents({ types: ["user.message"] })
+							.data.map((row) => ({ turn: row.turn, eventId: row.eventId }))
+						expect(userMessages.map((m) => m.turn).toSorted((a, b) => a - b)).toEqual([1, 2])
+
+						// Queued message must live in SQLite pending_inputs (NOT isolate RAM).
+						const pendingRow = db.prepare("SELECT COUNT(*) AS c FROM pending_inputs").get() as {
+							readonly c: number
+						}
+						expect(pendingRow.c).toBe(1)
+
+						// Active runId must be collision-free UUID (not timestamp-based).
+						const runRow = db.prepare("SELECT run_id, status FROM runs WHERE turn = 1").get() as
+							| { readonly run_id: string; readonly status: string }
+							| undefined
+						expect(runRow).toBeDefined()
+						expect(runRow?.status).toBe("running")
+						expect(runRow?.run_id).toMatch(
+							/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu,
+						)
+
+						// Release Turn 1 -> winning isolate drains Turn 2 automatically from SQLite.
+						yield* releaseTurn1.open
+						yield* waitUntilCondition(() => {
+							const s = store.getState()
+							return s.status === "idle" && s.turn === 2
+						}, "turn 2 to settle idle after draining SQLite pending_inputs")
+
+						expect(executedTurns).toHaveLength(2)
+						expect(executedTurns[0]?.turn).toBe(1)
+						expect(executedTurns[1]?.turn).toBe(2)
+						expect(executedTurns.flatMap((t) => t.input).toSorted()).toEqual(["M1", "M2"])
+
+						const pendingAfter = db.prepare("SELECT COUNT(*) AS c FROM pending_inputs").get() as {
+							readonly c: number
+						}
+						expect(pendingAfter.c).toBe(0)
+					} finally {
+						yield* releaseTurn1.open
+						yield* Scope.close(isoA.scope, Exit.void)
+						yield* Scope.close(isoB.scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+		}
+	})
+
+	it("persists cross-isolate queued messages in SQLite, drains on completion, and records zero false strikes on ensureTurnActive", async () => {
+		const db = new DatabaseSync(":memory:")
+		const sql = wrapNodeSqlite(db)
+		const nowMs = 1_700_000_100_000
+		const store: SessionStore = makeSessionStore(sql, { now: () => nowMs })
+		const sharedClient = makeSessionClientFromStores(() => store)
+		const sessionClientLayer = Layer.succeed(SessionClient, sharedClient)
+		const tenantMem = makeTenantClientMemory(() => nowMs)
+
+		const turn1Started = Latch.makeUnsafe(false)
+		const releaseTurn1 = Latch.makeUnsafe(false)
+		const executedTurns: Array<{
+			readonly turn: number
+			readonly input: ReadonlyArray<string>
+		}> = []
+
+		const harness = makeStubHarness((args) =>
+			Effect.gen(function* () {
+				executedTurns.push({ turn: args.turn, input: args.input })
+				if (args.turn === 1) {
+					yield* turn1Started.open
+					yield* releaseTurn1.await
+				}
+				return makeReply(`Done: ${args.input.join(" + ")}`)
+			}),
+		)
+
+		const sessionId = SessionId.make("sesn_queue_strikes_01")
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const isoA = yield* makeIsolatedRunner(sessionClientLayer, tenantMem.layer, harness)
+					const isoB = yield* makeIsolatedRunner(sessionClientLayer, tenantMem.layer, harness)
+					try {
+						yield* openTestSession(isoA.runner, sessionId)
+
+						const m1 = yield* isoA.runner.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "M1",
+						})
+						expect(m1.status).toBe("ok")
+						if (m1.status === "ok") {
+							expect(m1.started).toBe(true)
+							expect(m1.turn).toBe(1)
+						}
+						yield* turn1Started.await
+
+						// Isolate B handles 5 HTTP reads calling ensureTurnActive while Isolate A holds Turn 1.
+						for (let i = 0; i < 5; i += 1) {
+							yield* isoB.runner.ensureTurnActive(sessionId, WORKSPACE_ID)
+						}
+
+						// Isolate B also accepts M2 while Isolate A is still running Turn 1.
+						const m2 = yield* isoB.runner.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "M2",
+						})
+						expect(m2.status).toBe("ok")
+						if (m2.status === "ok") {
+							expect(m2.started).toBe(false)
+							expect(m2.turn).toBe(2)
+						}
+
+						// Assert 0 recovery strikes, 0 duplicate turn executions, and M2 persisted in SQLite.
+						expect(store.getState().recoveryStrikes).toEqual([])
+						expect(executedTurns).toHaveLength(1)
+						const pendingRow = db.prepare("SELECT COUNT(*) AS c FROM pending_inputs").get() as {
+							readonly c: number
+						}
+						expect(pendingRow.c).toBe(1)
+
+						// Isolate A reads queued messages directly from SQLite (not isolate RAM).
+						const queuedSeenOnA = yield* isoA.runner.getQueuedMessages(sessionId)
+						expect(queuedSeenOnA.map((m) => m.text)).toEqual(["M2"])
+
+						// Release Turn 1 on Isolate A -> Isolate A drains M2 from SQLite and completes Turn 2.
+						yield* releaseTurn1.open
+						yield* waitUntilCondition(() => {
+							const s = store.getState()
+							return s.status === "idle" && s.turn === 2
+						}, "Isolate A to drain M2 from SQLite and settle Turn 2")
+
+						expect(executedTurns).toEqual([
+							{ turn: 1, input: ["M1"] },
+							{ turn: 2, input: ["M2"] },
+						])
+						expect(store.getState().recoveryStrikes).toEqual([])
+						const pendingAfter = db.prepare("SELECT COUNT(*) AS c FROM pending_inputs").get() as {
+							readonly c: number
+						}
+						expect(pendingAfter.c).toBe(0)
+					} finally {
+						yield* releaseTurn1.open
+						yield* Scope.close(isoA.scope, Exit.void)
+						yield* Scope.close(isoB.scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+		}
+	})
+
+	it("drives autonomous SessionDO recovery alarms with alarm-only strikes, survives isolate replacement, and seals after 3 strikes in 15m", async () => {
+		const db = new DatabaseSync(":memory:")
+		const sql = wrapNodeSqlite(db)
+		let clockMs = 1_700_000_200_000
+		let scheduledAlarmAt: number | null = null
+		let activeRecoveryDriver: SessionRecoveryDriverService | undefined
+
+		const controller = makeSessionObjectController({
+			sql,
+			alarmPlatform: {
+				setAlarm: (atMs) => {
+					scheduledAlarmAt = atMs
+				},
+				deleteAlarm: () => {
+					scheduledAlarmAt = null
+				},
+			},
+			now: () => clockMs,
+			recoveryDriver: {
+				recoverSession: (sid, wid) =>
+					activeRecoveryDriver === undefined
+						? Effect.void
+						: activeRecoveryDriver.recoverSession(sid, wid),
+			},
+			recoveryTickMs: RECOVERY_TICK_INTERVAL_MS,
+		})
+
+		const sessionClientLayer = Layer.succeed(SessionClient, {
+			forSession: () => controller,
+		})
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const sessionId = SessionId.make("sesn_alarm_recovery_01")
+
+		const turn1StartedOnA = Latch.makeUnsafe(false)
+		const neverResolvesOnA = Latch.makeUnsafe(false)
+		const harnessA = makeStubHarness((args) =>
+			Effect.gen(function* () {
+				if (args.turn === 1) {
+					yield* turn1StartedOnA.open
+					yield* neverResolvesOnA.await
+				}
+				return makeReply("never-returned-from-dead-isolate")
+			}),
+		)
+
+		const recoveredTurns: Array<{
+			readonly turn: number
+			readonly input: ReadonlyArray<string>
+		}> = []
+		const harnessB = makeStubHarness((args) =>
+			Effect.sync(() => {
+				recoveredTurns.push({ turn: args.turn, input: args.input })
+				return makeReply(`Recovered: ${args.input.join(" + ")}`)
+			}),
+		)
+
+		const readRecoveryJob = () =>
+			db
+				.prepare("SELECT job_id, kind, due_at FROM alarm_jobs WHERE job_id = ?")
+				.get(RECOVERY_JOB_ID) as
+				| { readonly job_id: string; readonly kind: string; readonly due_at: number }
+				| undefined
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					// Part A: Isolate A starts Turn 1 & queues M2, then dies (scope closed, RAM discarded).
+					const isoA = yield* makeIsolatedRunner(sessionClientLayer, tenantMem.layer, harnessA)
+					yield* openTestSession(isoA.runner, sessionId)
+
+					const m1 = yield* isoA.runner.sendUserMessage({
+						session_id: sessionId,
+						workspace_id: WORKSPACE_ID,
+						text: "M1",
+					})
+					expect(m1.status).toBe("ok")
+					yield* turn1StartedOnA.await
+
+					const m2 = yield* isoA.runner.sendUserMessage({
+						session_id: sessionId,
+						workspace_id: WORKSPACE_ID,
+						text: "M2",
+					})
+					expect(m2.status).toBe("ok")
+
+					// Verify SessionDO armed RECOVERY_JOB_ID for T0 + RECOVERY_TICK_INTERVAL_MS.
+					const initialJob = readRecoveryJob()
+					expect(initialJob).toEqual({
+						job_id: RECOVERY_JOB_ID,
+						kind: RECOVERY_JOB_KIND,
+						due_at: clockMs + RECOVERY_TICK_INTERVAL_MS,
+					})
+					expect(scheduledAlarmAt).not.toBeNull()
+
+					const activeRunId = controller.store.getState().activeRunId
+					expect(activeRunId).not.toBeNull()
+
+					// Discard Isolate A completely (simulates deploy replacing isolate; zero HTTP requests arrive).
+					yield* Scope.close(isoA.scope, Exit.void)
+
+					// Spin up fresh Isolate B with empty RAM as the SessionRecoveryDriver.
+					const isoB = yield* makeIsolatedRunner(sessionClientLayer, tenantMem.layer, harnessB)
+					try {
+						activeRecoveryDriver = {
+							recoverSession: (sid, wid) =>
+								isoB.runner.recoverSessionFromAlarm(SessionId.make(sid), WorkspaceId.make(wid)),
+						}
+
+						// Heartbeat refreshed at T0 + 15s -> firing scheduled RECOVERY_JOB_KIND at T0 + 30s
+						// sees fresh heartbeat (< 30s), records 0 strikes, and reschedules to T0 + 45s.
+						clockMs += 15_000
+						const heartbeatOk = yield* controller.heartbeatRun(activeRunId!)
+						expect(heartbeatOk).toBe(true)
+
+						clockMs += 15_000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						expect(controller.store.getState().recoveryStrikes).toEqual([])
+						expect(recoveredTurns).toEqual([])
+						expect(readRecoveryJob()?.due_at).toBe(clockMs + 15_000)
+
+						// Advance to T0 + 45s (heartbeat now stale >= 30s) and fire alarm:
+						// records 1 strike, drives recovery on fresh Isolate B, recovers Turn 1,
+						// AND drains M2 from SQLite pending_inputs into Turn 2 with ZERO HTTP requests!
+						clockMs += 15_000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+
+						yield* waitUntilCondition(() => {
+							const s = controller.store.getState()
+							return s.status === "idle" && s.turn === 2
+						}, "SessionDO alarm to recover Turn 1 and drain M2 into Turn 2 on fresh Isolate B")
+
+						expect(recoveredTurns).toEqual([
+							{ turn: 1, input: ["M1"] },
+							{ turn: 2, input: ["M2"] },
+						])
+						const pendingAfter = db.prepare("SELECT COUNT(*) AS c FROM pending_inputs").get() as {
+							readonly c: number
+						}
+						expect(pendingAfter.c).toBe(0)
+						expect(readRecoveryJob()).toBeUndefined()
+
+						// Part B: 3 stale recovery alarms within 15 minutes seal with recovery_exhausted.
+						activeRecoveryDriver = undefined
+						const hungHarness = makeStubHarness(() => Effect.never)
+						const isoHung = yield* makeIsolatedRunner(
+							sessionClientLayer,
+							tenantMem.layer,
+							hungHarness,
+						)
+						try {
+							const m3 = yield* isoHung.runner.sendUserMessage({
+								session_id: sessionId,
+								workspace_id: WORKSPACE_ID,
+								text: "M3-crash-loop",
+							})
+							expect(m3.status).toBe("ok")
+							yield* waitUntilCondition(
+								() => controller.store.getDetails().open_model_request_id !== null,
+								"Turn 3 open_model_request_id to be recorded",
+							)
+						} finally {
+							// Crash the hung isolate before firing 3 stale recovery ticks.
+							yield* Scope.close(isoHung.scope, Exit.void)
+						}
+
+						// Strike 1
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						expect(controller.store.getState().recoveryStrikes).toHaveLength(1)
+						expect(controller.store.getState().status).toBe("running")
+
+						// Strike 2
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						expect(controller.store.getState().recoveryStrikes).toHaveLength(2)
+						expect(controller.store.getState().status).toBe("running")
+
+						// Strike 3 -> seals directly in SessionDO even with no recovery driver!
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						const sealedState = controller.store.getState()
+						expect(sealedState.status).toBe("idle")
+						expect(sealedState.lastStopReason).toBe("recovery_exhausted")
+						expect(sealedState.recoveryStrikes).toHaveLength(3)
+						expect(controller.store.getDetails().open_model_request_id).toBeNull()
+						expect(readRecoveryJob()).toBeUndefined()
+
+						const events = controller.store.listEvents({ limit: 200 }).data
+						const turn3Error = events.findLast((e) => e.turn === 3 && e.type === "session.error")
+						const turn3Idle = events.findLast(
+							(e) => e.turn === 3 && e.type === "session.status_idle",
+						)
+						expect(turn3Error).toBeDefined()
+						expect(JSON.parse(turn3Error!.payloadJson)).toMatchObject({
+							type: "session.error",
+							error: { type: "recovery_exhausted" },
+						})
+						expect(turn3Idle).toBeDefined()
+						expect(JSON.parse(turn3Idle!.payloadJson)).toMatchObject({
+							type: "session.status_idle",
+							stop_reason: { type: "retries_exhausted" },
+						})
+						expect(controller.store.countPendingOutbox()).toBeGreaterThan(0)
+					} finally {
+						yield* Scope.close(isoB.scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+		}
+	})
+})

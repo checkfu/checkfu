@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import { ApiCalls } from "../src/Api.ts"
 import { SessionHostCalls } from "../src/Harness/SessionHostCalls.ts"
 import {
+	SessionPendingInputPayload,
 	SessionStatusSyncOutboxPayload,
 	SessionUsageSettlementOutboxPayload,
 } from "../src/Session/SessionStore.ts"
@@ -150,6 +151,7 @@ describe("Cross-object RPC payload schemas", () => {
 			violations.push(...findCodeDerivedDefaults(schema.ast, `WEBHOOK_FANOUT_PAYLOADS.${name}`))
 		}
 		violations.push(
+			...findCodeDerivedDefaults(SessionPendingInputPayload.ast, "SessionPendingInput"),
 			...findCodeDerivedDefaults(SessionStatusSyncOutboxPayload.ast, "SessionOutbox.status_sync"),
 			...findCodeDerivedDefaults(
 				SessionUsageSettlementOutboxPayload.ast,

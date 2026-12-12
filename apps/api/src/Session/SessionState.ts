@@ -21,12 +21,21 @@ export type SessionLifecycleStatus = "idle" | "running" | "paused" | "terminated
 /** Terminal reason explaining why a session turn stopped. */
 export type SessionStopReason =
 	| "end_turn"
+	| "refusal"
 	| "budget_reached"
 	| "budget_unavailable"
 	| "max_steps"
 	| "interrupted"
 	| "recovery_exhausted"
 	| "error"
+
+/** Returns true when queued `pending_inputs` should auto-drain after a turn stops with `reason`. */
+export const isAutoDrainableStopReason = (reason: SessionStopReason | null): boolean =>
+	reason === null ||
+	reason === "end_turn" ||
+	reason === "interrupted" ||
+	reason === "error" ||
+	reason === "recovery_exhausted"
 
 /** Actual-spend counters and limits tracked inside `SessionCoreState`. */
 export interface SessionSpendState {
@@ -152,9 +161,10 @@ export type SessionAction =
 	| { readonly type: "interrupt_turn" }
 	| { readonly type: "archive" }
 
-/** Transition output produced by `reduceSession`, including runaway-abort and interruption flags. */
+/** Transition output produced by `reduceSession`, including turn-claim, runaway-abort, and interruption flags. */
 export interface SessionTransitionResult {
 	readonly state: SessionCoreState
+	readonly turnStarted: boolean
 	readonly abortedForRunawaySpend: boolean
 	readonly interruptedToolCallIds: ReadonlyArray<string>
 	readonly failedByRecoveryExhaustion: boolean
@@ -167,6 +177,7 @@ export const reduceSession = (
 ): SessionTransitionResult => {
 	const unchanged = (next: SessionCoreState): SessionTransitionResult => ({
 		state: next,
+		turnStarted: false,
 		abortedForRunawaySpend: false,
 		interruptedToolCallIds: [],
 		failedByRecoveryExhaustion: false,
@@ -188,7 +199,7 @@ export const reduceSession = (
 				return unchanged(state)
 			}
 			const nextInputs = state.pendingInputs.length > 0 ? state.pendingInputs.slice(1) : []
-			return unchanged({
+			const nextState: SessionCoreState = {
 				...state,
 				status: "running",
 				turn: state.turn + 1,
@@ -198,7 +209,14 @@ export const reduceSession = (
 				pendingActionCallIds: [],
 				pendingInputs: nextInputs,
 				lastStopReason: null,
-			})
+			}
+			return {
+				state: nextState,
+				turnStarted: nextState.activeRunId === action.runId,
+				abortedForRunawaySpend: false,
+				interruptedToolCallIds: [],
+				failedByRecoveryExhaustion: false,
+			}
 		}
 
 		case "tool_started":
@@ -311,6 +329,7 @@ export const reduceSession = (
 							lastStopReason: "budget_reached",
 						}
 					: { ...state, spend: nextSpend },
+				turnStarted: false,
 				abortedForRunawaySpend: runaway,
 				interruptedToolCallIds: runaway ? state.openToolCalls.map((c) => c.callId) : [],
 				failedByRecoveryExhaustion: false,
@@ -337,6 +356,7 @@ export const reduceSession = (
 							lastStopReason: "budget_reached",
 						}
 					: { ...state, spend: nextSpend },
+				turnStarted: false,
 				abortedForRunawaySpend: wasRunning,
 				interruptedToolCallIds: wasRunning ? state.openToolCalls.map((c) => c.callId) : [],
 				failedByRecoveryExhaustion: false,
@@ -365,6 +385,7 @@ export const reduceSession = (
 							openToolCalls: [],
 							recoveryStrikes: outcome.strikes,
 						},
+				turnStarted: false,
 				abortedForRunawaySpend: false,
 				interruptedToolCallIds,
 				failedByRecoveryExhaustion: outcome.exhausted,
@@ -393,6 +414,7 @@ export const reduceSession = (
 					pendingActionCallIds: [],
 					lastStopReason: "interrupted",
 				},
+				turnStarted: false,
 				abortedForRunawaySpend: false,
 				interruptedToolCallIds,
 				failedByRecoveryExhaustion: false,
@@ -409,6 +431,7 @@ export const reduceSession = (
 					pendingActionCallIds: [],
 					pendingInputs: [],
 				},
+				turnStarted: false,
 				abortedForRunawaySpend: false,
 				interruptedToolCallIds: state.openToolCalls.map((c) => c.callId),
 				failedByRecoveryExhaustion: false,

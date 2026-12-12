@@ -70,10 +70,11 @@ import { ArtifactObjectsLive, ArtifactStoreR2 } from "./Artifacts/ArtifactObject
 import { FileBytesLive } from "./Files/FileBytesLive.ts"
 import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
 import { RepoClientLive } from "./Repo/RepoClient.ts"
-import { SessionDOLive } from "./Session/Session.do.ts"
+import { SessionDOLive, SessionRecoveryDriver } from "./Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
 import { SessionEventBusLive } from "./Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "./Session/SessionRunner.ts"
+import type { SessionRunnerService } from "./Session/SessionRunner.ts"
 import { TenantClientLive } from "./Tenant/TenantClient.ts"
 import {
 	TenantAuditStore,
@@ -169,10 +170,29 @@ const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
 
 const WorkflowCodeLive = AutomationCodeLive.pipe(Layer.provide(TenantClientLive))
 
+let recoveryRunner: SessionRunnerService | undefined
+
+const SessionRecoveryDriverLive = Layer.succeed(SessionRecoveryDriver, {
+	recoverSession: (sessionId, workspaceId) =>
+		Effect.suspend(() => {
+			if (recoveryRunner === undefined) {
+				return Effect.die(
+					new Error("SessionRunner is not initialized yet for alarm-driven session recovery."),
+				)
+			}
+			return recoveryRunner.recoverSessionFromAlarm(
+				DomainSessionId.make(sessionId),
+				WorkspaceId.make(workspaceId),
+			)
+		}),
+})
+
 const SessionClientRuntimeLive = SessionClientLive.pipe(
 	Layer.provide(
 		SessionDOLive.pipe(
 			Layer.provide(TenantClientLive),
+			Layer.provide(SessionRecoveryDriverLive),
+			Layer.provide(SessionEventBusLive),
 			Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 			Layer.provide(PlacedObjectHost),
 		),
@@ -363,6 +383,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		return yield* Effect.die(new Error("ApiWorker requires an owning instance Scope."))
 	}
 	const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
+	recoveryRunner = yield* SessionRunner.pipe(Effect.provide(services))
 	const runtime = yield* Cloudflare.Worker
 	const handler = yield* makeApiHandler.pipe(
 		Scope.provide(scope),

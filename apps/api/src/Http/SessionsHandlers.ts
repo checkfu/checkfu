@@ -1250,7 +1250,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		) {
 			const session = yield* existing(id)
 			const running = session.status === "running"
-			const pendingQueue = running ? runner.getQueuedMessages(id) : []
+			const pendingQueue = running ? yield* runner.getQueuedMessages(id) : []
 			const queuedEventIds = new Set(pendingQueue.map((m) => m.event_id))
 			const joining = running
 				? messages.filter(

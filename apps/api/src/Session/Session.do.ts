@@ -1,14 +1,27 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { submittedSessionEventId } from "@checkfu/domain/Session"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
+import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import { SessionEventBus } from "./SessionEventBus.ts"
+import type { SessionEventBusService } from "./SessionEventBus.ts"
+import {
+	EMPTY_MODEL_USAGE,
+	EMPTY_PREVIEW_STATE,
+	decodeSessionExtendedContext,
+} from "./SessionSnapshotCodec.ts"
+import { RECOVERY_TICK_INTERVAL_MS, isAutoDrainableStopReason } from "./SessionState.ts"
 import type {
 	ContainerRebuildSeed,
 	JournalStepSummary,
@@ -23,7 +36,9 @@ import {
 } from "./SessionStore.ts"
 import type {
 	ChildSessionRecord,
+	DrainPendingInputsResult,
 	OutboxFlushResult,
+	PendingInputRow,
 	SessionDetailsRecord,
 	SessionEventPage,
 	SessionEventRow,
@@ -34,16 +49,43 @@ import type {
 	SessionOutboxItem,
 	SessionOutputRecord,
 	SessionSnapshot,
+	SessionSpilloverR2Port,
 	SessionStore,
 	SessionToolConfirmationRecord,
 	SessionUsageSummaryRecord,
+	SubmitUserInputRequest,
+	SubmitUserInputResult,
 } from "./SessionStore.ts"
 
-const RECOVERY_JOB_KIND = "session_recovery_tick"
+/** Stable `alarm_jobs.job_id` for a session's autonomous recovery tick alarm. */
+export const RECOVERY_JOB_ID = "session:recovery-tick"
+/** Stable `alarm_jobs.kind` for a session's autonomous recovery tick alarm. */
+export const RECOVERY_JOB_KIND = "session_recovery_tick"
+
 const OUTBOX_FLUSH_JOB_ID = "session:tenant-outbox-flush"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
 const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
+const PENDING_DRAIN_RECOVERY_DELAY_MS = 5000
+const RECOVERY_EXHAUSTED_MESSAGE =
+	"The run was sealed after 3 crash recovery strikes within 15 minutes."
+
+/** Configurable interval in milliseconds for `SessionDO` recovery ticks (defaults to `RECOVERY_TICK_INTERVAL_MS`). */
+export const SessionRecoveryTickMs = Context.Reference<number>(
+	"@checkfu/api/Session/SessionRecoveryTickMs",
+	{ defaultValue: () => RECOVERY_TICK_INTERVAL_MS },
+)
+
+/** Service interface invoked by `SessionDO` alarms to resume stale runs or drain pending inputs. */
+export interface SessionRecoveryDriverService {
+	readonly recoverSession: (sessionId: string, workspaceId: string) => Effect.Effect<void>
+}
+
+/** Effect service tag providing alarm-driven session recovery to `SessionDO`. */
+export class SessionRecoveryDriver extends Context.Service<
+	SessionRecoveryDriver,
+	SessionRecoveryDriverService
+>()("@checkfu/api/Session/SessionRecoveryDriver") {}
 
 /** RPC surface exposed by a per-session `SessionDO` Durable Object. */
 export type SessionObjectShape = {
@@ -66,6 +108,13 @@ export type SessionObjectShape = {
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
+	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
+	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
+	readonly countPendingInputs: () => Effect.Effect<number>
+	readonly drainPendingInputs: (input: {
+		readonly runId: string
+	}) => Effect.Effect<DrainPendingInputsResult>
+	readonly heartbeatRun: (runId: string) => Effect.Effect<boolean>
 	readonly appendEvent: (input: {
 		readonly eventId: string
 		readonly turn: number
@@ -184,6 +233,491 @@ export type SessionObjectShape = {
 	readonly erase: () => Effect.Effect<void>
 }
 
+/** Configuration accepted by `makeSessionObjectController` for live `SessionDO` instances and tests. */
+export interface SessionObjectControllerOptions {
+	readonly sql: DoSql
+	readonly alarmPlatform: AlarmPlatformPort
+	readonly now?: () => number
+	readonly spillover?: SessionSpilloverR2Port
+	readonly tenants?: TenantClientService
+	readonly recoveryDriver?: SessionRecoveryDriverService
+	readonly eventBus?: SessionEventBusService
+	readonly recoveryTickMs?: number
+	readonly waitUntil?: (promise: Promise<unknown>) => void
+	readonly runEffect?: <A>(effect: Effect.Effect<A>) => Promise<A>
+}
+
+/** Controller exposing `SessionObjectShape` plus direct alarm execution and store access. */
+export type SessionObjectController = SessionObjectShape & {
+	readonly fireAlarm: (atMs?: number) => Promise<void>
+	readonly store: SessionStore
+}
+
+/**
+ * Constructs the full `SessionObjectShape` and alarm-driven recovery controller over a SQLite
+ * `DoSql` handle, alarm platform port, and optional tenant/spillover/recovery collaborators.
+ */
+export const makeSessionObjectController = (
+	options: SessionObjectControllerOptions,
+): SessionObjectController => {
+	const recoveryTickMs = Math.max(1, options.recoveryTickMs ?? RECOVERY_TICK_INTERVAL_MS)
+	const runEffect =
+		options.runEffect ?? (<A>(effect: Effect.Effect<A>) => Effect.runPromise(effect))
+	const readNow = (fallbackClock: Effect.Effect<number>): Effect.Effect<number> =>
+		options.now !== undefined ? Effect.sync(options.now) : fallbackClock
+
+	let storeInstance: SessionStore | undefined
+	let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
+	let outboxAlarmArmed = false
+	let recoveryAlarmArmed = false
+
+	const store = () =>
+		(storeInstance ??= makeSessionStore(options.sql, {
+			...(options.spillover === undefined ? {} : { spillover: options.spillover }),
+			...(options.now === undefined ? {} : { now: options.now }),
+		}))
+
+	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, options.alarmPlatform))
+
+	const scheduleOutboxFlush = async (nowMs: number, delayMs = OUTBOX_INITIAL_DELAY_MS) => {
+		if (outboxAlarmArmed && delayMs === OUTBOX_INITIAL_DELAY_MS) {
+			return
+		}
+		await alarms().schedule({
+			jobId: OUTBOX_FLUSH_JOB_ID,
+			kind: OUTBOX_JOB_KIND,
+			dueAt: nowMs + delayMs,
+			policy: "retry",
+		})
+		outboxAlarmArmed = true
+	}
+
+	const scheduleRecoveryAlarm = async (dueAt: number) => {
+		await alarms().schedule({
+			jobId: RECOVERY_JOB_ID,
+			kind: RECOVERY_JOB_KIND,
+			dueAt,
+			policy: "retry",
+		})
+		recoveryAlarmArmed = true
+	}
+
+	const cancelRecoveryAlarm = async () => {
+		recoveryAlarmArmed = false
+		await alarms().cancel(RECOVERY_JOB_ID)
+	}
+
+	const syncNonRunningRecoveryAlarm = async (nowMs: number, state: SessionCoreState) => {
+		const currentStore = store()
+		if (
+			state.status === "idle" &&
+			isAutoDrainableStopReason(state.lastStopReason) &&
+			currentStore.countPendingInputs() > 0
+		) {
+			await scheduleRecoveryAlarm(nowMs + Math.min(recoveryTickMs, PENDING_DRAIN_RECOVERY_DELAY_MS))
+			return
+		}
+		await cancelRecoveryAlarm()
+	}
+
+	const publishEventIfBus = async (sessionId: string, row: SessionEventRow) => {
+		if (options.eventBus === undefined) {
+			return
+		}
+		await runEffect(options.eventBus.publish(sessionId, row).pipe(Effect.ignore))
+	}
+
+	const invokeRecoveryDriver = async (sessionId: string, workspaceId: string) => {
+		if (options.recoveryDriver === undefined) {
+			return
+		}
+		const effect = options.recoveryDriver.recoverSession(sessionId, workspaceId)
+		const retained =
+			options.waitUntil === undefined
+				? effect
+				: effect.pipe(Effect.provideService(BackgroundWaitUntil, options.waitUntil))
+		await runEffect(retained)
+	}
+
+	const sealRecoveryExhausted = async (
+		currentStore: SessionStore,
+		snapshot: SessionSnapshot,
+	): Promise<void> => {
+		const { meta, state, details } = snapshot
+		const turn = state.turn
+		const segment = Math.max(1, details.model_requests_started)
+		const openRequestId = details.open_model_request_id
+		const pendingConfirmations = currentStore.listPendingToolConfirmations(turn)
+		const cancelledIds: Array<string> = []
+		for (const call of pendingConfirmations) {
+			currentStore.resolveToolConfirmation({ id: call.id, status: "cancelled" })
+			cancelledIds.push(call.tool_use_id)
+		}
+		if (openRequestId !== null) {
+			const reqEndRow = await currentStore.appendEvent({
+				eventId: submittedSessionEventId(meta.sessionId, `req-end:${turn}:${segment}`),
+				turn,
+				type: "span.model_request_end",
+				payload: {
+					type: "span.model_request_end",
+					turn,
+					request_seq: segment,
+					model_request_start_id: openRequestId,
+					model_usage: EMPTY_MODEL_USAGE,
+					is_error: true,
+				},
+			})
+			await publishEventIfBus(meta.sessionId, reqEndRow)
+		}
+		const errRow = await currentStore.appendEvent({
+			eventId: submittedSessionEventId(meta.sessionId, `err:${turn}:${segment}`),
+			turn,
+			type: "session.error",
+			payload: {
+				type: "session.error",
+				turn,
+				error: {
+					type: "recovery_exhausted",
+					message: RECOVERY_EXHAUSTED_MESSAGE,
+					retry_status: { type: "exhausted" },
+				},
+			},
+		})
+		await publishEventIfBus(meta.sessionId, errRow)
+		const preExt = decodeSessionExtendedContext(details.system_context_json)
+		currentStore.patchDetails({
+			open_model_request_id: null,
+			interrupted: false,
+			paused: false,
+		})
+		const idleRow = await currentStore.appendEvent({
+			eventId: submittedSessionEventId(meta.sessionId, `idle:${turn}:${segment}`),
+			turn,
+			type: "session.status_idle",
+			payload: {
+				type: "session.status_idle",
+				turn,
+				stop_reason: { type: "retries_exhausted" },
+				...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
+				usage: preExt.turn_usage,
+			},
+		})
+		await publishEventIfBus(meta.sessionId, idleRow)
+		const refreshedDetails = currentStore.getDetails()
+		const refreshedExt = decodeSessionExtendedContext(refreshedDetails.system_context_json)
+		currentStore.patchDetails({
+			system_context_json: JSON.stringify({
+				...refreshedExt,
+				preview: {
+					...EMPTY_PREVIEW_STATE,
+					stopped_request_id: openRequestId ?? refreshedExt.preview.stopped_request_id,
+				},
+				turn_completed_at: {
+					...(refreshedExt.turn_completed_at ?? {}),
+					[String(turn)]: refreshedExt.turn_completed_at?.[String(turn)] ?? idleRow.createdAt,
+				},
+			}),
+		})
+	}
+
+	const deliverOutboxItem = async (
+		tenantClient: TenantClientService,
+		item: SessionOutboxItem,
+	): Promise<void> => {
+		if (item.kind === "usage_settlement") {
+			const payload = decodeSessionUsageSettlementOutboxPayload(item.payloadJson)
+			await runEffect(
+				tenantClient.forTenant(payload.workspaceId).recordUsageLedgerRow({
+					id: payload.requestId,
+					workspace_id: payload.workspaceId,
+					session_id: payload.sessionId,
+					agent_id: payload.agentId,
+					model: payload.model,
+					input_tokens: payload.inputTokens,
+					output_tokens: payload.outputTokens,
+					total_tokens: payload.totalTokens,
+					cost_micro_usd: payload.costMicroUsd ?? 0,
+					occurred_at_ms: payload.settledAt,
+				}),
+			)
+			return
+		}
+		const payload = decodeSessionStatusSyncOutboxPayload(item.payloadJson)
+		await runEffect(
+			tenantClient.forTenant(payload.workspaceId).recordListingRows(
+				[
+					{
+						kind: "session",
+						id: payload.sessionId,
+						workspace_id: payload.workspaceId,
+						created_at: payload.syncedAt,
+						agent_id: null,
+						status: payload.status === "terminated" ? 1 : 0,
+						resource_created_at: null,
+						resource_name_search: null,
+						resource_name_version: null,
+						session_agent_version: null,
+						session_title_search: null,
+						file_name_search: null,
+						file_session_id: null,
+						deployment_id: null,
+						run_trigger: null,
+						run_has_error: null,
+						run_status: null,
+						session_status: payload.status,
+						session_status_seq: payload.syncedAt,
+						session_requires_action: null,
+					},
+				],
+				[],
+			),
+		)
+	}
+
+	const drainTenantOutbox = async (nowMs: number): Promise<OutboxFlushResult> => {
+		const currentStore = store()
+		if (options.tenants === undefined) {
+			return {
+				attempted: 0,
+				flushed: 0,
+				failed: 0,
+				stuck: 0,
+				remaining: currentStore.countPendingOutbox(),
+				maxLagMs: 0,
+			}
+		}
+		const tenantClient = options.tenants
+		return currentStore.flushTenantOutbox((item) => deliverOutboxItem(tenantClient, item), nowMs)
+	}
+
+	const handleRecoveryTick = async (nowMs: number): Promise<void> => {
+		recoveryAlarmArmed = false
+		const currentStore = store()
+		const snapshot = currentStore.getSnapshot()
+		if (snapshot === null) {
+			return
+		}
+		const { meta, state, details } = snapshot
+		if (
+			details.deleted ||
+			details.archived ||
+			state.status === "terminated" ||
+			state.status === "paused" ||
+			details.paused
+		) {
+			return
+		}
+
+		// Case 1: idle with undrained pending inputs (completing isolate crashed before draining).
+		if (state.status === "idle") {
+			if (!isAutoDrainableStopReason(state.lastStopReason)) {
+				return
+			}
+			const pendingCount = currentStore.countPendingInputs()
+			if (pendingCount === 0) {
+				return
+			}
+			await invokeRecoveryDriver(meta.sessionId, meta.tenantId)
+			const afterState = currentStore.getState()
+			if (afterState.status === "idle" && currentStore.countPendingInputs() > 0) {
+				await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+			}
+			return
+		}
+
+		// status === "running": inspect active run heartbeat.
+		const activeRun = currentStore.getActiveRunHeartbeat()
+		const lastHeartbeatAt = activeRun?.lastHeartbeatAt ?? meta.updatedAt
+
+		// Case 2: heartbeat is fresh -> healthy isolate, record 0 strikes and reschedule.
+		if (nowMs - lastHeartbeatAt < recoveryTickMs) {
+			const minDelay = Math.min(1000, recoveryTickMs)
+			await scheduleRecoveryAlarm(Math.max(nowMs + minDelay, lastHeartbeatAt + recoveryTickMs))
+			return
+		}
+
+		// Case 3: heartbeat is stale -> record ONE recovery_strike right here (alarm-only strikes).
+		const strike = currentStore.applyAction({ type: "recovery_strike", atMs: nowMs }, nowMs)
+		if (strike.failedByRecoveryExhaustion) {
+			await sealRecoveryExhausted(currentStore, snapshot)
+			if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+				await scheduleOutboxFlush(nowMs)
+			}
+			await cancelRecoveryAlarm()
+			return
+		}
+
+		// Strike 1 or 2: bump heartbeat, reschedule next tick, and drive recovery.
+		currentStore.touchActiveRunHeartbeat(nowMs)
+		await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+		if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+			await scheduleOutboxFlush(nowMs)
+		}
+		await invokeRecoveryDriver(meta.sessionId, meta.tenantId)
+	}
+
+	const fireAlarm = async (atMs?: number): Promise<void> => {
+		const nowMs = atMs ?? (options.now !== undefined ? options.now() : Date.now())
+		const currentAlarms = alarms()
+		await currentAlarms.runDue(nowMs, {
+			[RECOVERY_JOB_KIND]: async () => {
+				await handleRecoveryTick(nowMs)
+			},
+			[OUTBOX_JOB_KIND]: async () => {
+				outboxAlarmArmed = false
+				const report = await drainTenantOutbox(nowMs)
+				if (report.remaining > 0) {
+					await scheduleOutboxFlush(nowMs, OUTBOX_RETRY_DELAY_MS)
+				}
+			},
+		})
+	}
+
+	const shape: SessionObjectShape = {
+		init: (input) => Effect.sync(() => store().initSession(input)),
+		getMeta: () => Effect.sync(() => store().getMeta()),
+		getState: () => Effect.sync(() => store().getState()),
+		getSnapshot: () => Effect.sync(() => store().getSnapshot()),
+		applyAction: (action) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const result = currentStore.applyAction(action, nowMs)
+					if (
+						result.turnStarted ||
+						(action.type === "resume_action" && result.state.status === "running")
+					) {
+						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+					} else if (
+						result.state.status !== "running" &&
+						(recoveryAlarmArmed ||
+							action.type === "complete_turn" ||
+							action.type === "interrupt_turn" ||
+							action.type === "pause_for_action" ||
+							action.type === "archive" ||
+							result.abortedForRunawaySpend ||
+							result.failedByRecoveryExhaustion)
+					) {
+						await syncNonRunningRecoveryAlarm(nowMs, result.state)
+					}
+					if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+						await scheduleOutboxFlush(nowMs)
+					}
+					return result
+				}),
+			),
+		submitUserInput: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const result = await currentStore.submitUserInput(input, nowMs)
+					if (result.status === "started") {
+						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+						if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+							await scheduleOutboxFlush(nowMs)
+						}
+					}
+					return result
+				}),
+			),
+		listPendingInputs: () => Effect.sync(() => store().listPendingInputs()),
+		countPendingInputs: () => Effect.sync(() => store().countPendingInputs()),
+		drainPendingInputs: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const result = currentStore.drainPendingInputs(input, nowMs)
+					if (result.claimed) {
+						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
+						if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+							await scheduleOutboxFlush(nowMs)
+						}
+					}
+					return result
+				}),
+			),
+		heartbeatRun: (runId) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.sync(() => store().heartbeatRun(runId, nowMs)),
+			),
+		appendEvent: (input) => Effect.promise(() => store().appendEvent(input)),
+		listEvents: (opts) => Effect.sync(() => store().listEvents(opts)),
+		getLatestSeq: () => Effect.sync(() => store().getLatestSeq()),
+		recordStep: (input) => Effect.promise(() => store().recordStep(input)),
+		rebuildSeedForContainer: (maxRecentSteps) =>
+			Effect.sync(() => store().rebuildSeedForContainer(maxRecentSteps)),
+		exportForkSnapshot: (atSeq) => Effect.sync(() => store().exportForkSnapshot(atSeq)),
+		importForkEvents: (events, headCommitId) =>
+			Effect.sync(() => store().importForkEvents(events, headCommitId)),
+		registerChild: (input) => Effect.sync(() => store().registerChild(input)),
+		settleChild: (childSessionId, status) =>
+			Effect.sync(() => store().settleChild(childSessionId, status)),
+		listChildren: () => Effect.sync(() => store().listChildren()),
+		receiveTenantBudgetStop: () =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const result = currentStore.applyAction({ type: "tenant_budget_stop" }, nowMs)
+					if (result.abortedForRunawaySpend || recoveryAlarmArmed) {
+						await syncNonRunningRecoveryAlarm(nowMs, result.state)
+					}
+					if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+						await scheduleOutboxFlush(nowMs)
+					}
+					return result
+				}),
+			),
+		getDetails: () => Effect.sync(() => store().getDetails()),
+		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+		putToolConfirmation: (input) => Effect.sync(() => store().putToolConfirmation(input)),
+		getToolConfirmation: (id) => Effect.sync(() => store().getToolConfirmation(id)),
+		resolveToolConfirmation: (input) => Effect.sync(() => store().resolveToolConfirmation(input)),
+		listPendingToolConfirmations: (turn) =>
+			Effect.sync(() => store().listPendingToolConfirmations(turn)),
+		putSessionOutputs: (input) => Effect.sync(() => store().putSessionOutputs(input)),
+		getSessionOutputs: (turn) => Effect.sync(() => store().getSessionOutputs(turn)),
+		listSessionOutputs: (opts) => Effect.sync(() => store().listSessionOutputs(opts)),
+		beginModelRequest: (input) => Effect.sync(() => store().beginModelRequest(input)),
+		settleModelRequest: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const currentStore = store()
+					const result = currentStore.settleModelRequest(input)
+					if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+						await scheduleOutboxFlush(nowMs)
+					}
+					return result
+				}),
+			),
+		getModelRequest: (requestId) => Effect.sync(() => store().getModelRequest(requestId)),
+		listModelRequests: (opts) => Effect.sync(() => store().listModelRequests(opts)),
+		getUsageSummary: () => Effect.sync(() => store().getUsageSummary()),
+		claimIdempotency: (input) => Effect.sync(() => store().claimIdempotency(input)),
+		flushTenantOutbox: () =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(() => drainTenantOutbox(nowMs)),
+			),
+		pendingOutboxCount: () => Effect.sync(() => store().countPendingOutbox()),
+		erase: () =>
+			Effect.promise(async () => {
+				outboxAlarmArmed = false
+				recoveryAlarmArmed = false
+				store().eraseAll()
+				if (options.alarmPlatform.deleteAlarm !== undefined) {
+					await options.alarmPlatform.deleteAlarm()
+				}
+			}),
+	}
+
+	return {
+		...shape,
+		fireAlarm,
+		get store() {
+			return store()
+		},
+	}
+}
+
 /** Durable Object binding for authoritative per-session state, events, and step journals. */
 export class SessionDO extends Cloudflare.DurableObject<SessionDO, SessionObjectShape>()(
 	"SessionDO",
@@ -196,9 +730,14 @@ export const SessionDOLive = SessionDO.make(
 			const state = yield* Cloudflare.DurableObjectState
 			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
-			return { state, bucket, tenants }
+			const recoveryDriver = Option.getOrUndefined(
+				yield* Effect.serviceOption(SessionRecoveryDriver),
+			)
+			const eventBus = Option.getOrUndefined(yield* Effect.serviceOption(SessionEventBus))
+			const recoveryTickMs = yield* SessionRecoveryTickMs
+			return { state, bucket, tenants, recoveryDriver, eventBus, recoveryTickMs }
 		}),
-		({ state, bucket, tenants }) =>
+		({ state, bucket, tenants, recoveryDriver, eventBus, recoveryTickMs }) =>
 			Effect.gen(function* () {
 				const runtime = yield* RuntimeContext
 				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
@@ -210,204 +749,81 @@ export const SessionDOLive = SessionDO.make(
 					),
 				)
 
-				let storeInstance: SessionStore | undefined
-				let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
-				let outboxAlarmArmed = false
-
-				const store = () =>
-					(storeInstance ??= makeSessionStore(sql, {
-						spillover: {
-							put: (key, bytes) =>
-								runWith(
-									bucket
-										.put(key, bytes)
-										.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
-								),
-							get: (key) =>
-								runWith(
-									Effect.gen(function* () {
-										const obj = yield* bucket.get(key)
-										return obj === null ? null : yield* obj.bytes()
-									}).pipe(Effect.provideService(RuntimeContext, runtime)),
-								),
-						},
-					}))
-
-				const alarms = () =>
-					(alarmsInstance ??= makeAlarmJobs(sql, {
+				const controller = makeSessionObjectController({
+					sql,
+					alarmPlatform: {
 						setAlarm: (at) => storage.setAlarm(at),
 						deleteAlarm: () => storage.deleteAlarm(),
-					}))
-
-				const scheduleOutboxFlush = async (nowMs: number, delayMs = OUTBOX_INITIAL_DELAY_MS) => {
-					if (outboxAlarmArmed && delayMs === OUTBOX_INITIAL_DELAY_MS) {
-						return
-					}
-					await alarms().schedule({
-						jobId: OUTBOX_FLUSH_JOB_ID,
-						kind: OUTBOX_JOB_KIND,
-						dueAt: nowMs + delayMs,
-						policy: "retry",
-					})
-					outboxAlarmArmed = true
-				}
-
-				const deliverOutboxItem = async (
-					tenantClient: TenantClientService,
-					item: SessionOutboxItem,
-				): Promise<void> => {
-					if (item.kind === "usage_settlement") {
-						const payload = decodeSessionUsageSettlementOutboxPayload(item.payloadJson)
-						await runWith(
-							tenantClient.forTenant(payload.workspaceId).recordUsageLedgerRow({
-								id: payload.requestId,
-								workspace_id: payload.workspaceId,
-								session_id: payload.sessionId,
-								agent_id: payload.agentId,
-								model: payload.model,
-								input_tokens: payload.inputTokens,
-								output_tokens: payload.outputTokens,
-								total_tokens: payload.totalTokens,
-								cost_micro_usd: payload.costMicroUsd ?? 0,
-								occurred_at_ms: payload.settledAt,
-							}),
-						)
-						return
-					}
-					const payload = decodeSessionStatusSyncOutboxPayload(item.payloadJson)
-					await runWith(
-						tenantClient.forTenant(payload.workspaceId).recordListingRows(
-							[
-								{
-									kind: "session",
-									id: payload.sessionId,
-									workspace_id: payload.workspaceId,
-									created_at: payload.syncedAt,
-									agent_id: null,
-									status: payload.status === "terminated" ? 1 : 0,
-									resource_created_at: null,
-									resource_name_search: null,
-									resource_name_version: null,
-									session_agent_version: null,
-									session_title_search: null,
-									file_name_search: null,
-									file_session_id: null,
-									deployment_id: null,
-									run_trigger: null,
-									run_has_error: null,
-									run_status: null,
-									session_status: payload.status,
-									session_status_seq: payload.syncedAt,
-									session_requires_action: null,
-								},
-							],
-							[],
-						),
-					)
-				}
-
-				const drainTenantOutbox = async (nowMs: number): Promise<OutboxFlushResult> => {
-					const currentStore = store()
-					if (tenants === undefined) {
-						return {
-							attempted: 0,
-							flushed: 0,
-							failed: 0,
-							stuck: 0,
-							remaining: currentStore.countPendingOutbox(),
-							maxLagMs: 0,
-						}
-					}
-					return currentStore.flushTenantOutbox((item) => deliverOutboxItem(tenants, item), nowMs)
-				}
+					},
+					spillover: {
+						put: (key, bytes) =>
+							runWith(
+								bucket
+									.put(key, bytes)
+									.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
+							),
+						get: (key) =>
+							runWith(
+								Effect.gen(function* () {
+									const obj = yield* bucket.get(key)
+									return obj === null ? null : yield* obj.bytes()
+								}).pipe(Effect.provideService(RuntimeContext, runtime)),
+							),
+					},
+					...(tenants === undefined ? {} : { tenants }),
+					...(recoveryDriver === undefined ? {} : { recoveryDriver }),
+					...(eventBus === undefined ? {} : { eventBus }),
+					recoveryTickMs,
+					waitUntil: (p) => state.raw.waitUntil(p),
+					runEffect: runWith,
+				})
 
 				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-						Effect.promise(async () => {
-							const currentAlarms = alarms()
-							await currentAlarms.runDue(nowMs, {
-								[RECOVERY_JOB_KIND]: async () => undefined,
-								[OUTBOX_JOB_KIND]: async () => {
-									outboxAlarmArmed = false
-									const report = await drainTenantOutbox(nowMs)
-									if (report.remaining > 0) {
-										await scheduleOutboxFlush(nowMs, OUTBOX_RETRY_DELAY_MS)
-									}
-								},
-							})
-						}),
+						Effect.promise(() => controller.fireAlarm(nowMs)),
 					)
 
 				return {
 					alarm,
-					init: (input) => Effect.sync(() => store().initSession(input)),
-					getMeta: () => Effect.sync(() => store().getMeta()),
-					getState: () => Effect.sync(() => store().getState()),
-					getSnapshot: () => Effect.sync(() => store().getSnapshot()),
-					applyAction: (action) =>
-						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							Effect.promise(async () => {
-								const currentStore = store()
-								const result = currentStore.applyAction(action)
-								if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
-									await scheduleOutboxFlush(nowMs)
-								}
-								return result
-							}),
-						),
-					appendEvent: (input) => Effect.promise(() => store().appendEvent(input)),
-					listEvents: (options) => Effect.sync(() => store().listEvents(options)),
-					getLatestSeq: () => Effect.sync(() => store().getLatestSeq()),
-					recordStep: (input) => Effect.promise(() => store().recordStep(input)),
-					rebuildSeedForContainer: (maxRecentSteps) =>
-						Effect.sync(() => store().rebuildSeedForContainer(maxRecentSteps)),
-					exportForkSnapshot: (atSeq) => Effect.sync(() => store().exportForkSnapshot(atSeq)),
-					importForkEvents: (events, headCommitId) =>
-						Effect.sync(() => store().importForkEvents(events, headCommitId)),
-					registerChild: (input) => Effect.sync(() => store().registerChild(input)),
-					settleChild: (childSessionId, status) =>
-						Effect.sync(() => store().settleChild(childSessionId, status)),
-					listChildren: () => Effect.sync(() => store().listChildren()),
-					receiveTenantBudgetStop: () =>
-						Effect.sync(() => store().applyAction({ type: "tenant_budget_stop" })),
-					getDetails: () => Effect.sync(() => store().getDetails()),
-					patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
-					putToolConfirmation: (input) => Effect.sync(() => store().putToolConfirmation(input)),
-					getToolConfirmation: (id) => Effect.sync(() => store().getToolConfirmation(id)),
-					resolveToolConfirmation: (input) =>
-						Effect.sync(() => store().resolveToolConfirmation(input)),
-					listPendingToolConfirmations: (turn) =>
-						Effect.sync(() => store().listPendingToolConfirmations(turn)),
-					putSessionOutputs: (input) => Effect.sync(() => store().putSessionOutputs(input)),
-					getSessionOutputs: (turn) => Effect.sync(() => store().getSessionOutputs(turn)),
-					listSessionOutputs: (options) => Effect.sync(() => store().listSessionOutputs(options)),
-					beginModelRequest: (input) => Effect.sync(() => store().beginModelRequest(input)),
-					settleModelRequest: (input) =>
-						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							Effect.promise(async () => {
-								const currentStore = store()
-								const result = currentStore.settleModelRequest(input)
-								if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
-									await scheduleOutboxFlush(nowMs)
-								}
-								return result
-							}),
-						),
-					getModelRequest: (requestId) => Effect.sync(() => store().getModelRequest(requestId)),
-					listModelRequests: (options) => Effect.sync(() => store().listModelRequests(options)),
-					getUsageSummary: () => Effect.sync(() => store().getUsageSummary()),
-					claimIdempotency: (input) => Effect.sync(() => store().claimIdempotency(input)),
-					flushTenantOutbox: () =>
-						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-							Effect.promise(() => drainTenantOutbox(nowMs)),
-						),
-					pendingOutboxCount: () => Effect.sync(() => store().countPendingOutbox()),
-					erase: () =>
-						Effect.promise(async () => {
-							outboxAlarmArmed = false
-							store().eraseAll()
-							await storage.deleteAlarm()
-						}),
+					init: controller.init,
+					getMeta: controller.getMeta,
+					getState: controller.getState,
+					getSnapshot: controller.getSnapshot,
+					applyAction: controller.applyAction,
+					submitUserInput: controller.submitUserInput,
+					listPendingInputs: controller.listPendingInputs,
+					countPendingInputs: controller.countPendingInputs,
+					drainPendingInputs: controller.drainPendingInputs,
+					heartbeatRun: controller.heartbeatRun,
+					appendEvent: controller.appendEvent,
+					listEvents: controller.listEvents,
+					getLatestSeq: controller.getLatestSeq,
+					recordStep: controller.recordStep,
+					rebuildSeedForContainer: controller.rebuildSeedForContainer,
+					exportForkSnapshot: controller.exportForkSnapshot,
+					importForkEvents: controller.importForkEvents,
+					registerChild: controller.registerChild,
+					settleChild: controller.settleChild,
+					listChildren: controller.listChildren,
+					receiveTenantBudgetStop: controller.receiveTenantBudgetStop,
+					getDetails: controller.getDetails,
+					patchDetails: controller.patchDetails,
+					putToolConfirmation: controller.putToolConfirmation,
+					getToolConfirmation: controller.getToolConfirmation,
+					resolveToolConfirmation: controller.resolveToolConfirmation,
+					listPendingToolConfirmations: controller.listPendingToolConfirmations,
+					putSessionOutputs: controller.putSessionOutputs,
+					getSessionOutputs: controller.getSessionOutputs,
+					listSessionOutputs: controller.listSessionOutputs,
+					beginModelRequest: controller.beginModelRequest,
+					settleModelRequest: controller.settleModelRequest,
+					getModelRequest: controller.getModelRequest,
+					listModelRequests: controller.listModelRequests,
+					getUsageSummary: controller.getUsageSummary,
+					claimIdempotency: controller.claimIdempotency,
+					flushTenantOutbox: controller.flushTenantOutbox,
+					pendingOutboxCount: controller.pendingOutboxCount,
+					erase: controller.erase,
 				} satisfies SessionObjectShape & Cloudflare.DurableObjectShape
 			}),
 	),
