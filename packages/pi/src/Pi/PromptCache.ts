@@ -64,9 +64,13 @@ export const serializeStablePromptPrefix = (messages: ReadonlyArray<Message>): s
 	return JSON.stringify(stableEntries)
 }
 
+export const DYNAMIC_SESSION_CONTEXT_SECTION = "session_context"
+
 /**
  * Splits dynamic session context after the static leading system head while keeping
  * its position fixed across turns so multi-turn conversation prefixes stay append-only.
+ * Stored as a named section so `pi-ai`'s system-message collapsing always appends it
+ * strictly after static `content`, `<codemode>`, and `<instructions>` blocks.
  */
 export const injectDynamicSystemContext = (
 	messages: ReadonlyArray<Message>,
@@ -81,7 +85,8 @@ export const injectDynamicSystemContext = (
 		...messages.slice(0, insertAt),
 		{
 			role: "system",
-			content: dynamicText,
+			content: "",
+			sections: { [DYNAMIC_SESSION_CONTEXT_SECTION]: dynamicText },
 			timestamp,
 		},
 		...messages.slice(insertAt),
@@ -94,68 +99,125 @@ interface AnthropicSystemTextBlock {
 	readonly cache_control?: { readonly type: "ephemeral"; readonly ttl?: "1h" | "5m" }
 }
 
+interface OpenAISystemMessageItem extends JsonObject {
+	readonly role: "system" | "developer"
+	readonly content: string
+}
+
 const isJsonObject = (value: unknown): value is JsonObject =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
 
 const isAnthropicSystemTextBlock = (value: unknown): value is AnthropicSystemTextBlock =>
 	isJsonObject(value) && value.type === "text" && typeof value.text === "string"
 
+const isOpenAISystemMessageItem = (value: unknown): value is OpenAISystemMessageItem =>
+	isJsonObject(value) &&
+	(value.role === "system" || value.role === "developer") &&
+	typeof value.content === "string"
+
+const splitOpenAISystemItems = (
+	items: ReadonlyArray<unknown>,
+	dynamicText: string,
+): Array<JsonObject> | undefined => {
+	const suffix = `\n\n${dynamicText}`
+	let changed = false
+	const nextItems: Array<JsonObject> = []
+	for (const item of items) {
+		if (
+			!changed &&
+			isOpenAISystemMessageItem(item) &&
+			item.content.length > suffix.length &&
+			item.content.endsWith(suffix)
+		) {
+			changed = true
+			const staticText = item.content.slice(0, item.content.length - suffix.length)
+			nextItems.push({ ...item, content: staticText }, { role: item.role, content: dynamicText })
+			continue
+		}
+		if (isJsonObject(item)) {
+			nextItems.push(item)
+		}
+	}
+	return changed ? nextItems : undefined
+}
+
 /**
  * When `pi-ai` collapses a trailing dynamic `SessionSystemContext` message into the
- * single `params.system` block for models without mid-conversation system messages,
- * split the static head back into its own cached block so the shared prefix remains
+ * single leading system block for models without mid-conversation system messages,
+ * split the static head back into its own block/item so the shared prefix remains
  * byte-identical across sessions with different dynamic contexts.
  */
-export const splitAnthropicSystemPayload = (
+export const splitCollapsedSystemPayload = (
 	model: Model<Api>,
 	payload: unknown,
 	dynamicText: string,
 ): JsonObject | undefined => {
-	if (model.api !== "anthropic-messages" || dynamicText.length === 0 || !isJsonObject(payload)) {
+	if (dynamicText.length === 0 || !isJsonObject(payload)) {
 		return undefined
 	}
-	const rawSystem = payload.system
-	if (!Array.isArray(rawSystem) || rawSystem.length === 0) {
-		return undefined
-	}
-	const suffix = `\n\n${dynamicText}`
-	let changed = false
-	const nextSystem: Array<JsonObject> = []
-	for (const block of rawSystem) {
-		if (
-			!changed &&
-			isAnthropicSystemTextBlock(block) &&
-			block.text.length > suffix.length &&
-			block.text.endsWith(suffix)
-		) {
-			changed = true
-			const staticText = block.text.slice(0, block.text.length - suffix.length)
-			nextSystem.push(
-				{
-					type: "text",
-					text: staticText,
-					...(block.cache_control === undefined ? {} : { cache_control: block.cache_control }),
-				},
-				{
-					type: "text",
-					text: dynamicText,
-				},
-			)
-			continue
+	if (model.api === "anthropic-messages") {
+		const rawSystem = payload.system
+		if (!Array.isArray(rawSystem) || rawSystem.length === 0) {
+			return undefined
 		}
-		if (isJsonObject(block)) {
-			nextSystem.push(block)
+		const suffix = `\n\n${dynamicText}`
+		let changed = false
+		const nextSystem: Array<JsonObject> = []
+		for (const block of rawSystem) {
+			if (
+				!changed &&
+				isAnthropicSystemTextBlock(block) &&
+				block.text.length > suffix.length &&
+				block.text.endsWith(suffix)
+			) {
+				changed = true
+				const staticText = block.text.slice(0, block.text.length - suffix.length)
+				nextSystem.push(
+					{
+						type: "text",
+						text: staticText,
+						...(block.cache_control === undefined ? {} : { cache_control: block.cache_control }),
+					},
+					{
+						type: "text",
+						text: dynamicText,
+					},
+				)
+				continue
+			}
+			if (isJsonObject(block)) {
+				nextSystem.push(block)
+			}
 		}
+		return changed ? { ...payload, system: nextSystem } : undefined
 	}
-	return changed ? { ...payload, system: nextSystem } : undefined
+	if (
+		model.api === "openai-responses" ||
+		model.api === "azure-openai-responses" ||
+		model.api === "openai-codex-responses"
+	) {
+		if (!Array.isArray(payload.input) || payload.input.length === 0) {
+			return undefined
+		}
+		const nextInput = splitOpenAISystemItems(payload.input, dynamicText)
+		return nextInput === undefined ? undefined : { ...payload, input: nextInput }
+	}
+	if (model.api === "openai-completions") {
+		if (!Array.isArray(payload.messages) || payload.messages.length === 0) {
+			return undefined
+		}
+		const nextMessages = splitOpenAISystemItems(payload.messages, dynamicText)
+		return nextMessages === undefined ? undefined : { ...payload, messages: nextMessages }
+	}
+	return undefined
 }
 
 /**
  * Pi Durable extension wiring static/dynamic prompt cache splitting on live turns:
  * - `beforeRequest` places `SessionSystemContext` strictly after the static leading
  *   system prefix at a fixed index so prior turns stay append-only in the cache.
- * - `beforeProviderRequest` keeps Anthropic's collapsed `params.system` split into
- *   a cached static head block and an uncached dynamic tail block.
+ * - `beforeProviderRequest` keeps collapsed provider system blocks split into a
+ *   cached static head and a dynamic session tail across Anthropic and OpenAI wire APIs.
  */
 export const promptCacheExtension = (): Extension =>
 	defineExtension({
@@ -172,14 +234,11 @@ export const promptCacheExtension = (): Extension =>
 					}
 				},
 				async beforeProviderRequest(request, api, context) {
-					if (request.model.api !== "anthropic-messages") {
-						return undefined
-					}
 					const stored = await api.snapshot(SessionSystemContext, context)
 					if (stored === undefined || stored.text.length === 0) {
 						return undefined
 					}
-					const split = splitAnthropicSystemPayload(request.model, request.payload, stored.text)
+					const split = splitCollapsedSystemPayload(request.model, request.payload, stored.text)
 					return split === undefined ? undefined : { payload: split }
 				},
 			}),
