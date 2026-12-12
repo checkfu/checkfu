@@ -59,15 +59,40 @@ describe("AutomationDO and AutomationRunDO", () => {
 			expect(auto.admitRun({ runId: "run_1", slotId: firstClaim.slotId })).toEqual({
 				admitted: true,
 				activeCount: 1,
+				runId: "run_1",
 			})
-			expect(auto.admitRun({ runId: "run_2" })).toEqual({ admitted: true, activeCount: 2 })
+			// A second start for the same slot, such as a repeated webhook delivery, names the first run.
+			expect(auto.admitRun({ runId: "run_dup", slotId: firstClaim.slotId })).toEqual({
+				admitted: false,
+				reason: "duplicate",
+				runId: "run_1",
+			})
+			expect(auto.admitRun({ runId: "run_2" })).toEqual({
+				admitted: true,
+				activeCount: 2,
+				runId: "run_2",
+			})
 			expect(auto.admitRun({ runId: "run_3" })).toEqual({
 				admitted: false,
 				reason: "at_capacity",
 				activeCount: 2,
 			})
 			auto.releaseRun("run_1", "completed")
-			expect(auto.admitRun({ runId: "run_3" })).toEqual({ admitted: true, activeCount: 2 })
+			expect(auto.admitRun({ runId: "run_3" })).toEqual({
+				admitted: true,
+				activeCount: 2,
+				runId: "run_3",
+			})
+			// Runs admitted without an ID take consecutive run numbers.
+			auto.releaseRun("run_2", "completed")
+			auto.releaseRun("run_3", "completed")
+			expect([auto.admitRun({}), auto.admitRun({})]).toEqual([
+				{ admitted: true, activeCount: 1, runId: "arun_auto_1_1", runNumber: 1 },
+				{ admitted: true, activeCount: 2, runId: "arun_auto_1_2", runNumber: 2 },
+			])
+			expect(auto.getDetails().runs_count).toBe(2)
+			auto.releaseRun("arun_auto_1_1", "completed")
+			auto.releaseRun("arun_auto_1_2", "completed")
 
 			// reuse_key keeps continuous session identity across 10 scheduled firings.
 			const seenSessions = new Set<string>()

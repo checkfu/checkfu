@@ -8,6 +8,7 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
+import { automationRunId } from "@checkfu/domain/Automation"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import {
@@ -35,6 +36,21 @@ export interface ClaimSlotResult {
 	readonly slotId: string
 	readonly runId: string
 }
+
+export type AdmitRunResult =
+	| {
+			readonly admitted: true
+			readonly activeCount: number
+			readonly runId: string
+			/** The run number taken when the run was admitted without a `runId`. */
+			readonly runNumber?: number
+	  }
+	| {
+			readonly admitted: false
+			readonly reason: "paused" | "at_capacity"
+			readonly activeCount: number
+	  }
+	| { readonly admitted: false; readonly reason: "duplicate"; readonly runId: string }
 
 export interface ReusableSessionResult {
 	readonly sessionId: string
@@ -65,6 +81,7 @@ export interface AutomationConfigRecord {
 }
 
 export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) => {
+	const runtimeStore = makeAutomationRuntimeStore(sql, now)
 	const migrationReport = applyMigrations(sql, AUTOMATION_MIGRATIONS, now())
 
 	const upsertConfig = (input: {
@@ -180,17 +197,16 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		)
 	}
 
+	/**
+	 * Admits a run. Without `runId` the run takes the next run number, so starts that arrive
+	 * together never share a number. A slot, such as a webhook delivery or a scheduled instant,
+	 * admits one run: a later start for it names the first.
+	 */
 	const admitRun = (input: {
-		readonly runId: string
+		readonly runId?: string
 		readonly slotId?: string | null
 		readonly allowPaused?: boolean
-	}):
-		| { readonly admitted: true; readonly activeCount: number }
-		| {
-				readonly admitted: false
-				readonly reason: "paused" | "at_capacity"
-				readonly activeCount: number
-		  } => {
+	}): AdmitRunResult => {
 		const config = getConfig()
 		if (
 			config === null ||
@@ -199,21 +215,49 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		) {
 			return { admitted: false, reason: "paused", activeCount: activeRunCount() }
 		}
-		const existing = sqlOne(sql, "SELECT run_id FROM admission_runs WHERE run_id = ?", input.runId)
-		if (existing !== undefined) {
-			return { admitted: true, activeCount: activeRunCount() }
+		if (input.runId !== undefined) {
+			const existing = sqlOne(
+				sql,
+				"SELECT run_id FROM admission_runs WHERE run_id = ?",
+				input.runId,
+			)
+			if (existing !== undefined) {
+				return { admitted: true, activeCount: activeRunCount(), runId: input.runId }
+			}
+		}
+		if (input.slotId !== undefined && input.slotId !== null) {
+			const first = sqlOne(
+				sql,
+				"SELECT run_id FROM admission_runs WHERE slot_id = ? ORDER BY admitted_at ASC LIMIT 1",
+				input.slotId,
+			)
+			if (first !== undefined) {
+				return { admitted: false, reason: "duplicate", runId: rowString(first, "run_id") }
+			}
 		}
 		const currentActive = activeRunCount()
 		if (currentActive >= config.maxConcurrency) {
 			return { admitted: false, reason: "at_capacity", activeCount: currentActive }
 		}
+		let runId = input.runId
+		let runNumber: number | undefined
+		if (runId === undefined) {
+			runNumber = runtimeStore.getDetails().runs_count + 1
+			runId = automationRunId(config.automationId, runNumber)
+			runtimeStore.patchDetails({ runs_count: runNumber })
+		}
 		sql.exec(
 			"INSERT INTO admission_runs (run_id, slot_id, status, admitted_at, finished_at) VALUES (?, ?, 'running', ?, NULL)",
-			input.runId,
+			runId,
 			input.slotId ?? null,
 			now(),
 		)
-		return { admitted: true, activeCount: currentActive + 1 }
+		return {
+			admitted: true,
+			activeCount: currentActive + 1,
+			runId,
+			...(runNumber === undefined ? {} : { runNumber }),
+		}
 	}
 
 	const releaseRun = (runId: string, status: "completed" | "failed" | "cancelled"): void => {
@@ -251,8 +295,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		)
 		return { sessionId, reused: false }
 	}
-
-	const runtimeStore = makeAutomationRuntimeStore(sql, now)
 
 	const eraseAll = (): void => {
 		sql.transaction(() => {

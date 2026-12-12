@@ -37,6 +37,13 @@ export const AUTOMATION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "drop_dead_inbound_bindings",
 		statements: ["DROP TABLE IF EXISTS inbound_bindings"],
 	},
+	{
+		version: 4,
+		name: "admission_runs_slot_index",
+		statements: [
+			"CREATE INDEX IF NOT EXISTS admission_runs_slot_idx ON admission_runs (slot_id, admitted_at)",
+		],
+	},
 ]
 
 export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [

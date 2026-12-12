@@ -10,6 +10,7 @@ import type { AlarmJobRecord } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { makeAutomationStore } from "./AutomationStore.ts"
 import type {
+	AdmitRunResult,
 	AutomationConfigRecord,
 	AutomationDetailsRecord,
 	AutomationDraftRecord,
@@ -64,17 +65,10 @@ export type AutomationObjectShape = {
 	readonly getPollingCursor: (cursorKey: string) => Effect.Effect<string | null>
 	readonly setPollingCursor: (cursorKey: string, cursorValue: string) => Effect.Effect<void>
 	readonly admitRun: (input: {
-		readonly runId: string
+		readonly runId?: string
 		readonly slotId?: string | null
 		readonly allowPaused?: boolean
-	}) => Effect.Effect<
-		| { readonly admitted: true; readonly activeCount: number }
-		| {
-				readonly admitted: false
-				readonly reason: "paused" | "at_capacity"
-				readonly activeCount: number
-		  }
-	>
+	}) => Effect.Effect<AdmitRunResult>
 	readonly releaseRun: (
 		runId: string,
 		status: "completed" | "failed" | "cancelled",
