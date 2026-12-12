@@ -69,6 +69,12 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 		readonly apiKey: string | ReadonlyArray<string> | undefined
 		readonly body: string
 	}> = []
+	// Saving a key reads the provider's model list once to check it (#2228); kept apart from turns.
+	const keyChecks: Array<{
+		readonly url: string | undefined
+		readonly authorization: string | undefined
+		readonly apiKey: string | ReadonlyArray<string> | undefined
+	}> = []
 	const server = createServer((request, response) => {
 		void (async () => {
 			const endpoint = request.headers["x-fixture-provider-url"]
@@ -77,6 +83,11 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 			const authorization = request.headers.authorization
 			const apiKey = request.headers["x-api-key"]
 			const body = await text(request)
+			if (request.method === "GET" && url?.split("?")[0]?.endsWith("/models") === true) {
+				keyChecks.push({ url, authorization, apiKey })
+				response.writeHead(404).end()
+				return
+			}
 			calls.push({ url, authorization, apiKey, body })
 			if (request.method !== "POST" || target === undefined) {
 				response.writeHead(404).end()
@@ -121,6 +132,7 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 	return {
 		url: `http://127.0.0.1:${address.port}`,
 		calls,
+		keyChecks,
 		close: () =>
 			new Promise<void>((resolve, reject) => {
 				server.close((error) => (error ? reject(error) : resolve()))
@@ -688,14 +700,15 @@ describe("Agent model credentials through public clients", () => {
 			onTestFinished(async () => {
 				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
 			})
-			const withKey = () =>
-				calls.filter(
-					({ authorization, apiKey }) => authorization === `Bearer ${key}` || apiKey === key,
-				)
-			// Saving the key reads the provider's model list once to check it (#2228).
-			const keyChecks = withKey().filter(({ url }) => url?.split("?")[0]?.endsWith("/models"))
-			expect(keyChecks).toHaveLength(1)
-			const requests = () => withKey().filter((call) => !keyChecks.includes(call))
+			const usesKey = ({
+				authorization,
+				apiKey,
+			}: {
+				readonly authorization: string | undefined
+				readonly apiKey: string | ReadonlyArray<string> | undefined
+			}) => authorization === `Bearer ${key}` || apiKey === key
+			expect(custody.keyChecks.filter(usesKey)).toHaveLength(1)
+			const requests = () => calls.filter(usesKey)
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list helper",
 				harness,
