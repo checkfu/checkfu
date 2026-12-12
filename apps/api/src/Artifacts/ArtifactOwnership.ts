@@ -14,6 +14,8 @@ import {
 
 const PUT_CONCURRENCY = 4
 
+const MAX_R2_CONCURRENCY = 6
+
 const UPLOAD_SLOTS = 64
 
 export class ArtifactPurged extends Schema.TaggedError<
@@ -64,6 +66,19 @@ export const makeArtifactOwner = <R>(ports: ArtifactOwnerPorts<R>) => {
 	const { scope, bucket } = ports
 	const lock = Semaphore.makeUnsafe(1)
 	const uploads = Semaphore.makeUnsafe(UPLOAD_SLOTS)
+	const r2 = Semaphore.makeUnsafe(MAX_R2_CONCURRENCY)
+	const withR2 = <A, E, R2>(effect: Effect.Effect<A, E, R2>) => r2.withPermit(effect)
+	const r2Has = (key: string) => withR2(bucket.has(key))
+	const r2Put = (key: string, body: Uint8Array | string, options?: ArtifactPutOptions) =>
+		withR2(bucket.put(key, body, options))
+	const r2PutStream = (
+		key: string,
+		body: ReadableStream<Uint8Array>,
+		size: number,
+		sha256: string,
+	) => withR2(bucket.putStream(key, body, size, sha256))
+	const r2List = (prefix: string) => withR2(bucket.list(prefix))
+	const r2Delete = (keys: ReadonlyArray<string>) => withR2(bucket.delete(keys))
 	const exclusive = <A, E, R2>(effect: Effect.Effect<A, E, R2>) =>
 		uploads.withPermits(UPLOAD_SLOTS)(lock.withPermit(effect))
 	const blobLocks = new Map<string, { readonly lock: Semaphore.Semaphore; holders: number }>()
@@ -86,9 +101,7 @@ export const makeArtifactOwner = <R>(ports: ArtifactOwnerPorts<R>) => {
 		)
 
 	const putMissing = (key: string, body: Uint8Array | string, options: ArtifactPutOptions) =>
-		Effect.flatMap(bucket.has(key), (stored) =>
-			stored ? Effect.void : bucket.put(key, body, options),
-		)
+		Effect.flatMap(r2Has(key), (stored) => (stored ? Effect.void : r2Put(key, body, options)))
 
 	const stage = (
 		artifactId: string,
@@ -130,7 +143,7 @@ export const makeArtifactOwner = <R>(ports: ArtifactOwnerPorts<R>) => {
 		)
 
 	const deleteAll = (artifactId: string) =>
-		deleteUntilEmpty(bucket.list(artifactPrefix(scope, artifactId)), bucket.delete)
+		deleteUntilEmpty(r2List(artifactPrefix(scope, artifactId)), r2Delete)
 
 	const putBlob = (
 		artifactId: string,
@@ -155,7 +168,7 @@ export const makeArtifactOwner = <R>(ports: ArtifactOwnerPorts<R>) => {
 								reservation: decision.reservation,
 							})
 						}
-						if (yield* bucket.has(key)) {
+						if (yield* r2Has(key)) {
 							return yield* bucket.verifyStream(body, size, sha256)
 						}
 						if (size === 0) {
@@ -163,10 +176,10 @@ export const makeArtifactOwner = <R>(ports: ArtifactOwnerPorts<R>) => {
 							if (empty === "mismatch") {
 								return empty
 							}
-							yield* bucket.put(key, new Uint8Array(0), { sha256 })
+							yield* r2Put(key, new Uint8Array(0), { sha256 })
 							return "stored" as const
 						}
-						return yield* bucket.putStream(key, body, size, sha256)
+						return yield* r2PutStream(key, body, size, sha256)
 					}),
 				)
 			}),

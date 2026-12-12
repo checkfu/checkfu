@@ -336,4 +336,80 @@ describe("artifact owner", () => {
 			)
 		}),
 	)
+
+	it.effect("bounds concurrent R2 operations across putBlob and stage to at most 6 in flight", () =>
+		Effect.gen(function* () {
+			const objects = new Map<string, Uint8Array | string>()
+			let marks: OwnerMarks = initialOwnerMarks
+			let inFlight = 0
+			let maxInFlight = 0
+			const trackR2 = <A>(work: () => A) =>
+				Effect.acquireUseRelease(
+					Effect.sync(() => {
+						inFlight += 1
+						if (inFlight > maxInFlight) {
+							maxInFlight = inFlight
+						}
+					}),
+					() =>
+						Effect.promise(
+							() =>
+								new Promise<void>((resolve) => {
+									setTimeout(resolve, 10)
+								}),
+						).pipe(Effect.map(work)),
+					() =>
+						Effect.sync(() => {
+							inFlight -= 1
+						}),
+				)
+			const owner = makeArtifactOwner({
+				scope: SCOPE,
+				bucket: {
+					verifyStream: () => Effect.succeed("stored" as const),
+					putStream: (key) =>
+						trackR2(() => {
+							objects.set(key, "uploaded")
+							return "stored" as const
+						}),
+					put: (key, body) =>
+						trackR2(() => {
+							objects.set(key, body)
+						}),
+					has: (key) => trackR2(() => objects.has(key)),
+					delete: (keys) =>
+						trackR2(() => {
+							for (const key of keys) {
+								objects.delete(key)
+							}
+						}),
+					list: (prefix) => trackR2(() => [...objects.keys()].filter((k) => k.startsWith(prefix))),
+				},
+				marks: Effect.sync(() => marks),
+				saveMarks: (next) =>
+					Effect.sync(() => {
+						marks = next
+					}),
+			})
+			const staged = yield* build(
+				Array.from({ length: 8 }, (_, index) => ({
+					path: `staged-${index}.txt`,
+					content: `staged-${index}`,
+				})),
+			)
+			const uploads = Array.from({ length: 20 }, (_, index) =>
+				owner.putBlob(
+					ID,
+					index.toString(16).padStart(64, "0"),
+					new Blob([`blob-${index}`]).stream(),
+					`blob-${index}`.length,
+					null,
+				),
+			)
+			yield* Effect.all([owner.stage(ID, staged, 1), ...uploads], { concurrency: "unbounded" })
+			expect(maxInFlight).toBeLessThanOrEqual(6)
+			expect(maxInFlight).toBeGreaterThan(1)
+			expect(objects.size).toBe(29)
+		}),
+	)
 })

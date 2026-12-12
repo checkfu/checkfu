@@ -22,6 +22,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { fileUnderAnother } from "./Artifacts/ArtifactFiles.ts"
+import { ArtifactStore } from "./Artifacts/ArtifactStore.ts"
 import { sessionFileId } from "./Files/OutputsSaverLive.ts"
 import { makeStoreFile } from "./Files/StoreFile.ts"
 import {
@@ -112,6 +113,7 @@ const explained = <A, E, R>(what: string, sessionId: string, effect: Effect.Effe
 export const SessionArtifactSaves = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
+	const store = yield* ArtifactStore
 	const digest = yield* Digest.Digest
 	const storeFile = yield* makeStoreFile
 	const { build, loadFiles, copyIn, stage } = yield* artifactWrites
@@ -432,25 +434,41 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							}
 							reservation = reserved.reservation
 						}
-						yield* stage(id, null, reservation)
-						yield* copyIn(id, resolved, reservation)
-						yield* stage(id, built, reservation)
-						const ended = yield* stopped(sessionId, turn)
+						const releaseReservation = Effect.gen(function* () {
+							const expired = yield* tenant
+								.expireArtifactReservationV2(id, reservation)
+								.pipe(Effect.catchDefect(() => Effect.succeed(false)))
+							if (expired) {
+								yield* store.release(id, reservation).pipe(
+									Effect.ignore,
+									Effect.catchDefect(() => Effect.void),
+								)
+							}
+						})
+						const ended = yield* Effect.gen(function* () {
+							yield* stage(id, null, reservation)
+							yield* copyIn(id, resolved, reservation)
+							yield* stage(id, built, reservation)
+							return yield* stopped(sessionId, turn)
+						}).pipe(Effect.onError(() => releaseReservation))
 						if (ended !== undefined) {
+							yield* releaseReservation
 							return ended
 						}
-						const created = yield* tenant.createArtifactV2({
-							id,
-							workspace_id: workspaceId,
-							reservation,
-							name,
-							manifest: built.manifest_hash,
-							capabilities: "",
-							made_from,
-							creation_request: "",
-							file_count: built.file_count,
-							total_bytes: built.total_bytes,
-						})
+						const created = yield* tenant
+							.createArtifactV2({
+								id,
+								workspace_id: workspaceId,
+								reservation,
+								name,
+								manifest: built.manifest_hash,
+								capabilities: "",
+								made_from,
+								creation_request: "",
+								file_count: built.file_count,
+								total_bytes: built.total_bytes,
+							})
+							.pipe(Effect.onError(() => releaseReservation))
 						if (created.status !== "ok") {
 							return yield* retry()
 						}
