@@ -386,6 +386,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						}
 
 						// 5. Verify model usage RPCs fold into 1 DO RPC each with 0 internal SessionStore hops.
+						// Turn 1 has ended, so the SessionDO refuses to start a request for it.
 						remoteRpc.resetCounts()
 						const begun = yield* callerRunner.beginModelUsage({
 							session_id: sessionId,
@@ -395,7 +396,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							provider: "openai",
 							model: "gpt-4o-mini",
 						})
-						expect(begun).toEqual({ allowed: true })
+						expect(begun).toEqual({ allowed: false, reason: "turn_ended" })
 						expect(remoteRpc.countOf("runnerBeginModelUsage")).toBe(1)
 						expect(remoteRpc.countOf("getMeta")).toBe(0)
 						expect(remoteRpc.countOf("getSnapshot")).toBe(0)
