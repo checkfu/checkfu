@@ -17,23 +17,43 @@ export interface CustodyCipherService {
 	readonly isSealed: (stored: string) => boolean
 }
 
-export const plaintextCustodyCipher: CustodyCipherService = {
-	seal: (plaintext) => plaintext,
-	open: (stored) => ({ ok: true, value: stored }),
-	isSealed: () => false,
+const sealCapabilities = new WeakMap<CustodyCipherService, () => boolean>()
+
+export const withCustodySealCapability = (
+	cipher: CustodyCipherService,
+	canSeal: () => boolean,
+): CustodyCipherService => {
+	sealCapabilities.set(cipher, canSeal)
+	return cipher
 }
 
-export const unconfiguredCustodyCipher: CustodyCipherService = {
-	seal: () => {
-		throw new Error(VAULT_ENCRYPTION_KEY_MISSING_MESSAGE)
+export const plaintextCustodyCipher: CustodyCipherService = withCustodySealCapability(
+	{
+		seal: (plaintext) => plaintext,
+		open: (stored) => ({ ok: true, value: stored }),
+		isSealed: () => false,
 	},
-	open: (stored) =>
-		stored.startsWith("enc:") ? { ok: false, reason: "locked" } : { ok: true, value: stored },
-	isSealed: (stored) => stored.startsWith("enc:"),
-}
+	() => false,
+)
 
-export const canSealCustody = (cipher: CustodyCipherService): boolean =>
-	cipher !== unconfiguredCustodyCipher && cipher !== plaintextCustodyCipher
+export const unconfiguredCustodyCipher: CustodyCipherService = withCustodySealCapability(
+	{
+		seal: () => {
+			throw new Error(VAULT_ENCRYPTION_KEY_MISSING_MESSAGE)
+		},
+		open: (stored) =>
+			stored.startsWith("enc:") ? { ok: false, reason: "locked" } : { ok: true, value: stored },
+		isSealed: (stored) => stored.startsWith("enc:"),
+	},
+	() => false,
+)
+
+export const canSealCustody = (cipher: CustodyCipherService): boolean => {
+	const check = sealCapabilities.get(cipher)
+	return check !== undefined
+		? check()
+		: cipher !== unconfiguredCustodyCipher && cipher !== plaintextCustodyCipher
+}
 
 export const parseVaultEncryptionKeys = (raw: string | null | undefined): ReadonlyArray<string> => {
 	if (raw === null || raw === undefined) {
@@ -131,7 +151,10 @@ export const makeAesGcmCustodyCipher = (options: {
 		}
 		return { ok: false, reason: "locked" }
 	}
-	return { seal, open, isSealed: isAesGcmSealed }
+	return withCustodySealCapability(
+		{ seal, open, isSealed: isAesGcmSealed },
+		() => mode !== "decrypt_only" && keyBuffers.length > 0,
+	)
 }
 
 export const CustodyCipher = Context.Reference<CustodyCipherService>("@checkfu/api/CustodyCipher", {

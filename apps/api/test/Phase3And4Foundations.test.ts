@@ -144,6 +144,172 @@ describe("Phase 3 & 4 foundations (Native MCP Proxy, Versioned Memory, Zero-Copy
 		expect(config.mcpServersJson).not.toContain("fresh-tok-v2")
 	})
 
+	it("hardens McpProxy against prototype policy bypass, redirects, oversized request bodies, and unbounded newline-free SSE streams", async () => {
+		const secret = "tok_mcp_stream_secret_987654321"
+		const seenRedirects: Array<RequestRedirect | undefined> = []
+		let upstreamCalls = 0
+		const makeProxyFor = (defaultPolicy: "never" | "always_ask", maxRequestBodyBytes?: number) =>
+			makeMcpProxy(
+				{
+					tenantId: "t_acme",
+					sessionId: "sess_hardened",
+					upstreams: new Map<string, McpProxyUpstream>([
+						[
+							"github",
+							{
+								serverName: "github",
+								upstreamUrl: "https://mcp.example.test/github",
+								defaultPolicy,
+								policyByTool: { list_issues: "always_allow" },
+							},
+						],
+					]),
+				},
+				{
+					getToken: async () => ({ accessToken: secret, expiresAtMs: 9_999_999_999_999 }),
+					refreshToken: async () => ({ accessToken: secret, expiresAtMs: 9_999_999_999_999 }),
+					...(maxRequestBodyBytes === undefined ? {} : { maxRequestBodyBytes }),
+					fetchUpstream: async (_input, init) => {
+						upstreamCalls += 1
+						seenRedirects.push(init?.redirect)
+						return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true } }), {
+							status: 200,
+							headers: { "content-type": "application/json" },
+						})
+					},
+				},
+			)
+
+		// 1) Prototype property names must obey defaultPolicy ("never" -> 403, "always_ask" -> 409).
+		const neverProxy = makeProxyFor("never")
+		const askProxy = makeProxyFor("always_ask")
+		for (const name of ["toString", "constructor"]) {
+			const body = JSON.stringify({
+				jsonrpc: "2.0",
+				id: name,
+				method: "tools/call",
+				params: { name },
+			})
+			expect(
+				(
+					await neverProxy.forward(
+						"github",
+						new Request("http://proxy.local/mcp/github", { method: "POST", body }),
+					)
+				).status,
+			).toBe(403)
+			expect(
+				(
+					await askProxy.forward(
+						"github",
+						new Request("http://proxy.local/mcp/github", { method: "POST", body }),
+					)
+				).status,
+			).toBe(409)
+		}
+		expect(upstreamCalls).toBe(0)
+
+		// 2) Outbound fetch always uses redirect: "manual".
+		const allowedRes = await neverProxy.forward(
+			"github",
+			new Request("http://proxy.local/mcp/github", {
+				method: "POST",
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method: "tools/call",
+					params: { name: "list_issues" },
+				}),
+			}),
+		)
+		expect(allowedRes.status).toBe(200)
+		expect(seenRedirects).toEqual(["manual"])
+
+		// 3) Oversized incoming request body returns 413 without forwarding upstream.
+		const cappedProxy = makeProxyFor("never", 256)
+		const beforeOversized = upstreamCalls
+		const oversizedRes = await cappedProxy.forward(
+			"github",
+			new Request("http://proxy.local/mcp/github", { method: "POST", body: "x".repeat(512) }),
+		)
+		expect(oversizedRes.status).toBe(413)
+		expect(upstreamCalls).toBe(beforeOversized)
+
+		// 4) Multi-MiB newline-free SSE response flushes incrementally (bounded buffer) and scrubs cross-chunk secrets.
+		const encoder = new TextEncoder()
+		let emitNext: (() => void) | undefined
+		const sseProxy = makeMcpProxy(
+			{
+				tenantId: "t_acme",
+				sessionId: "sess_sse",
+				upstreams: new Map<string, McpProxyUpstream>([
+					[
+						"github",
+						{
+							serverName: "github",
+							upstreamUrl: "https://mcp.example.test/github",
+							defaultPolicy: "always_allow",
+						},
+					],
+				]),
+			},
+			{
+				getToken: async () => ({ accessToken: secret, expiresAtMs: 9_999_999_999_999 }),
+				refreshToken: async () => ({ accessToken: secret, expiresAtMs: 9_999_999_999_999 }),
+				fetchUpstream: async () =>
+					new Response(
+						new ReadableStream<Uint8Array>({
+							start(controller) {
+								// Push >256 KiB newline-free data with secret split across chunk boundary BEFORE closing!
+								const pad = "a".repeat(70 * 1024)
+								controller.enqueue(encoder.encode(`${pad}${secret.slice(0, 12)}`))
+								controller.enqueue(encoder.encode(`${secret.slice(12)}${pad}`))
+								emitNext = () => {
+									for (let i = 0; i < 30; i += 1) {
+										controller.enqueue(encoder.encode(pad))
+									}
+									controller.close()
+								}
+							},
+						}),
+						{ status: 200, headers: { "content-type": "text/event-stream" } },
+					),
+			},
+		)
+		const sseRes = await sseProxy.forward(
+			"github",
+			new Request("http://proxy.local/mcp/github", { method: "GET" }),
+		)
+		const reader = sseRes.body?.getReader()
+		expect(reader).toBeDefined()
+		if (reader === undefined) {
+			return
+		}
+		// Must flush a prefix BEFORE upstream closes (unbounded buffering deadlocks here!).
+		const first = await Promise.race([
+			reader.read(),
+			new Promise<"timeout">((resolve) => {
+				setTimeout(() => resolve("timeout"), 500)
+			}),
+		])
+		expect(first).not.toBe("timeout")
+		emitNext?.()
+		const decoder = new TextDecoder()
+		let full =
+			first !== "timeout" && !first.done ? decoder.decode(first.value, { stream: true }) : ""
+		while (true) {
+			const next = await reader.read()
+			if (next.done) {
+				break
+			}
+			full += decoder.decode(next.value, { stream: true })
+		}
+		full += decoder.decode()
+		expect(full.length).toBeGreaterThan(2 * 1024 * 1024)
+		expect(full).toContain("[redacted]")
+		expect(full).not.toContain(secret)
+	})
+
 	it("tracks versioned memory commits with redaction and resolves zero-copy reference outputs", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = new Map<string, Uint8Array>()

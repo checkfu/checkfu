@@ -1,3 +1,4 @@
+import { readBoundedBodyResult } from "@checkfu/sdk/Security"
 import { scrubValue, secretForms } from "./Scrub.ts"
 import { scrubStream } from "./ScrubStream.ts"
 
@@ -47,7 +48,14 @@ export interface McpProxyPorts {
 	readonly fetchUpstream?: typeof globalThis.fetch
 	readonly now?: () => number
 	readonly expiryLeewayMs?: number
+	readonly maxRequestBodyBytes?: number
 }
+
+const DEFAULT_MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024
+const MAX_SSE_LINE_BUFFER_CHARS = 64 * 1024
+const SSE_DECODE_SLICE_BYTES = 64 * 1024
+
+const isHighSurrogate = (code: number): boolean => code >= 0xd8_00 && code <= 0xdb_ff
 
 interface JsonRpcBody {
 	readonly method?: string
@@ -102,21 +110,45 @@ const scrubLineStream = (
 	const decoder = new TextDecoder()
 	const encoder = new TextEncoder()
 	const scrub = scrubValue(secrets)
+	const forms = [...new Set(secrets.flatMap(secretForms))]
+	const keep = Math.max(0, ...forms.map((form) => form.length - 1))
+	const maxBufferChars = Math.max(MAX_SSE_LINE_BUFFER_CHARS, keep + 1)
 	const cleanText = (line: string): string => {
 		const scrubbed = scrub(line)
 		return typeof scrubbed === "string" ? scrubbed : ""
 	}
 	let buffer = ""
-	return new TransformStream({
-		transform(chunk, controller) {
-			buffer += decoder.decode(chunk, { stream: true })
-			const lastNewline = buffer.lastIndexOf("\n")
-			if (lastNewline === -1) {
-				return
-			}
+	const drain = (controller: TransformStreamDefaultController<Uint8Array>): void => {
+		const lastNewline = buffer.lastIndexOf("\n")
+		if (lastNewline !== -1) {
 			const complete = buffer.slice(0, lastNewline + 1)
 			buffer = buffer.slice(lastNewline + 1)
 			controller.enqueue(encoder.encode(cleanText(complete)))
+		}
+		if (buffer.length > maxBufferChars) {
+			buffer = cleanText(buffer)
+			if (buffer.length > keep) {
+				let cut = buffer.length - keep
+				if (cut > 0 && cut < buffer.length && isHighSurrogate(buffer.charCodeAt(cut - 1))) {
+					cut -= 1
+				}
+				if (cut > 0) {
+					controller.enqueue(encoder.encode(buffer.slice(0, cut)))
+					buffer = buffer.slice(cut)
+				}
+			}
+		}
+	}
+	return new TransformStream({
+		transform(chunk, controller) {
+			for (let offset = 0; offset < chunk.byteLength; offset += SSE_DECODE_SLICE_BYTES) {
+				const piece =
+					offset === 0 && chunk.byteLength <= SSE_DECODE_SLICE_BYTES
+						? chunk
+						: chunk.subarray(offset, offset + SSE_DECODE_SLICE_BYTES)
+				buffer += decoder.decode(piece, { stream: true })
+				drain(controller)
+			}
 		},
 		flush(controller) {
 			buffer += decoder.decode()
@@ -201,6 +233,7 @@ export const makeMcpProxy = (
 	const now = ports.now ?? Date.now
 	const leewayMs = ports.expiryLeewayMs ?? 30_000
 	const fetchImpl = ports.fetchUpstream ?? globalThis.fetch
+	const maxRequestBodyBytes = ports.maxRequestBodyBytes ?? DEFAULT_MAX_REQUEST_BODY_BYTES
 	const inFlightRefresh = new Map<string, Promise<McpOAuthToken>>()
 
 	const refreshSingleFlight = (
@@ -248,15 +281,54 @@ export const makeMcpProxy = (
 			})
 		}
 
-		const bodyText =
-			request.method === "GET" || request.method === "HEAD" ? "" : await request.text()
+		let bodyText = ""
+		if (request.method !== "GET" && request.method !== "HEAD") {
+			const read = await readBoundedBodyResult({
+				body: request.body,
+				contentLength: request.headers.get("content-length"),
+				maximumBytes: maxRequestBodyBytes,
+			})
+			if (!read.ok) {
+				if (read.reason === "too_large") {
+					return new Response(
+						JSON.stringify({
+							jsonrpc: "2.0",
+							id: null,
+							error: {
+								code: -32_000,
+								message: "The MCP proxy request body exceeds the maximum allowed size.",
+							},
+						}),
+						{ status: 413, headers: { "content-type": "application/json" } },
+					)
+				}
+				if (read.reason !== "body_missing") {
+					return new Response(
+						JSON.stringify({
+							jsonrpc: "2.0",
+							id: null,
+							error: {
+								code: -32_700,
+								message: "The MCP proxy request body could not be read.",
+							},
+						}),
+						{ status: 400, headers: { "content-type": "application/json" } },
+					)
+				}
+			} else {
+				bodyText = read.body
+			}
+		}
 		const messages = bodyText.length > 0 ? parseJsonRpcMessages(bodyText) : []
 		const firstId = messages[0]?.id ?? null
 
 		for (const rpc of messages) {
 			if (rpc.method === "tools/call") {
 				const toolName = typeof rpc.params?.name === "string" ? rpc.params.name : ""
-				const policy = upstream.policyByTool?.[toolName] ?? upstream.defaultPolicy
+				const policy =
+					(upstream.policyByTool !== undefined && Object.hasOwn(upstream.policyByTool, toolName)
+						? upstream.policyByTool[toolName]
+						: undefined) ?? upstream.defaultPolicy
 				if (policy === "never") {
 					return new Response(
 						JSON.stringify({
@@ -319,6 +391,7 @@ export const makeMcpProxy = (
 			return fetchImpl(targetUrl, {
 				method: request.method,
 				headers,
+				redirect: "manual",
 				...(bodyText.length === 0 ? {} : { body: bodyText }),
 			})
 		}

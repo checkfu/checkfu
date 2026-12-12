@@ -1,8 +1,28 @@
+import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { readBoundedBodyResult } from "@checkfu/sdk/Security"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Redacted from "effect/Redacted"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
+import {
+	rewrapPlaintextProviderCredentials,
+	rewrapPlaintextVaultCustody,
+} from "../../src/Connection/Connection.do.ts"
+import {
+	VAULT_ENCRYPTION_ENVELOPE_PREFIX,
+	canSealCustody,
+	makeAesGcmCustodyCipher,
+	plaintextCustodyCipher,
+	unconfiguredCustodyCipher,
+	withCustodySealCapability,
+} from "../../src/Connection/CustodyCipher.ts"
+import type { CustodyCipherService } from "../../src/Connection/CustodyCipher.ts"
+import { makeMcpProxy } from "../../src/Connection/McpProxy.ts"
+import type { McpProxyUpstream } from "../../src/Connection/McpProxy.ts"
+import { makeProviderCredentials } from "../../src/Connection/ProviderCredentials.ts"
+import { makeSecretCustody } from "../../src/Connection/SecretCustody.ts"
 import type { CustodySql } from "../../src/Connection/SecretCustody.ts"
 import { placedStub } from "../../src/Placement.ts"
 import {
@@ -12,6 +32,19 @@ import {
 	rotation,
 	target,
 } from "../helpers/OAuthCustodyFixture.ts"
+
+const makeLazyCipher = (resolve: () => CustodyCipherService): CustodyCipherService => {
+	let cached: CustodyCipherService | undefined
+	const current = () => (cached ??= resolve())
+	return withCustodySealCapability(
+		{
+			seal: (plaintext, aad) => current().seal(plaintext, aad),
+			open: (stored, aad) => current().open(stored, aad),
+			isSealed: (stored) => current().isSealed(stored),
+		},
+		() => canSealCustody(current()),
+	)
+}
 
 class OAuthCustodyProbe extends Cloudflare.DurableObject<OAuthCustodyProbe>()(
 	"OAuthCustodyProbe",
@@ -140,6 +173,345 @@ class OAuthCustodyProbe extends Cloudflare.DurableObject<OAuthCustodyProbe>()(
 								!serialized.includes("fixture-access-") && !serialized.includes("fixture-refresh-"),
 						}
 					}),
+				verifyHardening: () =>
+					Effect.promise(async () => {
+						// 1) CustodyCipher capability + lazy wrapper + decrypt_only on real workerd SQLite.
+						const vaultScope = "vlt_workerd_hardening"
+						const providerScope = "provider_workerd_hardening"
+						const providerId = ProviderCredentialId.make(`pcrd_${"77".repeat(16)}`)
+						const decryptOnly = makeAesGcmCustodyCipher({
+							keys: ["workerd-key-v1"],
+							mode: "decrypt_only",
+						})
+						const lazyUnconfigured = makeLazyCipher(() => unconfiguredCustodyCipher)
+						const lazyActive = makeLazyCipher(() =>
+							makeAesGcmCustodyCipher({ keys: ["workerd-active-key-v1"] }),
+						)
+
+						const plainVault = { cipher: plaintextCustodyCipher, scope: vaultScope }
+						const plainProviders = { cipher: plaintextCustodyCipher, scope: providerScope }
+						const plainCustody = makeSecretCustody(sql, undefined, plainVault)
+						plainCustody.put(
+							"legacy_vault_cred",
+							{
+								token: "workerd-legacy-plain-token",
+								auth: {
+									type: "static_secret",
+									scope: { match: "exact", targets: [target] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								},
+							},
+							"create",
+						)
+						const plainProviderStore = makeProviderCredentials(
+							sql,
+							async () => new Response("ok"),
+							Date.now,
+							plainProviders,
+						)
+						plainProviderStore.create(
+							providerId,
+							"typesafe",
+							"Workerd Legacy Key",
+							{},
+							Redacted.make("ts-workerd-legacy-plain"),
+							null,
+						)
+
+						const decryptOnlyRewrap = {
+							vault: rewrapPlaintextVaultCustody(sql, { cipher: decryptOnly, scope: vaultScope }),
+							provider: rewrapPlaintextProviderCredentials(sql, {
+								cipher: decryptOnly,
+								scope: providerScope,
+							}),
+						}
+						const unconfiguredRewrap = {
+							vault: rewrapPlaintextVaultCustody(sql, {
+								cipher: lazyUnconfigured,
+								scope: vaultScope,
+							}),
+							provider: rewrapPlaintextProviderCredentials(sql, {
+								cipher: lazyUnconfigured,
+								scope: providerScope,
+							}),
+						}
+						const unconfiguredReadToken =
+							makeSecretCustody(sql, undefined, {
+								cipher: lazyUnconfigured,
+								scope: vaultScope,
+							}).read("legacy_vault_cred")?.token ?? null
+						const unconfiguredListedIds = makeProviderCredentials(
+							sql,
+							async () => new Response("ok"),
+							Date.now,
+							{ cipher: lazyUnconfigured, scope: providerScope },
+						)
+							.list(null, 10)
+							.data.map((row) => row.id)
+
+						const activeRewrap = {
+							vault: rewrapPlaintextVaultCustody(sql, { cipher: lazyActive, scope: vaultScope }),
+							provider: rewrapPlaintextProviderCredentials(sql, {
+								cipher: lazyActive,
+								scope: providerScope,
+							}),
+						}
+						const rawVaultSecret = (
+							Array.from(
+								sql.exec("SELECT secret FROM secrets WHERE credential_id = ?", "legacy_vault_cred"),
+							)[0] as { readonly secret: string } | undefined
+						)?.secret
+						const rawProviderSecret = (
+							Array.from(
+								sql.exec("SELECT secret FROM provider_credentials WHERE id = ?", providerId),
+							)[0] as { readonly secret: string } | undefined
+						)?.secret
+
+						// 2) McpProxy security & OOM hardening inside real workerd Web Streams.
+						const secret = "tok_workerd_mcp_secret_xyz123456789"
+						const redirects: Array<RequestRedirect | undefined> = []
+						let upstreamCalls = 0
+						const buildProxy = (
+							defaultPolicy: "never" | "always_ask",
+							maxRequestBodyBytes?: number,
+						) =>
+							makeMcpProxy(
+								{
+									tenantId: "t_workerd",
+									sessionId: "ses_workerd",
+									upstreams: new Map<string, McpProxyUpstream>([
+										[
+											"github",
+											{
+												serverName: "github",
+												upstreamUrl: "https://mcp.workerd.test/github",
+												defaultPolicy,
+												policyByTool: { list_issues: "always_allow" },
+											},
+										],
+									]),
+								},
+								{
+									getToken: async () => ({ accessToken: secret, expiresAtMs: 9_999_999_999_999 }),
+									refreshToken: async () => ({
+										accessToken: secret,
+										expiresAtMs: 9_999_999_999_999,
+									}),
+									...(maxRequestBodyBytes === undefined ? {} : { maxRequestBodyBytes }),
+									fetchUpstream: async (_input, init) => {
+										upstreamCalls += 1
+										redirects.push(init?.redirect)
+										return new Response(
+											JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true } }),
+											{ status: 200, headers: { "content-type": "application/json" } },
+										)
+									},
+								},
+							)
+
+						const neverProxy = buildProxy("never")
+						const askProxy = buildProxy("always_ask")
+						const protoStatuses: Array<number> = []
+						for (const toolName of ["toString", "constructor", "valueOf"]) {
+							const body = JSON.stringify({
+								jsonrpc: "2.0",
+								id: toolName,
+								method: "tools/call",
+								params: { name: toolName },
+							})
+							protoStatuses.push(
+								(
+									await neverProxy.forward(
+										"github",
+										new Request("http://proxy.internal/mcp/github", { method: "POST", body }),
+									)
+								).status,
+								(
+									await askProxy.forward(
+										"github",
+										new Request("http://proxy.internal/mcp/github", { method: "POST", body }),
+									)
+								).status,
+							)
+						}
+						const upstreamCallsAfterProto = upstreamCalls
+
+						const allowedStatus = (
+							await neverProxy.forward(
+								"github",
+								new Request("http://proxy.internal/mcp/github", {
+									method: "POST",
+									body: JSON.stringify({
+										jsonrpc: "2.0",
+										id: "ok",
+										method: "tools/call",
+										params: { name: "list_issues" },
+									}),
+								}),
+							)
+						).status
+						const emptyDeleteStatus = (
+							await neverProxy.forward(
+								"github",
+								new Request("http://proxy.internal/mcp/github", { method: "DELETE" }),
+							)
+						).status
+
+						const cappedProxy = buildProxy("never", 256)
+						const callsBeforeOversized = upstreamCalls
+						const declaredTooLargeStatus = (
+							await cappedProxy.forward(
+								"github",
+								new Request("http://proxy.internal/mcp/github", {
+									method: "POST",
+									headers: { "content-length": "4096" },
+									body: "x".repeat(512),
+								}),
+							)
+						).status
+						const encoder = new TextEncoder()
+						const streamedTooLargeStatus = (
+							await cappedProxy.forward(
+								"github",
+								new Request("http://proxy.internal/mcp/github", {
+									method: "POST",
+									body: new ReadableStream<Uint8Array>({
+										start(controller) {
+											controller.enqueue(encoder.encode("y".repeat(200)))
+											controller.enqueue(encoder.encode("y".repeat(200)))
+											controller.close()
+										},
+									}),
+								}),
+							)
+						).status
+						const callsAfterOversized = upstreamCalls
+
+						// Multi-MiB newline-free SSE response flushes incrementally and scrubs split secrets.
+						let finishSse: (() => void) | undefined
+						const sseProxy = makeMcpProxy(
+							{
+								tenantId: "t_workerd",
+								sessionId: "ses_sse",
+								upstreams: new Map<string, McpProxyUpstream>([
+									[
+										"github",
+										{
+											serverName: "github",
+											upstreamUrl: "https://mcp.workerd.test/github",
+											defaultPolicy: "always_allow",
+										},
+									],
+								]),
+							},
+							{
+								getToken: async () => ({ accessToken: secret, expiresAtMs: 9_999_999_999_999 }),
+								refreshToken: async () => ({
+									accessToken: secret,
+									expiresAtMs: 9_999_999_999_999,
+								}),
+								fetchUpstream: async () =>
+									new Response(
+										new ReadableStream<Uint8Array>({
+											start(controller) {
+												const pad = "z".repeat(70 * 1024)
+												controller.enqueue(encoder.encode(`${pad}${secret.slice(0, 14)}`))
+												controller.enqueue(
+													encoder.encode(`${secret.slice(14)}${pad}${secret}${pad}`),
+												)
+												finishSse = () => {
+													for (let i = 0; i < 30; i += 1) {
+														controller.enqueue(encoder.encode(pad))
+													}
+													controller.close()
+												}
+											},
+										}),
+										{ status: 200, headers: { "content-type": "text/event-stream" } },
+									),
+							},
+						)
+						const sseResponse = await sseProxy.forward(
+							"github",
+							new Request("http://proxy.internal/mcp/github", { method: "GET" }),
+						)
+						if (sseResponse.body === null) {
+							throw new Error("Expected SSE response body.")
+						}
+						const sseReader = sseResponse.body.getReader()
+						const firstChunk = await Promise.race([
+							sseReader.read(),
+							new Promise<"timeout">((resolve) => {
+								setTimeout(() => resolve("timeout"), 1000)
+							}),
+						])
+						const flushedBeforeClose = firstChunk !== "timeout" && !firstChunk.done
+						finishSse?.()
+						const decoder = new TextDecoder()
+						let sseText =
+							firstChunk !== "timeout" && !firstChunk.done
+								? decoder.decode(firstChunk.value, { stream: true })
+								: ""
+						while (true) {
+							const next = await sseReader.read()
+							if (next.done) {
+								break
+							}
+							sseText += decoder.decode(next.value, { stream: true })
+						}
+						sseText += decoder.decode()
+						const redactionCount = sseText.split("[redacted]").length - 1
+
+						// 3) Bounded 512 KiB read (used by Connection.do.ts:dispatchJudgment) cancels oversized stream.
+						let judgmentChunks = 0
+						let judgmentCanceled = false
+						const boundedJudgment = await readBoundedBodyResult({
+							body: new ReadableStream<Uint8Array>({
+								pull(controller) {
+									judgmentChunks += 1
+									if (judgmentChunks > 40) {
+										controller.close()
+										return
+									}
+									controller.enqueue(new Uint8Array(64 * 1024).fill(0x61))
+								},
+								cancel() {
+									judgmentCanceled = true
+								},
+							}),
+							contentLength: null,
+							maximumBytes: 512 * 1024,
+						})
+
+						return {
+							canSealDecryptOnly: canSealCustody(decryptOnly),
+							canSealLazyUnconfigured: canSealCustody(lazyUnconfigured),
+							canSealLazyActive: canSealCustody(lazyActive),
+							decryptOnlyRewrap,
+							unconfiguredRewrap,
+							unconfiguredReadMatched: unconfiguredReadToken === "workerd-legacy-plain-token",
+							unconfiguredListedProvider: unconfiguredListedIds.includes(providerId),
+							activeRewrap,
+							vaultSealed: rawVaultSecret?.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX) ?? false,
+							providerSealed:
+								rawProviderSecret?.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX) ?? false,
+							protoStatuses,
+							upstreamCallsAfterProto,
+							allowedStatus,
+							emptyDeleteStatus,
+							redirects,
+							declaredTooLargeStatus,
+							streamedTooLargeStatus,
+							oversizedForwarded: callsAfterOversized - callsBeforeOversized,
+							flushedBeforeClose,
+							sseBytesOver2MiB: sseText.length > 2 * 1024 * 1024,
+							sseLeakedSecret: sseText.includes(secret),
+							redactionCount,
+							boundedJudgmentReason: boundedJudgment.ok ? "ok" : boundedJudgment.reason,
+							judgmentCanceled,
+							judgmentChunksBounded: judgmentChunks < 15,
+						}
+					}),
 			}
 		}),
 	),
@@ -167,14 +539,15 @@ export default OAuthCustodyTestWorker.make(
 				if (request.method !== "POST") {
 					return HttpServerResponse.empty({ status: 405 })
 				}
-				const actor = probe("fixture")
 				switch (path) {
 					case "/interrupt":
-						return HttpServerResponse.jsonUnsafe(yield* actor.interruptRefresh())
+						return HttpServerResponse.jsonUnsafe(yield* probe("fixture").interruptRefresh())
 					case "/recover":
-						return HttpServerResponse.jsonUnsafe(yield* actor.recover())
+						return HttpServerResponse.jsonUnsafe(yield* probe("fixture").recover())
 					case "/erase":
-						return HttpServerResponse.jsonUnsafe(yield* actor.eraseDuringRefresh())
+						return HttpServerResponse.jsonUnsafe(yield* probe("fixture").eraseDuringRefresh())
+					case "/hardening":
+						return HttpServerResponse.jsonUnsafe(yield* probe("hardening").verifyHardening())
 					default:
 						return HttpServerResponse.empty({ status: 404 })
 				}
