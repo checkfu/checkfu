@@ -1253,6 +1253,22 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"vaults", "upsertByEndUser">,
 		EndpointJsonBody<"vaults", "upsertByEndUser">
 	>
+	readonly "vaults.catalogCredentials.create": OperationShape<
+		EndpointParams<"vaults", "createCatalogCredential">,
+		EndpointQuery<"vaults", "createCatalogCredential">,
+		RequestBody<"vaults", "createCatalogCredential">,
+		EndpointSuccess<"vaults", "createCatalogCredential">,
+		EndpointJsonSuccess<"vaults", "createCatalogCredential">,
+		EndpointJsonBody<"vaults", "createCatalogCredential">
+	>
+	readonly "vaults.connectSessions.create": OperationShape<
+		EndpointParams<"vaults", "createConnectSession">,
+		EndpointQuery<"vaults", "createConnectSession">,
+		RequestBody<"vaults", "createConnectSession">,
+		EndpointSuccess<"vaults", "createConnectSession">,
+		EndpointJsonSuccess<"vaults", "createConnectSession">,
+		EndpointJsonBody<"vaults", "createConnectSession">
+	>
 	readonly "vaults.credentials.archive": OperationShape<
 		EndpointParams<"vaults", "archiveCredential">,
 		EndpointQuery<"vaults", "archiveCredential">,
@@ -8386,6 +8402,112 @@ export class EffectUsageResource {
 	}
 }
 
+export class EffectVaultsCatalogCredentialsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Check a token with a catalog service, then store it in the vault as a static_secret credential with the service's address as a prefix scope and the service's send rule. A token the service refuses is not stored. */
+	create(
+		vaultId: PathParam<"vaults", "createCatalogCredential", "vault_id">,
+		params: RequestBody<"vaults", "createCatalogCredential">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"vaults", "createCatalogCredential">>, CheckfuSdkError>
+	create(
+		vaultId: PathParam<"vaults", "createCatalogCredential", "vault_id">,
+		params: RequestBody<"vaults", "createCatalogCredential">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"vaults", "createCatalogCredential">, CheckfuSdkError>
+	create(
+		vaultId: PathParam<"vaults", "createCatalogCredential", "vault_id">,
+		params: RequestBody<"vaults", "createCatalogCredential">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"vaults", "createCatalogCredential">
+		| WithResponse<EndpointSuccess<"vaults", "createCatalogCredential">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("vaults", "createCatalogCredential", { vault_id: vaultId }),
+				(pathParams) =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.vaults.catalogCredentials.create",
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
+							() =>
+								this.#runtime.raw.vaults.createCatalogCredential({
+									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
+									payload: requestPayload("vaults", "createCatalogCredential", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "createCatalogCredential" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectVaultsConnectSessionsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a short-lived link for an end user. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser. */
+	create(
+		vaultId: PathParam<"vaults", "createConnectSession", "vault_id">,
+		params: RequestBody<"vaults", "createConnectSession">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"vaults", "createConnectSession">>, CheckfuSdkError>
+	create(
+		vaultId: PathParam<"vaults", "createConnectSession", "vault_id">,
+		params: RequestBody<"vaults", "createConnectSession">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"vaults", "createConnectSession">, CheckfuSdkError>
+	create(
+		vaultId: PathParam<"vaults", "createConnectSession", "vault_id">,
+		params: RequestBody<"vaults", "createConnectSession">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"vaults", "createConnectSession">
+		| WithResponse<EndpointSuccess<"vaults", "createConnectSession">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("vaults", "createConnectSession", { vault_id: vaultId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("vaults.connectSessions.create", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.vaults.connectSessions.create",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.vaults.createConnectSession({
+									params: pathParams,
+									payload: requestPayload("vaults", "createConnectSession", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "vaults", endpoint: "createConnectSession" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectVaultsCredentialsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -8723,10 +8845,14 @@ export class EffectVaultsCredentialsResource {
 
 export class EffectVaultsResource {
 	readonly #runtime: EffectSdkRuntime
+	readonly catalogCredentials: EffectVaultsCatalogCredentialsResource
+	readonly connectSessions: EffectVaultsConnectSessionsResource
 	readonly credentials: EffectVaultsCredentialsResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+		this.catalogCredentials = new EffectVaultsCatalogCredentialsResource(runtime)
+		this.connectSessions = new EffectVaultsConnectSessionsResource(runtime)
 		this.credentials = new EffectVaultsCredentialsResource(runtime)
 	}
 
@@ -12358,6 +12484,50 @@ export class UsageResource {
 	}
 }
 
+export class VaultsCatalogCredentialsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Check a token with a catalog service, then store it in the vault as a static_secret credential with the service's address as a prefix scope and the service's send rule. A token the service refuses is not stored. */
+	create(
+		vaultId: PathParam<"vaults", "createCatalogCredential", "vault_id">,
+		params: RequestBody<"vaults", "createCatalogCredential">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"vaults", "createCatalogCredential">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectVaultsCatalogCredentialsResource(effectRuntime).create(vaultId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
+export class VaultsConnectSessionsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a short-lived link for an end user. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser. */
+	create(
+		vaultId: PathParam<"vaults", "createConnectSession", "vault_id">,
+		params: RequestBody<"vaults", "createConnectSession">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"vaults", "createConnectSession">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectVaultsConnectSessionsResource(effectRuntime).create(vaultId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
 export class VaultsCredentialsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -12466,10 +12636,14 @@ export class VaultsCredentialsResource {
 
 export class VaultsResource {
 	readonly #runtime: PromiseSdkRuntime
+	readonly catalogCredentials: VaultsCatalogCredentialsResource
+	readonly connectSessions: VaultsConnectSessionsResource
 	readonly credentials: VaultsCredentialsResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+		this.catalogCredentials = new VaultsCatalogCredentialsResource(runtime)
+		this.connectSessions = new VaultsConnectSessionsResource(runtime)
 		this.credentials = new VaultsCredentialsResource(runtime)
 	}
 

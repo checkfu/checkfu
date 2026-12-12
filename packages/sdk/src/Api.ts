@@ -2051,8 +2051,7 @@ const EnvironmentVariableCredentialAuthInput = Schema.Struct({
 
 const CatalogReference = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u))
 
-const CatalogCredentialAuthInput = Schema.Struct({
-	type: Schema.Literal("catalog"),
+const catalogCredentialFields = {
 	service: CatalogReference.annotate({ description: "Catalog entry ID" }),
 	credential: CatalogReference.annotate({
 		description: "ID of one of the entry's checkable API credentials",
@@ -2065,6 +2064,11 @@ const CatalogCredentialAuthInput = Schema.Struct({
 	token: CredentialSecret.annotate({
 		description: "Token checked with the service and then stored. Never returned.",
 	}),
+}
+
+const CatalogCredentialAuthInput = Schema.Struct({
+	type: Schema.Literal("catalog"),
+	...catalogCredentialFields,
 }).annotate({
 	description:
 		"A token for a catalog service. It is checked with the service, then stored as a static_secret credential with the service's address as a prefix scope and the service's send rule.",
@@ -2091,17 +2095,24 @@ export const CreateCredentialBody = Schema.Struct({
 /** Decoded request body type for creating a vault credential. */
 export type CreateCredentialBody = typeof CreateCredentialBody.Type
 
-/** Request body schema for creating a connect session. */
-export const CreateConnectSessionBody = Schema.Struct({
-	end_user: Schema.optionalKey(
-		EndUser.annotate({
+/** Request body schema for checking a catalog service's token and storing it in a vault. */
+export const CreateCatalogCredentialBody = Schema.Struct({
+	...catalogCredentialFields,
+	display_name: Schema.optionalKey(
+		Schema.NullOr(CredentialDisplayName).annotate({
 			description:
-				"Your own identifier for the end user. Their vault is created when there is none. Send this or vault_id, not both.",
+				"Human-readable credential name. Defaults to the service's name, with the checked account in parentheses when the service reports one.",
 		}),
 	),
-	vault_id: Schema.optionalKey(
-		VaultId.annotate({ description: "Vault the credential is saved into, instead of end_user" }),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
 	),
+})
+/** Decoded request body type for creating a credential from a catalog service's token. */
+export type CreateCatalogCredentialBody = typeof CreateCatalogCredentialBody.Type
+
+/** Request body schema for creating a vault connect session. */
+export const CreateVaultConnectSessionBody = Schema.Struct({
 	services: Schema.optionalKey(
 		Schema.Array(CatalogReference).check(Schema.isMinLength(1), Schema.isMaxLength(32)).annotate({
 			description:
@@ -2114,29 +2125,26 @@ export const CreateConnectSessionBody = Schema.Struct({
 				"Public HTTPS URL the browser is sent to after a credential is saved, with status=connected and service added to its query.",
 		}),
 	),
-	expires_in: Schema.optionalKey(
+	expires_in_seconds: Schema.optionalKey(
 		Schema.Int.check(Schema.isGreaterThanOrEqualTo(60), Schema.isLessThanOrEqualTo(3600)).annotate({
 			description: "Lifetime of the link in seconds (60 to 3600, default 900).",
 		}),
 	),
 })
-/** Decoded request body type for creating a connect session. */
-export type CreateConnectSessionBody = typeof CreateConnectSessionBody.Type
+/** Decoded request body type for creating a vault connect session. */
+export type CreateVaultConnectSessionBody = typeof CreateVaultConnectSessionBody.Type
 
-/** Response schema for a connect session: a short-lived link that saves into one vault. */
-export const ConnectSession = Schema.Struct({
-	type: Schema.Literal("connect_session"),
-	token: Schema.String.annotate({
+/** Response schema for a vault connect session: a short-lived link that saves into one vault. */
+export const VaultConnectSession = Schema.Struct({
+	type: Schema.Literal("vault_connect_session"),
+	url: Schema.String.annotate({
 		description:
-			"Signed capability prefixed with cns_tok_. It can only add a credential to vault_id.",
+			"Page to open in the end user's browser. Its signed token can only add a credential to this vault.",
 	}),
-	url: Schema.String.annotate({ description: "Page to open in the end user's browser" }),
-	vault_id: VaultId,
-	end_user: Schema.NullOr(EndUser),
 	expires_at: Schema.DateTimeUtcFromString,
-}).annotate({ identifier: "ConnectSession" })
-/** Decoded response type for a connect session. */
-export type ConnectSession = typeof ConnectSession.Type
+}).annotate({ identifier: "VaultConnectSession" })
+/** Decoded response type for a vault connect session. */
+export type VaultConnectSession = typeof VaultConnectSession.Type
 
 /** Request body schema for rotating secrets or updating metadata on a vault credential. */
 export const UpdateCredentialBody = Schema.Struct({
@@ -7118,6 +7126,46 @@ const Vaults = HttpApiGroup.make("vaults")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("createCatalogCredential", "/v1/vaults/:vault_id/catalog_credentials", {
+			params: vaultParams,
+			headers: IdempotencyHeaders,
+			payload: CreateCatalogCredentialBody,
+			success: CredentialResponse.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a credential from a catalog service")
+			.annotate(
+				OpenApi.Description,
+				"Check a token with a catalog service, then store it in the vault as a static_secret credential with the service's address as a prefix scope and the service's send rule. A token the service refuses is not stored.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "vaults.catalogCredentials",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "vaults", endpoint: "createCatalogCredential" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("createConnectSession", "/v1/vaults/:vault_id/connect_sessions", {
+			params: vaultParams,
+			payload: CreateVaultConnectSessionBody,
+			success: VaultConnectSession.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a vault connect session")
+			.annotate(
+				OpenApi.Description,
+				"Create a short-lived link for an end user. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "vaults.connectSessions",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "vaults", endpoint: "createConnectSession" },
+				"x-checkfu-mcp": { name: "vaults_createConnectSession", destructive: false },
+				"x-checkfu-idempotent": true,
+			}),
+	)
+	.add(
 		HttpApiEndpoint.get("listCredentials", "/v1/vaults/:vault_id/credentials", {
 			params: vaultParams,
 			query: resourceListQuery,
@@ -7471,23 +7519,6 @@ const webhookListQuery = {
 	}),
 }
 
-const ConnectSessions = HttpApiGroup.make("connect_sessions")
-	.add(
-		HttpApiEndpoint.post("create", "/v1/connect_sessions", {
-			payload: CreateConnectSessionBody,
-			success: ConnectSession.pipe(HttpApiSchema.status(201)),
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Create a connect session")
-			.annotate(
-				OpenApi.Description,
-				"Create a short-lived link for one end user. The page behind it asks for a service's key, checks it with the service and saves it into the vault. Your API key never reaches the browser.",
-			)
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
-	)
-	.middleware(WorkspaceScope)
-	.middleware(Authentication)
-
 const connectHtml = (description: string) => ({
 	description,
 	content: { "text/html": { schema: { type: "string" } } },
@@ -7500,7 +7531,7 @@ const connectRefusals = {
 const connectParams = Schema.Struct({ token: Schema.String })
 
 const ConnectPages = HttpApiGroup.make("connect_pages").add(
-	HttpApiEndpoint.get("show", "/v1/connect/:token", {
+	HttpApiEndpoint.get("show", "/connect/:token", {
 		params: connectParams,
 		query: {
 			service: Schema.optionalKey(
@@ -7519,7 +7550,7 @@ const ConnectPages = HttpApiGroup.make("connect_pages").add(
 				...connectRefusals,
 			},
 		}),
-	HttpApiEndpoint.post("submit", "/v1/connect/:token", {
+	HttpApiEndpoint.post("submit", "/connect/:token", {
 		params: connectParams,
 		success: Schema.String.pipe(HttpApiSchema.asText()),
 	})
@@ -8414,7 +8445,6 @@ type CheckfuApiGroup =
 	| typeof Artifacts
 	| typeof Files
 	| typeof Vaults
-	| typeof ConnectSessions
 	| typeof ConnectPages
 	| typeof Webhooks
 	| typeof MemoryStores
@@ -8446,7 +8476,6 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Artifacts,
 		Files,
 		Vaults,
-		ConnectSessions,
 		ConnectPages,
 		Webhooks,
 		MemoryStores,
