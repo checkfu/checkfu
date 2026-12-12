@@ -286,10 +286,10 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 				}
 			}
 			normalTurnCalls += 1
-			const inputTokens = normalTurnCalls === 2 ? 118_000 : 4000
+			const inputTokens = normalTurnCalls === 3 ? 118_000 : 4000
 			return {
 				kind: "reply",
-				text: `reply-turn-${normalTurnCalls}: ${"r".repeat(40_000)}`,
+				text: `reply-turn-${normalTurnCalls}: ${"r".repeat(36_000)}`,
 				inputTokens,
 				outputTokens: 1500,
 			}
@@ -311,9 +311,10 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 
 		await sendTurn(`compaction-marker-alpha: ${"u".repeat(14_000)}`, 1)
 		await sendTurn(`compaction-marker-beta: ${"u".repeat(14_000)}`, 2)
-		await sendTurn("Continue work after bounded compaction.", 3)
+		await sendTurn(`compaction-marker-gamma: ${"u".repeat(14_000)}`, 3)
+		await sendTurn("Continue work after bounded compaction.", 4)
 
-		// Initial chunk overflow-rejected -> halved into >=2 sub-chunks folded forward on the same model.
+		// Initial multi-item chunk overflow-rejected -> halved into >=2 sub-chunks folded forward on the same model.
 		expect(compactionCalls.length).toBeGreaterThanOrEqual(3)
 		for (const call of compactionCalls) {
 			expect(call.model).toBe("gpt-4o-mini")
@@ -324,7 +325,7 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 		expect(compactionCalls[2]?.user).toContain("<previous_summary>")
 		expect(compactionCalls[2]?.user).toContain("Compacted checkpoint #2")
 
-		// One full compaction cycle completed (>= baseline.compactions) while the model saw the folded summary on turn 3.
+		// One full compaction cycle completed (>= baseline.compactions) while the model saw the folded summary on turn 4.
 		const postCompactionReq = fakeOpenAI.requests.at(-1)
 		expect(postCompactionReq?.userTexts.join("\n")).toContain("Compacted checkpoint #3")
 		expect(1).toBeGreaterThanOrEqual(baseline.compactions)
@@ -333,10 +334,11 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 		const events = await listAllEvents(session.id)
 		const userEvents = events.filter((event) => event.type === "user.message")
 		const agentEvents = events.filter((event) => event.type === "agent.message")
-		expect(userEvents).toHaveLength(3)
-		expect(agentEvents).toHaveLength(3)
+		expect(userEvents).toHaveLength(4)
+		expect(agentEvents).toHaveLength(4)
 		expect(JSON.stringify(userEvents[0])).toContain("compaction-marker-alpha")
 		expect(JSON.stringify(userEvents[1])).toContain("compaction-marker-beta")
+		expect(JSON.stringify(userEvents[2])).toContain("compaction-marker-gamma")
 
 		process.stdout.write(
 			`Compaction ratchet: compaction_model_calls=${compactionCalls.length}, compactions=1 (min=${baseline.compactions}), api_user_events=${userEvents.length}\n`,
