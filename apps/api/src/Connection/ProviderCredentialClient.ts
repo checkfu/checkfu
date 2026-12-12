@@ -1,5 +1,4 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare"
-import { catalogInferenceRoutes } from "@checkfu/pi/catalog-providers"
 import type { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -11,13 +10,17 @@ import { MODEL_PROVIDER_HEADER } from "./ProviderCredentialRegistry.ts"
 export const makeProviderCredentialClient = (
 	store: () => Cloudflare.DurableObjectStub<Connection>,
 ) => ({
-	has: async (id: ProviderCredentialId, provider: string, signal?: AbortSignal) =>
-		(
-			await Effect.runPromise(
-				Effect.orDie(store().getProviderCredential(id)),
-				signal === undefined ? undefined : { signal },
-			)
-		)?.provider === provider,
+	find: async (id: ProviderCredentialId, provider: string, signal?: AbortSignal) => {
+		const credential = await Effect.runPromise(
+			Effect.orDie(store().getProviderCredential(id)),
+			signal === undefined ? undefined : { signal },
+		)
+		if (credential?.provider !== provider) {
+			return null
+		}
+		const { base_url, format } = credential
+		return base_url === null || format === null ? {} : { stored: { base_url, format } }
+	},
 	fetch:
 		(
 			id: ProviderCredentialId,
@@ -26,7 +29,7 @@ export const makeProviderCredentialClient = (
 		): typeof fetch =>
 		async (input, init) => {
 			const request = new Request(input, init)
-			if (catalogInferenceRoutes(provider).length === 0 || !active() || request.signal.aborted) {
+			if (!active() || request.signal.aborted) {
 				return new Response("This turn cannot use the selected provider credential.", {
 					status: 403,
 				})

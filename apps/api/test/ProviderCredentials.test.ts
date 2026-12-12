@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs"
 import { providers } from "@checkfu/integrations/providers"
-import { CATALOG_PROVIDERS, catalogInferenceRoutes } from "@checkfu/pi/catalog-providers"
+import {
+	BEARER_KEY_ROUTE,
+	CATALOG_PROVIDERS,
+	catalogInferenceRoutes,
+	deriveStoredProvider,
+} from "@checkfu/pi/catalog-providers"
 import { createProviderModels } from "@checkfu/pi/provider-runtime"
 import { HOST_CREDENTIAL_PROVIDER, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import * as Redacted from "effect/Redacted"
@@ -203,6 +208,9 @@ it("lists active credential metadata in index order after many revocations", () 
 				type: "provider_credential",
 				provider: "openai",
 				display_name,
+				source: "curated",
+				base_url: null,
+				format: null,
 				metadata: {},
 				created_at: new Date(Number(time)).toISOString(),
 				updated_at: new Date(Number(time)).toISOString(),
@@ -404,3 +412,107 @@ it.each([
 		}
 	},
 )
+
+it.for([
+	{
+		source: "custom",
+		format: "openai-completions",
+		header: "x-api-key",
+		value: "{key}",
+		url: "https://llm.acme.example/v1/chat/completions",
+		sent: tokenA,
+	},
+	{
+		source: "indexed",
+		format: "openai-responses",
+		...BEARER_KEY_ROUTE,
+		url: "https://llm.acme.example/v1/responses",
+		sent: `Bearer ${tokenA}`,
+	},
+] as const)(
+	"runs a $source provider at the address saved with its key and nowhere else",
+	async ({ source, format, header, value, url, sent }) => {
+		const db = makeCustodyDatabase()
+		const network = vi.fn<typeof fetch>(async () =>
+			Response.json({ error: { message: "Fixture rate limit" } }, { status: 429 }),
+		)
+		const store = makeProviderCredentials(db.sql, network, () => 0)
+		const base_url = "https://llm.acme.example/v1"
+		try {
+			const created = store.create(
+				first,
+				"acme",
+				"Acme key",
+				{},
+				Redacted.make(tokenA),
+				null,
+				undefined,
+				{ source, base_url, format, header, value },
+			)
+			expect(created).toMatchObject({ provider: "acme", source, base_url, format })
+			expect(JSON.stringify(created)).not.toContain(header)
+			// A session knows the address and format only, as the credential resource reports them.
+			const spec = deriveStoredProvider("acme", { base_url, format, ...BEARER_KEY_ROUTE })?.spec
+			if (spec === undefined) {
+				throw new Error("The stored provider did not derive.")
+			}
+			expect(spec).toMatchObject({ source: "catalog", allowUnlistedModels: true })
+			const models = createProviderModels({
+				env: {},
+				customProviders: [spec],
+				managedProviderFetch: (id) =>
+					id === "acme"
+						? (input, init) => store.dispatch(first, id, new Request(input, init))
+						: undefined,
+			})
+			const model = models.getModel("acme", "any-model-the-vendor-names")
+			if (model?.api !== format) {
+				throw new Error("A stored provider must accept any model ID.")
+			}
+			const reply = await models.completeSimple(model, {
+				messages: [{ role: "user", content: "Hello", timestamp: 0 }],
+			})
+			expect(reply.stopReason).toBe("error")
+			expect(network).toHaveBeenCalledTimes(1)
+			const outgoing = new Request(network.mock.calls[0]?.[0] ?? dest)
+			expect(outgoing.url).toBe(url)
+			expect(outgoing.headers.get(header)).toBe(sent)
+
+			for (const refused of [
+				url.replace("llm.acme.example", "llm.other.example"),
+				`${base_url}/models`,
+				`${url}?extra=true`,
+				dest,
+			]) {
+				expect((await store.dispatch(first, "acme", request(refused))).status).toBe(403)
+			}
+			expect(
+				(await store.dispatch(first, "acme", new Request(url, { method: "GET" }))).status,
+			).toBe(403)
+			expect((await store.dispatch(first, "openai", request(dest))).status).toBe(403)
+			expect(network).toHaveBeenCalledTimes(1)
+		} finally {
+			db.close()
+		}
+	},
+)
+
+it("keeps a curated key on the catalog addresses when its provider has no saved address", async () => {
+	const db = makeCustodyDatabase()
+	const network = vi.fn<typeof fetch>(async () => new Response("{}"))
+	const store = makeProviderCredentials(db.sql, network, () => 0)
+	try {
+		expect(store.create(first, "openai", "Curated", {}, Redacted.make(tokenA), null)).toMatchObject(
+			{ source: "curated", base_url: null, format: null },
+		)
+		expect((await store.dispatch(first, "openai", request())).status).toBe(200)
+		expect(
+			(await store.dispatch(first, "openai", request("https://llm.acme.example/v1/responses")))
+				.status,
+		).toBe(403)
+		expect((await store.dispatch(second, "openai", request())).status).toBe(403)
+		expect(network).toHaveBeenCalledTimes(1)
+	} finally {
+		db.close()
+	}
+})

@@ -2320,11 +2320,30 @@ export const CredentialSecret = secretText(
 )
 export type CredentialSecret = typeof CredentialSecret.Type
 
+export const ProviderWireFormat = Schema.Literals([
+	"openai-completions",
+	"openai-responses",
+	"anthropic-messages",
+])
+export type ProviderWireFormat = typeof ProviderWireFormat.Type
+
 export const ProviderCredential = Schema.Struct({
 	id: ProviderCredentialId,
 	type: Schema.Literal("provider_credential"),
 	provider: ProviderCredentialProvider,
 	display_name: CredentialDisplayName,
+	source: Schema.Literals(["curated", "indexed", "custom"]).annotate({
+		description:
+			"Where the provider's address comes from: curated for a provider Checkfu defines, indexed for one taken from the provider index when the key was saved, custom for one the workspace described",
+	}),
+	base_url: Schema.NullOr(Schema.String).annotate({
+		description:
+			"Address saved with an indexed or custom provider's key. The key is sent nowhere else. Null for a curated provider.",
+	}),
+	format: Schema.NullOr(ProviderWireFormat).annotate({
+		description:
+			"Inference format an indexed or custom provider is called with. Null for a curated provider.",
+	}),
 	metadata: ResourceMetadata,
 	created_at: Schema.String.annotate({ format: "date-time" }),
 	updated_at: Schema.String.annotate({ format: "date-time" }),

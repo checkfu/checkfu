@@ -134,5 +134,31 @@ export const deriveCatalogProviders = (
 
 export const CATALOG_PROVIDERS = deriveCatalogProviders(providers)
 
+/** One address and key placement saved with a workspace's provider credential. */
+export interface StoredProviderRoute {
+	readonly base_url: string
+	readonly format: WireFormat
+	readonly header: string
+	readonly value: string
+}
+
+export const BEARER_KEY_ROUTE = { header: "Authorization", value: `Bearer ${KEY}` } as const
+
+export const deriveStoredProvider = (
+	id: string,
+	route: StoredProviderRoute,
+): CatalogProvider | undefined =>
+	deriveProvider(id, {
+		name: id,
+		routes: {
+			[route.format]: {
+				base_url: route.base_url,
+				send: { header: route.header, value: route.value },
+			},
+		},
+		environment: `${id.toUpperCase().replaceAll("-", "_")}_API_KEY`,
+		key_prefix: null,
+	})
+
 export const catalogInferenceRoutes = (provider: string): ReadonlyArray<CatalogInferenceRoute> =>
 	CATALOG_PROVIDERS.get(provider)?.routes ?? []

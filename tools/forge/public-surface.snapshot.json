@@ -10845,9 +10845,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["display_name", "key", "metadata", "provider"],
+					"fields": ["definition", "display_name", "key", "metadata", "provider"],
 					"requiredFields": ["display_name", "key", "provider"],
-					"schemaHash": "a37a2ee1b8c6ae836c7c95179302dd28b4aa8a0cffa61dcba88769d63a1b3638"
+					"schemaHash": "cd8608fcf6656904bb2ebcd0f5eb5c179fddfd82bcac195417795bb34e9cd4b4"
 				},
 				"responses": {
 					"201": {
@@ -14174,24 +14174,30 @@
 			},
 			"ProviderCredential": {
 				"fields": [
+					"base_url",
 					"created_at",
 					"display_name",
+					"format",
 					"id",
 					"metadata",
 					"provider",
+					"source",
 					"type",
 					"updated_at"
 				],
 				"required": [
+					"base_url",
 					"created_at",
 					"display_name",
+					"format",
 					"id",
 					"metadata",
 					"provider",
+					"source",
 					"type",
 					"updated_at"
 				],
-				"schemaHash": "a746f34c72dc93f57a6772ade6bc885bafd0d7ba69f1d4d4bf77d5de79c4f687"
+				"schemaHash": "4f07f70a0348aae48280545dd4229271ee2e92a9349dd112d7f5b652f21d5d3f"
 			},
 			"SendSessionEventReceipt": {
 				"fields": [
@@ -15186,6 +15192,7 @@
 					"ProviderCredentialDeleted",
 					"ProviderCredentialId",
 					"ProviderCredentialProvider",
+					"ProviderWireFormat",
 					"RateLimitError",
 					"RecordedMemoryPath",
 					"RecordedSha256",
@@ -15585,6 +15592,7 @@
 					"ProviderCredentialListParams",
 					"ProviderCredentialProvider",
 					"ProviderCredentialUpdateParams",
+					"ProviderWireFormat",
 					"QueryOf",
 					"RepositoryCheckout",
 					"RepositoryToken",
@@ -15830,6 +15838,7 @@
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
 					"parseHandlerError",
+					"ProviderCredentialDefinition",
 					"redactApiErrorEnvelope",
 					"RegisterInboundSubscriptionBody",
 					"REQUEST_ID_HEADER",
@@ -15989,6 +15998,7 @@
 					"OAuthTokenEndpointAuth",
 					"OAuthTokenReplacement",
 					"OAuthTokens",
+					"ProviderCredentialDefinition",
 					"RegisterInboundSubscriptionBody",
 					"RequestId",
 					"RestoreAutomationDraftBody",
@@ -16153,6 +16163,7 @@
 					"OAuthCredentialResource",
 					"OAuthTokenEndpointAuth",
 					"parseHandlerError",
+					"ProviderCredentialDefinition",
 					"redactApiErrorEnvelope",
 					"RegisterInboundSubscriptionBody",
 					"REQUEST_ID_HEADER",
@@ -16312,6 +16323,7 @@
 					"OAuthTokenEndpointAuth",
 					"OAuthTokenReplacement",
 					"OAuthTokens",
+					"ProviderCredentialDefinition",
 					"RegisterInboundSubscriptionBody",
 					"RequestId",
 					"RestoreAutomationDraftBody",
@@ -16874,6 +16886,7 @@
 					"ProviderCredentialDeleted",
 					"ProviderCredentialId",
 					"ProviderCredentialProvider",
+					"ProviderWireFormat",
 					"RateLimitError",
 					"RecordedMemoryPath",
 					"RecordedSha256",
@@ -17233,6 +17246,7 @@
 					"ProviderCredentialListParams",
 					"ProviderCredentialProvider",
 					"ProviderCredentialUpdateParams",
+					"ProviderWireFormat",
 					"QueryOf",
 					"RepositoryCheckout",
 					"RepositoryToken",
@@ -17962,6 +17976,7 @@
 					"ProviderCredentialDeleted",
 					"ProviderCredentialId",
 					"ProviderCredentialProvider",
+					"ProviderWireFormat",
 					"RecordedMemoryPath",
 					"RecordedSha256",
 					"repositoriesOf",
@@ -18179,6 +18194,7 @@
 					"ProviderCredentialDeleted",
 					"ProviderCredentialId",
 					"ProviderCredentialProvider",
+					"ProviderWireFormat",
 					"RepositoryCheckout",
 					"RepositoryToken",
 					"RequiresActionStopReason",
@@ -22366,6 +22382,12 @@
 			"command": "checkfu provider-credentials create",
 			"args": [],
 			"flags": [
+				{
+					"name": "definition",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
 				{
 					"name": "display-name",
 					"aliases": [],

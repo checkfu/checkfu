@@ -51,6 +51,7 @@ import {
 	formatSavedProviderCredentials,
 	listWorkspaceProviderCredentials,
 } from "../Connection/ProviderCredentialRegistry.ts"
+import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { MAX_SUBAGENT_NAME_LENGTH, subagentAgentOf } from "../Harness/Subagents.ts"
 import {
 	configuredApiCustomProviders,
@@ -244,10 +245,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const customProviders = yield* configuredApiCustomProviders
 		const configuredProviders = new Set(yield* configuredProviderIds)
 		const providedIsSupportedModel = yield* IsSupportedAgentModel
-		const isSupportedModel =
-			providedIsSupportedModel === defaultIsSupportedModel
-				? (modelId: string) => resolveCatalogModel(modelId, customProviders) !== null
-				: providedIsSupportedModel
 		const documentFetch = yield* OpenApiDocumentFetch
 		const imported = (
 			tools: Parameters<typeof importedTools>[0],
@@ -458,8 +455,15 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			},
 		) =>
 			Effect.gen(function* () {
-				const target = resolveModelSpecifier(model.id, { customProviders })
-				const supportsModel = isSupportedModel(model.id)
+				const providers =
+					model.id.length > MAX_MODEL_ID_LENGTH
+						? customProviders
+						: yield* providersForModel(model.id, customProviders, workspaceId)
+				const target = resolveModelSpecifier(model.id, { customProviders: providers })
+				const supportsModel =
+					providedIsSupportedModel === defaultIsSupportedModel
+						? resolveCatalogModel(model.id, providers) !== null
+						: providedIsSupportedModel(model.id)
 				if (model.id.length > MAX_MODEL_ID_LENGTH || !supportsModel) {
 					return yield* unsupportedModel(model, options?.emptyCreate === true)
 				}

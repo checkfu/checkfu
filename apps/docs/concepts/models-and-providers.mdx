@@ -58,7 +58,34 @@ printf '{"key":"%s"}' "$GROQ_API_KEY" | checkfu provider-credentials create --pr
 checkfu agents create --name Fast --model groq/<model-id>
 ```
 
-The list follows the integrations catalog, so a new catalog provider appears here without a Checkfu change. `POST /v1/provider_credentials` answers `400` with the supported IDs for any other provider. OpenAI, Anthropic, and OpenRouter also accept a deployment key, as described below. The other providers in this table run with a saved key only: write the full `<provider>/<model-id>`, and note that they add no entries to `GET /v1/models`. Each uses the provider's OpenAI-compatible chat completions address, or its Responses address when it offers no chat completions.
+The list follows the integrations catalog, so a new catalog provider appears here without a Checkfu change. OpenAI, Anthropic, and OpenRouter also accept a deployment key, as described below. The other providers in this table run with a saved key only: write the full `<provider>/<model-id>`, and note that they add no entries to `GET /v1/models`. Each uses the provider's OpenAI-compatible chat completions address, or its Responses address when it offers no chat completions.
+
+## Three ways to save a provider key
+
+`POST /v1/provider_credentials` takes a provider ID, a name and the key. What the ID names decides where the key may go:
+
+1. **A provider in the table above.** Checkfu defines its address. The credential reports `source: "curated"`.
+2. **An active provider in the provider index.** Pass its ID as `provider`. Checkfu copies the indexed address and format into the credential when you save it, and the credential reports `source: "indexed"` with that `base_url` and `format`. The index is imported from a public registry and is not reviewed, so read the `base_url` in the response before you rely on it.
+3. **A provider you describe.** Pass an ID of your own with a `definition`. The credential reports `source: "custom"`.
+
+```json
+{
+	"provider": "acme",
+	"display_name": "Acme inference",
+	"key": "<key>",
+	"definition": {
+		"name": "Acme",
+		"base_url": "https://llm.acme.example/v1",
+		"format": "openai-completions",
+		"auth": "header",
+		"header": "x-api-key"
+	}
+}
+```
+
+`format` is `openai-completions`, `openai-responses` or `anthropic-messages`. `auth` is `bearer` (the default) or `header`, which sends the bare key in the header you name. The ID in a `definition` must not be one Checkfu, the deployment or the index already defines, and the base URL must be a public HTTPS address. Other requests answer `400`.
+
+For an indexed or described provider the address is saved with the key. The key is sent only to that address plus the format's request path, and the address cannot be changed: save a new credential to use another one. An agent selects the provider as `<provider>/<model-id>` with the credential in `model.provider_credential_id`. Any model ID is accepted and the provider answers for unknown ones. Checkfu has no prices for these models, so their requests count as unpriced under a spend limit. They are not listed by `/v1/models`, accept text input only, and cannot be used by listed subagents yet.
 
 ## Built-in providers
 

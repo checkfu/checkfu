@@ -1,10 +1,13 @@
-import { CATALOG_PROVIDERS } from "@checkfu/pi/catalog-providers"
+import { CATALOG_PROVIDERS, deriveStoredProvider } from "@checkfu/pi/catalog-providers"
+import { findProvider } from "@checkfu/pi/providers"
 import {
 	DEFAULT_WORKSPACE_ID,
 	HOST_CREDENTIAL_PROVIDER,
 	ProviderCredentialId,
 } from "@checkfu/sdk/Schemas"
+import type { CreateProviderCredentialBody } from "@checkfu/sdk/Api"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { isPublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -12,6 +15,8 @@ import * as Hex from "effect/encoding/Hex"
 import * as Redacted from "effect/Redacted"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
+import type { StoredProviderDefinition } from "../Connection/ProviderCredentialRegistry.ts"
+import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
 import { canonicalJsonDigest, idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -28,6 +33,8 @@ const registry = Effect.gen(function* () {
 	return service
 })
 
+const loadSource = Effect.promise(() => import("../Connection/StoredProviderSource.ts"))
+
 const notFound = (id: string) => reject(404, `Provider credential ${id} not found.`)
 
 export const ProviderCredentialsLive = HttpApiBuilder.group(
@@ -37,6 +44,75 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 		Effect.gen(function* () {
 			const digest = yield* Digest.Digest
 			const random = yield* SecureRandom.SecureRandom
+			const customProviders = yield* configuredApiCustomProviders
+			const storedDefinition = (payload: CreateProviderCredentialBody) =>
+				Effect.gen(function* () {
+					const { provider, definition } = payload
+					const curated = provider === HOST_CREDENTIAL_PROVIDER || CATALOG_PROVIDERS.has(provider)
+					if (definition === undefined && curated) {
+						return null
+					}
+					const supported = `Supported providers: ${[...CATALOG_PROVIDERS.keys()].sort().join(", ")}, an active provider in the provider index, or one described with definition.`
+					const known = curated || findProvider(provider, customProviders) !== undefined
+					if (definition === undefined && known) {
+						return yield* reject(
+							400,
+							`Provider "${provider}" cannot run with a saved key. ${supported}`,
+						)
+					}
+					const source = yield* loadSource
+					if (definition !== undefined && (known || source.isIndexedProvider(provider))) {
+						return yield* reject(
+							400,
+							`Provider "${provider}" is already defined. Describe a provider under an ID of the workspace's own.`,
+						)
+					}
+					const found =
+						definition === undefined
+							? source.indexedProviderRoute(provider)
+							: source.describedProviderRoute(provider, definition)
+					if (found === undefined) {
+						return yield* reject(
+							400,
+							`Provider "${provider}" cannot run with a saved key. ${supported}`,
+						)
+					}
+					if (typeof found === "string") {
+						return yield* reject(400, `The provider definition is not valid: ${found}`)
+					}
+					const address = URL.parse(found.base_url)
+					if (
+						address === null ||
+						address.search !== "" ||
+						!isPublicHttpsWebhookUrl(found.base_url)
+					) {
+						return yield* reject(
+							400,
+							"A provider's base URL must be a public HTTPS address without credentials, a query or a fragment.",
+						)
+					}
+					const { format } = found
+					const derived =
+						format === "openai-completions" ||
+						format === "openai-responses" ||
+						format === "anthropic-messages"
+							? deriveStoredProvider(provider, { ...found, format })
+							: undefined
+					if (derived === undefined || format !== derived.spec.defaultFormat) {
+						return yield* reject(
+							400,
+							`Provider "${provider}" cannot run with a saved key: Checkfu sends a key as a bearer token or as the bare value of one header, in the Chat Completions, Responses or Messages format.`,
+						)
+					}
+					const stored: StoredProviderDefinition = {
+						source: definition === undefined ? "indexed" : "custom",
+						base_url: found.base_url,
+						format: derived.spec.defaultFormat,
+						header: found.header,
+						value: found.value,
+					}
+					return stored
+				})
 			const identity = (key: string | undefined, workspaceId: WorkspaceId, body: unknown) =>
 				Effect.gen(function* () {
 					if (key === undefined) {
@@ -58,15 +134,7 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 			return handlers
 				.handle("create", ({ payload, headers }) =>
 					Effect.gen(function* () {
-						if (
-							payload.provider !== HOST_CREDENTIAL_PROVIDER &&
-							!CATALOG_PROVIDERS.has(payload.provider)
-						) {
-							return yield* reject(
-								400,
-								`Provider "${payload.provider}" cannot run with a saved key. Supported providers: ${[...CATALOG_PROVIDERS.keys()].sort().join(", ")}.`,
-							)
-						}
+						const definition = yield* storedDefinition(payload)
 						const workspaceId = yield* CurrentWorkspace
 						const services = yield* registry
 						const metadata = payload.metadata ?? {}
@@ -74,6 +142,7 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							provider: payload.provider,
 							display_name: payload.display_name,
 							metadata,
+							...(payload.definition === undefined ? {} : { definition: payload.definition }),
 						})
 						const credential = yield* services.createProviderCredential(
 							id,
@@ -82,6 +151,7 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							metadata,
 							Redacted.value(payload.key),
 							fingerprint,
+							definition,
 							workspaceId,
 						)
 						return credential ?? (yield* reusedKey)

@@ -122,6 +122,7 @@ import {
 	ProviderCredentialDeleted,
 	ProviderCredentialId,
 	ProviderCredentialProvider,
+	ProviderWireFormat,
 	EnvironmentConfigInput,
 	EnvironmentDescription,
 	EnvironmentId,
@@ -3326,13 +3327,42 @@ const ProviderCredentialParams = Schema.Struct({
 	credential_id: ProviderCredentialId.annotate({ description: "Provider credential ID" }),
 })
 
+export const ProviderCredentialDefinition = Schema.Struct({
+	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)).annotate({
+		description: "Provider name",
+	}),
+	base_url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)).annotate({
+		description:
+			"Public HTTPS address the inference format's request path is appended to. The key is sent nowhere else.",
+	}),
+	format: ProviderWireFormat.annotate({ description: "Inference format the provider speaks" }),
+	auth: Schema.optionalKey(
+		Schema.Literals(["bearer", "header"]).annotate({
+			description:
+				"How the key is sent: bearer in the Authorization header (the default), or header as the bare key in the named header",
+		}),
+	),
+	header: Schema.optionalKey(
+		Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+			description: "Header that carries the key when auth is header",
+		}),
+	),
+})
+export type ProviderCredentialDefinition = typeof ProviderCredentialDefinition.Type
+
 export const CreateProviderCredentialBody = Schema.Struct({
 	provider: ProviderCredentialProvider.annotate({
 		description:
-			"Model provider the key is for. Another ID than a provider Checkfu runs with a saved key is refused with the supported IDs.",
+			"Model provider the key is for: a provider Checkfu defines, an active provider in the provider index, or with definition an ID of the workspace's own.",
 	}),
 	display_name: CredentialDisplayName.annotate({ description: "Human-readable credential name" }),
 	key: CredentialSecret.annotate({ description: "Provider API key. Never returned." }),
+	definition: Schema.optionalKey(
+		ProviderCredentialDefinition.annotate({
+			description:
+				"Describes a provider of the workspace's own. The provider ID must not be one Checkfu already knows.",
+		}),
+	),
 	metadata: Schema.optionalKey(
 		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
 	),
@@ -3368,7 +3398,7 @@ const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 			.annotate(OpenApi.Summary, "Create a provider credential")
 			.annotate(
 				OpenApi.Description,
-				"Store a model provider API key that agents can select. The key is never returned.",
+				"Store a model provider API key that agents can select. The key is never returned. An indexed or described provider's address is saved with the key, and the key is sent nowhere else.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "providerCredentials",
