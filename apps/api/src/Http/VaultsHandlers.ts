@@ -11,6 +11,7 @@ import {
 	environmentVariableBinding,
 } from "@checkfu/sdk/CredentialRepresentation"
 import type {
+	CreateCatalogCredentialBody,
 	CreateCredentialBody,
 	OAuthTokens,
 	ScopedVaultCredential,
@@ -228,6 +229,10 @@ const suppliedGrant = (
 		} satisfies SuppliedOAuthGrant
 	})
 
+type StoredCredentialBody = Omit<CreateCredentialBody, "auth"> & {
+	readonly auth: Exclude<CreateCredentialBody["auth"], { readonly type: "catalog" }>
+}
+
 export const CredentialCreator = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const connections = yield* ConnectionExecutor
@@ -235,31 +240,14 @@ export const CredentialCreator = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const random = yield* SecureRandom.SecureRandom
 	const catalogNetwork = yield* CatalogCredentialNetwork
-	return Effect.fnUntraced(function* (
+	const create = Effect.fnUntraced(function* (
 		workspaceId: WorkspaceId,
 		vaultId: VaultId,
-		payload: CreateCredentialBody,
+		payload: StoredCredentialBody,
 		idempotencyKey?: string,
 	) {
-		let input
-		let display_name = payload.display_name ?? null
-		if (payload.auth.type === "catalog") {
-			const { token, type: _, ...request } = payload.auth
-			const checked = yield* Effect.promise(async () => {
-				const { checkedCatalogCredential } = await import("../Connection/Catalog.ts")
-				return checkedCatalogCredential(
-					{ ...request, token: Redacted.value(token) },
-					catalogNetwork,
-				)
-			})
-			if (!checked.ok) {
-				return yield* reject(400, checked.message)
-			}
-			input = { ...checked.auth, token }
-			display_name ??= checked.display_name
-		} else {
-			input = payload.auth
-		}
+		const input = payload.auth
+		const display_name = payload.display_name ?? null
 		const mcpAddress =
 			input.type === "mcp_oauth"
 				? input.mcp_server_url
@@ -406,6 +394,31 @@ export const CredentialCreator = Effect.gen(function* () {
 		}
 		return id
 	})
+	const createFromCatalog = Effect.fnUntraced(function* (
+		workspaceId: WorkspaceId,
+		vaultId: VaultId,
+		{ token, display_name, metadata, ...request }: CreateCatalogCredentialBody,
+		idempotencyKey?: string,
+	) {
+		const checked = yield* Effect.promise(async () => {
+			const { checkedCatalogCredential } = await import("../Connection/Catalog.ts")
+			return checkedCatalogCredential({ ...request, token: Redacted.value(token) }, catalogNetwork)
+		})
+		if (!checked.ok) {
+			return yield* reject(400, checked.message)
+		}
+		return yield* create(
+			workspaceId,
+			vaultId,
+			{
+				auth: { ...checked.auth, token },
+				display_name: display_name ?? checked.display_name,
+				...(metadata === undefined ? {} : { metadata }),
+			},
+			idempotencyKey,
+		)
+	})
+	return { create, createFromCatalog }
 })
 
 export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) =>
@@ -416,7 +429,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const createCredential = yield* CredentialCreator
+		const credentials = yield* CredentialCreator
 		const connectSecret = yield* connectSigningSecret
 
 		const publishEvent = (input: Parameters<typeof publishVaultEvent>[1]) =>
@@ -467,6 +480,17 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					},
 				}
 			})
+
+		const createdCredential = Effect.fnUntraced(function* (
+			workspaceId: WorkspaceId,
+			id: CredentialId,
+		) {
+			const latest = yield* tenants.forTenant(workspaceId).getCredential(id)
+			if (latest === null || latest.status === "deleted") {
+				return yield* reject(404, `Credential ${id} was deleted after creation committed.`)
+			}
+			return yield* renderCredential(yield* exposedRecord(latest))
+		})
 
 		const requireVault = (id: VaultId) =>
 			Effect.gen(function* () {
@@ -781,17 +805,39 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					yield* requireVault(params.vault_id)
-					const id = yield* createCredential(
-						workspaceId,
-						params.vault_id,
-						payload,
-						headers["idempotency-key"],
-					)
-					const latestCred = yield* tenants.forTenant(workspaceId).getCredential(id)
-					if (latestCred === null || latestCred.status === "deleted") {
-						return yield* reject(404, `Credential ${id} was deleted after creation committed.`)
+					const key = headers["idempotency-key"]
+					const { auth, ...named } = payload
+					if (auth.type !== "catalog") {
+						return yield* createdCredential(
+							workspaceId,
+							yield* credentials.create(workspaceId, params.vault_id, { ...named, auth }, key),
+						)
 					}
-					return yield* renderCredential(yield* exposedRecord(latestCred))
+					const { type: _, ...request } = auth
+					return yield* createdCredential(
+						workspaceId,
+						yield* credentials.createFromCatalog(
+							workspaceId,
+							params.vault_id,
+							{ ...named, ...request },
+							key,
+						),
+					)
+				}).pipe(handled),
+			)
+			.handle("createCatalogCredential", ({ params, payload, headers }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					yield* requireVault(params.vault_id)
+					return yield* createdCredential(
+						workspaceId,
+						yield* credentials.createFromCatalog(
+							workspaceId,
+							params.vault_id,
+							payload,
+							headers["idempotency-key"],
+						),
+					)
 				}).pipe(handled),
 			)
 			.handle("createConnectSession", ({ params, payload }) =>
