@@ -235,7 +235,9 @@ export type PiHarnessSession = HarnessSession & {
 }
 
 /** Constructs a full `HarnessSession` wiring Pi Durable, codemode, MCP, subagents, usage, and preview streams. */
-export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnessSession> =>
+export const makePiSession = (
+	options: PiSessionOptions,
+): Effect.Effect<PiHarnessSession & { readonly eraseConversation: () => Effect.Effect<void> }> =>
 	Effect.gen(function* () {
 		const rawCtx = options.state
 		const sessionId = canonicalSessionOf(rawCtx.id.name)
@@ -282,8 +284,20 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 
 		const workspace = options.workspace(sessionId)
 		const workspaceDeclarations = yield* Effect.promise(() => workspace.declarations())
-		const admittedExecution = () =>
-			decodeAdmittedExecution(rawCtx.storage.kv.get(ADMITTED_EXECUTION))
+		let admittedExecutionLoaded = false
+		let cachedAdmittedExecution: PiAdmittedExecution | undefined
+		const admittedExecution = (): PiAdmittedExecution | undefined => {
+			if (!admittedExecutionLoaded) {
+				cachedAdmittedExecution = decodeAdmittedExecution(rawCtx.storage.kv.get(ADMITTED_EXECUTION))
+				admittedExecutionLoaded = true
+			}
+			return cachedAdmittedExecution
+		}
+		const writeAdmittedExecution = (next: PiAdmittedExecution): void => {
+			rawCtx.storage.kv.put<PiAdmittedExecution>(ADMITTED_EXECUTION, next)
+			cachedAdmittedExecution = next
+			admittedExecutionLoaded = true
+		}
 		const admittedTurn = (): number => admittedExecution()?.turn ?? 0
 		const currentOperationId = (): string | null => admittedExecution()?.operationId ?? null
 		const toolLimit = toolLimitLog(rawCtx.storage.kv)
@@ -295,25 +309,51 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 		const turnCalls = turnCallLog({
 			exec: (query, ...bindings) => rawCtx.storage.sql.exec(query, ...bindings),
 		})
-		let unattended = Option.getOrUndefined(decodeUnattended(rawCtx.storage.kv.get(UNATTENDED)))
+		const fence = new SqliteTurnFence({
+			exec: (query, ...bindings) => rawCtx.storage.sql.exec(query, ...bindings),
+		})
+		let unattendedLoaded = false
+		let cachedUnattended: Unattended | undefined
+		const readUnattended = (): Unattended | undefined => {
+			if (!unattendedLoaded) {
+				cachedUnattended = Option.getOrUndefined(
+					decodeUnattended(rawCtx.storage.kv.get(UNATTENDED)),
+				)
+				unattendedLoaded = true
+			}
+			return cachedUnattended
+		}
+		const keepUnattended = (value: Unattended): void => {
+			if (readUnattended() === undefined) {
+				rawCtx.storage.kv.put(UNATTENDED, value)
+				cachedUnattended = value
+				unattendedLoaded = true
+			}
+		}
 		const gatedToolOf = (name: string) =>
 			builtinToolOf(admittedExecution()?.builtins, name) ??
 			browserToolOf(browserToolsetOf(agentTools()), name) ??
 			mcp?.toolOf(name)
-		let declared: ReadonlyArray<AgentTool> | undefined
-		const agentTools = (): ReadonlyArray<AgentTool> => {
-			if (declared === undefined) {
+		let cachedAgentTools:
+			| { readonly saved: boolean; readonly tools: ReadonlyArray<AgentTool> }
+			| undefined
+		const loadAgentTools = () => {
+			if (cachedAgentTools === undefined) {
 				const saved = rawCtx.storage.kv.get<string>(AGENT_TOOLS)
-				declared = saved === undefined ? [] : decodeAgentTools(saved)
+				cachedAgentTools =
+					saved === undefined
+						? { saved: false, tools: [] }
+						: { saved: true, tools: decodeAgentTools(saved) }
 			}
-			return declared
+			return cachedAgentTools
 		}
+		const agentTools = (): ReadonlyArray<AgentTool> => loadAgentTools().tools
 		const keepAgentTools = (text: string): boolean => {
-			if (rawCtx.storage.kv.get<string>(AGENT_TOOLS) !== undefined) {
+			if (loadAgentTools().saved) {
 				return false
 			}
 			rawCtx.storage.kv.put(AGENT_TOOLS, text)
-			declared = undefined
+			cachedAgentTools = { saved: true, tools: decodeAgentTools(text) }
 			return true
 		}
 		const modelCredentials = options.modelCredentials
@@ -355,8 +395,26 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 		const subagentRequests = new Set<string>()
 		let catalog: ReturnType<typeof sessionProviders.createModels> | undefined
 		let harnessModels: ReturnType<typeof sessionProviders.createModels> | undefined
-		const storedAddresses = () =>
-			rawCtx.storage.kv.get<Readonly<Record<string, StoredProviderAddress>>>(STORED_PROVIDERS) ?? {}
+		let cachedStoredAddresses: Readonly<Record<string, StoredProviderAddress>> | undefined
+		const storedAddresses = (): Readonly<Record<string, StoredProviderAddress>> => {
+			if (cachedStoredAddresses === undefined) {
+				cachedStoredAddresses =
+					rawCtx.storage.kv.get<Readonly<Record<string, StoredProviderAddress>>>(
+						STORED_PROVIDERS,
+					) ?? {}
+			}
+			return cachedStoredAddresses
+		}
+		const invalidateKvCaches = (): void => {
+			admittedExecutionLoaded = false
+			cachedAdmittedExecution = undefined
+			unattendedLoaded = false
+			cachedUnattended = undefined
+			cachedAgentTools = undefined
+			cachedStoredAddresses = undefined
+			catalog = undefined
+			toolLimit.clear()
+		}
 		const storedProviders = () =>
 			Object.entries(storedAddresses()).flatMap(([id, address]) => {
 				const derived = deriveStoredProvider(id, { ...address, ...BEARER_KEY_ROUTE })
@@ -374,7 +432,9 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 			if (current?.base_url === address.base_url && current.format === address.format) {
 				return
 			}
-			rawCtx.storage.kv.put(STORED_PROVIDERS, { ...saved, [provider]: address })
+			const next = { ...saved, [provider]: address }
+			rawCtx.storage.kv.put(STORED_PROVIDERS, next)
+			cachedStoredAddresses = next
 			catalog = undefined
 			const built = sessionProviders
 				.createModels({
@@ -433,7 +493,7 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 					gatedToolOf,
 					{ admit: (taskId) => turnCalls(admittedTurn()).admit(taskId) },
 					(name) => agentTools().some((tool) => tool.type === "custom" && tool.name === name),
-					() => unattended,
+					readUnattended,
 					() => {
 						const operation = currentOperationId()
 						if (operation !== null) {
@@ -492,9 +552,14 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 				}
 			},
 		}
+		let harnessOpened = false
 		// PiHarness calls this factory again when it reopens after a storage error.
 		const harness = new PiHarnessClass({
 			harness: async ({ storage, context, onWake }) => {
+				if (harnessOpened) {
+					invalidateKvCaches()
+				}
+				harnessOpened = true
 				harnessModels = sessionProviders.createModels({
 					currentOperationId,
 					managedProviderFetch,
@@ -556,9 +621,6 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 		if (sessionBrowser !== undefined) {
 			lifecycle.use(sessionBrowser.browser)
 		}
-		const fence = new SqliteTurnFence({
-			exec: (query, ...bindings) => rawCtx.storage.sql.exec(query, ...bindings),
-		})
 		const harnessBackend = makePiHarnessBackend(
 			harness,
 			fence,
@@ -568,7 +630,7 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 			async (turn, operationId) => {
 				const entered = await workspace.enter(turn)
 				if (entered) {
-					rawCtx.storage.kv.put<PiAdmittedExecution>(ADMITTED_EXECUTION, {
+					writeAdmittedExecution({
 						turn,
 						operationId,
 						segment: 1,
@@ -585,7 +647,7 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 			enterPreviewSegment: (operationId, segment) => {
 				const current = admittedExecution()
 				if (current?.operationId === operationId && current.segment < segment) {
-					rawCtx.storage.kv.put<PiAdmittedExecution>(ADMITTED_EXECUTION, {
+					writeAdmittedExecution({
 						...current,
 						segment,
 					})
@@ -601,7 +663,7 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 						request.builtins !== undefined ||
 						request.subagents !== undefined)
 				) {
-					rawCtx.storage.kv.put<PiAdmittedExecution>(ADMITTED_EXECUTION, {
+					writeAdmittedExecution({
 						...execution,
 						...(request.modelCredentialId === undefined
 							? {}
@@ -612,9 +674,8 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 						...(request.subagents === undefined ? {} : { subagents: request.subagents }),
 					})
 				}
-				if (request.unattended !== undefined && unattended === undefined) {
-					rawCtx.storage.kv.put(UNATTENDED, request.unattended)
-					unattended = request.unattended
+				if (request.unattended !== undefined) {
+					keepUnattended(request.unattended)
 				}
 				const session = request.mcp === undefined ? undefined : await loadMcp()
 				const published =
@@ -663,5 +724,22 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<PiHarnes
 				Effect.promise(async () =>
 					liveViewOf(await sessionBrowser?.browser.liveView({ mode: "tab" })),
 				),
+			eraseConversation: () =>
+				Effect.promise(async () => {
+					try {
+						await sessionBrowser?.browser.close().catch(() => undefined)
+						await harness.dispose()
+						await rawCtx.storage.deleteAlarm()
+						await rawCtx.storage.deleteAll()
+					} finally {
+						invalidateKvCaches()
+						harnessOpened = false
+						harnessModels = undefined
+						mcp = undefined
+						subagentRequests.clear()
+						turnCalls.reset()
+						fence.reset()
+					}
+				}),
 		}
 	})

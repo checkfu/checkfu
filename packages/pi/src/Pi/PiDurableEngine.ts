@@ -33,6 +33,7 @@ import type {
 	Harness,
 	SignalResult,
 	SignalToken,
+	SubmissionRecord,
 	TaskId,
 	UserInput,
 } from "@earendil-works/pi-durable"
@@ -119,6 +120,24 @@ export interface PiDurableBackend {
 	readonly mcpErrors?: (turn: number) => ReadonlyArray<McpServerError>
 }
 
+type InputSubmission = Extract<SubmissionRecord, { readonly type: "input" }>
+
+interface AssistantTurn {
+	readonly answer: AssistantMessage
+	readonly thinkingMessages: ReadonlyArray<AssistantMessage>
+}
+
+type TurnSnapshotMode = "paused" | "done" | "model-error" | "unanswered" | "tool-limited"
+
+interface TurnSnapshot {
+	readonly record: InputSubmission | undefined
+	readonly conversation: Conversation | undefined
+	readonly toolEvents: Array<ToolEvent>
+	readonly assistantTurn: AssistantTurn | null
+	readonly failedAssistant: AssistantMessage | undefined
+	readonly omitEntries: TurnEntries | undefined
+}
+
 const submissionOf = (pi: Harness, operationId: string) =>
 	pi.commit((tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, operationId), BACKGROUND_CONTEXT)
 
@@ -127,15 +146,14 @@ const operationTurn = async (pi: Harness, operationId: string) =>
 
 const readAssistantMessage = async (
 	pi: Harness,
-	operationId: string,
-): Promise<AssistantMessage | null> => {
-	const record = await submissionOf(pi, operationId)
-	if (record?.type !== "input" || record.status !== "done") {
-		return null
-	}
+	record: Extract<InputSubmission, { readonly status: "done" }>,
+): Promise<{
+	readonly answer: AssistantMessage | null
+	readonly conversation: Conversation | undefined
+}> => {
 	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
 	if (conversation === undefined) {
-		return null
+		return { answer: null, conversation: undefined }
 	}
 	const page = await conversation.entries(
 		{ minEntryId: record.answer, maxEntryId: record.answer },
@@ -145,61 +163,7 @@ const readAssistantMessage = async (
 	)
 	const entry = page.items[0]
 	const firstMessage = entry?.model?.[0]
-	return firstMessage?.role === "assistant" ? firstMessage : null
-}
-
-const readAssistantTurn = async (
-	pi: Harness,
-	operationId: string,
-): Promise<{
-	readonly answer: AssistantMessage
-	readonly thinkingMessages: ReadonlyArray<AssistantMessage>
-} | null> => {
-	const record = await submissionOf(pi, operationId)
-	if (record?.type !== "input" || record.status !== "done") {
-		return null
-	}
-	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
-	if (conversation === undefined) {
-		return null
-	}
-	const page = await conversation.entries(
-		{ minEntryId: record.answer, maxEntryId: record.answer },
-		1,
-		undefined,
-		BACKGROUND_CONTEXT,
-	)
-	const answerEntry = page.items[0]
-	const answer = answerEntry?.model?.[0]
-	if (answer?.role !== "assistant") {
-		return null
-	}
-	if (record.entry === undefined) {
-		return { answer, thinkingMessages: [answer] }
-	}
-	const thinkingMessages: Array<AssistantMessage> = []
-	let sawAnswer = false
-	for await (const entry of turnEntries(conversation, record.entry, record.answer)) {
-		if (!AssistantEntry.is(entry)) {
-			continue
-		}
-		for (const message of entry.model ?? []) {
-			if (
-				message.role === "assistant" &&
-				message.stopReason !== "error" &&
-				message.stopReason !== "aborted"
-			) {
-				thinkingMessages.push(message)
-			}
-		}
-		if (entry.id === record.answer) {
-			sawAnswer = true
-		}
-	}
-	if (!sawAnswer && answer.stopReason !== "error" && answer.stopReason !== "aborted") {
-		thinkingMessages.push(answer)
-	}
-	return { answer, thinkingMessages }
+	return { answer: firstMessage?.role === "assistant" ? firstMessage : null, conversation }
 }
 
 const TURN_ENTRY_PAGE_SIZE = 8
@@ -244,29 +208,6 @@ async function* turnEntries(
 	} while (cursor !== undefined)
 }
 
-const readFailedAssistantMessage = async (
-	pi: Harness,
-	operationId: string,
-): Promise<AssistantMessage | undefined> => {
-	const record = await submissionOf(pi, operationId)
-	if (record?.type !== "input" || record.entry === undefined) {
-		return undefined
-	}
-	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
-	if (conversation === undefined) {
-		return undefined
-	}
-	let failed: AssistantMessage | undefined
-	for await (const entry of turnEntries(conversation, record.entry)) {
-		for (const message of entry.model ?? []) {
-			if (message.role === "assistant" && message.stopReason === "error") {
-				failed = message
-			}
-		}
-	}
-	return failed
-}
-
 interface TurnEntries {
 	readonly ids: ReadonlyArray<EntryId>
 	readonly compaction: EntryRecord | undefined
@@ -293,42 +234,54 @@ const cutBeforeStored = (entry: EntryRecord): boolean =>
 	ToolResultEntry.is(entry) &&
 	entry.data.diagnostics.some((diagnostic) => diagnostic.code === "truncated")
 
-/** Projects bounded tool-use and tool-result events for a turn, including delegated subagent calls. */
-export const readTurnToolEvents = async (
+const readTurnSnapshot = async (
 	pi: Harness,
 	operationId: string,
 	turn: number,
-	mcpToolOf?: McpToolOf,
-	calls?: TurnCalls,
-): Promise<Array<ToolEvent>> => {
+	options: {
+		readonly mode: TurnSnapshotMode
+		readonly mcpToolOf?: McpToolOf
+		readonly calls?: TurnCalls
+	},
+): Promise<TurnSnapshot> => {
+	const empty: TurnSnapshot = {
+		record: undefined,
+		conversation: undefined,
+		toolEvents: [],
+		assistantTurn: null,
+		failedAssistant: undefined,
+		omitEntries: undefined,
+	}
 	const record = await submissionOf(pi, operationId)
-	if (record?.type !== "input" || record.entry === undefined) {
-		return []
+	if (record?.type !== "input") {
+		return empty
 	}
 	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
 	if (conversation === undefined) {
-		return []
+		return { ...empty, record }
 	}
-	const head = (await conversation.entries({}, 1, undefined, BACKGROUND_CONTEXT)).items[0]?.id
-	if (head === undefined) {
-		return []
-	}
-	const base: McpToolOf = mcpToolOf ?? (() => undefined)
+
+	const collectAssistant = options.mode === "done" && record.status === "done"
+	const collectFailed = options.mode === "model-error"
+	const collectOmit =
+		(options.mode === "model-error" ||
+			options.mode === "unanswered" ||
+			options.mode === "tool-limited") &&
+		record.status === "unanswered"
+
+	const base: McpToolOf = options.mcpToolOf ?? (() => undefined)
 	let scoped = base
 	const delegations = new Set<string>()
 	const delegatedBy = new Set<TaskId>()
 	// The event reader must not reserve execution slots for old transcripts or policy refusals.
 	const projected = turnCalls()
-	for (const taskId of calls?.admitted() ?? []) {
+	for (const taskId of options.calls?.admitted() ?? []) {
 		projected.admit(taskId)
 	}
 	const bounds = boundToolEvents(turn, (name) => scoped(name), projected)
-	const visitAll = async (
-		entries: AsyncIterable<EntryRecord>,
-		subagent_id: string | undefined,
-	): Promise<boolean> => {
+	const makeEntryVisitor = (subagent_id: string | undefined) => {
 		const askedBy = new Map<string, TaskId | undefined>()
-		const visit = (entry: EntryRecord) => {
+		return (entry: EntryRecord) => {
 			for (const message of entry.model ?? []) {
 				if (message.role === "assistant") {
 					if (message.stopReason !== "toolUse") {
@@ -388,6 +341,12 @@ export const readTurnToolEvents = async (
 				}
 			}
 		}
+	}
+	const visitAll = async (
+		entries: AsyncIterable<EntryRecord>,
+		subagent_id: string | undefined,
+	): Promise<boolean> => {
+		const visit = makeEntryVisitor(subagent_id)
 		for await (const entry of entries) {
 			if (AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
 				visit(entry)
@@ -398,35 +357,162 @@ export const readTurnToolEvents = async (
 		}
 		return false
 	}
-	if (
-		(await visitAll(turnEntries(conversation, record.entry, head), undefined)) ||
-		delegations.size === 0
-	) {
-		return bounds.events()
-	}
-	for (const child of await subagentChildren(pi, turn, record.entry)) {
-		// A settled turn's children all answered into it; a later turn's children are not this turn's.
-		if (record.status !== "placed" && !delegatedBy.has(child.owner)) {
-			continue
+
+	let toolBoundsDone = false
+	let answerEntry: EntryRecord | undefined
+	let sawAnswer = false
+	const thinkingMessages: Array<AssistantMessage> = []
+	let failedAssistant: AssistantMessage | undefined
+	let omitEntries: TurnEntries | undefined
+
+	if (record.entry !== undefined) {
+		let upTo: EntryId | undefined
+		let skipRootScan = false
+		if (record.status === "done") {
+			upTo = record.answer
+		} else if (record.status === "placed") {
+			const head = (await conversation.entries({}, 1, undefined, BACKGROUND_CONTEXT)).items[0]?.id
+			if (head === undefined) {
+				skipRootScan = true
+			} else {
+				upTo = head
+			}
 		}
-		const [input, childConversation] = await Promise.all([
-			pi.commit(
-				(tx) => tx.submissionByRequest(child.conversation, subagentRequestId(child.owner)),
+		if (!skipRootScan) {
+			const visitRootTool = makeEntryVisitor(undefined)
+			const omitIds: Array<EntryId> = [record.entry]
+			let omitCompaction: EntryRecord | undefined
+			let brokeEarly = false
+
+			for await (const entry of turnEntries(conversation, record.entry, upTo)) {
+				if (!toolBoundsDone && (AssistantEntry.is(entry) || ToolResultEntry.is(entry))) {
+					visitRootTool(entry)
+					if (bounds.complete()) {
+						toolBoundsDone = true
+					}
+				}
+				if (collectAssistant) {
+					if (entry.id === record.answer) {
+						answerEntry = entry
+					}
+					if (AssistantEntry.is(entry)) {
+						for (const message of entry.model ?? []) {
+							if (
+								message.role === "assistant" &&
+								message.stopReason !== "error" &&
+								message.stopReason !== "aborted"
+							) {
+								thinkingMessages.push(message)
+							}
+						}
+						if (entry.id === record.answer) {
+							sawAnswer = true
+						}
+					}
+				}
+				if (collectFailed) {
+					for (const message of entry.model ?? []) {
+						if (message.role === "assistant" && message.stopReason === "error") {
+							failedAssistant = message
+						}
+					}
+				}
+				if (collectOmit) {
+					if (CompactionEntry.is(entry)) {
+						omitCompaction = entry
+					} else if (AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
+						omitIds.push(entry.id)
+					}
+				}
+				if (toolBoundsDone && !collectAssistant && !collectFailed && !collectOmit) {
+					brokeEarly = true
+					break
+				}
+			}
+
+			if (collectOmit && !brokeEarly) {
+				omitEntries = { ids: omitIds, compaction: omitCompaction }
+			}
+
+			if (!toolBoundsDone && delegations.size > 0) {
+				for (const child of await subagentChildren(pi, turn, record.entry)) {
+					// A settled turn's children all answered into it; a later turn's children are not this turn's.
+					if (record.status !== "placed" && !delegatedBy.has(child.owner)) {
+						continue
+					}
+					const [input, childConversation] = await Promise.all([
+						pi.commit(
+							(tx) => tx.submissionByRequest(child.conversation, subagentRequestId(child.owner)),
+							BACKGROUND_CONTEXT,
+						),
+						pi.conversation(child.conversation, BACKGROUND_CONTEXT),
+					])
+					if (
+						input?.type !== "input" ||
+						input.entry === undefined ||
+						childConversation === undefined
+					) {
+						continue
+					}
+					scoped = child.toolOf(base)
+					bounds.round()
+					if (await visitAll(turnEntries(childConversation, input.entry), child.subagent_id)) {
+						break
+					}
+				}
+			}
+		}
+	}
+
+	let assistantTurn: AssistantTurn | null = null
+	if (collectAssistant) {
+		if (answerEntry === undefined) {
+			const page = await conversation.entries(
+				{ minEntryId: record.answer, maxEntryId: record.answer },
+				1,
+				undefined,
 				BACKGROUND_CONTEXT,
-			),
-			pi.conversation(child.conversation, BACKGROUND_CONTEXT),
-		])
-		if (input?.type !== "input" || input.entry === undefined || childConversation === undefined) {
-			continue
+			)
+			answerEntry = page.items[0]
 		}
-		scoped = child.toolOf(base)
-		bounds.round()
-		if (await visitAll(turnEntries(childConversation, input.entry), child.subagent_id)) {
-			break
+		const answer = answerEntry?.model?.[0]
+		if (answer?.role === "assistant") {
+			if (record.entry === undefined) {
+				assistantTurn = { answer, thinkingMessages: [answer] }
+			} else {
+				if (!sawAnswer && answer.stopReason !== "error" && answer.stopReason !== "aborted") {
+					thinkingMessages.push(answer)
+				}
+				assistantTurn = { answer, thinkingMessages }
+			}
 		}
 	}
-	return bounds.events()
+
+	return {
+		record,
+		conversation,
+		toolEvents: bounds.events(),
+		assistantTurn,
+		failedAssistant,
+		omitEntries,
+	}
 }
+
+/** Projects bounded tool-use and tool-result events for a turn, including delegated subagent calls. */
+export const readTurnToolEvents = async (
+	pi: Harness,
+	operationId: string,
+	turn: number,
+	mcpToolOf?: McpToolOf,
+	calls?: TurnCalls,
+): Promise<Array<ToolEvent>> =>
+	(
+		await readTurnSnapshot(pi, operationId, turn, {
+			mode: "paused",
+			...(mcpToolOf === undefined ? {} : { mcpToolOf }),
+			...(calls === undefined ? {} : { calls }),
+		})
+	).toolEvents
 
 /** Context reference bounding the serialized byte size of history restored when omitting a compacted turn. */
 export const RestoredHistoryLimit = Context.Reference<number>("@checkfu/api/RestoredHistoryLimit", {
@@ -493,8 +579,13 @@ const omitTurnEntries = async (
 	pi: Harness,
 	operationId: string,
 	restoredLimit: number,
+	preloaded?: {
+		readonly record: InputSubmission | undefined
+		readonly conversation?: Conversation | undefined
+		readonly entries?: TurnEntries | undefined
+	},
 ): Promise<void> => {
-	const record = await submissionOf(pi, operationId)
+	const record = preloaded === undefined ? await submissionOf(pi, operationId) : preloaded.record
 	if (record?.type !== "input" || record.entry === undefined) {
 		return
 	}
@@ -510,11 +601,13 @@ const omitTurnEntries = async (
 		await (await pi.submission(omitted.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
 		return
 	}
-	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+	const conversation =
+		preloaded?.conversation ?? (await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT))
 	if (conversation === undefined) {
 		return
 	}
-	const { ids, compaction } = await readTurnEntries(conversation, record.entry)
+	const { ids, compaction } =
+		preloaded?.entries ?? (await readTurnEntries(conversation, record.entry))
 	const edits: Array<ContextEdit> = [
 		...ids.map((target) => ({ target, action: "omit" as const })),
 		...(compaction === undefined
@@ -598,13 +691,13 @@ const finalizeSettledTurn = async (
 		return
 	}
 	if (record.status === "unanswered") {
-		await omitTurnEntries(pi, operationId, restoredLimit)
+		await omitTurnEntries(pi, operationId, restoredLimit, { record })
 		return
 	}
 	if (record.status === "done") {
-		const answer = await readAssistantMessage(pi, operationId)
+		const { answer, conversation } = await readAssistantMessage(pi, record)
 		if (answer === null || !hasAssistantReply(answer)) {
-			await omitTurnEntries(pi, operationId, restoredLimit)
+			await omitTurnEntries(pi, operationId, restoredLimit, { record, conversation })
 		}
 	}
 }
@@ -1001,19 +1094,30 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 	return yield* Effect.uninterruptible(
 		Effect.gen(function* () {
 			const pi = yield* Effect.promise(() => backend.pi())
-			const { tool_events, mcp_errors } = yield* Effect.promise(async () => {
+			const toolLimited =
+				settled.status !== "paused" && backend.toolLimitReached?.(operationId) === true
+			const mode: TurnSnapshotMode =
+				settled.status === "paused"
+					? "paused"
+					: toolLimited && (settled.status === "done" || settled.reason !== "aborted")
+						? "tool-limited"
+						: settled.status === "done"
+							? "done"
+							: settled.reason === "model_error"
+								? "model-error"
+								: "unanswered"
+			const { snapshot, tool_events, mcp_errors } = yield* Effect.promise(async () => {
 				const reported = await lastReported(pi, operationId, segment)
 				const reportedTools = new Set(reported.tools)
 				const reportedErrors = new Set(reported.mcpErrors)
-				const events = await readTurnToolEvents(
-					pi,
-					operationId,
-					turn,
-					backend.mcpToolOf,
-					backend.turnCalls?.(turn),
-				)
+				const snapshot = await readTurnSnapshot(pi, operationId, turn, {
+					mode,
+					...(backend.mcpToolOf === undefined ? {} : { mcpToolOf: backend.mcpToolOf }),
+					...(backend.turnCalls === undefined ? {} : { calls: backend.turnCalls(turn) }),
+				})
 				return {
-					tool_events: events.filter((event) => !reportedTools.has(event.tool_use_id)),
+					snapshot,
+					tool_events: snapshot.toolEvents.filter((event) => !reportedTools.has(event.tool_use_id)),
 					mcp_errors: (backend.mcpErrors?.(turn) ?? []).filter(
 						(error) => !reportedErrors.has(mcpServerErrorKey(error)),
 					),
@@ -1031,7 +1135,8 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 				operationId,
 				settled,
 				providerForLog,
-				backend.toolLimitReached?.(operationId) === true,
+				toolLimited,
+				snapshot,
 			)
 			return { ...outcome, ...reports }
 		}),
@@ -1046,11 +1151,17 @@ const settledOutcome = (
 		| { readonly status: "unanswered"; readonly reason?: string },
 	providerForLog: string,
 	toolLimited: boolean,
+	snapshot: TurnSnapshot,
 ): Effect.Effect<HarnessTurnOutcome> =>
 	Effect.gen(function* () {
 		const restoredLimit = yield* RestoredHistoryLimit
+		const preloadedOmit = {
+			record: snapshot.record,
+			conversation: snapshot.conversation,
+			entries: snapshot.omitEntries,
+		}
 		if (toolLimited && (settled.status === "done" || settled.reason !== "aborted")) {
-			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit))
+			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 			return toolLimitFailure(usage)
 		}
@@ -1060,15 +1171,12 @@ const settledOutcome = (
 				settled.reason === "interrupted" ||
 				settled.reason === "restart_limit"
 			) {
-				yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit))
+				yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 				const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 				return { ok: false, error: { _tag: "TurnInterrupted", model_usage: usage } }
 			}
-			const failed =
-				settled.reason === "model_error"
-					? yield* Effect.promise(() => readFailedAssistantMessage(pi, operationId))
-					: undefined
-			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit))
+			const failed = settled.reason === "model_error" ? snapshot.failedAssistant : undefined
+			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 			const error = mapUnansweredToError(settled.reason, failed)
 			const status = failed === undefined ? undefined : providerFailureStatus(failed)
@@ -1092,9 +1200,9 @@ const settledOutcome = (
 			}
 		}
 
-		const assistantTurn = yield* Effect.promise(() => readAssistantTurn(pi, operationId))
+		const assistantTurn = snapshot.assistantTurn
 		if (assistantTurn === null) {
-			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit))
+			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 			const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 			return {
 				ok: false,
@@ -1114,7 +1222,7 @@ const settledOutcome = (
 			thinkingMessages,
 		)
 		if (!outcome.ok) {
-			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit))
+			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 		}
 		const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 		return outcome.ok
