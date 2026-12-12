@@ -31,6 +31,7 @@ export interface SessionInputsService {
 		readonly text: string
 		readonly incoming_event?: IncomingAutomationEvent
 		readonly inputs: string
+		readonly reuse_key?: string
 	}) => Effect.Effect<void, SessionInputsRefused | SessionInputsUnavailable>
 }
 
