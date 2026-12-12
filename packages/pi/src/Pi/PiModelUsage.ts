@@ -1,5 +1,9 @@
 import { emptyTokenCounts } from "../Protocol/Usage.ts"
-import { withProviderFailure, withProviderStatus } from "../Providers/ProviderFailures.ts"
+import {
+	retryAfterMs,
+	withProviderFailure,
+	withProviderStatus,
+} from "../Providers/ProviderFailures.ts"
 import { observeProviderRequests } from "../Providers/Runtime.ts"
 import type { ModelPriceEvidence, ProviderRequestObserver } from "../Providers/Runtime.ts"
 import { MAX_QUERY_INTEGER } from "../Protocol/Limits.ts"
@@ -115,6 +119,7 @@ export const recordModelRequests = (
 			let toolLimited = false
 			let accountingFailed = false
 			let status: number | undefined
+			let retryAfter: number | undefined
 			let transport: Promise<void> = Promise.resolve()
 			const ensureActive = () => {
 				if (signal?.aborted === true || turn() !== input.turn) {
@@ -147,6 +152,7 @@ export const recordModelRequests = (
 					dispatched = true
 					const response = await send()
 					status = response.status
+					retryAfter = retryAfterMs(response.headers.get("retry-after"), Date.now())
 					return response
 				})
 				transport = sent.then(
@@ -170,7 +176,7 @@ export const recordModelRequests = (
 						}
 						const message = event.type === "done" ? event.message : event.error
 						if (event.type === "error" && status !== undefined && status >= 400) {
-							withProviderStatus(event.error, status)
+							withProviderStatus(event.error, status, retryAfter)
 						}
 						const counts = countsOf(message)
 						settling = true

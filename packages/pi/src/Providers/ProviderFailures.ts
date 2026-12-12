@@ -148,11 +148,25 @@ const FAILURE_TYPES: ReadonlySet<string> = new Set<ProviderFailureType>([
 	"model_authentication_error",
 ])
 
-export const withProviderStatus = (message: AssistantMessage, status: number): void => {
+/** Milliseconds a `Retry-After` header asks for: delay seconds or an HTTP date. */
+export const retryAfterMs = (header: string | null, now: number): number | undefined => {
+	const value = header?.trim() ?? ""
+	if (/^\d+$/.test(value)) {
+		return Number(value) * 1000
+	}
+	const date = value.length === 0 ? Number.NaN : Date.parse(value)
+	return Number.isNaN(date) ? undefined : Math.max(0, date - now)
+}
+
+export const withProviderStatus = (
+	message: AssistantMessage,
+	status: number,
+	retryAfter?: number,
+): void => {
 	appendAssistantMessageDiagnostic(message, {
 		type: PROVIDER_STATUS_DIAGNOSTIC,
 		timestamp: Date.now(),
-		details: { status },
+		details: retryAfter === undefined ? { status } : { status, retry_after_ms: retryAfter },
 	})
 }
 
@@ -166,6 +180,12 @@ export const withProviderFailure = (message: AssistantMessage, failure: Provider
 
 const diagnosticDetails = (message: AssistantMessage, type: string) =>
 	message.diagnostics?.findLast((diagnostic) => diagnostic.type === type)?.details
+
+/** The wait a failed provider response asked for with `Retry-After`. */
+export const providerRetryAfterMs = (message: AssistantMessage): number | undefined => {
+	const wait = diagnosticDetails(message, PROVIDER_STATUS_DIAGNOSTIC)?.retry_after_ms
+	return typeof wait === "number" && Number.isFinite(wait) && wait >= 0 ? wait : undefined
+}
 
 const isFailureType = (value: string): value is ProviderFailureType => FAILURE_TYPES.has(value)
 
