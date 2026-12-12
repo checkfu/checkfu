@@ -124,6 +124,18 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 		return syncPlatformAlarm()
 	}
 
+	// A platform alarm can be lost while its jobs stay in SQLite, as when the process is killed
+	// around the write. An object that wakes with an overdue job arms the alarm again at `nowMs`,
+	// a value the platform never held, so the write cannot be skipped as unchanged.
+	const resumeOverdue = async (nowMs: number): Promise<boolean> => {
+		const next = nextDueAt()
+		if (next === null || next > nowMs) {
+			return false
+		}
+		await syncPlatformAlarm({ minAlarmAtMs: nowMs })
+		return true
+	}
+
 	const cancel = async (jobId: string): Promise<boolean> => {
 		const existed =
 			sqlOne(sql, "SELECT job_id FROM alarm_jobs WHERE job_id = ?", jobId) !== undefined
@@ -218,6 +230,7 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 
 	return {
 		schedule,
+		resumeOverdue,
 		cancel,
 		cancelByKind,
 		list,
