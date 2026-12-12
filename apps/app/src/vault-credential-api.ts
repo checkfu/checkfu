@@ -7,6 +7,11 @@ export const vaultCredentialWrites = {
 		body: FetchInput<"vaults.credentials.create">["body"],
 		idempotencyKey: string,
 	) => request("vaults.credentials.create", { path: { vault_id }, body, idempotencyKey }),
+	createFromCatalog: (
+		vault_id: string,
+		body: FetchInput<"vaults.catalogCredentials.create">["body"],
+		idempotencyKey: string,
+	) => request("vaults.catalogCredentials.create", { path: { vault_id }, body, idempotencyKey }),
 	update: (
 		vault_id: string,
 		credential_id: string,
