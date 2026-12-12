@@ -4215,6 +4215,7 @@
 							"receiver_url",
 							"recipient",
 							"resource_state",
+							"settings",
 							"space",
 							"team_id",
 							"type"
@@ -4228,7 +4229,7 @@
 							"space",
 							"type"
 						],
-						"schemaHash": "038178b67e181f129966fe4950414ea9e79992d6909f6464ed83b533faa09be6"
+						"schemaHash": "d98905965b1215543f4580fc40aae4d899da7da76d1755a0df6d7e294388d5ac"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10353,6 +10354,7 @@
 						"recipient",
 						"reply_signing_secret",
 						"resource_subscription",
+						"settings",
 						"signing_secret",
 						"space",
 						"team_id",
@@ -10361,7 +10363,7 @@
 						"verification_token"
 					],
 					"requiredFields": ["agent_id", "credential", "environment_id", "space", "type"],
-					"schemaHash": "2f2c15d954728483cd57666fd29b46e36b7bfac7288fe6138582c22634048e72"
+					"schemaHash": "502490ff09016d69f76ddc0c3a331151a59b11a7cd2f0437761fde2fe08878a9"
 				},
 				"responses": {
 					"201": {
@@ -10377,6 +10379,7 @@
 							"receiver_url",
 							"recipient",
 							"resource_state",
+							"settings",
 							"space",
 							"team_id",
 							"type"
@@ -10390,7 +10393,7 @@
 							"space",
 							"type"
 						],
-						"schemaHash": "038178b67e181f129966fe4950414ea9e79992d6909f6464ed83b533faa09be6"
+						"schemaHash": "d98905965b1215543f4580fc40aae4d899da7da76d1755a0df6d7e294388d5ac"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -22207,6 +22210,12 @@
 				},
 				{
 					"name": "resource-subscription",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "settings",
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"

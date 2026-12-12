@@ -8,3 +8,4 @@ apps/docs/openapi.json linguist-generated=true
 apps/api/public/schemas/apply/** linguist-generated=true
 
 apps/docs/snippets/generated/** linguist-generated=true
+apps/api/src/generated/** linguist-generated=true

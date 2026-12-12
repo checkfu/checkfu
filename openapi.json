@@ -37984,12 +37984,24 @@
 													"type": "string",
 													"pattern": "^\\+[1-9][0-9]{1,14}$"
 												}
-											]
+											],
+											"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID."
 										},
 										"recipient": {
 											"type": "string",
 											"pattern": "^\\+[1-9][0-9]{1,14}$",
 											"description": "Receiving number for a catalog channel using a credentialed message lookup."
+										},
+										"settings": {
+											"type": "object",
+											"patternProperties": {
+												"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												}
+											},
+											"additionalProperties": false
 										},
 										"bot_user_id": {
 											"type": "string",
@@ -38548,12 +38560,24 @@
 												"type": "string",
 												"pattern": "^\\+[1-9][0-9]{1,14}$"
 											}
-										]
+										],
+										"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID."
 									},
 									"recipient": {
 										"type": "string",
 										"pattern": "^\\+[1-9][0-9]{1,14}$",
 										"description": "Receiving number for a catalog channel using a credentialed message lookup."
+									},
+									"settings": {
+										"type": "object",
+										"patternProperties": {
+											"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256
+											}
+										},
+										"additionalProperties": false
 									},
 									"credential": {
 										"type": "object",
@@ -38742,12 +38766,24 @@
 													"type": "string",
 													"pattern": "^\\+[1-9][0-9]{1,14}$"
 												}
-											]
+											],
+											"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID."
 										},
 										"recipient": {
 											"type": "string",
 											"pattern": "^\\+[1-9][0-9]{1,14}$",
 											"description": "Receiving number for a catalog channel using a credentialed message lookup."
+										},
+										"settings": {
+											"type": "object",
+											"patternProperties": {
+												"^[A-Za-z][A-Za-z0-9_]{0,63}$": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 256
+												}
+											},
+											"additionalProperties": false
 										},
 										"bot_user_id": {
 											"type": "string",

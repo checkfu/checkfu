@@ -104,3 +104,10 @@ export const DiscordNetwork = Context.Reference<typeof fetch>(
 		defaultValue: () => fetch,
 	},
 )
+
+export const ChannelNetwork = Context.Reference<typeof fetch>(
+	"@checkfu/api/Incoming/ChannelNetwork",
+	{
+		defaultValue: () => fetch,
+	},
+)

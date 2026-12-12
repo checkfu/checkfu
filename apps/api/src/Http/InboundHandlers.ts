@@ -16,6 +16,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { tokenChannel } from "../Incoming/CatalogChannels.ts"
 import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
@@ -340,12 +341,15 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const channels = yield* channelService
 						const { signing_secret, reply_signing_secret, verification_token, ...input } = payload
 						const resource = input.resource_subscription !== undefined
-						if ((signing_secret === undefined) !== resource) {
+						const token = !resource && tokenChannel(input.type) !== undefined
+						if ((signing_secret === undefined) !== (resource || token)) {
 							return yield* reject(
 								400,
 								resource
 									? "Managed resource registration generates its signing proof."
-									: "Provide a signing secret for this channel.",
+									: token
+										? "This channel is proven by the vendor's signed token and takes no signing secret."
+										: "Provide a signing secret for this channel.",
 							)
 						}
 						const created = yield* channels.create(
@@ -364,11 +368,13 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								400,
 								resource
 									? "Choose a Vault credential authorized for the resource subscription."
-									: input.type === "custom"
-										? "Choose a Vault credential scoped to the custom reply URL."
-										: input.identity_id === undefined
-											? "Choose a bot credential for the specified team in this workspace."
-											: "Choose a bot credential for the specified private conversation in this workspace.",
+									: token
+										? "Choose a Vault credential that sends the bot's app ID and password as Basic auth to the channel's token address, and that the token address accepts."
+										: input.type === "custom"
+											? "Choose a Vault credential scoped to the custom reply URL."
+											: input.identity_id === undefined
+												? "Choose a bot credential for the specified team in this workspace."
+												: "Choose a bot credential for the specified private conversation in this workspace.",
 							)
 						}
 						if (created === "unsupported_channel") {
@@ -405,6 +411,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							return yield* reject(
 								400,
 								"Provide two distinct Standard Webhooks keys for a signed custom channel.",
+							)
+						}
+						if (created === "invalid_settings") {
+							return yield* reject(
+								400,
+								"Settings apply only to a channel proven by the vendor's signed token. Provide each setting its sign-in address names, such as the tenant.",
 							)
 						}
 						if (created === "invalid_verification_token") {
