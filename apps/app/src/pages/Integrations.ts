@@ -126,12 +126,6 @@ const fieldConfigurations: Partial<
 	github: [["repository_id", "Repository ID"]],
 	linear: [["organization_id", "Organization ID"]],
 	notion: [["workspace_id", "Workspace ID"]],
-	discord: [
-		["application_id", "Application ID"],
-		["guild_id", "Server ID"],
-		["channel_id", "Channel ID"],
-		["public_key", "Application public key"],
-	],
 }
 
 class Create extends Command.Service<Create>()("dashboard/CreateIncomingEndpoint", {
@@ -198,8 +192,7 @@ const setupProvider = ({
 	}
 	return type === "linear" || type === "notion" || isEndpointWebhookSource(type) ? type : undefined
 }
-const registrationEnabled = (source: string) =>
-	source !== "webhook" && source !== "discord" && source !== "notion"
+const registrationEnabled = (source: string) => source !== "webhook" && source !== "notion"
 
 const automationHref = ({ automation_id }: Pick<typeof InboundEndpoint.Type, "automation_id">) =>
 	`/automations/${encodeURIComponent(automation_id)}`
@@ -400,8 +393,7 @@ export const Integrations = Html.component({
 			return h.div.attrs(sx(styles.root)).children(
 				PageHeader(h, {
 					title: "Integrations",
-					description:
-						"Receive events and Discord commands. Manage model keys and tool connections in Vaults.",
+					description: "Receive events. Manage model keys and tool connections in Vaults.",
 					actions: [
 						actionLink(
 							h,
@@ -495,13 +487,6 @@ export const Integrations = Html.component({
 														key: verification,
 													}),
 										]
-									: null,
-								source === "discord"
-									? h.p
-											.attrs(sx(ui.hint))
-											.children(
-												"Use a Discord application you manage. The server and channel IDs control where its /checkfu command can start this automation.",
-											)
 									: null,
 								Field(
 									h,

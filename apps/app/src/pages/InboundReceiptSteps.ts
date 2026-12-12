@@ -34,11 +34,6 @@ const finishSetup = (
 			"Configure the sender with the endpoint URL and signing secret. Send a test event signed with Standard Webhooks.",
 		]
 	}
-	if (source === "discord") {
-		return [
-			"Set the application's Interactions Endpoint URL. Register the /checkfu command and test it in the selected channel.",
-		]
-	}
 	return setupSteps(source, { url })
 }
 
