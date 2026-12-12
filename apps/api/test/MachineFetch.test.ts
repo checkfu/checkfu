@@ -22,6 +22,12 @@ const pathAuth: CredentialAuth = {
 	send: { type: "path_prefix", prefix: "/session-{token}" },
 }
 
+const queryAuth: CredentialAuth = {
+	type: "static_secret",
+	scope: { match: "prefix", targets: ["https://acme.example.com/api"] },
+	send: { type: "query", name: "api_key" },
+}
+
 const custodyOf = (held: Record<string, HeldSecret>, ended: ReadonlyArray<string> = []) => ({
 	read: (id: string) => held[id] ?? null,
 	ended: (id: string) => ended.includes(id),
@@ -118,6 +124,70 @@ describe("a machine request sent with a vault credential", () => {
 		expect(await response.text()).not.toContain(pathToken)
 		expect((await run(asked("https://acme.example.com/other"))).status).toBe(403)
 		expect(sent).toHaveLength(1)
+	})
+
+	it("sets a query credential only on the outbound address and scrubs every echo of it", async () => {
+		const queryToken = "k3y/with+odd &chars=1"
+		const encoded = encodeURIComponent(queryToken)
+		const { sent, fetch } = recording(
+			() =>
+				new Response(`you asked for /api/tickets?api_key=${encoded} with ${queryToken}`, {
+					status: 302,
+					headers: { location: `https://acme.example.com/login?api_key=${encoded}` },
+				}),
+		)
+		const run = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: queryAuth, token: queryToken } }),
+			fetch,
+		)
+		const request = asked(
+			"https://acme.example.com/api/tickets?flag&api_key=mine&q=a%20b&api_key=again&API_KEY=kept",
+		)
+		const response = await run(request)
+		expect(sent).toHaveLength(1)
+		expect(sent[0]?.url).toBe(
+			`https://acme.example.com/api/tickets?flag&q=a%20b&API_KEY=kept&api_key=${encoded}`,
+		)
+		expect(new URL(sent[0]!.url).searchParams.getAll("api_key")).toEqual([queryToken])
+		expect(sent[0]?.headers.has("authorization")).toBe(false)
+		expect(sent[0]?.redirect).toBe("manual")
+		expect(request.url).not.toContain(encoded)
+		const location = response.headers.get("location") ?? ""
+		const body = await response.text()
+		for (const recorded of [location, body]) {
+			expect(recorded).not.toContain(queryToken)
+			expect(recorded).not.toContain(encoded)
+		}
+		expect(location).toContain("https://acme.example.com/login?api_key=")
+	})
+
+	it("matches a query credential's scope on the address the caller sent", async () => {
+		const { sent, fetch } = recording()
+		const exact: CredentialAuth = {
+			...queryAuth,
+			scope: { match: "exact", targets: ["https://acme.example.com/api/tickets?page=1"] },
+		}
+		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth: exact, token: TOKEN } }), fetch)
+		expect((await run(asked("https://acme.example.com/api/tickets?page=1"))).status).toBe(200)
+		expect(sent[0]?.url).toBe(`https://acme.example.com/api/tickets?page=1&api_key=${TOKEN}`)
+		const refused = await run(asked(`https://acme.example.com/api/tickets?page=1&api_key=${TOKEN}`))
+		expect(refused.status).toBe(403)
+		expect(await refused.text()).not.toContain(TOKEN)
+		const elsewhere = await run(asked("https://other.example.com/api/tickets?page=1"))
+		expect(elsewhere.status).toBe(403)
+		expect(sent).toHaveLength(1)
+	})
+
+	it("keeps a query credential out of the answer when the service cannot be reached", async () => {
+		const run = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: queryAuth, token: TOKEN } }),
+			async (input) => {
+				throw new Error(`could not reach ${new Request(input).url}`)
+			},
+		)
+		const response = await run(asked("https://acme.example.com/api/tickets"))
+		expect(response.status).toBe(502)
+		expect(await response.text()).not.toContain(TOKEN)
 	})
 
 	it("refuses a path credential with a token that cannot occupy one path segment", async () => {

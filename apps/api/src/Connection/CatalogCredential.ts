@@ -5,6 +5,7 @@ import {
 	credentialSend,
 	readCheck,
 } from "@checkfu/integrations/api"
+import type { ApiInput } from "@checkfu/integrations/api"
 import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
 import { sendProblem, tokenProblem } from "@checkfu/sdk/CredentialTarget"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
@@ -15,7 +16,7 @@ import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 
 interface CatalogCredentialRequest {
-	readonly service: string
+	readonly service: ApiInput
 	readonly credential: string
 	readonly token: string
 	readonly settings?: Readonly<Record<string, string>> | undefined
@@ -30,7 +31,7 @@ const unavailable = "This catalog credential cannot be checked with a single sec
 const placeholder = /\{[a-zA-Z][a-zA-Z0-9_]*\}/gu
 const replaceWithToken = (value: string) => value.replaceAll(placeholder, "{token}")
 
-function attachment(service: string, credential: string): CredentialAuth["send"] | undefined {
+function attachment(service: ApiInput, credential: string): CredentialAuth["send"] | undefined {
 	const send = credentialSend(service, credential)
 	if (send === undefined) {
 		return undefined
@@ -45,7 +46,9 @@ function attachment(service: string, credential: string): CredentialAuth["send"]
 			password: replaceWithToken(send.basic.password),
 		}
 	}
-	// Any other placement, such as a query parameter, has no vault send rule yet.
+	if ("query" in send) {
+		return { type: "query", name: send.query }
+	}
 	return "header" in send && send.headers === undefined
 		? { type: "header", name: send.header, value: replaceWithToken(send.value) }
 		: undefined

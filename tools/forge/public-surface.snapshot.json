@@ -12280,7 +12280,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["auth", "display_name", "metadata"],
 					"requiredFields": ["auth"],
-					"schemaHash": "ec89a5235e1574f82b42956e670f998a91ae1ae0d561ee8accb9f4f10d738d9d"
+					"schemaHash": "39753da5e2d66d5c176c74a8f4cce222d0aaaf22fa168a3ab23ec09cdc2b472c"
 				},
 				"responses": {
 					"201": {
@@ -14295,7 +14295,7 @@
 					"updated_at",
 					"vault_id"
 				],
-				"schemaHash": "39b02dbe92453b05a3e4cfbda0ec5bf3d73e35c3faf0406f5ea2d13de9ed743c"
+				"schemaHash": "04fd4fd371b1e9bec603419fd98c6607b7623124d88c8420ee67997b4567e01c"
 			},
 			"ErrorCode": {
 				"fields": [],
@@ -14496,7 +14496,7 @@
 					"updated_at",
 					"vault_id"
 				],
-				"schemaHash": "18b49f91a002892fb311e4998e0a3b3afcc76a34a7d0c68377341b12f85ec728"
+				"schemaHash": "a43e901f1ea1b1addcec3e90b0a256dcdd99db12a6452afd079a345603afe90a"
 			},
 			"VaultUpsert": {
 				"fields": ["created", "type", "vault"],

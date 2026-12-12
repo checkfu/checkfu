@@ -117,6 +117,9 @@ const sendRule = ({ auth: { send } }: Credential) => {
 	if (send.type === "path_prefix") {
 		return `Path prefix ${send.prefix}`
 	}
+	if (send.type === "query") {
+		return `Query parameter ${send.name}`
+	}
 	return `Basic auth, user ${send.username === "" ? "(empty)" : send.username}`
 }
 
