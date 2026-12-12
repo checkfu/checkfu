@@ -12,7 +12,11 @@ import { piSessionHelpers } from "./PiSessionStack.ts"
 import { makeScriptedOpenAIHandler } from "./ScriptedOpenAIHandler.ts"
 import { startTurnTelemetryCollector } from "./TurnTelemetryCollector.ts"
 import type { TurnTelemetryCollector } from "./TurnTelemetryCollector.ts"
-import { TEST_GITHUB_TOKEN, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { TEST_GITHUB_TOKEN, sleep, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import type { SessionResource } from "./WorkerdStack.ts"
+
+// Longer than the recovery alarm's 30 s interval, so a due alarm has fired and finished.
+const UNWATCHED_MS = 45_000
 
 const TURN_BUDGET_FIXTURE = {
 	config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
@@ -316,4 +320,85 @@ describe("scripted recovery and spend invariants under workerd", () => {
 			.filter((text) => strikePrompts.some((prompt) => prompt === text))
 		expect(sentStrikePrompts).toEqual([...strikePrompts])
 	}, 360_000)
+
+	it("ends a crashed turn that no client reads again", async () => {
+		const { apiJson, createSession, listAllEvents } = helpers()
+		const prompt = "abandoned-turn [reply:never]"
+		let restarted = false
+
+		fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> => {
+			if (request.lastUserText === prompt) {
+				return restarted
+					? { kind: "reply", text: "unexpected replay after crash" }
+					: { kind: "hold" }
+			}
+			return scripted(request)
+		})
+
+		const session = await createSession()
+		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage(prompt)] },
+		})
+		expect(sent.status).toBe(200)
+		const held = await fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
+
+		await worker.crash()
+		await expect.poll(held.aborted, { timeout: 15_000 }).toBe(true)
+		restarted = true
+		await restartWorker()
+
+		// Nothing reads the Session, as when a schedule or webhook started it.
+		await sleep(UNWATCHED_MS)
+
+		// A read returns the state from before it starts any recovery of its own.
+		const first = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
+		expect(first.status).toBe(200)
+		expect(first.body).toMatchObject({ status: "idle", turn: 1 })
+		const events = await listAllEvents(session.id)
+		expect(
+			events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
+		).toMatchObject({ turn: 1, stop_reason: { type: "interrupted" } })
+		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(1)
+	}, 240_000)
+
+	it("leaves a healthy turn alone when it outlasts the recovery interval unread", async () => {
+		const { apiJson, createSession, listAllEvents } = helpers()
+		const prompt = "slow-healthy-turn"
+		const release = Promise.withResolvers<string | null>()
+
+		fakeOpenAI.setHandler(async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> =>
+			request.lastUserText === prompt
+				? { kind: "hold", release: release.promise }
+				: scripted(request),
+		)
+
+		const session = await createSession()
+		collector.reset()
+		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage(prompt)] },
+		})
+		expect(sent.status).toBe(200)
+		await fakeOpenAI.waitForRequest((req) => req.lastUserText === prompt, 30_000)
+
+		await sleep(UNWATCHED_MS)
+		release.resolve("slow-and-healthy")
+		await sleep(5000)
+
+		const first = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
+		expect(first.status).toBe(200)
+		expect(first.body).toMatchObject({ status: "idle", turn: 1 })
+		const events = await listAllEvents(session.id)
+		expect(
+			events.findLast((event) => event.type === "session.status_idle" && event.turn === 1),
+		).toMatchObject({ turn: 1, stop_reason: { type: "end_turn" } })
+		expect(events.findLast((event) => event.type === "agent.message")?.content?.[0]?.text).toBe(
+			"slow-and-healthy",
+		)
+		expect(events.filter((event) => event.type === "session.error")).toHaveLength(0)
+		// The turn ran once: no recovery attached to it a second time.
+		expect(collector.snapshot().rpcByEdge["ApiWorker->SessionHostWorker.runTurn"]).toBe(1)
+		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(1)
+	}, 180_000)
 })
