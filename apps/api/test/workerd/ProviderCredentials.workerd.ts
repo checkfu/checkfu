@@ -41,6 +41,14 @@ const startProviderWorker = (
 		},
 	})
 
+// The fixture starts McpWorker after ApiWorker reports ready, so wait for its address.
+const mcpAddress = async (logs: ReadonlyArray<string>) => {
+	const find = () =>
+		stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
+	await expect.poll(find, { timeout: 60_000 }).toBeDefined()
+	return find()
+}
+
 const openAIEndpoint = "https://api.openai.com/v1/responses"
 const anthropicEndpoint = "https://api.anthropic.com/v1/messages"
 const openRouterResponsesEndpoint = "https://openrouter.ai/api/v1/responses"
@@ -573,9 +581,7 @@ describe("Agent model credentials through public clients", () => {
 				},
 			])
 			const saved = await errors()
-			const mcpUrl = stripAnsi(worker.logs.join("")).match(
-				/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
-			)?.[1]
+			const mcpUrl = await mcpAddress(worker.logs)
 			if (mcpUrl === undefined) {
 				throw new Error("MCP Worker did not start.")
 			}
@@ -622,9 +628,7 @@ describe("Agent model credentials through public clients", () => {
 					name: "Reading list helper",
 					model: "gpt-4o-mini",
 				})
-				const mcpUrl = stripAnsi(worker.logs.join("")).match(
-					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
-				)?.[1]
+				const mcpUrl = surface === "mcp" ? await mcpAddress(worker.logs) : undefined
 				if (surface === "mcp" && mcpUrl === undefined) {
 					throw new Error("MCP Worker did not start")
 				}
@@ -1352,9 +1356,7 @@ describe("Agent model credentials through public clients", () => {
 					model: { id: "gpt-4o-mini", provider_credential_id: id },
 				}
 				const entry = await installed.connect(baseUrl, "", environmentId, signal)
-				const mcpUrl = stripAnsi(worker.logs.join("")).match(
-					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
-				)?.[1]
+				const mcpUrl = surface === "mcp" ? await mcpAddress(worker.logs) : undefined
 				if (surface === "mcp" && mcpUrl === undefined) {
 					throw new Error("MCP Worker did not start")
 				}
