@@ -173,7 +173,11 @@ export const recordSettledToolEvents = (
 		const bus = Option.getOrUndefined(yield* Effect.serviceOption(SessionEventBus))
 		const stub = sessionClient.forSession(args.session_id)
 		for (const event of events) {
-			if (event.type === "tool_result" && event.mcp !== true) {
+			if (
+				event.type === "tool_result" &&
+				event.mcp !== true &&
+				typeof stub.getToolConfirmation === "function"
+			) {
 				const confirmation = yield* retryRecording(
 					stub.getToolConfirmation(toolConfirmationId(args.session_id, event.tool_use_id)),
 					args.session_id,

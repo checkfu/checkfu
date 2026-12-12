@@ -809,8 +809,8 @@ describe("Recording a settled turn's tool calls", () => {
 			is_error: false,
 		},
 	])
-	const expectedIds = events.map((event, index) =>
-		submittedSessionEventId(sessionId, `tool:1:1:${index}:agent.${event.type}`),
+	const expectedIds = events.map((event) =>
+		submittedSessionEventId(sessionId, `tool:1:${event.tool_use_id}:agent.${event.type}`),
 	)
 	const recording = (deaths: number, recordedEvents: ReadonlyArray<ToolEvent> = events) => {
 		const recorded: Array<string> = []
@@ -819,6 +819,7 @@ describe("Recording a settled turn's tool calls", () => {
 		const sessionClient: SessionClientService = {
 			forSession: () =>
 				({
+					getToolConfirmation: () => Effect.succeed(null),
 					appendEvent: (input: {
 						readonly eventId: string
 						readonly turn: number
