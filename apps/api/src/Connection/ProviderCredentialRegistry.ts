@@ -52,7 +52,7 @@ export const ProviderCredentialCalls = {
 			Schema.NullOr(StoredProviderDefinition),
 			Schema.optionalKey(WorkspaceId),
 		]),
-		result: Schema.NullOr(ProviderCredential),
+		result: Schema.Union([Schema.NullOr(ProviderCredential), Schema.Literal("key_refused")]),
 	},
 	updateProviderCredential: {
 		args: Schema.Tuple([
@@ -66,7 +66,7 @@ export const ProviderCredentialCalls = {
 		]),
 		result: Schema.Union([
 			Schema.Struct({ status: Schema.Literal("updated"), credential: ProviderCredential }),
-			Schema.Struct({ status: Schema.Literals(["missing", "metadata_limit"]) }),
+			Schema.Struct({ status: Schema.Literals(["missing", "metadata_limit", "key_refused"]) }),
 		]),
 	},
 	deleteProviderCredential: {

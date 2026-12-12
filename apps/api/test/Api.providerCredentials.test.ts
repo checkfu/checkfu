@@ -24,8 +24,8 @@ interface CredentialBody {
 	readonly updated_at: string
 }
 
-const world = () => {
-	const { registry, close } = makeProviderCredentialTestStore()
+const world = (network?: typeof fetch) => {
+	const { registry, close } = makeProviderCredentialTestStore(network)
 	const logs: Array<unknown> = []
 	const transcript: Array<string> = []
 	const base = makePiDurableTestLayer(async (model) =>
@@ -186,6 +186,104 @@ describe("Provider credentials", () => {
 			const written = [transcript.join("\n"), JSON.stringify(logs)].join("\n")
 			expect(written).not.toContain(KEY)
 			expect(written).not.toContain(ROTATED)
+		} finally {
+			close()
+		}
+	})
+
+	it("checks a key against the provider's model list and refuses only a definite 401", async () => {
+		const REFUSED = "sk-provider-REFUSED-do-not-leak-7d21"
+		const DOWN = "sk-provider-DOWN-do-not-leak-4b9e"
+		const checks: Array<{ readonly method: string; readonly url: string; readonly key: string }> =
+			[]
+		const network: typeof fetch = async (input, init) => {
+			const request = new Request(input, init)
+			const key = (
+				request.headers.get("authorization") ??
+				request.headers.get("x-api-key") ??
+				""
+			).replace("Bearer ", "")
+			checks.push({ method: request.method, url: request.url, key })
+			if (key === DOWN) {
+				throw new TypeError("connection refused")
+			}
+			return key === REFUSED
+				? Response.json(
+						{ error: { message: `Incorrect API key provided: ${key}` } },
+						{ status: 401 },
+					)
+				: Response.json({ data: [] })
+		}
+		const { run, logs, transcript, close } = world(network)
+		const path = "/v1/provider_credentials"
+		try {
+			await run((call) =>
+				Effect.gen(function* () {
+					const saved = yield* call("POST", path, {
+						provider: "openai",
+						display_name: "Good",
+						key: KEY,
+					})
+					expect(saved.status).toBe(201)
+					expect(checks).toEqual([
+						{ method: "GET", url: "https://api.openai.com/v1/models", key: KEY },
+					])
+
+					const refused = yield* call("POST", path, {
+						provider: "anthropic",
+						display_name: "Typo",
+						key: REFUSED,
+					})
+					expect(refused).toMatchObject({
+						status: 400,
+						body: { error: { type: "invalid_request_error" } },
+					})
+					expect(JSON.stringify(refused.body)).toContain("The provider refused this key (401)")
+					expect(checks.at(-1)).toEqual({
+						method: "GET",
+						url: "https://api.anthropic.com/v1/models",
+						key: REFUSED,
+					})
+					expect((yield* call("GET", path)).body).toMatchObject({
+						data: [{ id: (saved.body as CredentialBody).id }],
+					})
+
+					const id = (saved.body as CredentialBody).id
+					expect((yield* call("POST", `${path}/${id}`, { key: REFUSED })).status).toBe(400)
+					expect((yield* call("POST", `${path}/${id}`, { display_name: "Renamed" })).status).toBe(
+						200,
+					)
+					expect(checks).toHaveLength(3)
+
+					const described = yield* call("POST", path, {
+						provider: "acme",
+						display_name: "Down",
+						key: DOWN,
+						definition: {
+							name: "Acme",
+							base_url: "https://llm.acme.example",
+							format: "anthropic-messages",
+							auth: "header",
+							header: "x-api-key",
+						},
+					})
+					expect(described.status).toBe(201)
+					expect(checks.at(-1)).toEqual({
+						method: "GET",
+						url: "https://llm.acme.example/v1/models",
+						key: DOWN,
+					})
+					expect(
+						(yield* call("POST", `${path}/${(described.body as CredentialBody).id}`, {
+							key: REFUSED,
+						})).status,
+					).toBe(400)
+				}),
+			)
+			const written = [transcript.join("\n"), JSON.stringify(logs)].join("\n")
+			for (const key of [KEY, REFUSED, DOWN]) {
+				expect(written).not.toContain(key)
+			}
 		} finally {
 			close()
 		}

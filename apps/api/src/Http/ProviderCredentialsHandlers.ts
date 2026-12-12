@@ -37,6 +37,11 @@ const loadSource = Effect.promise(() => import("../Connection/StoredProviderSour
 
 const notFound = (id: string) => reject(404, `Provider credential ${id} not found.`)
 
+const keyRefused = reject(
+	400,
+	"The provider refused this key (401) when Checkfu listed its models. Check the key and send it again.",
+)
+
 export const ProviderCredentialsLive = HttpApiBuilder.group(
 	CheckfuApi,
 	"provider_credentials",
@@ -154,6 +159,9 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							definition,
 							workspaceId,
 						)
+						if (credential === "key_refused") {
+							return yield* keyRefused
+						}
 						return credential ?? (yield* reusedKey)
 					}),
 				)
@@ -195,6 +203,9 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 						)
 						if (result.status === "updated") {
 							return result.credential
+						}
+						if (result.status === "key_refused") {
+							return yield* keyRefused
 						}
 						return yield* result.status === "missing"
 							? notFound(params.credential_id)

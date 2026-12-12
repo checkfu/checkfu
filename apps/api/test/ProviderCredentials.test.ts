@@ -140,6 +140,33 @@ it("forwards a catalog provider's inference address and refuses every other addr
 	}
 })
 
+it("treats only a 401 from the model list as a refused key", async () => {
+	const db = makeCustodyDatabase()
+	const statuses = [401, 403, 404, 429, 500]
+	const network = vi.fn<typeof fetch>(
+		async () => new Response(null, { status: statuses.shift() ?? 500 }),
+	)
+	const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
+	try {
+		const answers = []
+		for (let index = 0; index < 5; index += 1) {
+			answers.push(await store.refusesNewKey("groq", null, tokenA))
+		}
+		expect(answers).toEqual([true, false, false, false, false])
+		const sent = new Request(network.mock.calls[0]?.[0] ?? dest)
+		expect([sent.method, sent.url, sent.headers.get("authorization")]).toEqual([
+			"GET",
+			`${providers.groq.routes["openai-completions"].base_url}/models`,
+			`Bearer ${tokenA}`,
+		])
+		expect(await store.refusesNewKey(HOST_CREDENTIAL_PROVIDER, null, tokenA)).toBe(false)
+		expect(await store.refusesReplacementKey(first, tokenA)).toBe(false)
+		expect(network).toHaveBeenCalledTimes(5)
+	} finally {
+		db.close()
+	}
+})
+
 it("keeps provider lists out of the files that used to carry one", () => {
 	const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8")
 	const literals = (source: string, ids: ReadonlyArray<string>) =>

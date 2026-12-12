@@ -13,6 +13,13 @@ export const WIRE_REQUEST_PATHS = {
 	"openai-completions": ["/chat/completions"],
 } as const satisfies Record<WireFormat, ReadonlyArray<string>>
 
+/** Paths that list a provider's models in each wire format: a read that proves a key and spends no tokens. */
+const WIRE_MODELS_PATHS = {
+	"anthropic-messages": "/v1/models",
+	"openai-responses": "/models",
+	"openai-completions": "/models",
+} as const satisfies Record<WireFormat, string>
+
 const DEFAULT_FORMAT_ORDER = [
 	"openai-completions",
 	"openai-responses",
@@ -32,6 +39,8 @@ export interface CatalogProvider {
 	readonly spec: ProviderSpec
 	/** Every address a saved key for this provider may be sent to, and how. */
 	readonly routes: ReadonlyArray<CatalogInferenceRoute>
+	/** The provider's model list, read once with a key when it is saved. */
+	readonly modelList: CatalogInferenceRoute
 }
 
 interface RunnableRoute {
@@ -69,6 +78,9 @@ const runnableRoute = (
 		auth: bearer ? { kind: "bearer", ...key } : { kind: "api_key_header", header, ...key },
 	}
 }
+
+const joinPath = (baseUrl: string, path: string): string =>
+	new URL(baseUrl.endsWith("/") ? baseUrl + path.slice(1) : baseUrl + path).href
 
 const deriveProvider = (
 	id: string,
@@ -109,12 +121,13 @@ const deriveProvider = (
 			allowUnlistedModels: true,
 		},
 		routes: runnable.flatMap(({ format, baseUrl, header, value }) =>
-			WIRE_REQUEST_PATHS[format].map((path) => ({
-				url: new URL(baseUrl.endsWith("/") ? baseUrl + path.slice(1) : baseUrl + path).href,
-				header,
-				value,
-			})),
+			WIRE_REQUEST_PATHS[format].map((path) => ({ url: joinPath(baseUrl, path), header, value })),
 		),
+		modelList: {
+			url: joinPath(preferred.baseUrl, WIRE_MODELS_PATHS[preferred.format]),
+			header: preferred.header,
+			value: preferred.value,
+		},
 	}
 }
 
