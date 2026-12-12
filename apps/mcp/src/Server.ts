@@ -17,7 +17,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { CODE_MODE_TOOLS, normalizeApiPath } from "./CodeMode.ts"
+import { CODE_MODE_TOOLS, findMatchingOperation, normalizeApiPath } from "./CodeMode.ts"
 import type { CodeModeToolDefinition } from "./CodeMode.ts"
 import { GENERATED_API_VERSION, GENERATED_TOOLS } from "./generated/Tools.ts"
 import {
@@ -34,6 +34,7 @@ import {
 	oversizedToolResult,
 	readToolBody,
 	toolError,
+	unreadableToolResult,
 } from "./GeneratedRuntime.ts"
 import type { GeneratedToolDescriptor } from "./GeneratedRuntime.ts"
 
@@ -163,8 +164,11 @@ const executeOneCall = (
 			const response = yield* Effect.mapError(scopedClient.execute(request), unknownOutcome)
 			successful = response.status >= 200 && response.status < 300
 			const text = yield* readToolBody(response).pipe(
-				Effect.catch((error) => Effect.succeed(error === oversizedToolResult ? error : undefined)),
+				Effect.catch((error) => Effect.succeed(error)),
 			)
+			if (text === unreadableToolResult) {
+				return yield* Effect.fail(unknownOutcome())
+			}
 			if (text === oversizedToolResult) {
 				const fileQuery = call.query?.["file"]
 				const hint =
@@ -215,20 +219,6 @@ const executeOneCall = (
 		)
 	})
 
-const matchesPathTemplate = (template: string, concretePath: string): boolean => {
-	const templateSegments = template.split("/").slice(1)
-	const pathSegments = concretePath.split("/").slice(1)
-	if (templateSegments.length !== pathSegments.length) {
-		return false
-	}
-	return templateSegments.every((segment, index) => {
-		if (segment.startsWith("{") && segment.endsWith("}")) {
-			return (pathSegments[index] ?? "").length > 0
-		}
-		return segment === pathSegments[index]
-	})
-}
-
 const HEALTH_PATH = "/health"
 
 const HealthLive = HttpRouter.add("GET", HEALTH_PATH, HttpServerResponse.json({ status: "ok" }))
@@ -238,14 +228,14 @@ const makeCodeModeLayer = (
 	includesOperation?: (operation: Pick<GeneratedToolDescriptor, "method" | "path">) => boolean,
 ) => {
 	const toolkit = Toolkit.make(...CODE_MODE_TOOLS.map(toCodeModeTool))
+	const searchableCatalog =
+		includesOperation === undefined ? catalog : catalog.filter(includesOperation)
 
 	const isOperationAllowed = (method: HttpMethod.HttpMethod, path: string): boolean => {
 		if (includesOperation === undefined) {
 			return true
 		}
-		const matched = catalog.find(
-			(descriptor) => descriptor.method === method && matchesPathTemplate(descriptor.path, path),
-		)
+		const matched = findMatchingOperation(catalog, method, path)
 		if (matched !== undefined) {
 			return includesOperation(matched)
 		}
@@ -266,7 +256,7 @@ const makeCodeModeLayer = (
 					const methodFilter = args.method?.toUpperCase()
 					const prefix = args.path_prefix
 					const limit = Math.max(1, Math.min(25, Math.floor(args.limit ?? 10)))
-					const endpoints: Array<Schema.JsonObject> = catalog
+					const endpoints: Array<Schema.JsonObject> = searchableCatalog
 						.filter((tool) => {
 							if (methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) {
 								return false
@@ -477,10 +467,26 @@ const abandon = (reader: ReadableStream<Uint8Array> | ReadableStreamDefaultReade
 	void reader.cancel().catch(() => undefined)
 }
 
-const readCredentialVerdict = async (response: Response, signal: AbortSignal): Promise<boolean> => {
+const CREDENTIAL_CLIENT_ERROR_STATUSES = new Set([400, 403, 404, 409])
+
+type CredentialVerdict =
+	| { readonly kind: "accepted" }
+	| { readonly kind: "rejected" }
+	| {
+			readonly kind: "client_error"
+			readonly status: number
+			readonly type: string
+			readonly message: string
+	  }
+	| { readonly kind: "unverified" }
+
+const readCredentialVerdict = async (
+	response: Response,
+	signal: AbortSignal,
+): Promise<CredentialVerdict> => {
 	const body = response.body
 	if (body === null) {
-		return false
+		return { kind: "unverified" }
 	}
 	const announced = response.headers.get("content-length")
 	if (
@@ -489,7 +495,7 @@ const readCredentialVerdict = async (response: Response, signal: AbortSignal): P
 		Number(announced) > CREDENTIAL_CHECK_BYTES
 	) {
 		abandon(body)
-		return false
+		return { kind: "unverified" }
 	}
 	const reader = body.getReader()
 	const stop = () => abandon(reader)
@@ -503,14 +509,26 @@ const readCredentialVerdict = async (response: Response, signal: AbortSignal): P
 			const next = await reader.read()
 			signal.throwIfAborted()
 			if (next.done) {
-				return isVerified(
-					JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size))),
+				const parsed: unknown = JSON.parse(
+					new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)),
 				)
+				if (response.status === 200) {
+					return isVerified(parsed) ? { kind: "accepted" } : { kind: "unverified" }
+				}
+				if (isApiError(parsed)) {
+					return {
+						kind: "client_error",
+						status: response.status,
+						type: parsed.error.type,
+						message: parsed.error.message,
+					}
+				}
+				return { kind: "unverified" }
 			}
 			chunks += 1
 			if (chunks > CREDENTIAL_CHECK_CHUNKS || size + next.value.byteLength > bytes.length) {
 				stop()
-				return false
+				return { kind: "unverified" }
 			}
 			bytes.set(next.value, size)
 			size += next.value.byteLength
@@ -541,33 +559,41 @@ const admission = <E, R>(
 			return yield* unauthorizedResponse
 		}
 		const verdict = yield* Effect.tryPromise({
-			try: async (signal): Promise<"accepted" | "rejected" | "unverified"> => {
+			try: async (signal): Promise<CredentialVerdict> => {
 				const response = await api.fetch(`${API_ORIGIN}${CREDENTIAL_CHECK_PATH}`, {
 					headers: credentialHeaders(request.headers),
 					signal,
 				})
-				if (signal.aborted || response.status !== 200) {
+				if (signal.aborted) {
 					if (response.body !== null) {
 						abandon(response.body)
 					}
 					signal.throwIfAborted()
-					return response.status === 401 ? "rejected" : "unverified"
 				}
-				return (await readCredentialVerdict(response, signal)) ? "accepted" : "unverified"
+				if (response.status === 200 || CREDENTIAL_CLIENT_ERROR_STATUSES.has(response.status)) {
+					return await readCredentialVerdict(response, signal)
+				}
+				if (response.body !== null) {
+					abandon(response.body)
+				}
+				return response.status === 401 ? { kind: "rejected" } : { kind: "unverified" }
 			},
-			catch: () => "unverified" as const,
+			catch: (): CredentialVerdict => ({ kind: "unverified" }),
 		}).pipe(
 			Effect.timeoutOrElse({
 				duration: CREDENTIAL_CHECK_TIMEOUT,
-				orElse: () => Effect.succeed("unverified" as const),
+				orElse: () => Effect.succeed<CredentialVerdict>({ kind: "unverified" }),
 			}),
-			Effect.orElseSucceed(() => "unverified" as const),
+			Effect.orElseSucceed((): CredentialVerdict => ({ kind: "unverified" })),
 			Effect.interruptible,
 		)
-		if (verdict === "rejected") {
+		if (verdict.kind === "rejected") {
 			return yield* unauthorizedResponse
 		}
-		if (verdict === "unverified") {
+		if (verdict.kind === "client_error") {
+			return yield* errorResponse(verdict.status, verdict.type, verdict.message)
+		}
+		if (verdict.kind === "unverified") {
 			return yield* errorResponse(
 				503,
 				"service_unavailable",
@@ -605,10 +631,7 @@ export const makeMcpWebHandler = (options?: {
 	) => boolean
 }) =>
 	HttpRouter.toWebHandler(
-		makeCodeModeLayer(
-			GENERATED_TOOLS.filter(options?.includesOperation ?? (() => true)),
-			options?.includesOperation,
-		).pipe(
+		makeCodeModeLayer(GENERATED_TOOLS, options?.includesOperation).pipe(
 			Layer.provide(
 				Layer.effect(
 					CheckfuApiClient,

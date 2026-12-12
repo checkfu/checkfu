@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { CODE_MODE_TOOLS, makeCodeModeMcp } from "../src/CodeMode.ts"
+import {
+	CODE_MODE_TOOLS,
+	findMatchingOperation,
+	makeCodeModeMcp,
+	normalizeApiPath,
+} from "../src/CodeMode.ts"
 import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
 
 describe("3-tool Code Mode MCP (search, execute_read, execute_write)", () => {
@@ -79,5 +84,79 @@ describe("3-tool Code Mode MCP (search, execute_read, execute_write)", () => {
 			}),
 		).rejects.toThrow(/non-canonical API path/)
 		expect(called).toHaveLength(1)
+	})
+
+	it("rejects backslash traversal, encoded path delimiters/dots, semicolons, control characters, and non-canonical URLs", async () => {
+		const called: Array<{ readonly method: string; readonly path: string }> = []
+		const mcp = makeCodeModeMcp(GENERATED_TOOLS, async (call) => {
+			called.push({ method: call.method, path: call.path })
+			return { status: 200, body: { ok: true } }
+		})
+
+		const badPaths = [
+			String.raw`/v1/agents/x\..\..\sessions`,
+			String.raw`/v1/agents/x\..\..\..\internal`,
+			"/v1/agents/foo%2fbar",
+			"/v1/agents/foo%2Fbar",
+			"/v1/agents/foo%5cbar",
+			"/v1/agents/foo%5Cbar",
+			"/v1/agents/%2e%2e/sessions",
+			"/v1/agents/x%2e/y",
+			"/v1/agents/%2E",
+			"/v1/agents/foo;bar=1",
+			"/v1/agents/foo%3bbar=1",
+			"/v1/agents/foo%3Bbar=1",
+			"/v1/agents/foo%00bar",
+			"/v1/agents/foo\u0000bar",
+			"/v1/agents/foo\nbar",
+			"/v1/agents/foo bar",
+		]
+
+		for (const badPath of badPaths) {
+			expect(
+				() => normalizeApiPath(badPath),
+				`normalizeApiPath(${JSON.stringify(badPath)})`,
+			).toThrow(/Invalid or non-canonical API path/)
+			await expect(
+				mcp.executeRead({ calls: [{ method: "GET", path: badPath }] }),
+				`executeRead(${JSON.stringify(badPath)})`,
+			).rejects.toThrow(/Invalid or non-canonical API path/)
+			await expect(
+				mcp.executeWrite({
+					endpoints: [{ method: "POST", path: badPath }],
+					calls: [{ method: "POST", path: badPath }],
+				}),
+				`executeWrite(${JSON.stringify(badPath)})`,
+			).rejects.toThrow(/Invalid or non-canonical API path/)
+		}
+		expect(called).toEqual([])
+	})
+
+	it("matches catalog operation templates by preferring literal segments over wildcards regardless of order", () => {
+		const catalog = [
+			{ method: "DELETE", path: "/v1/api-keys/{api_key_id}" },
+			{ method: "POST", path: "/v1/automations/{automation_id}" },
+			{ method: "POST", path: "/v1/automations/test" },
+			{ method: "GET", path: "/v1/{section}/items" },
+			{ method: "GET", path: "/v1/agents/{item_id}" },
+		] as const
+
+		expect(findMatchingOperation(catalog, "DELETE", "/v1/api-keys/key_123")).toEqual({
+			method: "DELETE",
+			path: "/v1/api-keys/{api_key_id}",
+		})
+		expect(findMatchingOperation(catalog, "POST", "/v1/automations/test")).toEqual({
+			method: "POST",
+			path: "/v1/automations/test",
+		})
+		expect(findMatchingOperation(catalog, "POST", "/v1/automations/auto_123")).toEqual({
+			method: "POST",
+			path: "/v1/automations/{automation_id}",
+		})
+		// Equal literal count tie-breaks left-to-right (earlier literal beats earlier wildcard).
+		expect(findMatchingOperation(catalog, "GET", "/v1/agents/items")).toEqual({
+			method: "GET",
+			path: "/v1/agents/{item_id}",
+		})
 	})
 })

@@ -1,9 +1,10 @@
+import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import { describe, expect, it } from "@effect/vitest"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
-import { ApiBinding } from "../src/GeneratedRuntime.ts"
+import { ApiBinding, credentialHeaders, hasCredential } from "../src/GeneratedRuntime.ts"
 import { CREDENTIAL_CHECK_PATH, MAX_MCP_BODY_BYTES, makeMcpWebHandler } from "../src/Server.ts"
 import { MCP_ORIGIN, MCP_URL, TEST_API_KEY, makeTestServer } from "./helpers/McpHarness.ts"
 
@@ -33,14 +34,17 @@ const listToolsRequest = (path: string, headers: Record<string, string> = {}, bo
 		body,
 	})
 
-const connectMcp = async (fetch: typeof globalThis.fetch) => {
+const connectMcp = async (
+	fetch: typeof globalThis.fetch,
+	headers: Record<string, string> = { authorization: `Bearer ${TEST_API_KEY}` },
+) => {
 	const client = new Client(
 		{ name: "checkfu-mcp-test", version: "1.0.0" },
 		{ versionNegotiation: { mode: "auto" } },
 	)
 	await client.connect(
 		new StreamableHTTPClientTransport(new URL(MCP_URL), {
-			requestInit: { headers: { authorization: `Bearer ${TEST_API_KEY}` } },
+			requestInit: { headers },
 			fetch,
 		}),
 	)
@@ -286,5 +290,464 @@ describe("Checkfu 3-tool Code Mode MCP server", () => {
 				}
 			})
 		}).pipe(Effect.scoped),
+	)
+
+	it.live(
+		"rejects backslash traversal, encoded path delimiters/dots, and semicolon paths in execute_read and execute_write",
+		() =>
+			Effect.gen(function* () {
+				const calls: Array<string> = []
+				const apiBinding: ApiBinding["Service"] = {
+					fetch: async (input, init) => {
+						const req = new Request(input, init)
+						const url = new URL(req.url)
+						if (url.pathname === CREDENTIAL_CHECK_PATH) {
+							return new Response(JSON.stringify({ type: "authentication_verified" }), {
+								status: 200,
+								headers: { "content-type": "application/json" },
+							})
+						}
+						calls.push(`${req.method} ${url.pathname}`)
+						return new Response(JSON.stringify({ ok: true }), {
+							status: 200,
+							headers: { "content-type": "application/json" },
+						})
+					},
+				}
+				const mcp = makeMcpWebHandler({
+					includesOperation: (op) => op.path.startsWith("/v1/agents"),
+				})
+				yield* Effect.addFinalizer(() => Effect.promise(() => mcp.dispose()))
+
+				yield* Effect.promise(async () => {
+					const client = await connectMcp((input, init) =>
+						mcp.handler(
+							typeof input === "string" || "href" in input ? new Request(input, init) : input,
+							Context.make(ApiBinding, apiBinding),
+						),
+					)
+					try {
+						const traversalPaths = [
+							String.raw`/v1/agents/x\..\..\sessions`,
+							String.raw`/v1/agents/x\..\..\..\internal`,
+							"/v1/agents/foo%2fbar",
+							"/v1/agents/foo%5cbar",
+							"/v1/agents/%2e%2e/sessions",
+							"/v1/agents/foo;bar=1",
+							"/v1/agents/foo%3bbar=1",
+							"/v1/agents/foo%00bar",
+						]
+						for (const path of traversalPaths) {
+							const readRes = await client.callTool({
+								name: "execute_read",
+								arguments: { calls: [{ method: "GET", path }] },
+							})
+							expect(readRes.isError, `execute_read(${JSON.stringify(path)})`).toBe(true)
+
+							const writeRes = await client.callTool({
+								name: "execute_write",
+								arguments: {
+									endpoints: [{ method: "POST", path }],
+									calls: [{ method: "POST", path }],
+								},
+							})
+							expect(writeRes.isError, `execute_write(${JSON.stringify(path)})`).toBe(true)
+						}
+						expect(calls).toEqual([])
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+	)
+
+	it.live(
+		"enforces template denylists on concrete paths and prefers literal templates over wildcards",
+		() =>
+			Effect.gen(function* () {
+				const runWithFilter = (
+					includesOperation: (op: { readonly method: string; readonly path: string }) => boolean,
+					body: (client: Client, calls: Array<string>) => Promise<void>,
+				) =>
+					Effect.gen(function* () {
+						const calls: Array<string> = []
+						const apiBinding: ApiBinding["Service"] = {
+							fetch: async (input, init) => {
+								const req = new Request(input, init)
+								const url = new URL(req.url)
+								if (url.pathname === CREDENTIAL_CHECK_PATH) {
+									return new Response(JSON.stringify({ type: "authentication_verified" }), {
+										status: 200,
+										headers: { "content-type": "application/json" },
+									})
+								}
+								calls.push(`${req.method} ${url.pathname}`)
+								return new Response(JSON.stringify({ ok: true }), {
+									status: 200,
+									headers: { "content-type": "application/json" },
+								})
+							},
+						}
+						const mcp = makeMcpWebHandler({ includesOperation })
+						yield* Effect.addFinalizer(() => Effect.promise(() => mcp.dispose()))
+						yield* Effect.promise(async () => {
+							const client = await connectMcp((input, init) =>
+								mcp.handler(
+									typeof input === "string" || "href" in input ? new Request(input, init) : input,
+									Context.make(ApiBinding, apiBinding),
+								),
+							)
+							try {
+								await body(client, calls)
+							} finally {
+								await client.close()
+							}
+						})
+					}).pipe(Effect.scoped)
+
+				// Parameterized template denylist must block concrete DELETE and GET paths.
+				yield* runWithFilter(
+					(op) => op.path !== "/v1/webhooks/{webhook_id}",
+					async (client, calls) => {
+						const searchRes = await client.callTool({
+							name: "search",
+							arguments: { path_prefix: "/v1/webhooks", limit: 25 },
+						})
+						const endpoints = (
+							searchRes.structuredContent as {
+								readonly endpoints: ReadonlyArray<{ readonly path: string }>
+							}
+						).endpoints
+						expect(endpoints.some((e) => e.path === "/v1/webhooks/{webhook_id}")).toBe(false)
+
+						const blockedDelete = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "DELETE", path: "/v1/webhooks/wh_123" }],
+								calls: [{ method: "DELETE", path: "/v1/webhooks/wh_123" }],
+							},
+						})
+						expect(blockedDelete.isError).toBe(true)
+
+						const blockedGet = await client.callTool({
+							name: "execute_read",
+							arguments: { calls: [{ method: "GET", path: "/v1/webhooks/wh_123" }] },
+						})
+						expect(blockedGet.isError).toBe(true)
+						expect(calls).toEqual([])
+
+						const allowedList = await client.callTool({
+							name: "execute_read",
+							arguments: { calls: [{ method: "GET", path: "/v1/webhooks" }] },
+						})
+						expect(allowedList.isError).not.toBe(true)
+						expect(calls).toEqual(["GET /v1/webhooks"])
+					},
+				)
+
+				// Denying literal sibling /v1/automations/test must not fall back to /v1/automations/{automation_id}.
+				yield* runWithFilter(
+					(op) => op.path !== "/v1/automations/test",
+					async (client, calls) => {
+						const blockedLiteral = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "POST", path: "/v1/automations/test" }],
+								calls: [{ method: "POST", path: "/v1/automations/test" }],
+							},
+						})
+						expect(blockedLiteral.isError).toBe(true)
+						expect(calls).toEqual([])
+
+						const allowedWildcard = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "POST", path: "/v1/automations/auto_123" }],
+								calls: [{ method: "POST", path: "/v1/automations/auto_123" }],
+							},
+						})
+						expect(allowedWildcard.isError).not.toBe(true)
+						expect(calls).toEqual(["POST /v1/automations/auto_123"])
+					},
+				)
+
+				// Denying wildcard /v1/automations/{automation_id} must block concrete IDs while allowing literal /v1/automations/test.
+				yield* runWithFilter(
+					(op) => op.path !== "/v1/automations/{automation_id}",
+					async (client, calls) => {
+						const blockedWildcard = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "POST", path: "/v1/automations/auto_123" }],
+								calls: [{ method: "POST", path: "/v1/automations/auto_123" }],
+							},
+						})
+						expect(blockedWildcard.isError).toBe(true)
+						expect(calls).toEqual([])
+
+						const allowedLiteral = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "POST", path: "/v1/automations/test" }],
+								calls: [{ method: "POST", path: "/v1/automations/test" }],
+							},
+						})
+						expect(allowedLiteral.isError).not.toBe(true)
+						expect(calls).toEqual(["POST /v1/automations/test"])
+					},
+				)
+			}),
+	)
+
+	it.live(
+		"fails with unknownOutcome when a 2xx response stream errors mid-read while preserving empty 204 responses",
+		() =>
+			Effect.gen(function* () {
+				const encoder = new TextEncoder()
+				const apiBinding: ApiBinding["Service"] = {
+					fetch: async (input, init) => {
+						const req = new Request(input, init)
+						const url = new URL(req.url)
+						if (url.pathname === CREDENTIAL_CHECK_PATH) {
+							return new Response(JSON.stringify({ type: "authentication_verified" }), {
+								status: 200,
+								headers: { "content-type": "application/json" },
+							})
+						}
+						if (req.method === "GET" && url.pathname === "/v1/agents") {
+							let sentFirst = false
+							const stream = new ReadableStream<Uint8Array>({
+								pull(controller) {
+									if (!sentFirst) {
+										sentFirst = true
+										controller.enqueue(encoder.encode('{"data":['))
+										return
+									}
+									controller.error(new Error("mid-stream reset"))
+								},
+							})
+							return new Response(stream, {
+								status: 200,
+								headers: { "content-type": "application/json" },
+							})
+						}
+						if (req.method === "POST" && url.pathname === "/v1/agents") {
+							const stream = new ReadableStream<Uint8Array>({
+								pull(controller) {
+									controller.error(new Error("connection dropped"))
+								},
+							})
+							return new Response(stream, {
+								status: 200,
+								headers: { "content-type": "application/json" },
+							})
+						}
+						if (req.method === "DELETE" && url.pathname === "/v1/webhooks/wh_1") {
+							return new Response(null, { status: 204 })
+						}
+						return new Response(JSON.stringify({ ok: true }), { status: 200 })
+					},
+				}
+				const mcp = makeMcpWebHandler()
+				yield* Effect.addFinalizer(() => Effect.promise(() => mcp.dispose()))
+
+				yield* Effect.promise(async () => {
+					const client = await connectMcp((input, init) =>
+						mcp.handler(
+							typeof input === "string" || "href" in input ? new Request(input, init) : input,
+							Context.make(ApiBinding, apiBinding),
+						),
+					)
+					try {
+						const readErr = await client.callTool({
+							name: "execute_read",
+							arguments: { calls: [{ method: "GET", path: "/v1/agents" }] },
+						})
+						expect(readErr.isError).toBe(true)
+						expect(JSON.stringify(readErr.content)).toContain("service_unavailable")
+						expect(JSON.stringify(readErr.content)).toContain("Retrying is safe.")
+
+						const writeErrNoKey = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "POST", path: "/v1/agents" }],
+								calls: [{ method: "POST", path: "/v1/agents", body: { name: "A" } }],
+							},
+						})
+						expect(writeErrNoKey.isError).toBe(true)
+						expect(JSON.stringify(writeErrNoKey.content)).toContain("service_unavailable")
+						expect(JSON.stringify(writeErrNoKey.content)).toContain(
+							"whether this call took effect is unknown",
+						)
+
+						const writeErrWithKey = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "POST", path: "/v1/agents" }],
+								calls: [
+									{
+										method: "POST",
+										path: "/v1/agents",
+										body: { name: "A" },
+										idempotency_key: "idem_stream_1",
+									},
+								],
+							},
+						})
+						expect(writeErrWithKey.isError).toBe(true)
+						expect(JSON.stringify(writeErrWithKey.content)).toContain(
+							"Retry this tool with the same arguments and idempotency_key.",
+						)
+
+						const empty204 = await client.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "DELETE", path: "/v1/webhooks/wh_1" }],
+								calls: [{ method: "DELETE", path: "/v1/webhooks/wh_1" }],
+							},
+						})
+						expect(empty204.isError).not.toBe(true)
+						expect(empty204.structuredContent).toEqual({
+							results: [{ method: "DELETE", path: "/v1/webhooks/wh_1", status: 204, body: {} }],
+						})
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+	)
+
+	it.live(
+		"forwards x-checkfu-workspace to upstream API calls for root and workspace-scoped keys",
+		() =>
+			Effect.gen(function* () {
+				expect(
+					credentialHeaders({
+						authorization: "Bearer ck_test",
+						[WORKSPACE_HEADER]: "ws_alpha",
+					}),
+				).toEqual({
+					authorization: "Bearer ck_test",
+					[WORKSPACE_HEADER]: "ws_alpha",
+				})
+				expect(hasCredential({ [WORKSPACE_HEADER]: "ws_alpha" })).toBe(false)
+
+				const { fetch, fetchWeb, apiFetch } = yield* makeTestServer
+				const rootAuth = { authorization: `Bearer ${TEST_API_KEY}` }
+
+				const workspaceOnlyNoAuth = yield* fetch(
+					listToolsRequest("/mcp", { [WORKSPACE_HEADER]: DEFAULT_WORKSPACE_ID }),
+				)
+				expect(workspaceOnlyNoAuth.status).toBe(401)
+
+				const createdWorkspaceRes = yield* Effect.promise(() =>
+					apiFetch("https://api.test/v1/workspaces", {
+						method: "POST",
+						headers: { ...rootAuth, "content-type": "application/json" },
+						body: JSON.stringify({ name: "MCP Alpha" }),
+					}),
+				)
+				expect(createdWorkspaceRes.status).toBe(201)
+				const wsAlpha = (
+					(yield* Effect.promise(() => createdWorkspaceRes.json())) as {
+						readonly id: string
+					}
+				).id
+
+				const scopedKeyRes = yield* Effect.promise(() =>
+					apiFetch("https://api.test/v1/api_keys", {
+						method: "POST",
+						headers: { ...rootAuth, "content-type": "application/json" },
+						body: JSON.stringify({ name: "alpha-scoped", workspace_id: wsAlpha }),
+					}),
+				)
+				expect(scopedKeyRes.status).toBe(201)
+				const scopedSecret = (
+					(yield* Effect.promise(() => scopedKeyRes.json())) as {
+						readonly secret: string
+					}
+				).secret
+
+				// Root key targeting non-default workspace isolates created resources from ws_default.
+				yield* Effect.promise(async () => {
+					const alphaClient = await connectMcp(fetchWeb, {
+						...rootAuth,
+						[WORKSPACE_HEADER]: wsAlpha,
+					})
+					const defaultClient = await connectMcp(fetchWeb, rootAuth)
+					try {
+						const createRes = await alphaClient.callTool({
+							name: "execute_write",
+							arguments: {
+								endpoints: [{ method: "POST", path: "/v1/agents" }],
+								calls: [
+									{
+										method: "POST",
+										path: "/v1/agents",
+										idempotency_key: "ws-alpha-agent-1",
+										body: { name: "Alpha Agent", model: "claude-sonnet-4-6" },
+									},
+								],
+							},
+						})
+						expect(createRes.isError).not.toBe(true)
+						const createdId = (
+							createRes.structuredContent as {
+								readonly results: ReadonlyArray<{ readonly body: { readonly id: string } }>
+							}
+						).results[0]?.body.id
+						expect(createdId).toBeTruthy()
+
+						const alphaList = await alphaClient.callTool({
+							name: "execute_read",
+							arguments: { calls: [{ method: "GET", path: "/v1/agents" }] },
+						})
+						expect(alphaList.isError).not.toBe(true)
+						expect(JSON.stringify(alphaList.structuredContent)).toContain(createdId)
+
+						const defaultList = await defaultClient.callTool({
+							name: "execute_read",
+							arguments: { calls: [{ method: "GET", path: "/v1/agents" }] },
+						})
+						expect(defaultList.isError).not.toBe(true)
+						expect(JSON.stringify(defaultList.structuredContent)).not.toContain(createdId)
+					} finally {
+						await alphaClient.close()
+						await defaultClient.close()
+					}
+				})
+
+				// Workspace-scoped key with matching workspace header succeeds; mismatched workspace header is rejected with 403.
+				const matchingScoped = yield* fetch(
+					listToolsRequest("/mcp", {
+						authorization: `Bearer ${scopedSecret}`,
+						[WORKSPACE_HEADER]: wsAlpha,
+					}),
+				)
+				expect(matchingScoped.status).toBe(200)
+
+				const mismatchedScoped = yield* fetch(
+					listToolsRequest("/mcp", {
+						authorization: `Bearer ${scopedSecret}`,
+						[WORKSPACE_HEADER]: DEFAULT_WORKSPACE_ID,
+					}),
+				)
+				expect(mismatchedScoped.status).toBe(403)
+				const mismatchedBody = (yield* Effect.promise(() => mismatchedScoped.json())) as {
+					readonly type: string
+					readonly error: { readonly type: string }
+				}
+				expect(mismatchedBody.type).toBe("error")
+				expect(mismatchedBody.error.type).toBe("permission_error")
+
+				// Non-JSON 403 from an upstream proxy during credential verification stays fail-closed (503).
+				const proxyForbidden = yield* fetch(
+					listToolsRequest("/mcp", { authorization: `Bearer ${TEST_API_KEY}` }),
+					{
+						fetch: async () => new Response("<html>Forbidden</html>", { status: 403 }),
+					},
+				)
+				expect(proxyForbidden.status).toBe(503)
+			}).pipe(Effect.scoped),
 	)
 })
