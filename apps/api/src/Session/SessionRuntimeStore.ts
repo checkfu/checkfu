@@ -207,14 +207,23 @@ const pushColumn = (
 	bindings.push(typeof value === "boolean" ? (value ? 1 : 0) : value)
 }
 
+/** Default retention window (24 hours) for per-session `session_idempotency` rows. */
+export const SESSION_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000
+/** Maximum number of expired `session_idempotency` rows pruned per maintenance batch. */
+export const SESSION_IDEMPOTENCY_PRUNE_BATCH = 200
+/** Minimum elapsed time between automatic write-path `session_idempotency` prune sweeps. */
+export const SESSION_IDEMPOTENCY_PRUNE_INTERVAL_MS = 60 * 60 * 1000
+
 /** Creates the SQLite store managing session details, confirmations, outputs, requests, and idempotency. */
 export const makeSessionRuntimeStore = (
 	sql: DoSql,
 	now: () => number,
 	options?: {
 		readonly onModelRequestSettled?: (record: SessionModelRequestRecord, settledAt: number) => void
+		readonly initialIdempotencyPruneAt?: number | null
 	},
 ) => {
+	let lastIdempotencyPruneAt: number | null = options?.initialIdempotencyPruneAt ?? null
 	const getDetails = (): SessionDetailsRecord => {
 		const row = sqlOne(sql, "SELECT * FROM session_details WHERE id = 1")
 		return row === undefined ? DEFAULT_DETAILS : decodeDetails(row)
@@ -575,6 +584,34 @@ export const makeSessionRuntimeStore = (
 		}
 	}
 
+	const pruneIdempotencyInTx = (
+		nowMs: number,
+		pruneOptions?: {
+			readonly maxAgeMs?: number
+			readonly limit?: number
+		},
+	): number => {
+		const maxAgeMs = Math.max(0, Math.floor(pruneOptions?.maxAgeMs ?? SESSION_IDEMPOTENCY_TTL_MS))
+		const limit = Math.max(1, Math.floor(pruneOptions?.limit ?? SESSION_IDEMPOTENCY_PRUNE_BATCH))
+		const cutoff = Math.floor(nowMs) - maxAgeMs
+		const deleted = sqlAll(
+			sql,
+			"DELETE FROM session_idempotency WHERE key_hash IN (SELECT key_hash FROM session_idempotency WHERE created_at < ? ORDER BY created_at ASC LIMIT ?) RETURNING key_hash",
+			cutoff,
+			limit,
+		)
+		lastIdempotencyPruneAt = nowMs
+		return deleted.length
+	}
+
+	const pruneIdempotency = (
+		nowMs: number = now(),
+		pruneOptions?: {
+			readonly maxAgeMs?: number
+			readonly limit?: number
+		},
+	): number => sql.transaction(() => pruneIdempotencyInTx(nowMs, pruneOptions))
+
 	const claimIdempotency = (input: {
 		readonly key_hash: string
 		readonly fingerprint: string
@@ -596,13 +633,20 @@ export const makeSessionRuntimeStore = (
 					return { status: "reused" as const, result_json: input.result_json }
 				}
 			}
+			const ts = now()
+			if (
+				lastIdempotencyPruneAt === null ||
+				ts - lastIdempotencyPruneAt >= SESSION_IDEMPOTENCY_PRUNE_INTERVAL_MS
+			) {
+				pruneIdempotencyInTx(ts)
+			}
 			const inserted = sqlOne(
 				sql,
 				"INSERT INTO session_idempotency (key_hash, fingerprint, result_json, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(key_hash) DO NOTHING RETURNING key_hash",
 				input.key_hash,
 				input.fingerprint,
 				input.result_json,
-				now(),
+				ts,
 			)
 			if (inserted !== undefined) {
 				return { status: "claimed" as const }
@@ -645,6 +689,7 @@ export const makeSessionRuntimeStore = (
 		listModelRequests,
 		getUsageSummary,
 		claimIdempotency,
+		pruneIdempotency,
 		eraseRuntimeTables,
 	}
 }

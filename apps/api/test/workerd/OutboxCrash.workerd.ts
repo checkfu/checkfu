@@ -120,4 +120,114 @@ describe("Durable Object SQLite outbox crash recovery under workerd", () => {
 			}
 		},
 	)
+
+	it(
+		"isolates forked R2 spillover across source deletion, enforces fork idempotency, and avoids same-tick step key collisions on real SessionDO + R2",
+		{ timeout: CRASH_TEST_TIMEOUT },
+		async () => {
+			const worker = await startOutboxWorker()
+			try {
+				const setupRes = await fetch(`${worker.baseUrl}/fork/setup`, { method: "POST" })
+				const setupRaw = await setupRes.text()
+				expect(setupRes.status, setupRaw).toBe(200)
+				const setup = parseResponseJson<{
+					readonly sourceSpilloverKey: string
+					readonly commitId: string
+					readonly step1Key: string
+					readonly step2Key: string
+					readonly step1Exists: boolean
+					readonly step2Exists: boolean
+				}>("POST", "/fork/setup", setupRes.status, setupRaw)
+
+				// Two spilled steps recorded back-to-back under workerd's frozen clock have distinct R2 keys.
+				expect(setup.step1Key).not.toBe(setup.step2Key)
+				expect(setup.step1Exists).toBe(true)
+				expect(setup.step2Exists).toBe(true)
+
+				const runFork = async (body: {
+					readonly idempotencyKey: string
+					readonly fingerprint: string
+					readonly title: string
+				}) => {
+					const res = await fetch(`${worker.baseUrl}/fork/run`, {
+						method: "POST",
+						headers: { "content-type": "application/json" },
+						body: JSON.stringify(body),
+					})
+					const raw = await res.text()
+					expect(res.status, raw).toBe(200)
+					return parseResponseJson<{
+						readonly status: string
+						readonly turn?: number
+						readonly title?: string | null
+						readonly headCommitId?: string | null
+						readonly forkSpilloverKey?: string | null
+						readonly stubSpilloverKey?: string | null
+					}>("POST", "/fork/run", res.status, raw)
+				}
+
+				const readR2 = async (key: string) => {
+					const res = await fetch(`${worker.baseUrl}/fork/r2?key=${encodeURIComponent(key)}`)
+					const raw = await res.text()
+					expect(res.status, raw).toBe(200)
+					return parseResponseJson<{
+						readonly exists: boolean
+						readonly bytesLength: number
+						readonly toolUseId: string | null
+					}>("GET", "/fork/r2", res.status, raw)
+				}
+
+				// 1. Fork with Idempotency-Key -> returns accurate post-import turn + headCommitId and clones spillover under fork prefix.
+				const forked = await runFork({
+					idempotencyKey: "wk_fork_k1",
+					fingerprint: "fp_initial",
+					title: "Workerd Fork",
+				})
+				expect(forked.status).toBe("ok")
+				expect(forked.turn).toBe(1)
+				expect(forked.headCommitId).toBe(setup.commitId)
+				expect(forked.forkSpilloverKey).toBe(
+					"session-spillover/ws_outbox_crash/sess_workerd_fork_dst/evt_workerd_big.json",
+				)
+				expect(forked.stubSpilloverKey).toBe(forked.forkSpilloverKey)
+
+				// 2. Delete source session -> source R2 spillover is purged, fork R2 spillover remains intact & readable!
+				const delRes = await fetch(`${worker.baseUrl}/fork/delete-source`, { method: "POST" })
+				expect(delRes.status).toBe(200)
+				expect((await readR2(setup.sourceSpilloverKey)).exists).toBe(false)
+				const forkSpilloverKey = forked.forkSpilloverKey ?? ""
+				const surviving = await readR2(forkSpilloverKey)
+				expect(surviving.exists).toBe(true)
+				expect(surviving.bytesLength).toBeGreaterThan(128 * 1024)
+				expect(surviving.toolUseId).toBe("tu_workerd")
+
+				// 3. Advance fork to turn 2 with new headCommitId & title, then retry fork with same key.
+				const advRes = await fetch(`${worker.baseUrl}/fork/advance`, { method: "POST" })
+				expect(advRes.status).toBe(200)
+
+				// Same fingerprint -> returns progressed fork WITHOUT clobbering turn/title/headCommitId.
+				const retried = await runFork({
+					idempotencyKey: "wk_fork_k1",
+					fingerprint: "fp_initial",
+					title: "Workerd Fork",
+				})
+				expect(retried).toMatchObject({
+					status: "ok",
+					turn: 2,
+					title: "Progressed Fork",
+					headCommitId: "commit_workerd_t2",
+				})
+
+				// Different fingerprint -> returns conflict WITHOUT mutating fork.
+				const conflict = await runFork({
+					idempotencyKey: "wk_fork_k1",
+					fingerprint: "fp_different_title",
+					title: "Clobber Attempt",
+				})
+				expect(conflict).toEqual({ status: "conflict" })
+			} finally {
+				await worker.stop()
+			}
+		},
+	)
 })

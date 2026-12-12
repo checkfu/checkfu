@@ -90,6 +90,7 @@ import {
 	retainPublishedTurn,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
+import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
 import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
 
 const MAX_PENDING_USER_MESSAGES = 8
@@ -166,6 +167,26 @@ const shouldDrainQueue = (stopReason: StopReason): boolean =>
 	stopReason.type === "interrupted"
 
 export type { OpenSessionInput } from "./SessionState.ts"
+
+/** Input parameters for forking an existing session at an optional sequence point. */
+export interface ForkSessionInput {
+	readonly source_session_id: SessionId
+	readonly new_session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly at_seq?: number
+	readonly title?: string | null
+	readonly metadata_json?: string
+	readonly idempotency?: {
+		readonly key_hash: string
+		readonly fingerprint: string
+	}
+}
+
+/** Outcome returned by `SessionRunnerService.forkSession`. */
+export type ForkSessionResult =
+	| { readonly status: "ok"; readonly session: SessionViewSnapshot }
+	| { readonly status: "not_found" }
+	| { readonly status: "conflict" }
 
 /** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
@@ -270,14 +291,7 @@ export interface SessionRunnerService {
 		workspaceId: WorkspaceId,
 	) => Effect.Effect<SessionViewSnapshot | null>
 	readonly deleteSession: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<boolean>
-	readonly forkSession: (input: {
-		readonly source_session_id: SessionId
-		readonly new_session_id: SessionId
-		readonly workspace_id: WorkspaceId
-		readonly at_seq?: number
-		readonly title?: string | null
-		readonly metadata_json?: string
-	}) => Effect.Effect<SessionViewSnapshot | null>
+	readonly forkSession: (input: ForkSessionInput) => Effect.Effect<ForkSessionResult>
 	readonly waitForTurnSettlement: (
 		sessionId: string,
 		turn: number,
@@ -3005,54 +3019,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 
 	const forkSession: SessionRunnerService["forkSession"] = (input) =>
-		Effect.gen(function* () {
-			const sourceStub = sessions.forSession(input.source_session_id)
-			const sourceSnapshot = yield* getSnapshotOrNull(sourceStub)
-			if (
-				sourceSnapshot === null ||
-				sourceSnapshot.meta.tenantId !== input.workspace_id ||
-				sourceSnapshot.details.deleted
-			) {
-				return null
-			}
-			const { meta: sourceMeta, details: sourceDetails } = sourceSnapshot
-			const snapshot = yield* sourceStub.exportForkSnapshot(input.at_seq)
-			const forkRefName = `refs/heads/fork/${input.new_session_id}`
-			const repoClient = Option.getOrUndefined(repoClientOpt)
-			if (repoClient !== undefined && snapshot.commitIdAtSeq !== null) {
-				yield* repoClient
-					.forLineage(snapshot.lineageId)
-					.forkRef({ sourceCommitId: snapshot.commitIdAtSeq, newRefName: forkRefName })
-					.pipe(Effect.ignore)
-			}
-			const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
-			const created = yield* openSession({
-				session_id: input.new_session_id,
-				workspace_id: input.workspace_id,
-				agent_id: sourceMeta.agentId,
-				agent_version: sourceMeta.agentVersion,
-				environment_id: sourceMeta.environmentId,
-				harness: sourceMeta.harness,
-				model: sourceMeta.model,
-				title: input.title === undefined ? sourceDetails.title : input.title,
-				metadata_json: input.metadata_json ?? sourceDetails.metadata_json,
-				overrides_json: sourceDetails.overrides_json,
-				resources: decodeSessionResourcesJson(sourceDetails.resources_json),
-				mcp_server_credentials: sourceExt.mcp_server_credentials,
-				machine_credentials: sourceExt.machine_credentials,
-				vault_ids: sourceExt.vault_ids,
-				...(sourceExt.model_spend_limit_micro_usd === undefined
-					? {}
-					: { model_spend_limit_micro_usd: sourceExt.model_spend_limit_micro_usd }),
-				lineage_id: snapshot.lineageId,
-				ref_name: forkRefName,
-				parent_session_id: input.source_session_id,
-			})
-			yield* sessions
-				.forSession(input.new_session_id)
-				.importForkEvents(snapshot.events, snapshot.commitIdAtSeq)
-			return created
-		})
+		executeForkSession(
+			{
+				sessions,
+				repos: Option.getOrUndefined(repoClientOpt),
+				openSession,
+			},
+			input,
+		)
 
 	const waitForTurnSettlement: SessionRunnerService["waitForTurnSettlement"] = (
 		sessionId,
@@ -3242,6 +3216,203 @@ export const makeSessionRunner = Effect.gen(function* () {
 /** Live `SessionRunner` layer constructed from `makeSessionRunner`. */
 export const SessionRunnerLive = Layer.effect(SessionRunner, makeSessionRunner)
 
+const FORK_IDEMPOTENCY_COMPLETED_JSON = '{"forked":true}'
+
+const executeForkSession = (
+	deps: {
+		readonly sessions: SessionClientService
+		readonly repos: RepoClientService | undefined
+		readonly openSession: (input: OpenSessionInput) => Effect.Effect<SessionViewSnapshot>
+	},
+	input: ForkSessionInput,
+): Effect.Effect<ForkSessionResult> =>
+	Effect.gen(function* () {
+		const targetStub = deps.sessions.forSession(input.new_session_id)
+		const readTargetSnapshotOrNull = () =>
+			targetStub.getSnapshot().pipe(Effect.catchDefect(() => Effect.succeed(null)))
+
+		let targetAlreadyInitialized = false
+		if (input.idempotency !== undefined) {
+			const existingTarget = yield* readTargetSnapshotOrNull()
+			if (existingTarget !== null && !existingTarget.details.deleted) {
+				if (existingTarget.meta.tenantId !== input.workspace_id) {
+					return { status: "conflict" as const }
+				}
+				const claim = yield* targetStub.claimIdempotency({
+					key_hash: input.idempotency.key_hash,
+					fingerprint: input.idempotency.fingerprint,
+					result_json: "{}",
+				})
+				if (claim.status === "conflict") {
+					return { status: "conflict" as const }
+				}
+				if (claim.status === "reused" && claim.result_json !== "{}") {
+					return {
+						status: "ok" as const,
+						session: buildSessionViewSnapshot(
+							existingTarget.meta,
+							existingTarget.state,
+							existingTarget.details,
+						),
+					}
+				}
+				if (claim.status === "claimed") {
+					// Pre-existing session had no matching idempotency record for this key; refuse to clobber it.
+					return { status: "conflict" as const }
+				}
+				// claim.status === "reused" && claim.result_json === "{}" -> resume an incomplete fork attempt.
+				targetAlreadyInitialized = true
+			}
+		}
+
+		const sourceStub = deps.sessions.forSession(input.source_session_id)
+		const sourceSnapshot = yield* sourceStub
+			.getSnapshot()
+			.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+		if (
+			sourceSnapshot === null ||
+			sourceSnapshot.meta.tenantId !== input.workspace_id ||
+			sourceSnapshot.details.deleted
+		) {
+			return { status: "not_found" as const }
+		}
+
+		const { meta: sourceMeta, details: sourceDetails } = sourceSnapshot
+		const firstPage = yield* sourceStub.exportForkSnapshot(input.at_seq, {
+			afterSeq: 0,
+			limit: MAX_EVENT_PAGE_LIMIT,
+		})
+		const forkRefName = `refs/heads/fork/${input.new_session_id}`
+		let createdForkRef = false
+		if (deps.repos !== undefined && firstPage.commitIdAtSeq !== null) {
+			yield* deps.repos
+				.forLineage(firstPage.lineageId)
+				.forkRef({ sourceCommitId: firstPage.commitIdAtSeq, newRefName: forkRefName })
+			createdForkRef = true
+		}
+
+		const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
+		let initializedByThisCall = false
+		const rollbackUnpublishedFork = () =>
+			Effect.gen(function* () {
+				if (initializedByThisCall) {
+					const begun = yield* targetStub
+						.beginDeletion({ workspaceId: input.workspace_id })
+						.pipe(Effect.catchCause(() => Effect.succeed({ status: "not_found" as const })))
+					if (begun.status !== "not_found") {
+						yield* targetStub.driveDeletionCleanup().pipe(Effect.ignoreCause)
+					} else {
+						yield* targetStub.erase().pipe(Effect.ignoreCause)
+					}
+				}
+				if (createdForkRef && deps.repos !== undefined && !targetAlreadyInitialized) {
+					yield* deps.repos
+						.forLineage(firstPage.lineageId)
+						.deleteRef(forkRefName)
+						.pipe(Effect.ignoreCause)
+				}
+			})
+
+		return yield* Effect.gen(function* () {
+			if (!targetAlreadyInitialized) {
+				yield* targetStub.init({
+					sessionId: input.new_session_id,
+					tenantId: input.workspace_id,
+					agentId: sourceMeta.agentId,
+					agentVersion: sourceMeta.agentVersion,
+					environmentId: sourceMeta.environmentId,
+					harness: sourceMeta.harness,
+					model: sourceMeta.model,
+					lineageId: firstPage.lineageId,
+					refName: forkRefName,
+					parentSessionId: input.source_session_id,
+					...(sourceExt.model_spend_limit_micro_usd === undefined
+						? {}
+						: { limitMicroUsd: sourceExt.model_spend_limit_micro_usd }),
+				})
+				initializedByThisCall = true
+				if (input.idempotency !== undefined) {
+					const claim = yield* targetStub.claimIdempotency({
+						key_hash: input.idempotency.key_hash,
+						fingerprint: input.idempotency.fingerprint,
+						result_json: "{}",
+					})
+					if (claim.status === "conflict") {
+						initializedByThisCall = false
+						return { status: "conflict" as const }
+					}
+					if (claim.status === "reused" && claim.result_json !== "{}") {
+						initializedByThisCall = false
+						const existingSnap = yield* readTargetSnapshotOrNull()
+						if (existingSnap !== null && !existingSnap.details.deleted) {
+							return {
+								status: "ok" as const,
+								session: buildSessionViewSnapshot(
+									existingSnap.meta,
+									existingSnap.state,
+									existingSnap.details,
+								),
+							}
+						}
+					}
+				}
+			}
+
+			let page = firstPage
+			let isFirstChunk = true
+			for (;;) {
+				const nextAfterSeq = page.nextAfterSeq
+				const isFinal = !page.hasMore || nextAfterSeq === null
+				yield* targetStub.importForkEvents(page.events, isFinal ? firstPage.commitIdAtSeq : null, {
+					appendChunk: !isFirstChunk,
+					finalize: isFinal,
+					...(isFinal ? { turnAtSeq: firstPage.turnAtSeq } : {}),
+				})
+				if (isFinal) {
+					break
+				}
+				isFirstChunk = false
+				page = yield* sourceStub.exportForkSnapshot(firstPage.cutoffSeq, {
+					afterSeq: nextAfterSeq,
+					limit: MAX_EVENT_PAGE_LIMIT,
+				})
+			}
+
+			const published = yield* deps.openSession({
+				session_id: input.new_session_id,
+				workspace_id: input.workspace_id,
+				agent_id: sourceMeta.agentId,
+				agent_version: sourceMeta.agentVersion,
+				environment_id: sourceMeta.environmentId,
+				harness: sourceMeta.harness,
+				model: sourceMeta.model,
+				title: input.title === undefined ? sourceDetails.title : input.title,
+				metadata_json: input.metadata_json ?? sourceDetails.metadata_json,
+				overrides_json: sourceDetails.overrides_json,
+				resources: decodeSessionResourcesJson(sourceDetails.resources_json),
+				mcp_server_credentials: sourceExt.mcp_server_credentials,
+				machine_credentials: sourceExt.machine_credentials,
+				vault_ids: sourceExt.vault_ids,
+				...(sourceExt.model_spend_limit_micro_usd === undefined
+					? {}
+					: { model_spend_limit_micro_usd: sourceExt.model_spend_limit_micro_usd }),
+				lineage_id: firstPage.lineageId,
+				ref_name: forkRefName,
+				parent_session_id: input.source_session_id,
+				...(input.idempotency === undefined
+					? {}
+					: {
+							idempotency: {
+								key_hash: input.idempotency.key_hash,
+								fingerprint: input.idempotency.fingerprint,
+								result_json: FORK_IDEMPOTENCY_COMPLETED_JSON,
+							},
+						}),
+			})
+			return { status: "ok" as const, session: published }
+		}).pipe(Effect.onError(() => rollbackUnpublishedFork()))
+	})
+
 const toRemoteViewSnapshot = (snapshot: SessionSnapshot | null) =>
 	snapshot === null || snapshot.details.deleted
 		? null
@@ -3299,56 +3470,7 @@ export const makeSessionRunnerRemote = (
 			),
 		deleteSession: (sessionId, workspaceId) =>
 			sessions.forSession(sessionId).runnerDeleteSession(sessionId, workspaceId),
-		forkSession: (input) =>
-			Effect.gen(function* () {
-				const sourceStub = sessions.forSession(input.source_session_id)
-				const sourceSnapshot = yield* sourceStub
-					.getSnapshot()
-					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-				if (
-					sourceSnapshot === null ||
-					sourceSnapshot.meta.tenantId !== input.workspace_id ||
-					sourceSnapshot.details.deleted
-				) {
-					return null
-				}
-				const { meta: sourceMeta, details: sourceDetails } = sourceSnapshot
-				const snapshot = yield* sourceStub.exportForkSnapshot(input.at_seq)
-				const forkRefName = `refs/heads/fork/${input.new_session_id}`
-				if (repos !== undefined && snapshot.commitIdAtSeq !== null) {
-					yield* repos
-						.forLineage(snapshot.lineageId)
-						.forkRef({ sourceCommitId: snapshot.commitIdAtSeq, newRefName: forkRefName })
-						.pipe(Effect.ignore)
-				}
-				const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
-				const created = yield* openSession({
-					session_id: input.new_session_id,
-					workspace_id: input.workspace_id,
-					agent_id: sourceMeta.agentId,
-					agent_version: sourceMeta.agentVersion,
-					environment_id: sourceMeta.environmentId,
-					harness: sourceMeta.harness,
-					model: sourceMeta.model,
-					title: input.title === undefined ? sourceDetails.title : input.title,
-					metadata_json: input.metadata_json ?? sourceDetails.metadata_json,
-					overrides_json: sourceDetails.overrides_json,
-					resources: decodeSessionResourcesJson(sourceDetails.resources_json),
-					mcp_server_credentials: sourceExt.mcp_server_credentials,
-					machine_credentials: sourceExt.machine_credentials,
-					vault_ids: sourceExt.vault_ids,
-					...(sourceExt.model_spend_limit_micro_usd === undefined
-						? {}
-						: { model_spend_limit_micro_usd: sourceExt.model_spend_limit_micro_usd }),
-					lineage_id: snapshot.lineageId,
-					ref_name: forkRefName,
-					parent_session_id: input.source_session_id,
-				})
-				yield* sessions
-					.forSession(input.new_session_id)
-					.importForkEvents(snapshot.events, snapshot.commitIdAtSeq)
-				return created
-			}),
+		forkSession: (input) => executeForkSession({ sessions, repos, openSession }, input),
 		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {
 			const timeoutMs = Math.max(0, Duration.toMillis(Duration.fromInputUnsafe(timeout)))
 			return Effect.map(

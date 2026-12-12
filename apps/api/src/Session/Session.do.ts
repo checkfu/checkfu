@@ -787,6 +787,10 @@ export const makeSessionObjectController = (
 
 	const fireAlarm = async (atMs?: number): Promise<void> => {
 		const nowMs = atMs ?? (options.now !== undefined ? options.now() : Date.now())
+		const currentStore = store()
+		if (currentStore.getDeletionMarker() === null) {
+			currentStore.pruneIdempotency(nowMs)
+		}
 		const currentAlarms = alarms()
 		await currentAlarms.runDue(nowMs, {
 			[DELETION_CLEANUP_JOB_KIND]: async () => {
@@ -927,9 +931,10 @@ export const makeSessionObjectController = (
 		recordStep: (input) => Effect.promise(() => store().recordStep(input)),
 		rebuildSeedForContainer: (maxRecentSteps) =>
 			Effect.sync(() => store().rebuildSeedForContainer(maxRecentSteps)),
-		exportForkSnapshot: (atSeq) => Effect.sync(() => store().exportForkSnapshot(atSeq)),
-		importForkEvents: (events, headCommitId) =>
-			Effect.sync(() => store().importForkEvents(events, headCommitId)),
+		exportForkSnapshot: (atSeq, exportOptions) =>
+			Effect.sync(() => store().exportForkSnapshot(atSeq, exportOptions)),
+		importForkEvents: (events, headCommitId, importOptions) =>
+			Effect.promise(() => store().importForkEvents(events, headCommitId, importOptions)),
 		registerChild: (input) => Effect.sync(() => store().registerChild(input)),
 		settleChild: (childSessionId, status) =>
 			Effect.sync(() => store().settleChild(childSessionId, status)),
@@ -1237,6 +1242,8 @@ export const SessionDOLive = SessionDO.make(
 									return obj === null ? null : yield* obj.bytes()
 								}).pipe(Effect.provideService(RuntimeContext, runtime)),
 							),
+						delete: (key) =>
+							runWith(bucket.delete(key).pipe(Effect.provideService(RuntimeContext, runtime))),
 						list: ({ prefix, cursor, limit }) =>
 							runWith(
 								bucket

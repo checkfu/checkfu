@@ -39,4 +39,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS session_deletion (id INTEGER PRIMARY KEY CHECK (id = 1), payload_json TEXT NOT NULL, requested_at INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 4,
+		name: "session_idempotency_created_at_index",
+		statements: [
+			"CREATE INDEX IF NOT EXISTS session_idempotency_created_at_idx ON session_idempotency (created_at ASC, key_hash ASC)",
+		],
+	},
 ]

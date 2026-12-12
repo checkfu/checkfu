@@ -82,10 +82,10 @@ const makeSessionClientLayer = <E, R>(
 					recordStep: (input) => call("recordStep", (s) => s.recordStep(input)),
 					rebuildSeedForContainer: (maxRecentSteps) =>
 						call("rebuildSeedForContainer", (s) => s.rebuildSeedForContainer(maxRecentSteps)),
-					exportForkSnapshot: (atSeq) =>
-						call("exportForkSnapshot", (s) => s.exportForkSnapshot(atSeq)),
-					importForkEvents: (events, headCommitId) =>
-						call("importForkEvents", (s) => s.importForkEvents(events, headCommitId)),
+					exportForkSnapshot: (atSeq, options) =>
+						call("exportForkSnapshot", (s) => s.exportForkSnapshot(atSeq, options)),
+					importForkEvents: (events, headCommitId, options) =>
+						call("importForkEvents", (s) => s.importForkEvents(events, headCommitId, options)),
 					registerChild: (input) => call("registerChild", (s) => s.registerChild(input)),
 					settleChild: (childSessionId, status) =>
 						call("settleChild", (s) => s.settleChild(childSessionId, status)),
@@ -188,9 +188,10 @@ export const makeSessionClientFromStores = (
 			recordStep: (input) => Effect.promise(() => s().recordStep(input)),
 			rebuildSeedForContainer: (maxRecentSteps) =>
 				Effect.sync(() => s().rebuildSeedForContainer(maxRecentSteps)),
-			exportForkSnapshot: (atSeq) => Effect.sync(() => s().exportForkSnapshot(atSeq)),
-			importForkEvents: (events, headCommitId) =>
-				Effect.sync(() => s().importForkEvents(events, headCommitId)),
+			exportForkSnapshot: (atSeq, options) =>
+				Effect.sync(() => s().exportForkSnapshot(atSeq, options)),
+			importForkEvents: (events, headCommitId, options) =>
+				Effect.promise(() => s().importForkEvents(events, headCommitId, options)),
 			registerChild: (input) => Effect.sync(() => s().registerChild(input)),
 			settleChild: (childSessionId, status) =>
 				Effect.sync(() => s().settleChild(childSessionId, status)),

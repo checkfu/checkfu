@@ -295,4 +295,360 @@ describe("SessionDO SQLite store", () => {
 			tenantDb.close()
 		}
 	})
+
+	it("rejects submitUserInput pre-validation before writing spillover R2 objects", async () => {
+		const { sql, close } = makeTestDoSql()
+		const putKeys: Array<string> = []
+		const r2 = new Map<string, Uint8Array>()
+		const bigPayload = {
+			type: "user.message",
+			content: [{ type: "text", text: "a".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 2048) }],
+		}
+		try {
+			const store = makeSessionStore(sql, {
+				now: () => 5000,
+				spillover: {
+					put: async (key, bytes) => {
+						putKeys.push(key)
+						r2.set(key, bytes)
+					},
+					get: async (key) => r2.get(key) ?? null,
+					deleteMany: async (keys) => {
+						for (const key of keys) {
+							r2.delete(key)
+						}
+					},
+				},
+			})
+			store.initSession({
+				sessionId: "sess_guard",
+				tenantId: "t_owner",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+
+			// Mismatched tenant must NOT write into owner's R2 prefix.
+			const wrongTenant = await store.submitUserInput({
+				runId: "run_wrong_tenant",
+				inputId: "inp_wrong_tenant",
+				text: "big",
+				images: [],
+				maxPending: 8,
+				expectedTenantId: "t_attacker",
+				eventPayload: bigPayload,
+			})
+			expect(wrongTenant).toEqual({ status: "not_found" })
+			expect(putKeys).toEqual([])
+			expect(r2.size).toBe(0)
+
+			// Valid submission writes spillover once; duplicate inputId must NOT overwrite R2.
+			const ok = await store.submitUserInput({
+				runId: "run_1",
+				inputId: "inp_1",
+				text: "big",
+				images: [],
+				maxPending: 1,
+				expectedTenantId: "t_owner",
+				eventPayload: bigPayload,
+			})
+			expect(ok.status).toBe("started")
+			expect(putKeys).toHaveLength(1)
+
+			const dup = await store.submitUserInput({
+				runId: "run_dup",
+				inputId: "inp_1",
+				text: "big",
+				images: [],
+				maxPending: 1,
+				expectedTenantId: "t_owner",
+				eventPayload: bigPayload,
+			})
+			expect(dup.status).toBe("duplicate")
+			expect(putKeys).toHaveLength(1)
+
+			// Fill pending queue (maxPending = 1), then overflow must NOT write R2.
+			const queued = await store.submitUserInput({
+				runId: "run_q1",
+				inputId: "inp_q1",
+				text: "small",
+				images: [],
+				maxPending: 1,
+				expectedTenantId: "t_owner",
+			})
+			expect(queued.status).toBe("queued")
+			const full = await store.submitUserInput({
+				runId: "run_q2",
+				inputId: "inp_q2",
+				text: "big",
+				images: [],
+				maxPending: 1,
+				expectedTenantId: "t_owner",
+				eventPayload: bigPayload,
+			})
+			expect(full).toEqual({ status: "queue_full" })
+			expect(putKeys).toHaveLength(1)
+
+			// Deleted session must NOT write spillover R2 objects.
+			store.patchDetails({ deleted: true })
+			const deletedRes = await store.submitUserInput({
+				runId: "run_del",
+				inputId: "inp_del",
+				text: "big",
+				images: [],
+				maxPending: 8,
+				expectedTenantId: "t_owner",
+				eventPayload: bigPayload,
+			})
+			expect(deletedRes).toEqual({ status: "not_found" })
+			expect(putKeys).toHaveLength(1)
+		} finally {
+			close()
+		}
+	})
+
+	it("stores distinct R2 spillover keys for two recordStep calls in the same runId and millisecond", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = new Map<string, Uint8Array>()
+		const decoder = new TextDecoder()
+		try {
+			const store = makeSessionStore(sql, {
+				now: () => 1000,
+				spillover: {
+					put: async (key, bytes) => {
+						r2.set(key, bytes)
+					},
+					get: async (key) => r2.get(key) ?? null,
+				},
+			})
+			store.initSession({
+				sessionId: "sess_step_ms",
+				tenantId: "t_acme",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			store.applyAction({ type: "start_turn", runId: "run_same_ms" })
+
+			const first = await store.recordStep({
+				runId: "run_same_ms",
+				turn: 1,
+				kind: "tool_step",
+				payload: { tag: "first", data: "1".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 1024) },
+			})
+			const second = await store.recordStep({
+				runId: "run_same_ms",
+				turn: 1,
+				kind: "tool_step",
+				payload: { tag: "second", data: "2".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 1024) },
+			})
+
+			const firstStub = JSON.parse(first.payloadJson) as { readonly spillover_r2_key: string }
+			const secondStub = JSON.parse(second.payloadJson) as { readonly spillover_r2_key: string }
+			expect(firstStub.spillover_r2_key).not.toBe(secondStub.spillover_r2_key)
+			expect(r2.size).toBe(2)
+			expect(JSON.parse(decoder.decode(r2.get(firstStub.spillover_r2_key))).tag).toBe("first")
+			expect(JSON.parse(decoder.decode(r2.get(secondStub.spillover_r2_key))).tag).toBe("second")
+		} finally {
+			close()
+		}
+	})
+
+	it("prunes session_idempotency rows older than 24h while retaining recent rows", () => {
+		const { sql, db, close } = makeTestDoSql()
+		let clock = 1_700_000_000_000
+		const ONE_HOUR_MS = 60 * 60 * 1000
+		try {
+			const store = makeSessionStore(sql, { now: () => clock })
+			store.initSession({
+				sessionId: "sess_idem_prune",
+				tenantId: "t_acme",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+
+			store.claimIdempotency({ key_hash: "old_1", fingerprint: "fp1", result_json: '{"a":1}' })
+			store.claimIdempotency({ key_hash: "old_2", fingerprint: "fp2", result_json: '{"a":2}' })
+
+			const listIdempotencyKeys = () =>
+				db
+					.prepare("SELECT key_hash FROM session_idempotency ORDER BY key_hash ASC")
+					.all()
+					.map((row) => String(row["key_hash"]))
+
+			// 23 hours later: still fresh.
+			clock += 23 * ONE_HOUR_MS
+			store.claimIdempotency({ key_hash: "fresh_1", fingerprint: "fp3", result_json: '{"a":3}' })
+			expect(listIdempotencyKeys()).toEqual(["fresh_1", "old_1", "old_2"])
+
+			// 2 hours later (25h after old_1/old_2, 2h after fresh_1): writing a new key prunes >24h rows.
+			clock += 2 * ONE_HOUR_MS
+			store.claimIdempotency({ key_hash: "fresh_2", fingerprint: "fp4", result_json: '{"a":4}' })
+			expect(listIdempotencyKeys()).toEqual(["fresh_1", "fresh_2"])
+
+			// Explicit batch-capped prune respects limit and deletes oldest rows first.
+			clock += 25 * ONE_HOUR_MS
+			expect(store.pruneIdempotency(clock, { limit: 1 })).toBe(1)
+			expect(listIdempotencyKeys()).toHaveLength(1)
+		} finally {
+			close()
+		}
+	})
+
+	it("cleans up staged spillover on concurrent submitUserInput race and keeps importForkEvents idempotent", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = new Map<string, Uint8Array>()
+		let clock = 10_000
+		let deleteOnPut = false
+		let maxConcurrentR2 = 0
+		let activeR2 = 0
+		try {
+			const store = makeSessionStore(sql, {
+				now: () => (clock += 1),
+				spillover: {
+					put: async (key, bytes) => {
+						activeR2 += 1
+						maxConcurrentR2 = Math.max(maxConcurrentR2, activeR2)
+						try {
+							if (deleteOnPut) {
+								store.patchDetails({ deleted: true })
+							}
+							await Promise.resolve()
+							r2.set(key, bytes)
+						} finally {
+							activeR2 -= 1
+						}
+					},
+					get: async (key) => {
+						activeR2 += 1
+						maxConcurrentR2 = Math.max(maxConcurrentR2, activeR2)
+						try {
+							await Promise.resolve()
+							return r2.get(key) ?? null
+						} finally {
+							activeR2 -= 1
+						}
+					},
+					deleteMany: async (keys) => {
+						for (const key of keys) {
+							r2.delete(key)
+						}
+					},
+				},
+			})
+			store.initSession({
+				sessionId: "sess_race",
+				tenantId: "t_acme",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+
+			// Simulate concurrent deletion during async spillover.put -> staged object is cleaned up.
+			deleteOnPut = true
+			const raced = await store.submitUserInput({
+				runId: "run_race",
+				inputId: "inp_race",
+				text: "big",
+				images: [],
+				maxPending: 8,
+				expectedTenantId: "t_acme",
+				eventPayload: { output: "r".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 512) },
+			})
+			deleteOnPut = false
+			expect(raced).toEqual({ status: "not_found" })
+			expect(r2.size).toBe(0)
+
+			// Seed 10 source spillover objects and verify bounded concurrency (<= 6) + defense-in-depth no-op.
+			const forkDb = makeTestDoSql()
+			try {
+				const forkStore = makeSessionStore(forkDb.sql, {
+					now: () => (clock += 1),
+					spillover: {
+						put: async (key, bytes) => {
+							activeR2 += 1
+							maxConcurrentR2 = Math.max(maxConcurrentR2, activeR2)
+							try {
+								await Promise.resolve()
+								r2.set(key, bytes)
+							} finally {
+								activeR2 -= 1
+							}
+						},
+						get: async (key) => {
+							activeR2 += 1
+							maxConcurrentR2 = Math.max(maxConcurrentR2, activeR2)
+							try {
+								await Promise.resolve()
+								return r2.get(key) ?? null
+							} finally {
+								activeR2 -= 1
+							}
+						},
+						deleteMany: async (keys) => {
+							for (const key of keys) {
+								r2.delete(key)
+							}
+						},
+					},
+				})
+				forkStore.initSession({
+					sessionId: "sess_fork_bounded",
+					tenantId: "t_acme",
+					agentId: "agnt_1",
+					agentVersion: 1,
+					environmentId: "env_1",
+					harness: "pi",
+					model: "openai/gpt-4o-mini",
+				})
+				const sourceEvents = Array.from({ length: 10 }, (_, idx) => {
+					const srcKey = `session-spillover/t_acme/sess_src/evt_${idx}.json`
+					r2.set(srcKey, new TextEncoder().encode(JSON.stringify({ idx })))
+					return {
+						seq: idx + 1,
+						eventId: `evt_${idx}`,
+						turn: 1,
+						type: "agent.tool_result",
+						payloadJson: JSON.stringify({ spilled: true, spillover_r2_key: srcKey }),
+						spilloverR2Key: srcKey,
+						bytes: 200_000,
+						commitId: null,
+						createdAt: 1000 + idx,
+					}
+				})
+				maxConcurrentR2 = 0
+				await forkStore.importForkEvents(sourceEvents, "commit_initial")
+				expect(maxConcurrentR2).toBeLessThanOrEqual(6)
+				expect(forkStore.getState().headCommitId).toBe("commit_initial")
+				expect(forkStore.getState().turn).toBe(1)
+
+				// Advance fork and call importForkEvents again -> strict defense-in-depth no-op!
+				forkStore.applyAction({ type: "start_turn", runId: "run_f2" })
+				await forkStore.recordStep({
+					runId: "run_f2",
+					turn: 2,
+					kind: "model_step",
+					commitId: "commit_turn_2",
+					payload: { ok: true },
+				})
+				forkStore.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+				await forkStore.importForkEvents(sourceEvents, "commit_clobber")
+				expect(forkStore.getState().headCommitId).toBe("commit_turn_2")
+				expect(forkStore.getState().turn).toBe(2)
+			} finally {
+				forkDb.close()
+			}
+		} finally {
+			close()
+		}
+	})
 })

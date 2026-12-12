@@ -3172,28 +3172,43 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						forked_from_session_id: source.id,
 						...(payload.at_seq === undefined ? {} : { forked_at_seq: String(payload.at_seq) }),
 					})
+					const bodyForFingerprint = {
+						fork_source: source.id,
+						at_seq: payload.at_seq ?? null,
+						...(payload.title === undefined ? {} : { title: payload.title }),
+					}
 					const identity = yield* createIdentity(digest, random, {
 						resource: "session",
 						key: idempotencyKey,
 						scope: workspaceCreationScope(workspaceId),
-						body: {
-							fork_source: source.id,
-							at_seq: payload.at_seq ?? null,
-							title,
-						},
+						body: bodyForFingerprint,
 					})
+					const bodyFingerprint =
+						idempotencyKey === undefined ? undefined : yield* sha256Json(digest, bodyForFingerprint)
 					const newId = SessionId.make(identity.id)
-					const forked = yield* runner.forkSession({
+					const result = yield* runner.forkSession({
 						source_session_id: source.id,
 						new_session_id: newId,
 						workspace_id: workspaceId,
 						...(payload.at_seq === undefined ? {} : { at_seq: payload.at_seq }),
 						title,
 						metadata_json: forkedMetadata,
+						...(idempotencyKey === undefined || bodyFingerprint === undefined
+							? {}
+							: {
+									idempotency: {
+										key_hash: `create:${idempotencyKey}`,
+										fingerprint: bodyFingerprint,
+									},
+								}),
 					})
-					if (forked === null) {
+					if (result.status === "not_found") {
 						return yield* reject(404, `Session ${source.id} not found.`)
 					}
+					if (result.status === "conflict") {
+						return yield* reusedKey
+					}
+					const forked = result.session
 					const agent = yield* resolvePinnedAgent(
 						forked.agent_id,
 						forked.agent_version,
