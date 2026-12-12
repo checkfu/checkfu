@@ -56,6 +56,7 @@ export const unusedPiHarnessRoutes = {
 	oauthSummary: unavailable,
 	eraseSecret: unavailable,
 	sealVault: unavailable,
+	unregisterMcpProxyUpstreams: unavailable,
 	readSkill: unavailable,
 	toolAuthorization: unavailable,
 	mcpList: unavailable,

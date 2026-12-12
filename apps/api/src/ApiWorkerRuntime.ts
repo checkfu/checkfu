@@ -308,6 +308,7 @@ const SessionClientRuntimeLive = SessionClientLive.pipe(
 				SessionWebhookEventsLive,
 				AutomationClientRuntimeLive,
 				SessionWorkspacesLive,
+				ConnectionExecutorLive,
 				TurnExecutorRuntimeLive,
 				ProviderCredentialRegistryLive,
 				MetricsLive,
