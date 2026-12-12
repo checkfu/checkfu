@@ -42,15 +42,12 @@ export const AutomationClientLive = Layer.effect(
 				upsertConfig: (input) => call((s) => s.upsertConfig(input)),
 				getConfig: () => call((s) => s.getConfig()),
 				armNextSchedule: (nextDueAtMs) => call((s) => s.armNextSchedule(nextDueAtMs)),
-				armNextPoll: (nextDueAtMs, cursorKey) => call((s) => s.armNextPoll(nextDueAtMs, cursorKey)),
 				claimScheduledSlot: (input) => call((s) => s.claimScheduledSlot(input)),
 				getPollingCursor: (cursorKey) => call((s) => s.getPollingCursor(cursorKey)),
 				setPollingCursor: (cursorKey, cursorValue) =>
 					call((s) => s.setPollingCursor(cursorKey, cursorValue)),
 				admitRun: (input) => call((s) => s.admitRun(input)),
 				releaseRun: (runId, status) => call((s) => s.releaseRun(runId, status)),
-				bindInbound: (input) => call((s) => s.bindInbound(input)),
-				listInboundBindings: () => call((s) => s.listInboundBindings()),
 				resolveOrBindReusableSession: (reuseKey, candidateSessionId) =>
 					call((s) => s.resolveOrBindReusableSession(reuseKey, candidateSessionId)),
 				getDetails: () => call((s) => s.getDetails()),
@@ -122,15 +119,12 @@ export const makeAutomationClientFromStores = (
 			upsertConfig: (input) => runSync(() => s().upsertConfig(input)),
 			getConfig: () => runSync(() => s().getConfig()),
 			armNextSchedule: () => Effect.void,
-			armNextPoll: () => Effect.void,
 			claimScheduledSlot: (input) => runSync(() => s().claimScheduledSlot(input)),
 			getPollingCursor: (cursorKey) => runSync(() => s().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
 				runSync(() => s().setPollingCursor(cursorKey, cursorValue)),
 			admitRun: (input) => runSync(() => s().admitRun(input)),
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
-			bindInbound: (input) => runSync(() => s().bindInbound(input)),
-			listInboundBindings: () => runSync(() => s().listInboundBindings()),
 			resolveOrBindReusableSession: (reuseKey, candidateSessionId) =>
 				runSync(() => s().resolveOrBindReusableSession(reuseKey, () => candidateSessionId)),
 			getDetails: () => runSync(() => s().getDetails()),

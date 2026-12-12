@@ -64,16 +64,6 @@ export interface AutomationConfigRecord {
 	readonly updatedAt: number
 }
 
-export interface InboundBindingRecord {
-	readonly bindingId: string
-	readonly channel: string
-	readonly externalId: string
-	readonly configJson: string
-	readonly active: boolean
-	readonly createdAt: number
-	readonly updatedAt: number
-}
-
 export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) => {
 	const migrationReport = applyMigrations(sql, AUTOMATION_MIGRATIONS, now())
 
@@ -240,47 +230,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		return row === undefined ? 0 : rowNumber(row, "count")
 	}
 
-	const bindInbound = (input: {
-		readonly bindingId: string
-		readonly channel: string
-		readonly externalId: string
-		readonly configJson: string
-	}): InboundBindingRecord => {
-		const ts = now()
-		sql.exec(
-			"INSERT INTO inbound_bindings (binding_id, channel, external_id, config_json, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?) ON CONFLICT(binding_id) DO UPDATE SET channel = excluded.channel, external_id = excluded.external_id, config_json = excluded.config_json, active = 1, updated_at = excluded.updated_at",
-			input.bindingId,
-			input.channel,
-			input.externalId,
-			input.configJson,
-			ts,
-			ts,
-		)
-		return {
-			bindingId: input.bindingId,
-			channel: input.channel,
-			externalId: input.externalId,
-			configJson: input.configJson,
-			active: true,
-			createdAt: ts,
-			updatedAt: ts,
-		}
-	}
-
-	const listInboundBindings = (): ReadonlyArray<InboundBindingRecord> =>
-		sqlAll(
-			sql,
-			"SELECT binding_id, channel, external_id, config_json, active, created_at, updated_at FROM inbound_bindings WHERE active = 1 ORDER BY created_at ASC",
-		).map((row) => ({
-			bindingId: rowString(row, "binding_id"),
-			channel: rowString(row, "channel"),
-			externalId: rowString(row, "external_id"),
-			configJson: rowString(row, "config_json"),
-			active: rowNumber(row, "active") !== 0,
-			createdAt: rowNumber(row, "created_at"),
-			updatedAt: rowNumber(row, "updated_at"),
-		}))
-
 	const resolveOrBindReusableSession = (
 		reuseKey: string,
 		createSessionId: () => string,
@@ -311,7 +260,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 			sql.exec("DELETE FROM schedule_slots")
 			sql.exec("DELETE FROM polling_cursors")
 			sql.exec("DELETE FROM admission_runs")
-			sql.exec("DELETE FROM inbound_bindings")
 			sql.exec("DELETE FROM session_reuse_bindings")
 			sql.exec("DELETE FROM alarm_jobs")
 			sql.exec("DELETE FROM automation_meta")
@@ -329,8 +277,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		admitRun,
 		releaseRun,
 		activeRunCount,
-		bindInbound,
-		listInboundBindings,
 		resolveOrBindReusableSession,
 		eraseAll,
 	}

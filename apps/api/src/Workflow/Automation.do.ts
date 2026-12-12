@@ -10,14 +10,11 @@ import type {
 	AutomationDraftRecord,
 	AutomationStore,
 	AutomationVersionRecord,
-	InboundBindingRecord,
 	McpEventFiringRecord,
 } from "./AutomationStore.ts"
 
 const SCHEDULE_TICK_JOB_ID = "automation:schedule-tick"
 const SCHEDULE_TICK_JOB_KIND = "automation_schedule_tick"
-const POLL_TICK_JOB_ID = "automation:poll-tick"
-const POLL_TICK_JOB_KIND = "automation_poll_tick"
 
 export type AutomationObjectShape = {
 	readonly upsertConfig: (input: {
@@ -32,7 +29,6 @@ export type AutomationObjectShape = {
 	}) => Effect.Effect<AutomationConfigRecord>
 	readonly getConfig: () => Effect.Effect<AutomationConfigRecord | null>
 	readonly armNextSchedule: (nextDueAtMs: number) => Effect.Effect<void>
-	readonly armNextPoll: (nextDueAtMs: number, cursorKey: string) => Effect.Effect<void>
 	readonly claimScheduledSlot: (input: {
 		readonly scheduledForMs: number
 		readonly runId: string
@@ -59,13 +55,6 @@ export type AutomationObjectShape = {
 		runId: string,
 		status: "completed" | "failed" | "cancelled",
 	) => Effect.Effect<void>
-	readonly bindInbound: (input: {
-		readonly bindingId: string
-		readonly channel: string
-		readonly externalId: string
-		readonly configJson: string
-	}) => Effect.Effect<InboundBindingRecord>
-	readonly listInboundBindings: () => Effect.Effect<ReadonlyArray<InboundBindingRecord>>
 	readonly resolveOrBindReusableSession: (
 		reuseKey: string,
 		candidateSessionId: string,
@@ -136,7 +125,6 @@ export const AutomationDOLive = AutomationDO.make(
 					store()
 					await alarms().runDue(nowMs, {
 						[SCHEDULE_TICK_JOB_KIND]: () => undefined,
-						[POLL_TICK_JOB_KIND]: () => undefined,
 					})
 				}),
 			)
@@ -155,25 +143,12 @@ export const AutomationDOLive = AutomationDO.make(
 						policy: "retry",
 					})
 				}),
-			armNextPoll: (nextDueAtMs, cursorKey) =>
-				Effect.promise(async () => {
-					store()
-					await alarms().schedule({
-						jobId: `${POLL_TICK_JOB_ID}:${cursorKey}`,
-						kind: POLL_TICK_JOB_KIND,
-						dueAt: nextDueAtMs,
-						policy: "retry",
-						payload: { cursorKey },
-					})
-				}),
 			claimScheduledSlot: (input) => Effect.sync(() => store().claimScheduledSlot(input)),
 			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),
 			setPollingCursor: (cursorKey, cursorValue) =>
 				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),
 			admitRun: (input) => Effect.sync(() => store().admitRun(input)),
 			releaseRun: (runId, status) => Effect.sync(() => store().releaseRun(runId, status)),
-			bindInbound: (input) => Effect.sync(() => store().bindInbound(input)),
-			listInboundBindings: () => Effect.sync(() => store().listInboundBindings()),
 			resolveOrBindReusableSession: (reuseKey, candidateSessionId) =>
 				Effect.sync(() => store().resolveOrBindReusableSession(reuseKey, () => candidateSessionId)),
 			getDetails: () => Effect.sync(() => store().getDetails()),
