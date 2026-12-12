@@ -1319,10 +1319,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		}
 
 		const sessionInputs = Option.getOrUndefined(sessionInputsOpt)
-		if (resolvedInputsJson !== undefined && sessionInputs !== undefined) {
+		const openWithInputs = Effect.fnUntraced(function* (
+			service: NonNullable<typeof sessionInputs>,
+			inputs: string,
+		) {
 			const opened = yield* Effect.result(
 				withRuntime(
-					sessionInputs.open({
+					service.open({
 						session_id: sessionId,
 						workspace_id: params.workspaceId,
 						automation_id: params.automationId,
@@ -1337,7 +1340,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						environment_id: environmentId,
 						title: params.automationName,
 						text: rendered.text,
-						inputs: resolvedInputsJson,
+						inputs,
+						...(params.config.reuseKey === null ? {} : { reuse_key: params.config.reuseKey }),
 					}),
 				),
 			)
@@ -1364,6 +1368,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				turn: 1,
 				agent: { id: agentId, version: agentVersion },
 			}
+		})
+		if (resolvedInputsJson !== undefined && sessionInputs !== undefined) {
+			return yield* openWithInputs(sessionInputs, resolvedInputsJson)
 		}
 
 		// Direct SessionRunner open when no custom session_inputs are needed
@@ -1403,6 +1410,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				message: ENVIRONMENT_UNAVAILABLE_MESSAGE,
 				unrecoverable: true,
 			}
+		}
+		// The Agent's pinned Skills are mounted like those of a Session opened through the API.
+		const defaultInputs = encodeSessionInputs(NO_SESSION_INPUTS)
+		if (sessionInputs !== undefined && defaultInputs !== undefined) {
+			return yield* openWithInputs(sessionInputs, defaultInputs)
 		}
 		yield* sessionRunner.openSession({
 			session_id: sessionId,
