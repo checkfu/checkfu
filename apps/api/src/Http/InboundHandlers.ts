@@ -4,6 +4,7 @@ import { allWebhookHeaders, webhookPollEvent } from "@checkfu/integrations/webho
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { InboundChannelId } from "@checkfu/sdk/Api"
+import { SessionId } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -21,13 +22,20 @@ import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
-import { InboundChannels } from "../Incoming/InboundChannels.ts"
+import { conversationChannel, InboundChannels } from "../Incoming/InboundChannels.ts"
 import type { ChannelReply } from "../Incoming/InboundChannels.ts"
 import { McpEventIngress } from "../Incoming/McpEventIngress.ts"
 import { McpEventDiscovery } from "../Incoming/McpEventDiscovery.ts"
 import { McpEventProfiles } from "../Incoming/McpEventProfile.ts"
 import { CheckfuApi } from "./Api.ts"
-import { RetryHint, randomId, reject, retryAfterSeconds, reusedKey } from "./HttpHelpers.ts"
+import {
+	RetryHint,
+	randomId,
+	rateLimited,
+	reject,
+	retryAfterSeconds,
+	reusedKey,
+} from "./HttpHelpers.ts"
 import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
@@ -445,6 +453,76 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						return (yield* channels.revoke(params.channel_id, workspace))
 							? { id: params.channel_id, type: "inbound_channel_deleted" as const }
 							: yield* reject(404, "Incoming channel not found.")
+					}),
+				)
+				.handle("list_conversations", ({ params, query }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const page = yield* channels.conversations(
+							params.channel_id,
+							workspace,
+							query.page,
+							query.limit ?? 50,
+						)
+						if (page === null) {
+							return yield* reject(404, "Incoming channel not found.")
+						}
+						return {
+							data: page.data.map(({ id, kind, session_id, last_activity_at }) => ({
+								type: "channel_conversation" as const,
+								id,
+								channel_id: params.channel_id,
+								kind,
+								session_id: SessionId.make(session_id),
+								last_activity_at: DateTime.makeUnsafe(last_activity_at),
+							})),
+							next_page: page.next,
+						}
+					}),
+				)
+				.handle("send_message", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const sent =
+							conversationChannel(params.conversation_id) === params.channel_id
+								? yield* channels.send(
+										params.channel_id,
+										workspace,
+										params.conversation_id,
+										payload.text,
+										null,
+									)
+								: ({ status: "not_found" } as const)
+						switch (sent.status) {
+							case "sent":
+								return {
+									type: "channel_message" as const,
+									id: sent.id,
+									conversation_id: params.conversation_id,
+									created_at: DateTime.makeUnsafe(sent.createdAt),
+								}
+							case "too_long":
+								return yield* reject(
+									400,
+									`The message is longer than the ${sent.limit} characters this channel accepts.`,
+								)
+							case "rate_limited":
+								return yield* rateLimited(
+									"This conversation has had too many messages in the last minute.",
+									sent.retryAt,
+								)
+							case "unavailable":
+								return yield* reject(503, "The channel's credential is unavailable.")
+							case "refused":
+								return yield* reject(
+									409,
+									"The channel refused the message or could not be reached. The bot may have been removed from the conversation.",
+								)
+							default:
+								return yield* reject(404, "Channel conversation not found.")
+						}
 					}),
 				)
 		}),

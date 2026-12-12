@@ -536,6 +536,7 @@ export interface OpenSessionInput {
 	readonly ref_name?: string
 	readonly parent_session_id?: string | null
 	readonly automation_run?: SessionExtendedContext["automation_run"]
+	readonly channel_conversation?: string
 	readonly unattended?: Unattended
 	readonly runtime?: SessionRuntime
 	readonly idempotency?: {

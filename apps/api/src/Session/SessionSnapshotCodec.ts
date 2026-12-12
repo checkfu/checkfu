@@ -45,6 +45,7 @@ export interface SessionExtendedContext {
 		readonly branch_id?: string
 		readonly node: string
 	}
+	readonly channel_conversation?: string
 	readonly unattended?: Unattended
 	readonly usage: ModelUsage
 	readonly turn_usage: ModelUsage
@@ -135,6 +136,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	machine_credentials: Schema.optionalKey(Schema.Array(StoredMachineCredentialSchema)),
 	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	automation_run: Schema.optionalKey(StoredAutomationRunSchema),
+	channel_conversation: Schema.optionalKey(Schema.String),
 	unattended: Schema.optionalKey(Unattended),
 	usage: Schema.optionalKey(StoredModelUsageSchema),
 	turn_usage: Schema.optionalKey(StoredModelUsageSchema),
@@ -190,6 +192,9 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		machine_credentials: record.machine_credentials ?? [],
 		vault_ids: record.vault_ids ?? [],
 		...(automationRun === undefined ? {} : { automation_run: automationRun }),
+		...(record.channel_conversation === undefined
+			? {}
+			: { channel_conversation: record.channel_conversation }),
 		...(record.unattended === undefined ? {} : { unattended: record.unattended }),
 		usage: record.usage ?? EMPTY_MODEL_USAGE,
 		turn_usage: record.turn_usage ?? EMPTY_MODEL_USAGE,

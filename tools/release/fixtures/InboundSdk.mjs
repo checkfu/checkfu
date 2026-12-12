@@ -149,6 +149,30 @@ const channelReceipt = {
 	path: `/v1/incoming/${channelId}`,
 }
 const channelDeleted = { id: channelId, type: "inbound_channel_deleted" }
+const conversationId = "chc_0123456789abcdef0123456789abcdef0123456789abcdef"
+const channelConversation = {
+	type: "channel_conversation",
+	id: conversationId,
+	channel_id: channelId,
+	kind: "direct",
+	session_id: "sess_fixture",
+	last_activity_at: at,
+}
+const conversations = { data: [channelConversation], next_page: null }
+const conversationsPath = `${channelCollection}/${channelId}/conversations`
+const messagesPath = `${conversationsPath}/${conversationId}/messages`
+const channelText = { text: "Daily summary" }
+const channelMessage = {
+	type: "channel_message",
+	id: "chm_0123456789abcdef01234567",
+	conversation_id: conversationId,
+	created_at: at,
+}
+const decodedConversations = {
+	...conversations,
+	data: [{ ...channelConversation, last_activity_at: DateTime.makeUnsafe(at) }],
+}
+const decodedMessage = { ...channelMessage, created_at: DateTime.makeUnsafe(at) }
 const expected = [
 	[`GET ${collection}?page=${token}`, undefined, 200, wirePage],
 	[`POST ${collection}`, input, 201, receipt],
@@ -168,6 +192,8 @@ const expected = [
 	[`POST ${channelCollection}`, channelInput, 201, channelReceipt],
 	[`GET ${channelCollection}/${channelId}`, undefined, 200, channelReceipt],
 	[`DELETE ${channelCollection}/${channelId}`, undefined, 200, channelDeleted],
+	[`GET ${conversationsPath}`, undefined, 200, conversations],
+	[`POST ${messagesPath}`, channelText, 201, channelMessage],
 ]
 
 assert.match(provenance.openapi.sha256, /^[a-f0-9]{64}$/u)
@@ -210,6 +236,8 @@ for (const [url, method] of [
 	[channelCollection, "post"],
 	[`${channelCollection}/{channel_id}`, "get"],
 	[`${channelCollection}/{channel_id}`, "delete"],
+	[`${channelCollection}/{channel_id}/conversations`, "get"],
+	[`${channelCollection}/{channel_id}/conversations/{conversation_id}/messages`, "post"],
 ]) {
 	assert.equal(openapi.paths[url][method]["x-checkfu-mcp"], false)
 }
@@ -268,6 +296,15 @@ try {
 	)
 	assert.deepEqual(await channels.retrieve(channelId), channelReceipt)
 	assert.deepEqual(await channels.revoke(channelId), channelDeleted)
+	const listedConversations = await channels.listConversations(channelId)
+	assert.deepEqual(
+		{ data: listedConversations.data, next_page: listedConversations.next_page },
+		conversations,
+	)
+	assert.deepEqual(
+		await channels.sendMessage(channelId, conversationId, channelText),
+		channelMessage,
+	)
 } finally {
 	await client.close()
 }
@@ -311,6 +348,11 @@ await Effect.runPromise(
 		)
 		assert.deepEqual(yield* channels.retrieve(channelId), channelReceipt)
 		assert.deepEqual(yield* channels.revoke(channelId), channelDeleted)
+		assert.deepEqual(yield* channels.listConversations(channelId), decodedConversations)
+		assert.deepEqual(
+			yield* channels.sendMessage(channelId, conversationId, channelText),
+			decodedMessage,
+		)
 	}).pipe(
 		Effect.provide(CheckfuClient.layerFetch({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })),
 	),
@@ -369,6 +411,17 @@ assert.deepEqual(
 assert.deepEqual(
 	await request("inboundChannels.revoke", { path: { channel_id: channelId } }),
 	channelDeleted,
+)
+assert.deepEqual(
+	await request("inboundChannels.listConversations", { path: { channel_id: channelId } }),
+	conversations,
+)
+assert.deepEqual(
+	await request("inboundChannels.sendMessage", {
+		path: { channel_id: channelId, conversation_id: conversationId },
+		body: channelText,
+	}),
+	channelMessage,
 )
 assert.equal(calls, expected.length * 3)
 
@@ -521,6 +574,22 @@ try {
 	assert.deepEqual(
 		JSON.parse(await run(["revoke", "--channel-id", channelId], undefined, "inbound-channels")),
 		channelDeleted,
+	)
+	assert.deepEqual(
+		JSON.parse(
+			await run(["list-conversations", "--channel-id", channelId], undefined, "inbound-channels"),
+		),
+		conversations,
+	)
+	assert.deepEqual(
+		JSON.parse(
+			await run(
+				["send-message", "--channel-id", channelId, "--conversation-id", conversationId],
+				channelText,
+				"inbound-channels",
+			),
+		),
+		channelMessage,
 	)
 	assert.equal(calls, expected.length * 4)
 	process.stdout.write(JSON.stringify({ commands }) + "\n")

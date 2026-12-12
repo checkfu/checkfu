@@ -9,6 +9,7 @@ import { SessionAutomationMcpReply } from "./Workflow/SessionAutomationConnector
 import { MachineCredentialBinding } from "./Workspace/MachineCredentials.ts"
 import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
 import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
+import { ChannelMessageCalls } from "./Workspace/ChannelMessageTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
 
 /** Tagged error raised when an artifact version has not yet become readable. */
@@ -65,4 +66,5 @@ export const ApiCalls = {
 	...SessionMemoryCalls,
 	...SessionArtifactCalls,
 	...SessionArtifactToolCalls,
+	...ChannelMessageCalls,
 } as const

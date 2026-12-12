@@ -586,6 +586,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"bash",
 	"copy_file",
 	"save_artifact",
+	"send_channel_message",
 	"codemode",
 ] as const
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
@@ -596,7 +597,7 @@ export const AgentToolset = Schema.Struct({
 	type: Schema.Literal("agent_toolset"),
 	default_config: Schema.optionalKey(PermissionConfig).annotate({
 		description:
-			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default.",
+			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it.",
 	}),
 	configs: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields })).check(

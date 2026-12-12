@@ -391,6 +391,7 @@ describe("session workspace", () => {
 			"bash",
 			"copy_file",
 			"save_artifact",
+			"send_channel_message",
 		])
 		expect(
 			declared.map(({ name }) => name).filter((name) => !RESERVED_TOOL_NAMES.includes(name)),

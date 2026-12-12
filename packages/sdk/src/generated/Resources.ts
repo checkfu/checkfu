@@ -839,6 +839,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_channels", "create">,
 		EndpointJsonBody<"inbound_channels", "create">
 	>
+	readonly "inboundChannels.listConversations": OperationShape<
+		EndpointParams<"inbound_channels", "list_conversations">,
+		RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_conversations">>,
+		RequestBody<"inbound_channels", "list_conversations">,
+		EndpointSuccess<"inbound_channels", "list_conversations">,
+		EndpointJsonSuccess<"inbound_channels", "list_conversations">,
+		EndpointJsonBody<"inbound_channels", "list_conversations">
+	>
 	readonly "inboundChannels.retrieve": OperationShape<
 		EndpointParams<"inbound_channels", "get">,
 		EndpointQuery<"inbound_channels", "get">,
@@ -854,6 +862,14 @@ export interface CheckfuOperations {
 		EndpointSuccess<"inbound_channels", "revoke">,
 		EndpointJsonSuccess<"inbound_channels", "revoke">,
 		EndpointJsonBody<"inbound_channels", "revoke">
+	>
+	readonly "inboundChannels.sendMessage": OperationShape<
+		EndpointParams<"inbound_channels", "send_message">,
+		EndpointQuery<"inbound_channels", "send_message">,
+		RequestBody<"inbound_channels", "send_message">,
+		EndpointSuccess<"inbound_channels", "send_message">,
+		EndpointJsonSuccess<"inbound_channels", "send_message">,
+		EndpointJsonBody<"inbound_channels", "send_message">
 	>
 	readonly "memoryStores.archive": OperationShape<
 		EndpointParams<"memory_stores", "archive">,
@@ -5968,6 +5984,98 @@ export class EffectInboundChannelsResource {
 		)
 	}
 
+	/** List the conversations the channel stored from verified deliveries, in ID order. Only these can receive a message the agent or the API starts. */
+	listConversations(
+		channelId: PathParam<"inbound_channels", "list_conversations", "channel_id">,
+		params: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_conversations">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<
+		WithResponse<EndpointSuccess<"inbound_channels", "list_conversations">>,
+		CheckfuSdkError
+	>
+	listConversations(
+		channelId: PathParam<"inbound_channels", "list_conversations", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_conversations">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "list_conversations">, CheckfuSdkError>
+	listConversations(
+		channelId: PathParam<"inbound_channels", "list_conversations", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_conversations">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "list_conversations">
+		| WithResponse<EndpointSuccess<"inbound_channels", "list_conversations">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "list_conversations", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.listConversations", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.listConversations",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.list_conversations({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the conversations the channel stored from verified deliveries, in ID order. Only these can receive a message the agent or the API starts. */
+	listConversationsPages(
+		channelId: PathParam<"inbound_channels", "list_conversations", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_conversations">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"inbound_channels", "list_conversations">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.listConversations(
+						channelId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the conversations the channel stored from verified deliveries, in ID order. Only these can receive a message the agent or the API starts. */
+	listConversationsStream(
+		channelId: PathParam<"inbound_channels", "list_conversations", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_conversations">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"inbound_channels", "list_conversations">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.listConversations(
+						channelId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
 	/** Retrieve a bound incoming channel */
 	retrieve(
 		channelId: PathParam<"inbound_channels", "get", "channel_id">,
@@ -6041,6 +6149,57 @@ export class EffectInboundChannelsResource {
 									params: pathParams,
 									responseMode: "decoded-and-response",
 								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Post a message to a conversation the channel stored, without a message from it first. The address is the one the vendor's verified delivery named; no field takes another. Each conversation accepts a few messages a minute, and a refusal by the vendor, such as when the bot was removed, answers 409. */
+	sendMessage(
+		channelId: PathParam<"inbound_channels", "send_message", "channel_id">,
+		conversationId: PathParam<"inbound_channels", "send_message", "conversation_id">,
+		params: RequestBody<"inbound_channels", "send_message">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "send_message">>, CheckfuSdkError>
+	sendMessage(
+		channelId: PathParam<"inbound_channels", "send_message", "channel_id">,
+		conversationId: PathParam<"inbound_channels", "send_message", "conversation_id">,
+		params: RequestBody<"inbound_channels", "send_message">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "send_message">, CheckfuSdkError>
+	sendMessage(
+		channelId: PathParam<"inbound_channels", "send_message", "channel_id">,
+		conversationId: PathParam<"inbound_channels", "send_message", "conversation_id">,
+		params: RequestBody<"inbound_channels", "send_message">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "send_message">
+		| WithResponse<EndpointSuccess<"inbound_channels", "send_message">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "send_message", {
+					channel_id: channelId,
+					conversation_id: conversationId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.sendMessage", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.sendMessage",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.send_message({
+									params: pathParams,
+									payload: requestPayload("inbound_channels", "send_message", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "inbound_channels", endpoint: "send_message" }),
 						),
 					),
 			),
@@ -11585,6 +11744,32 @@ export class InboundChannelsResource {
 		)
 	}
 
+	/** List the conversations the channel stored from verified deliveries, in ID order. Only these can receive a message the agent or the API starts. */
+	listConversations(
+		channelId: PathParam<"inbound_channels", "list_conversations", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_conversations">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"inbound_channels", "list_conversations">>>,
+		ItemOf<EndpointJsonSuccess<"inbound_channels", "list_conversations">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectInboundChannelsResource(effectRuntime).listConversations(
+					channelId,
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
 	/** Retrieve a bound incoming channel */
 	retrieve(
 		channelId: PathParam<"inbound_channels", "get", "channel_id">,
@@ -11608,6 +11793,23 @@ export class InboundChannelsResource {
 				...effectOpts,
 				withResponse: true,
 			}),
+		)
+	}
+
+	/** Post a message to a conversation the channel stored, without a message from it first. The address is the one the vendor's verified delivery named; no field takes another. Each conversation accepts a few messages a minute, and a refusal by the vendor, such as when the bot was removed, answers 409. */
+	sendMessage(
+		channelId: PathParam<"inbound_channels", "send_message", "channel_id">,
+		conversationId: PathParam<"inbound_channels", "send_message", "conversation_id">,
+		params: RequestBody<"inbound_channels", "send_message">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"inbound_channels", "send_message">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectInboundChannelsResource(effectRuntime).sendMessage(
+				channelId,
+				conversationId,
+				params,
+				{ ...effectOpts, withResponse: true },
+			),
 		)
 	}
 }

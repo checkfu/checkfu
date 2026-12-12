@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { mcpPermission } from "../src/Pi/PiActions.ts"
+import { builtinPermission, builtinToolOf } from "../src/Protocol/BuiltinTools.ts"
 
 const reads = { name: "search", annotations: { readOnlyHint: true } }
 const writes = { name: "save", annotations: { readOnlyHint: false, destructiveHint: false } }
@@ -44,6 +45,27 @@ describe("an MCP tool's permission with no policy", () => {
 		).toEqual({ permission: "ask", source: "configured" })
 		expect(
 			mcpPermission([{ ...toolset, default_config: { enabled: false } }], catalog, reads),
+		).toBeNull()
+	})
+})
+
+describe("send_channel_message's permission", () => {
+	it("asks by default, with or without an agent toolset, until a policy allows it", () => {
+		const asks = { server: "builtin", tool: "send_channel_message", permission: "ask" }
+		expect(builtinToolOf(undefined, "send_channel_message")).toEqual(asks)
+		expect(builtinToolOf({}, "send_channel_message")).toEqual(asks)
+		expect(builtinToolOf(undefined, "bash")).toBeUndefined()
+		expect(
+			builtinPermission(
+				{ tools: { send_channel_message: { policy: "always_allow" } } },
+				"send_channel_message",
+			),
+		).toBe("allow")
+		expect(
+			builtinPermission(
+				{ tools: { send_channel_message: { enabled: false } } },
+				"send_channel_message",
+			),
 		).toBeNull()
 	})
 })

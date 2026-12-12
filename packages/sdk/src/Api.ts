@@ -3918,6 +3918,53 @@ export const InboundChannel = Schema.Struct({
 export type InboundChannel = typeof InboundChannel.Type
 const InboundChannelParams = Schema.Struct({ channel_id: InboundChannelId })
 
+/** Schema for a channel conversation identifier issued by Checkfu (`chc_` followed by 48 lowercase hex characters). */
+export const ChannelConversationId = Schema.String.check(Schema.isPattern(/^chc_[0-9a-f]{48}$/u))
+/** A conversation an inbound channel stored from a verified delivery. */
+export const ChannelConversation = Schema.Struct({
+	type: Schema.Literal("channel_conversation"),
+	id: ChannelConversationId,
+	channel_id: InboundChannelId,
+	kind: Schema.Literals(["direct", "shared"]).annotate({
+		description: "direct for a one-to-one conversation, shared for a group or channel.",
+	}),
+	session_id: SessionId.annotate({ description: "The session the conversation's messages go to." }),
+	last_activity_at: Schema.DateTimeUtc.annotate({
+		description: "When the channel last admitted a message from the conversation.",
+	}),
+})
+/** Decoded type of a stored channel conversation. */
+export type ChannelConversation = typeof ChannelConversation.Type
+/** Paginated response schema for listing a channel's stored conversations. */
+export const ListChannelConversationsResponse = listResponse(ChannelConversation)
+/** Decoded paginated response type for listing a channel's stored conversations. */
+export type ListChannelConversationsResponse = typeof ListChannelConversationsResponse.Type
+/** Request body schema for sending a message to a stored channel conversation. */
+export const SendChannelMessage = Schema.Struct({
+	text: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
+	).annotate({
+		description:
+			"The message. It must also fit the channel's own length limit; a longer one is refused, not cut.",
+	}),
+})
+/** Decoded request body type for sending a message to a stored channel conversation. */
+export type SendChannelMessage = typeof SendChannelMessage.Type
+/** Response schema for a message sent to a stored channel conversation. */
+export const ChannelMessage = Schema.Struct({
+	type: Schema.Literal("channel_message"),
+	id: Schema.String.check(Schema.isPattern(/^chm_[0-9a-f]{24}$/u)),
+	conversation_id: ChannelConversationId,
+	created_at: Schema.DateTimeUtc,
+})
+/** Decoded type of a message sent to a stored channel conversation. */
+export type ChannelMessage = typeof ChannelMessage.Type
+const ChannelConversationParams = Schema.Struct({
+	channel_id: InboundChannelId,
+	conversation_id: ChannelConversationId,
+})
+
 const InboundChannels = HttpApiGroup.make("inbound_channels")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/inbound_channels", {
@@ -3961,6 +4008,52 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "revoke",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "revoke" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list_conversations", "/v1/inbound_channels/:channel_id/conversations", {
+			params: InboundChannelParams,
+			query: {
+				page: Schema.optionalKey(ChannelConversationId),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: ListChannelConversationsResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List a channel's conversations")
+			.annotate(
+				OpenApi.Description,
+				"List the conversations the channel stored from verified deliveries, in ID order. Only these can receive a message the agent or the API starts.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "listConversations",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "list_conversations" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post(
+			"send_message",
+			"/v1/inbound_channels/:channel_id/conversations/:conversation_id/messages",
+			{
+				params: ChannelConversationParams,
+				payload: SendChannelMessage,
+				success: ChannelMessage.pipe(HttpApiSchema.status(201)),
+				error: BodyErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Send a message to a channel conversation")
+			.annotate(
+				OpenApi.Description,
+				"Post a message to a conversation the channel stored, without a message from it first. The address is the one the vendor's verified delivery named; no field takes another. Each conversation accepts a few messages a minute, and a refusal by the vendor, such as when the bot was removed, answers 409.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "sendMessage",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "send_message" },
 				"x-checkfu-mcp": false,
 			}),
 	)

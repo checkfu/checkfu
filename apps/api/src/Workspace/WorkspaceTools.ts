@@ -23,6 +23,7 @@ import * as Predicate from "effect/Predicate"
 import { SESSION_OUTPUTS_PATH, WORKSPACE_PROMPT } from "./WorkspacePolicy.ts"
 import * as Schema from "effect/Schema"
 import { ArtifactToolArguments } from "./ArtifactTool.ts"
+import { ChannelMessageArguments } from "./ChannelMessageTool.ts"
 import {
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
 	MAX_TOOL_ARTIFACT_FILES,
@@ -73,6 +74,13 @@ export const ARTIFACT_TOOL: WorkspaceTool = {
 	name: "save_artifact",
 	description: `Save files from /workspace or /mnt/session/outputs as an artifact. Pass an absolute directory and a name. Reusing the name adds a version when the files or source change. To start from an attached artifact, pass its mount path as made_from, such as /mnt/artifacts/document. Read its README.md for the content it expects. Leave inherited paths out of your directory. Use an existing empty directory if the active source supplies every file. Include source files in the limits of ${MAX_TOOL_ARTIFACT_FILES} regular files, ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB each and ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB total.`,
 	parameters: toolParameters(ArtifactToolArguments),
+}
+
+export const CHANNEL_MESSAGE_TOOL: WorkspaceTool = {
+	name: "send_channel_message",
+	description:
+		"Post a message to a chat conversation without waiting for a message from it, such as a report when long work finishes. Leave conversation_id out to post to the conversation this session started from. Pass a conversation_id (chc_...) to post to another conversation of a channel bound to this session's agent; only conversations the channel has received messages from can be reached. A person approves each message unless the agent allows this tool, and each conversation takes at most 5 messages a minute.",
+	parameters: toolParameters(ChannelMessageArguments),
 }
 
 const encoder = new TextEncoder()
@@ -168,6 +176,7 @@ export const workspaceToolDeclarations = async (): Promise<ReadonlyArray<Workspa
 		BASH_TOOL,
 		COPY_FILE_TOOL,
 		ARTIFACT_TOOL,
+		CHANNEL_MESSAGE_TOOL,
 	]
 }
 
