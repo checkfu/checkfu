@@ -10847,7 +10847,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["display_name", "key", "metadata", "provider"],
 					"requiredFields": ["display_name", "key", "provider"],
-					"schemaHash": "959a03ae2dbf8dfb2b7d8b1c1417a8b92f29ed82aa300e45351ceb6dba248dca"
+					"schemaHash": "a37a2ee1b8c6ae836c7c95179302dd28b4aa8a0cffa61dcba88769d63a1b3638"
 				},
 				"responses": {
 					"201": {
@@ -14191,7 +14191,7 @@
 					"type",
 					"updated_at"
 				],
-				"schemaHash": "754a30dba11cda5edf4e40e92ad11bf1eebcf8b8e17779c7a82b09b101dc2e84"
+				"schemaHash": "a746f34c72dc93f57a6772ade6bc885bafd0d7ba69f1d4d4bf77d5de79c4f687"
 			},
 			"SendSessionEventReceipt": {
 				"fields": [
@@ -14942,6 +14942,7 @@
 					"GitHubRepositoryParams",
 					"GitHubRepositoryResource",
 					"GitHubWebhookEvents",
+					"HOST_CREDENTIAL_PROVIDER",
 					"IdleStopReason",
 					"IMAGE_MEDIA_TYPES",
 					"ImageBlock",
@@ -16632,6 +16633,7 @@
 					"GitHubRepositoryParams",
 					"GitHubRepositoryResource",
 					"GitHubWebhookEvents",
+					"HOST_CREDENTIAL_PROVIDER",
 					"IdleStopReason",
 					"IMAGE_MEDIA_TYPES",
 					"ImageBlock",
@@ -17740,6 +17742,7 @@
 					"GitHubRepositoryParams",
 					"GitHubRepositoryResource",
 					"GitHubWebhookEvents",
+					"HOST_CREDENTIAL_PROVIDER",
 					"IdleStopReason",
 					"IMAGE_MEDIA_TYPES",
 					"ImageBlock",
@@ -22385,7 +22388,7 @@
 					"name": "provider",
 					"aliases": [],
 					"required": false,
-					"type": "choice"
+					"type": "string"
 				}
 			]
 		},

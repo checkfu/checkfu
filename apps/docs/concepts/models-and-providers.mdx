@@ -36,6 +36,30 @@ One model request writes at most 32,000 output tokens, or the model's own limit 
 
 If a built-in provider's key is missing, the Session's turn fails with an error naming the missing environment variables. Missing secrets referenced by custom providers fail earlier, at deploy time.
 
+## Providers that run with a saved key
+
+A workspace can save a key for any catalog provider whose inference address is fixed and takes the key in one header:
+
+| Provider            | Name              | Example model                            |
+| :------------------ | :---------------- | :--------------------------------------- |
+| `anthropic`         | Anthropic         | `claude-sonnet-5-5`                      |
+| `deepseek`          | DeepSeek          | `deepseek/<model-id>`                    |
+| `google-gemini`     | Google Gemini API | `google-gemini/<model-id>`               |
+| `groq`              | Groq              | `groq/<model-id>`                        |
+| `mistral`           | Mistral AI        | `mistral/<model-id>`                     |
+| `openai`            | OpenAI            | `gpt-5.4`                                |
+| `openrouter`        | OpenRouter        | `openrouter/anthropic/claude-sonnet-5.5` |
+| `together`          | Together AI       | `together/<model-id>`                    |
+| `vercel-ai-gateway` | Vercel AI Gateway | `vercel-ai-gateway/<model-id>`           |
+| `xai`               | xAI               | `xai/<model-id>`                         |
+
+```sh
+printf '{"key":"%s"}' "$GROQ_API_KEY" | checkfu provider-credentials create --provider groq --display-name "Team Groq"
+checkfu agents create --name Fast --model groq/<model-id>
+```
+
+The list follows the integrations catalog, so a new catalog provider appears here without a Checkfu change. `POST /v1/provider_credentials` answers `400` with the supported IDs for any other provider. OpenAI, Anthropic, and OpenRouter also accept a deployment key, as described below. The other providers in this table run with a saved key only: write the full `<provider>/<model-id>`, and note that they add no entries to `GET /v1/models`. Each uses the provider's OpenAI-compatible chat completions address, or its Responses address when it offers no chat completions.
+
 ## Built-in providers
 
 | Provider                | Variables                                                                                 | Example model                                                    |
@@ -60,7 +84,7 @@ export CHECKFU_PROVIDER_SECRET_XAI_API_KEY=xai-...
 checkfu deploy
 ```
 
-Agents can then use `"model": "xai/grok-4"`. Keep secrets out of the manifest: `api_key_env`, `auth.env`, and `secret_headers` may reference only variables starting with `CHECKFU_PROVIDER_SECRET_`.
+Agents can then use `"model": "xai/grok-4"`. A custom provider with the ID of a saved-key provider that is not built in, such as `xai`, replaces it for the deployment. Keep secrets out of the manifest: `api_key_env`, `auth.env`, and `secret_headers` may reference only variables starting with `CHECKFU_PROVIDER_SECRET_`.
 
 | Field                                                          | Notes                                                                                                                                                                      |
 | :------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

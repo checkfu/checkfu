@@ -5,7 +5,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Context from "effect/Context"
 import * as Redacted from "effect/Redacted"
-import { ProviderCredentialId, ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
+import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import {
 	MODEL_PROVIDER_HEADER,
 	PROVIDER_CREDENTIAL_REGISTRY,
@@ -38,7 +38,6 @@ import { CustodyCipher, sumRewrapResults } from "./CustodyCipher.ts"
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "./CustodyCipher.ts"
 
 const isProviderCredentialId = Schema.is(ProviderCredentialId)
-const isProviderCredentialProvider = Schema.is(ProviderCredentialProvider)
 
 export const ConnectionNetwork = Context.Reference<typeof fetch>("@checkfu/api/ConnectionNetwork", {
 	defaultValue: () => fetch,
@@ -46,7 +45,12 @@ export const ConnectionNetwork = Context.Reference<typeof fetch>("@checkfu/api/C
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import { supplyOAuthGrant, suppliedOAuthSummary } from "./SuppliedOAuth.ts"
 import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
-import type { CredentialAuth, ResourceMetadata, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type {
+	CredentialAuth,
+	ProviderCredentialProvider,
+	ResourceMetadata,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
 import { isMcpProxyPath, makeConnectionMcpProxy } from "./ConnectionMcpProxy.ts"
 import type {
@@ -368,9 +372,7 @@ const makeConnection = connectionInit.pipe(
 						providerDispatch: async (incoming) => {
 							const id = incoming.headers.get(CREDENTIAL_HEADER)
 							const provider = incoming.headers.get(MODEL_PROVIDER_HEADER)
-							return !isProviderCredentialId(id) ||
-								!isProviderCredentialProvider(provider) ||
-								provider === "typesafe"
+							return !isProviderCredentialId(id) || provider === null
 								? new Response("This request cannot use a provider credential.", { status: 403 })
 								: providers().dispatch(id, provider, incoming)
 						},

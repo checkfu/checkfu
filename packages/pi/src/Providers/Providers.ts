@@ -1,4 +1,5 @@
 import { providers } from "@checkfu/integrations/providers"
+import { CATALOG_PROVIDERS } from "./CatalogProviders.ts"
 import { parsePinnedProviderBaseUrl } from "./Fetch.ts"
 import { isWireFormat, ownProperty } from "./Types.ts"
 import type {
@@ -131,6 +132,17 @@ const BUILTIN_PROVIDER_MAP: ReadonlyMap<string, BuiltinProvider> = new Map(
 export const isBuiltinProviderId = (value: string): value is BuiltinProviderId =>
 	BUILTIN_PROVIDER_MAP.has(value)
 
+/** Catalog providers without a built-in specification. A custom provider may replace one. */
+const CATALOG_PROVIDER_SPECS: ReadonlyArray<ProviderSpec> = Array.from(
+	CATALOG_PROVIDERS.values(),
+	({ spec }) => spec,
+).filter(({ id }) => !BUILTIN_PROVIDER_MAP.has(id))
+
+const DEFAULT_PROVIDERS: ReadonlyArray<ProviderSpec> = [
+	...BUILTIN_PROVIDERS,
+	...CATALOG_PROVIDER_SPECS,
+]
+
 const CATALOG_ONLY_PROVIDER_SPECS = new WeakSet<ProviderSpec>()
 
 /**
@@ -237,10 +249,15 @@ export const allProviders = (
 	customProviders?: ReadonlyArray<ProviderSpec>,
 ): ReadonlyArray<ProviderSpec> => {
 	if (customProviders === undefined || customProviders.length === 0) {
-		return BUILTIN_PROVIDERS
+		return DEFAULT_PROVIDERS
 	}
 	assertUniqueCustomProviders(customProviders)
-	return [...BUILTIN_PROVIDERS, ...customProviders]
+	const custom = new Set(customProviders.map(({ id }) => id))
+	return [
+		...BUILTIN_PROVIDERS,
+		...CATALOG_PROVIDER_SPECS.filter(({ id }) => !custom.has(id)),
+		...customProviders,
+	]
 }
 
 export const findProvider = (
@@ -254,7 +271,10 @@ export const findProvider = (
 	if (builtin !== undefined) {
 		return builtin
 	}
-	return customProviders?.find((provider) => provider.id === id)
+	return (
+		customProviders?.find((provider) => provider.id === id) ??
+		CATALOG_PROVIDER_SPECS.find((provider) => provider.id === id)
+	)
 }
 
 export const providerRequiredSecretEnvs = (
@@ -450,7 +470,10 @@ export const checkProviderCredentials = (
 		return {
 			ok: false,
 			missing: missingSecrets,
-			message: `Missing ${missingSecrets.join(", ")} for provider "${provider.id}".`,
+			message:
+				provider.source === "catalog"
+					? `Provider "${provider.id}" runs with a saved provider credential. Save a key for it and set model.provider_credential_id.`
+					: `Missing ${missingSecrets.join(", ")} for provider "${provider.id}".`,
 		}
 	}
 	return { ok: true }

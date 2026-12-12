@@ -6705,7 +6705,7 @@ const providerCredentialsCreateCommandSpec: GeneratedOperationDescriptor = {
 			flagName: "provider",
 			wireName: "provider",
 			location: "body",
-			kind: "literals",
+			kind: "string",
 			required: false,
 		},
 		{
@@ -6738,13 +6738,12 @@ const providerCredentialsCreateCommandSpec: GeneratedOperationDescriptor = {
 const providerCredentialsCreateCommand = CommandMake(
 	"create",
 	{
-		provider: FlagLiterals("provider", [
-			"openai",
-			"anthropic",
-			"openrouter",
-			"typesafe",
-			"deepseek",
-		]).pipe(FlagWithDescription("Model provider the key is for"), FlagOptional),
+		provider: FlagString("provider").pipe(
+			FlagWithDescription(
+				"Model provider the key is for. Another ID than a provider Checkfu runs with a saved key is refused with the supported IDs.",
+			),
+			FlagOptional,
+		),
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Human-readable credential name"),
 			FlagOptional,

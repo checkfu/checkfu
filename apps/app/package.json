@@ -34,6 +34,7 @@
 	},
 	"devDependencies": {
 		"@checkfu/mcp": "workspace:*",
+		"@checkfu/pi": "workspace:*",
 		"@stylexjs/unplugin": "0.19.2",
 		"@testing-library/dom": "10.4.2",
 		"eventsource": "3.0.7",

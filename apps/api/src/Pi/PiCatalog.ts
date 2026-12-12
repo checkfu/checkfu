@@ -162,16 +162,22 @@ export const configuredApiCustomProviders = Effect.gen(function* () {
 export const CONFIGURED_PROVIDERS_ENV = "CHECKFU_CONFIGURED_PROVIDERS"
 const DEEPSEEK_API_KEY_ENV = "DEEPSEEK_API_KEY"
 
+/** Catalog providers run with saved credentials, so a deployment binds no key for them. */
+export const deploymentKeyedProviders = (
+	providers: ReadonlyArray<ProviderSpec>,
+): ReadonlyArray<ProviderSpec> => providers.filter(({ source }) => source !== "catalog")
+
 export const loadProviderEnv = (
 	providers: ReadonlyArray<ProviderSpec>,
 ): Effect.Effect<Readonly<Record<string, string | undefined>>> =>
 	Effect.gen(function* () {
 		const entries: Array<readonly [string, string | undefined]> = []
-		for (const secretEnv of providerRequiredSecretEnvs(providers)) {
+		const deployed = deploymentKeyedProviders(providers)
+		for (const secretEnv of providerRequiredSecretEnvs(deployed)) {
 			const secret = yield* optionalSecret(secretEnv)
 			entries.push([secretEnv, secret === null ? undefined : Redacted.value(secret)])
 		}
-		for (const configEnv of providerRequiredConfigEnvs(providers)) {
+		for (const configEnv of providerRequiredConfigEnvs(deployed)) {
 			const value = yield* optionalConfigString(configEnv)
 			entries.push([configEnv, value ?? undefined])
 		}

@@ -12,6 +12,7 @@ import {
 	providerRequiredSecretEnvs,
 } from "@checkfu/pi/providers"
 import { describe, expect, it } from "vitest"
+import { deploymentKeyedProviders } from "../src/Pi/PiCatalog.ts"
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..")
 
@@ -203,10 +204,11 @@ const extractReadsFromSource = (
 
 	// Dynamic provider env reads through loadProviderEnv(allProviders(...))
 	if (/\bloadProviderEnv\s*\(/u.test(cleaned)) {
-		for (const secretEnv of providerRequiredSecretEnvs(allProviders())) {
+		const deployed = deploymentKeyedProviders(allProviders())
+		for (const secretEnv of providerRequiredSecretEnvs(deployed)) {
 			names.add(secretEnv)
 		}
-		for (const configEnv of providerRequiredConfigEnvs(allProviders())) {
+		for (const configEnv of providerRequiredConfigEnvs(deployed)) {
 			names.add(configEnv)
 		}
 	}
