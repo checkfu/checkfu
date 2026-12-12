@@ -4519,7 +4519,7 @@ it("validates one-time schedules and records scheduled runs", () => {
 					scheduleJson: JSON.stringify({ type: "once", at: Date.parse(at) }),
 					scheduledAt: Date.parse(at),
 				} as const
-				expect(yield* tick(slot)).toEqual({ type: "stop" })
+				expect(yield* tick(slot)).toEqual({ type: "exhausted" })
 				const runs = yield* settledRuns(apiFetch, created.body.id, 1)
 				expect(runs.body).toMatchObject({
 					data: [
@@ -4531,7 +4531,7 @@ it("validates one-time schedules and records scheduled runs", () => {
 					],
 				})
 				// The same slot delivered again starts nothing.
-				expect(yield* tick(slot)).toEqual({ type: "stop" })
+				expect(yield* tick(slot)).toEqual({ type: "exhausted" })
 				expect(
 					yield* executor.startRun({
 						automation_id: AutomationId.make(created.body.id),
