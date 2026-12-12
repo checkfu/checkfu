@@ -31,6 +31,10 @@ import { exportDeterministicOpenApiJson } from "../src/OpenApiExport.ts"
 import { generateSdkFiles } from "../src/SdkTransformer.ts"
 import { buildSurfaceCatalog } from "../src/SurfaceCatalog.ts"
 
+// Each run generates the whole surface and formats it in a child process; package suites share
+// the runner, so a test with several runs needs more than the default five seconds.
+const WHOLE_GENERATION = { timeout: 30_000 }
+
 describe("Cloudflare Forge pipeline", () => {
 	it("generates the Automation project mount schema", () => {
 		const automation = generateApplySchemas().find(({ relativePath }) =>
@@ -1383,7 +1387,7 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(() => buildSurfaceCatalog(collisionForge)).toThrow(/Collision between subgroup/)
 	})
 
-	it("validates generator arguments before running either mode", () => {
+	it("validates generator arguments before running either mode", WHOLE_GENERATION, () => {
 		const repoRoot = mkdtempSync(join(tmpdir(), "checkfu-forge-arguments-"))
 		try {
 			copyFileSync(join(REPO_ROOT, ".oxfmtrc.json"), join(repoRoot, ".oxfmtrc.json"))
@@ -1424,7 +1428,7 @@ describe("Cloudflare Forge pipeline", () => {
 		}
 	})
 
-	it("checks and removes stale files only within generated directories", () => {
+	it("checks and removes stale files only within generated directories", WHOLE_GENERATION, () => {
 		const repoRoot = mkdtempSync(join(tmpdir(), "checkfu-forge-outputs-"))
 		try {
 			copyFileSync(join(REPO_ROOT, ".oxfmtrc.json"), join(repoRoot, ".oxfmtrc.json"))
