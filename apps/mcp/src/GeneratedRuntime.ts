@@ -1,3 +1,4 @@
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import type * as HttpClient from "effect/http/HttpClient"
@@ -27,7 +28,7 @@ export class ApiBinding extends Context.Service<
 	{ readonly fetch: typeof globalThis.fetch }
 >()("@checkfu/mcp/ApiBinding") {}
 
-const CREDENTIAL_HEADERS = ["authorization", "x-api-key"] as const
+const CREDENTIAL_HEADERS = ["authorization", "x-api-key", WORKSPACE_HEADER] as const
 
 export const hasCredential = (headers: Readonly<Record<string, string | undefined>>): boolean =>
 	(headers["x-api-key"] ?? "").length > 0 ||
@@ -47,7 +48,7 @@ export const MAX_TOOL_RESULT_CHARACTERS = 200_000
 const DECODE_SLICE_BYTES = 16_384
 export const TOOL_RESPONSE_TIMEOUT = "60 seconds"
 export const oversizedToolResult = Symbol("oversized tool result")
-const unreadableToolResult = Symbol("unreadable tool result")
+export const unreadableToolResult = Symbol("unreadable tool result")
 
 export const readToolBody = Effect.fn(function* (response: HttpClientResponse.HttpClientResponse) {
 	const reader = yield* Effect.acquireRelease(
