@@ -470,15 +470,11 @@ export const SessionHarnessLive = boundedHarness(
 		const readSessionSnapshot = (sessionId: SessionId) =>
 			Effect.gen(function* () {
 				const stub = sessionClient.forSession(sessionId)
-				const metaRes = yield* Effect.result(stub.getMeta())
-				if (metaRes._tag === "Failure") {
+				const snapshot = yield* stub.getSnapshot()
+				if (snapshot === null || snapshot.details.deleted) {
 					return null
 				}
-				const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
-				if (details.deleted) {
-					return null
-				}
-				return buildSessionViewSnapshot(metaRes.success, state, details)
+				return buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details)
 			}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
 		const pinnedVersion = Effect.fn("TurnExecutor.pinnedVersion")(function* (

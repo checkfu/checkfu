@@ -33,6 +33,7 @@ import type {
 	SessionModelRequestRecord,
 	SessionOutboxItem,
 	SessionOutputRecord,
+	SessionSnapshot,
 	SessionStore,
 	SessionToolConfirmationRecord,
 	SessionUsageSummaryRecord,
@@ -41,7 +42,7 @@ import type {
 const RECOVERY_JOB_KIND = "session_recovery_tick"
 const OUTBOX_FLUSH_JOB_ID = "session:tenant-outbox-flush"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
-const OUTBOX_INITIAL_DELAY_MS = 1000
+const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
 
 export type SessionObjectShape = {
@@ -62,6 +63,7 @@ export type SessionObjectShape = {
 	}) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
 	readonly getMeta: () => Effect.Effect<SessionMeta>
 	readonly getState: () => Effect.Effect<SessionCoreState>
+	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly appendEvent: (input: {
 		readonly eventId: string
@@ -338,6 +340,7 @@ export const SessionDOLive = SessionDO.make(
 					init: (input) => Effect.sync(() => store().initSession(input)),
 					getMeta: () => Effect.sync(() => store().getMeta()),
 					getState: () => Effect.sync(() => store().getState()),
+					getSnapshot: () => Effect.sync(() => store().getSnapshot()),
 					applyAction: (action) =>
 						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 							Effect.promise(async () => {
