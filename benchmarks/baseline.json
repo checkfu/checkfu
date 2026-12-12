@@ -1,14 +1,45 @@
 {
 	"schema_version": 1,
 	"phase": "phase-0",
-	"git_sha": "c60b21021",
-	"measured_at": "2026-12-11T15:00:48.702Z",
+	"git_sha": "03673aff4",
+	"measured_at": "2026-12-12T07:05:00.000Z",
 	"host": {
 		"platform": "darwin",
 		"arch": "arm64",
 		"runtime": "bun-1.4.2"
 	},
-	"workers": [],
+	"workers": [
+		{
+			"name": "ApiWorker",
+			"total_bytes": 3289904,
+			"eager_bytes": 888766,
+			"startup_cpu_ms": 128.28
+		},
+		{
+			"name": "PiHarnessWorker",
+			"total_bytes": 4457223,
+			"eager_bytes": 3358991,
+			"startup_cpu_ms": 356.18
+		},
+		{
+			"name": "CodemodeSandboxWorker",
+			"total_bytes": 914665,
+			"eager_bytes": 914665,
+			"startup_cpu_ms": 37.96
+		},
+		{
+			"name": "TenantWorker",
+			"total_bytes": 757958,
+			"eager_bytes": 757958,
+			"startup_cpu_ms": 82.69
+		},
+		{
+			"name": "RepoWorker",
+			"total_bytes": 685149,
+			"eager_bytes": 685149,
+			"startup_cpu_ms": 118.51
+		}
+	],
 	"stat_walk_50k": {
 		"file_count": 50000,
 		"excluded_dir_files": 2000,

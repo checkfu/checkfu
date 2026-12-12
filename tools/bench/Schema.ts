@@ -10,6 +10,8 @@ const WorkerBundleMetric = Schema.Struct({
 	startup_cpu_ms: NonNegativeNumber,
 })
 
+export type WorkerBundleMetric = typeof WorkerBundleMetric.Type
+
 const StatWalkMetric = Schema.Struct({
 	file_count: NonNegativeInt,
 	excluded_dir_files: NonNegativeInt,

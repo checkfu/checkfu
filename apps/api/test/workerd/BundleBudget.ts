@@ -2,8 +2,9 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, sep } from "node:path"
+import { join, resolve, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { gzipSync } from "node:zlib"
 import * as Schema from "effect/Schema"
 
 const PROBE = fileURLToPath(new URL("./StartupProbe.mjs", import.meta.url))
@@ -18,10 +19,69 @@ export interface BundleMeasurement {
 	readonly eagerBytes: number
 	readonly eagerFiles: ReadonlyArray<string>
 	readonly totalBytes: number
+	readonly gzipBytes: number
 	readonly startupCpuMs: number
 	readonly harnessSources: ReadonlyArray<string>
 	readonly eagerContributors: ReadonlyArray<{ readonly source: string; readonly bytes: number }>
 }
+
+export interface WorkerBundleSpec {
+	readonly name:
+		| "ApiWorker"
+		| "PiHarnessWorker"
+		| "CodemodeSandboxWorker"
+		| "TenantWorker"
+		| "RepoWorker"
+	readonly entry: string
+}
+
+export const WORKER_BUNDLE_SPECS: ReadonlyArray<WorkerBundleSpec> = [
+	{ name: "ApiWorker", entry: "ApiWorker.js" },
+	{ name: "PiHarnessWorker", entry: "SessionHostWorker.js" },
+	{ name: "CodemodeSandboxWorker", entry: "PiCodemodeSandboxWorker.js" },
+	{ name: "TenantWorker", entry: "TenantWorker.js" },
+	{ name: "RepoWorker", entry: "RepoWorker.js" },
+]
+
+export const WorkerBaselineMetricSchema = Schema.Struct({
+	name: Schema.String,
+	total_bytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	eager_bytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	startup_cpu_ms: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+})
+
+export type WorkerBaselineMetric = typeof WorkerBaselineMetricSchema.Type
+
+const BaselineWorkersFileSchema = Schema.fromJsonString(
+	Schema.Struct({
+		workers: Schema.Array(WorkerBaselineMetricSchema),
+	}),
+)
+
+const DEFAULT_BASELINE_PATH = resolve(import.meta.dirname, "../../../../benchmarks/baseline.json")
+
+/**
+ * Loads committed per-Worker cold-start and bundle size baselines from `benchmarks/baseline.json`.
+ */
+export const loadWorkerBaselines = (
+	baselinePath = DEFAULT_BASELINE_PATH,
+): ReadonlyMap<string, WorkerBaselineMetric> => {
+	const parsed = Schema.decodeSync(BaselineWorkersFileSchema)(readFileSync(baselinePath, "utf8"))
+	return new Map(parsed.workers.map((worker) => [worker.name, worker]))
+}
+
+/**
+ * Formats a `BundleMeasurement` into the `benchmarks/baseline.json` `workers[]` entry shape.
+ */
+export const toWorkerBaselineMetric = (
+	name: string,
+	measured: BundleMeasurement,
+): WorkerBaselineMetric => ({
+	name,
+	total_bytes: measured.totalBytes,
+	eager_bytes: measured.eagerBytes,
+	startup_cpu_ms: Math.round(measured.startupCpuMs * 100) / 100,
+})
 
 const probeEnv = (): NodeJS.ProcessEnv => {
 	const { NODE_OPTIONS: _ignored, ...inherited } = process.env
@@ -140,6 +200,9 @@ const probe = async (entry: string, resultFile: string, timeout: number) => {
 const bytes = (files: ReadonlyArray<string>) =>
 	files.reduce((sum, file) => sum + statSync(file).size, 0)
 
+const gzippedBytes = (files: ReadonlyArray<string>) =>
+	files.reduce((sum, file) => sum + gzipSync(readFileSync(file)).byteLength, 0)
+
 export const measureBundle = async (
 	dir: string,
 	entryName: string,
@@ -158,10 +221,12 @@ export const measureBundle = async (
 		const eager = (samples[0]?.loaded ?? [])
 			.filter((url) => url.startsWith(inBundle))
 			.map((url) => fileURLToPath(url))
+		const assetFiles = bundleFiles(root).filter((file) => !file.endsWith(".map"))
 		return {
 			eagerBytes: bytes(eager),
 			eagerFiles: eager.map((file) => file.slice(root.length + 1)).toSorted(),
-			totalBytes: bytes(bundleFiles(root).filter((file) => !file.endsWith(".map"))),
+			totalBytes: bytes(assetFiles),
+			gzipBytes: gzippedBytes(assetFiles),
 			startupCpuMs: Math.min(...samples.map((sample) => sample.cpuMs)),
 			harnessSources: harnessSources(root),
 			eagerContributors: eagerContributors(eager),
@@ -177,7 +242,98 @@ export const WORKER_LIMITS = {
 	startupCpuMs: 650,
 	tenantWorkerBytes: 400 * 1024,
 	repoWorkerBytes: 300 * 1024,
+	baselineByteGrowthRatio: 1.1,
+	baselineCpuGrowthRatio: 2.5,
+	baselineCpuHeadroomMs: 120,
 } as const
+
+export const maxAllowedStartupCpuMs = (baselineCpuMs: number): number =>
+	Math.min(
+		WORKER_LIMITS.startupCpuMs,
+		Math.max(
+			Math.ceil(baselineCpuMs * WORKER_LIMITS.baselineCpuGrowthRatio),
+			Math.ceil(baselineCpuMs + WORKER_LIMITS.baselineCpuHeadroomMs),
+		),
+	)
+
+export const evaluateWorkerBudget = (
+	worker: WorkerBundleSpec["name"],
+	measured: BundleMeasurement,
+	baseline: WorkerBaselineMetric | undefined,
+): ReadonlyArray<string> => {
+	const violations: Array<string> = []
+	if (measured.startupCpuMs > WORKER_LIMITS.startupCpuMs) {
+		violations.push(
+			`${worker}: startupCpuMs ${measured.startupCpuMs.toFixed(1)}ms exceeded hard cap ${WORKER_LIMITS.startupCpuMs}ms.\n${STARTUP_HELP}\n${describeEager(worker, measured)}`,
+		)
+	}
+	if (measured.totalBytes > WORKER_LIMITS.totalBytes) {
+		violations.push(
+			`${worker}: totalBytes ${measured.totalBytes} exceeded hard cap ${WORKER_LIMITS.totalBytes}.\n${TOTAL_BYTES_HELP} ${describeMeasured(worker, measured)}`,
+		)
+	}
+	if (worker === "ApiWorker" && measured.eagerBytes > WORKER_LIMITS.apiEagerBytes) {
+		violations.push(
+			`${worker}: eagerBytes ${measured.eagerBytes} exceeded ${WORKER_LIMITS.apiEagerBytes}. The API runtime must load after startup.\n${describeEager(worker, measured)}`,
+		)
+	}
+	if (worker === "TenantWorker" && measured.gzipBytes > WORKER_LIMITS.tenantWorkerBytes) {
+		violations.push(
+			`${worker}: gzipBytes ${measured.gzipBytes} exceeded lean TenantDO budget ${WORKER_LIMITS.tenantWorkerBytes} (400 KiB).\n${describeEager(worker, measured)}`,
+		)
+	}
+	if (worker === "RepoWorker" && measured.gzipBytes > WORKER_LIMITS.repoWorkerBytes) {
+		violations.push(
+			`${worker}: gzipBytes ${measured.gzipBytes} exceeded lean RepoLineageDO budget ${WORKER_LIMITS.repoWorkerBytes} (300 KiB).\n${describeEager(worker, measured)}`,
+		)
+	}
+	if (worker === "PiHarnessWorker") {
+		if (measured.harnessSources.length === 0) {
+			violations.push(`${worker}: expected harness sources to be bundled in PiHarnessWorker.`)
+		}
+	} else if (worker === "CodemodeSandboxWorker") {
+		if (measured.harnessSources.length === 0) {
+			violations.push(`${worker}: expected pi-codemode sources in CodemodeSandboxWorker.`)
+		}
+		const unexpected = measured.harnessSources.filter(
+			(source) => !source.includes("/@earendil-works/pi-codemode/"),
+		)
+		if (unexpected.length > 0) {
+			violations.push(
+				`${worker}: unexpected non-codemode harness sources:\n${unexpected.join("\n")}`,
+			)
+		}
+	} else if (measured.harnessSources.length > 0) {
+		violations.push(`${HARNESS_SOURCES_HELP}\n${worker}:\n${measured.harnessSources.join("\n")}`)
+	}
+
+	if (baseline === undefined) {
+		violations.push(
+			`${worker}: missing entry in benchmarks/baseline.json workers[]; record its cold-start baseline first.`,
+		)
+		return violations
+	}
+
+	const maxCpuMs = maxAllowedStartupCpuMs(baseline.startup_cpu_ms)
+	if (measured.startupCpuMs > maxCpuMs) {
+		violations.push(
+			`${worker}: startupCpuMs ${measured.startupCpuMs.toFixed(1)}ms regressed past baseline budget ${maxCpuMs}ms (baseline ${baseline.startup_cpu_ms}ms).\n${describeEager(worker, measured)}`,
+		)
+	}
+	const maxEagerBytes = Math.ceil(baseline.eager_bytes * WORKER_LIMITS.baselineByteGrowthRatio)
+	if (measured.eagerBytes > maxEagerBytes) {
+		violations.push(
+			`${worker}: eagerBytes ${measured.eagerBytes} regressed past baseline budget ${maxEagerBytes} (baseline ${baseline.eager_bytes}).\n${describeEager(worker, measured)}`,
+		)
+	}
+	const maxTotalBytes = Math.ceil(baseline.total_bytes * WORKER_LIMITS.baselineByteGrowthRatio)
+	if (measured.totalBytes > maxTotalBytes) {
+		violations.push(
+			`${worker}: totalBytes ${measured.totalBytes} regressed past baseline budget ${maxTotalBytes} (baseline ${baseline.total_bytes}).`,
+		)
+	}
+	return violations
+}
 
 export const HARNESS_SOURCES_HELP =
 	"The API Worker bundled code that belongs to the harness Worker. Import the harness through apps/api/src/Harness/SessionHost.ts, PiCatalog.ts or a type-only import, so the public Worker never loads provider SDKs or Pi."
@@ -197,4 +353,4 @@ export const STARTUP_HELP =
 	"Cloudflare caps global-scope startup at one second (error 10021). In the API Worker sample, CI read about 1.6 times the median upload time, and a past upload read about twice its usual time. The 650 ms CI limit leaves room for variation. Build schemas and layers when the Worker handles a request."
 
 export const describeMeasured = (worker: string, measured: BundleMeasurement): string =>
-	`${worker}: start-up ${Math.round(measured.startupCpuMs)} ms of CPU, ${measured.eagerBytes} bytes loaded at start-up, ${measured.totalBytes} bytes in all.`
+	`${worker}: start-up ${Math.round(measured.startupCpuMs)} ms of CPU, ${measured.eagerBytes} bytes loaded at start-up, ${measured.totalBytes} bytes in all (${measured.gzipBytes} bytes gzip).`
