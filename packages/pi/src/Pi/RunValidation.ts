@@ -133,10 +133,16 @@ export const LIVE_STREAM_LOOP_OPTIONS: StreamLoopDetectorOptions = {
 	minPatternChars: 24,
 }
 
+// A window cut by UTF-16 code units can split a surrogate pair at either end; the halves are not characters.
+const isLoneSurrogate = (ch: string): boolean => {
+	const code = ch.charCodeAt(0)
+	return ch.length === 1 && code >= 0xd8_00 && code <= 0xdf_ff
+}
+
 const hasSufficientPatternDiversity = (gram: string): boolean => {
 	const distinct = new Set<string>()
 	for (const ch of gram) {
-		if (ch.trim().length === 0) {
+		if (ch.trim().length === 0 || isLoneSurrogate(ch)) {
 			continue
 		}
 		distinct.add(ch)
