@@ -40,7 +40,7 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/credentials
 
 </CodeGroup>
 
-An `environment_variable` credential is returned as created, with its `name`, `allowed_hosts` and `send` rule. Every other credential is returned as `static_secret` with its `scope` and `send` rule. Create, update, retrieve, list and archive all use this rule.
+An `environment_variable`, `mcp_oauth` or `api_oauth` credential is returned with its own type, without its secrets. Every other credential is returned as `static_secret` with its `scope` and `send` rule. Create, update, retrieve, list and archive all use this rule.
 
 The token is write-only. To rotate it, update the Credential with `{ token: ... }`. The scope and send rule stay fixed.
 
@@ -143,6 +143,40 @@ If your application already ran OAuth for an MCP server, store its tokens as an 
 The access token, refresh token and client secret are write-only. Reads return `expires_at` for the current access token and the `refresh` settings without secrets. The MCP server URL and refresh settings stay fixed. To replace the tokens, update the Credential with `{ "auth": { "type": "mcp_oauth", "access_token": ..., "expires_at": ..., "refresh_token": ..., "client_secret": ... } }`; send `refresh_token` when the Credential has refresh settings and `client_secret` when its `token_endpoint_auth` is not `none`.
 
 If the token endpoint is unreachable or answers with a server error, the tokens are kept and the next request tries again. If it refuses the refresh token, or an access token without `refresh` expires, requests are refused until you update the Credential with new tokens.
+
+### OAuth tokens for an HTTP API
+
+For an HTTP API such as Google, GitHub or Notion, store the tokens as an `api_oauth` Credential. It takes the same `access_token`, `expires_at` and `refresh` settings as `mcp_oauth`, and a prefix `scope` and optional `send` rule like a `static_secret` Credential. The send rule defaults to `Authorization: Bearer {token}`; `{token}` is the current access token.
+
+```json
+{
+	"auth": {
+		"type": "api_oauth",
+		"scope": { "match": "prefix", "targets": ["https://www.googleapis.com/calendar/v3"] },
+		"access_token": "...",
+		"expires_at": "2027-01-01T00:00:00Z",
+		"refresh": {
+			"refresh_token": "...",
+			"token_endpoint": "https://oauth2.googleapis.com/token",
+			"client_id": "my-app.apps.googleusercontent.com",
+			"client_secret": "...",
+			"token_endpoint_auth": "client_secret_post"
+		}
+	}
+}
+```
+
+Checkfu adds the access token to the agent's HTTP and OpenAPI tool calls under the scope's prefixes, and to workspace commands' requests when the Credential is bound with `machine_credentials`, the same way as a `static_secret` token, and redacts it from what the API returns. It refreshes the token about a minute before `expires_at` and after the API answers `401`. Reads return `scope`, `send`, `expires_at` and the `refresh` settings without secrets. To replace the tokens, update the Credential with `{ "auth": { "type": "api_oauth", "access_token": ..., ... } }`, with the same fields as for `mcp_oauth`. The scope, send rule and refresh settings stay fixed. A scope can only be a prefix: an exact scope names one MCP server URL, which is what `mcp_oauth` is for.
+
+## Sign in to a catalog service
+
+In the dashboard, a catalog service with OAuth sign-in offers it next to its API key form. Sign-in uses your own OAuth app with the vendor:
+
+1. Choose the Vault and select **Show callback URL**.
+2. Register an OAuth app with the vendor, following the steps shown, and give it that callback URL.
+3. Enter the app's client ID and secret and select **Start sign-in**. Approve the access at the vendor.
+
+Checkfu runs the authorization code flow with PKCE, binds it to your dashboard session and to its callback URL, and saves an `api_oauth` Credential scoped to the service's API address with the service's send rule. The client secret is stored with the Credential and used only to refresh its token. When the vendor ends the grant, the Credential asks for a new sign-in.
 
 ## Use a Vault in a Session
 
