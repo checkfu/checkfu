@@ -4,7 +4,7 @@ sidebarTitle: "Configuration"
 description: "The settings a Checkfu deployment reads, and how to change them."
 ---
 
-Export settings in your shell, then deploy. You can also add OpenAI, Anthropic, and OpenRouter keys directly under **Vaults** in the dashboard without redeploying. To change an environment variable later, export the new value and run `checkfu deploy` again for the same stage; `deploy` keeps the stage's API key and stops if the change would delete or replace existing resources.
+Export settings in your shell, then deploy. You can also add a key for OpenAI, Anthropic, OpenRouter, or another [saved-key provider](/concepts/models-and-providers#providers-that-run-with-a-saved-key) directly under **Vaults** in the dashboard without redeploying. To change an environment variable later, export the new value and run `checkfu deploy` again for the same stage; `deploy` keeps the stage's API key and stops if the change would delete or replace existing resources.
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-...

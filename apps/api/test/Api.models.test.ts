@@ -443,6 +443,108 @@ it("auto-binds an unambiguous saved provider credential on agent create and mode
 	}
 })
 
+it("admits an Agent on a catalog provider and takes its turn to the saved credential", async () => {
+	const store = makeProviderCredentialTestStore()
+	const base = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, `${model.provider}:${model.api}`, 1, 1),
+		{ env: { CHECKFU_API_KEY: TEST_API_KEY } },
+	)
+	const layer = base.layer.pipe(
+		Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, store.registry)),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const post = (path: string, body: unknown) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(fetch, {
+								method: "POST",
+								path,
+								headers: AUTH_HEADERS,
+								body,
+							})
+							return { status: res.status, body: yield* Effect.promise(() => res.json()) }
+						})
+					const model = "groq/llama-probe"
+					const unbound = yield* post("/v1/agents", { name: "No key", model })
+					expect(unbound).toMatchObject({ status: 201, body: { model: { id: model } } })
+
+					const saved = yield* post("/v1/provider_credentials", {
+						provider: "groq",
+						display_name: "Team Groq",
+						key: "gsk_test_0001",
+					})
+					expect(saved.status).toBe(201)
+					const credential = (saved.body as { readonly id: string }).id
+
+					const bound = yield* post("/v1/agents", { name: "Fast", model })
+					expect(bound).toMatchObject({
+						status: 201,
+						body: { model: { id: model, provider_credential_id: credential } },
+					})
+					const wrongProvider = yield* post("/v1/agents", {
+						name: "Mismatch",
+						model: { id: "mistral/mistral-probe", provider_credential_id: credential },
+					})
+					expect(wrongProvider.status).toBe(400)
+					expect(JSON.stringify(wrongProvider.body)).toContain(
+						"credential for the model's provider",
+					)
+					expect((yield* post("/v1/agents", { name: "Unknown", model: "nope/model" })).status).toBe(
+						400,
+					)
+
+					const env = yield* post("/v1/environments", { name: "Default" })
+					const run = (agent: unknown) =>
+						Effect.gen(function* () {
+							const session = yield* post("/v1/sessions", {
+								agent: (agent as { readonly id: string }).id,
+								environment_id: (env.body as { readonly id: string }).id,
+								initial_events: [{ type: "user.message", content: [{ type: "text", text: "Hi" }] }],
+							})
+							expect(session.status).toBe(201)
+							const id = (session.body as { readonly id: string }).id
+							yield* Effect.gen(function* () {
+								const res = yield* sendRequest(fetch, {
+									method: "GET",
+									path: `/v1/sessions/${id}`,
+									headers: AUTH_HEADERS,
+								})
+								return (yield* Effect.promise(() => res.json())) as { readonly status: string }
+							}).pipe(
+								Effect.repeat({
+									schedule: Schedule.spaced("5 millis"),
+									times: 400,
+									until: (current) => current.status === "idle",
+								}),
+							)
+							const events = yield* sendRequest(fetch, {
+								method: "GET",
+								path: `/v1/sessions/${id}/events`,
+								headers: AUTH_HEADERS,
+							})
+							return JSON.stringify(yield* Effect.promise(() => events.json()))
+						})
+					const withoutKey = yield* run(unbound.body)
+					expect(withoutKey).toContain("missing_api_key_error")
+					expect(withoutKey).toContain(credential)
+					expect(withoutKey).toContain("model.provider_credential_id")
+					const withKey = yield* run(bound.body)
+					// This in-memory host has no credential store. The turn reaches the saved
+					// credential without asking for a deployment key.
+					expect(withKey).toContain("model_credential_unavailable")
+					expect(withKey).not.toContain("missing_api_key_error")
+				}).pipe(Effect.provide(layer)),
+			),
+		)
+	} finally {
+		await base.closeAll()
+		store.close()
+	}
+}, 20_000)
+
 it("scopes GET /v1/models saved credentials to the current workspace and enriches missing-credential turn errors", async () => {
 	const store = makeProviderCredentialTestStore()
 	const base = makePiDurableTestLayer(
@@ -635,6 +737,8 @@ it.effect("plans the API Worker's provider list from the harness env without its
 					ConfigProvider.fromUnknown({
 						ANTHROPIC_API_KEY: "sk-anthropic-plan",
 						DEEPSEEK_API_KEY: "deepseek-plan",
+						// A catalog provider runs with saved credentials, so its key is not read.
+						GROQ_API_KEY: "gsk-plan",
 						CHECKFU_PROVIDER_SECRET_LAB: secret,
 						[CUSTOM_PROVIDERS_ENV]: JSON.stringify({
 							lab: {

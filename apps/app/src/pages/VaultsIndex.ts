@@ -15,7 +15,7 @@ import {
 	isProvider,
 	listProviderCredentials,
 	Provider,
-	providerNames,
+	providerName,
 	deleteProviderCredential,
 } from "../model-provider-credentials.ts"
 import { Catalog } from "./Catalog.ts"
@@ -219,7 +219,7 @@ export const ProviderCredentialsPanel = Html.component({
 								h.p
 									.attrs({ id: "revoke-provider-description", ...sx(styles.confirmText) })
 									.children(
-										`Revoke ${target.display_name} for ${providerNames[target.provider]}? Credential ID ${target.id}. Every Agent version that uses it, including those pinned by existing Sessions, will lose access.`,
+										`Revoke ${target.display_name} for ${providerName(target.provider)}? Credential ID ${target.id}. Every Agent version that uses it, including those pinned by existing Sessions, will lose access.`,
 									),
 								!inventoryReady
 									? h.p

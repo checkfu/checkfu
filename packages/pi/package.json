@@ -11,6 +11,7 @@
 		"./session-protocol": "./src/Host/SessionProtocol.ts",
 		"./providers": "./src/Host/Providers.ts",
 		"./provider-runtime": "./src/Host/ProviderRuntime.ts",
+		"./catalog-providers": "./src/Providers/CatalogProviders.ts",
 		"./usage": "./src/Host/Usage.ts",
 		"./openapi": "./src/Host/OpenApi.ts",
 		"./mcp": "./src/Host/Mcp.ts",

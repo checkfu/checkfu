@@ -167,11 +167,13 @@ export const loadProviderEnv = (
 ): Effect.Effect<Readonly<Record<string, string | undefined>>> =>
 	Effect.gen(function* () {
 		const entries: Array<readonly [string, string | undefined]> = []
-		for (const secretEnv of providerRequiredSecretEnvs(providers)) {
+		// Catalog providers run with saved credentials, so a deployment binds no key for them.
+		const deployed = providers.filter(({ source }) => source !== "catalog")
+		for (const secretEnv of providerRequiredSecretEnvs(deployed)) {
 			const secret = yield* optionalSecret(secretEnv)
 			entries.push([secretEnv, secret === null ? undefined : Redacted.value(secret)])
 		}
-		for (const configEnv of providerRequiredConfigEnvs(providers)) {
+		for (const configEnv of providerRequiredConfigEnvs(deployed)) {
 			const value = yield* optionalConfigString(configEnv)
 			entries.push([configEnv, value ?? undefined])
 		}
