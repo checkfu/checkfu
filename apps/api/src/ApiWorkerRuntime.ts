@@ -245,6 +245,8 @@ const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 	]),
 )
 
+const AutomationModelRuntimeLive = AutomationModelLive.pipe(Layer.provide(TenantClientLive))
+
 const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 	Layer.provide([
 		AutomationClientRuntimeLive,
@@ -256,7 +258,7 @@ const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 		AutomationHttpRuntimeLive,
 		AutomationCatalogPollRuntimeLive,
 		WorkflowCodeLive,
-		AutomationModelLive,
+		AutomationModelRuntimeLive,
 		WorkflowOutputsLive,
 		AutomationResourcesRuntimeLive,
 		AutomationToolRuntimeLive,
@@ -298,7 +300,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	WorkflowOutputsLive,
 	AutomationHttpRuntimeLive,
 	AutomationCatalogPollRuntimeLive,
-	AutomationModelLive,
+	AutomationModelRuntimeLive,
 	AutomationResourcesRuntimeLive,
 	AutomationToolRuntimeLive,
 	SystemOneJudgmentRuntimeLive,

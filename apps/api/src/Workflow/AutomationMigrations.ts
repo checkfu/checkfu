@@ -56,4 +56,9 @@ export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS run_details (id INTEGER PRIMARY KEY CHECK (id = 1), automation_version INTEGER NOT NULL DEFAULT 1, trigger_type TEXT NOT NULL DEFAULT 'manual', delivery_body TEXT, delivery_sealed INTEGER NOT NULL DEFAULT 0, delivery_erased INTEGER NOT NULL DEFAULT 0, cancel_requested INTEGER NOT NULL DEFAULT 0, position_json TEXT NOT NULL DEFAULT '{}', progress_json TEXT NOT NULL DEFAULT '{}', recovery_json TEXT)",
 		],
 	},
+	{
+		version: 3,
+		name: "drop_dead_run_traces",
+		statements: ["DROP TABLE IF EXISTS run_traces"],
+	},
 ]
