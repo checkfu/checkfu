@@ -1057,10 +1057,73 @@
 						},
 						"required": ["type"],
 						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["browser_toolset"]
+							},
+							"default_config": {
+								"type": "object",
+								"properties": {
+									"enabled": {
+										"type": "boolean",
+										"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+									},
+									"permission_policy": {
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["always_allow", "always_ask"]
+											}
+										},
+										"required": ["type"],
+										"additionalProperties": false
+									}
+								},
+								"additionalProperties": false,
+								"description": "Defaults for the browser tools. Named configs can override enabled and permission_policy independently. The browser tool is enabled and runs without confirmation by default. request_browser_handoff always waits for the person, whatever its permission_policy."
+							},
+							"configs": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"name": {
+											"type": "string",
+											"enum": ["browser", "request_browser_handoff"]
+										},
+										"enabled": {
+											"type": "boolean",
+											"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+										},
+										"permission_policy": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["always_allow", "always_ask"]
+												}
+											},
+											"required": ["type"],
+											"additionalProperties": false
+										}
+									},
+									"required": ["name"],
+									"additionalProperties": false
+								},
+								"maxItems": 2
+							}
+						},
+						"required": ["type"],
+						"additionalProperties": false
 					}
 				]
 			},
-			"maxItems": 105,
+			"maxItems": 106,
 			"description": "Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom)."
 		},
 		"skills": {

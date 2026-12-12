@@ -204,6 +204,8 @@ import {
 	WebhookId,
 	WebhookUrl,
 	AgentToolset,
+	BROWSER_TOOL_NAMES,
+	BrowserToolset,
 	BUILTIN_TOOL_NAMES,
 	BUILTIN_TOOL_SERVER,
 	CustomTool,
@@ -858,12 +860,25 @@ const AgentToolsetInput = Schema.Struct({
 	),
 })
 
+const BrowserToolsetInput = Schema.Struct({
+	...BrowserToolset.fields,
+	configs: Schema.optionalKey(
+		BrowserToolset.fields.configs.schema.check(
+			distinct(
+				(config: { readonly name: string }) => config.name,
+				(name) => `A browser_toolset configures "${name}" twice.`,
+			),
+		),
+	),
+})
+
 /** Schema for a single tool or toolset declaration accepted when creating or updating an agent. */
 export const AgentToolInput = Schema.Union([
 	McpToolsetInput,
 	CustomToolInput,
 	OpenApiToolsetInput,
 	AgentToolsetInput,
+	BrowserToolsetInput,
 ])
 /** Decoded type for a single agent tool or toolset input declaration. */
 export type AgentToolInput = typeof AgentToolInput.Type
@@ -896,7 +911,26 @@ const AgentToolsInput = Schema.Array(AgentToolInput).check(
 			tools.filter((tool) => tool.type === "agent_toolset").length <= 1 ||
 			"An agent has at most one agent_toolset entry.",
 	),
-	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 1),
+	Schema.makeFilter(
+		(tools: ReadonlyArray<AgentToolInput>) =>
+			tools.filter((tool) => tool.type === "browser_toolset").length <= 1 ||
+			"An agent has at most one browser_toolset entry.",
+	),
+	Schema.makeFilter((tools: ReadonlyArray<AgentToolInput>) => {
+		if (!tools.some((tool) => tool.type === "browser_toolset")) {
+			return true
+		}
+		const taken = tools.find(
+			(tool) =>
+				tool.type === "custom" && (BROWSER_TOOL_NAMES as ReadonlyArray<string>).includes(tool.name),
+		)
+		return (
+			taken === undefined ||
+			taken.type !== "custom" ||
+			`A custom tool cannot be named "${taken.name}" on an agent with a browser_toolset.`
+		)
+	}),
+	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 2),
 )
 
 /** HTTP API middleware enforcing payload size limits on memory endpoints. */

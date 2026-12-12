@@ -1048,6 +1048,71 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
+	it("accepts one browser_toolset, keeps it on the agent, and refuses the ones that cannot work", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const toolset = {
+					type: "browser_toolset",
+					configs: [{ name: "browser", permission_policy: { type: "always_ask" } }],
+				}
+				interface Body {
+					readonly replies_only?: boolean
+					readonly tools?: ReadonlyArray<unknown>
+				}
+				const create = (body: Body) =>
+					call("POST", "/v1/agents", { name: "Browser", model: "gpt-4o-mini", ...body })
+				const expectRefused = (body: Body, text: string) =>
+					Effect.gen(function* () {
+						const result = yield* create(body)
+						expect(result.status).toBe(400)
+						expect(JSON.stringify(result.body)).toContain(text)
+					})
+				const agent = yield* create({ tools: [toolset, { type: "agent_toolset" }] })
+				expect(agent).toMatchObject({
+					status: 201,
+					body: { tools: [toolset, { type: "agent_toolset" }] },
+				})
+				expect(yield* create({ tools: [{ type: "browser_toolset" }] })).toMatchObject({
+					status: 201,
+				})
+				yield* expectRefused({ tools: [toolset, toolset] }, "at most one browser_toolset")
+				yield* expectRefused(
+					{ tools: [{ type: "browser_toolset", configs: [{ name: "click" }] }] },
+					"request_browser_handoff",
+				)
+				yield* expectRefused(
+					{
+						tools: [
+							{
+								type: "browser_toolset",
+								configs: [
+									{ name: "browser", enabled: false },
+									{ name: "browser", enabled: true },
+								],
+							},
+						],
+					},
+					"twice",
+				)
+				yield* expectRefused(
+					{
+						tools: [
+							{ type: "browser_toolset" },
+							{
+								type: "custom",
+								name: "browser",
+								description: "Mine",
+								input_schema: { type: "object", properties: {} },
+							},
+						],
+					},
+					"cannot be named",
+				)
+				yield* expectRefused({ replies_only: true, tools: [toolset] }, "replies_only")
+			}),
+		)
+	}, 30_000)
+
 	it("validates built-in tool configurations and retains them across harness changes", async () => {
 		await world((call) =>
 			Effect.gen(function* () {

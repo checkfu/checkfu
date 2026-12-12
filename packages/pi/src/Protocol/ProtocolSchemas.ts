@@ -3,6 +3,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as IpNetwork from "effect/net/IpNetwork"
 import * as NetAddress from "effect/net/NetAddress"
+import { BROWSER_TOOL_NAMES } from "./BrowserTools.ts"
 import { BUILTIN_TOOL_NAMES, BuiltinToolName } from "./BuiltinTools.ts"
 import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER } from "./Limits.ts"
 
@@ -442,11 +443,27 @@ const AgentToolset = Schema.Struct({
 	),
 })
 
-const AgentTool = Schema.Union([McpToolset, CustomTool, OpenApiToolset, AgentToolset])
+const BrowserToolset = Schema.Struct({
+	type: Schema.Literal("browser_toolset"),
+	default_config: Schema.optionalKey(PermissionConfig),
+	configs: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({ name: Schema.Literals(BROWSER_TOOL_NAMES), ...PermissionConfig.fields }),
+		).check(Schema.isMaxLength(BROWSER_TOOL_NAMES.length)),
+	),
+})
+
+const AgentTool = Schema.Union([
+	McpToolset,
+	CustomTool,
+	OpenApiToolset,
+	AgentToolset,
+	BrowserToolset,
+])
 export type AgentTool = typeof AgentTool.Type
 
 export const AgentTools = Schema.Array(AgentTool).check(
-	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 1),
+	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 2),
 )
 
 export type SessionPreviewType = "agent.message" | "agent.thinking"

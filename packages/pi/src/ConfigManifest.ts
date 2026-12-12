@@ -200,6 +200,15 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		description: "Published Linux sandbox container image reference for SessionSandbox.",
 	},
 	{
+		name: "CHECKFU_BROWSER_ENABLED",
+		kind: "var",
+		required: false,
+		category: "deploy",
+		workers: ["PiHarnessWorker"],
+		description:
+			"Set to true to bind Browser Run and a Worker Loader for agents with a browser_toolset. Needs the Workers Paid plan.",
+	},
+	{
 		name: "CHECKFU_MACHINE_IDLE",
 		kind: "var",
 		required: false,

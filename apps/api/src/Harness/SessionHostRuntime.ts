@@ -8,6 +8,7 @@ import { mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { makeCloudflareDecisionGateway } from "../Judgment/CloudflareDecision.ts"
+import { piBrowserBindingProps } from "../Pi/PiBrowserBindings.ts"
 import { makePiModelImageSupport } from "../Pi/PiModelImageSupport.ts"
 import { piHarnessAiBindingProps } from "../Pi/PiModels.ts"
 import { PiSession, PiSessionLive } from "../Pi/PiSession.do.ts"
@@ -25,10 +26,12 @@ import { SessionHostWorker } from "./SessionHost.ts"
 
 export const sessionHostWorkerEnvProps = Effect.gen(function* () {
 	const aiProps = yield* piHarnessAiBindingProps
+	const browserProps = yield* piBrowserBindingProps
 	return {
 		...aiProps,
 		env: {
 			...aiProps.env,
+			...browserProps.env,
 			...(yield* mcpLocalRuntimeEnv),
 			...(yield* turnTelemetryWorkerEnv),
 			...(yield* vaultEncryptionEnv),
