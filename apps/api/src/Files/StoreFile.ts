@@ -91,6 +91,18 @@ export const makeStoreFile = Effect.gen(function* () {
 		const open = options?.contentAddressed === true ? (existing?.open_reservation ?? 0) : 0
 		const reservation =
 			existing !== null && existing.status === "ready" ? null : open || (yield* reserve)
+		const releaseReservation = (reserved: number) =>
+			Effect.gen(function* () {
+				const expired = yield* tenant
+					.expireFileReservation(id, reserved)
+					.pipe(Effect.catchDefect(() => Effect.succeed(false)))
+				if (expired) {
+					yield* store.release(id, reserved).pipe(
+						Effect.ignore,
+						Effect.catchDefect(() => Effect.void),
+					)
+				}
+			})
 		const written = yield* (
 			reservation === null
 				? store.measure(file.body)
@@ -103,14 +115,18 @@ export const makeStoreFile = Effect.gen(function* () {
 				FileSizeMismatch: ({ declared, received }) =>
 					Effect.succeed<StoreFileOutcome>({ _tag: "SizeMismatch", declared, received }),
 			}),
+			Effect.onError(() => (reservation === null ? Effect.void : releaseReservation(reservation))),
 		)
 		if (written._tag !== "Written") {
+			if (reservation !== null) {
+				yield* releaseReservation(reservation)
+			}
 			return written
 		}
 		const { bytes } = written
 		if (bytes.size !== file.size) {
 			if (reservation !== null) {
-				yield* store.release(id, reservation).pipe(Effect.ignore)
+				yield* releaseReservation(reservation)
 			}
 			const mismatch: StoreFileOutcome = {
 				_tag: "SizeMismatch",
@@ -123,31 +139,36 @@ export const makeStoreFile = Effect.gen(function* () {
 			yield* options
 				.verify(bytes)
 				.pipe(
-					Effect.tapError(() =>
-						reservation === null ? Effect.void : store.release(id, reservation).pipe(Effect.ignore),
+					Effect.onError(() =>
+						reservation === null ? Effect.void : releaseReservation(reservation),
 					),
 				)
 		}
 		if (reservation !== null) {
-			yield* options?.beforeCommit ?? Effect.void
-			const created = yield* tenant.createFile({
-				id,
-				workspace_id: workspaceId,
-				reservation,
-				filename: file.filename,
-				content_type: file.content_type,
-				size: bytes.size,
-				sha256: bytes.sha256,
-				origin_session_id: origin?.session_id ?? "",
-				origin_turn: origin?.turn ?? 0,
-				origin_path: origin?.path ?? "",
-				expires_in_seconds: file.expires_in_seconds ?? 0,
-				internal: file.internal ?? false,
-			})
+			if (options?.beforeCommit !== undefined) {
+				yield* options.beforeCommit.pipe(Effect.onError(() => releaseReservation(reservation)))
+			}
+			const created = yield* tenant
+				.createFile({
+					id,
+					workspace_id: workspaceId,
+					reservation,
+					filename: file.filename,
+					content_type: file.content_type,
+					size: bytes.size,
+					sha256: bytes.sha256,
+					origin_session_id: origin?.session_id ?? "",
+					origin_turn: origin?.turn ?? 0,
+					origin_path: origin?.path ?? "",
+					expires_in_seconds: file.expires_in_seconds ?? 0,
+					internal: file.internal ?? false,
+				})
+				.pipe(Effect.onError(() => releaseReservation(reservation)))
 			if (created.status === "reservation_lapsed") {
 				return busy
 			}
 			if (created.status === "origin_incomplete") {
+				yield* releaseReservation(reservation)
 				return yield* Effect.die(new Error(`File ${id} origin is incomplete.`))
 			}
 			if (created.status === "created") {

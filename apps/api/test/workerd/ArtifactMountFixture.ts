@@ -29,7 +29,12 @@ import { TenantClient } from "../../src/Tenant/TenantClient.ts"
 import type { TenantClientService } from "../../src/Tenant/TenantClient.ts"
 import type { TenantArtifactRecord } from "../../src/Tenant/TenantResourceStore.ts"
 import { makeArtifactMount } from "../../src/Workspace/ArtifactMount.ts"
-import { measureStaging, qualifyConditionalPut } from "./ArtifactStagingMeasurement.ts"
+import {
+	measureStaging,
+	qualifyConditionalPut,
+	verifyArtifactOwnershipInWorkerd,
+	verifyStoreFileAndPurgeInWorkerd,
+} from "./ArtifactStagingMeasurement.ts"
 
 const mountReadChunkBytes = 256 * 1024
 const smallFileBytes = 32 * 1024
@@ -416,6 +421,12 @@ export default ArtifactMountTestWorker.make(
 				}
 				if (path === "/staging/qualify") {
 					return HttpServerResponse.jsonUnsafe(yield* qualifyConditionalPut(bucket))
+				}
+				if (path === "/staging/ownership-concurrency") {
+					return HttpServerResponse.jsonUnsafe(yield* verifyArtifactOwnershipInWorkerd(bucket))
+				}
+				if (path === "/staging/store-file-and-purge") {
+					return HttpServerResponse.jsonUnsafe(yield* verifyStoreFileAndPurgeInWorkerd(bucket))
 				}
 				const [, route, fileCount, distribution, strategy, extra] = path.split("/")
 				if (

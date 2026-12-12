@@ -5,6 +5,7 @@ import { DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Cause from "effect/Cause"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
@@ -639,9 +640,26 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						const reserved = yield* tenant.reserveArtifactV2({ id, workspace_id: workspaceId })
 						if (reserved.status === "reserved") {
 							reservation = reserved.reservation
-							yield* stage(id, null, reservation)
-							yield* copyIn(id, resolved, reservation)
-							yield* stage(id, built, reservation)
+							const releaseReservation = Effect.gen(function* () {
+								const expired = yield* tenant
+									.expireArtifactReservationV2(id, reservation)
+									.pipe(Effect.catchDefect(() => Effect.succeed(false)))
+								if (expired) {
+									yield* store.release(id, reservation).pipe(
+										Effect.ignore,
+										Effect.catchDefect(() => Effect.void),
+									)
+								}
+							})
+							yield* Effect.gen(function* () {
+								yield* stage(id, null, reservation)
+								yield* copyIn(id, resolved, reservation)
+								yield* stage(id, built, reservation)
+							}).pipe(
+								Effect.onError((cause) =>
+									Cause.hasDies(cause) ? Effect.void : releaseReservation,
+								),
+							)
 						}
 					}
 					const created = yield* tenant.createArtifactV2({

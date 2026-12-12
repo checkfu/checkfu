@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto"
+import { FileId } from "@checkfu/domain/File"
 import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "vitest"
 import * as Clock from "effect/Clock"
@@ -11,8 +13,10 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Stream from "effect/Stream"
 import type { ByteRange } from "../src/Files/ByteRange.ts"
 import { FileStore, FileStoreError } from "../src/Files/FileStore.ts"
+import { makeStoreFile } from "../src/Files/StoreFile.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { DEFAULT_STORAGE_SCOPE as SCOPE } from "../src/Placement.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	TEST_RUNTIME,
@@ -67,6 +71,7 @@ const withFiles = <A>(
 	}) => Effect.Effect<A>,
 	beforePut: (reservation: number) => Effect.Effect<void> = () => Effect.void,
 	now?: () => number,
+	beforePurge?: (id: string) => Effect.Effect<void, FileStoreError>,
 ) => {
 	const { layer, closeAll, fileStore } = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "ok", 1, 1),
@@ -95,6 +100,10 @@ const withFiles = <A>(
 						...storage,
 						put: (id, reservation, body, size) =>
 							Effect.andThen(beforePut(reservation), storage.put(id, reservation, body, size)),
+						purge: (id) =>
+							beforePurge === undefined
+								? storage.purge(id)
+								: Effect.andThen(beforePurge(id), storage.purge(id)),
 						content: (id, range) =>
 							Effect.gen(function* () {
 								const transfer = { range, size: 0 }
@@ -617,4 +626,112 @@ describe("Files API", () => {
 				expect((yield* json<FileBody>(retried)).sha256).toBe(sha256(data))
 			}),
 		))
+
+	it("releases R2 bytes and expires reservations when StoreFile aborts in beforeCommit, verify, or size mismatch", async () => {
+		const { layer, closeAll, fileStore } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const tenants = yield* TenantClient
+					const storage = yield* FileStore
+					const released: Array<readonly [string, number]> = []
+					const expired: Array<readonly [string, number]> = []
+					const storeFile = yield* makeStoreFile.pipe(
+						Effect.provideService(FileStore, {
+							...storage,
+							release: (fileId, reservation) =>
+								Effect.tap(storage.release(fileId, reservation), () =>
+									Effect.sync(() => {
+										released.push([fileId, reservation])
+									}),
+								),
+						}),
+						Effect.provideService(TenantClient, {
+							...tenants,
+							forTenant: (workspaceId) => {
+								const inner = tenants.forTenant(workspaceId)
+								return {
+									...inner,
+									expireFileReservation: (fileId, reservation) =>
+										Effect.tap(inner.expireFileReservation(fileId, reservation), () =>
+											Effect.sync(() => {
+												expired.push([fileId, reservation])
+											}),
+										),
+								}
+							},
+						}),
+					)
+					const body = bytesOf(32)
+					const newFile = (id: FileId, size = body.byteLength) => ({
+						id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						filename: "a.bin",
+						content_type: "application/octet-stream",
+						origin: null,
+						body: Stream.make(body),
+						size,
+					})
+					const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
+
+					const beforeId = FileId.make("file_abort_before_commit_01")
+					const beforeExit = yield* Effect.exit(
+						storeFile(newFile(beforeId), { beforeCommit: Effect.fail("aborted" as const) }),
+					)
+					expect(beforeExit._tag).toBe("Failure")
+					expect(fileStore.objects.size).toBe(0)
+					expect((yield* tenant.getFile(beforeId))?.open_reservation).toBe(0)
+					expect(released).toContainEqual([beforeId, 1])
+					expect(expired).toContainEqual([beforeId, 1])
+
+					const verifyId = FileId.make("file_abort_verify_00000001")
+					const verifyExit = yield* Effect.exit(
+						storeFile(newFile(verifyId), { verify: () => Effect.fail("invalid" as const) }),
+					)
+					expect(verifyExit._tag).toBe("Failure")
+					expect(fileStore.objects.size).toBe(0)
+					expect((yield* tenant.getFile(verifyId))?.open_reservation).toBe(0)
+					expect(expired).toContainEqual([verifyId, 1])
+
+					const mismatchId = FileId.make("file_abort_size_mismatch_01")
+					const mismatch = yield* storeFile(newFile(mismatchId, body.byteLength + 1))
+					expect(mismatch._tag).toBe("SizeMismatch")
+					expect(fileStore.objects.size).toBe(0)
+					expect((yield* tenant.getFile(mismatchId))?.open_reservation).toBe(0)
+					expect(expired).toContainEqual([mismatchId, 1])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("retries a transient FileStoreError in the background when deleting a file", () => {
+		let purgeAttempts = 0
+		return withFiles(
+			({ call, upload, store }) =>
+				Effect.gen(function* () {
+					const file = yield* json<FileBody>(yield* upload("filename=retry.bin", bytesOf(64)))
+					expect(store.objects.size).toBe(1)
+					const deleted = yield* call("DELETE", `/v1/files/${file.id}`)
+					expect(deleted.status).toBe(200)
+					for (let wait = 0; wait < 100 && store.objects.size > 0; wait += 1) {
+						yield* Effect.sleep("20 millis")
+					}
+					expect(purgeAttempts).toBeGreaterThanOrEqual(3)
+					expect(store.objects.size).toBe(0)
+				}),
+			undefined,
+			undefined,
+			() =>
+				Effect.suspend(() => {
+					purgeAttempts += 1
+					return purgeAttempts < 3
+						? Effect.fail(new FileStoreError({ cause: "transient purge error" }))
+						: Effect.void
+				}),
+		)
+	})
 })

@@ -8,14 +8,17 @@ import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Mime from "effect/http/Mime"
 import * as Multipart from "effect/http/Multipart"
 import * as Option from "effect/Option"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
 import { contentRange, matchesETag, requestedRange } from "../Files/ByteRange.ts"
 import { FileCleanup } from "../Files/FileBytesLive.ts"
 import { FileStore, FileStoreError } from "../Files/FileStore.ts"
@@ -211,15 +214,47 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 				}
 			})
 
-		const purgeBestEffort = (id: string) =>
+		const scheduleBackgroundPurge = (workspaceId: WorkspaceId, id: string) => {
+			const retryLoop = Effect.gen(function* () {
+				const current = yield* tenants
+					.forTenant(workspaceId)
+					.getFile(id)
+					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				if (current === null || current.status !== "deleted") {
+					return
+				}
+				yield* FileCleanup.purge(store, id).pipe(
+					Effect.retry(
+						Schedule.recurs(200).pipe(
+							Schedule.addDelay(() => Effect.succeed("20 millis" as const)),
+						),
+					),
+					Effect.catchTag("FileStoreError", (error) =>
+						Effect.logError("File bytes purge failed after retries", { file_id: id, error }),
+					),
+				)
+			}).pipe(Effect.ignore)
+			return Effect.gen(function* () {
+				const fiber = yield* Effect.forkDetach(retryLoop)
+				yield* retainInWorkerContext(Fiber.await(fiber).pipe(Effect.asVoid))
+			})
+		}
+
+		const purgeWithRetry = (workspaceId: WorkspaceId, id: string) =>
 			FileCleanup.purge(store, id).pipe(
 				Effect.catchTag("FileStoreError", (error) =>
-					Effect.logError("File bytes purge failed", { file_id: id, error }),
+					Effect.andThen(
+						Effect.logError("File bytes purge failed; scheduling retry", { file_id: id, error }),
+						scheduleBackgroundPurge(workspaceId, id),
+					),
 				),
 			)
 
-		const expireFile = (tenant: TenantStub, record: TenantFileRecord, workspaceId: WorkspaceId) =>
-			Effect.gen(function* () {
+		const expireFile = (tenant: TenantStub, record: TenantFileRecord, workspaceId: WorkspaceId) => {
+			let deleteAttempted = false
+			let purgeHandled = false
+			return Effect.gen(function* () {
+				deleteAttempted = true
 				const deleted = yield* tenant.deleteFile(record.id)
 				const deletedAt = deleted?.updated_at ?? record.updated_at
 				if (!record.internal) {
@@ -229,8 +264,18 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					)
 					yield* publishDeleted(record.id, workspaceId, deletedAt)
 				}
-				yield* purgeBestEffort(record.id)
-			})
+				yield* purgeWithRetry(workspaceId, record.id)
+				purgeHandled = true
+			}).pipe(
+				Effect.ensuring(
+					Effect.suspend(() =>
+						deleteAttempted && !purgeHandled
+							? scheduleBackgroundPurge(workspaceId, record.id)
+							: Effect.void,
+					),
+				),
+			)
+		}
 
 		const requireReady = (id: FileId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -401,14 +446,31 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 					) {
 						return yield* reject(404, `File ${id} not found.`)
 					}
-					if (state.status !== "deleted") {
-						const deleted = yield* tenant.deleteFile(id)
-						const deletedAt = deleted?.updated_at ?? state.updated_at
-						yield* tenant.recordListingRows([fileDeletedListingRow(id, workspaceId, deletedAt)], [])
-						yield* publishDeleted(id, workspaceId, deletedAt)
-					}
-					yield* purgeBestEffort(id)
-					return { id, type: "file_deleted" as const }
+					let deleteAttempted = state.status === "deleted"
+					let purgeHandled = false
+					return yield* Effect.gen(function* () {
+						if (state.status !== "deleted") {
+							deleteAttempted = true
+							const deleted = yield* tenant.deleteFile(id)
+							const deletedAt = deleted?.updated_at ?? state.updated_at
+							yield* tenant.recordListingRows(
+								[fileDeletedListingRow(id, workspaceId, deletedAt)],
+								[],
+							)
+							yield* publishDeleted(id, workspaceId, deletedAt)
+						}
+						yield* purgeWithRetry(workspaceId, id)
+						purgeHandled = true
+						return { id, type: "file_deleted" as const }
+					}).pipe(
+						Effect.ensuring(
+							Effect.suspend(() =>
+								deleteAttempted && !purgeHandled
+									? scheduleBackgroundPurge(workspaceId, id)
+									: Effect.void,
+							),
+						),
+					)
 				}).pipe(handled),
 			)
 	}),

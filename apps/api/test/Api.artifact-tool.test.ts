@@ -741,10 +741,63 @@ describe("An artifact the agent saves", () => {
 					expect(interrupted.status).toBe(200)
 				}).pipe(Effect.ensuring(Effect.sync(resume.resolve)))
 				expect(yield* Fiber.join(saving)).toBe("The turn is no longer running.")
+				expect(fileStore.objects.size).toBe(0)
 				const listed = yield* json<{ data: ReadonlyArray<unknown> }>(
 					yield* request(apiFetch, "GET", "/v1/files"),
 				)
 				expect(listed.data).toEqual([])
+			}),
+		))
+
+	it("releases staged artifact objects and expires the reservation when a session save stops or fails before commit", () =>
+		withSessions((apiFetch, { createSession, artifactStore, workspaceFiles, save }) =>
+			Effect.gen(function* () {
+				const session = yield* createSession
+				workspaceFiles(session.id).set("/workspace/out/a.txt", "artifact bytes")
+				const ids = yield* captureIds(
+					session.id,
+					"Interrupted",
+					"/workspace/out",
+					"a.txt",
+					"artifact bytes",
+				)
+				let stages = 0
+				artifactStore.setAfterStage(
+					Effect.suspend(() => {
+						stages += 1
+						return stages === 2
+							? request(apiFetch, "POST", `/v1/sessions/${session.id}/events`, {
+									events: [{ type: "user.interrupt" }],
+								}).pipe(Effect.asVoid)
+							: Effect.void
+					}),
+				)
+				const stoppedResult = yield* save(session.id, "Interrupted", "/workspace/out").pipe(
+					Effect.ensuring(Effect.sync(() => artifactStore.setAfterStage(Effect.void))),
+				)
+				expect(stoppedResult).toBe("The turn is no longer running.")
+				expect(artifactStore.objects.size).toBe(0)
+				const tenants = yield* TenantClient
+				const stoppedRecord = yield* tenants.getArtifactById(ids.artifact)
+				expect(stoppedRecord?.open_reservation ?? 0).toBe(0)
+
+				const session2 = yield* createSession
+				workspaceFiles(session2.id).set("/workspace/out/b.txt", "stage failure bytes")
+				const failIds = yield* captureIds(
+					session2.id,
+					"FailedStage",
+					"/workspace/out",
+					"b.txt",
+					"stage failure bytes",
+				)
+				artifactStore.setFailManifest(true)
+				const failedResult = yield* save(session2.id, "FailedStage", "/workspace/out").pipe(
+					Effect.ensuring(Effect.sync(() => artifactStore.setFailManifest(false))),
+				)
+				expect(failedResult).toContain("unavailable")
+				expect(artifactStore.objects.size).toBe(0)
+				const failedRecord = yield* tenants.getArtifactById(failIds.artifact)
+				expect(failedRecord?.open_reservation ?? 0).toBe(0)
 			}),
 		))
 

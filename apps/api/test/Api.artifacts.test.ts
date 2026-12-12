@@ -1125,27 +1125,56 @@ describe("Artifacts API", () => {
 			}),
 		))
 
-	it("releases the partial upload of a create that storage refused part-way once its reservation expires", () =>
-		withApi(({ call, store, expire, reservationsOf }) =>
+	it("releases the partial upload and expires the reservation when staging or copyIn fails", () =>
+		withApi(({ call, store, reservationsOf, uploadFile }) =>
 			Effect.gen(function* () {
+				const headers = { "idempotency-key": "partial-stage-cleanup" }
 				store.setFailManifest(true)
-				const failed = yield* call("POST", "/v1/artifacts", {
-					name: "A",
-					files: [
-						{ path: "a.txt", content: "a" },
-						{ path: "b.txt", content: "b" },
-					],
-				})
+				const failed = yield* call(
+					"POST",
+					"/v1/artifacts",
+					{
+						name: "A",
+						files: [
+							{ path: "a.txt", content: "a" },
+							{ path: "b.txt", content: "b" },
+						],
+					},
+					headers,
+				)
 				expect(failed.status).toBe(503)
 				store.setFailManifest(false)
-				const [id, ...others] = artifactIdsIn(store)
-				expect(others).toEqual([])
-				expect(store.objects.size).toBe(2)
-				yield* expire(id ?? "", (yield* reservationsOf(id ?? "")).open)
-				yield* eventually(
-					Effect.sync(() => store.objects.size === 0),
-					"the partial upload is released",
+				expect(store.objects.size).toBe(0)
+				const idFor = (key: string) =>
+					Effect.flatMap(Digest.Digest, (digest) =>
+						keyedWorkspaceCreationId(digest, "artifact", key, DEFAULT_WORKSPACE_ID),
+					).pipe(Effect.provide(Digest.layerWebCrypto))
+				const stageId = yield* idFor("partial-stage-cleanup")
+				expect(yield* reservationsOf(stageId)).toEqual({ made: 1, open: 0 })
+
+				const firstFile = yield* json<{ id: string }>(
+					yield* uploadFile("a.txt", new TextEncoder().encode("alpha")),
 				)
+				const secondFile = yield* json<{ id: string }>(
+					yield* uploadFile("b.txt", new TextEncoder().encode("beta")),
+				)
+				expect((yield* call("DELETE", `/v1/files/${secondFile.id}`)).status).toBe(200)
+				const copyFailed = yield* call(
+					"POST",
+					"/v1/artifacts",
+					{
+						name: "CopyFail",
+						files: [
+							{ path: "a.txt", file_id: firstFile.id },
+							{ path: "b.txt", file_id: secondFile.id },
+						],
+					},
+					{ "idempotency-key": "partial-copy-cleanup" },
+				)
+				expect(copyFailed.status).toBe(404)
+				expect(store.objects.size).toBe(0)
+				const copyId = yield* idFor("partial-copy-cleanup")
+				expect(yield* reservationsOf(copyId)).toEqual({ made: 1, open: 0 })
 			}),
 		))
 
