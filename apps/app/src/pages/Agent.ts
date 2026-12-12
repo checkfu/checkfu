@@ -989,8 +989,8 @@ function toolSummary(h: Html.H<Message>, agent: Agent) {
 										`${api.operations.length} operation${api.operations.length === 1 ? "" : "s"}`,
 									),
 								h.ul.attrs(sx(toolStyles.previewList)).children(
-									api.operations.map(({ name, method, path }) => {
-										const permission = configuredToolPermission(api, name, method)
+									api.operations.map(({ name, method, path, effect }) => {
+										const permission = configuredToolPermission(api, name, method, effect)
 										return h.li
 											.key(name)
 											.attrs(sx(toolStyles.operation))

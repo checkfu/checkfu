@@ -1,5 +1,6 @@
 import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
+import { OpenApiEffect, OpenApiSignIn } from "@checkfu/sdk/Schemas"
 import { checkfu } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
 
@@ -84,6 +85,7 @@ export const OpenApiOperation = Schema.Struct({
 	),
 	input_schema: Schema.JsonObject,
 	output_schema: Schema.optionalKey(Schema.JsonObject),
+	effect: Schema.optionalKey(OpenApiEffect),
 })
 const OpenApiSource = {
 	include: Schema.optionalKey(OpenApiSelection),
@@ -99,6 +101,7 @@ export const OpenApiToolset = Schema.Struct({
 			Schema.Struct({ document_sha256: Schema.String, ...OpenApiSource }),
 		]),
 	),
+	sign_in: Schema.optionalKey(OpenApiSignIn),
 	operations: Schema.Array(OpenApiOperation),
 	default_config: Schema.optionalKey(Schema.Struct(ConnectorPermissionConfig)),
 	configs: ToolConfigs,
