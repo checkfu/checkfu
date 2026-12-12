@@ -178,7 +178,13 @@ export const makeSessionClientFromStores = (
 			appendEvent: (input) => Effect.promise(() => s().appendEvent(input)),
 			listEvents: (options) => Effect.sync(() => s().listEvents(options)),
 			getLatestSeq: () => Effect.sync(() => s().getLatestSeq()),
-			subscribeEvents: () => Stream.succeed<SessionEventStreamChunk>({ _tag: "ready" }),
+			subscribeEvents: () =>
+				Stream.fromEffect(
+					Effect.sync((): SessionEventStreamChunk => ({
+						_tag: "ready",
+						latestSeq: s().getLatestSeq(),
+					})),
+				),
 			recordStep: (input) => Effect.promise(() => s().recordStep(input)),
 			rebuildSeedForContainer: (maxRecentSteps) =>
 				Effect.sync(() => s().rebuildSeedForContainer(maxRecentSteps)),

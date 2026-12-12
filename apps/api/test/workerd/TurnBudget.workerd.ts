@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -50,6 +51,14 @@ const AgentMessageDataSchema = Schema.Struct({
 const decodeAgentMessageData = Schema.decodeUnknownSync(
 	Schema.fromJsonString(AgentMessageDataSchema),
 )
+
+const SseEventPayloadSchema = Schema.Struct({
+	id: Schema.optionalKey(Schema.String),
+	processed_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	start_event_id: Schema.optionalKey(Schema.String),
+})
+type SseEventPayload = typeof SseEventPayloadSchema.Type
+const decodeSseEventPayload = Schema.decodeUnknownSync(Schema.fromJsonString(SseEventPayloadSchema))
 
 const BUDGET_FILE_PATH = join(import.meta.dirname, "turn-budget.json")
 const TRACKED_OBJECTS: ReadonlyArray<TelemetryObjectKey> = ["SessionDO", "PiSession", "TenantDO"]
@@ -264,6 +273,39 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					`${name}: turn hot path must not issue synchronous SessionDO->TenantDO.recordUsageLedgerRow (SessionDO outbox owns it)`,
 				).toBe(0)
 
+				// PR 7 read-folding invariants: TenantDO turn-start reads and budget settlement stay folded,
+				// and eliminated directory / queue / SSE metadata RPC edges stay strictly at zero.
+				expect(
+					measured.rpcByEdge["SessionDO->TenantDO.readTurnContext"] ?? 0,
+					`${name}: turn start must fold workspace/agent/environment/webhook reads into 1 readTurnContext RPC`,
+				).toBe(1)
+				expect(
+					measured.rpcByEdge["SessionDO->TenantDO.settleWorkspaceBudgets"] ?? 0,
+					`${name}: per-request budget settlement must use settleWorkspaceBudgets`,
+				).toBe(name === "plain_turn" ? 1 : 2)
+				for (const eliminatedEdge of [
+					"SessionDO->TenantDO.getWorkspace",
+					"SessionDO->TenantDO.getAgentVersionV2",
+					"SessionDO->TenantDO.getEnvironmentV2",
+					"SessionDO->TenantDO.lookupAgentWorkspace",
+					"SessionDO->TenantDO.lookupEnvironmentWorkspace",
+					"SessionDO->TenantDO.lookupSessionDirectory",
+					"SessionDO->TenantDO.getMatchingActiveBudgetIds",
+					"SessionDO->TenantDO.isRunawayOverWorkspaceBudget",
+					"SessionDO->TenantDO.recordWorkspaceBudgetSpend",
+					"ApiWorker->SessionDO.getLatestSeq",
+					"ApiWorker->SessionDO.listEvents",
+				]) {
+					expect(
+						measured.rpcByEdge[eliminatedEdge] ?? 0,
+						`${name}: eliminated RPC edge ${eliminatedEdge} must stay at 0`,
+					).toBe(0)
+				}
+				expect(
+					measured.rpcByEdge["ApiWorker->SessionDO.getSnapshot"] ?? 0,
+					`${name}: sendEvents + streamEvents must issue exactly 2 ApiWorker->SessionDO.getSnapshot RPCs`,
+				).toBe(2)
+
 				// Sanity check: real telemetry must actually record rows and calls (never silent zeros).
 				expect(measured.totalRpcCalls, `${name}: totalRpcCalls must be > 0`).toBeGreaterThan(0)
 				expect(
@@ -322,21 +364,29 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				const reader = res.body?.getReader()
 				const decoder = new TextDecoder()
 				let buffer = ""
-				const next = async (): Promise<{ id: string; event: string } | null> => {
+				const next = async (): Promise<{
+					id: string
+					event: string
+					data: SseEventPayload
+				} | null> => {
 					while (reader !== undefined) {
 						const boundary = buffer.indexOf("\n\n")
 						if (boundary >= 0) {
 							const block = buffer.slice(0, boundary)
 							buffer = buffer.slice(boundary + 2)
+							const lines = block.split("\n")
 							const field = (name: string) =>
-								block
-									.split("\n")
-									.find((line) => line.startsWith(`${name}: `))
-									?.slice(name.length + 2)
+								lines.find((line) => line.startsWith(`${name}: `))?.slice(name.length + 2)
 							const id = field("id")
 							const event = field("event")
+							const rawData = lines
+								.filter((line) => line.startsWith("data: "))
+								.map((line) => line.slice("data: ".length))
+								.join("\n")
 							if (id !== undefined && event !== undefined) {
-								return { id, event }
+								const data: SseEventPayload =
+									rawData.length > 0 ? decodeSseEventPayload(rawData) : {}
+								return { id, event, data }
 							}
 							continue
 						}
@@ -349,7 +399,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					return null
 				}
 				const until = async (type: string, timeoutMs = 15_000) => {
-					const frames: Array<{ id: string; event: string }> = []
+					const frames: Array<{ id: string; event: string; data: SseEventPayload }> = []
 					const read = (async () => {
 						for (;;) {
 							const frame = await next()
@@ -398,7 +448,48 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				"session.status_idle",
 			])
 			expect(turn.map((frame) => Number(frame.id))).toEqual([1, 2, 3, 4, 5, 6])
+			const liveUser = turn.find((frame) => frame.event === "user.message")
+			const liveStart = turn.find((frame) => frame.event === "span.model_request_start")
+			const liveEnd = turn.find((frame) => frame.event === "span.model_request_end")
+			expect(liveUser?.data.processed_at).toBeNull()
+			expect(typeof liveStart?.data.id).toBe("string")
+			expect(liveEnd?.data.start_event_id).toBe(liveStart?.data.id)
 			await live.cancel()
+
+			// Catch-up stream from seq 0 hydrates user.message.processed_at from headState and
+			// span.model_request_end.start_event_id from the per-stream start-event map (0 getLatestSeq/getDetails).
+			collector.reset()
+			const catchUp = await openStream()
+			expect(catchUp.res.status).toBe(200)
+			const catchUpFrames = await catchUp.until("session.status_idle")
+			expect(catchUpFrames.map((frame) => frame.id)).toEqual(["1", "2", "3", "4", "5", "6"])
+			const catchUpUser = catchUpFrames.find((frame) => frame.event === "user.message")
+			const catchUpEnd = catchUpFrames.find((frame) => frame.event === "span.model_request_end")
+			expect(typeof catchUpUser?.data.processed_at).toBe("string")
+			expect(catchUpEnd?.data.start_event_id).toBe(liveStart?.data.id)
+			await catchUp.cancel()
+			await sleep(250)
+			const catchUpSnapshot = collector.snapshot()
+			expect(catchUpSnapshot.rpcByEdge["ApiWorker->SessionDO.getLatestSeq"] ?? 0).toBe(0)
+			expect(catchUpSnapshot.rpcByEdge["ApiWorker->SessionDO.getDetails"] ?? 0).toBe(0)
+			expect(catchUpSnapshot.rpcByEdge["ApiWorker->SessionDO.listEvents"] ?? 0).toBe(1)
+
+			// Resuming after span.model_request_start misses the per-stream Map and still hydrates via fallback listEvents.
+			collector.reset()
+			const resumedAfterStart = await openStream("3")
+			expect(resumedAfterStart.res.status).toBe(200)
+			const afterStartFrames = await resumedAfterStart.until("session.status_idle")
+			expect(afterStartFrames.map((frame) => frame.id)).toEqual(["4", "5", "6"])
+			expect(
+				afterStartFrames.find((frame) => frame.event === "span.model_request_end")?.data
+					.start_event_id,
+			).toBe(liveStart?.data.id)
+			await resumedAfterStart.cancel()
+			await sleep(250)
+			const resumedSnapshot = collector.snapshot()
+			expect(resumedSnapshot.rpcByEdge["ApiWorker->SessionDO.getLatestSeq"] ?? 0).toBe(0)
+			expect(resumedSnapshot.rpcByEdge["ApiWorker->SessionDO.getDetails"] ?? 0).toBe(0)
+			expect(resumedSnapshot.rpcByEdge["ApiWorker->SessionDO.listEvents"] ?? 0).toBe(2)
 
 			const resumed = await openStream("2")
 			expect(resumed.res.status).toBe(200)
@@ -485,6 +576,444 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				"session.status_idle",
 			])
 			await subB.cancel()
+		},
+	)
+
+	it(
+		"enforces non-default workspace admission and atomically debits workspace budgets via folded TenantDO RPCs",
+		{ timeout: 60_000 },
+		async () => {
+			const wsCreated = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Turn Fold Non-Default" },
+			})
+			expect(wsCreated.status).toBe(201)
+			const wsId = wsCreated.body.id
+			const wsHeaders = { [WORKSPACE_HEADER]: wsId }
+
+			const wsAgent = await apiJson<{ readonly id: string }>("/v1/agents", {
+				method: "POST",
+				headers: wsHeaders,
+				body: {
+					name: "Non-Default Fold Agent",
+					model: "gpt-4o-mini",
+					system: "Follow scripted directives.",
+				},
+			})
+			expect(wsAgent.status).toBe(201)
+
+			const wsEnv = await apiJson<{ readonly id: string }>("/v1/environments", {
+				method: "POST",
+				headers: wsHeaders,
+				body: { name: "Non-Default Fold Env" },
+			})
+			expect(wsEnv.status).toBe(201)
+
+			const wsSession = await apiJson<{ readonly id: string }>("/v1/sessions", {
+				method: "POST",
+				headers: wsHeaders,
+				body: { agent: wsAgent.body.id, environment_id: wsEnv.body.id },
+			})
+			expect(wsSession.status).toBe(201)
+
+			const otherAgent = await apiJson<{ readonly id: string }>("/v1/agents", {
+				method: "POST",
+				headers: wsHeaders,
+				body: {
+					name: "Non-Default Unrelated Agent",
+					model: "gpt-4o-mini",
+					system: "Unused.",
+				},
+			})
+			expect(otherAgent.status).toBe(201)
+
+			const wsBudget = await apiJson<{ readonly id: string; readonly spent_units: number }>(
+				"/v1/budgets",
+				{
+					method: "POST",
+					headers: wsHeaders,
+					body: {
+						name: "Non-Default Token Cap",
+						scope_kind: "workspace",
+						metric: "total_tokens",
+						window_kind: "daily",
+						soft_limit: 50_000,
+						hard_limit: 100_000,
+						action: "block",
+					},
+				},
+			)
+			expect(wsBudget.status).toBe(201)
+			expect(wsBudget.body.spent_units).toBe(0)
+
+			const matchingAgentBudget = await apiJson<{
+				readonly id: string
+				readonly spent_units: number
+			}>("/v1/budgets", {
+				method: "POST",
+				headers: wsHeaders,
+				body: {
+					name: "Matching Agent Token Cap",
+					scope_kind: "agent",
+					scope_resource_id: wsAgent.body.id,
+					metric: "total_tokens",
+					window_kind: "daily",
+					soft_limit: 50_000,
+					hard_limit: 100_000,
+					action: "alert",
+				},
+			})
+			expect(matchingAgentBudget.status).toBe(201)
+
+			const otherAgentBudget = await apiJson<{ readonly id: string; readonly spent_units: number }>(
+				"/v1/budgets",
+				{
+					method: "POST",
+					headers: wsHeaders,
+					body: {
+						name: "Unrelated Agent Token Cap",
+						scope_kind: "agent",
+						scope_resource_id: otherAgent.body.id,
+						metric: "total_tokens",
+						window_kind: "daily",
+						soft_limit: 50_000,
+						hard_limit: 100_000,
+						action: "block",
+					},
+				},
+			)
+			expect(otherAgentBudget.status).toBe(201)
+
+			// Pausing the non-default workspace must refuse turns via directory TenantDO without calling readTurnContext.
+			const pausedRes = await apiJson(`/v1/workspaces/${wsId}`, {
+				method: "POST",
+				body: { admission: { new_work: "paused", reason: "maintenance" } },
+			})
+			expect(pausedRes.status).toBe(200)
+			await sleep(250)
+			collector.reset()
+
+			const blockedSend = await apiJson<{ readonly error?: { readonly code?: string } }>(
+				`/v1/sessions/${wsSession.body.id}/events`,
+				{
+					method: "POST",
+					headers: wsHeaders,
+					body: {
+						events: [
+							{
+								type: "user.message",
+								content: [{ type: "text", text: "[reply:Should not run]" }],
+							},
+						],
+					},
+				},
+			)
+			expect(blockedSend.status).toBe(409)
+			expect(blockedSend.body.error?.code).toBe("workspace_paused")
+			await sleep(250)
+			const pausedTelemetry = collector.snapshot()
+			expect(pausedTelemetry.rpcByEdge["SessionDO->TenantDO.readTurnContext"] ?? 0).toBe(0)
+
+			// Resuming must check directory admission once, fold turn-start reads on the workspace TenantDO,
+			// and atomically settle workspace budget spend in one settleWorkspaceBudgets RPC.
+			const resumedRes = await apiJson(`/v1/workspaces/${wsId}`, {
+				method: "POST",
+				body: { admission: { new_work: "allowed" } },
+			})
+			expect(resumedRes.status).toBe(200)
+			await sleep(250)
+			collector.reset()
+
+			const abort = new AbortController()
+			const streamRes = await fetch(`${baseUrl}/v1/sessions/${wsSession.body.id}/events/stream`, {
+				headers: { ...AUTH_HEADERS, ...wsHeaders },
+				signal: abort.signal,
+			})
+			expect(streamRes.status).toBe(200)
+			const reader = streamRes.body?.getReader()
+			if (reader === undefined) {
+				throw new Error("Expected readable SSE body for non-default workspace turn")
+			}
+			try {
+				const sendRes = await apiJson(`/v1/sessions/${wsSession.body.id}/events`, {
+					method: "POST",
+					headers: wsHeaders,
+					body: {
+						events: [
+							{
+								type: "user.message",
+								content: [{ type: "text", text: "[reply:Non-default folded reply]" }],
+							},
+						],
+					},
+				})
+				expect(sendRes.status).toBe(200)
+
+				const decoder = new TextDecoder()
+				let buf = ""
+				let idle = false
+				const deadline = Date.now() + 30_000
+				while (!idle && Date.now() < deadline) {
+					const sep = buf.indexOf("\n\n")
+					if (sep >= 0) {
+						const block = buf.slice(0, sep)
+						buf = buf.slice(sep + 2)
+						if (block.includes("event: session.status_idle")) {
+							idle = true
+							break
+						}
+						continue
+					}
+					const part = await reader.read()
+					if (part.done) {
+						break
+					}
+					buf += decoder.decode(part.value, { stream: true })
+				}
+				expect(idle).toBe(true)
+			} finally {
+				await reader.cancel().catch(() => {})
+				abort.abort()
+			}
+
+			await sleep(400)
+			const wsTelemetry = collector.snapshot()
+			expect(wsTelemetry.rpcByEdge["SessionDO->TenantDO.getWorkspace"] ?? 0).toBe(1)
+			expect(wsTelemetry.rpcByEdge["SessionDO->TenantDO.readTurnContext"] ?? 0).toBe(1)
+			expect(wsTelemetry.rpcByEdge["SessionDO->TenantDO.settleWorkspaceBudgets"] ?? 0).toBe(1)
+			for (const eliminatedEdge of [
+				"SessionDO->TenantDO.getAgentVersionV2",
+				"SessionDO->TenantDO.getEnvironmentV2",
+				"SessionDO->TenantDO.lookupAgentWorkspace",
+				"SessionDO->TenantDO.lookupEnvironmentWorkspace",
+				"SessionDO->TenantDO.lookupSessionDirectory",
+				"SessionDO->TenantDO.getMatchingActiveBudgetIds",
+				"SessionDO->TenantDO.isRunawayOverWorkspaceBudget",
+				"SessionDO->TenantDO.recordWorkspaceBudgetSpend",
+				"ApiWorker->SessionDO.getLatestSeq",
+				"ApiWorker->SessionDO.listEvents",
+			]) {
+				expect(wsTelemetry.rpcByEdge[eliminatedEdge] ?? 0, eliminatedEdge).toBe(0)
+			}
+
+			const budgetAfter = await apiJson<{ readonly spent_units: number }>(
+				`/v1/budgets/${wsBudget.body.id}`,
+				{ headers: wsHeaders },
+			)
+			expect(budgetAfter.status).toBe(200)
+			expect(budgetAfter.body.spent_units).toBeGreaterThan(0)
+
+			const matchingBudgetAfter = await apiJson<{ readonly spent_units: number }>(
+				`/v1/budgets/${matchingAgentBudget.body.id}`,
+				{ headers: wsHeaders },
+			)
+			expect(matchingBudgetAfter.status).toBe(200)
+			expect(matchingBudgetAfter.body.spent_units).toBe(budgetAfter.body.spent_units)
+
+			const otherBudgetAfter = await apiJson<{ readonly spent_units: number }>(
+				`/v1/budgets/${otherAgentBudget.body.id}`,
+				{ headers: wsHeaders },
+			)
+			expect(otherBudgetAfter.status).toBe(200)
+			expect(otherBudgetAfter.body.spent_units).toBe(0)
+
+			// Default workspace pause/resume folds admission into readTurnContext (0 separate getWorkspace RPCs).
+			const defaultSession = await createSession()
+			await sleep(250)
+			try {
+				const pauseDefault = await apiJson("/v1/workspaces/ws_default", {
+					method: "POST",
+					body: { admission: { new_work: "paused", reason: "fold_check" } },
+				})
+				expect(pauseDefault.status).toBe(200)
+				await sleep(250)
+				collector.reset()
+
+				const defaultBlocked = await apiJson<{ readonly error?: { readonly code?: string } }>(
+					`/v1/sessions/${defaultSession.id}/events`,
+					{
+						method: "POST",
+						body: {
+							events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: "[reply:Blocked default]" }],
+								},
+							],
+						},
+					},
+				)
+				expect(defaultBlocked.status).toBe(409)
+				expect(defaultBlocked.body.error?.code).toBe("workspace_paused")
+				await sleep(250)
+				const defaultPausedTelemetry = collector.snapshot()
+				expect(defaultPausedTelemetry.rpcByEdge["SessionDO->TenantDO.getWorkspace"] ?? 0).toBe(0)
+				expect(defaultPausedTelemetry.rpcByEdge["SessionDO->TenantDO.readTurnContext"] ?? 0).toBe(1)
+			} finally {
+				await apiJson("/v1/workspaces/ws_default", {
+					method: "POST",
+					body: { admission: { new_work: "allowed" } },
+				})
+			}
+		},
+	)
+
+	it(
+		"triggers post-debit 2x runaway abort in settleWorkspaceBudgets and blocks subsequent calls via live isBlockedByWorkspaceBudget",
+		{ timeout: 60_000 },
+		async () => {
+			const wsCreated = await apiJson<{ readonly id: string }>("/v1/workspaces", {
+				method: "POST",
+				body: { name: "Runaway Fold Workspace" },
+			})
+			expect(wsCreated.status).toBe(201)
+			const wsId = wsCreated.body.id
+			const wsHeaders = { [WORKSPACE_HEADER]: wsId }
+
+			const wsAgent = await apiJson<{ readonly id: string }>("/v1/agents", {
+				method: "POST",
+				headers: wsHeaders,
+				body: {
+					name: "Runaway Fold Agent",
+					model: "gpt-4o-mini",
+					system: "Follow scripted directives.",
+				},
+			})
+			expect(wsAgent.status).toBe(201)
+
+			const wsEnv = await apiJson<{ readonly id: string }>("/v1/environments", {
+				method: "POST",
+				headers: wsHeaders,
+				body: { name: "Runaway Fold Env" },
+			})
+			expect(wsEnv.status).toBe(201)
+
+			const wsSession = await apiJson<{ readonly id: string }>("/v1/sessions", {
+				method: "POST",
+				headers: wsHeaders,
+				body: { agent: wsAgent.body.id, environment_id: wsEnv.body.id },
+			})
+			expect(wsSession.status).toBe(201)
+
+			// Hard limit of 5 tokens means a single model call (>= 10 total tokens) crosses 2x runaway on post-debit evaluation.
+			const tinyBudget = await apiJson<{ readonly id: string; readonly spent_units: number }>(
+				"/v1/budgets",
+				{
+					method: "POST",
+					headers: wsHeaders,
+					body: {
+						name: "Tiny Runaway Token Cap",
+						scope_kind: "workspace",
+						metric: "total_tokens",
+						window_kind: "daily",
+						soft_limit: 2,
+						hard_limit: 5,
+						action: "block",
+					},
+				},
+			)
+			expect(tinyBudget.status).toBe(201)
+			await sleep(250)
+			collector.reset()
+
+			const sendTurn1 = await apiJson(`/v1/sessions/${wsSession.body.id}/events`, {
+				method: "POST",
+				headers: wsHeaders,
+				body: {
+					events: [
+						{
+							type: "user.message",
+							content: [
+								{
+									type: "text",
+									text: '[call:write {"path":"/workspace/notes/r.txt","content":"x"}][reply:Should abort before second step]',
+								},
+							],
+						},
+					],
+				},
+			})
+			expect(sendTurn1.status).toBe(200)
+
+			const deadline = Date.now() + 30_000
+			let sessionStatus = "running"
+			while (sessionStatus === "running" && Date.now() < deadline) {
+				const poll = await apiJson<{ readonly status: string }>(
+					`/v1/sessions/${wsSession.body.id}`,
+					{ headers: wsHeaders },
+				)
+				sessionStatus = poll.body.status
+				if (sessionStatus === "running") {
+					await sleep(200)
+				}
+			}
+			expect(sessionStatus).toBe("idle")
+			await sleep(400)
+
+			const telemetry = collector.snapshot()
+			expect(
+				telemetry.rpcByEdge["SessionDO->TenantDO.settleWorkspaceBudgets"] ?? 0,
+			).toBeGreaterThanOrEqual(1)
+			expect(telemetry.rpcByEdge["SessionDO->TenantDO.getMatchingActiveBudgetIds"] ?? 0).toBe(0)
+			expect(telemetry.rpcByEdge["SessionDO->TenantDO.isRunawayOverWorkspaceBudget"] ?? 0).toBe(0)
+			expect(telemetry.rpcByEdge["SessionDO->TenantDO.recordWorkspaceBudgetSpend"] ?? 0).toBe(0)
+
+			const budgetAfter = await apiJson<{ readonly spent_units: number }>(
+				`/v1/budgets/${tinyBudget.body.id}`,
+				{ headers: wsHeaders },
+			)
+			expect(budgetAfter.status).toBe(200)
+			expect(budgetAfter.body.spent_units).toBeGreaterThanOrEqual(10)
+
+			// Subsequent turn on a fresh session in the same workspace is blocked immediately by live isBlockedByWorkspaceBudget.
+			const blockedSession = await apiJson<{ readonly id: string }>("/v1/sessions", {
+				method: "POST",
+				headers: wsHeaders,
+				body: { agent: wsAgent.body.id, environment_id: wsEnv.body.id },
+			})
+			expect(blockedSession.status).toBe(201)
+			await sleep(250)
+			collector.reset()
+
+			const sendTurn2 = await apiJson(`/v1/sessions/${blockedSession.body.id}/events`, {
+				method: "POST",
+				headers: wsHeaders,
+				body: {
+					events: [
+						{
+							type: "user.message",
+							content: [{ type: "text", text: "[reply:Should be budget blocked]" }],
+						},
+					],
+				},
+			})
+			expect(sendTurn2.status).toBe(200)
+
+			const blockedDeadline = Date.now() + 30_000
+			let blockedStatus = "running"
+			while (blockedStatus === "running" && Date.now() < blockedDeadline) {
+				const poll = await apiJson<{ readonly status: string }>(
+					`/v1/sessions/${blockedSession.body.id}`,
+					{ headers: wsHeaders },
+				)
+				blockedStatus = poll.body.status
+				if (blockedStatus === "running") {
+					await sleep(200)
+				}
+			}
+			expect(blockedStatus).toBe("idle")
+			await sleep(300)
+			const blockedEvents = await apiJson<{
+				readonly data: ReadonlyArray<{
+					readonly type: string
+					readonly stop_reason?: { readonly type?: string }
+				}>
+			}>(`/v1/sessions/${blockedSession.body.id}/events`, { headers: wsHeaders })
+			const idleEvent = blockedEvents.body.data.find((ev) => ev.type === "session.status_idle")
+			expect(idleEvent?.stop_reason?.type).toBe("budget_reached")
+			expect(
+				collector.snapshot().rpcByEdge["SessionDO->TenantDO.isBlockedByWorkspaceBudget"] ?? 0,
+			).toBeGreaterThanOrEqual(1)
 		},
 	)
 })

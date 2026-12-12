@@ -173,6 +173,7 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import {
+	buildSessionViewSnapshot,
 	decodeSessionExtendedContext,
 	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
@@ -1236,15 +1237,38 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return snapshot
 			})
 
+		const existingWithDetails = (id: SessionId) =>
+			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
+				const raw = yield* sessions
+					.forSession(id)
+					.getSnapshot()
+					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				if (raw === null || raw.details.deleted || raw.meta.tenantId !== workspaceId) {
+					return yield* reject(404, `Session ${id} not found.`)
+				}
+				const snapshot = buildSessionViewSnapshot(raw.meta, raw.state, raw.details)
+				if (snapshot.status === "running") {
+					yield* runner.ensureTurnActive(id, workspaceId)
+				}
+				const turnCompletedAt =
+					decodeSessionExtendedContext(raw.details.system_context_json).turn_completed_at ?? {}
+				return { snapshot, turnCompletedAt }
+			})
+
 		const requireImageInput = (
 			selectedHarness: string,
 			modelId: string,
 			source: ImageInputSource,
 		) => requireHarnessImageInput(selectedHarness, modelId, source, customProviders)
 
-		const requireSessionImageInput = (id: SessionId, source: ImageInputSource) =>
+		const requireSessionImageInput = (
+			id: SessionId,
+			source: ImageInputSource,
+			existingSession?: SessionViewSnapshot,
+		) =>
 			Effect.gen(function* () {
-				const session = yield* existing(id)
+				const session = existingSession ?? (yield* existing(id))
 				const pinned = yield* resolvePinnedAgent(
 					session.agent_id,
 					session.agent_version,
@@ -1265,8 +1289,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				readonly commandId: string
 			}>,
 			workspaceId: WorkspaceId,
+			existingSession?: SessionViewSnapshot,
 		) {
-			const session = yield* existing(id)
+			const session = existingSession ?? (yield* existing(id))
 			const running = session.status === "running"
 			const pendingQueue = running ? yield* runner.getQueuedMessages(id) : []
 			const queuedEventIds = new Set(pendingQueue.map((m) => m.event_id))
@@ -1527,7 +1552,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return defaultId
 			})
 
-		const hydrateStartEventId = (sessionId: SessionId, row: SessionEventRow) =>
+		const hydrateStartEventId = (
+			sessionId: SessionId,
+			row: SessionEventRow,
+			startEventIds?: ReadonlyMap<string, string>,
+		) =>
 			Effect.gen(function* () {
 				if (row.type !== "span.model_request_end") {
 					return undefined
@@ -1539,6 +1568,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						: undefined
 				if (startId === undefined || startId === "") {
 					return undefined
+				}
+				const cached = startEventIds?.get(startId)
+				if (cached !== undefined) {
+					return cached
 				}
 				const startPage = yield* sessions.forSession(sessionId).listEvents({
 					afterSeq: row.seq,
@@ -2550,7 +2583,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
-					yield* existing(id)
+					const session = yield* existing(id)
 					const idempotencyKey = headers["idempotency-key"]
 					const seenEventIds = new Set<string>()
 					const prepared: Array<
@@ -2611,7 +2644,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const images = yield* intakeImages(
 								split,
 								`events[${index}]`,
-								requireSessionImageInput(id, "custom_tool_result"),
+								requireSessionImageInput(id, "custom_tool_result", session),
 								[id, commandId],
 								workspaceId,
 							)
@@ -2657,7 +2690,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						const images = yield* intakeImages(
 							split,
 							`events[${index}]`,
-							requireSessionImageInput(id, "user_message"),
+							requireSessionImageInput(id, "user_message", session),
 							[id, commandId],
 							workspaceId,
 						)
@@ -2674,6 +2707,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						id,
 						prepared.flatMap((item) => (item.type === "user.message" ? [item] : [])),
 						workspaceId,
+						session,
 					)
 
 					const stub = sessions.forSession(id)
@@ -3149,9 +3183,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
-					const headState = yield* existing(id)
+					const { snapshot: headState, turnCompletedAt } = yield* existingWithDetails(id)
 					const liveSub = yield* eventBus.open(id)
-					const headCursor = yield* sessions.forSession(id).getLatestSeq()
+					const headCursor = liveSub.latestSeq ?? (yield* sessions.forSession(id).getLatestSeq())
 					const header = request.headers["last-event-id"]
 					const rawCursor = header !== undefined && header.length > 0 ? header : query.after
 					const after =
@@ -3221,6 +3255,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						Stream.filter((row) => row.seq > cursor),
 						Stream.tap((row) => Effect.sync(() => (cursor = Math.max(cursor, row.seq)))),
 					)
+					const startEventIds = new Map<string, string>()
 					const frames = Stream.concat(
 						catchUp.pipe(
 							Stream.onEnd(
@@ -3236,18 +3271,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						Stream.filter((row) => row.seq > from),
 						Stream.mapEffect((row) =>
 							Effect.gen(function* () {
-								const startEventId = yield* hydrateStartEventId(id, row)
+								if (row.type === "span.model_request_start") {
+									const parsedStart = parseJsonObj(row.payloadJson)
+									if (
+										typeof parsedStart.model_request_start_id === "string" &&
+										parsedStart.model_request_start_id !== ""
+									) {
+										if (startEventIds.size >= 256) {
+											const oldest = startEventIds.keys().next().value
+											if (oldest !== undefined) {
+												startEventIds.delete(oldest)
+											}
+										}
+										startEventIds.set(parsedStart.model_request_start_id, row.eventId)
+									}
+								}
+								const startEventId = yield* hydrateStartEventId(id, row, startEventIds)
 								let completedAt: DateTime.Utc | null = null
-								if (row.type === "user.message" || row.type === "user.interrupt") {
-									const details = yield* sessions
-										.forSession(id)
-										.getDetails()
-										.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-									const completedMs =
-										details === null
-											? undefined
-											: decodeSessionExtendedContext(details.system_context_json)
-													.turn_completed_at?.[String(row.turn)]
+								if (
+									(row.type === "user.message" || row.type === "user.interrupt") &&
+									row.seq <= headCursor
+								) {
+									const completedMs = turnCompletedAt[String(row.turn)]
 									if (completedMs !== undefined) {
 										completedAt = DateTime.makeUnsafe(completedMs)
 									}

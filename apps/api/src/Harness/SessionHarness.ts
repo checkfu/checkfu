@@ -90,6 +90,7 @@ import { FileStore } from "../Files/FileStore.ts"
 import type { FileStoreService } from "../Files/FileStore.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
+import { PreloadedTurnReads } from "../Session/SessionRunner.ts"
 import { buildSessionViewSnapshot } from "../Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
@@ -482,6 +483,7 @@ export const SessionHarnessLive = boundedHarness(
 			agentId: string,
 			number: number,
 			route?: AgentHarness,
+			knownWorkspaceId?: WorkspaceId,
 		) {
 			const missingVersion: TurnFailed = {
 				_tag: "TurnFailed",
@@ -489,8 +491,17 @@ export const SessionHarnessLive = boundedHarness(
 				message: `Agent version ${agentId}@${number} was not found.`,
 				terminal: false,
 			}
-			const workspaceId = yield* tenants.resolveAgentWorkspace(agentId)
-			const record = yield* tenants.forTenant(workspaceId).getAgentVersionV2(agentId, number)
+			const preloaded = yield* PreloadedTurnReads
+			const record =
+				preloaded !== undefined &&
+				preloaded.agentId === agentId &&
+				preloaded.agentVersion === number &&
+				preloaded.agentVersionRecord !== null &&
+				(knownWorkspaceId === undefined || preloaded.workspaceId === knownWorkspaceId)
+					? preloaded.agentVersionRecord
+					: yield* tenants
+							.forTenant(knownWorkspaceId ?? (yield* tenants.resolveAgentWorkspace(agentId)))
+							.getAgentVersionV2(agentId, number)
 			if (record === null) {
 				return yield* Effect.fail(missingVersion)
 			}
@@ -507,7 +518,10 @@ export const SessionHarnessLive = boundedHarness(
 			return { version, harness }
 		})
 
-		const rosterOf = Effect.fn("TurnExecutor.rosterOf")(function* (config: AgentSubagents) {
+		const rosterOf = Effect.fn("TurnExecutor.rosterOf")(function* (
+			config: AgentSubagents,
+			knownWorkspaceId?: WorkspaceId,
+		) {
 			const agents = yield* Effect.forEach(
 				config.agents ?? [],
 				(entry) =>
@@ -516,6 +530,7 @@ export const SessionHarnessLive = boundedHarness(
 							entry.agent_id,
 							entry.version ?? 0,
 							"pi",
+							knownWorkspaceId,
 						)
 						const agent = subagentAgentOf(listed, customProviders)
 						if (agent === null) {
@@ -846,8 +861,10 @@ export const SessionHarnessLive = boundedHarness(
 						turnTimeoutMs > deadlineMarginMs ? turnTimeoutMs - deadlineMarginMs : null
 					const operationId = turnOperationId(args.turn)
 
+					const sessionView = yield* readSessionSnapshot(args.session_id)
+					const workspaceId = sessionView?.workspace_id
 					const pinned = yield* Effect.result(
-						pinnedVersion(args.agent_id, args.agent_version, args.runtime?.harness),
+						pinnedVersion(args.agent_id, args.agent_version, args.runtime?.harness, workspaceId),
 					)
 					if (Result.isFailure(pinned) && pinned.failure.error_type === "unsupported_harness") {
 						return yield* Effect.fail(pinned.failure)
@@ -887,7 +904,6 @@ export const SessionHarnessLive = boundedHarness(
 					}
 					const { version, harness } = pinned.success
 					const repliesOnly = version.replies_only === true
-					const sessionView = yield* readSessionSnapshot(args.session_id)
 					const overrides = decodeSessionOverrides(sessionView?.overrides)
 					const configured = sessionToolConfiguration(version, overrides)
 					const modelId = args.runtime?.model.id ?? overrides?.model?.id ?? version.model.id
@@ -942,9 +958,17 @@ export const SessionHarnessLive = boundedHarness(
 
 					const token = { turn: args.turn }
 					const repositories = repositoriesOf(args.resources)
-					const environmentConfig = parseTenantEnvironmentConfig(
-						yield* tenants.getEnvironmentById(args.environment_id),
-					)
+					const preloaded = yield* PreloadedTurnReads
+					const environmentRecord =
+						preloaded !== undefined &&
+						preloaded.environmentId === args.environment_id &&
+						preloaded.environmentRecord !== null &&
+						(workspaceId === undefined || preloaded.workspaceId === workspaceId)
+							? preloaded.environmentRecord
+							: workspaceId !== undefined
+								? yield* tenants.forTenant(workspaceId).getEnvironmentV2(args.environment_id)
+								: yield* tenants.getEnvironmentById(args.environment_id)
+					const environmentConfig = parseTenantEnvironmentConfig(environmentRecord)
 					const prepared = yield* withRetry(
 						workspaces.prepareWorkspace(
 							args.session_id,
@@ -1044,7 +1068,7 @@ export const SessionHarnessLive = boundedHarness(
 					const subagents =
 						harness !== "pi" || repliesOnly || version.subagents === null
 							? undefined
-							: yield* rosterOf(version.subagents)
+							: yield* rosterOf(version.subagents, workspaceId)
 
 					const request: HarnessTurnRequest = {
 						...(harness === "pi" ? {} : { harness }),
@@ -1199,7 +1223,12 @@ export const SessionHarnessLive = boundedHarness(
 											const session = yield* readSessionSnapshot(args.session_id)
 											return session === null
 												? null
-												: yield* pinnedVersion(session.agent_id, session.agent_version)
+												: yield* pinnedVersion(
+														session.agent_id,
+														session.agent_version,
+														undefined,
+														session.workspace_id,
+													)
 										}),
 									)
 									if (

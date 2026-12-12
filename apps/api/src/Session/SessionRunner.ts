@@ -11,7 +11,6 @@ import {
 	HARNESS_UNAVAILABLE_MESSAGE,
 	Harness,
 	OutputsSaver,
-	SessionId,
 	addModelUsage,
 	modelEventId,
 	segmentKey,
@@ -24,20 +23,18 @@ import type {
 	HarnessReply,
 	HarnessTurnInput,
 	MessageImage,
+	SessionId,
 	SessionResource,
 	SessionRuntime,
 	SessionViewSnapshot,
 	TextBlock,
 	ToolResultContent,
 } from "@checkfu/domain/Session"
+import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import type { Unattended } from "@checkfu/pi/session-protocol"
-import {
-	MAX_AGENT_SYSTEM_LENGTH,
-	SessionId as SdkSessionId,
-	WorkspaceId,
-} from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, MAX_AGENT_SYSTEM_LENGTH, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
@@ -60,8 +57,18 @@ import {
 import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
-import { enforceRunawaySpendAbort, isBlockedByWorkspaceBudget } from "../Usage/UsageStore.ts"
+import type {
+	TenantAgentVersionRecord,
+	TenantEnvironmentRecord,
+	TenantListingUpsertRow,
+	TenantWebhookPage,
+} from "../Tenant/TenantStore.ts"
+import { isBlockedByWorkspaceBudget, shouldAbortRunawaySpend } from "../Usage/UsageStore.ts"
+import {
+	PreloadedWebhookFirstPage,
+	WEBHOOK_FANOUT_PAGE_SIZE,
+} from "../Webhooks/WebhookEventsLive.ts"
+import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService } from "./SessionClient.ts"
@@ -304,8 +311,26 @@ export interface SessionRunnerService {
 		readonly total_tokens: number
 		readonly cost_micro_usd: number
 		readonly priced: boolean
+		readonly record_workspace_budgets?: boolean
+		readonly now_ms?: number
 	}) => Effect.Effect<{ readonly abortRunaway: boolean }>
 }
+
+/** Preloaded pinned agent version and environment records forwarded into a single turn execution. */
+export interface PreloadedTurnReadsValue {
+	readonly workspaceId: string
+	readonly agentId: string
+	readonly agentVersion: number
+	readonly agentVersionRecord: TenantAgentVersionRecord | null
+	readonly environmentId: string
+	readonly environmentRecord: TenantEnvironmentRecord | null
+}
+
+/** Internal context reference carrying preloaded `TenantDO` turn reads into `SessionHarnessLive`. */
+export const PreloadedTurnReads = Context.Reference<PreloadedTurnReadsValue | undefined>(
+	"@checkfu/api/PreloadedTurnReads",
+	{ defaultValue: () => undefined },
+)
 
 /** Effect service tag for the session turn coordinator. */
 export class SessionRunner extends Context.Service<SessionRunner, SessionRunnerService>()(
@@ -397,6 +422,21 @@ const resolveAutomationUnattended = (
  */
 const noopEnsureTurnActive: SessionRunnerService["ensureTurnActive"] = () => Effect.void
 
+const toPreloadedWebhookPage = (
+	workspaceId: string,
+	page: TenantWebhookPage | null,
+): PreloadedWebhookFirstPageValue | undefined =>
+	page === null
+		? undefined
+		: {
+				workspaceId: WorkspaceId.make(workspaceId),
+				pageSize: WEBHOOK_FANOUT_PAGE_SIZE,
+				page: {
+					entries: page.data.map((wh) => ({ id: wh.id, created_at: wh.created_at })),
+					cursor: page.next_cursor,
+				},
+			}
+
 /** Constructs the `SessionRunnerService` coordinating `SessionDO`, `TenantDO`, and execution harnesses. */
 export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
@@ -464,22 +504,72 @@ export const makeSessionRunner = Effect.gen(function* () {
 		sessionId: string,
 		row: SessionEventRow,
 		eventType: WebhookPublicationEventType,
+		preloadedPage?: PreloadedWebhookFirstPageValue,
 	) => {
 		const webhookEvents = Option.getOrUndefined(webhookEventsOpt)
 		if (webhookEvents === undefined) {
 			return Effect.void
 		}
-		return webhookEvents
-			.publish({
-				event_id: `evt_session_${sessionId}_${row.seq}`,
-				event_type: eventType,
-				resource_type: "session",
-				resource_id: sessionId,
-				occurred_at: row.createdAt,
-				workspace_id: WorkspaceId.make(workspaceId),
-			})
-			.pipe(Effect.ignore)
+		const pub = webhookEvents.publish({
+			event_id: `evt_session_${sessionId}_${row.seq}`,
+			event_type: eventType,
+			resource_type: "session",
+			resource_id: sessionId,
+			occurred_at: row.createdAt,
+			workspace_id: WorkspaceId.make(workspaceId),
+		})
+		return (
+			preloadedPage === undefined
+				? pub
+				: pub.pipe(Effect.provideService(PreloadedWebhookFirstPage, preloadedPage))
+		).pipe(Effect.ignore)
 	}
+
+	const readTurnStartContext = (
+		workspaceId: string,
+		agentId: string,
+		agentVersion: number,
+		environmentId: string,
+		includeWebhooks: boolean,
+	): Effect.Effect<
+		| { readonly paused: true }
+		| {
+				readonly paused: false
+				readonly preloadedReads: PreloadedTurnReadsValue
+				readonly preloadedWebhooks: PreloadedWebhookFirstPageValue | undefined
+		  }
+	> =>
+		Effect.gen(function* () {
+			const isDefaultWorkspace = workspaceId === DEFAULT_WORKSPACE_ID
+			if (!isDefaultWorkspace && (yield* tenants.workspacePaused(workspaceId))) {
+				return { paused: true as const }
+			}
+			const webhookLimit =
+				includeWebhooks && Option.isSome(webhookEventsOpt) ? WEBHOOK_FANOUT_PAGE_SIZE : null
+			const ctx = yield* tenants.forTenant(workspaceId).readTurnContext({
+				workspace_id: workspaceId,
+				agent_id: agentId,
+				agent_version: agentVersion,
+				environment_id: environmentId,
+				include_workspace_paused: isDefaultWorkspace,
+				webhook_limit: webhookLimit,
+			})
+			if (ctx.workspace_paused) {
+				return { paused: true as const }
+			}
+			return {
+				paused: false as const,
+				preloadedReads: {
+					workspaceId,
+					agentId,
+					agentVersion,
+					agentVersionRecord: ctx.agent_version,
+					environmentId,
+					environmentRecord: ctx.environment,
+				},
+				preloadedWebhooks: toPreloadedWebhookPage(workspaceId, ctx.webhooks),
+			}
+		})
 
 	const syncTenantIndex = (
 		workspaceId: string,
@@ -744,6 +834,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		segment: number,
 		batch: ReadonlyArray<QueuedTurnMessage>,
 		existingRequestId?: string | null,
+		preloadedReads?: PreloadedTurnReadsValue,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			const setup = yield* withSessionLock(
@@ -905,7 +996,39 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(runtime === undefined ? {} : { runtime, published: ext.published ?? [] }),
 			}
 
-			const outcome = yield* Effect.result(harness.runTurn(turnInput)).pipe(
+			let effectivePreloaded = preloadedReads
+			if (effectivePreloaded === undefined) {
+				const folded = yield* tenants
+					.forTenant(meta.tenantId)
+					.readTurnContext({
+						workspace_id: meta.tenantId,
+						agent_id: meta.agentId,
+						agent_version: meta.agentVersion,
+						environment_id: meta.environmentId,
+						include_workspace_paused: false,
+						webhook_limit: null,
+					})
+					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				if (folded !== null) {
+					effectivePreloaded = {
+						workspaceId: meta.tenantId,
+						agentId: meta.agentId,
+						agentVersion: meta.agentVersion,
+						agentVersionRecord: folded.agent_version,
+						environmentId: meta.environmentId,
+						environmentRecord: folded.environment,
+					}
+				}
+			}
+
+			const runTurnEffect =
+				effectivePreloaded === undefined
+					? harness.runTurn(turnInput)
+					: harness
+							.runTurn(turnInput)
+							.pipe(Effect.provideService(PreloadedTurnReads, effectivePreloaded))
+
+			const outcome = yield* Effect.result(runTurnEffect).pipe(
 				Effect.ensuring(
 					heartbeatFiber === undefined
 						? Effect.void
@@ -1470,6 +1593,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		segment: number,
 		batch: ReadonlyArray<QueuedTurnMessage>,
 		existingRequestId?: string | null,
+		preloadedReads?: PreloadedTurnReadsValue,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			if (batch.length > 0) {
@@ -1477,7 +1601,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			const startedAt = yield* Clock.currentTimeMillis
 			const holder: TurnFiberHolder = { fiber: undefined }
-			const work = executeTurn(sessionId, turn, segment, batch, existingRequestId).pipe(
+			const work = executeTurn(
+				sessionId,
+				turn,
+				segment,
+				batch,
+				existingRequestId,
+				preloadedReads,
+			).pipe(
 				Effect.ensuring(
 					Effect.sync(() => {
 						if (activeTurnEntries.get(sessionId)?.fiber === holder.fiber) {
@@ -1658,10 +1789,24 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const started = yield* withSessionLock(
 				sessionId,
 				Effect.gen(function* () {
-					if (yield* tenants.workspacePaused(workspaceId)) {
+					const stub = sessions.forSession(sessionId)
+					if ((yield* stub.countPendingInputs()) === 0) {
 						return null
 					}
-					const stub = sessions.forSession(sessionId)
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null) {
+						return null
+					}
+					const turnCtx = yield* readTurnStartContext(
+						workspaceId,
+						snapshot.meta.agentId,
+						snapshot.meta.agentVersion,
+						snapshot.meta.environmentId,
+						true,
+					)
+					if (turnCtx.paused) {
+						return null
+					}
 					const drained = yield* stub.drainPendingInputs({ runId: yield* nextUuid() })
 					if (!drained.claimed) {
 						return null
@@ -1678,12 +1823,25 @@ export const makeSessionRunner = Effect.gen(function* () {
 							...(runtime === undefined ? {} : { runtime }),
 						},
 					})
-					yield* publishSessionWebhook(workspaceId, sessionId, runRow, "session.status_run_started")
-					return { nextTurn, batch: drained.inputs }
+					yield* publishSessionWebhook(
+						workspaceId,
+						sessionId,
+						runRow,
+						"session.status_run_started",
+						turnCtx.preloadedWebhooks,
+					)
+					return { nextTurn, batch: drained.inputs, preloadedReads: turnCtx.preloadedReads }
 				}),
 			)
 			if (started !== null) {
-				yield* forkTurnExecution(sessionId, started.nextTurn, 1, started.batch)
+				yield* forkTurnExecution(
+					sessionId,
+					started.nextTurn,
+					1,
+					started.batch,
+					undefined,
+					started.preloadedReads,
+				)
 			}
 		})
 
@@ -1814,14 +1972,21 @@ export const makeSessionRunner = Effect.gen(function* () {
 					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return null
 					}
-					const { state, details } = snapshot
+					const { meta, state, details } = snapshot
 					if (details.deleted || details.archived || state.status === "terminated") {
 						return null
 					}
 					if (state.turn > 0 || state.status !== "idle") {
 						return { alreadyStarted: true as const, turn: state.turn }
 					}
-					if (yield* tenants.workspacePaused(input.workspace_id)) {
+					const turnCtx = yield* readTurnStartContext(
+						input.workspace_id,
+						meta.agentId,
+						meta.agentVersion,
+						meta.environmentId,
+						true,
+					)
+					if (turnCtx.paused) {
 						return null
 					}
 					const transition = yield* stub.applyAction({
@@ -1871,8 +2036,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 						input.session_id,
 						runRow,
 						"session.status_run_started",
+						turnCtx.preloadedWebhooks,
 					)
-					return { alreadyStarted: false as const, turn, batch }
+					return {
+						alreadyStarted: false as const,
+						turn,
+						batch,
+						preloadedReads: turnCtx.preloadedReads,
+					}
 				}),
 			)
 			if (started === null) {
@@ -1881,7 +2052,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (started.alreadyStarted) {
 				return { started: false, turn: started.turn }
 			}
-			yield* forkTurnExecution(input.session_id, started.turn, 1, started.batch)
+			yield* forkTurnExecution(
+				input.session_id,
+				started.turn,
+				1,
+				started.batch,
+				undefined,
+				started.preloadedReads,
+			)
 			return { started: true, turn: started.turn }
 		})
 
@@ -1891,17 +2069,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (
+						snapshot === null ||
+						snapshot.meta.tenantId !== input.workspace_id ||
+						snapshot.details.deleted
+					) {
+						return { result: { status: "not_found" as const }, fork: null }
+					}
 					const runnerKey =
 						input.event_id === undefined ? undefined : `runner:evt:${input.event_id}`
 					if (runnerKey !== undefined && input.event_id !== undefined) {
-						const snapshot = yield* getSnapshotOrNull(stub)
-						if (
-							snapshot === null ||
-							snapshot.meta.tenantId !== input.workspace_id ||
-							snapshot.details.deleted
-						) {
-							return { result: { status: "not_found" as const }, fork: null }
-						}
 						const claim = yield* stub.claimIdempotency({
 							key_hash: runnerKey,
 							fingerprint: input.event_id,
@@ -1935,7 +2113,26 @@ export const makeSessionRunner = Effect.gen(function* () {
 							: {}),
 						...(input.incoming_event === undefined ? {} : { incoming_event: input.incoming_event }),
 					}
-					if (yield* tenants.workspacePaused(input.workspace_id)) {
+					const willStartTurn =
+						snapshot.state.status === "idle" &&
+						!snapshot.details.archived &&
+						!snapshot.details.paused
+					let preloadedReads: PreloadedTurnReadsValue | undefined
+					let preloadedWebhooks: PreloadedWebhookFirstPageValue | undefined
+					if (willStartTurn) {
+						const turnCtx = yield* readTurnStartContext(
+							input.workspace_id,
+							snapshot.meta.agentId,
+							snapshot.meta.agentVersion,
+							snapshot.meta.environmentId,
+							true,
+						)
+						if (turnCtx.paused) {
+							return { result: { status: "workspace_paused" as const }, fork: null }
+						}
+						preloadedReads = turnCtx.preloadedReads
+						preloadedWebhooks = turnCtx.preloadedWebhooks
+					} else if (yield* tenants.workspacePaused(input.workspace_id)) {
 						return { result: { status: "workspace_paused" as const }, fork: null }
 					}
 					const submitted = yield* stub.submitUserInput({
@@ -2026,6 +2223,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						input.session_id,
 						runRow,
 						"session.status_run_started",
+						preloadedWebhooks,
 					)
 					if (runnerKey !== undefined && input.event_id !== undefined) {
 						yield* stub.claimIdempotency({
@@ -2036,12 +2234,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}
 					return {
 						result: { status: "ok" as const, event, turn, started: true },
-						fork: { turn, batch },
+						fork: { turn, batch, preloadedReads },
 					}
 				}),
 			)
 			if (outcome.fork !== null) {
-				yield* forkTurnExecution(input.session_id, outcome.fork.turn, 1, outcome.fork.batch)
+				yield* forkTurnExecution(
+					input.session_id,
+					outcome.fork.turn,
+					1,
+					outcome.fork.batch,
+					undefined,
+					outcome.fork.preloadedReads,
+				)
 			}
 			return outcome.result
 		})
@@ -2864,7 +3069,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const settleModelUsage: SessionRunnerService["settleModelUsage"] = (input) =>
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
-			const nowMs = yield* Clock.currentTimeMillis
+			const nowMs = input.now_ms ?? (yield* Clock.currentTimeMillis)
 			yield* stub.settleModelRequest({
 				request_id: input.request_id,
 				status: input.status,
@@ -2878,28 +3083,49 @@ export const makeSessionRunner = Effect.gen(function* () {
 				type: "model_settled",
 				costMicroUsd: input.priced ? input.cost_micro_usd : null,
 			})
-			const abortedByBudget = yield* enforceRunawaySpendAbort({
-				sessionId: SdkSessionId.make(input.session_id),
-				workspaceId: input.workspace_id,
-				agentId: input.agent_id,
-				nowMs,
-				onAbort: (sid, turn) =>
-					Effect.gen(function* () {
-						const harness = Option.getOrUndefined(harnessOpt)
-						if (harness !== undefined) {
-							yield* harness
-								.interrupt({ session_id: SessionId.make(sid), turn })
-								.pipe(Effect.ignore)
-						}
-					}),
-			})
+			const stateAfter = transition.state
+			const isRunning = stateAfter.status === "running"
+			const runawaySession =
+				isRunning &&
+				shouldAbortRunawaySpend(stateAfter.spend.settledMicroUsd, stateAfter.spend.limitMicroUsd)
+			const recordSpend = input.record_workspace_budgets === true
+			const checkRunaway = isRunning && !runawaySession
+			const budgetSettlement =
+				recordSpend || checkRunaway
+					? yield* tenants
+							.forTenant(input.workspace_id)
+							.settleWorkspaceBudgets({
+								workspace_id: input.workspace_id,
+								agent_id: input.agent_id,
+								session_id: input.session_id,
+								request_id: input.request_id,
+								total_tokens: input.total_tokens,
+								cost_micro_usd: input.cost_micro_usd,
+								record_spend: recordSpend,
+								check_runaway: checkRunaway,
+								max_count: MAX_SETTLEMENT_BUDGETS,
+								now_ms: nowMs,
+							})
+							.pipe(
+								Effect.catchDefect(() =>
+									Effect.succeed({
+										recorded_budget_ids: [] as ReadonlyArray<string>,
+										runaway: false,
+									}),
+								),
+							)
+					: { recorded_budget_ids: [] as ReadonlyArray<string>, runaway: false }
+			const abortedByBudget = isRunning && (runawaySession || budgetSettlement.runaway)
+			if (abortedByBudget) {
+				yield* stub.receiveTenantBudgetStop().pipe(Effect.ignore)
+				yield* stub.patchDetails({ model_spend_stop: "budget_reached" }).pipe(Effect.ignore)
+			}
 			const abortRunaway = transition.abortedForRunawaySpend || abortedByBudget
 			if (abortRunaway) {
 				const harness = Option.getOrUndefined(harnessOpt)
-				const state = yield* stub.getState()
 				if (harness !== undefined) {
 					yield* harness
-						.interrupt({ session_id: input.session_id, turn: state.turn })
+						.interrupt({ session_id: input.session_id, turn: stateAfter.turn })
 						.pipe(Effect.ignore)
 				}
 			}
