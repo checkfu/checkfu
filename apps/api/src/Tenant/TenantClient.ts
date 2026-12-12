@@ -221,9 +221,9 @@ const makeTenantClientLayer = <E, R>(
 						call("insertAuditChainRow", (s) => s.insertAuditChainRow(row)),
 					listAuditChainRows: (wsId, options) =>
 						call("listAuditChainRows", (s) => s.listAuditChainRows(wsId, options)),
-					listAuditChainRowsChronological: (wsId, action) =>
+					listAuditChainRowsChronological: (wsId, options) =>
 						call("listAuditChainRowsChronological", (s) =>
-							s.listAuditChainRowsChronological(wsId, action),
+							s.listAuditChainRowsChronological(wsId, options),
 						),
 					deleteAuditChainRowsByWorkspace: (wsId) =>
 						call("deleteAuditChainRowsByWorkspace", (s) => s.deleteAuditChainRowsByWorkspace(wsId)),
@@ -231,9 +231,9 @@ const makeTenantClientLayer = <E, R>(
 						call("recordUsageLedgerRow", (s) => s.recordUsageLedgerRow(entry)),
 					listUsageLedgerRows: (filter, options) =>
 						call("listUsageLedgerRows", (s) => s.listUsageLedgerRows(filter, options)),
-					listUsageLedgerRowsChronological: (filter) =>
-						call("listUsageLedgerRowsChronological", (s) =>
-							s.listUsageLedgerRowsChronological(filter),
+					aggregateUsageLedgerSeries: (filter, granularity) =>
+						call("aggregateUsageLedgerSeries", (s) =>
+							s.aggregateUsageLedgerSeries(filter, granularity),
 						),
 					deleteUsageLedgerRowsBySession: (wsId, sessionId) =>
 						call("deleteUsageLedgerRowsBySession", (s) =>
@@ -566,15 +566,15 @@ export const makeTenantClientFromStores = (
 			insertAuditChainRow: (row) => Effect.sync(() => s().insertAuditChainRow(row)),
 			listAuditChainRows: (wsId, options) =>
 				Effect.sync(() => s().listAuditChainRows(wsId, options)),
-			listAuditChainRowsChronological: (wsId, action) =>
-				Effect.sync(() => s().listAuditChainRowsChronological(wsId, action)),
+			listAuditChainRowsChronological: (wsId, options) =>
+				Effect.sync(() => s().listAuditChainRowsChronological(wsId, options)),
 			deleteAuditChainRowsByWorkspace: (wsId) =>
 				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
 			recordUsageLedgerRow: (entry) => Effect.sync(() => s().recordUsageLedgerRow(entry)),
 			listUsageLedgerRows: (filter, options) =>
 				Effect.sync(() => s().listUsageLedgerRows(filter, options)),
-			listUsageLedgerRowsChronological: (filter) =>
-				Effect.sync(() => s().listUsageLedgerRowsChronological(filter)),
+			aggregateUsageLedgerSeries: (filter, granularity) =>
+				Effect.sync(() => s().aggregateUsageLedgerSeries(filter, granularity)),
 			deleteUsageLedgerRowsBySession: (wsId, sessionId) =>
 				Effect.sync(() => s().deleteUsageLedgerRowsBySession(wsId, sessionId)),
 			deleteUsageLedgerRowsByWorkspace: (wsId) =>

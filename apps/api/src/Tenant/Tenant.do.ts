@@ -1,12 +1,17 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
-import { makeTenantStore, sha256Hex } from "./TenantStore.ts"
+import {
+	TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND,
+	armTenantRetentionAlarm,
+	makeTenantStore,
+	runTenantAlarmJobs,
+	sha256Hex,
+} from "./TenantStore.ts"
 import type {
 	ApiKeyRecord,
 	TenantAgentCreateResult,
@@ -24,6 +29,8 @@ import type {
 	TenantArtifactVersionRecord,
 	TenantAuditChainAppendInput,
 	TenantAuditChainAppendResult,
+	TenantAuditChainChronologicalOptions,
+	TenantAuditChainChronologicalPage,
 	TenantAuditChainHeadRecord,
 	TenantAuditChainRow,
 	TenantAutomationResourceClaimResult,
@@ -72,6 +79,8 @@ import type {
 	TenantUsageLedgerFilter,
 	TenantUsageLedgerRow,
 	TenantUsageListResult,
+	TenantUsageSeriesGranularity,
+	TenantUsageSeriesResult,
 	TenantVaultCreateResult,
 	TenantVaultEndResult,
 	TenantVaultPage,
@@ -95,8 +104,6 @@ import type {
 	TenantWorkspacePage,
 	TenantWorkspaceRecord,
 } from "./TenantStore.ts"
-
-const WEBHOOK_EXPIRE_SECRET_JOB_KIND = "webhook_expire_secret"
 
 /** Strict cross-object input payload schema for `TenantDO.readTurnContext`. */
 export const TenantTurnContextInputSchema = Schema.Struct({
@@ -130,14 +137,6 @@ export const TenantSettleWorkspaceBudgetsResultSchema = Schema.Struct({
 })
 const webhookExpireSecretJobId = (webhookId: string): string =>
 	`tenant:webhook-expire-secret:${webhookId}`
-const decodeWebhookExpirePayload = Schema.decodeUnknownOption(
-	Schema.fromJsonString(
-		Schema.Struct({
-			webhookId: Schema.String,
-			forRevision: Schema.Finite,
-		}),
-	),
-)
 
 /** RPC surface exposed by a per-tenant `TenantDO` Durable Object. */
 export type TenantObjectShape = {
@@ -175,17 +174,18 @@ export type TenantObjectShape = {
 	}>
 	readonly listAuditChainRowsChronological: (
 		workspaceId: string,
-		action?: string,
-	) => Effect.Effect<ReadonlyArray<TenantAuditChainRow>>
+		options?: TenantAuditChainChronologicalOptions,
+	) => Effect.Effect<TenantAuditChainChronologicalPage>
 	readonly deleteAuditChainRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
 	readonly recordUsageLedgerRow: (entry: TenantUsageLedgerRow) => Effect.Effect<void>
 	readonly listUsageLedgerRows: (
 		filter: TenantUsageLedgerFilter,
 		options?: { readonly limit?: number; readonly page?: string },
 	) => Effect.Effect<TenantUsageListResult>
-	readonly listUsageLedgerRowsChronological: (
+	readonly aggregateUsageLedgerSeries: (
 		filter: TenantUsageLedgerFilter,
-	) => Effect.Effect<ReadonlyArray<TenantUsageLedgerRow>>
+		granularity: TenantUsageSeriesGranularity,
+	) => Effect.Effect<TenantUsageSeriesResult>
 	readonly deleteUsageLedgerRowsBySession: (
 		workspaceId: string,
 		sessionId: string,
@@ -945,6 +945,7 @@ export const TenantDOLive = TenantDO.make(
 			)
 			let storeInstance: TenantStore | undefined
 			let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
+			let retentionAlarmArmed = false
 
 			const store = () => (storeInstance ??= makeTenantStore(sql))
 			const alarms = () =>
@@ -953,21 +954,37 @@ export const TenantDOLive = TenantDO.make(
 					deleteAlarm: () => storage.deleteAlarm(),
 				}))
 
+			const ensureRetentionAlarmArmed = async (nowMs: number): Promise<void> => {
+				if (retentionAlarmArmed) {
+					return
+				}
+				store()
+				await armTenantRetentionAlarm(sql, alarms(), nowMs)
+				retentionAlarmArmed = true
+			}
+
+			const withRetentionAlarm = <A>(
+				run: (nowMs: number) => A,
+				shouldArm: (result: A) => boolean,
+			): Effect.Effect<A> =>
+				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.promise(async () => {
+						const result = run(nowMs)
+						if (shouldArm(result)) {
+							await ensureRetentionAlarmArmed(nowMs)
+						}
+						return result
+					}),
+				)
+
 			const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 					Effect.promise(async () => {
 						const currentStore = store()
 						const currentAlarms = alarms()
-						await currentAlarms.runDue(nowMs, {
-							[WEBHOOK_EXPIRE_SECRET_JOB_KIND]: (job) => {
-								const parsed = Option.getOrUndefined(decodeWebhookExpirePayload(job.payloadJson))
-								if (parsed !== undefined) {
-									currentStore.expirePreviousWebhookSecret(
-										parsed.webhookId,
-										parsed.forRevision,
-										nowMs,
-									)
-								}
+						await runTenantAlarmJobs(currentStore, currentAlarms, nowMs, {
+							onRetentionArmedChange: (armed) => {
+								retentionAlarmArmed = armed
 							},
 						})
 					}),
@@ -991,23 +1008,30 @@ export const TenantDOLive = TenantDO.make(
 					}),
 				revokeApiKey: (id) => Effect.sync(() => store().revokeApiKey(id)),
 				recordListingRows: (rows, links) =>
-					Effect.sync(() => store().recordListingRows(rows, links)),
+					withRetentionAlarm(
+						() => store().recordListingRows(rows, links),
+						() => rows.some((row) => row.status === 2),
+					),
 				pageListingRows: (filter, after, limit) =>
 					Effect.sync(() => store().pageListingRows(filter, after, limit)),
 				getListingRow: (kind, id, workspaceId) =>
 					Effect.sync(() => store().getListingRow(kind, id, workspaceId)),
-				insertAuditChainRow: (row) => Effect.sync(() => store().insertAuditChainRow(row)),
+				insertAuditChainRow: (row) =>
+					withRetentionAlarm(
+						() => store().insertAuditChainRow(row),
+						() => true,
+					),
 				listAuditChainRows: (workspaceId, options) =>
 					Effect.sync(() => store().listAuditChainRows(workspaceId, options)),
-				listAuditChainRowsChronological: (workspaceId, action) =>
-					Effect.sync(() => store().listAuditChainRowsChronological(workspaceId, action)),
+				listAuditChainRowsChronological: (workspaceId, options) =>
+					Effect.sync(() => store().listAuditChainRowsChronological(workspaceId, options)),
 				deleteAuditChainRowsByWorkspace: (workspaceId) =>
 					Effect.sync(() => store().deleteAuditChainRowsByWorkspace(workspaceId)),
 				recordUsageLedgerRow: (entry) => Effect.sync(() => store().recordUsageLedgerRow(entry)),
 				listUsageLedgerRows: (filter, options) =>
 					Effect.sync(() => store().listUsageLedgerRows(filter, options)),
-				listUsageLedgerRowsChronological: (filter) =>
-					Effect.sync(() => store().listUsageLedgerRowsChronological(filter)),
+				aggregateUsageLedgerSeries: (filter, granularity) =>
+					Effect.sync(() => store().aggregateUsageLedgerSeries(filter, granularity)),
 				deleteUsageLedgerRowsBySession: (workspaceId, sessionId) =>
 					Effect.sync(() => store().deleteUsageLedgerRowsBySession(workspaceId, sessionId)),
 				deleteUsageLedgerRowsByWorkspace: (workspaceId) =>
@@ -1018,8 +1042,9 @@ export const TenantDOLive = TenantDO.make(
 				ensureDefaultWorkspace: () =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().ensureDefaultWorkspace(nowMs)),
 				createWorkspace: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createWorkspace({ ...input, now_ms: nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().createWorkspace({ ...input, now_ms: nowMs }),
+						(result) => result.ok && result.created && input.idempotency_key_hash !== undefined,
 					),
 				updateWorkspace: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
@@ -1055,7 +1080,11 @@ export const TenantDOLive = TenantDO.make(
 
 				getAuditChainHead: (workspaceId) =>
 					Effect.sync(() => store().getAuditChainHead(workspaceId)),
-				appendAuditChainRecord: (input) => Effect.sync(() => store().appendAuditChainRecord(input)),
+				appendAuditChainRecord: (input) =>
+					withRetentionAlarm(
+						() => store().appendAuditChainRecord(input),
+						(result) => result.ok,
+					),
 
 				getWorkspaceBudget: (id) => Effect.sync(() => store().getWorkspaceBudget(id)),
 				createWorkspaceBudget: (input) =>
@@ -1082,11 +1111,13 @@ export const TenantDOLive = TenantDO.make(
 				getMatchingActiveBudgetIds: (input) =>
 					Effect.sync(() => store().getMatchingActiveBudgetIds(input)),
 				recordWorkspaceBudgetSpend: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().recordWorkspaceBudgetSpend({
-							...input,
-							now_ms: input.now_ms ?? nowMs,
-						}),
+					withRetentionAlarm(
+						(nowMs) =>
+							store().recordWorkspaceBudgetSpend({
+								...input,
+								now_ms: input.now_ms ?? nowMs,
+							}),
+						(applied) => applied,
 					),
 				isBlockedByWorkspaceBudget: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
@@ -1102,7 +1133,14 @@ export const TenantDOLive = TenantDO.make(
 							now_ms: input.now_ms ?? nowMs,
 						}),
 					),
-				settleWorkspaceBudgets: (input) => Effect.sync(() => store().settleWorkspaceBudgets(input)),
+				settleWorkspaceBudgets: (input) =>
+					Effect.promise(async () => {
+						const result = store().settleWorkspaceBudgets(input)
+						if (result.recorded_budget_ids.length > 0) {
+							await ensureRetentionAlarmArmed(input.now_ms)
+						}
+						return result
+					}),
 				readTurnContext: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().readTurnContext({
@@ -1141,20 +1179,24 @@ export const TenantDOLive = TenantDO.make(
 				getWebhookEndpoint: (id) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().getWebhookEndpoint(id, nowMs)),
 				createWebhookEndpoint: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().createWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
+						(result) => result.ok && result.created && input.idempotency_key_hash !== undefined,
 					),
 				updateWebhookEndpoint: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().updateWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().updateWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
+						(result) => result.ok,
 					),
 				pauseWebhookEndpoint: (id, workspaceId, nowMs) =>
-					Effect.map(Clock.currentTimeMillis, (clockNow) =>
-						store().pauseWebhookEndpoint(id, workspaceId, nowMs ?? clockNow),
+					withRetentionAlarm(
+						(clockNow) => store().pauseWebhookEndpoint(id, workspaceId, nowMs ?? clockNow),
+						(result) => result.ok,
 					),
 				resumeWebhookEndpoint: (id, workspaceId, nowMs) =>
-					Effect.map(Clock.currentTimeMillis, (clockNow) =>
-						store().resumeWebhookEndpoint(id, workspaceId, nowMs ?? clockNow),
+					withRetentionAlarm(
+						(clockNow) => store().resumeWebhookEndpoint(id, workspaceId, nowMs ?? clockNow),
+						(result) => result.ok,
 					),
 				rotateWebhookSecret: (input) =>
 					Effect.promise(async () => {
@@ -1162,7 +1204,7 @@ export const TenantDOLive = TenantDO.make(
 						if (result.ok) {
 							await alarms().schedule({
 								jobId: webhookExpireSecretJobId(input.id),
-								kind: WEBHOOK_EXPIRE_SECRET_JOB_KIND,
+								kind: TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND,
 								dueAt: result.rotated_previous_expires_at,
 								policy: "retry",
 								payload: {
@@ -1170,6 +1212,9 @@ export const TenantDOLive = TenantDO.make(
 									forRevision: result.rotated_revision,
 								},
 							})
+							if (input.idempotency_key_hash !== undefined) {
+								await ensureRetentionAlarmArmed(input.rotated_at)
+							}
 						}
 						return result
 					}),
@@ -1178,8 +1223,9 @@ export const TenantDOLive = TenantDO.make(
 						store().expirePreviousWebhookSecret(id, forRevision, nowMs),
 					),
 				recordWebhookOutcome: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().recordWebhookOutcome({ ...input, now_ms: nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().recordWebhookOutcome({ ...input, now_ms: nowMs }),
+						(result) => result !== null,
 					),
 				deleteWebhookEndpoint: (id, workspaceId) =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
@@ -1187,6 +1233,7 @@ export const TenantDOLive = TenantDO.make(
 							const result = store().deleteWebhookEndpoint(id, workspaceId, nowMs)
 							if (result.ok) {
 								await alarms().cancel(webhookExpireSecretJobId(id))
+								await ensureRetentionAlarmArmed(nowMs)
 							}
 							return result
 						}),
@@ -1213,8 +1260,9 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().deleteMcpEventSubscriptionDirectory(subscriptionId)),
 				getVault: (id) => Effect.sync(() => store().getVault(id)),
 				createVault: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createVault({ ...input, now_ms: nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().createVault({ ...input, now_ms: nowMs }),
+						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
 					),
 				updateVault: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
@@ -1238,8 +1286,9 @@ export const TenantDOLive = TenantDO.make(
 				listActiveCredentialsInVault: (vaultId) =>
 					Effect.sync(() => store().listActiveCredentialsInVault(vaultId)),
 				createCredential: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createCredential({ ...input, now_ms: nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().createCredential({ ...input, now_ms: nowMs }),
+						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
 					),
 				confirmCredentialStored: (input) =>
 					Effect.sync(() => store().confirmCredentialStored(input)),
@@ -1367,8 +1416,9 @@ export const TenantDOLive = TenantDO.make(
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().listExpiredFiles(nowMs, limit)),
 				getEnvironmentV2: (id) => Effect.sync(() => store().getEnvironmentV2(id)),
 				createEnvironmentV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createEnvironmentV2({ ...input, now_ms: nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().createEnvironmentV2({ ...input, now_ms: nowMs }),
+						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
 					),
 				updateEnvironmentV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
@@ -1389,8 +1439,9 @@ export const TenantDOLive = TenantDO.make(
 				getAgentVersionV2: (agentId, version) =>
 					Effect.sync(() => store().getAgentVersionV2(agentId, version)),
 				createAgentV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createAgentV2({ ...input, now_ms: nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().createAgentV2({ ...input, now_ms: nowMs }),
+						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
 					),
 				updateAgentV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
@@ -1434,8 +1485,9 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().listArtifactVersionsV2(options)),
 				getMemoryStoreV2: (id) => Effect.sync(() => store().getMemoryStoreV2(id)),
 				createMemoryStoreV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createMemoryStoreV2({ ...input, now_ms: nowMs }),
+					withRetentionAlarm(
+						(nowMs) => store().createMemoryStoreV2({ ...input, now_ms: nowMs }),
+						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
 					),
 				updateMemoryStoreV2: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>

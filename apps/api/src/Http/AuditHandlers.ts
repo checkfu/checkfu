@@ -1,11 +1,16 @@
-import { AuditRecordId } from "@checkfu/sdk/Schemas"
-import type { AuditRecord } from "@checkfu/sdk/Schemas"
+import { AuditRecord, AuditRecordId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { AuditStore, makeWorkspaceAuditVerifier } from "../Audit/AuditStore.ts"
+import * as Stream from "effect/Stream"
+import {
+	AUDIT_CHRONOLOGICAL_PAGE_SIZE,
+	AuditStore,
+	makeWorkspaceAuditVerifier,
+} from "../Audit/AuditStore.ts"
 import type { StoredAuditRow } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -13,6 +18,10 @@ import { handled } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const decodeDetailJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+const encodeAuditRecordJson = Schema.encodeSync(
+	Schema.fromJsonString(Schema.toCodecJson(AuditRecord)),
+)
+const utf8Encoder = new TextEncoder()
 
 const parseDetailJson = (raw: string): AuditRecord["detail"] =>
 	Option.getOrElse(decodeDetailJson(raw), () => ({}))
@@ -31,6 +40,22 @@ const toAuditRecord = (row: StoredAuditRow): AuditRecord => ({
 	head_hash: row.head_hash,
 	occurred_at: DateTime.makeUnsafe(row.occurred_at_ms),
 })
+
+const encodeAuditExportPageChunk = (
+	records: ReadonlyArray<StoredAuditRow>,
+	emittedAny: boolean,
+) => {
+	if (records.length === 0) {
+		return { chunk: new Uint8Array(0), emittedAny }
+	}
+	const parts: Array<string> = []
+	let hasEmitted = emittedAny
+	for (const row of records) {
+		parts.push(`${hasEmitted ? "," : ""}${encodeAuditRecordJson(toAuditRecord(row))}`)
+		hasEmitted = true
+	}
+	return { chunk: utf8Encoder.encode(parts.join("")), emittedAny: hasEmitted }
+}
 
 export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 	Effect.gen(function* () {
@@ -57,19 +82,94 @@ export const AuditLive = HttpApiBuilder.group(CheckfuApi, "audit", (handlers) =>
 			.handle("verify", () =>
 				handled(Effect.flatMap(CurrentWorkspace, (workspaceId) => verifyAuditChain(workspaceId))),
 			)
-			.handle("export", ({ query }) =>
+			.handleRaw("export", ({ query }) =>
 				handled(
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const head = yield* tenants.forTenant(workspaceId).getAuditChainHead(workspaceId)
-						const records = yield* store.listChronological(workspaceId, query.action)
-						return {
-							workspace_id: workspaceId,
-							format: "json" as const,
-							head_sequence: head.sequence,
-							head_hash: head.head_hash,
-							records: records.map(toAuditRecord),
-						}
+						const firstPage = yield* store.listChronologicalPage(workspaceId, {
+							...(query.action === undefined ? {} : { action: query.action }),
+							limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
+						})
+						type ExportStreamState =
+							| {
+									readonly phase: "page"
+									readonly records: ReadonlyArray<StoredAuditRow>
+									readonly nextAfterSequence: number | null
+									readonly emittedAny: boolean
+							  }
+							| {
+									readonly phase: "fetch"
+									readonly afterSequence: number
+									readonly emittedAny: boolean
+							  }
+							| { readonly phase: "close" }
+							| { readonly phase: "done" }
+
+						const headerChunk = utf8Encoder.encode(
+							`{"workspace_id":${JSON.stringify(workspaceId)},"format":"json","head_sequence":${head.sequence},"head_hash":${JSON.stringify(head.head_hash)},"records":[`,
+						)
+						const footerChunk = utf8Encoder.encode("]}")
+
+						const bodyPages = Stream.unfold<ExportStreamState, Uint8Array, never, never>(
+							{
+								phase: "page",
+								records: firstPage.records,
+								nextAfterSequence: firstPage.next_after_sequence,
+								emittedAny: false,
+							},
+							(state) => {
+								if (state.phase === "done") {
+									return Effect.undefined
+								}
+								if (state.phase === "close") {
+									return Effect.succeed([footerChunk, { phase: "done" } as const] as const)
+								}
+								if (state.phase === "page") {
+									const { chunk, emittedAny } = encodeAuditExportPageChunk(
+										state.records,
+										state.emittedAny,
+									)
+									const nextState: ExportStreamState =
+										state.nextAfterSequence === null
+											? { phase: "close" }
+											: {
+													phase: "fetch",
+													afterSequence: state.nextAfterSequence,
+													emittedAny,
+												}
+									return Effect.succeed([chunk, nextState] as const)
+								}
+								return store
+									.listChronologicalPage(workspaceId, {
+										...(query.action === undefined ? {} : { action: query.action }),
+										after_sequence: state.afterSequence,
+										limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
+									})
+									.pipe(
+										Effect.map((page) => {
+											const { chunk, emittedAny } = encodeAuditExportPageChunk(
+												page.records,
+												state.emittedAny,
+											)
+											const nextState: ExportStreamState =
+												page.next_after_sequence === null
+													? { phase: "close" }
+													: {
+															phase: "fetch",
+															afterSequence: page.next_after_sequence,
+															emittedAny,
+														}
+											return [chunk, nextState] as const
+										}),
+									)
+							},
+						)
+
+						return HttpServerResponse.stream(Stream.concat(Stream.make(headerChunk), bodyPages), {
+							status: 200,
+							contentType: "application/json",
+						})
 					}),
 				),
 			)

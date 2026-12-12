@@ -1,7 +1,11 @@
+import type { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { rowNullableNumber, rowNumber, rowString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
-import { makeTenantControlPlaneStore } from "./TenantControlPlaneStore.ts"
+import {
+	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
+	makeTenantControlPlaneStore,
+} from "./TenantControlPlaneStore.ts"
 import type { TenantWebhookPage } from "./TenantControlPlaneStore.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
 import { makeTenantResourceStore } from "./TenantResourceStore.ts"
@@ -14,6 +18,28 @@ export * from "./TenantVaultStore.ts"
 
 /** Prefix prepended to tenant-routed API keys (`cfk_<tenantId>.<secret>`). */
 export const TENANT_KEY_PREFIX = "cfk_"
+/** Retention window in milliseconds for workspace audit hash-chain records (30 days). */
+export const AUDIT_RECORD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+/** Retention window in milliseconds for tenant control-plane idempotency keys (24 hours). */
+export const IDEMPOTENCY_KEY_RETENTION_MS = 24 * 60 * 60 * 1000
+/** Retention window in milliseconds for workspace budget settlement deduplication rows (35 days). */
+export const BUDGET_SPEND_DEDUP_RETENTION_MS = 35 * 24 * 60 * 60 * 1000
+/** Grace window in milliseconds before soft-deleted `listing` tombstones are pruned (30 days). */
+export const LISTING_TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+/** Retention window in milliseconds for superseded or deleted webhook subscription history rows (30 days). */
+export const WEBHOOK_SUBSCRIPTION_HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+/** Maximum rows pruned per table in a single retention maintenance tick. */
+export const TENANT_RETENTION_PRUNE_BATCH = 500
+/** Recurring interval in milliseconds between scheduled `TenantDO` retention maintenance ticks (24 hours). */
+export const TENANT_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000
+/** Follow-up delay in milliseconds when a retention batch hits its limit and more backlog remains. */
+export const TENANT_RETENTION_CONTINUATION_DELAY_MS = 5000
+/** Alarm job kind used by `TenantDO` to expire rotated previous webhook secrets. */
+export const TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND = "webhook_expire_secret"
+/** Alarm job kind used by `TenantDO` for recurring retention pruning. */
+export const TENANT_RETENTION_PRUNE_JOB_KIND = "tenant_retention_prune"
+/** Singleton `alarm_jobs` identifier for recurring `TenantDO` retention maintenance. */
+export const TENANT_RETENTION_PRUNE_JOB_ID = "tenant:retention-prune"
 
 /** Parsed routing components extracted from a tenant-scoped API key. */
 export interface ParsedTenantApiKey {
@@ -192,6 +218,51 @@ export interface TenantTurnContextResult {
 export interface TenantAuditChainPage {
 	readonly records: ReadonlyArray<TenantAuditChainRow>
 	readonly next_page: string | null
+}
+
+/** Keyset-paginated chronological page of workspace audit hash chain rows. */
+export interface TenantAuditChainChronologicalPage {
+	readonly records: ReadonlyArray<TenantAuditChainRow>
+	readonly next_after_sequence: number | null
+}
+
+/** Options for keyset-paginated chronological audit chain reads inside `TenantDO`. */
+export interface TenantAuditChainChronologicalOptions {
+	readonly action?: string
+	readonly after_sequence?: number
+	readonly limit?: number
+}
+
+/** Bucket granularity for `TenantDO` usage time-series aggregation. */
+export type TenantUsageSeriesGranularity = "hour" | "day"
+
+/** Aggregated usage totals for a single time bucket returned by `TenantDO`. */
+export interface TenantUsageSeriesBucket {
+	readonly bucket_start_ms: number
+	readonly requests: number
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly total_tokens: number
+	readonly cost_micro_usd: number
+}
+
+/** Aggregated time-series buckets and overall totals returned by `TenantDO`. */
+export interface TenantUsageSeriesResult {
+	readonly totals: TenantUsageTotals
+	readonly buckets: ReadonlyArray<TenantUsageSeriesBucket>
+}
+
+/** Per-table deletion counts and continuation flags returned by `TenantStore.pruneExpiredRetentionData`. */
+export interface TenantRetentionPruneReport {
+	readonly audit_records_pruned: number
+	readonly idempotency_keys_pruned: number
+	readonly budget_spend_dedup_pruned: number
+	readonly listing_tombstones_pruned: number
+	readonly session_listing_memory_pruned: number
+	readonly webhook_subscription_history_pruned: number
+	readonly webhook_outcome_dedup_pruned: number
+	readonly has_more: boolean
+	readonly has_retained_data: boolean
 }
 
 /** Paginated usage ledger entries paired with aggregate totals across the matching filter. */
@@ -394,6 +465,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		if (rows.length === 0 && links.length === 0) {
 			return
 		}
+		const ts = now()
 		sql.transaction(() => {
 			for (const link of links) {
 				if ("memory_store_id" in link) {
@@ -417,8 +489,8 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 						resource_created_at, resource_name_search, resource_name_version,
 						session_agent_version, session_title_search, file_name_search,
 						file_session_id, deployment_id, run_trigger, run_has_error,
-						run_status, session_status, session_status_seq, session_requires_action
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+						run_status, session_status, session_status_seq, session_requires_action, updated_at
+					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 					ON CONFLICT (kind, id) DO UPDATE SET
 						workspace_id = CASE
 							WHEN excluded.workspace_id <> 'ws_default' THEN excluded.workspace_id
@@ -468,7 +540,12 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 								THEN COALESCE(listing.session_requires_action, excluded.session_requires_action)
 							ELSE listing.session_requires_action
 						END,
-						session_status_seq = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status_seq ELSE listing.session_status_seq END`,
+						session_status_seq = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status_seq ELSE listing.session_status_seq END,
+						updated_at = CASE
+							WHEN excluded.status = 2 AND listing.status < 2 THEN excluded.updated_at
+							WHEN listing.status = 2 THEN listing.updated_at
+							ELSE excluded.updated_at
+						END`,
 					row.kind,
 					row.id,
 					row.workspace_id,
@@ -489,6 +566,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 					row.session_status,
 					row.session_status_seq,
 					row.session_requires_action,
+					ts,
 				)
 			}
 		})
@@ -695,34 +773,49 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 
 	const listAuditChainRowsChronological = (
 		workspaceId: string,
-		action?: string,
-	): ReadonlyArray<TenantAuditChainRow> => {
+		options?: TenantAuditChainChronologicalOptions,
+	): TenantAuditChainChronologicalPage => {
+		const limit = Math.max(1, Math.min(Math.floor(options?.limit ?? 250), 500))
 		const clauses: Array<string> = ["workspace_id = ?"]
 		const bindings: Array<SqlBinding> = [workspaceId]
-		if (action !== undefined) {
+		if (options?.action !== undefined) {
 			clauses.push("action = ?")
-			bindings.push(action)
+			bindings.push(options.action)
 		}
-		return sqlAll(
+		if (options?.after_sequence !== undefined && Number.isSafeInteger(options.after_sequence)) {
+			clauses.push("sequence > ?")
+			bindings.push(options.after_sequence)
+		}
+		bindings.push(limit + 1)
+		const fetched = sqlAll(
 			sql,
 			`SELECT id, workspace_id, sequence, action, actor_id, resource_id, detail_json,
 				previous_head_hash, content_hash, head_hash,
 				redaction_target_record_id, redaction_original_hash, redaction_replacement_hash,
 				occurred_at_ms
-			FROM audit_records WHERE ${clauses.join(" AND ")} ORDER BY sequence ASC`,
+			FROM audit_records WHERE ${clauses.join(" AND ")} ORDER BY sequence ASC LIMIT ?`,
 			...bindings,
-		).map(decodeAuditChainRow)
+		)
+		const hasMore = fetched.length > limit
+		const records = fetched.slice(0, limit).map(decodeAuditChainRow)
+		const last = records.at(-1)
+		return {
+			records,
+			next_after_sequence: hasMore && last !== undefined ? last.sequence : null,
+		}
 	}
 
-	const deleteAuditChainRowsByWorkspace = (workspaceId: string): number => {
-		const countRow = sqlOne(
-			sql,
-			"SELECT COUNT(*) AS n FROM audit_records WHERE workspace_id = ?",
-			workspaceId,
-		)
-		sql.exec("DELETE FROM audit_records WHERE workspace_id = ?", workspaceId)
-		return countRow === undefined ? 0 : rowNumber(countRow, "n")
-	}
+	const deleteAuditChainRowsByWorkspace = (workspaceId: string): number =>
+		sql.transaction(() => {
+			const countRow = sqlOne(
+				sql,
+				"SELECT COUNT(*) AS n FROM audit_records WHERE workspace_id = ?",
+				workspaceId,
+			)
+			sql.exec("DELETE FROM audit_records WHERE workspace_id = ?", workspaceId)
+			sql.exec("DELETE FROM audit_chain_head WHERE workspace_id = ?", workspaceId)
+			return countRow === undefined ? 0 : rowNumber(countRow, "n")
+		})
 
 	const recordUsageLedgerRow = (entry: TenantUsageLedgerRow): void => {
 		sql.exec(
@@ -796,17 +889,383 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		}
 	}
 
-	const listUsageLedgerRowsChronological = (
+	const aggregateUsageLedgerSeries = (
 		filter: TenantUsageLedgerFilter,
-	): ReadonlyArray<TenantUsageLedgerRow> => {
+		granularity: TenantUsageSeriesGranularity,
+	): TenantUsageSeriesResult => {
+		const bucketSizeSql = granularity === "hour" ? "3600000" : "86400000"
 		const base = usageLedgerPredicates(filter)
-		return sqlAll(
+		const rows = sqlAll(
 			sql,
-			`SELECT id, workspace_id, session_id, agent_id, model,
-				input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
-			FROM usage_ledger WHERE ${base.clauses.join(" AND ")} ORDER BY occurred_at_ms ASC`,
+			`SELECT
+				CASE
+					WHEN CAST(occurred_at_ms AS INTEGER) >= 0 OR (CAST(occurred_at_ms AS INTEGER) % ${bucketSizeSql}) = 0
+						THEN (CAST(occurred_at_ms AS INTEGER) / ${bucketSizeSql}) * ${bucketSizeSql}
+					ELSE ((CAST(occurred_at_ms AS INTEGER) / ${bucketSizeSql}) - 1) * ${bucketSizeSql}
+				END AS bucket_start_ms,
+				COUNT(*) AS requests,
+				COALESCE(SUM(input_tokens), 0) AS input_tokens,
+				COALESCE(SUM(output_tokens), 0) AS output_tokens,
+				COALESCE(SUM(total_tokens), 0) AS total_tokens,
+				COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd
+			FROM usage_ledger
+			WHERE ${base.clauses.join(" AND ")}
+			GROUP BY bucket_start_ms
+			ORDER BY bucket_start_ms ASC`,
 			...base.bindings,
-		).map(decodeUsageLedgerRow)
+		)
+		let requests = 0
+		let input_tokens = 0
+		let output_tokens = 0
+		let total_tokens = 0
+		let cost_micro_usd = 0
+		const buckets: Array<TenantUsageSeriesBucket> = []
+		for (const row of rows) {
+			const bucket: TenantUsageSeriesBucket = {
+				bucket_start_ms: rowNumber(row, "bucket_start_ms"),
+				requests: rowNumber(row, "requests"),
+				input_tokens: rowNumber(row, "input_tokens"),
+				output_tokens: rowNumber(row, "output_tokens"),
+				total_tokens: rowNumber(row, "total_tokens"),
+				cost_micro_usd: rowNumber(row, "cost_micro_usd"),
+			}
+			buckets.push(bucket)
+			requests += bucket.requests
+			input_tokens += bucket.input_tokens
+			output_tokens += bucket.output_tokens
+			total_tokens += bucket.total_tokens
+			cost_micro_usd += bucket.cost_micro_usd
+		}
+		return {
+			totals: { requests, input_tokens, output_tokens, total_tokens, cost_micro_usd },
+			buckets,
+		}
+	}
+
+	const pruneExpiredRetentionData = (
+		nowMs: number = now(),
+		batchLimit: number = TENANT_RETENTION_PRUNE_BATCH,
+	): TenantRetentionPruneReport => {
+		const limit = Math.max(1, Math.min(TENANT_RETENTION_PRUNE_BATCH, Math.floor(batchLimit)))
+		const auditCutoff = nowMs - AUDIT_RECORD_RETENTION_MS
+
+		// 1. Prune expired audit_records in ascending sequence order, checkpointing pruned_head_hash atomically.
+		let auditPruned = 0
+		const skippedAuditWorkspaces = new Set<string>()
+		while (auditPruned < limit && skippedAuditWorkspaces.size < 16) {
+			const remaining = limit - auditPruned
+			const candidateRow =
+				skippedAuditWorkspaces.size === 0
+					? sqlOne(
+							sql,
+							"SELECT workspace_id FROM audit_records WHERE occurred_at_ms < ? ORDER BY occurred_at_ms ASC LIMIT 1",
+							auditCutoff,
+						)
+					: sqlOne(
+							sql,
+							`SELECT workspace_id FROM audit_records
+							 WHERE occurred_at_ms < ?
+							   AND workspace_id NOT IN (${Array.from(skippedAuditWorkspaces, () => "?").join(", ")})
+							 ORDER BY occurred_at_ms ASC
+							 LIMIT 1`,
+							auditCutoff,
+							...skippedAuditWorkspaces,
+						)
+			if (candidateRow === undefined) {
+				break
+			}
+			const workspaceId = rowString(candidateRow, "workspace_id")
+			const deletedForWs = sql.transaction(() => {
+				const headRow = sqlOne(
+					sql,
+					"SELECT pruned_through_sequence FROM audit_chain_head WHERE workspace_id = ?",
+					workspaceId,
+				)
+				const existingPruned =
+					headRow === undefined ? 0 : rowNumber(headRow, "pruned_through_sequence")
+				const candidates = sqlAll(
+					sql,
+					`SELECT id, sequence, head_hash, occurred_at_ms
+					 FROM audit_records
+					 WHERE workspace_id = ?
+					 ORDER BY sequence ASC
+					 LIMIT ?`,
+					workspaceId,
+					remaining,
+				)
+				let expectedSeq = existingPruned + 1
+				let lastPruned:
+					| {
+							readonly id: string
+							readonly sequence: number
+							readonly head_hash: string
+							readonly occurred_at_ms: number
+					  }
+					| undefined
+				let count = 0
+				for (const row of candidates) {
+					const seq = rowNumber(row, "sequence")
+					const occurredAt = rowNumber(row, "occurred_at_ms")
+					if (seq !== expectedSeq || occurredAt >= auditCutoff) {
+						break
+					}
+					lastPruned = {
+						id: rowString(row, "id"),
+						sequence: seq,
+						head_hash: rowString(row, "head_hash"),
+						occurred_at_ms: occurredAt,
+					}
+					expectedSeq += 1
+					count += 1
+				}
+				if (lastPruned === undefined || count === 0) {
+					return 0
+				}
+				if (headRow !== undefined) {
+					sql.exec(
+						"UPDATE audit_chain_head SET pruned_through_sequence = ?, pruned_head_hash = ? WHERE workspace_id = ?",
+						lastPruned.sequence,
+						lastPruned.head_hash,
+						workspaceId,
+					)
+				} else {
+					const latestRow = sqlOne(
+						sql,
+						"SELECT id, sequence, head_hash, occurred_at_ms FROM audit_records WHERE workspace_id = ? ORDER BY sequence DESC LIMIT 1",
+						workspaceId,
+					)
+					const headSeq =
+						latestRow === undefined ? lastPruned.sequence : rowNumber(latestRow, "sequence")
+					const headHash =
+						latestRow === undefined ? lastPruned.head_hash : rowString(latestRow, "head_hash")
+					const lastId = latestRow === undefined ? lastPruned.id : rowString(latestRow, "id")
+					const updatedAt =
+						latestRow === undefined
+							? lastPruned.occurred_at_ms
+							: rowNumber(latestRow, "occurred_at_ms")
+					sql.exec(
+						`INSERT INTO audit_chain_head (
+							workspace_id, sequence, head_hash, last_record_id, updated_at,
+							pruned_through_sequence, pruned_head_hash
+						) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+						workspaceId,
+						headSeq,
+						headHash,
+						lastId,
+						updatedAt,
+						lastPruned.sequence,
+						lastPruned.head_hash,
+					)
+				}
+				sql.exec(
+					"DELETE FROM audit_records WHERE workspace_id = ? AND sequence <= ?",
+					workspaceId,
+					lastPruned.sequence,
+				)
+				return count
+			})
+			if (deletedForWs === 0) {
+				skippedAuditWorkspaces.add(workspaceId)
+			} else {
+				auditPruned += deletedForWs
+			}
+		}
+
+		// 2. Prune expired idempotency_keys (> 24h) in a bounded batch.
+		const idempotencyPruned = sqlAll(
+			sql,
+			`DELETE FROM idempotency_keys
+			 WHERE rowid IN (
+				SELECT rowid FROM idempotency_keys
+				WHERE created_at < ?
+				ORDER BY created_at ASC
+				LIMIT ?
+			 )
+			 RETURNING 1`,
+			nowMs - IDEMPOTENCY_KEY_RETENTION_MS,
+			limit,
+		).length
+
+		// 3. Prune aged budget_spend_dedup rows (> 35d) in a bounded batch.
+		const budgetDedupPruned = sqlAll(
+			sql,
+			`DELETE FROM budget_spend_dedup
+			 WHERE rowid IN (
+				SELECT rowid FROM budget_spend_dedup
+				WHERE recorded_at < ?
+				ORDER BY recorded_at ASC
+				LIMIT ?
+			 )
+			 RETURNING 1`,
+			nowMs - BUDGET_SPEND_DEDUP_RETENTION_MS,
+			limit,
+		).length
+
+		// 4. Prune aged soft-deleted listing tombstones (status = 2, > 30d) and orphaned session listing links.
+		const { listingTombstonesPruned, sessionListingMemoryPruned, sessionListingVaultsPruned } =
+			sql.transaction(() => {
+				const expiredTombstones = sqlAll(
+					sql,
+					`SELECT kind, id FROM listing
+					 WHERE status = 2 AND updated_at < ?
+					 ORDER BY updated_at ASC
+					 LIMIT ?`,
+					nowMs - LISTING_TOMBSTONE_RETENTION_MS,
+					limit,
+				)
+				let memoryPruned = 0
+				let vaultsPruned = 0
+				for (const row of expiredTombstones) {
+					const kind = rowString(row, "kind")
+					const id = rowString(row, "id")
+					if (kind === "session") {
+						memoryPruned += sqlAll(
+							sql,
+							"DELETE FROM session_listing_memory WHERE session_id = ? RETURNING 1",
+							id,
+						).length
+						vaultsPruned += sqlAll(
+							sql,
+							"DELETE FROM session_listing_vaults WHERE session_id = ? RETURNING 1",
+							id,
+						).length
+					}
+					sql.exec("DELETE FROM listing WHERE kind = ? AND id = ?", kind, id)
+				}
+				const remainingMemoryLimit = Math.max(0, limit - memoryPruned)
+				if (remainingMemoryLimit > 0) {
+					memoryPruned += sqlAll(
+						sql,
+						`DELETE FROM session_listing_memory
+						 WHERE rowid IN (
+							SELECT m.rowid FROM session_listing_memory m
+							WHERE NOT EXISTS (
+								SELECT 1 FROM listing l
+								WHERE l.kind = 'session' AND l.id = m.session_id AND l.status <= 1
+							)
+							LIMIT ?
+						 )
+						 RETURNING 1`,
+						remainingMemoryLimit,
+					).length
+				}
+				const remainingVaultsLimit = Math.max(0, limit - vaultsPruned)
+				if (remainingVaultsLimit > 0) {
+					vaultsPruned += sqlAll(
+						sql,
+						`DELETE FROM session_listing_vaults
+						 WHERE rowid IN (
+							SELECT v.rowid FROM session_listing_vaults v
+							WHERE NOT EXISTS (
+								SELECT 1 FROM listing l
+								WHERE l.kind = 'session' AND l.id = v.session_id AND l.status <= 1
+							)
+							LIMIT ?
+						 )
+						 RETURNING 1`,
+						remainingVaultsLimit,
+					).length
+				}
+				return {
+					listingTombstonesPruned: expiredTombstones.length,
+					sessionListingMemoryPruned: memoryPruned,
+					sessionListingVaultsPruned: vaultsPruned,
+				}
+			})
+
+		// 5. Prune superseded (> 30d) or deleted-webhook (> 30d) webhook_subscription_history rows, preserving the live baseline row.
+		const historyCutoff = nowMs - WEBHOOK_SUBSCRIPTION_HISTORY_RETENTION_MS
+		const webhookHistoryPruned = sqlAll(
+			sql,
+			`DELETE FROM webhook_subscription_history
+			 WHERE seq IN (
+				SELECT h.seq FROM webhook_subscription_history h
+				WHERE h.occurred_at < ?
+				  AND (
+					NOT EXISTS (
+						SELECT 1 FROM webhook_endpoints w
+						WHERE w.id = h.webhook_id AND w.status <> 'deleted'
+					)
+					OR EXISTS (
+						SELECT 1 FROM webhook_subscription_history h2
+						WHERE h2.webhook_id = h.webhook_id
+						  AND h2.occurred_at <= ?
+						  AND (
+							h2.occurred_at > h.occurred_at
+							OR (h2.occurred_at = h.occurred_at AND h2.seq > h.seq)
+						  )
+					)
+				  )
+				ORDER BY h.occurred_at ASC, h.seq ASC
+				LIMIT ?
+			 )
+			 RETURNING 1`,
+			historyCutoff,
+			historyCutoff,
+			limit,
+		).length
+
+		// 6. Prune aged webhook_outcome_dedup rows (> 14d) for quiet tenants.
+		const webhookDedupPruned = sqlAll(
+			sql,
+			`DELETE FROM webhook_outcome_dedup
+			 WHERE rowid IN (
+				SELECT rowid FROM webhook_outcome_dedup
+				WHERE recorded_at < ?
+				ORDER BY recorded_at ASC
+				LIMIT ?
+			 )
+			 RETURNING 1`,
+			nowMs - WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
+			limit,
+		).length
+
+		const hasMore =
+			auditPruned >= limit ||
+			idempotencyPruned >= limit ||
+			budgetDedupPruned >= limit ||
+			listingTombstonesPruned >= limit ||
+			sessionListingMemoryPruned >= limit ||
+			sessionListingVaultsPruned >= limit ||
+			webhookHistoryPruned >= limit ||
+			webhookDedupPruned >= limit
+
+		const hasRetainedData =
+			hasMore ||
+			sqlOne(sql, "SELECT 1 AS present FROM audit_records LIMIT 1") !== undefined ||
+			sqlOne(sql, "SELECT 1 AS present FROM idempotency_keys LIMIT 1") !== undefined ||
+			sqlOne(sql, "SELECT 1 AS present FROM budget_spend_dedup LIMIT 1") !== undefined ||
+			sqlOne(sql, "SELECT 1 AS present FROM listing WHERE status = 2 LIMIT 1") !== undefined ||
+			sqlOne(sql, "SELECT 1 AS present FROM webhook_outcome_dedup LIMIT 1") !== undefined ||
+			sqlOne(
+				sql,
+				`SELECT 1 AS present FROM webhook_subscription_history h
+				 WHERE NOT EXISTS (
+					SELECT 1 FROM webhook_endpoints w
+					WHERE w.id = h.webhook_id AND w.status <> 'deleted'
+				 )
+				 OR EXISTS (
+					SELECT 1 FROM webhook_subscription_history h2
+					WHERE h2.webhook_id = h.webhook_id
+					  AND (
+						h2.occurred_at > h.occurred_at
+						OR (h2.occurred_at = h.occurred_at AND h2.seq > h.seq)
+					  )
+				 )
+				 LIMIT 1`,
+			) !== undefined
+
+		return {
+			audit_records_pruned: auditPruned,
+			idempotency_keys_pruned: idempotencyPruned,
+			budget_spend_dedup_pruned: budgetDedupPruned,
+			listing_tombstones_pruned: listingTombstonesPruned,
+			session_listing_memory_pruned: sessionListingMemoryPruned,
+			webhook_subscription_history_pruned: webhookHistoryPruned,
+			webhook_outcome_dedup_pruned: webhookDedupPruned,
+			has_more: hasMore,
+			has_retained_data: hasRetainedData,
+		}
 	}
 
 	const deleteUsageLedgerRowsBySession = (workspaceId: string, sessionId: string): number => {
@@ -888,7 +1347,8 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		deleteAuditChainRowsByWorkspace,
 		recordUsageLedgerRow,
 		listUsageLedgerRows,
-		listUsageLedgerRowsChronological,
+		aggregateUsageLedgerSeries,
+		pruneExpiredRetentionData,
 		deleteUsageLedgerRowsBySession,
 		deleteUsageLedgerRowsByWorkspace,
 	}
@@ -896,3 +1356,91 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 
 /** Return type of `makeTenantStore` unifying API keys, listings, usage, control-plane, resource, and vault stores. */
 export type TenantStore = ReturnType<typeof makeTenantStore>
+
+const parseWebhookExpirePayload = (
+	raw: string,
+): { readonly webhookId: string; readonly forRevision: number } | undefined => {
+	try {
+		const parsed: unknown = JSON.parse(raw)
+		if (
+			typeof parsed === "object" &&
+			parsed !== null &&
+			"webhookId" in parsed &&
+			"forRevision" in parsed &&
+			typeof parsed.webhookId === "string" &&
+			typeof parsed.forRevision === "number" &&
+			Number.isFinite(parsed.forRevision)
+		) {
+			return { webhookId: parsed.webhookId, forRevision: parsed.forRevision }
+		}
+		return undefined
+	} catch {
+		return undefined
+	}
+}
+
+/** Arms the recurring `tenant_retention_prune` alarm job in `alarm_jobs` if not already scheduled. */
+export const armTenantRetentionAlarm = async (
+	sql: DoSql,
+	alarms: ReturnType<typeof makeAlarmJobs>,
+	nowMs: number,
+): Promise<boolean> => {
+	const existing = sqlOne(
+		sql,
+		"SELECT due_at FROM alarm_jobs WHERE job_id = ?",
+		TENANT_RETENTION_PRUNE_JOB_ID,
+	)
+	if (existing !== undefined) {
+		return false
+	}
+	await alarms.schedule({
+		jobId: TENANT_RETENTION_PRUNE_JOB_ID,
+		kind: TENANT_RETENTION_PRUNE_JOB_KIND,
+		dueAt: nowMs + TENANT_RETENTION_INTERVAL_MS,
+		policy: "retry",
+		payload: null,
+	})
+	return true
+}
+
+/** Executes due `TenantDO` alarm jobs (`webhook_expire_secret` and recurring `tenant_retention_prune`). */
+export const runTenantAlarmJobs = async (
+	store: TenantStore,
+	alarms: ReturnType<typeof makeAlarmJobs>,
+	nowMs: number,
+	options?: {
+		readonly retentionBatchLimit?: number
+		readonly onRetentionArmedChange?: (armed: boolean) => void
+	},
+) =>
+	alarms.runDue(nowMs, {
+		[TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND]: (job) => {
+			const parsed = parseWebhookExpirePayload(job.payloadJson)
+			if (parsed !== undefined) {
+				store.expirePreviousWebhookSecret(parsed.webhookId, parsed.forRevision, nowMs)
+			}
+		},
+		[TENANT_RETENTION_PRUNE_JOB_KIND]: async () => {
+			options?.onRetentionArmedChange?.(false)
+			const report = store.pruneExpiredRetentionData(nowMs, options?.retentionBatchLimit)
+			if (report.has_more) {
+				await alarms.schedule({
+					jobId: TENANT_RETENTION_PRUNE_JOB_ID,
+					kind: TENANT_RETENTION_PRUNE_JOB_KIND,
+					dueAt: nowMs + TENANT_RETENTION_CONTINUATION_DELAY_MS,
+					policy: "retry",
+					payload: null,
+				})
+				options?.onRetentionArmedChange?.(true)
+			} else if (report.has_retained_data) {
+				await alarms.schedule({
+					jobId: TENANT_RETENTION_PRUNE_JOB_ID,
+					kind: TENANT_RETENTION_PRUNE_JOB_KIND,
+					dueAt: nowMs + TENANT_RETENTION_INTERVAL_MS,
+					policy: "retry",
+					payload: null,
+				})
+				options?.onRetentionArmedChange?.(true)
+			}
+		},
+	})

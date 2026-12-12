@@ -14,6 +14,9 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 
 const utf8 = new TextEncoder()
 
+/** Bounded page size used when walking chronological audit chains for verification and export. */
+export const AUDIT_CHRONOLOGICAL_PAGE_SIZE = 250
+
 export interface StoredAuditRow {
 	readonly id: AuditRecordId
 	readonly workspace_id: WorkspaceId
@@ -31,6 +34,11 @@ export interface StoredAuditRow {
 	readonly occurred_at_ms: number
 }
 
+export interface AuditChronologicalPage {
+	readonly records: ReadonlyArray<StoredAuditRow>
+	readonly next_after_sequence: number | null
+}
+
 export interface AuditStoreService {
 	readonly insert: (row: StoredAuditRow) => Effect.Effect<void>
 	readonly list: (
@@ -40,10 +48,14 @@ export interface AuditStoreService {
 		readonly records: ReadonlyArray<StoredAuditRow>
 		readonly next_page: string | null
 	}>
-	readonly listChronological: (
+	readonly listChronologicalPage: (
 		workspaceId: WorkspaceId,
-		action?: string,
-	) => Effect.Effect<ReadonlyArray<StoredAuditRow>>
+		options?: {
+			readonly action?: string
+			readonly after_sequence?: number
+			readonly limit?: number
+		},
+	) => Effect.Effect<AuditChronologicalPage>
 	readonly deleteByWorkspace: (workspaceId: WorkspaceId) => Effect.Effect<number>
 }
 
@@ -122,15 +134,30 @@ export const makeAuditStoreMemory = () => {
 					next_page: matching.length > limit && last !== undefined ? String(last.sequence) : null,
 				}
 			}),
-		listChronological: (workspaceId, action) =>
-			Effect.sync(() =>
-				[...rows.values()]
+		listChronologicalPage: (workspaceId, options) =>
+			Effect.sync(() => {
+				const limit = Math.max(
+					1,
+					Math.min(Math.floor(options?.limit ?? AUDIT_CHRONOLOGICAL_PAGE_SIZE), 500),
+				)
+				const afterSequence = options?.after_sequence
+				const matching = [...rows.values()]
 					.filter(
 						(row) =>
-							row.workspace_id === workspaceId && (action === undefined || row.action === action),
+							row.workspace_id === workspaceId &&
+							(options?.action === undefined || row.action === options.action) &&
+							(afterSequence === undefined ||
+								!Number.isSafeInteger(afterSequence) ||
+								row.sequence > afterSequence),
 					)
-					.toSorted((a, b) => a.sequence - b.sequence),
-			),
+					.toSorted((a, b) => a.sequence - b.sequence)
+				const records = matching.slice(0, limit)
+				const last = records.at(-1)
+				return {
+					records,
+					next_after_sequence: matching.length > limit && last !== undefined ? last.sequence : null,
+				}
+			}),
 		deleteByWorkspace: (workspaceId) =>
 			Effect.sync(() => {
 				let deleted = 0
@@ -235,90 +262,125 @@ export const makeWorkspaceAuditVerifier = Effect.gen(function* () {
 	return (workspaceId: WorkspaceId) =>
 		Effect.gen(function* () {
 			const head = yield* tenants.forTenant(workspaceId).getAuditChainHead(workspaceId)
-			const records = yield* store.listChronological(workspaceId)
+			const prunedThrough = head.pruned_through_sequence
+			const prunedHeadHash = head.pruned_head_hash
 
-			let expectedPreviousHead = ""
-			let expectedSequence = 1
-
-			for (const row of records) {
-				if (row.sequence !== expectedSequence) {
-					return {
-						workspace_id: workspaceId,
-						valid: false,
-						checked_records: expectedSequence - 1,
-						head_sequence: head.sequence,
-						head_hash: head.head_hash,
-						first_invalid_sequence: expectedSequence,
-						reason: `Missing or out-of-order audit sequence: expected ${expectedSequence}, found ${row.sequence}.`,
-					}
-				}
-				if (row.previous_head_hash !== expectedPreviousHead) {
-					return {
-						workspace_id: workspaceId,
-						valid: false,
-						checked_records: expectedSequence,
-						head_sequence: head.sequence,
-						head_hash: head.head_hash,
-						first_invalid_sequence: row.sequence,
-						reason: `Previous head hash mismatch at sequence ${row.sequence}.`,
-					}
-				}
-				const recomputedContent = yield* computeAuditContentHash(digest, {
-					workspace_id: row.workspace_id,
-					sequence: row.sequence,
-					action: row.action,
-					actor_id: row.actor_id,
-					resource_id: row.resource_id,
-					detail_json: row.detail_json,
-					occurred_at_ms: row.occurred_at_ms,
-				})
-				if (recomputedContent !== row.content_hash) {
-					return {
-						workspace_id: workspaceId,
-						valid: false,
-						checked_records: expectedSequence,
-						head_sequence: head.sequence,
-						head_hash: head.head_hash,
-						first_invalid_sequence: row.sequence,
-						reason: `Content hash mismatch at sequence ${row.sequence}.`,
-					}
-				}
-				const recomputedHead = yield* computeAuditHeadHash(
-					digest,
-					row.previous_head_hash,
-					recomputedContent,
-				)
-				if (recomputedHead !== row.head_hash) {
-					return {
-						workspace_id: workspaceId,
-						valid: false,
-						checked_records: expectedSequence,
-						head_sequence: head.sequence,
-						head_hash: head.head_hash,
-						first_invalid_sequence: row.sequence,
-						reason: `Head hash mismatch at sequence ${row.sequence}.`,
-					}
-				}
-				expectedPreviousHead = recomputedHead
-				expectedSequence += 1
-			}
-
-			if (records.length !== head.sequence || expectedPreviousHead !== head.head_hash) {
+			if (
+				!Number.isSafeInteger(prunedThrough) ||
+				prunedThrough < 0 ||
+				prunedThrough > head.sequence ||
+				(prunedThrough > 0 && prunedHeadHash === "") ||
+				(prunedThrough === 0 && prunedHeadHash !== "")
+			) {
 				return {
 					workspace_id: workspaceId,
 					valid: false,
-					checked_records: records.length,
+					checked_records: 0,
 					head_sequence: head.sequence,
 					head_hash: head.head_hash,
-					first_invalid_sequence: records.length + 1,
-					reason: `Stored chain head (${records.length}, ${expectedPreviousHead || "empty"}) does not match authoritative chain head (${head.sequence}, ${head.head_hash || "empty"}).`,
+					first_invalid_sequence: Math.max(1, prunedThrough),
+					reason: `Invalid audit retention checkpoint (${prunedThrough}, ${prunedHeadHash || "empty"}) for chain head (${head.sequence}).`,
+				}
+			}
+
+			let expectedPreviousHead = prunedHeadHash
+			let expectedSequence = prunedThrough + 1
+			let checkedRecords = 0
+			let afterSequence: number | undefined = undefined
+
+			while (true) {
+				const page: AuditChronologicalPage = yield* store.listChronologicalPage(workspaceId, {
+					...(afterSequence === undefined ? {} : { after_sequence: afterSequence }),
+					limit: AUDIT_CHRONOLOGICAL_PAGE_SIZE,
+				})
+
+				for (const row of page.records) {
+					if (row.sequence !== expectedSequence) {
+						return {
+							workspace_id: workspaceId,
+							valid: false,
+							checked_records: checkedRecords,
+							head_sequence: head.sequence,
+							head_hash: head.head_hash,
+							first_invalid_sequence: expectedSequence,
+							reason: `Missing or out-of-order audit sequence: expected ${expectedSequence}, found ${row.sequence}.`,
+						}
+					}
+					if (row.previous_head_hash !== expectedPreviousHead) {
+						return {
+							workspace_id: workspaceId,
+							valid: false,
+							checked_records: checkedRecords + 1,
+							head_sequence: head.sequence,
+							head_hash: head.head_hash,
+							first_invalid_sequence: row.sequence,
+							reason: `Previous head hash mismatch at sequence ${row.sequence}.`,
+						}
+					}
+					const recomputedContent = yield* computeAuditContentHash(digest, {
+						workspace_id: row.workspace_id,
+						sequence: row.sequence,
+						action: row.action,
+						actor_id: row.actor_id,
+						resource_id: row.resource_id,
+						detail_json: row.detail_json,
+						occurred_at_ms: row.occurred_at_ms,
+					})
+					if (recomputedContent !== row.content_hash) {
+						return {
+							workspace_id: workspaceId,
+							valid: false,
+							checked_records: checkedRecords + 1,
+							head_sequence: head.sequence,
+							head_hash: head.head_hash,
+							first_invalid_sequence: row.sequence,
+							reason: `Content hash mismatch at sequence ${row.sequence}.`,
+						}
+					}
+					const recomputedHead = yield* computeAuditHeadHash(
+						digest,
+						row.previous_head_hash,
+						recomputedContent,
+					)
+					if (recomputedHead !== row.head_hash) {
+						return {
+							workspace_id: workspaceId,
+							valid: false,
+							checked_records: checkedRecords + 1,
+							head_sequence: head.sequence,
+							head_hash: head.head_hash,
+							first_invalid_sequence: row.sequence,
+							reason: `Head hash mismatch at sequence ${row.sequence}.`,
+						}
+					}
+					expectedPreviousHead = recomputedHead
+					expectedSequence += 1
+					checkedRecords += 1
+				}
+
+				if (page.next_after_sequence === null) {
+					break
+				}
+				afterSequence = page.next_after_sequence
+			}
+
+			const lastVerifiedSequence = expectedSequence - 1
+			if (lastVerifiedSequence !== head.sequence || expectedPreviousHead !== head.head_hash) {
+				return {
+					workspace_id: workspaceId,
+					valid: false,
+					checked_records: checkedRecords,
+					head_sequence: head.sequence,
+					head_hash: head.head_hash,
+					first_invalid_sequence: lastVerifiedSequence + 1,
+					reason: `Stored chain head (${lastVerifiedSequence}, ${expectedPreviousHead || "empty"}) does not match authoritative chain head (${head.sequence}, ${head.head_hash || "empty"}).`,
 				}
 			}
 
 			return {
 				workspace_id: workspaceId,
 				valid: true,
-				checked_records: records.length,
+				checked_records: checkedRecords,
 				head_sequence: head.sequence,
 				head_hash: head.head_hash,
 				first_invalid_sequence: null,

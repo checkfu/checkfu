@@ -1,8 +1,14 @@
 import * as Schema from "effect/Schema"
 import { createServer } from "node:http"
 import { expect, it } from "vitest"
-import { WEBHOOK_OUTCOME_DEDUP_RETENTION_MS } from "../../src/Tenant/TenantStore.ts"
+import {
+	AUDIT_RECORD_RETENTION_MS,
+	TENANT_RETENTION_CONTINUATION_DELAY_MS,
+	TENANT_RETENTION_INTERVAL_MS,
+	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
+} from "../../src/Tenant/TenantStore.ts"
 import type {
+	TenantUsageSeriesResult,
 	TenantWebhookCreateResult,
 	TenantWebhookEndpointRecord,
 	TenantWebhookMutationResult,
@@ -11,7 +17,13 @@ import { WEBHOOK_MAX_STORED_DELIVERIES } from "../../src/Webhooks/WebhookDeliver
 import { WEBHOOK_FANOUT_PAGE_SIZE } from "../../src/Webhooks/WebhookEventsLive.ts"
 import { WEBHOOK_EGRESS_TARGET_HEADER } from "../../src/Webhooks/WebhookEgressConfig.ts"
 import { STANDARD_WEBHOOK_HEADERS } from "../../src/Webhooks/WebhookSigning.ts"
-import type { DedupInspection, DedupRow, FanoutStatus } from "./WebhookFanoutFixture.ts"
+import type {
+	DedupInspection,
+	DedupRow,
+	FanoutStatus,
+	RetentionAuditVerifyResult,
+	RetentionInspection,
+} from "./WebhookFanoutFixture.ts"
 import {
 	TEST_CUSTOM_PROVIDER_ID,
 	sha256Hex,
@@ -945,6 +957,200 @@ it("bounds webhook_outcome_dedup with 14d TTL pruning, late-outcome guard, delet
 		})
 		expect(postRestartReplay?.consecutive_failures).toBe(3)
 		expect((await inspect()).count).toBe(5)
+	} finally {
+		await worker.stop()
+	}
+}, 240_000)
+
+it("enforces migration v16, 30-day audit retention with checkpointed /audit/verify continuity, bounded paging, SQLite GROUP BY /usage/series, and auxiliary pruning on real TenantDO SQLite", async () => {
+	const unusedProvider = "http://127.0.0.1:1"
+	const dayMs = 24 * 60 * 60 * 1000
+	const t0 = Date.UTC(2026, 9, 1, 0, 0, 0)
+	const workspaceId = "ws_workerd_retention"
+	let worker = await startAlchemyDev(unusedProvider, unusedProvider, undefined, {
+		fixture: webhookFanoutFixture,
+	})
+	const getJson = async <T>(path: string): Promise<T> => {
+		const response = await fetch(`${worker.baseUrl}${path}`)
+		const raw = await response.text()
+		expect(response.status, raw).toBe(200)
+		return parseResponseJson<T>("GET", path, response.status, raw)
+	}
+	const postJson = async <T>(path: string, payload: unknown): Promise<T> => {
+		const response = await fetch(`${worker.baseUrl}${path}`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(payload),
+		})
+		const raw = await response.text()
+		expect(response.status, raw).toBe(200)
+		return parseResponseJson<T>("POST", path, response.status, raw)
+	}
+	const inspect = () =>
+		getJson<RetentionInspection>(`/retention/inspect?workspace_id=${workspaceId}`)
+	const verifyAudit = () =>
+		getJson<RetentionAuditVerifyResult>(`/retention/verify?workspace_id=${workspaceId}`)
+
+	try {
+		expect(AUDIT_RECORD_RETENTION_MS).toBe(30 * dayMs)
+
+		// 1. Verify migration v16 indexes and index-backed query plans on real workerd DO SQLite.
+		const initial = await inspect()
+		expect(initial.schemaVersion).toBeGreaterThanOrEqual(16)
+		for (const idx of [
+			"audit_records_by_occurred_at",
+			"idempotency_keys_created_at_idx",
+			"budget_spend_dedup_recorded_at_idx",
+			"listing_deleted_updated_idx",
+			"session_listing_memory_by_session_idx",
+			"session_listing_vaults_by_session_idx",
+			"webhook_sub_history_occurred_at_idx",
+		]) {
+			expect(initial.indexes).toContain(idx)
+		}
+		expect(initial.queryPlans.auditByOccurredAt.join("\n")).toMatch(
+			/COVERING INDEX audit_records_by_occurred_at/u,
+		)
+		expect(initial.queryPlans.idempotencyPrune.join("\n")).toMatch(
+			/COVERING INDEX idempotency_keys_created_at_idx/u,
+		)
+		expect(initial.queryPlans.budgetDedupPrune.join("\n")).toMatch(
+			/COVERING INDEX budget_spend_dedup_recorded_at_idx/u,
+		)
+		expect(initial.queryPlans.listingTombstonePrune.join("\n")).toMatch(
+			/INDEX listing_deleted_updated_idx/u,
+		)
+		expect(initial.queryPlans.webhookHistoryPrune.join("\n")).toMatch(
+			/COVERING INDEX webhook_sub_history_occurred_at_idx/u,
+		)
+
+		// 2. Seed 520 expired + 15 retained audit rows, 540 usage rows, and auxiliary rows.
+		await postJson("/retention/seed", {
+			workspace_id: workspaceId,
+			t0,
+			expired_audit_count: 520,
+			retained_audit_count: 15,
+			usage_count: 540,
+		})
+
+		// 3. Verify /audit/verify walks bounded pages (never single unbounded read of all 535 rows).
+		const beforePruneVerify = await verifyAudit()
+		expect(beforePruneVerify).toMatchObject({
+			valid: true,
+			checked_records: 535,
+			head_sequence: 535,
+			first_invalid_sequence: null,
+		})
+		expect(beforePruneVerify.pageCalls).toBeGreaterThanOrEqual(3)
+		expect(beforePruneVerify.maxPageSize).toBeLessThanOrEqual(250)
+
+		// 4. Verify SQLite GROUP BY /usage/series returns exact daily/hourly buckets on real DO SQLite.
+		const daySeries = await postJson<TenantUsageSeriesResult>("/retention/usage-series", {
+			workspace_id: workspaceId,
+			granularity: "day",
+		})
+		expect(daySeries.totals.requests).toBe(540)
+		expect(daySeries.buckets).toHaveLength(3)
+		expect(daySeries.buckets.map((b) => b.bucket_start_ms)).toEqual([
+			t0,
+			t0 + dayMs,
+			t0 + 2 * dayMs,
+		])
+		expect(daySeries.buckets.reduce((sum, b) => sum + b.requests, 0)).toBe(540)
+		expect(daySeries.buckets.reduce((sum, b) => sum + b.cost_micro_usd, 0)).toBe(
+			daySeries.totals.cost_micro_usd,
+		)
+
+		const hourSeries = await postJson<TenantUsageSeriesResult>("/retention/usage-series", {
+			workspace_id: workspaceId,
+			granularity: "hour",
+			agent_id: "agnt_a",
+			from_ms: t0,
+			to_ms: t0 + dayMs - 1,
+		})
+		expect(hourSeries.buckets).toHaveLength(2)
+		expect(hourSeries.buckets.map((b) => b.bucket_start_ms)).toEqual([t0, t0 + 2 * 3_600_000])
+		expect(hourSeries.totals.requests).toBe(90)
+
+		// 5. Run retention alarm at t0 + 40d: Pass 1 hits 500-row audit batch limit -> short continuation (+5s).
+		const runAt = t0 + 40 * dayMs
+		const pass1 = await postJson<{ readonly executed: number; readonly nextDueAt: number | null }>(
+			"/retention/alarm",
+			{ now_ms: runAt },
+		)
+		expect(pass1.executed).toBe(1)
+		expect(pass1.nextDueAt).toBe(runAt + TENANT_RETENTION_CONTINUATION_DELAY_MS)
+		const midState = await inspect()
+		expect(midState.head.pruned_through_sequence).toBe(500)
+		expect(midState.counts.audit_records).toBe(35)
+
+		// Pass 2 drains the remaining 20 expired audit rows -> daily reschedule (+24h).
+		const pass2At = runAt + TENANT_RETENTION_CONTINUATION_DELAY_MS
+		const pass2 = await postJson<{ readonly executed: number; readonly nextDueAt: number | null }>(
+			"/retention/alarm",
+			{ now_ms: pass2At },
+		)
+		expect(pass2.executed).toBe(1)
+		expect(pass2.nextDueAt).toBe(pass2At + TENANT_RETENTION_INTERVAL_MS)
+
+		const afterPrune = await inspect()
+		expect(afterPrune.head.sequence).toBe(535)
+		expect(afterPrune.head.pruned_through_sequence).toBe(520)
+		expect(afterPrune.head.pruned_head_hash.length).toBeGreaterThan(0)
+		expect(afterPrune.counts).toEqual({
+			audit_records: 15,
+			idempotency_keys: 1,
+			budget_spend_dedup: 1,
+			listing_deleted: 1,
+			listing_live: 1,
+			session_listing_memory: 1,
+			webhook_subscription_history_live: 1,
+			webhook_subscription_history_deleted: 0,
+		})
+		expect(afterPrune.liveWebhookAtFuture).toEqual({
+			active: true,
+			event_types: "agent.updated",
+		})
+
+		// 6. /audit/verify returns valid: true using checkpointed anchor hash, and still detects tampering!
+		const verifiedAfterPrune = await verifyAudit()
+		expect(verifiedAfterPrune).toMatchObject({
+			valid: true,
+			checked_records: 15,
+			head_sequence: 535,
+			first_invalid_sequence: null,
+			reason: null,
+		})
+
+		await postJson("/retention/tamper", {
+			workspace_id: workspaceId,
+			sequence: 525,
+			action: "tampered.action",
+		})
+		const verifiedTampered = await verifyAudit()
+		expect(verifiedTampered).toMatchObject({
+			valid: false,
+			first_invalid_sequence: 525,
+		})
+		await postJson("/retention/tamper", {
+			workspace_id: workspaceId,
+			sequence: 525,
+			action: "agent.updated",
+		})
+
+		// 7. Halt & reopen stage to confirm checkpointed audit chain persists across DO restart.
+		const stage = worker.stage
+		await worker.halt()
+		worker = await startAlchemyDev(unusedProvider, unusedProvider, stage, {
+			fixture: webhookFanoutFixture,
+		})
+		const reopenedVerify = await verifyAudit()
+		expect(reopenedVerify).toMatchObject({
+			valid: true,
+			checked_records: 15,
+			head_sequence: 535,
+			first_invalid_sequence: null,
+		})
 	} finally {
 		await worker.stop()
 	}

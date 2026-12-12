@@ -3,13 +3,15 @@ import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import { commitAutomationUserState } from "../src/Workflow/AutomationRunExecutor.ts"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
-import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import { AgentId, AuditExportResponse, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Schema from "effect/Schema"
+import { AUDIT_CHRONOLOGICAL_PAGE_SIZE, appendWorkspaceAudit } from "../src/Audit/AuditStore.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	budgetPeriodKey,
@@ -376,9 +378,72 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					expect(verifyOk.status).toBe(200)
 					expect(verifyOk.body).toMatchObject({ valid: true, first_invalid_sequence: null })
 
+					const decodeAuditExport = Schema.decodeUnknownEffect(
+						Schema.toCodecJson(AuditExportResponse),
+					)
 					const exported = yield* call("GET", "/v1/audit/export", undefined, wsAHeaders)
 					expect(exported.status).toBe(200)
-					expect((exported.body as { readonly format: string }).format).toBe("json")
+					const decodedExport = yield* decodeAuditExport(exported.body)
+					expect(decodedExport.format).toBe("json")
+					expect(decodedExport.records.length).toBeGreaterThanOrEqual(3)
+
+					// Empty filtered export streams valid empty records array
+					const wsBHeaders = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsB }
+					const initialWsBExport = yield* decodeAuditExport(
+						(yield* call("GET", "/v1/audit/export", undefined, wsBHeaders)).body,
+					)
+					const emptyExport = yield* call(
+						"GET",
+						"/v1/audit/export?action=nonexistent.action",
+						undefined,
+						wsBHeaders,
+					)
+					expect(emptyExport.status).toBe(200)
+					expect(yield* decodeAuditExport(emptyExport.body)).toMatchObject({
+						workspace_id: wsB,
+						format: "json",
+						head_sequence: initialWsBExport.head_sequence,
+						records: [],
+					})
+
+					// Multi-page streamed export (>250 records) with and without action filter
+					const multiPageCount = AUDIT_CHRONOLOGICAL_PAGE_SIZE + 15
+					for (let i = 0; i < multiPageCount; i += 1) {
+						yield* appendWorkspaceAudit({
+							workspace_id: wsB,
+							action: i % 2 === 0 ? "export.even" : "export.odd",
+							resource_id: `res_${i}`,
+							detail: { index: i },
+						})
+					}
+					const expectedTotalWsB = initialWsBExport.head_sequence + multiPageCount
+					const multiExport = yield* call("GET", "/v1/audit/export", undefined, wsBHeaders)
+					expect(multiExport.status).toBe(200)
+					const decodedMulti = yield* decodeAuditExport(multiExport.body)
+					expect(decodedMulti.head_sequence).toBe(expectedTotalWsB)
+					expect(decodedMulti.records).toHaveLength(expectedTotalWsB)
+					expect(decodedMulti.records[0]?.sequence).toBe(1)
+					expect(decodedMulti.records.at(-1)?.sequence).toBe(expectedTotalWsB)
+
+					const filteredExport = yield* call(
+						"GET",
+						"/v1/audit/export?action=export.even",
+						undefined,
+						wsBHeaders,
+					)
+					expect(filteredExport.status).toBe(200)
+					const decodedFiltered = yield* decodeAuditExport(filteredExport.body)
+					expect(decodedFiltered.records).toHaveLength(Math.ceil(multiPageCount / 2))
+					expect(decodedFiltered.records.every((r) => r.action === "export.even")).toBe(true)
+
+					const verifyMulti = yield* call("GET", "/v1/audit/verify", undefined, wsBHeaders)
+					expect(verifyMulti.status).toBe(200)
+					expect(verifyMulti.body).toMatchObject({
+						valid: true,
+						checked_records: expectedTotalWsB,
+						head_sequence: expectedTotalWsB,
+						first_invalid_sequence: null,
+					})
 
 					// Tamper with sequence 1 in AuditStore and verify detection
 					const firstKey = `${wsA}:1`

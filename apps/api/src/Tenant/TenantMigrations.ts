@@ -226,4 +226,21 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS session_listing_vaults (session_id TEXT NOT NULL, vault_id TEXT NOT NULL, PRIMARY KEY (vault_id, session_id))",
 		],
 	},
+	{
+		version: 16,
+		name: "tenant_retention_checkpoints_and_indexes",
+		statements: [
+			"ALTER TABLE audit_chain_head ADD COLUMN pruned_through_sequence INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE audit_chain_head ADD COLUMN pruned_head_hash TEXT NOT NULL DEFAULT ''",
+			"CREATE INDEX IF NOT EXISTS audit_records_by_occurred_at ON audit_records (occurred_at_ms, workspace_id, sequence)",
+			"CREATE INDEX IF NOT EXISTS idempotency_keys_created_at_idx ON idempotency_keys (created_at)",
+			"CREATE INDEX IF NOT EXISTS budget_spend_dedup_recorded_at_idx ON budget_spend_dedup (recorded_at)",
+			"ALTER TABLE listing ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0",
+			"UPDATE listing SET updated_at = created_at WHERE status = 2 AND updated_at = 0",
+			"CREATE INDEX IF NOT EXISTS listing_deleted_updated_idx ON listing (updated_at) WHERE status = 2",
+			"CREATE INDEX IF NOT EXISTS session_listing_memory_by_session_idx ON session_listing_memory (session_id)",
+			"CREATE INDEX IF NOT EXISTS session_listing_vaults_by_session_idx ON session_listing_vaults (session_id)",
+			"CREATE INDEX IF NOT EXISTS webhook_sub_history_occurred_at_idx ON webhook_subscription_history (occurred_at, seq)",
+		],
+	},
 ]

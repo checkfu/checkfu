@@ -85,6 +85,8 @@ export type TenantAuditChainHeadRecord = {
 	readonly head_hash: string
 	readonly last_record_id: string
 	readonly updated_at: number
+	readonly pruned_through_sequence: number
+	readonly pruned_head_hash: string
 }
 
 /** Input payload for atomically appending an entry to a workspace's audit hash chain. */
@@ -975,7 +977,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	const getAuditChainHead = (workspaceId: string): TenantAuditChainHeadRecord => {
 		const row = sqlOne(
 			sql,
-			"SELECT workspace_id, sequence, head_hash, last_record_id, updated_at FROM audit_chain_head WHERE workspace_id = ?",
+			"SELECT workspace_id, sequence, head_hash, last_record_id, updated_at, pruned_through_sequence, pruned_head_hash FROM audit_chain_head WHERE workspace_id = ?",
 			workspaceId,
 		)
 		if (row === undefined) {
@@ -985,6 +987,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				head_hash: "",
 				last_record_id: "",
 				updated_at: 0,
+				pruned_through_sequence: 0,
+				pruned_head_hash: "",
 			}
 		}
 		return {
@@ -993,6 +997,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			head_hash: rowString(row, "head_hash"),
 			last_record_id: rowString(row, "last_record_id"),
 			updated_at: rowNumber(row, "updated_at"),
+			pruned_through_sequence: rowNumber(row, "pruned_through_sequence"),
+			pruned_head_hash: rowString(row, "pruned_head_hash"),
 		}
 	}
 
@@ -1245,6 +1251,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				ts,
 				id,
 			)
+			sql.exec("DELETE FROM budget_spend_dedup WHERE budget_id = ?", id)
 			return {
 				ok: true as const,
 				budget: { ...existing, status: "archived", updated_at: ts, archived_at: ts },
