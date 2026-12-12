@@ -603,7 +603,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return []
 			}
 			const waits: Array<NonNullable<AutomationRun["branch_waits"]>[number]> = []
-			const pending = [...branchIds]
+			// A stack of branches yet to read, so waits are listed in the order the branches are declared.
+			const pending = branchIds.toReversed()
 			const seen = new Set<string>()
 			while (pending.length > 0) {
 				const branchId = pending.pop()
@@ -638,9 +639,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						),
 					})
 				}
-				for (const nested of pos.branch_ids ?? []) {
-					pending.push(nested)
-				}
+				pending.push(...(pos.branch_ids ?? []).toReversed())
 			}
 			return waits
 		})
