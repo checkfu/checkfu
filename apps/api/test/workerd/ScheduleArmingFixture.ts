@@ -187,6 +187,7 @@ const fixtureExecutorLayer = Layer.effect(
 			requestCancel: unavailableRunExecutor,
 			recoverRun: unavailableRunExecutor,
 			closeAndArchiveSessionAutomations: unavailableRunExecutor,
+			pollAutomation: unavailableRunExecutor,
 			fireMcpEvent: (input) =>
 				Effect.gen(function* () {
 					const stub = automations.forAutomation(input.automation_id)

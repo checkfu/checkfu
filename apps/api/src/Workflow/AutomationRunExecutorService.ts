@@ -5,6 +5,7 @@ import type {
 } from "@checkfu/domain/Automation"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
+import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
 import type * as Effect from "effect/Effect"
 
 export interface StartAutomationRunInput {
@@ -92,6 +93,8 @@ export interface AutomationRunExecutorService {
 		readonly run_id: string
 	}) => Effect.Effect<RecoverableStepCandidate | undefined>
 	readonly dispatchPlatformEvent: (event: PlatformEventInput) => Effect.Effect<void>
+	/** Polls an Automation's source for its poll alarm, starting a run for new items. */
+	readonly pollAutomation: (input: PollTickInput) => Effect.Effect<PollRearm>
 	readonly closeAndArchiveSessionAutomations: (
 		sessionId: string,
 		workspaceId: WorkspaceId,

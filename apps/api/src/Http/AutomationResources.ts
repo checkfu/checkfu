@@ -116,6 +116,14 @@ const automationResource = (
 		started_count: stats.started_count,
 		skipped_count: stats.skipped_count,
 		...(stats.workflow_usage === undefined ? {} : { workflow_usage: stats.workflow_usage }),
+		...(stats.last_poll === undefined || stats.last_poll.polling !== details.polling_json
+			? {}
+			: {
+					last_poll: {
+						at: DateTime.makeUnsafe(stats.last_poll.at),
+						problem: stats.last_poll.problem,
+					},
+				}),
 		upcoming_runs_at:
 			config.status === "active"
 				? firingsAhead(upcoming, now).map((at) => DateTime.makeUnsafe(at))

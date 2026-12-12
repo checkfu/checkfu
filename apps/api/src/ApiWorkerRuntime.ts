@@ -49,7 +49,11 @@ import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
-import { AutomationDOLive, AutomationScheduleDriver } from "./Workflow/Automation.do.ts"
+import {
+	AutomationDOLive,
+	AutomationPollDriver,
+	AutomationScheduleDriver,
+} from "./Workflow/Automation.do.ts"
 import { AutomationRunDOLive, AutomationRunDriver } from "./Workflow/AutomationRun.do.ts"
 import { AutomationClientLive } from "./Workflow/AutomationClient.ts"
 import { AutomationRunExecutorLive } from "./Workflow/AutomationRunExecutor.ts"
@@ -193,10 +197,23 @@ const AutomationScheduleDriverLive = Layer.succeed(AutomationScheduleDriver, {
 			return fireScheduleTick(automationRunDriverExecutor.startRun)(input)
 		}),
 })
+const AutomationPollDriverLive = Layer.succeed(AutomationPollDriver, {
+	poll: (input) =>
+		Effect.suspend(() => {
+			if (automationRunDriverExecutor === undefined) {
+				return Effect.die(
+					new Error("AutomationRunExecutor is not initialized yet for automation polls."),
+				)
+			}
+			return automationRunDriverExecutor.pollAutomation(input)
+		}),
+})
 const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 	Layer.provide(
 		Layer.mergeAll(
-			AutomationDOLive.pipe(Layer.provide(AutomationScheduleDriverLive)),
+			AutomationDOLive.pipe(
+				Layer.provide(Layer.merge(AutomationScheduleDriverLive, AutomationPollDriverLive)),
+			),
 			AutomationRunDOLive.pipe(Layer.provide(AutomationRunDriverLive)),
 		).pipe(Layer.provide(PlacedObjectHost)),
 	),
