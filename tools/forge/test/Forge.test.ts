@@ -775,12 +775,6 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/vaults/{vault_id}",
 			},
 			{
-				group: "vaults",
-				name: "upsert-by-end-user",
-				httpMethod: "PUT",
-				path: "/v1/vaults/by-end-user/{end_user}",
-			},
-			{
 				group: "vaults:catalog-credentials",
 				name: "create",
 				httpMethod: "POST",

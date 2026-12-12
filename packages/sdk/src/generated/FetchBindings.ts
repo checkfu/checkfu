@@ -373,16 +373,9 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["vaults.archive", "POST", "/v1/vaults/{vault_id}/archive", 0, ["configuration_sha256"]],
 	["vaults.create", "POST", "/v1/vaults", 26],
 	["vaults.delete", "DELETE", "/v1/vaults/{vault_id}", 0],
-	[
-		"vaults.list",
-		"GET",
-		"/v1/vaults",
-		0,
-		["page", "limit", "order", "include_archived", "end_user"],
-	],
+	["vaults.list", "GET", "/v1/vaults", 0, ["page", "limit", "order", "include_archived"]],
 	["vaults.retrieve", "GET", "/v1/vaults/{vault_id}", 0],
 	["vaults.update", "POST", "/v1/vaults/{vault_id}", 24],
-	["vaults.upsertByEndUser", "PUT", "/v1/vaults/by-end-user/{end_user}", 24],
 	["vaults.catalogCredentials.create", "POST", "/v1/vaults/{vault_id}/catalog_credentials", 26],
 	["vaults.connectSessions.create", "POST", "/v1/vaults/{vault_id}/connect_sessions", 24],
 	[

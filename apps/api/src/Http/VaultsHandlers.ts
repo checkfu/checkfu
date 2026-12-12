@@ -60,7 +60,7 @@ import type { SuppliedOAuthGrant } from "../Connection/SuppliedOAuth.ts"
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantCredentialRecord, TenantVaultRecord } from "../Tenant/TenantStore.ts"
-import { publishVaultEvent, upsertEndUserVault } from "./EndUserVaults.ts"
+import { publishVaultEvent } from "./VaultEvents.ts"
 import { listPage } from "./Listing.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
@@ -88,7 +88,6 @@ const vaultResource = (record: TenantVaultRecord) => ({
 	id: VaultId.make(record.id),
 	type: "vault" as const,
 	display_name: record.display_name,
-	end_user: record.end_user,
 	custody: record.custody,
 	created_at: recordedAt(record.created_at),
 	updated_at: recordedAt(record.updated_at),
@@ -596,14 +595,12 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const { display_name, metadata } = vaultProjectDefinition(payload).body
-					const endUser = payload.end_user ?? undefined
 					const identity = yield* createIdentity(digest, random, {
 						resource: "vault",
 						key: headers["idempotency-key"],
 						scope: workspaceCreationScope(workspaceId),
 						body: {
 							display_name,
-							...(endUser === undefined ? {} : { end_user: endUser }),
 							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
@@ -612,7 +609,6 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						id,
 						workspace_id: workspaceId,
 						display_name,
-						...(endUser === undefined ? {} : { end_user: endUser }),
 						metadata_json:
 							metadata === undefined ? EMPTY_RESOURCE_METADATA : encodeResourceMetadata(metadata),
 						...(identity.options === undefined
@@ -624,12 +620,6 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					})
 					if (created.status === "idempotency_conflict" || created.status === "already_exists") {
 						return yield* reusedKey
-					}
-					if (created.status === "end_user_taken") {
-						return yield* reject(
-							409,
-							`A vault for end user ${endUser} already exists. Use PUT /v1/vaults/by-end-user/{end_user} to get it.`,
-						)
 					}
 					yield* tenants.directory.registerVaultDirectory(created.vault.id, workspaceId)
 					if (created.status === "created") {
@@ -651,33 +641,11 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						...(query.include_archived === undefined
 							? {}
 							: { include_archived: query.include_archived }),
-						...(query.end_user === undefined ? {} : { end_user: query.end_user }),
 						...(query.order === undefined ? {} : { order: query.order }),
 						...(query.limit === undefined ? {} : { limit: query.limit }),
 						...(query.page === undefined ? {} : { page: query.page }),
 					})
 					return listPage(page.data.map(vaultResource), page.next_page)
-				}).pipe(handled),
-			)
-			.handle("upsertByEndUser", ({ params, payload }) =>
-				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
-					const upserted = yield* upsertEndUserVault(
-						{ tenants, webhookEvents, random },
-						{
-							workspace_id: workspaceId,
-							end_user: params.end_user,
-							...(payload.display_name === undefined ? {} : { display_name: payload.display_name }),
-							...(payload.metadata === undefined || Object.keys(payload.metadata).length === 0
-								? {}
-								: { metadata_json: encodeResourceMetadata(payload.metadata) }),
-						},
-					)
-					return {
-						type: "vault_upsert" as const,
-						created: upserted.created,
-						vault: vaultResource(upserted.vault),
-					}
 				}).pipe(handled),
 			)
 			.handle("get", ({ params }) =>

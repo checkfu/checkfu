@@ -69,7 +69,6 @@ import type {
 	TenantUsageLedgerRow,
 	TenantUsageListResult,
 	TenantVaultCreateResult,
-	TenantVaultUpsertResult,
 	TenantVaultEndResult,
 	TenantVaultPage,
 	TenantVaultRecord,
@@ -402,22 +401,10 @@ export type TenantObjectShape = {
 	) => Effect.Effect<string | null>
 	readonly deleteMcpEventSubscriptionDirectory: (subscriptionId: string) => Effect.Effect<void>
 	readonly getVault: (id: string) => Effect.Effect<TenantVaultRecord | null>
-	readonly getActiveVaultByEndUser: (
-		workspaceId: string,
-		endUser: string,
-	) => Effect.Effect<TenantVaultRecord | null>
-	readonly upsertVaultByEndUser: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly end_user: string
-		readonly display_name: string
-		readonly metadata_json: string
-	}) => Effect.Effect<TenantVaultUpsertResult>
 	readonly createVault: (input: {
 		readonly id: string
 		readonly workspace_id: string
 		readonly display_name: string
-		readonly end_user?: string
 		readonly metadata_json: string
 		readonly idempotency_key_hash?: string
 		readonly idempotency_fingerprint?: string
@@ -442,7 +429,6 @@ export type TenantObjectShape = {
 	readonly listVaults: (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
-		readonly end_user?: string
 		readonly order?: "asc" | "desc"
 		readonly limit?: number
 		readonly page?: string
@@ -1176,12 +1162,6 @@ export const TenantDOLive = TenantDO.make(
 				deleteMcpEventSubscriptionDirectory: (subscriptionId) =>
 					Effect.sync(() => store().deleteMcpEventSubscriptionDirectory(subscriptionId)),
 				getVault: (id) => Effect.sync(() => store().getVault(id)),
-				getActiveVaultByEndUser: (workspaceId, endUser) =>
-					Effect.sync(() => store().getActiveVaultByEndUser(workspaceId, endUser)),
-				upsertVaultByEndUser: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().upsertVaultByEndUser({ ...input, now_ms: nowMs }),
-					),
 				createVault: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().createVault({ ...input, now_ms: nowMs }),

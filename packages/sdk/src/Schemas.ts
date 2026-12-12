@@ -1617,10 +1617,7 @@ export const SessionSnapshot = Schema.Struct({
 	vault_ids: Schema.Array(VaultId).annotate({
 		description: "Vaults whose credentials the session may use, in the order given at create",
 	}),
-	end_user: Schema.NullOr(EndUser).annotate({
-		description:
-			"The end user the session was created for, whose vault is first in vault_ids; null when none was given",
-	}),
+	end_user: Schema.optionalKey(Schema.NullOr(EndUser)),
 	mcp_server_credentials: McpServerCredentials,
 	machine_credentials: MachineCredentials.annotate({
 		description:
@@ -2437,10 +2434,7 @@ export const VaultSnapshot = Schema.Struct({
 	id: VaultId,
 	type: Schema.Literal("vault"),
 	display_name: NonEmptyString,
-	end_user: Schema.NullOr(EndUser).annotate({
-		description:
-			"Your own identifier for the person or account these credentials belong to, set at create; at most one vault that is not archived has a given value",
-	}),
+	end_user: Schema.optionalKey(Schema.NullOr(EndUser)),
 	metadata: ResourceMetadata,
 	custody: VaultCustody,
 	created_at: Schema.DateTimeUtc,

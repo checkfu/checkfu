@@ -892,7 +892,6 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/usage",
 						"/v1/usage/series",
 						"/v1/vaults",
-						"/v1/vaults/by-end-user/{end_user}",
 						"/v1/vaults/{vault_id}",
 						"/v1/vaults/{vault_id}/archive",
 						"/v1/vaults/{vault_id}/catalog_credentials",

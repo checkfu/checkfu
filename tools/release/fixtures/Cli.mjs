@@ -333,13 +333,6 @@ const vaultId = ["--vault-id", vault.id]
 await run(["vaults", "update", ...vaultId, "--display-name", "Updated vault"])
 assert.equal((await run(["vaults", "retrieve", ...vaultId])).display_name, "Updated vault")
 await listed(["vaults", "list"], vault.id)
-const endUserVault = await run(["vaults", "upsert-by-end-user", "--end-user", "cli-user-1"])
-assert.equal(endUserVault.created, true)
-assert.equal(endUserVault.vault.end_user, "cli-user-1")
-const sameEndUserVault = await run(["vaults", "upsert-by-end-user", "--end-user", "cli-user-1"])
-assert.equal(sameEndUserVault.created, false)
-assert.equal(sameEndUserVault.vault.id, endUserVault.vault.id)
-await run(["vaults", "delete", "--vault-id", endUserVault.vault.id])
 const connectSession = await run(
 	["vaults:connect-sessions", "create", ...vaultId, "--expires-in-seconds", "60"],
 	{ services: ["stripe"] },

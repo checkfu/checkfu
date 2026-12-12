@@ -51,7 +51,6 @@ import {
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
-	MAX_SESSION_VAULTS,
 	MAX_QUERY_INTEGER,
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MIN_FILE_LIFETIME_SECONDS,
@@ -189,7 +188,6 @@ import {
 	InputBlock,
 	MAX_IMAGE_INPUT_BYTES,
 	MAX_MESSAGE_IMAGES,
-	EndUser,
 	VaultDisplayName,
 	VaultId,
 	VaultSnapshot,
@@ -1310,11 +1308,6 @@ export const CreateSessionBody = Schema.Struct({
 	title: Schema.optionalKey(
 		Schema.NullOr(SessionTitle).annotate({ description: "Optional session title" }),
 	),
-	end_user: Schema.optionalKey(
-		EndUser.annotate({
-			description: `Your own identifier for the end user this session works for. The end user's vault is used as if its ID were first in vault_ids, and is created when there is none. Together with vault_ids it can name at most ${MAX_SESSION_VAULTS} vaults.`,
-		}),
-	),
 	vault_ids: Schema.optionalKey(
 		SessionVaultIds.annotate({
 			description:
@@ -1819,35 +1812,12 @@ export type SessionResourceDeleted = typeof SessionResourceDeleted.Type
 /** Request body schema for creating a new credential vault. */
 export const CreateVaultBody = Schema.Struct({
 	display_name: VaultDisplayName.annotate({ description: "Human-readable vault name" }),
-	end_user: Schema.optionalKey(
-		Schema.NullOr(EndUser).annotate({
-			description:
-				"Your own identifier for the person or account these credentials belong to. It cannot change later, and no other vault that is not archived may have it.",
-		}),
-	),
 	metadata: Schema.optionalKey(
 		ResourceMetadata.annotate({ description: "Key-value metadata for the vault." }),
 	),
 })
 /** Decoded request body type for creating a credential vault. */
 export type CreateVaultBody = typeof CreateVaultBody.Type
-
-/** Request body schema for creating or retrieving a vault keyed by end-user identifier. */
-export const UpsertVaultByEndUserBody = Schema.Struct({
-	display_name: Schema.optionalKey(
-		VaultDisplayName.annotate({
-			description:
-				"Name for the vault when this request creates it. Defaults to the end user value.",
-		}),
-	),
-	metadata: Schema.optionalKey(
-		ResourceMetadata.annotate({
-			description: "Key-value metadata for the vault when this request creates it.",
-		}),
-	),
-})
-/** Decoded request body type for upserting a vault by end-user identifier. */
-export type UpsertVaultByEndUserBody = typeof UpsertVaultByEndUserBody.Type
 
 /** Request body schema for updating a vault's display name or metadata. */
 export const UpdateVaultBody = Schema.Struct({
@@ -2122,17 +2092,6 @@ export const VaultResource = VaultSnapshot.annotate({ identifier: "Vault" })
 /** Decoded API resource type for a credential vault. */
 export type Vault = typeof VaultResource.Type
 
-/** Response schema for an end-user vault upsert operation. */
-export const VaultUpsert = Schema.Struct({
-	type: Schema.Literal("vault_upsert"),
-	created: Schema.Boolean.annotate({
-		description: "True when this request created the vault, false when it already existed",
-	}),
-	vault: VaultResource,
-}).annotate({ identifier: "VaultUpsert" })
-/** Decoded response type for an end-user vault upsert operation. */
-export type VaultUpsert = typeof VaultUpsert.Type
-
 /** Response schema for a scoped static-secret vault credential. */
 export const CredentialResource = CredentialSnapshot.annotate({ identifier: "VaultCredential" })
 /** Decoded API resource type for a scoped static-secret vault credential. */
@@ -2223,9 +2182,6 @@ export const SessionResource = Schema.Struct({
 	...Struct.omit(SessionSnapshot.fields, ["agent_id", "agent_version", "resources"]),
 	vault_ids: SessionSnapshot.fields.vault_ids.pipe(
 		Schema.withDecodingDefaultKey(Effect.succeed([])),
-	),
-	end_user: SessionSnapshot.fields.end_user.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed(null)),
 	),
 	metadata: SessionSnapshot.fields.metadata.pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 	agent: Schema.Struct({
@@ -6903,35 +6859,8 @@ const Vaults = HttpApiGroup.make("vaults")
 			}),
 	)
 	.add(
-		HttpApiEndpoint.put("upsertByEndUser", "/v1/vaults/by-end-user/:end_user", {
-			params: {
-				end_user: EndUser.annotate({ description: "Your own identifier for the end user" }),
-			},
-			payload: UpsertVaultByEndUserBody,
-			success: VaultUpsert,
-			error: BodyErrors,
-		})
-			.annotate(OpenApi.Summary, "Upsert a vault by end user")
-			.annotate(
-				OpenApi.Description,
-				"Return the vault that is not archived for this end user, creating it when there is none. display_name and metadata apply only when the vault is created. Sending the request again is safe.",
-			)
-			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "vaults",
-				"x-forge-method-name": "upsertByEndUser",
-				"x-checkfu-endpoint": { group: "vaults", endpoint: "upsertByEndUser" },
-				"x-checkfu-mcp": { name: "vaults_upsertByEndUser", destructive: false },
-				"x-checkfu-idempotent": true,
-			}),
-	)
-	.add(
 		HttpApiEndpoint.get("list", "/v1/vaults", {
-			query: {
-				...resourceListQuery,
-				end_user: Schema.optionalKey(
-					EndUser.annotate({ description: "Only the vaults with exactly this end user" }),
-				),
-			},
+			query: resourceListQuery,
 			success: ListVaultsResponse,
 			error: HandlerErrors,
 		})

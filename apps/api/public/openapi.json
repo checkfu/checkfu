@@ -46291,8 +46291,7 @@
 												{
 													"type": "null"
 												}
-											],
-											"description": "The end user the session was created for, whose vault is first in vault_ids; null when none was given"
+											]
 										},
 										"mcp_server_credentials": {
 											"type": "array",
@@ -49281,13 +49280,6 @@
 										],
 										"description": "Optional session title"
 									},
-									"end_user": {
-										"type": "string",
-										"minLength": 1,
-										"maxLength": 255,
-										"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-										"description": "Your own identifier for the end user this session works for. The end user's vault is used as if its ID were first in vault_ids, and is created when there is none. Together with vault_ids it can name at most 20 vaults."
-									},
 									"vault_ids": {
 										"type": "array",
 										"items": {
@@ -50730,8 +50722,7 @@
 															{
 																"type": "null"
 															}
-														],
-														"description": "The end user the session was created for, whose vault is first in vault_ids; null when none was given"
+														]
 													},
 													"mcp_server_credentials": {
 														"type": "array",
@@ -53413,8 +53404,7 @@
 												{
 													"type": "null"
 												}
-											],
-											"description": "The end user the session was created for, whose vault is first in vault_ids; null when none was given"
+											]
 										},
 										"mcp_server_credentials": {
 											"type": "array",
@@ -56046,8 +56036,7 @@
 												{
 													"type": "null"
 												}
-											],
-											"description": "The end user the session was created for, whose vault is first in vault_ids; null when none was given"
+											]
 										},
 										"mcp_server_credentials": {
 											"type": "array",
@@ -60324,8 +60313,7 @@
 												{
 													"type": "null"
 												}
-											],
-											"description": "The end user the session was created for, whose vault is first in vault_ids; null when none was given"
+											]
 										},
 										"mcp_server_credentials": {
 											"type": "array",
@@ -64302,8 +64290,7 @@
 												{
 													"type": "null"
 												}
-											],
-											"description": "The end user the session was created for, whose vault is first in vault_ids; null when none was given"
+											]
 										},
 										"mcp_server_credentials": {
 											"type": "array",
@@ -67065,8 +67052,7 @@
 												{
 													"type": "null"
 												}
-											],
-											"description": "The end user the session was created for, whose vault is first in vault_ids; null when none was given"
+											]
 										},
 										"mcp_server_credentials": {
 											"type": "array",
@@ -113499,21 +113485,6 @@
 										"maxLength": 255,
 										"description": "Human-readable vault name"
 									},
-									"end_user": {
-										"anyOf": [
-											{
-												"type": "string",
-												"minLength": 1,
-												"maxLength": 255,
-												"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-												"description": "Your own identifier for the person or account a vault's credentials belong to: 1 to 255 characters, one path segment, no control characters."
-											},
-											{
-												"type": "null"
-											}
-										],
-										"description": "Your own identifier for the person or account these credentials belong to. It cannot change later, and no other vault that is not archived may have it."
-									},
 									"metadata": {
 										"type": "object",
 										"additionalProperties": {
@@ -113587,18 +113558,6 @@
 							"type": "string",
 							"enum": ["true", "false"],
 							"description": "Include archived results: true or false (default false)"
-						},
-						"required": false
-					},
-					{
-						"name": "end_user",
-						"in": "query",
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 255,
-							"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-							"description": "Only the vaults with exactly this end user"
 						},
 						"required": false
 					}
@@ -114048,571 +114007,6 @@
 						}
 					}
 				}
-			}
-		},
-		"/v1/vaults/by-end-user/{end_user}": {
-			"put": {
-				"tags": ["vaults"],
-				"operationId": "vaults.upsertByEndUser",
-				"parameters": [
-					{
-						"name": "end_user",
-						"in": "path",
-						"schema": {
-							"type": "string",
-							"minLength": 1,
-							"maxLength": 255,
-							"pattern": "^(?!\\.\\.?$)[^/\\\\\\p{Cc}]+$",
-							"description": "Your own identifier for the end user"
-						},
-						"required": true
-					}
-				],
-				"security": [
-					{
-						"bearer": []
-					},
-					{
-						"apiKey": []
-					}
-				],
-				"responses": {
-					"200": {
-						"description": "VaultUpsert",
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/VaultUpsert"
-								}
-							}
-						}
-					},
-					"400": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["invalid_request_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"401": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["authentication_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"403": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["permission_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"404": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["not_found_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["conflict_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"413": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["payload_too_large"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"415": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["unsupported_media_type"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"429": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["rate_limit_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"500": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["internal_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"503": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["service_unavailable"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					}
-				},
-				"description": "Return the vault that is not archived for this end user, creating it when there is none. display_name and metadata apply only when the vault is created. Sending the request again is safe.",
-				"summary": "Upsert a vault by end user",
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"type": "object",
-								"properties": {
-									"display_name": {
-										"type": "string",
-										"minLength": 1,
-										"maxLength": 255,
-										"description": "Name for the vault when this request creates it. Defaults to the end user value."
-									},
-									"metadata": {
-										"type": "object",
-										"additionalProperties": {
-											"type": "string",
-											"maxLength": 512
-										},
-										"propertyNames": {
-											"minLength": 1,
-											"maxLength": 64
-										},
-										"maxProperties": 16,
-										"description": "Key-value metadata for the vault when this request creates it."
-									}
-								},
-								"additionalProperties": false
-							}
-						}
-					},
-					"required": true
-				},
-				"x-forge-group-name": "vaults",
-				"x-forge-method-name": "upsertByEndUser",
-				"x-checkfu-endpoint": {
-					"group": "vaults",
-					"endpoint": "upsertByEndUser"
-				},
-				"x-checkfu-mcp": {
-					"name": "vaults_upsertByEndUser",
-					"destructive": false
-				},
-				"x-checkfu-idempotent": true
 			}
 		},
 		"/v1/vaults/{vault_id}": {
@@ -137551,8 +136945,7 @@
 							{
 								"type": "null"
 							}
-						],
-						"description": "Your own identifier for the person or account these credentials belong to, set at create; at most one vault that is not archived has a given value"
+						]
 					},
 					"metadata": {
 						"type": "object",
@@ -137612,31 +137005,12 @@
 					"id",
 					"type",
 					"display_name",
-					"end_user",
 					"metadata",
 					"custody",
 					"created_at",
 					"updated_at",
 					"archived_at"
 				],
-				"additionalProperties": false
-			},
-			"VaultUpsert": {
-				"type": "object",
-				"properties": {
-					"type": {
-						"type": "string",
-						"enum": ["vault_upsert"]
-					},
-					"created": {
-						"type": "boolean",
-						"description": "True when this request created the vault, false when it already existed"
-					},
-					"vault": {
-						"$ref": "#/components/schemas/Vault"
-					}
-				},
-				"required": ["type", "created", "vault"],
 				"additionalProperties": false
 			},
 			"AutomationRunStep_1": {
