@@ -6,6 +6,7 @@ import { SETUP_DRIVER, SETUP_STATE } from "../src/Workspace/MachineSetup.ts"
 import type { Archive, WorkspaceCheckpointStore } from "../src/Workspace/RepoWorkspaceDisk.ts"
 import { CLONE, cloneRepository } from "../src/Workspace/Repositories.ts"
 import { makeSandboxMount } from "../src/Workspace/SandboxMount.ts"
+import { makeWorkspaceAgentClient } from "../src/Workspace/WorkspaceAgentBridge.ts"
 import { makeWorkspaceMachine } from "../src/Workspace/WorkspaceMachine.ts"
 import type { StoredFiles, WorkspaceMachineEvent } from "../src/Workspace/WorkspaceMachine.ts"
 import type { WorkspaceToolResult } from "../src/Workspace/WorkspaceTools.ts"
@@ -1035,6 +1036,69 @@ describe("workspace machine", () => {
 		await content(machine)
 		expect(await machine.remove()).toBe(true)
 		expect(state.removed).toBe(1)
+	})
+
+	it("forwards custom depCache.depDirs as dep_dirs to workspace-agent POST /dep-cache/save", async () => {
+		const calls: Array<{ readonly method: string; readonly path: string; readonly body?: string }> =
+			[]
+		const client = makeWorkspaceAgentClient({
+			request: async (input) => {
+				calls.push(input)
+				if (input.path === "/hydrate") {
+					return {
+						status: 200,
+						body: JSON.stringify({
+							ref: "refs/heads/main",
+							commit_id: "c1",
+							target_dir: "/workspace",
+							total_files: 0,
+							downloaded_files: 0,
+							skipped_files: 0,
+							removed_files: 0,
+							bytes_downloaded: 0,
+							duration_ms: 1,
+						}),
+					}
+				}
+				if (input.path === "/commit") {
+					return {
+						status: 200,
+						body: JSON.stringify({
+							commit_id: "c2",
+							ref: "refs/heads/main",
+							changed_files: 0,
+							deleted_files: 0,
+							uploaded_blobs: 0,
+							hashed_files: 0,
+							total_files: 0,
+							scan_ms: 1,
+							commit_ms: 1,
+						}),
+					}
+				}
+				if (input.path === "/dep-cache/restore") {
+					return { status: 200, body: JSON.stringify({ source: "none", restored: false }) }
+				}
+				return {
+					status: 200,
+					body: JSON.stringify({ saved: true, directories: ["node_modules", ".venv"] }),
+				}
+			},
+		})
+		const { machine, content } = makeMachine(undefined, {
+			workspaceAgent: {
+				client,
+				refName: "refs/heads/main",
+				depCache: { depDirs: ["node_modules", ".venv"] },
+			},
+		})
+		await content(machine)
+		await machine.checkpoint()
+		const save = calls.find((call) => call.path === "/dep-cache/save")
+		expect(JSON.parse(save?.body ?? "{}")).toEqual({
+			target_dir: "/workspace",
+			dep_dirs: ["node_modules", ".venv"],
+		})
 	})
 
 	it("answers a command with the end of its output, what was cut, and how it ended", async () => {

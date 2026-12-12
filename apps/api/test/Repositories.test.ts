@@ -256,6 +256,90 @@ describe("GitHub API credentials, PR creation, and GraphQL read_only enforcement
 		expect(await isReadOnlyGraphqlBody(oversized)).toBe(false)
 	})
 
+	it("preserves redirect manual and caps streamed GraphQL bodies before buffering past 256 KiB", async () => {
+		const mounts = [
+			{ id: "sesrsc_ro", url: "https://github.com/acme/api", access: "read_only" as const },
+		]
+		const captured: Array<Request> = []
+		const egress = createMachineEgress({
+			allowedHosts: () => null,
+			fetch: enforceRepositoryAccess({
+				repositories: () => mounts,
+				hasToken: (id) => id === "sesrsc_ro",
+				fetch: withRepositoryCredentials({
+					repositories: () => mounts,
+					token: (id) => (id === "sesrsc_ro" ? TOKEN : undefined),
+					baseUrl: null,
+					fetch: async (request) => {
+						captured.push(request)
+						return new Response(JSON.stringify({ ok: true }), { status: 200 })
+					},
+				}),
+			}),
+		})
+
+		const ok = await egress(
+			new Request("https://api.github.com/graphql", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ query: "{ viewer { login } }" }),
+			}),
+		)
+		expect(ok.status).toBe(200)
+		expect(captured[0]?.redirect).toBe("manual")
+
+		const chunk = new Uint8Array(16 * 1024).fill(0x61)
+		let pulledBytes = 0
+		let cancelled = false
+		let remaining = 64
+		const stream = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				if (remaining-- <= 0) {
+					controller.close()
+					return
+				}
+				pulledBytes += chunk.byteLength
+				controller.enqueue(chunk)
+			},
+			cancel() {
+				cancelled = true
+			},
+		})
+		const oversized = await egress(
+			new Request("https://api.github.com/graphql", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: stream,
+				duplex: "half",
+			} as RequestInit),
+		)
+		expect(oversized.status).toBe(413)
+		expect(cancelled).toBe(true)
+		expect(pulledBytes).toBeLessThanOrEqual(256 * 1024 + 32 * 1024)
+		let headerPulled = 0
+		let headerRemaining = 32
+		const fastReject = await egress(
+			new Request("https://api.github.com/graphql", {
+				method: "POST",
+				headers: { "content-type": "application/json", "content-length": String(512 * 1024) },
+				body: new ReadableStream<Uint8Array>({
+					pull(c) {
+						if (headerRemaining-- <= 0) {
+							c.close()
+							return
+						}
+						headerPulled += 1
+						c.enqueue(chunk)
+					},
+				}),
+				duplex: "half",
+			} as RequestInit),
+		)
+		expect(fastReject.status).toBe(413)
+		expect(headerPulled * chunk.byteLength).toBeLessThan(256 * 1024)
+		expect(captured).toHaveLength(1)
+	})
+
 	it("supports default shallow depth 1, custom depth N, and full clone depth", () => {
 		const mount = {
 			id: "sesrsc_repo",

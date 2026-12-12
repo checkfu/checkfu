@@ -19,7 +19,12 @@ import { createTarPacker } from "modern-tar"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { makeWorkspaceAgentClient } from "../../src/Workspace/WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentTransport } from "../../src/Workspace/WorkspaceAgentBridge.ts"
-import { sessionDepCacheKey } from "../../src/Workspace/WorkspaceStorageProxy.ts"
+import {
+	MAX_BLOBS_CHECK_BODY_BYTES,
+	MAX_BLOBS_CHECK_COUNT,
+	MAX_COMMIT_BODY_BYTES,
+	sessionDepCacheKey,
+} from "../../src/Workspace/WorkspaceStorageProxy.ts"
 import { parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
 
 const sha256Hex = (text: string): string => createHash("sha256").update(text).digest("hex")
@@ -442,5 +447,223 @@ describe("container outbound storage proxy under workerd", () => {
 		} finally {
 			agent.stop()
 		}
+	}, 60_000)
+
+	it("blocks cross-ref blob existence oracles and exfiltration commits, validates tree sizes, and commits session-uploaded blobs", async () => {
+		const ownText = "oracle-own-file\n"
+		const siblingText = "oracle-sibling-secret\n"
+		const absentText = "oracle-absent-file\n"
+		const uploadedText = "oracle-session-uploaded-file\n"
+		const shaOwn = sha256Hex(ownText)
+		const shaSibling = sha256Hex(siblingText)
+		const shaAbsent = sha256Hex(absentText)
+		const shaUploaded = sha256Hex(uploadedText)
+		const uploadedBytes = new TextEncoder().encode(uploadedText)
+		const siblingBytes = new TextEncoder().encode(siblingText)
+
+		const seeded = await postAdmin<{ readonly commitId: string }>("/admin/seed-lineage", {
+			tenantId: "ten_oracle",
+			lineageId: "lin_oracle",
+			refName: "refs/heads/main",
+			writes: [{ path: "own.txt", text: ownText }],
+		})
+		await postAdmin("/admin/fork-ref", {
+			lineageId: "lin_oracle",
+			sourceCommitId: seeded.commitId,
+			newRefName: "refs/heads/sibling",
+			writes: [{ path: "secret.txt", text: siblingText }],
+		})
+		await postAdmin("/admin/configure-storage", {
+			sessionId: "sess_oracle",
+			tenantId: "ten_oracle",
+			lineageId: "lin_oracle",
+			refName: "refs/heads/main",
+		})
+
+		// POST /repo/blobs/check must report sibling-only blobs as missing (no existence oracle).
+		const checkRes = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/check`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ sha256s: [shaOwn, shaSibling, shaAbsent] }),
+		})
+		expect(checkRes.status).toBe(200)
+		expect(await checkRes.json()).toEqual({ missing: [shaSibling, shaAbsent] })
+
+		// POST /repo/commits must reject referencing a sibling ref's blob, keeping GET 404.
+		const stealCommit = await fetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				ref: "refs/heads/main",
+				entries: [
+					{ path: "own.txt", sha256: shaOwn, size: ownText.length },
+					{ path: "stolen.txt", sha256: shaSibling, size: siblingBytes.byteLength },
+				],
+			}),
+		})
+		expect(stealCommit.status).toBe(403)
+		const stillHidden = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaSibling}`)
+		expect(stillHidden.status).toBe(404)
+
+		// Uploading known-preimage sibling bytes must return 201 (not 409) so PUT cannot probe sibling dedup.
+		const putSiblingPreimage = await fetch(
+			`${baseUrl}/egress/sess_oracle/repo/blobs/${shaSibling}`,
+			{
+				method: "PUT",
+				body: siblingBytes,
+			},
+		)
+		expect(putSiblingPreimage.status).toBe(201)
+
+		// Session uploads a new blob, checks it as present, and gets 409 only on its own duplicate upload.
+		const putNew = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`, {
+			method: "PUT",
+			body: uploadedBytes,
+		})
+		expect(putNew.status).toBe(201)
+		const putNewAgain = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`, {
+			method: "PUT",
+			body: uploadedBytes,
+		})
+		expect(putNewAgain.status).toBe(409)
+
+		const checkAfterPut = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/check`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ sha256s: [shaOwn, shaUploaded] }),
+		})
+		expect(checkAfterPut.status).toBe(200)
+		expect(await checkAfterPut.json()).toEqual({ missing: [] })
+
+		// Uncommitted uploaded blob is still not served by GET /repo/blobs/:sha256.
+		const beforeCommitRead = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`)
+		expect(beforeCommitRead.status).toBe(404)
+
+		// Forged, negative, float, and mismatched tree entry sizes are rejected with 400.
+		for (const badSize of [-1, 1.5, uploadedBytes.byteLength + 1, uploadedBytes.byteLength - 1]) {
+			const forgedCommit = await fetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					ref: "refs/heads/main",
+					entries: [{ path: "uploaded.txt", sha256: shaUploaded, size: badSize }],
+				}),
+			})
+			expect(forgedCommit.status, `badSize=${badSize}`).toBe(400)
+		}
+
+		// Valid commit with exact verified size succeeds and makes the blob readable on the session ref.
+		const validCommit = await fetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				ref: "refs/heads/main",
+				entries: [
+					{ path: "own.txt", sha256: shaOwn, size: ownText.length },
+					{ path: "uploaded.txt", sha256: shaUploaded, size: uploadedBytes.byteLength },
+				],
+			}),
+		})
+		expect(validCommit.status).toBe(201)
+
+		const afterCommitRead = await fetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaUploaded}`)
+		expect(afterCommitRead.status).toBe(200)
+		expect(await afterCommitRead.text()).toBe(uploadedText)
+	}, 60_000)
+
+	it("fails closed for unconfigured storage scopes, enforces proxy body caps, and streams R2 dep-cache archives", async () => {
+		// Unconfigured sessions must fail closed (503) and never fall back to tenantId "default".
+		const unconfiguredPaths: ReadonlyArray<{
+			readonly method: string
+			readonly path: string
+			readonly body?: string
+		}> = [
+			{ method: "GET", path: "/egress/sess_unconfigured/dep-cache/session" },
+			{ method: "PUT", path: "/egress/sess_unconfigured/dep-cache/session", body: "blocked" },
+			{ method: "GET", path: "/egress/sess_unconfigured/repo/tree" },
+			{
+				method: "POST",
+				path: "/egress/sess_unconfigured/repo/blobs/check",
+				body: JSON.stringify({ sha256s: [] }),
+			},
+		]
+		for (const item of unconfiguredPaths) {
+			const res = await fetch(`${baseUrl}${item.path}`, {
+				method: item.method,
+				...(item.body === undefined ? {} : { body: item.body }),
+			})
+			expect(res.status, `${item.method} ${item.path}`).toBe(503)
+		}
+		const defaultTenantKey = sessionDepCacheKey("default", "sess_unconfigured")
+		const defaultLeakCheck = await fetch(
+			`${baseUrl}/admin/r2/${encodeURIComponent(defaultTenantKey)}`,
+		)
+		expect(defaultLeakCheck.status).toBe(404)
+
+		// Configure a session with a multi-chunk gzipped seed and verify streamed R2 reads + body caps.
+		const seedKey = "dep-cache/ten_bounds/seeds/env_bounds/seed.tar.gz"
+		const largePayload = Array.from({ length: 4096 }, (_, i) => `pkg-line-${i}-${i % 97}\n`).join(
+			"",
+		)
+		const seedArchive = await packTarGz([
+			{ name: "node_modules/big/data.txt", content: largePayload },
+		])
+		const putSeed = await fetch(`${baseUrl}/admin/r2/${encodeURIComponent(seedKey)}`, {
+			method: "PUT",
+			body: seedArchive,
+		})
+		expect(putSeed.status).toBe(200)
+
+		await postAdmin("/admin/seed-lineage", {
+			tenantId: "ten_bounds",
+			lineageId: "lin_bounds",
+			refName: "refs/heads/main",
+			writes: [{ path: "init.txt", text: "bounds\n" }],
+		})
+		await postAdmin("/admin/configure-storage", {
+			sessionId: "sess_bounds",
+			tenantId: "ten_bounds",
+			lineageId: "lin_bounds",
+			refName: "refs/heads/main",
+			seedKey,
+		})
+
+		const streamedSeed = await fetch(`${baseUrl}/egress/sess_bounds/dep-cache/seed`)
+		expect(streamedSeed.status).toBe(200)
+		expect(new Uint8Array(await streamedSeed.arrayBuffer())).toEqual(seedArchive)
+
+		const sessionPut = await fetch(`${baseUrl}/egress/sess_bounds/dep-cache/session`, {
+			method: "PUT",
+			body: seedArchive,
+		})
+		expect(sessionPut.status).toBe(200)
+		const streamedSession = await fetch(`${baseUrl}/egress/sess_bounds/dep-cache/session`)
+		expect(streamedSession.status).toBe(200)
+		expect(new Uint8Array(await streamedSession.arrayBuffer())).toEqual(seedArchive)
+
+		// Digest count cap (400) and body byte caps (413) on blobs/check and commits.
+		const dummySha = sha256Hex("bounds\n")
+		const tooManyDigests = await fetch(`${baseUrl}/egress/sess_bounds/repo/blobs/check`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				sha256s: Array.from({ length: MAX_BLOBS_CHECK_COUNT + 1 }, () => dummySha),
+			}),
+		})
+		expect(tooManyDigests.status).toBe(400)
+
+		const oversizedCheck = await fetch(`${baseUrl}/egress/sess_bounds/repo/blobs/check`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: " ".repeat(MAX_BLOBS_CHECK_BODY_BYTES + 16),
+		})
+		expect(oversizedCheck.status).toBe(413)
+
+		const oversizedCommit = await fetch(`${baseUrl}/egress/sess_bounds/repo/commits`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: " ".repeat(MAX_COMMIT_BODY_BYTES + 16),
+		})
+		expect(oversizedCommit.status).toBe(413)
 	}, 60_000)
 })

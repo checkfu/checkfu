@@ -15,7 +15,14 @@ import {
 	makeWorkspaceAgentClient,
 } from "../src/Workspace/WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentTransport } from "../src/Workspace/WorkspaceAgentBridge.ts"
+import { resolveWorkspaceStorageScope } from "../src/Workspace/SessionWorkspace.do.ts"
 import {
+	MAX_BLOBS_CHECK_BODY_BYTES,
+	MAX_BLOBS_CHECK_COUNT,
+	MAX_COMMIT_BODY_BYTES,
+	MAX_DEP_CACHE_UPLOAD_BYTES,
+	MAX_REPO_BLOB_UPLOAD_BYTES,
+	makeKvUploadedBlobStore,
 	makeRepoStoragePortFromStore,
 	makeWorkspaceStorageProxy,
 	sessionDepCacheKey,
@@ -307,5 +314,195 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 		expect(second).toBe(true)
 		expect(wakeCalls).toBe(1)
 		expect(prewarmer.pendingCount()).toBe(0)
+	})
+
+	it("blocks cross-ref blob oracle/exfiltration, validates tree sizes, streams dep-cache, bounds bodies, and fails closed when unconfigured", async () => {
+		const { createHash } = await import("node:crypto")
+		const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex")
+		const enc = (s: string) => new TextEncoder().encode(s)
+		const repoSql = makeTestDoSql()
+		try {
+			const r2 = new Map<string, Uint8Array>()
+			const repo = makeRepoStore(repoSql.sql, {
+				put: async (k, v) => void r2.set(k, new Uint8Array(v)),
+				get: async (k) => r2.get(k) ?? null,
+				deleteMany: async (ks) => ks.forEach((k) => void r2.delete(k)),
+			})
+			repo.ensureLineage("t1", "lin1")
+			const bytesA = enc("own-file")
+			const bytesB = enc("sibling-secret")
+			const bytesNew = enc("new-upload")
+			const [shaA, shaB, shaNew] = [sha(bytesA), sha(bytesB), sha(bytesNew)]
+			const init = await repo.applyFileChanges({
+				refName: "refs/heads/main",
+				author: "seed",
+				message: "init",
+				writes: [{ path: "a.txt", bytes: bytesA }],
+			})
+			repo.forkRef({ sourceCommitId: init.commit.commitId, newRefName: "refs/heads/sibling" })
+			await repo.applyFileChanges({
+				refName: "refs/heads/sibling",
+				author: "sib",
+				message: "sib",
+				writes: [{ path: "secret.txt", bytes: bytesB }],
+			})
+			const dep = new Map<string, Uint8Array>([
+				["dep-cache/t1/sessions/s1.tar.gz", enc("tgz")],
+				["dep-cache/t1/seeds/e1/seed.tar.gz", enc("seed-tgz")],
+			])
+			const kvMap = new Map<string, unknown>()
+			const kv = {
+				put: (k: string, v: unknown) => void kvMap.set(k, v),
+				delete: (k: string) => kvMap.delete(k),
+				list: <A = unknown>(opts?: { readonly prefix?: string }) =>
+					[...kvMap.entries()].filter(([k]) =>
+						opts?.prefix ? k.startsWith(opts.prefix) : true,
+					) as Array<readonly [string, A]>,
+			}
+			const makeProxy = (limits?: Parameters<typeof makeWorkspaceStorageProxy>[0]["limits"]) =>
+				makeWorkspaceStorageProxy({
+					resolveScope: () => ({
+						tenantId: "t1",
+						sessionId: "s1",
+						lineageId: "lin1",
+						refName: "refs/heads/main",
+						seedKey: "dep-cache/t1/seeds/e1/seed.tar.gz",
+					}),
+					resolveRepo: () => makeRepoStoragePortFromStore(repo),
+					uploadedBlobs: makeKvUploadedBlobStore(kv),
+					...(limits === undefined ? {} : { limits }),
+					depCache: {
+						get: async (k) => {
+							const v = dep.get(k)
+							return v === undefined
+								? null
+								: new ReadableStream<Uint8Array>({
+										start(c) {
+											c.enqueue(v)
+											c.close()
+										},
+									})
+						},
+						putSession: async (k, b) => void dep.set(k, new Uint8Array(b)),
+					},
+				})
+			const proxy = makeProxy()
+			const req = (path: string, initReq?: RequestInit) =>
+				proxy(new Request(`http://checkfu-storage.internal${path}`, initReq))
+
+			// Cross-ref check oracle & commit exfiltration must be blocked; GET stays 404.
+			const check = await req("/repo/blobs/check", {
+				method: "POST",
+				body: JSON.stringify({ sha256s: [shaA, shaB] }),
+			})
+			expect(await check.json()).toEqual({ missing: [shaB] })
+			const steal = await req("/repo/commits", {
+				method: "POST",
+				body: JSON.stringify({
+					entries: [{ path: "steal.txt", sha256: shaB, size: bytesB.byteLength }],
+				}),
+			})
+			expect(steal.status).toBe(403)
+			expect((await req(`/repo/blobs/${shaB}`)).status).toBe(404)
+			expect((await req(`/repo/blobs/${shaB}`, { method: "PUT", body: bytesB })).status).toBe(201)
+
+			// Session-uploaded blob survives proxy recreation via KV, enforces exact non-negative int size, then clears KV on commit.
+			expect((await req(`/repo/blobs/${shaNew}`, { method: "PUT", body: bytesNew })).status).toBe(
+				201,
+			)
+			const recreated = makeProxy()
+			for (const badSize of [-1, 1.5, bytesNew.byteLength + 1, bytesNew.byteLength - 1]) {
+				const bad = await recreated(
+					new Request("http://checkfu-storage.internal/repo/commits", {
+						method: "POST",
+						body: JSON.stringify({ entries: [{ path: "n.txt", sha256: shaNew, size: badSize }] }),
+					}),
+				)
+				expect(bad.status, `size=${badSize}`).toBe(400)
+			}
+			expect(
+				(
+					await recreated(
+						new Request("http://checkfu-storage.internal/repo/commits", {
+							method: "POST",
+							body: JSON.stringify({
+								entries: [{ path: "n.txt", sha256: shaNew, size: bytesNew.byteLength }],
+							}),
+						}),
+					)
+				).status,
+			).toBe(201)
+			expect([...kvMap.keys()].some((k) => k.endsWith(shaNew))).toBe(false)
+			const readNew = await recreated(
+				new Request(`http://checkfu-storage.internal/repo/blobs/${shaNew}`),
+			)
+			expect([readNew.status, await readNew.text()]).toEqual([200, "new-upload"])
+
+			// Streamed dep-cache reads + Content-Length / streaming 413 caps + digest count cap + unconfigured 503.
+			for (const [path, expected] of [
+				["/dep-cache/session", "tgz"],
+				["/dep-cache/seed", "seed-tgz"],
+			] as const) {
+				const res = await req(path)
+				expect([res.status, await res.text()]).toEqual([200, expected])
+			}
+			const tooManyShas = await req("/repo/blobs/check", {
+				method: "POST",
+				body: JSON.stringify({
+					sha256s: Array.from({ length: MAX_BLOBS_CHECK_COUNT + 1 }, () => shaA),
+				}),
+			})
+			expect(tooManyShas.status).toBe(400)
+			for (const [path, method, len] of [
+				["/dep-cache/session", "PUT", MAX_DEP_CACHE_UPLOAD_BYTES + 1],
+				[`/repo/blobs/${shaNew}`, "PUT", MAX_REPO_BLOB_UPLOAD_BYTES + 1],
+				["/repo/blobs/check", "POST", MAX_BLOBS_CHECK_BODY_BYTES + 1],
+				["/repo/commits", "POST", MAX_COMMIT_BODY_BYTES + 1],
+			] as const) {
+				const res = await req(path, {
+					method,
+					headers: { "content-length": String(len) },
+					body: "x",
+				})
+				expect(res.status, `${method} ${path}`).toBe(413)
+			}
+			let cancelled = false
+			let pulled = 0
+			let left = 10
+			const capped = makeProxy({ maxDepCacheUploadBytes: 32 })
+			const streamed413 = await capped(
+				new Request("http://checkfu-storage.internal/dep-cache/session", {
+					method: "PUT",
+					body: new ReadableStream<Uint8Array>({
+						pull(c) {
+							if (left-- <= 0) {
+								c.close()
+								return
+							}
+							pulled += 16
+							c.enqueue(new Uint8Array(16))
+						},
+						cancel() {
+							cancelled = true
+						},
+					}),
+					duplex: "half",
+				} as RequestInit),
+			)
+			expect([streamed413.status, cancelled]).toEqual([413, true])
+			expect(pulled).toBeLessThanOrEqual(64)
+			expect(resolveWorkspaceStorageScope({ get: () => undefined }, "s1")).toBeNull()
+			const unconfigured = makeWorkspaceStorageProxy({
+				resolveScope: () => resolveWorkspaceStorageScope({ get: () => undefined }, "s1"),
+				resolveRepo: () => makeRepoStoragePortFromStore(repo),
+				depCache: { get: async () => null, putSession: async () => undefined },
+			})
+			expect(
+				(await unconfigured(new Request("http://checkfu-storage.internal/dep-cache/session")))
+					.status,
+			).toBe(503)
+		} finally {
+			repoSql.close()
+		}
 	})
 })

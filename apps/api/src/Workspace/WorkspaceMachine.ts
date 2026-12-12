@@ -413,12 +413,14 @@ export const makeWorkspaceMachine = (options: {
 					})
 					bytes = hydrated.bytes_downloaded
 					if (options.workspaceAgent.depCache !== undefined) {
-						await options.workspaceAgent.client.restoreDepCache({
-							targetDir: options.directory,
-							...(options.workspaceAgent.depCache.skipSeed === undefined
-								? {}
-								: { skipSeed: options.workspaceAgent.depCache.skipSeed }),
-						})
+						const restoreInput: Parameters<WorkspaceAgentClient["restoreDepCache"]>[0] =
+							options.workspaceAgent.depCache.skipSeed === undefined
+								? { targetDir: options.directory }
+								: {
+										targetDir: options.directory,
+										skipSeed: options.workspaceAgent.depCache.skipSeed,
+									}
+						await options.workspaceAgent.client.restoreDepCache(restoreInput)
 					}
 				} else if (saved === undefined) {
 					await options.settled()
@@ -556,12 +558,14 @@ export const makeWorkspaceMachine = (options: {
 					})
 					bytes = committed.uploaded_blobs
 					if (options.workspaceAgent.depCache !== undefined) {
-						await options.workspaceAgent.client.saveDepCache({
-							targetDir: options.directory,
-							...(options.workspaceAgent.depCache.depDirs === undefined
-								? {}
-								: { depDirs: options.workspaceAgent.depCache.depDirs }),
-						})
+						const saveInput: Parameters<WorkspaceAgentClient["saveDepCache"]>[0] =
+							options.workspaceAgent.depCache.depDirs === undefined
+								? { targetDir: options.directory }
+								: {
+										targetDir: options.directory,
+										dirs: options.workspaceAgent.depCache.depDirs,
+									}
+						await options.workspaceAgent.client.saveDepCache(saveInput)
 					}
 				} else {
 					await options.disk.replace({
