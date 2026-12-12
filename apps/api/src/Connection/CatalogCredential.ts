@@ -45,7 +45,8 @@ function attachment(service: string, credential: string): CredentialAuth["send"]
 			password: replaceWithToken(send.basic.password),
 		}
 	}
-	return send.headers === undefined
+	// Any other placement, such as a query parameter, has no vault send rule yet.
+	return "header" in send && send.headers === undefined
 		? { type: "header", name: send.header, value: replaceWithToken(send.value) }
 		: undefined
 }
