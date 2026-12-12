@@ -80,6 +80,102 @@ export const decodeSessionUsageSettlementOutboxPayload = Schema.decodeUnknownSyn
 	Schema.fromJsonString(SessionUsageSettlementOutboxPayload),
 )
 
+/** Strict zero-default schema for an image attachment inside a queued `pending_inputs` payload. */
+export const SessionPendingInputImageSchema = Schema.Struct({
+	file_id: Schema.String,
+	media_type: Schema.Literals(["image/gif", "image/jpeg", "image/png", "image/webp"]),
+})
+
+/** Strict zero-default payload schema for rows persisted in `SessionDO.pending_inputs`. */
+export const SessionPendingInputPayload = Schema.Struct({
+	event_id: Schema.String,
+	text: Schema.String,
+	images: Schema.Array(SessionPendingInputImageSchema),
+	turn: Schema.Int,
+})
+
+/** Decoded payload for a queued user input stored in `SessionDO.pending_inputs`. */
+export type SessionPendingInputPayload = typeof SessionPendingInputPayload.Type
+
+/** Strict JSON decoder for queued user input rows stored in `SessionDO.pending_inputs`. */
+export const decodeSessionPendingInputPayload = Schema.decodeUnknownSync(
+	Schema.fromJsonString(SessionPendingInputPayload),
+)
+
+/** Strict JSON encoder for queued user input rows stored in `SessionDO.pending_inputs`. */
+export const encodeSessionPendingInputPayload = Schema.encodeSync(
+	Schema.fromJsonString(SessionPendingInputPayload),
+)
+
+/** Persisted row returned when listing queued user inputs from `SessionDO.pending_inputs`. */
+export interface PendingInputRow {
+	readonly seq: number
+	readonly inputId: string
+	readonly payload: SessionPendingInputPayload
+	readonly createdAt: number
+}
+
+/** Heartbeat metadata recorded for the currently active run in `SessionDO.runs`. */
+export interface ActiveRunHeartbeat {
+	readonly runId: string
+	readonly turn: number
+	readonly startedAt: number
+	readonly lastHeartbeatAt: number
+}
+
+/** Input parameters for atomically starting a turn or queuing a user message in `SessionDO`. */
+export interface SubmitUserInputRequest {
+	readonly runId: string
+	readonly inputId: string
+	readonly text: string
+	readonly images: ReadonlyArray<typeof SessionPendingInputImageSchema.Type>
+	readonly maxPending: number
+	readonly expectedTenantId?: string
+	readonly eventPayload?: unknown
+}
+
+/** Atomic outcome returned by `SessionStore.submitUserInput` and `SessionDO.submitUserInput`. */
+export type SubmitUserInputResult =
+	| { readonly status: "not_found" }
+	| { readonly status: "archived" }
+	| { readonly status: "paused" }
+	| { readonly status: "queue_full" }
+	| {
+			readonly status: "duplicate"
+			readonly turn: number
+			readonly started: boolean
+			readonly state: SessionCoreState
+			readonly event: SessionEventRow
+	  }
+	| {
+			readonly status: "started"
+			readonly turn: number
+			readonly runId: string
+			readonly state: SessionCoreState
+			readonly details: SessionDetailsRecord
+			readonly priorInputs: ReadonlyArray<SessionPendingInputPayload>
+			readonly event: SessionEventRow | null
+	  }
+	| {
+			readonly status: "queued"
+			readonly turn: number
+			readonly queueDepth: number
+			readonly state: SessionCoreState
+			readonly event: SessionEventRow | null
+	  }
+
+/** Atomic outcome returned by `SessionStore.drainPendingInputs` and `SessionDO.drainPendingInputs`. */
+export type DrainPendingInputsResult =
+	| { readonly claimed: false; readonly inputs: ReadonlyArray<SessionPendingInputPayload> }
+	| {
+			readonly claimed: true
+			readonly turn: number
+			readonly runId: string
+			readonly inputs: ReadonlyArray<SessionPendingInputPayload>
+			readonly state: SessionCoreState
+			readonly details: SessionDetailsRecord
+	  }
+
 const SpilloverMetaFieldsSchema = Schema.Struct({
 	tool_use_id: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
 	is_error: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
@@ -206,6 +302,7 @@ const SessionCoreStateSchema = Schema.Struct({
 	lastStopReason: Schema.NullOr(
 		Schema.Literals([
 			"end_turn",
+			"refusal",
 			"budget_reached",
 			"budget_unavailable",
 			"max_steps",
@@ -386,8 +483,11 @@ export const makeSessionStore = (
 		return decodeSessionCoreState(rowString(row, "state_json"))
 	}
 
-	const enqueueOutbox = (kind: SessionOutboxItem["kind"], payload: unknown): void => {
-		const ts = now()
+	const enqueueOutbox = (
+		kind: SessionOutboxItem["kind"],
+		payload: unknown,
+		ts: number = now(),
+	): void => {
 		sql.exec(
 			"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) VALUES (?, ?, ?, 0, ?, NULL)",
 			kind,
@@ -397,33 +497,156 @@ export const makeSessionStore = (
 		)
 	}
 
-	const applyAction = (action: SessionAction): SessionTransitionResult => {
-		const current = readMetaAndState()
-		if (current === null) {
-			throw new Error("SessionDO has not been initialized")
+	const recordRunStarted = (runId: string, turn: number, ts: number): void => {
+		sql.exec(
+			"INSERT INTO runs (run_id, turn, status, stop_reason, started_at, finished_at, last_heartbeat_at) VALUES (?, ?, 'running', NULL, ?, NULL, ?) ON CONFLICT(run_id) DO UPDATE SET turn = excluded.turn, status = 'running', stop_reason = NULL, finished_at = NULL, last_heartbeat_at = excluded.last_heartbeat_at",
+			runId,
+			turn,
+			ts,
+			ts,
+		)
+	}
+
+	const recordRunFinished = (
+		runId: string | null,
+		status: string,
+		stopReason: string | null,
+		ts: number,
+	): void => {
+		if (runId === null) {
+			return
 		}
-		const { meta, state: before } = current
-		const transition = reduceSession(before, action)
-		const ts = now()
+		sql.exec(
+			"UPDATE runs SET status = ?, stop_reason = ?, finished_at = ?, last_heartbeat_at = ? WHERE run_id = ?",
+			status,
+			stopReason,
+			ts,
+			ts,
+			runId,
+		)
+	}
+
+	const replaceStatusSyncOutbox = (
+		meta: SessionMeta,
+		state: SessionCoreState,
+		ts: number,
+	): void => {
+		sql.exec("DELETE FROM tenant_outbox WHERE kind = 'status_sync'")
+		enqueueOutbox(
+			"status_sync",
+			{
+				idempotencyKey: `${meta.sessionId}:${state.turn}:${state.status}`,
+				workspaceId: meta.tenantId,
+				sessionId: meta.sessionId,
+				status: state.status,
+				turn: state.turn,
+				syncedAt: ts,
+			} satisfies SessionStatusSyncOutboxPayload,
+			ts,
+		)
+	}
+
+	const applyAction = (action: SessionAction, atMs?: number): SessionTransitionResult =>
 		sql.transaction(() => {
+			const current = readMetaAndState()
+			if (current === null) {
+				throw new Error("SessionDO has not been initialized")
+			}
+			const { meta, state: before } = current
+			const transition = reduceSession(before, action)
+			const ts = atMs ?? now()
 			sql.exec(
 				"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
 				JSON.stringify(transition.state),
 				ts,
 			)
-			if (transition.state.status !== before.status || transition.state.turn !== before.turn) {
-				sql.exec("DELETE FROM tenant_outbox WHERE kind = 'status_sync'")
-				enqueueOutbox("status_sync", {
-					idempotencyKey: `${meta.sessionId}:${transition.state.turn}:${transition.state.status}`,
-					workspaceId: meta.tenantId,
-					sessionId: meta.sessionId,
-					status: transition.state.status,
-					turn: transition.state.turn,
-					syncedAt: ts,
-				} satisfies SessionStatusSyncOutboxPayload)
+			if (transition.turnStarted && transition.state.activeRunId !== null) {
+				recordRunStarted(transition.state.activeRunId, transition.state.turn, ts)
+			} else if (
+				before.status === "paused" &&
+				transition.state.status === "running" &&
+				transition.state.activeRunId !== null
+			) {
+				recordRunStarted(transition.state.activeRunId, transition.state.turn, ts)
+			} else if (before.status === "running" && transition.state.status !== "running") {
+				const runStatus =
+					transition.state.status === "paused"
+						? "paused"
+						: transition.state.status === "terminated"
+							? "terminated"
+							: "completed"
+				recordRunFinished(before.activeRunId, runStatus, transition.state.lastStopReason, ts)
 			}
+			if (action.type === "archive" || transition.state.status === "terminated") {
+				sql.exec("DELETE FROM pending_inputs")
+			}
+			if (transition.state.status !== before.status || transition.state.turn !== before.turn) {
+				replaceStatusSyncOutbox(meta, transition.state, ts)
+			}
+			return transition
 		})
-		return transition
+
+	const heartbeatRun = (runId: string, atMs?: number): boolean =>
+		sql.transaction(() => {
+			const state = getState()
+			if (state.status !== "running" || state.activeRunId !== runId) {
+				return false
+			}
+			const ts = atMs ?? now()
+			sql.exec("UPDATE runs SET last_heartbeat_at = ? WHERE run_id = ?", ts, runId)
+			return true
+		})
+
+	const touchActiveRunHeartbeat = (atMs?: number): number | null =>
+		sql.transaction(() => {
+			const state = getState()
+			if (state.status !== "running" || state.activeRunId === null) {
+				return null
+			}
+			const ts = atMs ?? now()
+			sql.exec("UPDATE runs SET last_heartbeat_at = ? WHERE run_id = ?", ts, state.activeRunId)
+			return ts
+		})
+
+	const getActiveRunHeartbeat = (): ActiveRunHeartbeat | null => {
+		const state = getState()
+		if (state.status !== "running" || state.activeRunId === null) {
+			return null
+		}
+		const row = sqlOne(
+			sql,
+			"SELECT run_id, turn, started_at, last_heartbeat_at FROM runs WHERE run_id = ?",
+			state.activeRunId,
+		)
+		if (row === undefined) {
+			return null
+		}
+		return {
+			runId: rowString(row, "run_id"),
+			turn: rowNumber(row, "turn"),
+			startedAt: rowNumber(row, "started_at"),
+			lastHeartbeatAt: rowNumber(row, "last_heartbeat_at"),
+		}
+	}
+
+	const listPendingInputs = (): ReadonlyArray<PendingInputRow> =>
+		sqlAll(
+			sql,
+			"SELECT seq, input_id, payload_json, created_at FROM pending_inputs ORDER BY seq ASC",
+		).map((row) => ({
+			seq: rowNumber(row, "seq"),
+			inputId: rowString(row, "input_id"),
+			payload: decodeSessionPendingInputPayload(rowString(row, "payload_json")),
+			createdAt: rowNumber(row, "created_at"),
+		}))
+
+	const countPendingInputs = (): number => {
+		const row = sqlOne(sql, "SELECT COUNT(*) AS count FROM pending_inputs")
+		return row === undefined ? 0 : rowNumber(row, "count")
+	}
+
+	const clearPendingInputs = (): void => {
+		sql.exec("DELETE FROM pending_inputs")
 	}
 
 	const appendEvent = async (input: {
@@ -902,6 +1125,230 @@ export const makeSessionStore = (
 		}
 	}
 
+	const submitUserInput = async (
+		input: SubmitUserInputRequest,
+		atMs?: number,
+	): Promise<SubmitUserInputResult> => {
+		let preparedEvent:
+			| {
+					readonly payloadJson: string
+					readonly spilloverR2Key: string | null
+					readonly bytes: number
+			  }
+			| undefined
+		if (input.eventPayload !== undefined) {
+			const rawJson = JSON.stringify(input.eventPayload)
+			const rawBytes = textEncoder.encode(rawJson)
+			let payloadJson = rawJson
+			let spilloverR2Key: string | null = null
+			if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
+				const existingMeta = readMetaAndState()
+				if (existingMeta === null) {
+					return { status: "not_found" }
+				}
+				spilloverR2Key = `session-spillover/${existingMeta.meta.tenantId}/${existingMeta.meta.sessionId}/${input.inputId}.json`
+				await options.spillover.put(spilloverR2Key, rawBytes)
+				const decodedMeta = decodeSpilloverMetaFields(input.eventPayload)
+				const metaFields = decodedMeta._tag === "Some" ? decodedMeta.value : {}
+				payloadJson = JSON.stringify({
+					...metaFields,
+					spilled: true,
+					spillover_r2_key: spilloverR2Key,
+					original_bytes: rawBytes.byteLength,
+					preview: rawJson.slice(0, 2048),
+				})
+			}
+			preparedEvent = {
+				payloadJson,
+				spilloverR2Key,
+				bytes: rawBytes.byteLength,
+			}
+		}
+
+		return sql.transaction(() => {
+			const current = readMetaAndState()
+			if (current === null) {
+				return { status: "not_found" as const }
+			}
+			const { meta, state: before } = current
+			if (input.expectedTenantId !== undefined && meta.tenantId !== input.expectedTenantId) {
+				return { status: "not_found" as const }
+			}
+			const details = runtimeStore.getDetails()
+			if (details.deleted) {
+				return { status: "not_found" as const }
+			}
+			if (details.archived || before.status === "terminated") {
+				return { status: "archived" as const }
+			}
+			if (before.status === "paused" || details.paused) {
+				return { status: "paused" as const }
+			}
+
+			const existingEventRow = sqlOne(
+				sql,
+				"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
+				input.inputId,
+			)
+			if (existingEventRow !== undefined) {
+				const existingEvent = decodeEventRow(existingEventRow)
+				const stillPending =
+					sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", input.inputId) !==
+					undefined
+				if (stillPending) {
+					return {
+						status: "queued" as const,
+						turn: existingEvent.turn,
+						queueDepth: countPendingInputs(),
+						state: before,
+						event: existingEvent,
+					}
+				}
+				return {
+					status: "duplicate" as const,
+					turn: existingEvent.turn,
+					started: existingEvent.turn <= before.turn,
+					state: before,
+					event: existingEvent,
+				}
+			}
+
+			const ts = atMs ?? now()
+			const insertUserMessageEvent = (turn: number): SessionEventRow | null => {
+				if (preparedEvent === undefined) {
+					return null
+				}
+				sql.exec(
+					"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message', ?, ?, ?, NULL, ?)",
+					input.inputId,
+					turn,
+					preparedEvent.payloadJson,
+					preparedEvent.spilloverR2Key,
+					preparedEvent.bytes,
+					ts,
+				)
+				const inserted = sqlOne(
+					sql,
+					"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
+					input.inputId,
+				)
+				if (inserted === undefined) {
+					throw new Error(`Event ${input.inputId} missing after insert`)
+				}
+				return decodeEventRow(inserted)
+			}
+
+			if (before.status === "idle") {
+				const priorRows = sqlAll(
+					sql,
+					"SELECT seq, input_id, payload_json, created_at FROM pending_inputs ORDER BY seq ASC",
+				)
+				const priorInputs = priorRows.map((row) =>
+					decodeSessionPendingInputPayload(rowString(row, "payload_json")),
+				)
+				const transition = reduceSession(before, { type: "start_turn", runId: input.runId })
+				if (transition.turnStarted) {
+					const lastPrior = priorRows.at(-1)
+					if (lastPrior !== undefined) {
+						sql.exec("DELETE FROM pending_inputs WHERE seq <= ?", rowNumber(lastPrior, "seq"))
+					}
+					sql.exec(
+						"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
+						JSON.stringify(transition.state),
+						ts,
+					)
+					recordRunStarted(input.runId, transition.state.turn, ts)
+					replaceStatusSyncOutbox(meta, transition.state, ts)
+					const event = insertUserMessageEvent(transition.state.turn)
+					return {
+						status: "started" as const,
+						turn: transition.state.turn,
+						runId: input.runId,
+						state: transition.state,
+						details,
+						priorInputs,
+						event,
+					}
+				}
+			}
+
+			const currentDepth = countPendingInputs()
+			if (currentDepth >= input.maxPending) {
+				return { status: "queue_full" as const }
+			}
+			const targetTurn = before.turn + 1
+			const payloadJson = encodeSessionPendingInputPayload({
+				event_id: input.inputId,
+				text: input.text,
+				images: input.images,
+				turn: targetTurn,
+			})
+			sql.exec(
+				"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+				input.inputId,
+				payloadJson,
+				ts,
+			)
+			const event = insertUserMessageEvent(targetTurn)
+			return {
+				status: "queued" as const,
+				turn: targetTurn,
+				queueDepth: currentDepth + 1,
+				state: before,
+				event,
+			}
+		})
+	}
+
+	const drainPendingInputs = (
+		input: { readonly runId: string },
+		atMs?: number,
+	): DrainPendingInputsResult =>
+		sql.transaction(() => {
+			const rows = sqlAll(
+				sql,
+				"SELECT seq, input_id, payload_json, created_at FROM pending_inputs ORDER BY seq ASC",
+			)
+			if (rows.length === 0) {
+				return { claimed: false as const, inputs: [] }
+			}
+			const current = readMetaAndState()
+			if (current === null) {
+				return { claimed: false as const, inputs: [] }
+			}
+			const { meta, state: before } = current
+			const details = runtimeStore.getDetails()
+			if (details.deleted || details.archived || before.status !== "idle") {
+				return { claimed: false as const, inputs: [] }
+			}
+			const inputs = rows.map((row) =>
+				decodeSessionPendingInputPayload(rowString(row, "payload_json")),
+			)
+			const transition = reduceSession(before, { type: "start_turn", runId: input.runId })
+			if (!transition.turnStarted) {
+				return { claimed: false as const, inputs: [] }
+			}
+			const lastRow = rows.at(-1)
+			const maxSeq = lastRow === undefined ? 0 : rowNumber(lastRow, "seq")
+			const ts = atMs ?? now()
+			sql.exec("DELETE FROM pending_inputs WHERE seq <= ?", maxSeq)
+			sql.exec(
+				"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
+				JSON.stringify(transition.state),
+				ts,
+			)
+			recordRunStarted(input.runId, transition.state.turn, ts)
+			replaceStatusSyncOutbox(meta, transition.state, ts)
+			return {
+				claimed: true as const,
+				turn: transition.state.turn,
+				runId: input.runId,
+				inputs,
+				state: transition.state,
+				details,
+			}
+		})
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			runtimeStore.eraseRuntimeTables()
@@ -925,6 +1372,14 @@ export const makeSessionStore = (
 		getState,
 		getSnapshot,
 		applyAction,
+		submitUserInput,
+		listPendingInputs,
+		countPendingInputs,
+		clearPendingInputs,
+		drainPendingInputs,
+		heartbeatRun,
+		touchActiveRunHeartbeat,
+		getActiveRunHeartbeat,
 		appendEvent,
 		listEvents,
 		getLatestSeq,
