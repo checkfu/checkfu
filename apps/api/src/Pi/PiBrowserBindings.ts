@@ -32,6 +32,7 @@ const isBrowserBinding = (value: unknown): value is PiBrowserBindings["browser"]
 const isWorkerLoader = (value: unknown): value is PiBrowserBindings["loader"] =>
 	typeof value === "object" && value !== null && "get" in value && typeof value.get === "function"
 
+/** The Browser Run and Worker Loader bindings in a Worker environment, or `undefined` unless both are bound. */
 export const extractBrowserBindings = (workerEnv: unknown): PiBrowserBindings | undefined => {
 	if (
 		typeof workerEnv !== "object" ||
@@ -46,6 +47,7 @@ export const extractBrowserBindings = (workerEnv: unknown): PiBrowserBindings | 
 	return isBrowserBinding(browser) && isWorkerLoader(loader) ? { browser, loader } : undefined
 }
 
+/** Reads the browser bindings from the current Worker environment, if the deployment has them. */
 export const readBrowserBindings = Effect.map(
 	Effect.serviceOption(Cloudflare.Workers.WorkerEnvironment),
 	(env) => extractBrowserBindings(Option.getOrUndefined(env)),
