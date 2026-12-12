@@ -55,5 +55,11 @@
 		"max_ms": 0.12,
 		"total_ms": 0.22
 	},
+	"prompt_cache": {
+		"min_cached_token_share": 0.78,
+		"min_cross_session_prefix_cached_tokens": 500,
+		"long_history_turns": 8,
+		"compactions": 0
+	},
 	"live_stage": null
 }

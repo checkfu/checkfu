@@ -1,4 +1,3 @@
-import { SessionSystemContext } from "./PiDocRegistry.ts"
 import type { TurnFailed } from "../Protocol/TurnStops.ts"
 import { MAX_MESSAGE_TEXT_LENGTH } from "../Protocol/SessionFields.ts"
 import type { ModelUsage } from "../Protocol/SessionFields.ts"
@@ -28,6 +27,7 @@ import {
 import type { HarnessTurnOutcome } from "../Harness/TurnContract.ts"
 import { resultBoundsExtension } from "./PiResultBounds.ts"
 import { rejectionProvenanceExtension } from "./PiRejection.ts"
+import { promptCacheExtension } from "./PromptCache.ts"
 import { logWarning } from "../Log.ts"
 
 export { isRefusalAssistantMessage }
@@ -75,29 +75,7 @@ export const createCheckfuRegistry = () => {
 		),
 	)
 	registry.install(rejectionProvenanceExtension)
-	registry.install(
-		defineExtension({
-			name: "checkfu-session-system-context",
-			hooks: [
-				hook(GenerationTask, {
-					async beforeRequest(request, api, context) {
-						const stored = await api.snapshot(SessionSystemContext, context)
-						if (stored === undefined || stored.text.length === 0) {
-							return undefined
-						}
-						const messages = [...request.messages]
-						const lastUser = messages.findLastIndex((message) => message.role === "user")
-						messages.splice(lastUser < 0 ? messages.length : lastUser, 0, {
-							role: "system",
-							content: stored.text,
-							timestamp: stored.updated_at,
-						})
-						return { messages }
-					},
-				}),
-			],
-		}),
-	)
+	registry.install(promptCacheExtension())
 
 	registry.install(
 		defineExtension({

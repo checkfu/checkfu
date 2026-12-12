@@ -17,15 +17,6 @@ export type {
 	CompactionTranscriptEntry,
 } from "../Pi/Compaction.ts"
 export type { PiDurableBackend } from "../Pi/PiDurableEngine.ts"
-export { hashPromptPrefix, splitSystemPrompt } from "../Pi/PromptCache.ts"
-export type {
-	DynamicPromptSection,
-	DynamicSystemPromptBlock,
-	SplitSystemPromptInput,
-	SplitSystemPromptResult,
-	StaticSystemPromptBlock,
-	SystemPromptBlock,
-} from "../Pi/PromptCache.ts"
 export { createStreamLoopDetector, validateModelStop } from "../Pi/RunValidation.ts"
 export type {
 	ModelStopValidationResult,

@@ -1,6 +1,7 @@
 import type { Api, Model } from "@earendil-works/pi-ai"
 import type { Models } from "@earendil-works/pi-ai/models"
 import { MAX_MODEL_OUTPUT_TOKENS } from "../Protocol/Limits.ts"
+import { PROMPT_CACHE_RETENTION } from "./PromptCache.ts"
 
 export const PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW = 65_536
 
@@ -10,7 +11,7 @@ export const PI_HARNESS_SETTINGS = {
 	compaction: {
 		backgroundTokens: 0,
 	},
-	stream: { maxRetries: 0 },
+	stream: { maxRetries: 0, cacheRetention: PROMPT_CACHE_RETENTION },
 	retry: { enabled: false, maxRetries: 0 },
 } as const
 
