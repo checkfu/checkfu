@@ -27,6 +27,7 @@ const workerdGroups = {
 		"InboundSharedChannel",
 		"InboundTeamsChannel",
 		"InboundGoogleChatChannel",
+		"InboundDiscordChannel",
 		"InboundChannelConversations",
 		"OAuthCustody",
 		"ApiRoles",

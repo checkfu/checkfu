@@ -36,7 +36,7 @@ import { expect, it } from "vitest"
 import type { JsonObject } from "effect/Schema"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { ChannelNetwork, DiscordNetwork, Inbound } from "../src/Incoming/Inbound.ts"
+import { ChannelNetwork, Inbound } from "../src/Incoming/Inbound.ts"
 import { InboundChannels, InboundChannelsLive } from "../src/Incoming/InboundChannels.ts"
 import {
 	InboundChannelVault,
@@ -132,7 +132,7 @@ it(
 									check: () => Effect.succeed(null),
 									checkCustom: () => Effect.succeed(null),
 									tokenSigner: () => Effect.die("Unexpected token signer lookup."),
-									grant: () => Effect.die("Unexpected client credentials grant."),
+									call: () => Effect.die("Unexpected credential call."),
 									checkPrivate: (_, __, { identity, space }) =>
 										Effect.succeed(
 											identity === "123456" && space === "654321"
@@ -238,234 +238,6 @@ it(
 					expect(inputs).toEqual(["Private message 1"])
 					expect(replies).toHaveLength(1)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	},
-)
-
-it(
-	"edits a signed Discord reply while approval is pending and again when the workflow finishes",
-	{ timeout: 90_000 },
-	async () => {
-		let now = Date.parse("2026-01-05T12:00:00.000Z")
-		const { layer, closeAll } = makePiDurableTestLayer(() =>
-			Promise.reject(new Error("The approval workflow should not start a model.")),
-		)
-		const messages: Array<{ readonly path: string; readonly content: string }> = []
-		const discord: typeof fetch = async (input, init) => {
-			const outgoing = new Request(input, init)
-			const path = new URL(outgoing.url).pathname
-			const body = (await outgoing.json()) as { readonly content: string }
-			expect(outgoing.method).toBe("PATCH")
-			expect(body).toMatchObject({ allowed_mentions: { parse: [] } })
-			messages.push({ path, content: body.content })
-			return new Response(null, { status: 200 })
-		}
-		const test = Effect.gen(function* () {
-			const host = yield* callbackHost
-			const inboundContext = yield* Layer.build(
-				InboundObjectsLive.pipe(
-					Layer.provide([
-						host.layer,
-						Layer.succeed(DiscordNetwork, discord),
-						Layer.succeed(InboundSecrets, {
-							seal: (id, value) => Effect.succeed(`${id}/${value}`),
-							open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
-						}),
-					]),
-				),
-			)
-			const { fetch } = yield* makeApiHandler.pipe(
-				Effect.provideService(Inbound, Context.get(inboundContext, Inbound)),
-			)
-			const request = <A>(
-				method: string,
-				path: string,
-				body?: unknown,
-				headers: Record<string, string> = {},
-			) =>
-				Effect.gen(function* () {
-					const response = yield* sendRequest(fetch, {
-						method,
-						path,
-						headers: { authorization: `Bearer ${TEST_API_KEY}`, ...headers },
-						...(body === undefined ? {} : { body }),
-					})
-					return {
-						status: response.status,
-						body: (yield* Effect.promise(() => response.json())) as A,
-					}
-				})
-			const created = <A extends { readonly id: string }>(path: string, body: unknown) =>
-				request<A>("POST", path, body, { "idempotency-key": `discord-approval-${path}` }).pipe(
-					Effect.map(({ status, body }) => {
-						expect(status, JSON.stringify(body)).toBe(201)
-						return body
-					}),
-				)
-			const { id: agent } = yield* created("/v1/agents", { name: "Reviewer", model: "gpt-4o-mini" })
-			const { id: environment_id } = yield* created("/v1/environments", { name: "Review" })
-			const { id: automation_id } = yield* created("/v1/automations", {
-				name: "Review assignments",
-				agent,
-				environment_id,
-				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
-				start: "review",
-				nodes: {
-					review: {
-						type: "approve",
-						message: "Review the assignment.",
-						then: { approved: "done", declined: null, timed_out: null },
-					},
-					done: { type: "end", result: "Assignment approved." },
-				},
-			})
-			const { publicKey, privateKey } = generateKeyPairSync("ed25519")
-			const createdAt = now
-			const releasedBinding = {
-				type: "discord",
-				automation_id,
-				application_id: "123",
-				guild_id: "456",
-				channel_id: "789",
-				public_key: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
-			}
-			const binding = yield* created<{ readonly id: string; readonly path: string }>(
-				"/v1/inbound_bindings",
-				releasedBinding,
-			)
-			const bindingUrl = `/v1/inbound_bindings/${binding.id}`
-			const stamp = DateTime.formatIso(DateTime.makeUnsafe(createdAt))
-			const bindingResource = {
-				id: binding.id,
-				type: "discord",
-				automation_id,
-				path: binding.path,
-				metadata: {},
-			}
-			expect(yield* request("GET", bindingUrl)).toEqual({
-				status: 200,
-				body: { ...bindingResource, created_at: stamp, updated_at: stamp },
-			})
-			// Released bindings stored the input directly, before workspace metadata or timestamps.
-			yield* host.storage.put(`binding:${binding.id}`, releasedBinding)
-			expect(yield* request("GET", "/v1/inbound_bindings")).toEqual({
-				status: 200,
-				body: {
-					data: [{ ...bindingResource, created_at: null, updated_at: null }],
-					next_page: null,
-				},
-			})
-			expect(yield* request("GET", bindingUrl)).toEqual({
-				status: 200,
-				body: { ...bindingResource, created_at: null, updated_at: null },
-			})
-
-			const summary = yield* request("GET", `/v1/automations/${automation_id}`)
-			expect(summary).toMatchObject({
-				status: 200,
-				body: { triggers: { manual: true, incoming: [{ id: binding.id, type: "discord" }] } },
-			})
-			const command = {
-				type: 2,
-				id: "987",
-				application_id: "123",
-				guild_id: "456",
-				channel_id: "789",
-				token: "approval_fixture_token",
-				data: { name: "checkfu", type: 1 },
-			}
-			const timestamp = String(Math.floor(now / 1000))
-			const ack = yield* request("POST", binding.path, command, {
-				"x-signature-timestamp": timestamp,
-				"x-signature-ed25519": sign(
-					null,
-					Buffer.from(timestamp + JSON.stringify(command)),
-					privateKey,
-				).toString("hex"),
-			})
-			expect(ack).toEqual({ status: 200, body: { type: 5, data: { flags: 64 } } })
-			const advance = Effect.gen(function* () {
-				now += 3001
-				yield* host.fire
-			})
-			const advanceToReplies = (count: number) =>
-				advance.pipe(
-					Effect.repeat({
-						schedule: Schedule.spaced("100 millis"),
-						times: 40,
-						until: () => messages.length === count,
-					}),
-				)
-			const expectedPath = "/api/v10/webhooks/123/approval_fixture_token/messages/@original"
-			yield* advanceToReplies(1)
-			expect(messages).toEqual([
-				{
-					path: expectedPath,
-					content:
-						"Approval required. Open Workflow approvals in Checkfu.\n\nReview the assignment.",
-				},
-			])
-			const pending = yield* request<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
-				"GET",
-				`/v1/automation_runs?automation_id=${automation_id}&wait_kind=approval`,
-			)
-			const review = pending.body.data[0]
-			if (review === undefined) {
-				throw new Error("The approval is missing from the inbox.")
-			}
-			expect(
-				(yield* request("POST", `/v1/automation_runs/${review.id}/approval`, {
-					node: "review",
-					resolution: "approved",
-				})).status,
-			).toBe(200)
-			yield* advanceToReplies(2)
-			expect(messages[1]).toEqual({ path: expectedPath, content: "Assignment approved." })
-			const delivery = yield* request("GET", `/v1/automation_runs/${review.id}/delivery`)
-			expect(delivery.body).toMatchObject({ source: "discord", event: "checkfu" })
-			expect(JSON.stringify(delivery.body)).not.toContain(command.token)
-
-			const updated = yield* request("POST", bindingUrl, { metadata: { team: "core" } })
-			expect(updated).toEqual({
-				status: 200,
-				body: {
-					...bindingResource,
-					metadata: { team: "core" },
-					created_at: null,
-					updated_at: DateTime.formatIso(DateTime.makeUnsafe(now)),
-				},
-			})
-
-			expect(
-				(yield* request("POST", bindingUrl, {
-					metadata: Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`k${i}`, "v"])),
-				})).status,
-			).toBe(400)
-			expect(yield* request("DELETE", bindingUrl)).toEqual({
-				status: 200,
-				body: { id: binding.id, type: "inbound_binding_deleted" },
-			})
-			expect((yield* request("DELETE", bindingUrl)).status).toBe(200)
-			expect((yield* request("GET", bindingUrl)).status).toBe(404)
-		})
-		try {
-			await Effect.runPromise(
-				Effect.clockWith((clock) =>
-					test.pipe(
-						Effect.provideService(Clock.Clock, {
-							currentTimeMillisUnsafe: () => now,
-							currentTimeMillis: Effect.sync(() => now),
-							currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
-							currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
-							monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-							monotonicTimeNanos: clock.monotonicTimeNanos,
-							sleep: (duration) => clock.sleep(duration),
-						}),
-					),
-				).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
 			await closeAll()
@@ -1701,7 +1473,7 @@ it(
 								}),
 							checkCustom: () => Effect.succeed(null),
 							tokenSigner: () => Effect.die("Unexpected token signer lookup."),
-							grant: () => Effect.die("Unexpected client credentials grant."),
+							call: () => Effect.die("Unexpected credential call."),
 							checkPrivate: () => Effect.succeed(null),
 							active: () => Effect.sync(() => access),
 							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
@@ -2929,6 +2701,162 @@ it(
 					expect(keyFetches).toBe(6)
 					yield* settle(6)
 					expect(messages.slice(4)).toEqual(["Message 12", "Message 13"])
+				}).pipe(
+					(test) =>
+						Effect.clockWith((clock) =>
+							test.pipe(
+								Effect.provideService(Clock.Clock, {
+									currentTimeMillisUnsafe: () => now,
+									currentTimeMillis: Effect.sync(() => now),
+									currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+									currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+									monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+									monotonicTimeNanos: clock.monotonicTimeNanos,
+									sleep: (duration) => clock.sleep(duration),
+								}),
+							),
+						),
+					Effect.provide(layer),
+					Effect.scoped,
+				),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"posts a Discord reply with the bot token once the turn outlives its interaction token",
+	{ timeout: 120_000 },
+	async () => {
+		let now = Date.parse("2026-12-12T12:00:00.000Z")
+		const appId = "1100000000000000001"
+		const channelId = "1300000000000000001"
+		const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+		const verifyKey = publicKey
+			.export({ format: "der", type: "spki" })
+			.subarray(-32)
+			.toString("hex")
+		const edits: Array<string> = []
+		const calls: Array<{ readonly url: string; readonly body?: string }> = []
+		const messages: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			messages.push(text)
+			return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const vault = makeInboundChannelVault({
+						sendRule: () => Effect.succeed(null),
+						hasCredential: () => Effect.succeed(true),
+						authorization: () => Effect.succeed("discord-revision"),
+						send: (_credential, request) =>
+							Effect.sync(() => {
+								calls.push({
+									url: request.url,
+									...(request.body === undefined ? {} : { body: request.body }),
+								})
+								return {
+									ok: true,
+									status: 200,
+									body: JSON.stringify({ id: appId, verify_key: verifyKey }),
+									location: null,
+									content_type: "application/json",
+								}
+							}),
+						file: () => Effect.die("A Discord interaction carries no files."),
+					})
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(ChannelNetwork, async (input, init) => {
+									edits.push(new Request(input, init).url)
+									return Response.json({ id: "1" })
+								}),
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, vault),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const create = Effect.fnUntraced(function* (path: string, input: unknown) {
+						const response = yield* sendRequest(fetch, {
+							method: "POST",
+							path,
+							body: input,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+						const body = yield* Effect.promise(() => response.json())
+						expect(response.status, JSON.stringify(body)).toBe(201)
+						return body as { id: string; path: string }
+					})
+					const agent = yield* create("/v1/agents", { name: "Discord agent", model: "gpt-4o-mini" })
+					const environment = yield* create("/v1/environments", { name: "Discord environment" })
+					const binding = yield* create("/v1/inbound_channels", {
+						type: "discord",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						space: appId,
+						signing_secret: verifyKey,
+						credential: { vault_id: "vault-fixture", credential_id: "discord-bot-fixture" },
+					})
+					const body = JSON.stringify({
+						type: 2,
+						id: "1400000000000000001",
+						application_id: appId,
+						guild_id: "1200000000000000001",
+						channel_id: channelId,
+						context: 0,
+						token: "interaction-token",
+						data: {
+							type: 1,
+							name: "ask",
+							options: [{ name: "text", type: 3, value: "Long task" }],
+						},
+					})
+					const timestamp = String(Math.floor(now / 1000))
+					const response = yield* sendRequest(fetch, {
+						method: "POST",
+						path: binding.path,
+						rawBody: body,
+						headers: {
+							"x-signature-timestamp": timestamp,
+							"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString(
+								"hex",
+							),
+						},
+					})
+					expect(yield* Effect.promise(() => response.json())).toEqual({ type: 5 })
+					for (let step = 0; step < 60 && messages.length === 0; step += 1) {
+						now += 1000
+						yield* host.fire
+						yield* Effect.sleep("50 millis")
+					}
+					expect(messages).toEqual(["Long task"])
+					now += 15 * 60 * 1000
+					for (let step = 0; step < 60 && calls.length < 2; step += 1) {
+						now += 1000
+						yield* host.fire
+						yield* Effect.sleep("50 millis")
+					}
+					expect(edits).toEqual([])
+					expect(calls.at(-1)?.url).toBe(
+						`https://discord.com/api/v10/channels/${channelId}/messages`,
+					)
+					expect(JSON.parse(calls.at(-1)?.body ?? "{}")).toEqual({
+						content: "Reply to Long task",
+						allowed_mentions: { parse: [] },
+					})
 				}).pipe(
 					(test) =>
 						Effect.clockWith((clock) =>

@@ -98,13 +98,6 @@ export const Inbound = Context.Reference<InboundService | null>("@checkfu/api/In
 	defaultValue: () => null,
 })
 
-export const DiscordNetwork = Context.Reference<typeof fetch>(
-	"@checkfu/api/Incoming/DiscordNetwork",
-	{
-		defaultValue: () => fetch,
-	},
-)
-
 export const ChannelNetwork = Context.Reference<typeof fetch>(
 	"@checkfu/api/Incoming/ChannelNetwork",
 	{

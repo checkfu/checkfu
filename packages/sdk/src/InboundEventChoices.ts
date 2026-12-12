@@ -3,7 +3,6 @@ import type { InboundBindingType } from "./InboundSources.ts"
 
 export const inboundWebhookEvents = {
 	webhook: [],
-	discord: [],
 	github: GitHubWebhookEvents,
 	linear: LinearWebhookEvents,
 	notion: NotionWebhookEvents,

@@ -5074,38 +5074,6 @@ const inboundBindingsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "applicationId",
-			flagName: "application-id",
-			wireName: "application_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "guildId",
-			flagName: "guild-id",
-			wireName: "guild_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "channelId",
-			flagName: "channel-id",
-			wireName: "channel_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "publicKey",
-			flagName: "public-key",
-			wireName: "public_key",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
 			propName: "repositoryId",
 			flagName: "repository-id",
 			wireName: "repository_id",
@@ -5163,25 +5131,6 @@ const inboundBindingsCreateCommand = CommandMake(
 		event: FlagString("event").pipe(FlagWithDescription("Body field event"), FlagOptional),
 		sourceAccount: FlagString("source-account").pipe(
 			FlagWithDescription("Body field source_account"),
-			FlagOptional,
-		),
-		applicationId: FlagString("application-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field application_id"),
-			FlagOptional,
-		),
-		guildId: FlagString("guild-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field guild_id"),
-			FlagOptional,
-		),
-		channelId: FlagString("channel-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field channel_id"),
-			FlagOptional,
-		),
-		publicKey: FlagString("public-key").pipe(
-			FlagWithDescription("Body field public_key"),
 			FlagOptional,
 		),
 		repositoryId: FlagString("repository-id").pipe(
@@ -5884,7 +5833,7 @@ const inboundChannelsCreateCommand = CommandMake(
 		),
 		space: FlagString("space").pipe(
 			FlagWithDescription(
-				"The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID.",
+				"The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID; every channel and direct message that uses its commands becomes a conversation.",
 			),
 			FlagOptional,
 		),

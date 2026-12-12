@@ -25,6 +25,11 @@ import type {
 	ChannelMessage,
 } from "@checkfu/integrations/channel-messages"
 import { credentialHeaders } from "@checkfu/integrations/api"
+import {
+	discordReplyRequest,
+	isDiscordId,
+	isDiscordPublicKey,
+} from "@checkfu/integrations/channels"
 import { webhookHandshake, webhookHeaders } from "@checkfu/integrations/webhooks"
 import type { WebhookJwtOptions } from "@checkfu/integrations/webhooks"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
@@ -70,6 +75,18 @@ import {
 	sharedChannelDelivery,
 	tokenChannel,
 } from "./CatalogChannels.ts"
+import {
+	DISCORD_REPLY_MS,
+	discordApplicationRequest,
+	discordDeferred,
+	discordMaxReplyCharacters,
+	discordMessageRequest,
+	discordPong,
+	discordRefusal,
+	discordTokenUsable,
+	readDiscordApplication,
+	readDiscordInteraction,
+} from "./DiscordChannel.ts"
 import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
@@ -100,6 +117,7 @@ type CreateChannelResult =
 	| "invalid_verification_token"
 	| "invalid_reply_signing_secret"
 	| "invalid_settings"
+	| "invalid_public_key"
 	| "unsupported_channel"
 	| null
 export type ChannelReply =
@@ -288,6 +306,8 @@ const seenKey = (deliveryId: string) => `received:${deliveryId}`
 const verificationTokenScope = (id: string) => `channel-verification:${id}`
 const resourceKey = (id: string) => `resource-delivery:${id}`
 const replySigningScope = (id: string) => `channel-reply-signing:${id}`
+const discordTokenScope = (id: string) => `channel-discord-token:${id}`
+const DISCORD_APPLICATION_LIMIT = 64 * 1024
 const CONVERSATION = "conversation:"
 const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
@@ -648,7 +668,7 @@ const channelObject = Effect.gen(function* () {
 				if (bearer?.authorization === owned.authorization && now < bearer.expiresAt) {
 					return bearer.token
 				}
-				const minted = yield* vault.grant(
+				const minted = yield* vault.call(
 					owned,
 					tokenRequest(grant, owned.channel.bot_user_id),
 					callId,
@@ -804,6 +824,14 @@ const channelObject = Effect.gen(function* () {
 			})
 
 			const replyRoute = (owned: Binding) => {
+				if (owned.channel.type === "discord") {
+					return {
+						source: owned.channel.type,
+						catalog: undefined,
+						form: null,
+						maxReplyCharacters: discordMaxReplyCharacters,
+					}
+				}
 				const source = channelSource(owned)
 				const catalog = typeof source === "string" ? catalogChannel(source) : undefined
 				const form = formAddress(owned.channel)
@@ -887,6 +915,53 @@ const channelObject = Effect.gen(function* () {
 								)
 			})
 
+			const replyDiscord = Effect.fnUntraced(function* (
+				owned: Binding,
+				address: ChannelAddress | undefined,
+				text: string,
+				key: string,
+				receivedAt: number | undefined,
+			) {
+				if (address === undefined) {
+					return false
+				}
+				const now = yield* Clock.currentTimeMillis
+				if (
+					address.thread !== null &&
+					address.route !== undefined &&
+					receivedAt !== undefined &&
+					discordTokenUsable(receivedAt, now)
+				) {
+					const token = yield* secrets.open(discordTokenScope(owned.channel.id), address.thread)
+					const request = discordReplyRequest(address.route, token, text)
+					const response = yield* Effect.promise(() =>
+						fetchWithoutRedirect(
+							network,
+							new Request(request, { signal: AbortSignal.timeout(30_000) }),
+						),
+					)
+					yield* Effect.promise(
+						() => response?.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
+					)
+					if (response?.status === 200) {
+						return true
+					}
+					if (response?.status !== 401 && response?.status !== 404) {
+						return false
+					}
+				}
+				const posted = yield* vault.call(
+					owned,
+					discordMessageRequest(address.space, text),
+					key,
+					owned.authorization,
+				)
+				yield* Effect.promise(
+					() => posted?.response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
+				)
+				return posted !== null
+			})
+
 			const runReply = Effect.fnUntraced(function* (key: string) {
 				const job = yield* storage.get<ReplyJob>(key)
 				if (job === undefined || job.state !== "pending") {
@@ -897,7 +972,8 @@ const channelObject = Effect.gen(function* () {
 				const resource = owned?.resource
 				if (
 					owned === undefined ||
-					now - job.receivedAt >= REPLY_MS ||
+					now - job.receivedAt >=
+						(owned.channel.type === "discord" ? DISCORD_REPLY_MS : REPLY_MS) ||
 					(resource !== undefined &&
 						(resource.phase !== "registered" ||
 							resource.receipt === undefined ||
@@ -927,15 +1003,15 @@ const channelObject = Effect.gen(function* () {
 				}
 				// Keep this durable fence before an external POST whose receipt can be lost.
 				yield* storage.put(key, { ...job, state: "sending" })
-				const sent = yield* deliverText(
-					owned,
-					route,
-					job.thread,
-					job.address,
-					truncateText(text, route.maxReplyCharacters),
-					key,
-					[owned.channel.id, job.session, job.turn],
-				)
+				const clipped = truncateText(text, route.maxReplyCharacters)
+				const sent =
+					owned.channel.type === "discord"
+						? yield* replyDiscord(owned, job.address, clipped, key, job.receivedAt)
+						: yield* deliverText(owned, route, job.thread, job.address, clipped, key, [
+								owned.channel.id,
+								job.session,
+								job.turn,
+							])
 				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
 			})
 			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
@@ -1067,17 +1143,22 @@ const channelObject = Effect.gen(function* () {
 					yield* reschedule(deliver, id, id)
 					return
 				}
-				const channelId = (yield* binding)?.channel.id
+				const channel = (yield* binding)?.channel
 				const conversation: Conversation | undefined =
-					replyJob === null || job.kind === undefined || channelId === undefined
+					replyJob === null || job.kind === undefined || channel === undefined
 						? undefined
 						: {
-								id: yield* conversationIdOf(digest, channelId, job.thread),
+								id: yield* conversationIdOf(digest, channel.id, job.thread),
 								thread: job.thread,
 								kind: job.kind,
 								session: replyJob.session,
 								lastActivityAt: job.receivedAt,
-								...(job.address === undefined ? {} : { address: job.address }),
+								...(job.address === undefined
+									? {}
+									: {
+											address:
+												channel.type === "discord" ? { ...job.address, thread: null } : job.address,
+										}),
 							}
 				yield* storage.transaction(
 					Effect.gen(function* () {
@@ -1737,11 +1818,7 @@ const channelObject = Effect.gen(function* () {
 					return "invalid_credential"
 				}
 				const now = yield* Clock.currentTimeMillis
-				const minted = yield* vault.grant(
-					scope,
-					tokenRequest(grant, botUser),
-					`channel:${id}:check`,
-				)
+				const minted = yield* vault.call(scope, tokenRequest(grant, botUser), `channel:${id}:check`)
 				const read =
 					minted === null ? null : yield* Effect.promise(() => readBearer(minted.response, now))
 				if (minted === null || read === null) {
@@ -1772,6 +1849,79 @@ const channelObject = Effect.gen(function* () {
 				return channel
 			})
 
+			const createDiscordChannel = Effect.fnUntraced(function* (
+				id: string,
+				input: ChannelInput,
+				publicKey: string,
+				workspaceId: WorkspaceId,
+				verificationToken: string | undefined,
+				replySigningSecret: string | undefined,
+			): Effect.fn.Return<CreateChannelResult> {
+				if (
+					input.application_id !== undefined ||
+					input.team_id !== undefined ||
+					input.identity_id !== undefined ||
+					input.recipient !== undefined ||
+					input.resource_subscription !== undefined ||
+					!isDiscordId(input.space)
+				) {
+					return "invalid_coordinates"
+				}
+				if (input.settings !== undefined) {
+					return "invalid_settings"
+				}
+				if (input.options !== undefined) {
+					return "invalid_custom_options"
+				}
+				if (verificationToken !== undefined) {
+					return "invalid_verification_token"
+				}
+				if (replySigningSecret !== undefined) {
+					return "invalid_reply_signing_secret"
+				}
+				if (!isDiscordPublicKey(publicKey)) {
+					return "invalid_public_key"
+				}
+				if ((yield* target(input, workspaceId)) === null) {
+					return null
+				}
+				const checked = yield* vault.call(
+					{ workspaceId, credential: input.credential },
+					discordApplicationRequest(),
+					`channel:${id}:check`,
+					undefined,
+					DISCORD_APPLICATION_LIMIT,
+				)
+				const botUser =
+					checked === null
+						? null
+						: yield* Effect.promise(() =>
+								readDiscordApplication(checked.response, input.space, publicKey),
+							)
+				if (checked === null || botUser === null) {
+					return "invalid_credential"
+				}
+				const channel: InboundChannel = {
+					id,
+					type: input.type,
+					agent_id: input.agent_id,
+					environment_id: input.environment_id,
+					space: input.space,
+					bot_user_id: botUser,
+					path: `/v1/incoming/${id}`,
+				}
+				return (yield* insert({
+					channel,
+					workspaceId,
+					credential: input.credential,
+					authorization: checked.authorization,
+					sealed: yield* secrets.seal(id, publicKey),
+					sessionInputs: channelSessionInputs(input),
+				}))
+					? channel
+					: null
+			})
+
 			const create = Effect.fnUntraced(function* (
 				id: string,
 				input: ChannelInput,
@@ -1782,6 +1932,16 @@ const channelObject = Effect.gen(function* () {
 				resourceNonce: string | undefined,
 				replySigningSecret: string | undefined,
 			) {
+				if (input.type === "discord") {
+					return yield* createDiscordChannel(
+						id,
+						input,
+						secret,
+						workspaceId,
+						verificationToken,
+						replySigningSecret,
+					)
+				}
 				if (tokenChannel(input.type) !== undefined && input.resource_subscription === undefined) {
 					return yield* createTokenChannel(
 						id,
@@ -2266,6 +2426,41 @@ const channelObject = Effect.gen(function* () {
 				const now = yield* Clock.currentTimeMillis
 				const request = { body: decoded.success, headers: new Headers(headers) }
 				const secret = yield* secrets.open(owned.channel.id, owned.sealed)
+				if (owned.channel.type === "discord") {
+					const interaction = yield* Effect.promise(() =>
+						readDiscordInteraction(request.body, request.headers, secret, now),
+					)
+					if (interaction === null) {
+						return unauthorized
+					}
+					if (interaction.kind === "ping") {
+						return discordPong
+					}
+					if (
+						interaction.kind === "unsupported" ||
+						interaction.applicationId !== owned.channel.space ||
+						interaction.text.length > MAX_MESSAGE_TEXT_LENGTH
+					) {
+						return discordRefusal("This interaction is not supported.")
+					}
+					const admitted = yield* enqueue({
+						deliveryId: interaction.id,
+						thread: interaction.channelId,
+						text: interaction.text,
+						receivedAt: Math.min(now, interaction.signedAt),
+						kind: interaction.conversation,
+						address: {
+							space: interaction.channelId,
+							thread: yield* secrets.seal(discordTokenScope(owned.channel.id), interaction.token),
+							route: interaction.applicationId,
+						},
+					})
+					return admitted.status === 200
+						? discordDeferred
+						: admitted.status === 429
+							? discordRefusal("The agent has too many pending messages. Try again shortly.")
+							: admitted
+				}
 				const address = formAddress(owned.channel)
 				if (address !== null && owned.channel.receiver_url !== undefined) {
 					const transport = formMessageTransport(source)
@@ -2477,15 +2672,19 @@ const channelObject = Effect.gen(function* () {
 					return { status: "unavailable" }
 				}
 				const id = yield* randomId(random, "chm")
-				const sent = yield* deliverText(
-					owned,
-					route,
-					conversation.thread,
-					conversation.address,
-					text,
-					`channel:${owned.channel.id}:message:${id}`,
-					[owned.channel.id, id],
-				)
+				const key = `channel:${owned.channel.id}:message:${id}`
+				const sent =
+					owned.channel.type === "discord"
+						? yield* replyDiscord(owned, conversation.address, text, key, undefined)
+						: yield* deliverText(
+								owned,
+								route,
+								conversation.thread,
+								conversation.address,
+								text,
+								key,
+								[owned.channel.id, id],
+							)
 				return sent ? { status: "sent", id, createdAt: now } : { status: "refused" }
 			})
 			return {

@@ -2,7 +2,6 @@ import {
 	automationRunId,
 	automationRunPosition,
 	AutomationDelivery,
-	automationWaitDeadline,
 	GitHubTriggerEvent,
 	GitHubTriggerNumber,
 	GitHubTriggerRepository,
@@ -14,12 +13,6 @@ import {
 } from "@checkfu/domain/Automation"
 import type { IncomingAutomationEvent } from "@checkfu/domain/Automation"
 import { SessionId } from "@checkfu/domain/Session"
-import {
-	discordInteractionResponses,
-	discordPrivateResponse,
-	discordReplyRequest,
-	receiveDiscordInteraction,
-} from "@checkfu/integrations/channels"
 import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import {
 	activationChallengeHeaders,
@@ -69,14 +62,11 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId, randomId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
-import { SessionClient } from "../Session/SessionClient.ts"
-import { SessionRunner } from "../Session/SessionRunner.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import { catalogWebhookSetupOptions, catalogWebhookTiming } from "./CatalogWebhookPolicy.ts"
 import { customWebhook } from "./CustomWebhook.ts"
-import { discordReplyText } from "./DiscordReply.ts"
-import { DiscordNetwork, Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
+import { Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import type {
 	InboundBindingRecord,
 	InboundBindingRecordPage,
@@ -110,7 +100,6 @@ const NOTIFICATION_PAGE_INTERVAL_MS = 1000
 const cleanupKey = (id: string) => `subscription-cleanup:${id}`
 const retiredActivationKey = (id: string) => `subscription-activation-revoked:${id}`
 const notificationKey = (id: string) => `subscription-poll:${id}`
-const jobKey = (id: string) => `discord:${id}`
 const deliveryKey = (commandId: string) => `delivery:${commandId}`
 const response = (status: number, body: Schema.JsonObject): InboundReply => ({ status, body })
 const missing = response(404, { error: "Inbound endpoint not found." })
@@ -306,77 +295,11 @@ type Binding = Stamps &
 	(
 		| ({ readonly type: "webhook" } & StoredTarget &
 				({ readonly secret: string } | { readonly sealed: string }))
-		| (Omit<Extract<InboundBindingInput, { type: "discord" }>, "automation_id" | "metadata"> &
-				StoredTarget)
 		| CatalogBinding
 		| CustomWebhookBinding
 		| NativeBinding
 		| (NativeBinding & EventRoute)
 	)
-
-const AgentMessagePayloadSchema = Schema.Struct({
-	content: Schema.Array(Schema.Struct({ text: Schema.String })),
-	truncated: Schema.optionalKey(Schema.Boolean),
-})
-const decodeAgentMessagePayload = Schema.decodeUnknownOption(
-	Schema.fromJsonString(AgentMessagePayloadSchema),
-)
-
-const SessionStatusIdlePayloadSchema = Schema.Struct({
-	stop_reason: Schema.optionalKey(Schema.Struct({ type: Schema.String })),
-})
-const decodeSessionStatusIdlePayload = Schema.decodeUnknownOption(
-	Schema.fromJsonString(SessionStatusIdlePayloadSchema),
-)
-
-const RunOutputsStringSchema = Schema.fromJsonString(Schema.String)
-const RunOutputsObjectSchema = Schema.fromJsonString(
-	Schema.Struct({
-		result: Schema.optionalKey(Schema.NullOr(Schema.String)),
-		skipped: Schema.optionalKey(Schema.Boolean),
-	}),
-)
-const decodeRunOutputsString = Schema.decodeUnknownOption(RunOutputsStringSchema)
-const decodeRunOutputsObject = Schema.decodeUnknownOption(RunOutputsObjectSchema)
-
-interface ParsedRunOutputs {
-	readonly skipped: boolean
-	readonly result: string | null
-}
-
-const readRunOutputs = (raw: string): ParsedRunOutputs => {
-	const asString = decodeRunOutputsString(raw)
-	if (Option.isSome(asString)) {
-		return { skipped: false, result: asString.value }
-	}
-	const asObj = decodeRunOutputsObject(raw)
-	if (Option.isSome(asObj)) {
-		return {
-			skipped: asObj.value.skipped === true,
-			result: asObj.value.result ?? null,
-		}
-	}
-	return { skipped: false, result: null }
-}
-
-const ApprovalWaitSchema = Schema.Struct({
-	kind: Schema.String,
-	node: Schema.String,
-	visit: Schema.optionalKey(Schema.Finite),
-	message: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	deadline: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
-	deadline_at: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
-})
-
-const RunPositionSchema = Schema.Struct({
-	wait: Schema.optionalKey(Schema.NullOr(ApprovalWaitSchema)),
-	active_wait: Schema.optionalKey(Schema.NullOr(ApprovalWaitSchema)),
-	stop: Schema.optionalKey(Schema.Unknown),
-	resolution: Schema.optionalKey(Schema.NullOr(Schema.Unknown)),
-	execution_deadline: Schema.optionalKey(Schema.Finite),
-	cancellation_requested: Schema.optionalKey(Schema.Boolean),
-})
-const decodeRunPosition = Schema.decodeUnknownOption(Schema.fromJsonString(RunPositionSchema))
 
 type RunRef = {
 	readonly number: number
@@ -384,150 +307,20 @@ type RunRef = {
 	readonly session: SessionId
 }
 
-type Job =
-	| ({
-			readonly type: "pending"
-			readonly binding: string
-			readonly receivedAt: number
-			readonly until: number
-			readonly run: RunRef | null
-			readonly delivery?: AutomationDelivery
-			readonly lastApproval?: string
-	  } & ({ readonly token: string } | { readonly sealedToken: string }))
-	| { readonly type: "done"; readonly until: number }
-
-const REPLY_WINDOW_MS = 14 * 60 * 1000
 const SETUP_WINDOW_MS = 30 * 60 * 1000
 
 const inboundObject = Effect.gen(function* () {
 	const automations = yield* AutomationClient
 	const executor = yield* AutomationRunExecutor
-	const sessionClient = yield* SessionClient
-	const sessionRunner = yield* SessionRunner
 	const digest = yield* Digest.Digest
-	const network = yield* DiscordNetwork
 	const secrets = yield* InboundSecrets
 	const subscription = yield* InboundSubscription
 	const random = yield* SecureRandom.SecureRandom
-
-	const result = Effect.fnUntraced(function* (
-		binding: Extract<Binding, { type: "discord" }>,
-		run: RunRef,
-	) {
-		const runId = run.runId ?? automationRunId(targetAutomationId(binding), run.number)
-		const runMeta = yield* automations.forRun(runId).getRun()
-		if (runMeta !== null) {
-			if (runMeta.status === "failed") {
-				return "Checkfu could not start the automation."
-			}
-			if (runMeta.status === "cancelled") {
-				return "The automation was cancelled."
-			}
-			if (runMeta.status === "completed") {
-				const parsed = readRunOutputs(runMeta.outputsJson)
-				if (parsed.skipped) {
-					return "The automation did not start for this request."
-				}
-				return parsed.result || "The automation completed."
-			}
-		}
-		const latest = yield* sessionRunner.getSession(run.session, bindingWorkspaceOf(binding))
-		if (latest === null) {
-			return null
-		}
-		const sessionStub = sessionClient.forSession(run.session)
-		let afterSeq = 0
-		let lastMessage: {
-			readonly content: ReadonlyArray<{ readonly text: string }>
-			readonly truncated: boolean
-		} | null = null
-		let idleStopType: string | null = null
-		for (;;) {
-			const page = yield* sessionStub.listEvents({ afterSeq, limit: 200 })
-			for (const event of page.data) {
-				if (event.type === "agent.message") {
-					const decoded = decodeAgentMessagePayload(event.payloadJson)
-					if (Option.isSome(decoded)) {
-						lastMessage = {
-							content: decoded.value.content,
-							truncated: decoded.value.truncated === true,
-						}
-					}
-				} else if (event.type === "session.status_idle" && event.turn === 1) {
-					const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
-					idleStopType = Option.isSome(decoded) ? (decoded.value.stop_reason?.type ?? "") : ""
-					break
-				}
-			}
-			if (idleStopType !== null || !page.hasMore || page.nextAfterSeq === null) {
-				break
-			}
-			afterSeq = page.nextAfterSeq
-		}
-		if (idleStopType === null) {
-			return latest.status === "terminated" ? "The Checkfu session ended without a reply." : null
-		}
-		if (idleStopType === "requires_action") {
-			return "The Checkfu run needs action. Open its session in Checkfu to continue."
-		}
-		return lastMessage !== null
-			? discordReplyText(lastMessage.content, lastMessage.truncated)
-			: discordReplyText([])
-	})
-
-	const pendingApproval = Effect.fnUntraced(function* (
-		binding: Extract<Binding, { type: "discord" }>,
-		run: RunRef,
-	) {
-		const runId = run.runId ?? automationRunId(targetAutomationId(binding), run.number)
-		const runStub = automations.forRun(runId)
-		const [runMeta, details] = yield* Effect.all([runStub.getRun(), runStub.getDetails()])
-		if (runMeta === null || runMeta.status !== "waiting" || details.cancel_requested) {
-			return null
-		}
-		const fromPosition = decodeRunPosition(details.position_json)
-		const fromProgress = decodeRunPosition(details.progress_json)
-		const state =
-			Option.isSome(fromPosition) &&
-			(fromPosition.value.active_wait !== undefined || fromPosition.value.wait !== undefined)
-				? fromPosition.value
-				: Option.isSome(fromProgress)
-					? fromProgress.value
-					: null
-		const wait = state?.active_wait ?? state?.wait
-		if (
-			state === null ||
-			wait === undefined ||
-			wait === null ||
-			wait.kind !== "approval" ||
-			state.stop !== undefined ||
-			state.cancellation_requested === true ||
-			(state.resolution !== undefined && state.resolution !== null)
-		) {
-			return null
-		}
-		const deadline = wait.deadline ?? wait.deadline_at
-		if (
-			deadline !== undefined &&
-			deadline !== null &&
-			automationWaitDeadline(deadline, state.execution_deadline) <= (yield* Clock.currentTimeMillis)
-		) {
-			return null
-		}
-		const message = wait.message ?? `Approve the action in ${wait.node}.`
-		return {
-			key: `${wait.node}/${wait.visit ?? 1}`,
-			text: `Approval required. Open Workflow approvals in Checkfu.\n\n${message}`,
-		}
-	})
 
 	return {
 		automations,
 		executor,
 		digest,
-		result,
-		pendingApproval,
-		network,
 		secrets,
 		subscription,
 		random,
@@ -535,21 +328,10 @@ const inboundObject = Effect.gen(function* () {
 }).pipe(
 	Effect.map((dependencies) =>
 		Effect.gen(function* () {
-			const {
-				automations,
-				executor,
-				digest,
-				result,
-				pendingApproval,
-				network,
-				secrets,
-				subscription,
-				random,
-			} = dependencies
+			const { automations, executor, digest, secrets, subscription, random } = dependencies
 			const { storage } = yield* ObjectState
 			const runtime = yield* RuntimeContext
 			const loadBinding = (id: string) => storage.get<Binding | null>(bindingKey(id))
-			const loadJob = (id: string) => storage.get<Job>(jobKey(id))
 			const loadRoute = (
 				id: string,
 				binding: CatalogBinding | NativeBinding | (NativeBinding & EventRoute),
@@ -705,7 +487,7 @@ const inboundObject = Effect.gen(function* () {
 					created_at: binding.created_at ?? null,
 					updated_at: binding.updated_at ?? null,
 				}
-				if (binding.type === "webhook" || binding.type === "discord") {
+				if (binding.type === "webhook") {
 					return { ...base, type: binding.type, automation_id: targetAutomationId(binding) }
 				}
 				if (binding.type === "custom_webhook") {
@@ -805,116 +587,6 @@ const inboundObject = Effect.gen(function* () {
 					}
 				}
 			})
-
-			const afterAttempt = (id: string, at: number) =>
-				Effect.gen(function* () {
-					const status = yield* deliver.getStatus(id)
-					yield* deliver.schedule(id, { at, payload: id, progress: (status?.progress ?? 0) + 1 })
-				})
-			const finish = (id: string, until: number) =>
-				storage.transaction(
-					Effect.gen(function* () {
-						yield* storage.put(jobKey(id), { type: "done", until } satisfies Job)
-						yield* afterAttempt(id, until)
-					}),
-				)
-			const runJob = Effect.fn(function* (id: string) {
-				const job = yield* loadJob(id)
-				if (job === undefined) {
-					return
-				}
-				const now = yield* Clock.currentTimeMillis
-				if (job.until <= now) {
-					yield* storage.delete(jobKey(id))
-					return
-				}
-				if (job.type === "done") {
-					yield* afterAttempt(id, job.until)
-					return
-				}
-				const binding = yield* loadBinding(job.binding)
-				if (binding?.type !== "discord") {
-					yield* finish(id, job.until)
-					return
-				}
-				const started =
-					job.run ??
-					(yield* start(
-						targetAutomationId(binding),
-						bindingWorkspaceOf(binding),
-						job.binding,
-						id,
-						undefined,
-						job.delivery,
-					))
-				const run =
-					started !== null && ("limited" in started || "paused" in started) ? null : started
-				if (job.run === null && run !== null) {
-					yield* storage.put(jobKey(id), { ...job, run })
-				}
-				const final =
-					run === null ? "Checkfu could not start the automation." : yield* result(binding, run)
-				const approval =
-					final === null && run !== null ? yield* pendingApproval(binding, run) : null
-				const reply =
-					final ?? (approval === null || job.lastApproval === approval.key ? null : approval.text)
-				if (reply === null) {
-					const checkedAt = yield* Clock.currentTimeMillis
-					yield* afterAttempt(id, Math.min(job.until, checkedAt + 3000))
-					return
-				}
-				const token = "token" in job ? job.token : yield* secrets.open(jobKey(id), job.sealedToken)
-				if ((yield* loadBinding(job.binding))?.type !== "discord") {
-					yield* finish(id, job.until)
-					return
-				}
-				if (job.until <= (yield* Clock.currentTimeMillis)) {
-					yield* storage.delete(jobKey(id))
-					return
-				}
-				const sent = yield* Effect.tryPromise({
-					try: async (signal) => {
-						const request = discordReplyRequest(binding.application_id, token, reply)
-						const answer = await network(request, {
-							signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-						})
-						void answer.body?.cancel().catch(() => undefined)
-						const retryAfter = Number(answer.headers.get("retry-after"))
-						return {
-							status: answer.status,
-							retryDelay:
-								Number.isFinite(retryAfter) && retryAfter > 0
-									? Math.max(1000, Math.ceil(retryAfter * 1000))
-									: 30_000,
-						}
-					},
-					catch: () => 503,
-				}).pipe(Effect.catch((error) => Effect.succeed({ status: error, retryDelay: 3000 })))
-				const settledAt = yield* Clock.currentTimeMillis
-				if (
-					sent.status === 429 ||
-					sent.status >= 500 ||
-					(sent.status === 404 && settledAt - job.receivedAt < 10_000)
-				) {
-					const delay = sent.status === 429 ? sent.retryDelay : 3000
-					yield* afterAttempt(id, Math.min(job.until, settledAt + delay))
-					return
-				}
-				if (approval !== null && run !== null) {
-					yield* storage.transaction(
-						Effect.gen(function* () {
-							yield* storage.put(jobKey(id), { ...job, run, lastApproval: approval.key })
-							yield* afterAttempt(id, Math.min(job.until, settledAt + 3000))
-						}),
-					)
-					return
-				}
-				yield* finish(id, job.until)
-			})
-			const deliver: Callback.Callback<string> = yield* Callback.makeCallback(
-				"replyToDiscord",
-				(id: string) => Effect.orDie(runJob(id)),
-			)
 
 			const expireSetup: Callback.Callback<string> = yield* Callback.makeCallback(
 				"expireIncomingSetup",
@@ -1262,17 +934,6 @@ const inboundObject = Effect.gen(function* () {
 					let binding: Binding
 					let route: EventRoute | null = null
 					switch (input.type) {
-						case "discord":
-							binding = {
-								...stamps,
-								type: input.type,
-								automation_id: input.automation_id,
-								application_id: input.application_id,
-								guild_id: input.guild_id,
-								channel_id: input.channel_id,
-								public_key: input.public_key,
-							}
-							break
 						case "webhook":
 							if (input.verification !== undefined) {
 								const { kind, options } = input.verification
@@ -1576,7 +1237,6 @@ const inboundObject = Effect.gen(function* () {
 						if (
 							binding.type === "webhook" ||
 							binding.type === "custom_webhook" ||
-							binding.type === "discord" ||
 							(binding.type !== "catalog_webhook" && binding.pendingUntil !== null)
 						) {
 							return { type: "result", result: "refused" } as const
@@ -2088,287 +1748,229 @@ const inboundObject = Effect.gen(function* () {
 							deliveryOf("webhook", undefined, bytes),
 						)
 					}
-					if (binding.type !== "discord") {
-						if (binding.type === "notion" && binding.pendingUntil !== null) {
-							if (now >= binding.pendingUntil) {
-								return unauthorized
-							}
-							const challenge = yield* Effect.promise(() =>
-								webhookHandshake(binding.type, {
-									method: "POST",
-									headers: signedHeaders,
-									body: bytes,
-								}),
-							)
-							if (challenge === null || !("secret" in challenge)) {
-								return unauthorized
-							}
-							if (binding.sealed !== null) {
-								return response(200, { status: "awaiting_confirmation" })
-							}
-							const sealed = yield* secrets.seal(id, challenge.secret)
-							return yield* storage.transaction(
-								Effect.gen(function* () {
-									const current = yield* loadBinding(id)
-									const checkedAt = yield* Clock.currentTimeMillis
-									if (
-										current?.type !== "notion" ||
-										current.pendingUntil === null ||
-										current.pendingUntil <= checkedAt
-									) {
-										return unauthorized
-									}
-									if (current.sealed === null) {
-										yield* storage.put(bindingKey(id), { ...current, sealed })
-									}
-									return response(200, { status: "awaiting_confirmation" })
-								}),
-							)
-						}
-						const source = webhookSource(binding)
-						const { registration } = binding
-						const setup =
-							binding.type === "catalog_webhook"
-								? subscriptionSetup(source, subscriptionCapabilities)
-								: null
-						const provisioning = setup?.requiresProvisioningAcknowledgement === true
-						if (binding.type === "catalog_webhook" && registration !== undefined) {
-							const active = registration.status === "registered"
-							const pending = isPendingRegistration(registration, now)
-							const receipt = active ? registration : pending ? registration.activation : undefined
-							if (receipt !== undefined) {
-								const challenge = answerActivationChallenge(
-									source,
-									{ headers: signedHeaders, body: bytes },
-									receipt.id,
-								)
-								if (challenge !== null) {
-									const latest = yield* loadBinding(id)
-									return latest?.type === "catalog_webhook" &&
-										latest.registration?.attempt === registration.attempt &&
-										latest.registration.status !== "uncertain"
-										? response(200, challenge)
-										: missing
-								}
-							}
-							if (!provisioning) {
-								const inactive = inactiveCatalogRegistration(binding, now)
-								if (inactive !== null) {
-									return inactive
-								}
-							}
-						}
-						const sealed =
-							provisioning && registration?.status === "registering"
-								? (registration.provisioningSeal ?? null)
-								: binding.sealed
-						if (sealed === null) {
+					if (binding.type === "notion" && binding.pendingUntil !== null) {
+						if (now >= binding.pendingUntil) {
 							return unauthorized
 						}
-						const secret = yield* secrets.open(id, sealed)
-						if (provisioning) {
-							if (
-								registration !== undefined &&
-								registration.status !== "registered" &&
-								!isPendingRegistration(registration, now)
-							) {
-								return unauthorized
-							}
-							const handshake = yield* Effect.promise(() =>
-								webhookHandshake(
-									source,
-									{ method: "POST", headers: signedHeaders, body: bytes },
-									secret,
-									{
-										nowMs: now,
-										...catalogWebhookTiming,
-									},
-								),
-							)
-							if (handshake !== null && "respond" in handshake && handshake.respond.body === "") {
-								const current = yield* loadBinding(id)
-								const checkedAt = yield* Clock.currentTimeMillis
-								const currentRegistration =
-									current?.type === "catalog_webhook" ? current.registration : undefined
-								if (
-									current?.type !== "catalog_webhook" ||
-									(currentRegistration?.status === "registering"
-										? currentRegistration.provisioningSeal
-										: current.sealed) !== sealed ||
-									currentRegistration?.attempt !== registration?.attempt ||
-									(currentRegistration !== undefined &&
-										currentRegistration.status !== "registered" &&
-										!isPendingRegistration(currentRegistration, checkedAt))
-								) {
-									return missing
-								}
-								return { ...response(handshake.respond.status, {}), empty: true as const }
-							}
-						}
-						if (binding.type === "catalog_webhook" && webhookPollEvent(source) !== null) {
-							if (registration?.status !== "registered") {
-								return unauthorized
-							}
-							const job = { id, attempt: registration.attempt }
-							const active = yield* loadNotification(job)
-							if (
-								active === null ||
-								!(yield* Effect.promise(() =>
-									verifyWebhookPoll(
-										source,
-										{ body: bytes, headers: signedHeaders },
-										secret,
-										active.target,
-										{ nowMs: now, receiverUrl: registration.receiverUrl, ...catalogWebhookTiming },
-									),
-								))
-							) {
-								return unauthorized
-							}
-							return yield* storage.transaction(
-								Effect.gen(function* () {
-									const latest = yield* loadNotification(job)
-									if (latest === null || latest.binding.sealed !== binding.sealed) {
-										return missing
-									}
-									const saved = yield* storage.get<NotificationState>(notificationKey(id))
-									const catchUp = webhookPollCatchUpSeconds(source)
-									const previous =
-										saved?.attempt === job.attempt
-											? { ...saved, wake: saved.wake + 1 }
-											: { attempt: job.attempt, wake: 1, cursor: null, notBefore: now }
-									const next =
-										catchUp === null
-											? previous
-											: { ...previous, catchUpUntil: now + catchUp * 1000 }
-									yield* storage.put(notificationKey(id), next)
-									yield* scheduleNotification(job, next)
-									return response(204, {})
-								}),
-							)
-						}
-						const delivery = yield* Effect.promise(() =>
-							verifyWebhook(source, { body: bytes, headers: signedHeaders }, secret, {
-								nowMs: now,
-								...(binding.type === "catalog_webhook" ? catalogWebhookTiming : {}),
-								...(registration?.status === "registered"
-									? { receiverUrl: registration.receiverUrl }
-									: {}),
+						const challenge = yield* Effect.promise(() =>
+							webhookHandshake(binding.type, {
+								method: "POST",
+								headers: signedHeaders,
+								body: bytes,
 							}),
 						)
-						if (
-							!delivery.ok ||
-							(binding.type === "catalog_webhook" && delivery.proof !== "signature")
-						) {
+						if (challenge === null || !("secret" in challenge)) {
 							return unauthorized
 						}
-						if (provisioning && registration?.status === "registering") {
-							return response(503, { error: "Registration is pending." })
+						if (binding.sealed !== null) {
+							return response(200, { status: "awaiting_confirmation" })
 						}
-						const current = yield* loadBinding(id)
-						if (
-							current?.type !== binding.type ||
-							(provisioning &&
-								(current.registration?.attempt !== registration?.attempt ||
-									(current.registration !== undefined &&
-										current.registration.status !== "registered")))
-						) {
-							return missing
+						const sealed = yield* secrets.seal(id, challenge.secret)
+						return yield* storage.transaction(
+							Effect.gen(function* () {
+								const current = yield* loadBinding(id)
+								const checkedAt = yield* Clock.currentTimeMillis
+								if (
+									current?.type !== "notion" ||
+									current.pendingUntil === null ||
+									current.pendingUntil <= checkedAt
+								) {
+									return unauthorized
+								}
+								if (current.sealed === null) {
+									yield* storage.put(bindingKey(id), { ...current, sealed })
+								}
+								return response(200, { status: "awaiting_confirmation" })
+							}),
+						)
+					}
+					const source = webhookSource(binding)
+					const { registration } = binding
+					const setup =
+						binding.type === "catalog_webhook"
+							? subscriptionSetup(source, subscriptionCapabilities)
+							: null
+					const provisioning = setup?.requiresProvisioningAcknowledgement === true
+					if (binding.type === "catalog_webhook" && registration !== undefined) {
+						const active = registration.status === "registered"
+						const pending = isPendingRegistration(registration, now)
+						const receipt = active ? registration : pending ? registration.activation : undefined
+						if (receipt !== undefined) {
+							const challenge = answerActivationChallenge(
+								source,
+								{ headers: signedHeaders, body: bytes },
+								receipt.id,
+							)
+							if (challenge !== null) {
+								const latest = yield* loadBinding(id)
+								return latest?.type === "catalog_webhook" &&
+									latest.registration?.attempt === registration.attempt &&
+									latest.registration.status !== "uncertain"
+									? response(200, challenge)
+									: missing
+							}
 						}
-						const route = yield* loadRoute(id, current)
-						if (route === undefined) {
-							return missing
-						}
-						if (current.sealed !== binding.sealed) {
-							return unauthorized
-						}
-						if (current.type === "catalog_webhook") {
-							const inactive = inactiveCatalogRegistration(current, now)
+						if (!provisioning) {
+							const inactive = inactiveCatalogRegistration(binding, now)
 							if (inactive !== null) {
 								return inactive
 							}
 						}
-						if (
-							binding.type === "catalog_webhook" &&
-							delivery.proof === "signature" &&
-							delivery.events !== undefined
-						) {
-							return yield* dispatchCatalogBatch(id, binding, route, delivery.events)
-						}
-						if (
-							delivery.id === null ||
-							delivery.account !==
-								(binding.type === "catalog_webhook" ? binding.account : boundAccount(binding)) ||
-							delivery.event !== route.event
-						) {
-							return response(200, { status: "ignored" })
-						}
-						const incoming =
-							binding.type === "catalog_webhook"
-								? undefined
-								: incomingContext(binding.type, delivery.event, delivery.payload)
-						return yield* dispatch(
-							targetAutomationId(route),
-							bindingWorkspaceOf(binding),
-							id,
-							delivery.id,
-							incoming,
-							deliveryOf(source, delivery.event, bytes),
-						)
 					}
-					const command = yield* Effect.promise(() =>
-						receiveDiscordInteraction(
-							{ body: bytes, headers: signedHeaders },
-							binding.public_key,
-							now,
-						),
-					)
-					if (command === null) {
+					const sealed =
+						provisioning && registration?.status === "registering"
+							? (registration.provisioningSeal ?? null)
+							: binding.sealed
+					if (sealed === null) {
 						return unauthorized
 					}
-					if (command.kind === "ping") {
-						return response(200, discordInteractionResponses.pong)
-					}
-					if (
-						command.kind !== "command" ||
-						command.name !== "checkfu" ||
-						command.applicationId !== binding.application_id ||
-						command.guildId !== binding.guild_id ||
-						command.channelId !== binding.channel_id
-					) {
-						return response(200, discordPrivateResponse("This command is unavailable here."))
-					}
-					const jobId = `${id}:${command.id}`
-					const sealedToken = yield* secrets.seal(jobKey(jobId), command.token)
-					return yield* storage.transaction(
-						Effect.gen(function* () {
-							if ((yield* loadBinding(id))?.type !== "discord") {
+					const secret = yield* secrets.open(id, sealed)
+					if (provisioning) {
+						if (
+							registration !== undefined &&
+							registration.status !== "registered" &&
+							!isPendingRegistration(registration, now)
+						) {
+							return unauthorized
+						}
+						const handshake = yield* Effect.promise(() =>
+							webhookHandshake(
+								source,
+								{ method: "POST", headers: signedHeaders, body: bytes },
+								secret,
+								{
+									nowMs: now,
+									...catalogWebhookTiming,
+								},
+							),
+						)
+						if (handshake !== null && "respond" in handshake && handshake.respond.body === "") {
+							const current = yield* loadBinding(id)
+							const checkedAt = yield* Clock.currentTimeMillis
+							const currentRegistration =
+								current?.type === "catalog_webhook" ? current.registration : undefined
+							if (
+								current?.type !== "catalog_webhook" ||
+								(currentRegistration?.status === "registering"
+									? currentRegistration.provisioningSeal
+									: current.sealed) !== sealed ||
+								currentRegistration?.attempt !== registration?.attempt ||
+								(currentRegistration !== undefined &&
+									currentRegistration.status !== "registered" &&
+									!isPendingRegistration(currentRegistration, checkedAt))
+							) {
 								return missing
 							}
-							if ((yield* loadJob(jobId)) === undefined) {
-								yield* storage.put(jobKey(jobId), {
-									type: "pending",
-									binding: id,
-									sealedToken,
-									receivedAt: now,
-									until: Math.min(now, command.sentAt) + REPLY_WINDOW_MS,
-									run: null,
-									delivery: {
-										source: "discord",
-										event: command.name,
-										body: JSON.stringify({
-											id: command.id,
-											application_id: command.applicationId,
-											guild_id: command.guildId,
-											channel_id: command.channelId,
-											data: { type: 1, name: command.name },
-										}),
-									},
-								} satisfies Job)
-								yield* deliver.schedule(jobId, { after: "1 second", payload: jobId })
-							}
-							return response(200, discordInteractionResponses.deferredPrivate)
+							return { ...response(handshake.respond.status, {}), empty: true as const }
+						}
+					}
+					if (binding.type === "catalog_webhook" && webhookPollEvent(source) !== null) {
+						if (registration?.status !== "registered") {
+							return unauthorized
+						}
+						const job = { id, attempt: registration.attempt }
+						const active = yield* loadNotification(job)
+						if (
+							active === null ||
+							!(yield* Effect.promise(() =>
+								verifyWebhookPoll(
+									source,
+									{ body: bytes, headers: signedHeaders },
+									secret,
+									active.target,
+									{ nowMs: now, receiverUrl: registration.receiverUrl, ...catalogWebhookTiming },
+								),
+							))
+						) {
+							return unauthorized
+						}
+						return yield* storage.transaction(
+							Effect.gen(function* () {
+								const latest = yield* loadNotification(job)
+								if (latest === null || latest.binding.sealed !== binding.sealed) {
+									return missing
+								}
+								const saved = yield* storage.get<NotificationState>(notificationKey(id))
+								const catchUp = webhookPollCatchUpSeconds(source)
+								const previous =
+									saved?.attempt === job.attempt
+										? { ...saved, wake: saved.wake + 1 }
+										: { attempt: job.attempt, wake: 1, cursor: null, notBefore: now }
+								const next =
+									catchUp === null ? previous : { ...previous, catchUpUntil: now + catchUp * 1000 }
+								yield* storage.put(notificationKey(id), next)
+								yield* scheduleNotification(job, next)
+								return response(204, {})
+							}),
+						)
+					}
+					const delivery = yield* Effect.promise(() =>
+						verifyWebhook(source, { body: bytes, headers: signedHeaders }, secret, {
+							nowMs: now,
+							...(binding.type === "catalog_webhook" ? catalogWebhookTiming : {}),
+							...(registration?.status === "registered"
+								? { receiverUrl: registration.receiverUrl }
+								: {}),
 						}),
+					)
+					if (
+						!delivery.ok ||
+						(binding.type === "catalog_webhook" && delivery.proof !== "signature")
+					) {
+						return unauthorized
+					}
+					if (provisioning && registration?.status === "registering") {
+						return response(503, { error: "Registration is pending." })
+					}
+					const current = yield* loadBinding(id)
+					if (
+						current?.type !== binding.type ||
+						(provisioning &&
+							(current.registration?.attempt !== registration?.attempt ||
+								(current.registration !== undefined &&
+									current.registration.status !== "registered")))
+					) {
+						return missing
+					}
+					const route = yield* loadRoute(id, current)
+					if (route === undefined) {
+						return missing
+					}
+					if (current.sealed !== binding.sealed) {
+						return unauthorized
+					}
+					if (current.type === "catalog_webhook") {
+						const inactive = inactiveCatalogRegistration(current, now)
+						if (inactive !== null) {
+							return inactive
+						}
+					}
+					if (
+						binding.type === "catalog_webhook" &&
+						delivery.proof === "signature" &&
+						delivery.events !== undefined
+					) {
+						return yield* dispatchCatalogBatch(id, binding, route, delivery.events)
+					}
+					if (
+						delivery.id === null ||
+						delivery.account !==
+							(binding.type === "catalog_webhook" ? binding.account : boundAccount(binding)) ||
+						delivery.event !== route.event
+					) {
+						return response(200, { status: "ignored" })
+					}
+					const incoming =
+						binding.type === "catalog_webhook"
+							? undefined
+							: incomingContext(binding.type, delivery.event, delivery.payload)
+					return yield* dispatch(
+						targetAutomationId(route),
+						bindingWorkspaceOf(binding),
+						id,
+						delivery.id,
+						incoming,
+						deliveryOf(source, delivery.event, bytes),
 					)
 				})
 			return {

@@ -8,11 +8,7 @@ import {
 	makeMcpEventProfileLookup,
 	McpEventProfiles,
 } from "../../src/Incoming/McpEventProfile.ts"
-import {
-	ChannelNetwork,
-	DiscordNetwork,
-	INBOUND_REGISTRATION_ORIGIN_ENV,
-} from "../../src/Incoming/Inbound.ts"
+import { ChannelNetwork, INBOUND_REGISTRATION_ORIGIN_ENV } from "../../src/Incoming/Inbound.ts"
 
 const inboundFixtureOrigin = "https://inbound-registration.example.com"
 
@@ -117,38 +113,24 @@ reference:
 export default ApiWorker.make(
 	Effect.gen(function* () {
 		const props = yield* apiWorkerProps
-		const discord = yield* Config.String("OAUTH_PROVIDER_URL")
+		const provider = yield* Config.String("OAUTH_PROVIDER_URL")
 		return {
 			...props,
 			main: import.meta.url,
 			env: {
 				...props.env,
-				OAUTH_PROVIDER_URL: discord,
+				OAUTH_PROVIDER_URL: provider,
 				[INBOUND_REGISTRATION_ORIGIN_ENV]: inboundFixtureOrigin,
 			},
 		}
 	}),
 	Effect.gen(function* () {
-		const discord = yield* Config.String("OAUTH_PROVIDER_URL")
-		const network: typeof fetch = async (input, init) => {
-			const request = new Request(input, init)
-			const upstream = new URL(request.url)
-			if (upstream.origin !== "https://discord.com") {
-				throw new Error("Unexpected Discord origin")
-			}
-			return fetch(new URL(upstream.pathname, discord), {
-				method: request.method,
-				headers: request.headers,
-				body: await request.arrayBuffer(),
-				redirect: request.redirect,
-				signal: request.signal,
-			})
-		}
+		const provider = yield* Config.String("OAUTH_PROVIDER_URL")
 		const channelNetwork: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			const headers = new Headers(request.headers)
 			headers.set("x-fixture-provider-url", request.url)
-			const response = await fetch(discord, {
+			const response = await fetch(provider, {
 				method: request.method,
 				headers,
 				...(request.body === null ? {} : { body: await request.arrayBuffer() }),
@@ -158,7 +140,6 @@ export default ApiWorker.make(
 			return new Response(response.body, response)
 		}
 		const implementation = yield* apiWorkerImplementation.pipe(
-			Effect.provideService(DiscordNetwork, network),
 			Effect.provideService(ChannelNetwork, channelNetwork),
 			Effect.provideService(McpEventProfiles, fixtureMcpEventProfiles),
 		)

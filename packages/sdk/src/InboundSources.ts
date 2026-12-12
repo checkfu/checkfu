@@ -10,7 +10,6 @@ export const EndpointWebhookSource = Schema.Literals([
 export const isEndpointWebhookSource = Schema.is(EndpointWebhookSource)
 export const InboundBindingType = Schema.Literals([
 	"webhook",
-	"discord",
 	"github",
 	"linear",
 	"notion",
