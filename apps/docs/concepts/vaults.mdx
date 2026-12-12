@@ -191,6 +191,8 @@ const session = await client.sessions.create({
 
 The end user's Vault is used as if its ID were first in `vault_ids`, and is created when there is none. The Session reports `end_user` and the resolved `vault_ids`. `end_user` and `vault_ids` together can name at most 20 Vaults.
 
+`GET /v1/sessions?end_user=user_8231` lists the Sessions created with exactly that value.
+
 Archiving or deleting the Vault frees its `end_user` for a new Vault.
 
 ## Let an end user connect a service
