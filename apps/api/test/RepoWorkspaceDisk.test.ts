@@ -91,6 +91,23 @@ describe("RepoWorkspaceDisk & WorkspaceMachine repo-backed sync", () => {
 		}
 	})
 
+	it("keeps the only copy of a checkpoint when no durable blob store is configured", async () => {
+		const testSql = makeTestDoSql()
+		try {
+			const disk = makeRepoWorkspaceDisk(testSql.sql, { lineageId: "lin_local_only" })
+			const bytes = new TextEncoder().encode("the only copy of this checkpoint")
+			await disk.replace({ chunks: yieldParts([bytes]), compressed: false })
+
+			// Nothing was uploaded, so a flush must not mark the blob synced and free it for eviction.
+			const flush = await disk.repo.flushR2Outbox(Date.now() + 60_000)
+			expect(flush.flushed).toBe(0)
+			expect(disk.repo.pruneBlobCache(0)).toBe(0)
+			expect(await collect(disk.read()!.chunks)).toEqual(bytes)
+		} finally {
+			testSql.close()
+		}
+	})
+
 	it("uses WorkspaceAgentClient hydrate/commit fast-path without invoking tar when configured", async () => {
 		const testSql = makeTestDoSql()
 		try {
