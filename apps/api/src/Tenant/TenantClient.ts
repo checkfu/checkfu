@@ -198,17 +198,9 @@ const makeTenantClientLayer = <E, R>(
 						Effect.suspend(() => run(fn(stubs(tenantId)))),
 					)
 				return {
-					ensureTenant: (id, name) => call("ensureTenant", (s) => s.ensureTenant(id, name)),
-					ensureDefaultEnvironment: (id) =>
-						call("ensureDefaultEnvironment", (s) => s.ensureDefaultEnvironment(id)),
 					verifyApiKey: (rawKey) => call("verifyApiKey", (s) => s.verifyApiKey(rawKey)),
 					createApiKey: (input) => call("createApiKey", (s) => s.createApiKey(input)),
 					revokeApiKey: (id) => call("revokeApiKey", (s) => s.revokeApiKey(id)),
-					putAgent: (input) => call("putAgent", (s) => s.putAgent(input)),
-					getAgent: (id) => call("getAgent", (s) => s.getAgent(id)),
-					listAgents: (options) => call("listAgents", (s) => s.listAgents(options)),
-					putEnvironment: (input) => call("putEnvironment", (s) => s.putEnvironment(input)),
-					getEnvironment: (id) => call("getEnvironment", (s) => s.getEnvironment(id)),
 					createSessionIndex: (input) =>
 						call("createSessionIndex", (s) => s.createSessionIndex(input)),
 					getSessionIndex: (id) => call("getSessionIndex", (s) => s.getSessionIndex(id)),
@@ -552,8 +544,6 @@ export const makeTenantClientFromStores = (
 	makeClientService((tenantId) => {
 		const s = () => getStore(tenantId)
 		return {
-			ensureTenant: (id, name) => Effect.sync(() => s().ensureTenant(id, name)),
-			ensureDefaultEnvironment: (id) => Effect.sync(() => s().ensureDefaultEnvironment(id)),
 			verifyApiKey: (rawKey) =>
 				Effect.promise(async () => s().verifyApiKeyHash(await sha256Hex(rawKey))),
 			createApiKey: (input) =>
@@ -569,11 +559,6 @@ export const makeTenantClientFromStores = (
 					})
 				}),
 			revokeApiKey: (id) => Effect.sync(() => s().revokeApiKey(id)),
-			putAgent: (input) => Effect.sync(() => s().putAgent(input)),
-			getAgent: (id) => Effect.sync(() => s().getAgent(id)),
-			listAgents: (options) => Effect.sync(() => s().listAgents(options)),
-			putEnvironment: (input) => Effect.sync(() => s().putEnvironment(input)),
-			getEnvironment: (id) => Effect.sync(() => s().getEnvironment(id)),
 			createSessionIndex: (input) => Effect.sync(() => s().createSessionIndex(input)),
 			getSessionIndex: (id) => Effect.sync(() => s().getSessionIndex(id)),
 			findActiveSessionByReuseKey: (reuseKey) =>

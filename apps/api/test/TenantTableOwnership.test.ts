@@ -6,7 +6,7 @@ import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const API_SRC_ROOT = resolve(import.meta.dirname, "../src")
 
-/** Legacy v1 tables dropped by TenantMigrations v8–v9 (replaced by v2/control-plane owners). */
+/** Legacy v1 tables dropped by TenantMigrations v8–v10 (replaced by v2/control-plane owners). */
 const DROPPED_V1_TABLES = [
 	"artifacts_meta",
 	"artifact_versions",
@@ -21,6 +21,10 @@ const DROPPED_V1_TABLES = [
 	"usage_settled_ids",
 	"usage_daily",
 	"usage_session_daily",
+	"tenant_meta",
+	"agents",
+	"agent_versions",
+	"environments",
 ] as const
 
 /** Legacy v1 TenantStore methods that must have zero production callers outside apps/api/src/Tenant/. */
@@ -48,11 +52,11 @@ const collectTsFiles = (dir: string, acc: Array<string> = []): Array<string> => 
 }
 
 describe("TenantDO table ownership", () => {
-	it("drops all dead v1 metadata, usage, and budget tables under migrations v8–v9", () => {
+	it("drops all dead v1 metadata, usage, budget, agent, and environment tables under migrations v8–v10", () => {
 		const { sql, close } = makeTestDoSql()
 		try {
 			const store = makeTenantStore(sql)
-			expect(store.migrationReport.currentVersion).toBeGreaterThanOrEqual(9)
+			expect(store.migrationReport.currentVersion).toBeGreaterThanOrEqual(10)
 
 			const tables = new Set(
 				Array.from(sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'"), (row) =>
