@@ -5,7 +5,7 @@ import {
 	hasAutomationSessionInputs,
 	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation"
-import { ARCHIVED, LISTED } from "@checkfu/domain/Listing"
+import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import {
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
@@ -505,7 +505,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							agent_id: agentId ?? null,
 							status: listingStatus,
 							session_agent_version: agentVersion ?? null,
-							session_title_search: title === undefined ? null : (title ?? "").toLowerCase(),
+							session_title_search: title === undefined ? null : listingSearchKey(title ?? ""),
 							session_status: status,
 							session_status_seq: nowMs,
 							session_requires_action: requiresAction ? 1 : 0,
@@ -1770,7 +1770,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							agent_id: input.agent_id,
 							status: LISTED,
 							session_agent_version: input.agent_version,
-							session_title_search: (input.title ?? "").toLowerCase(),
+							session_title_search: listingSearchKey(input.title ?? ""),
 							deployment_id: input.automation_run?.automation_id ?? null,
 							session_end_user: input.end_user ?? null,
 							session_status: "idle",
