@@ -1029,6 +1029,11 @@
 								},
 								"output_schema": {
 									"type": "object"
+								},
+								"effect": {
+									"type": "string",
+									"enum": ["read", "write", "destructive"],
+									"description": "What a call does: read state, add or change it, or possibly remove or overwrite it. The HTTP method decides, and the document can only make it stricter. With no permission_policy a read runs without asking."
 								}
 							},
 							"required": ["name", "description", "method", "path", "parameters", "input_schema"],

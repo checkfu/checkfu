@@ -1099,7 +1099,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "d66ead75d45ae91850380a8d53cf3f5719857329878e11a27749b4015dcbed8d"
+						"schemaHash": "288df4fad4c43b8c7963b2200b5ad42b0c8899f1c618a55831e5332486d5f86d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1189,7 +1189,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "91aaf4d5591b31bae10ec598fe56a70c65c239e9a8e318328611dd5a78714f87"
+						"schemaHash": "1c4813097da9f5bc748075553d73c5c7b1f82ea26d1eac0fd36499dee5f4a67d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1252,7 +1252,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "361ef2a0ea801df8ca9e367790d887f1c2e0f1140b49d067754179028aec989f"
+						"schemaHash": "1f0ee93216fb37266d0756ae8d04256078cd9161b18b8e31bcd196bd41d0b18d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4926,7 +4926,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "prev_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "be86f6fe64babb4b67909982153433d54d6eecb3e91e62c47ac2495245e69c85"
+						"schemaHash": "b68104e269cbec06c3dfe7f533d9c24186ae27b1d75e26f63c408a43a5a342a6"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -5015,7 +5015,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "c8a260ca50d0cbaa214f7f73a19b2c0d00e53de70e5a09fc37082eb4d5321ac2"
+						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6548,7 +6548,7 @@
 						"tools"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "7f8fde71eaa58766914c77f0513ccd6fc1ff980264331302f17a84fc8d2c1b13"
+					"schemaHash": "755f9a6d68cd7dfd3c09e2e14e60839bd5fbc73ec209c7e30a834c86d1d0f6dc"
 				},
 				"responses": {
 					"201": {
@@ -6588,7 +6588,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "91aaf4d5591b31bae10ec598fe56a70c65c239e9a8e318328611dd5a78714f87"
+						"schemaHash": "1c4813097da9f5bc748075553d73c5c7b1f82ea26d1eac0fd36499dee5f4a67d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6660,7 +6660,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "acdbb734802453ab2f26f3579149505fabf3cd95e11033efab2cbb1d0e8481e1"
+					"schemaHash": "7a9561932b04fcb4d362fc386af2d2df34ca1408e7e141d7fa79404f777fda0d"
 				},
 				"responses": {
 					"200": {
@@ -6700,7 +6700,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "91aaf4d5591b31bae10ec598fe56a70c65c239e9a8e318328611dd5a78714f87"
+						"schemaHash": "1c4813097da9f5bc748075553d73c5c7b1f82ea26d1eac0fd36499dee5f4a67d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6798,7 +6798,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "91aaf4d5591b31bae10ec598fe56a70c65c239e9a8e318328611dd5a78714f87"
+						"schemaHash": "1c4813097da9f5bc748075553d73c5c7b1f82ea26d1eac0fd36499dee5f4a67d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11143,7 +11143,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["agent"],
-					"schemaHash": "faf71010f56742f7c03456ef300d1b05bd2a0a27fcdcefb3129d30fd4e2664b1"
+					"schemaHash": "36354c40be75075512bb79ce12c4c1744b81f248d3255bdccc09342464e5bd8f"
 				},
 				"responses": {
 					"201": {
@@ -11188,7 +11188,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "c8a260ca50d0cbaa214f7f73a19b2c0d00e53de70e5a09fc37082eb4d5321ac2"
+						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11254,7 +11254,7 @@
 						"tools"
 					],
 					"requiredFields": [],
-					"schemaHash": "54790a0946ac88b09820c3a1bf44784cd24b62415e88e3be8aa970f38e8ad09c"
+					"schemaHash": "f6b406dd06ea0a6b6469d391c780ed0086b5449f54a4b91858f44a6e67630120"
 				},
 				"responses": {
 					"200": {
@@ -11299,7 +11299,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "c8a260ca50d0cbaa214f7f73a19b2c0d00e53de70e5a09fc37082eb4d5321ac2"
+						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11396,7 +11396,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "c8a260ca50d0cbaa214f7f73a19b2c0d00e53de70e5a09fc37082eb4d5321ac2"
+						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11570,7 +11570,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "c8a260ca50d0cbaa214f7f73a19b2c0d00e53de70e5a09fc37082eb4d5321ac2"
+						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11960,7 +11960,7 @@
 							"updated_at",
 							"usage"
 						],
-						"schemaHash": "c8a260ca50d0cbaa214f7f73a19b2c0d00e53de70e5a09fc37082eb4d5321ac2"
+						"schemaHash": "2708df848b0b403e669c2a099851db96ac1322d17e42f406aad2e1c4433fe092"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14173,12 +14173,12 @@
 			"AutomationToolTarget": {
 				"fields": ["name", "operation", "type", "url"],
 				"required": ["name", "operation", "type", "url"],
-				"schemaHash": "a02df6c745c5c262a2789b604bd59f8e324915414483662e567d07aaf6c9d12d"
+				"schemaHash": "cfb211d754797bbeae41ffd44595042d5a370e835c1ed3ec9b00164948fc557f"
 			},
 			"AutomationToolTarget_1": {
 				"fields": ["name", "operation", "type", "url"],
 				"required": ["name", "operation", "type", "url"],
-				"schemaHash": "a02df6c745c5c262a2789b604bd59f8e324915414483662e567d07aaf6c9d12d"
+				"schemaHash": "cfb211d754797bbeae41ffd44595042d5a370e835c1ed3ec9b00164948fc557f"
 			},
 			"AutomationTransformNode": {
 				"fields": ["items", "operation", "then", "type"],
@@ -15251,6 +15251,7 @@
 					"MAX_OPENAPI_OPERATIONS",
 					"MAX_OPENAPI_PARAMETERS",
 					"MAX_OPENAPI_PATH_LENGTH",
+					"MAX_OPENAPI_SIGN_IN_CREDENTIALS",
 					"MAX_OPENAPI_TOOLSETS",
 					"MAX_REPOSITORY_TOKEN_LENGTH",
 					"MAX_SESSION_ARTIFACTS",
@@ -15328,12 +15329,15 @@
 					"OpenApiBaseUrl",
 					"OpenApiDocumentSha256",
 					"OpenApiDocumentUrl",
+					"OpenApiEffect",
 					"OpenApiMethod",
 					"OpenApiOperation",
 					"OpenApiOperationName",
 					"OpenApiParameter",
 					"OpenApiPathItemSource",
 					"OpenApiSelection",
+					"OpenApiSignIn",
+					"OpenApiSignInCredential",
 					"OpenApiSource",
 					"OpenApiToolset",
 					"outstandingCalls",
@@ -15727,11 +15731,13 @@
 					"ModelUsage",
 					"NormalizeApiUrlOptions",
 					"Op",
+					"OpenApiEffect",
 					"OpenApiMethod",
 					"OpenApiOperation",
 					"OpenApiParameter",
 					"OpenApiPathItemSource",
 					"OpenApiSelection",
+					"OpenApiSignIn",
 					"OpenApiSource",
 					"OpenApiToolset",
 					"OperationShape",
@@ -16956,6 +16962,7 @@
 					"MAX_OPENAPI_OPERATIONS",
 					"MAX_OPENAPI_PARAMETERS",
 					"MAX_OPENAPI_PATH_LENGTH",
+					"MAX_OPENAPI_SIGN_IN_CREDENTIALS",
 					"MAX_OPENAPI_TOOLSETS",
 					"MAX_REPOSITORY_TOKEN_LENGTH",
 					"MAX_SESSION_ARTIFACTS",
@@ -17033,12 +17040,15 @@
 					"OpenApiBaseUrl",
 					"OpenApiDocumentSha256",
 					"OpenApiDocumentUrl",
+					"OpenApiEffect",
 					"OpenApiMethod",
 					"OpenApiOperation",
 					"OpenApiOperationName",
 					"OpenApiParameter",
 					"OpenApiPathItemSource",
 					"OpenApiSelection",
+					"OpenApiSignIn",
+					"OpenApiSignInCredential",
 					"OpenApiSource",
 					"OpenApiToolset",
 					"PaginationCursorCycleError",
@@ -17393,11 +17403,13 @@
 					"ModelUsage",
 					"NormalizeApiUrlOptions",
 					"Op",
+					"OpenApiEffect",
 					"OpenApiMethod",
 					"OpenApiOperation",
 					"OpenApiParameter",
 					"OpenApiPathItemSource",
 					"OpenApiSelection",
+					"OpenApiSignIn",
 					"OpenApiSource",
 					"OpenApiToolset",
 					"OperationShape",
@@ -18054,6 +18066,7 @@
 					"MAX_OPENAPI_OPERATIONS",
 					"MAX_OPENAPI_PARAMETERS",
 					"MAX_OPENAPI_PATH_LENGTH",
+					"MAX_OPENAPI_SIGN_IN_CREDENTIALS",
 					"MAX_OPENAPI_TOOLSETS",
 					"MAX_REPOSITORY_TOKEN_LENGTH",
 					"MAX_SESSION_ARTIFACTS",
@@ -18127,12 +18140,15 @@
 					"OpenApiBaseUrl",
 					"OpenApiDocumentSha256",
 					"OpenApiDocumentUrl",
+					"OpenApiEffect",
 					"OpenApiMethod",
 					"OpenApiOperation",
 					"OpenApiOperationName",
 					"OpenApiParameter",
 					"OpenApiPathItemSource",
 					"OpenApiSelection",
+					"OpenApiSignIn",
+					"OpenApiSignInCredential",
 					"OpenApiSource",
 					"OpenApiToolset",
 					"PermissionPolicy",
@@ -18348,11 +18364,13 @@
 					"MemoryStoreSnapshot",
 					"ModelRequestCost",
 					"ModelUsage",
+					"OpenApiEffect",
 					"OpenApiMethod",
 					"OpenApiOperation",
 					"OpenApiParameter",
 					"OpenApiPathItemSource",
 					"OpenApiSelection",
+					"OpenApiSignIn",
 					"OpenApiSource",
 					"OpenApiToolset",
 					"PermissionPolicy",
@@ -24299,7 +24317,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": [],
-			"schemaHash": "a722d944e34135db6509853c57e4b78e7f4535c86edf60da1c086df48b24ed12"
+			"schemaHash": "c9e5ac7ec6604ac696b3ce68fb970ffaf9341431fb26827f6272a9c962add300"
 		},
 		"automation": {
 			"fields": [
@@ -24340,7 +24358,7 @@
 				"AutomationToolTarget",
 				"AutomationTransformNode"
 			],
-			"schemaHash": "0f2583c52fceee7435099c98a1600460324ea14fb5afc6276b2c823268697f7d"
+			"schemaHash": "4f9f20a1e4d925d364d47589504f645b0de5a54aa58bdf89a93fe64bef03d8f6"
 		},
 		"environment": {
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],

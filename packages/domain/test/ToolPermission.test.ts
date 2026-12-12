@@ -14,6 +14,24 @@ describe("configured tool permission", () => {
 		expect(configuredToolPermission(readOnly, "op", method)).toBe(shown)
 	})
 
+	it.each([
+		["get", "read", "allow"],
+		["get", "write", "ask"],
+		["post", "write", "ask"],
+		["delete", "destructive", "ask"],
+		["get", undefined, "ask"],
+	] as const)("with no policy, a %s operation labelled %s shows %s", (method, effect, shown) => {
+		expect(configuredToolPermission(undefined, "op", method, effect)).toBe(shown)
+		expect(configuredToolPermission({ default_config: {} }, "op", method, effect)).toBe(shown)
+	})
+
+	it("never loosens a configured policy for a read", () => {
+		const asking = { default_config: { permission_policy: { type: "always_ask" } } } as const
+		expect(configuredToolPermission(asking, "op", "get", "read")).toBe("ask")
+		expect(configuredToolPermission(readOnly, "op", "get", "write")).toBe("ask")
+		expect(configuredToolPermission(undefined, "tool")).toBe("ask")
+	})
+
 	it("keeps the two existing policies and disabled tools", () => {
 		expect(
 			configuredToolPermission(
