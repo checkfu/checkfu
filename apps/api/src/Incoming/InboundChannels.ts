@@ -82,6 +82,7 @@ import {
 	fetchKeySet,
 	fetchWithoutRedirect,
 	readBearer,
+	tokenKeyId,
 } from "./TokenChannels.ts"
 import type { Bearer, ClientCredentialsGrant, KeySet } from "./TokenChannels.ts"
 
@@ -218,6 +219,8 @@ interface ReplyJob {
 
 const BINDING = "binding"
 const KEYS = "keys"
+const KEYS_REFETCHED = "keys-refetched"
+const KEY_REFETCH_MS = 5 * 60 * 1000
 const REVOKED = "revoked"
 const PENDING = "pending"
 const RESOURCE_PENDING = "resource-pending"
@@ -539,21 +542,31 @@ const channelObject = Effect.gen(function* () {
 			const keysFor = Effect.fnUntraced(function* (
 				keys: { readonly url: string; readonly maxAgeSeconds: number },
 				now: number,
+				kid: string | null,
 			) {
-				const cached = yield* storage.get<KeySet>(KEYS)
-				if (
-					cached !== undefined &&
-					cached.url === keys.url &&
-					cached.fetchedAtMs <= now &&
-					now - cached.fetchedAtMs < keys.maxAgeSeconds * 1000
-				) {
-					return cached
+				const stored = yield* storage.get<KeySet>(KEYS)
+				const cached =
+					stored !== undefined &&
+					stored.url === keys.url &&
+					stored.fetchedAtMs <= now &&
+					now - stored.fetchedAtMs < keys.maxAgeSeconds * 1000
+						? stored
+						: undefined
+				if (cached !== undefined) {
+					if (kid === null || cached.keys.some((key) => key.kid === kid)) {
+						return cached
+					}
+					const refetched = (yield* storage.get<number>(KEYS_REFETCHED)) ?? 0
+					if (now - Math.max(cached.fetchedAtMs, refetched) < KEY_REFETCH_MS) {
+						return cached
+					}
+					yield* storage.put(KEYS_REFETCHED, now)
 				}
 				const fetched = yield* Effect.promise(() => fetchKeySet(network, keys.url, now))
 				if (fetched !== null) {
 					yield* storage.put(KEYS, fetched)
 				}
-				return fetched
+				return fetched ?? cached ?? null
 			})
 
 			const bearerFor = Effect.fnUntraced(function* (
@@ -2202,7 +2215,11 @@ const channelObject = Effect.gen(function* () {
 				const token = typeof source === "string" ? tokenChannel(source) : undefined
 				let jwt: WebhookJwtOptions | undefined
 				if (token !== undefined) {
-					const keySet = yield* keysFor(token.keys, now)
+					const kid =
+						webhookHeaders(source)
+							.map((name) => tokenKeyId(request.headers.get(name)))
+							.find((id) => id !== null) ?? null
+					const keySet = yield* keysFor(token.keys, now, kid)
 					if (keySet === null) {
 						return keysUnavailable
 					}

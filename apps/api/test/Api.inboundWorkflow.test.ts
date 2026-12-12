@@ -6,6 +6,7 @@ import {
 	fakeService,
 	signedChannelDelivery,
 } from "@checkfu/integrations/testing"
+import type { ChannelSigningKeys } from "@checkfu/integrations/testing"
 import {
 	channelBridgeOptions,
 	readChannelBridgeReply,
@@ -2682,6 +2683,15 @@ it(
 		if (keys === null) {
 			throw new Error("Microsoft Teams has no token proof.")
 		}
+		const [fixtureKey] = keys.keySet.keys
+		const rotatedPair = await channelSigningKeys("microsoft-teams", { nowMs: now })
+		const [rotatedKey] = rotatedPair?.keySet.keys ?? []
+		if (fixtureKey === undefined || rotatedPair === null || rotatedKey === undefined) {
+			throw new Error("The fixture key pairs have no public key.")
+		}
+		const rotatedPublic = { ...rotatedKey, kid: "fixture-key-2" }
+		const rotated = { ...rotatedPair, keySet: { ...rotatedPair.keySet, keys: [rotatedPublic] } }
+		let served = [fixtureKey]
 		const service = fakeService(teams, { credentials: { bot: { access_token: minted } } })
 		const grants: Array<URLSearchParams> = []
 		let keyFetches = 0
@@ -2696,7 +2706,7 @@ it(
 					? Response.redirect("https://keys.example.test/elsewhere", 302)
 					: keyService === "down"
 						? new Response("unavailable", { status: 500 })
-						: Response.json({ keys: keys.keySet.keys })
+						: Response.json({ keys: served })
 			}
 			return service(request)
 		}
@@ -2798,6 +2808,7 @@ it(
 						overrides: { readonly kind?: "direct" | "shared"; readonly route?: string } = {},
 						options: {
 							readonly audience?: string
+							readonly keys?: ChannelSigningKeys
 							readonly edit?: (body: JsonObject) => JsonObject
 						} = {},
 					) {
@@ -2814,7 +2825,10 @@ it(
 									...overrides,
 								},
 								"",
-								{ nowMs: now, jwt: { keys, audience: options.audience ?? appId } },
+								{
+									nowMs: now,
+									jwt: { keys: options.keys ?? keys, audience: options.audience ?? appId },
+								},
 							),
 						)
 						if (!signed.ok) {
@@ -2910,6 +2924,26 @@ it(
 					expect(keyFetches).toBe(4)
 					yield* settle(4)
 					expect(messages).toEqual(["Message 2", "Message 7", "Message 8", "Message 10"])
+
+					now += 300_001
+					expect((yield* deliver({}, { keys: rotated })).status).toBe(401)
+					expect(keyFetches).toBe(5)
+					expect((yield* deliver({}, { keys: rotated })).status).toBe(401)
+					expect(keyFetches).toBe(5)
+					served = [fixtureKey, rotatedPublic]
+					now += 60_000
+					expect((yield* deliver({}, { keys: rotated })).status).toBe(401)
+					expect(keyFetches).toBe(5)
+					now += 240_001
+					expect(yield* deliver({}, { keys: rotated })).toEqual({
+						status: 200,
+						body: { status: "accepted" },
+					})
+					expect(keyFetches).toBe(6)
+					expect((yield* deliver()).status).toBe(200)
+					expect(keyFetches).toBe(6)
+					yield* settle(6)
+					expect(messages.slice(4)).toEqual(["Message 14", "Message 15"])
 				}).pipe(
 					(test) =>
 						Effect.clockWith((clock) =>

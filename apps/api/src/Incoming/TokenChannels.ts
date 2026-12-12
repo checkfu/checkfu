@@ -1,6 +1,8 @@
 import type { ServiceDefinition } from "@checkfu/integrations/validate"
 import type { WebhookJwtOptions } from "@checkfu/integrations/webhooks"
+import * as Base64Url from "effect/encoding/Base64Url"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { tokenChannelServices } from "../generated/TokenChannelServices.ts"
 import { catalogChannel } from "./CatalogChannels.ts"
@@ -52,6 +54,19 @@ const decodeTokenResponse = Schema.decodeUnknownOption(
 		}),
 	),
 )
+
+const decodeTokenHeader = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ kid: Schema.String })),
+)
+
+/** The `kid` a bearer token's header names. Untrusted: it only decides whether to refetch keys. */
+export const tokenKeyId = (header: string | null): string | null => {
+	const part = header === null ? undefined : /^Bearer ([A-Za-z0-9_-]{1,2048})\./iu.exec(header)?.[1]
+	const decoded = part === undefined ? undefined : Base64Url.decodeString(part)
+	return decoded === undefined || Result.isFailure(decoded)
+		? null
+		: (Option.getOrNull(decodeTokenHeader(decoded.success))?.kid ?? null)
+}
 
 const boundedText = async (response: Response, limit: number): Promise<string | null> => {
 	const reader = response.body?.getReader()
