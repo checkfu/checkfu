@@ -1,10 +1,4 @@
 export {
-	harnessModelProvider,
-	managedModelToolConflict,
-	resolveHarnessModel,
-	supportsHarnessModel,
-} from "../Harness/AgentHarnessAdmission.ts"
-export {
 	BUILTIN_PROVIDERS,
 	CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES,
 	CLOUDFLARE_ACCOUNT_ID_ENV,

@@ -14,7 +14,7 @@ import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { TurnExecutor } from "./TurnExecutor.ts"
 import type { RecoveredTurn, TurnControlRoute } from "./TurnExecutor.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
-import { resolveHarnessModel, supportsHarnessModel } from "@checkfu/pi/providers"
+import { resolveModelSpecifier } from "@checkfu/pi/providers"
 import {
 	bindMcpServers,
 	builtinToolsOf,
@@ -827,8 +827,8 @@ export const SessionHarnessLive = boundedHarness(
 					const overrides = decodeSessionOverrides(sessionView?.overrides)
 					const configured = sessionToolConfiguration(version, overrides)
 					const modelId = args.runtime?.model.id ?? overrides?.model?.id ?? version.model.id
-					const resolved = resolveHarnessModel(harness, modelId, customProviders)
-					if (resolved === null || !supportsHarnessModel(harness, resolved, customProviders)) {
+					const resolved = resolveModelSpecifier(modelId, { customProviders })
+					if (resolved === null) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "unknown_model_error",

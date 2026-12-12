@@ -1,9 +1,23 @@
+import { utf8ByteLength } from "@earendil-works/chord/output"
 import type { Api, ImageContent, Model, TextContent } from "@earendil-works/pi-ai"
 import type { UserInput } from "@earendil-works/pi-durable"
-import { hasImages, imageInputLimit } from "../Harness/ImageInput.ts"
+import { MAX_IMAGE_INPUT_BYTES } from "../Harness/TurnContract.ts"
 import type { HarnessImage } from "../Harness/TurnContract.ts"
 
-export { hasImages } from "../Harness/ImageInput.ts"
+/** Returns true when a turn carries at least one image attachment. */
+export const hasImages = (
+	images: ReadonlyArray<HarnessImage> | undefined,
+): images is ReadonlyArray<HarnessImage> => images !== undefined && images.length > 0
+
+const imageInputLimit = (value: unknown): ImageRefusal | undefined => {
+	const bytes = value === undefined ? 0 : utf8ByteLength(JSON.stringify(value))
+	if (bytes > MAX_IMAGE_INPUT_BYTES) {
+		return {
+			error_type: "images_too_large",
+			message: `This input with its images takes ${bytes} bytes; at most ${MAX_IMAGE_INPUT_BYTES} fit. Send fewer or smaller images.`,
+		}
+	}
+}
 
 export interface ImageRefusal {
 	readonly error_type: string

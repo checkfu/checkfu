@@ -1,6 +1,6 @@
 import { builtinToolsOf } from "@checkfu/domain/Mcp"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
-import { resolveHarnessModel } from "@checkfu/pi/providers"
+import { resolveModelSpecifier } from "@checkfu/pi/providers"
 import type { ProviderSpec } from "@checkfu/pi/providers"
 import type { SubagentAgent } from "@checkfu/pi/session-protocol"
 import { AgentEffort } from "@checkfu/sdk/Schemas"
@@ -83,9 +83,9 @@ const isAgentEffort = Schema.is(AgentEffort)
 export const subagentAgentOf = (
 	listed: Pick<AgentVersionSnapshot, "name" | "description" | "system" | "model" | "tools">,
 	customProviders: ReadonlyArray<ProviderSpec>,
-	harness: ActiveChildHarness = "pi",
+	_harness: ActiveChildHarness = "pi",
 ): SubagentAgent | null => {
-	const target = resolveHarnessModel(harness, listed.model.id, customProviders)
+	const target = resolveModelSpecifier(listed.model.id, { customProviders })
 	if (target === null) {
 		return null
 	}

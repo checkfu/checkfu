@@ -1,6 +1,6 @@
 import { FileId } from "@checkfu/domain/File"
 import type { MessageImage, SessionId } from "@checkfu/domain/Session"
-import { resolveHarnessModel } from "@checkfu/pi/providers"
+import { resolveModelSpecifier } from "@checkfu/pi/providers"
 import type { ProviderSpec } from "@checkfu/pi/providers"
 import { MAX_IMAGE_INPUT_BYTES, harnessAcceptsImages } from "@checkfu/pi/session-protocol"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
@@ -199,7 +199,7 @@ export const checkImageInputSupport = Effect.fn("MessageImages.checkSupport")(fu
 	if (!harnessAcceptsImages(harness, source) || !isAgentHarness(harness)) {
 		return { supported: false, reason: "harness" }
 	}
-	const resolved = resolveHarnessModel(harness, modelId, customProviders)
+	const resolved = resolveModelSpecifier(modelId, { customProviders })
 	if (resolved === null) {
 		return { supported: false, reason: "model" }
 	}
