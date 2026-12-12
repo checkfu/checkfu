@@ -65,6 +65,7 @@ export const makeVaultCustodySettler = (options?: {
 				if (!erased) {
 					return false
 				}
+				yield* Effect.logInfo("Credential secret erased", credentialId)
 				yield* tenant.confirmCredentialErased({ vault_id: vaultId, credential_id: credentialId })
 				return true
 			})
@@ -87,6 +88,7 @@ export const makeVaultCustodySettler = (options?: {
 				if (!sealed) {
 					return false
 				}
+				yield* Effect.logInfo("Vault secrets erased", vaultId)
 				yield* tenant.confirmVaultSealed(vaultId)
 				return true
 			})
