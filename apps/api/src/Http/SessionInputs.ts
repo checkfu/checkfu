@@ -615,6 +615,9 @@ export const SessionInputsLive = SessionInputs.toLayer(
 									automation_run: {
 										automation_id: args.automation_run.automation_id,
 										run_id: args.automation_run.run_id,
+										...(args.automation_run.branch_id === undefined
+											? {}
+											: { branch_id: args.automation_run.branch_id }),
 										node: args.automation_run.node,
 									},
 								}),
