@@ -44,7 +44,7 @@ An `environment_variable` credential is returned as created, with its `name`, `a
 
 The token is write-only. To rotate it, update the Credential with `{ token: ... }`. The scope and send rule stay fixed.
 
-An exact scope matches one MCP server URL. Checkfu reaches that URL from its own network, so a deployed Checkfu instance needs a public HTTPS address; see [MCP tools](/concepts/tools#mcp-tools) for local servers and tunnels. Use a prefix scope for one or more HTTPS URL prefixes and select the Credential explicitly for the named MCP server. The send rule can put the token in a request header or into HTTP Basic authentication. Use `{token}` once in that rule.
+An exact scope matches one MCP server URL. Checkfu reaches that URL from its own network, so a deployed Checkfu instance needs a public HTTPS address; see [MCP tools](/concepts/tools#mcp-tools) for local servers and tunnels. Use a prefix scope for one or more HTTPS URL prefixes and select the Credential explicitly for the named MCP server. The send rule can put the token in a request header, into HTTP Basic authentication, in a path prefix, or in a query parameter. Use `{token}` once in a header, Basic or path prefix rule. A query rule names only the parameter, `{ "type": "query", "name": "api_key" }`: Checkfu sets it on the outgoing address after the request matches the scope and replaces any value the caller sent under that name. The address your agent built, which is what Session events record, never holds the token, and a response that echoes it is redacted. An MCP server connection cannot use a path prefix or query rule.
 
 ## Credentials from the catalog
 
@@ -85,6 +85,38 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/credentials
 `GET /v1/catalog` filters by `query` (text in the ID, name or domain), `kind` (`api`, `mcp`, `provider` or `channel`) and `tier`. Curated entries come first; `indexed` entries are public MCP servers from a registry, and their IDs contain a slash that must be percent-encoded in `GET /v1/catalog/{catalog_id}`. An entry's `api.settings` are the values to send as `auth.settings`, such as a hostname for a self-hosted service. Only a credential with `checkable: true` can be saved this way.
 
 A key the service rejects returns `400` with the service's message and stores nothing. A saved credential is an ordinary `static_secret` Credential: it reads back with its `scope` and `send` rule, and its `display_name` defaults to the service's name with the checked account in parentheses.
+
+## Credentials from an OpenAPI document
+
+An `openapi_toolset` read from a document carries `sign_in`: the toolset's `base_url` and one entry for each security scheme the document declares. Each entry has an `id`, a `label` and `supported`. A supported entry also carries `credential`: the `static_secret` auth to create for it, with the toolset's `base_url` as a prefix scope and the send rule the scheme describes. A scheme a Vault credential cannot send, such as an OAuth flow, OpenID Connect, mutual TLS or a cookie, is listed with `supported: false` and a `reason`.
+
+```json
+{
+	"id": "api_key",
+	"label": "API key",
+	"credential": {
+		"type": "static_secret",
+		"scope": { "match": "prefix", "targets": ["https://catalog.example.com/v1"] },
+		"send": { "type": "query", "name": "api_key" }
+	},
+	"supported": true
+}
+```
+
+To save a key, create a Credential whose `auth` is the entry's `credential` with your `token` added. Your application needs no header or parameter names.
+
+```ts
+const agent = await client.agents.retrieve(agentId)
+const entry = agent.tools
+	.flatMap((tool) => (tool.type === "openapi_toolset" ? (tool.sign_in?.credentials ?? []) : []))
+	.find(({ supported }) => supported)
+
+await client.vaults.credentials.create(vault.id, {
+	auth: { ...entry!.credential!, token: secret(process.env.SERVICE_API_KEY!) },
+})
+```
+
+For an entry sent with HTTP Basic, `send.username` is empty: set it to the account's user name before creating the Credential; the token is the password. Checkfu does not check the token with the service, because a document names no request to check it with. [Bind the Credential](#use-a-vault-in-a-session) to the toolset when creating the Session.
 
 ## OAuth tokens from your application
 
