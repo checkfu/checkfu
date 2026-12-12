@@ -44,6 +44,7 @@ export {
 	subagentCredentialConflict,
 } from "../Protocol/Subagents.ts"
 export type { PreviewPacket, PreviewRequest } from "../Protocol/PreviewEvents.ts"
+export { NO_BROWSER_LIVE_VIEW, SessionBrowserLiveView } from "../Protocol/BrowserTools.ts"
 export {
 	AgentToolsText,
 	MAX_AGENT_TOOLS_TEXT_LENGTH,

@@ -151,6 +151,7 @@ describe("MCP tool projection", () => {
 			"memoryStores_createMemory",
 			"memoryStores_createMemoryStore",
 			"sessions_addResource",
+			"sessions_createBrowserLiveView",
 			"sessions_createRun",
 			"sessions_createSession",
 			"sessions_createToken",

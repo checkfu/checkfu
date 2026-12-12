@@ -7841,6 +7841,38 @@ const sessionsUpdateCommand = CommandMake(
 	),
 )
 
+const sessionsBrowserCreateLiveViewCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:browser create-live-view",
+	apiGroup: "sessions",
+	apiEndpoint: "createBrowserLiveView",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsBrowserCreateLiveViewCommand = CommandMake(
+	"create-live-view",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsBrowserCreateLiveViewCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Mint a short-lived link a person opens to watch or use the tab the agent is on. Use it while a request_browser_handoff waits. The link is a bearer credential with a connect window of a few minutes: ask again instead of storing it. Returns 409 when the session has no open page.",
+	),
+)
+
 const sessionsEventsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:events list",
 	apiGroup: "sessions",
@@ -10405,6 +10437,7 @@ export const buildGeneratedResourceCommands = <
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ProviderCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsBrowserExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -10437,6 +10470,7 @@ export const buildGeneratedResourceCommands = <
 	readonly models?: ModelsExtras
 	readonly "provider-credentials"?: ProviderCredentialsExtras
 	readonly sessions?: SessionsExtras
+	readonly "sessions:browser"?: SessionsBrowserExtras
 	readonly "sessions:events"?: SessionsEventsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
@@ -10693,6 +10727,13 @@ export const buildGeneratedResourceCommands = <
 				sessionsSelectRuntimeCommand,
 				sessionsUpdateCommand,
 				...(extras?.["sessions"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:browser").pipe(
+			CommandWithDescription("Manage sessions:browser"),
+			CommandWithSubcommands([
+				sessionsBrowserCreateLiveViewCommand,
+				...(extras?.["sessions:browser"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("sessions:events").pipe(

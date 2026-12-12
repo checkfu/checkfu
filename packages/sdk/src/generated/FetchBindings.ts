@@ -318,6 +318,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["sessions.retrieve", "GET", "/v1/sessions/{session_id}", 0],
 	["sessions.selectRuntime", "POST", "/v1/sessions/{session_id}/runtime", 24],
 	["sessions.update", "POST", "/v1/sessions/{session_id}", 24],
+	["sessions.browser.createLiveView", "POST", "/v1/sessions/{session_id}/browser/live_view", 0],
 	[
 		"sessions.events.list",
 		"GET",

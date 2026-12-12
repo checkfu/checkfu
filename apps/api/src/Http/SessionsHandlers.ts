@@ -163,6 +163,7 @@ import {
 import { upsertEndUserVault } from "./EndUserVaults.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
+import { SessionBrowserSource } from "./SessionBrowserSource.ts"
 import {
 	sessionPreviewOrder,
 	SessionPreviewSource,
@@ -1132,6 +1133,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const sseMaxConnectionDuration = yield* SseMaxConnectionDuration
 		const list = yield* makeLister
 		const watchPreviews = yield* SessionPreviewSource
+		const browserLiveView = yield* SessionBrowserSource
 		const { credentialsFor, mcpCredentialsFor, requestedResource } = yield* makeSessionInputs
 		const documentFetch = yield* OpenApiDocumentFetch
 
@@ -3008,6 +3010,31 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						session_id: params.session_id,
 						scopes: [...scopes],
 						expires_at: DateTime.makeUnsafe(exp * 1000),
+					}
+				}).pipe(handled),
+			)
+			.handle("createBrowserLiveView", ({ params }) =>
+				Effect.gen(function* () {
+					const session = yield* existing(params.session_id)
+					const view = yield* browserLiveView(
+						conversationName(params.session_id, session.runtime?.generation),
+					).pipe(
+						Effect.catch(() =>
+							reject(503, "The session's browser could not be reached. Try again."),
+						),
+					)
+					const tab = view.tabs[0]
+					if (tab === undefined) {
+						return yield* reject(
+							409,
+							"The session has no open page to watch. The live view is available once the agent has opened one.",
+						)
+					}
+					const nowMs = yield* Clock.currentTimeMillis
+					return {
+						type: "session_browser_live_view" as const,
+						url: tab.url,
+						expires_at: DateTime.makeUnsafe(nowMs + view.expires_in_ms),
 					}
 				}).pipe(handled),
 			)

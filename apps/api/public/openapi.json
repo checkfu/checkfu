@@ -40914,6 +40914,18 @@
 													},
 													"additionalProperties": false,
 													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+												},
+												"browser": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["cloud"]
+														}
+													},
+													"required": ["type"],
+													"additionalProperties": false,
+													"description": "Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it."
 												}
 											},
 											"required": ["type", "networking"],
@@ -41603,6 +41615,18 @@
 												},
 												"additionalProperties": false,
 												"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+											},
+											"browser": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["cloud"]
+													}
+												},
+												"required": ["type"],
+												"additionalProperties": false,
+												"description": "Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it."
 											}
 										},
 										"required": ["type"],
@@ -41844,6 +41868,18 @@
 																},
 																"additionalProperties": false,
 																"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+															},
+															"browser": {
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["cloud"]
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false,
+																"description": "Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it."
 															}
 														},
 														"required": ["type", "networking"],
@@ -42498,6 +42534,18 @@
 													},
 													"additionalProperties": false,
 													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+												},
+												"browser": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["cloud"]
+														}
+													},
+													"required": ["type"],
+													"additionalProperties": false,
+													"description": "Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it."
 												}
 											},
 											"required": ["type", "networking"],
@@ -43125,6 +43173,18 @@
 													},
 													"additionalProperties": false,
 													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+												},
+												"browser": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["cloud"]
+														}
+													},
+													"required": ["type"],
+													"additionalProperties": false,
+													"description": "Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it."
 												}
 											},
 											"required": ["type", "networking"],
@@ -43828,6 +43888,18 @@
 												},
 												"additionalProperties": false,
 												"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+											},
+											"browser": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["cloud"]
+													}
+												},
+												"required": ["type"],
+												"additionalProperties": false,
+												"description": "Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it."
 											}
 										},
 										"required": ["type"],
@@ -44469,6 +44541,18 @@
 													},
 													"additionalProperties": false,
 													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+												},
+												"browser": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["cloud"]
+														}
+													},
+													"required": ["type"],
+													"additionalProperties": false,
+													"description": "Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it."
 												}
 											},
 											"required": ["type", "networking"],
@@ -45614,6 +45698,18 @@
 													},
 													"additionalProperties": false,
 													"description": "Imperative setup for the session's machine. The script runs as root after the environment's packages are installed, each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules."
+												},
+												"browser": {
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["cloud"]
+														}
+													},
+													"required": ["type"],
+													"additionalProperties": false,
+													"description": "Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it."
 												}
 											},
 											"required": ["type", "networking"],
@@ -64232,6 +64328,456 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "sessions_createToken",
+					"destructive": false
+				}
+			}
+		},
+		"/v1/sessions/{session_id}/browser/live_view": {
+			"post": {
+				"tags": ["sessions"],
+				"operationId": "sessions.createBrowserLiveView",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Session ID"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["session_browser_live_view"]
+										},
+										"url": {
+											"type": "string",
+											"description": "A page a person opens or embeds to watch and use the tab the agent is on. It is a bearer credential: do not store it or show it to the agent."
+										},
+										"expires_at": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "url", "expires_at"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Mint a short-lived link a person opens to watch or use the tab the agent is on. Use it while a request_browser_handoff waits. The link is a bearer credential with a connect window of a few minutes: ask again instead of storing it. Returns 409 when the session has no open page.",
+				"summary": "Get a live view link for a session's browser",
+				"x-forge-group-name": "sessions.browser",
+				"x-forge-method-name": "createLiveView",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "createBrowserLiveView"
+				},
+				"x-checkfu-mcp": {
+					"name": "sessions_createBrowserLiveView",
 					"destructive": false
 				}
 			}

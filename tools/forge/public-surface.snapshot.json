@@ -301,7 +301,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "28a1c4dea5fa33d635b2e334fda0af3847cdc80459c606cd91b00f4ac71af172"
+						"schemaHash": "8bea348b8b2681d18029f96535e88097a696d1e01e8e44ba769f920b9a3180d2"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3480,7 +3480,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "0bf1049924557d11841ce69afd86ed1bf9984b441d80829369bc0b0dc6e06baf"
+						"schemaHash": "24f3033efcc57a03b05c5fbc5cb54eb4fe49b9bc3eee9afbc918dc732b8c9a8d"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3554,7 +3554,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "28a1c4dea5fa33d635b2e334fda0af3847cdc80459c606cd91b00f4ac71af172"
+						"schemaHash": "8bea348b8b2681d18029f96535e88097a696d1e01e8e44ba769f920b9a3180d2"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9266,7 +9266,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "0693df3863d8c045c81700690b4ab489724baa7b4a9d5d81a63d915e1989cdba"
+					"schemaHash": "20b91e28fb7cb6bc9226dc5474f5ebc16290298d5c19a8ee0ddbbab284b6f71f"
 				},
 				"responses": {
 					"201": {
@@ -9296,7 +9296,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "28a1c4dea5fa33d635b2e334fda0af3847cdc80459c606cd91b00f4ac71af172"
+						"schemaHash": "8bea348b8b2681d18029f96535e88097a696d1e01e8e44ba769f920b9a3180d2"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9355,7 +9355,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name", "version"],
 					"requiredFields": [],
-					"schemaHash": "a7b9c5764f9ccc0759d5e78f6d91d1cd7baff15617c2b38f5441b536a244ef19"
+					"schemaHash": "80cb81c1ccf0f5b1bb2eaa13c04a8495cedec1cedf167877b7958ca68770b11c"
 				},
 				"responses": {
 					"200": {
@@ -9385,7 +9385,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "28a1c4dea5fa33d635b2e334fda0af3847cdc80459c606cd91b00f4ac71af172"
+						"schemaHash": "8bea348b8b2681d18029f96535e88097a696d1e01e8e44ba769f920b9a3180d2"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9473,7 +9473,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "28a1c4dea5fa33d635b2e334fda0af3847cdc80459c606cd91b00f4ac71af172"
+						"schemaHash": "8bea348b8b2681d18029f96535e88097a696d1e01e8e44ba769f920b9a3180d2"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11405,6 +11405,57 @@
 							"usage"
 						],
 						"schemaHash": "157c1e187b947401740c10b8c3022ab2380b0f17b6d7d83d56921ae0ae289e7b"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/sessions/{session_id}/browser/live_view": {
+				"operationId": "sessions.createBrowserLiveView",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["expires_at", "type", "url"],
+						"requiredFields": ["expires_at", "type", "url"],
+						"schemaHash": "5f37b745a4f55e2b96285d4e8b5b21cc19a3c0734b744b011975519b0b7e1f99"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15092,6 +15143,7 @@
 					"EffectWebhooks",
 					"emptySessionFold",
 					"EndUser",
+					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentDeleted",
@@ -15658,6 +15710,7 @@
 					"EndUser",
 					"Environment",
 					"EnvironmentArchiveParams",
+					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentCreateParams",
@@ -16046,6 +16099,7 @@
 					"SendSessionEventsResponse",
 					"SessionArchivedEvent",
 					"SessionBodyLimit",
+					"SessionBrowserLiveViewResource",
 					"SessionDeleted",
 					"SessionErrorSessionEvent",
 					"SessionEvent",
@@ -16202,6 +16256,7 @@
 					"SendSessionEventsBody",
 					"SendSessionEventsResponse",
 					"Session",
+					"SessionBrowserLiveViewResource",
 					"SessionDeleted",
 					"SessionEvent",
 					"SessionEventPreview",
@@ -16375,6 +16430,7 @@
 					"SendSessionEventsResponse",
 					"SessionArchivedEvent",
 					"SessionBodyLimit",
+					"SessionBrowserLiveViewResource",
 					"SessionDeleted",
 					"SessionErrorSessionEvent",
 					"SessionEvent",
@@ -16531,6 +16587,7 @@
 					"SendSessionEventsBody",
 					"SendSessionEventsResponse",
 					"Session",
+					"SessionBrowserLiveViewResource",
 					"SessionDeleted",
 					"SessionEvent",
 					"SessionEventPreview",
@@ -16818,6 +16875,7 @@
 					"EffectSessionsResource",
 					"EffectWebhooks",
 					"EndUser",
+					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentDeleted",
@@ -17359,6 +17417,7 @@
 					"EndUser",
 					"Environment",
 					"EnvironmentArchiveParams",
+					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentCreateParams",
@@ -17945,6 +18004,7 @@
 					"DeletedWorkspace",
 					"DenyMessage",
 					"EndUser",
+					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentDescription",
@@ -18362,6 +18422,7 @@
 					"CustomTool",
 					"DeletedWorkspace",
 					"EndUser",
+					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentId",
@@ -19132,6 +19193,11 @@
 			"sessions.archive": {
 				"httpMethod": "POST",
 				"path": "/v1/sessions/{session_id}/archive",
+				"kind": "unary"
+			},
+			"sessions.browser.createLiveView": {
+				"httpMethod": "POST",
+				"path": "/v1/sessions/{session_id}/browser/live_view",
 				"kind": "unary"
 			},
 			"sessions.create": {
@@ -23220,6 +23286,23 @@
 				}
 			]
 		},
+		"checkfu sessions:browser": {
+			"command": "checkfu sessions:browser",
+			"args": [],
+			"flags": []
+		},
+		"checkfu sessions:browser create-live-view": {
+			"command": "checkfu sessions:browser create-live-view",
+			"args": [],
+			"flags": [
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu sessions:events": {
 			"command": "checkfu sessions:events",
 			"args": [],
@@ -24416,7 +24499,7 @@
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
 			"required": ["name"],
 			"defs": [],
-			"schemaHash": "4bfd618c621cdacc87083d9d427371a563db4d5ac14f1ebc8355fb309f4e4aa8"
+			"schemaHash": "92ab36d38f95d1efe7766ec69a04ff7f09d6fa2cc7c8aa211bd86d15f0175524"
 		},
 		"memory_store": {
 			"fields": ["$schema", "description", "metadata", "name", "type"],
@@ -25075,6 +25158,13 @@
 				"readOnly": false,
 				"idempotent": true,
 				"destructive": true
+			},
+			"sessions_createBrowserLiveView": {
+				"method": "POST",
+				"path": "/v1/sessions/{session_id}/browser/live_view",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": false
 			},
 			"sessions_createRun": {
 				"method": "POST",

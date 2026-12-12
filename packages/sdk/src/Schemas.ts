@@ -849,11 +849,20 @@ export const EnvironmentType = Schema.Literals(["cloud", "self_hosted"]).annotat
 })
 export type EnvironmentType = typeof EnvironmentType.Type
 
+export const EnvironmentBrowser = Schema.Struct({
+	type: Schema.Literal("cloud"),
+}).annotate({
+	description:
+		"Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it.",
+})
+export type EnvironmentBrowser = typeof EnvironmentBrowser.Type
+
 export const EnvironmentConfigInput = Schema.Struct({
 	type: EnvironmentType,
 	networking: Schema.optionalKey(EnvironmentNetworking),
 	packages: Schema.optionalKey(EnvironmentPackages),
 	setup: Schema.optionalKey(EnvironmentSetup),
+	browser: Schema.optionalKey(EnvironmentBrowser),
 })
 export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
 
@@ -862,6 +871,7 @@ export const EnvironmentConfig = Schema.Struct({
 	networking: EnvironmentNetworking,
 	packages: Schema.optionalKey(EnvironmentPackages),
 	setup: Schema.optionalKey(EnvironmentSetup),
+	browser: Schema.optionalKey(EnvironmentBrowser),
 })
 export type EnvironmentConfig = typeof EnvironmentConfig.Type
 

@@ -129,6 +129,14 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 					"eraseConversation",
 					Effect.orDie(piSession(conversation).eraseConversation()),
 				),
+			browserLiveView: (conversation) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"browserLiveView",
+					Effect.orDie(piSession(conversation).browserLiveView()),
+				),
 			listOutputs: (sessionId, turn) =>
 				traceRpcEffect(
 					telemetry,

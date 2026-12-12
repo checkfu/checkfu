@@ -1109,6 +1109,57 @@ describe("tool calls that wait on an answer", () => {
 					"cannot be named",
 				)
 				yield* expectRefused({ replies_only: true, tools: [toolset] }, "replies_only")
+
+				// The environment says whether sessions have a browser; the agent says it may use one.
+				const plain = yield* call("POST", "/v1/environments", { name: "Plain" })
+				const withBrowser = yield* call("POST", "/v1/environments", {
+					name: "With browser",
+					config: { type: "cloud", browser: { type: "cloud" } },
+				})
+				expect(withBrowser).toMatchObject({
+					status: 201,
+					body: { config: { type: "cloud", browser: { type: "cloud" } } },
+				})
+				expect(plain.body.config.browser).toBeUndefined()
+				expect(
+					(yield* call("POST", "/v1/environments", {
+						name: "Elsewhere",
+						config: { type: "cloud", browser: { type: "remote" } },
+					})).status,
+				).toBe(400)
+				const setup = { script: "printf ready" }
+				expect(
+					yield* call("POST", `/v1/environments/${withBrowser.body.id}`, {
+						version: 1,
+						config: { type: "cloud", setup },
+					}),
+				).toMatchObject({
+					status: 200,
+					body: { config: { type: "cloud", browser: { type: "cloud" }, setup } },
+				})
+				const refused = yield* call("POST", "/v1/sessions", {
+					agent: agent.body.id,
+					environment_id: plain.body.id,
+				})
+				expect(refused.status).toBe(400)
+				expect(JSON.stringify(refused.body)).toContain("has no browser")
+				const session = yield* call("POST", "/v1/sessions", {
+					agent: agent.body.id,
+					environment_id: withBrowser.body.id,
+				})
+				expect(session.status).toBe(201)
+				// No browser has started yet, so there is nothing to watch.
+				const unopened = yield* call(
+					"POST",
+					`/v1/sessions/${session.body.id}/browser/live_view`,
+					{},
+				)
+				expect(unopened.status).toBe(409)
+				expect(JSON.stringify(unopened.body)).toContain("no open page")
+				expect(
+					(yield* call("POST", "/v1/sessions/sesn_011CZkZmissingmissingmiss/browser/live_view", {}))
+						.status,
+				).toBe(404)
 			}),
 		)
 	}, 30_000)

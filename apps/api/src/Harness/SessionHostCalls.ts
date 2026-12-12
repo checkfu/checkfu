@@ -11,6 +11,7 @@ import {
 	HarnessRecoveredTurn,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
+	SessionBrowserLiveView,
 } from "@checkfu/pi/session-protocol"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
@@ -49,6 +50,7 @@ export const SessionHostCalls = {
 	},
 	abortTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Boolean },
 	eraseConversation: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
+	browserLiveView: { args: Schema.Tuple([Schema.String]), result: SessionBrowserLiveView },
 	listOutputs: {
 		args: Schema.Tuple([Schema.String, Schema.Int]),
 		result: Schema.NullOr(OutputsListing),

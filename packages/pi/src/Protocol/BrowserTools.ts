@@ -1,4 +1,57 @@
+import * as Schema from "effect/Schema"
 import { BUILTIN_TOOL_SERVER } from "./BuiltinTools.ts"
+
+/**
+ * Links a person opens to watch or use the session's browser, one per open tab. Each link is a
+ * bearer credential with a short connect window: never store one and never show one to the model.
+ */
+export const SessionBrowserLiveView = Schema.Struct({
+	tabs: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			url: Schema.String,
+			page_url: Schema.optionalKey(Schema.String),
+			title: Schema.optionalKey(Schema.String),
+		}),
+	),
+	expires_in_ms: Schema.Int,
+})
+export type SessionBrowserLiveView = typeof SessionBrowserLiveView.Type
+
+export const NO_BROWSER_LIVE_VIEW: SessionBrowserLiveView = { tabs: [], expires_in_ms: 0 }
+
+interface LiveViewTarget {
+	readonly targetId: string
+	readonly url: string
+	readonly pageUrl?: string
+	readonly title?: string
+	readonly type?: string
+}
+
+/**
+ * The tabs worth showing a person: pages only, and not the blank tab every browser starts with,
+ * unless it is the only one.
+ */
+export const liveViewOf = (
+	view:
+		| { readonly targets: ReadonlyArray<LiveViewTarget>; readonly expiresInMs: number }
+		| undefined,
+): SessionBrowserLiveView => {
+	if (view === undefined) {
+		return NO_BROWSER_LIVE_VIEW
+	}
+	const pages = view.targets.filter((target) => target.type === undefined || target.type === "page")
+	const used = pages.filter(
+		(target) => target.pageUrl !== undefined && target.pageUrl !== "about:blank",
+	)
+	const tabs = (used.length > 0 ? used : pages.slice(0, 1)).map((target) => ({
+		id: target.targetId,
+		url: target.url,
+		...(target.pageUrl === undefined ? {} : { page_url: target.pageUrl }),
+		...(target.title === undefined ? {} : { title: target.title }),
+	}))
+	return { tabs, expires_in_ms: tabs.length === 0 ? 0 : view.expiresInMs }
+}
 
 /** The tool that runs the model's code against the session's browser. */
 export const BROWSER_TOOL = "browser"

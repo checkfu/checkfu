@@ -1079,6 +1079,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "update">,
 		EndpointJsonBody<"sessions", "update">
 	>
+	readonly "sessions.browser.createLiveView": OperationShape<
+		EndpointParams<"sessions", "createBrowserLiveView">,
+		EndpointQuery<"sessions", "createBrowserLiveView">,
+		RequestBody<"sessions", "createBrowserLiveView">,
+		EndpointSuccess<"sessions", "createBrowserLiveView">,
+		EndpointJsonSuccess<"sessions", "createBrowserLiveView">,
+		EndpointJsonBody<"sessions", "createBrowserLiveView">
+	>
 	readonly "sessions.events.list": OperationShape<
 		EndpointParams<"sessions", "listEvents">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>,
@@ -6964,6 +6972,54 @@ export class EffectProviderCredentialsResource {
 	}
 }
 
+export class EffectSessionsBrowserResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Mint a short-lived link a person opens to watch or use the tab the agent is on. Use it while a request_browser_handoff waits. The link is a bearer credential with a connect window of a few minutes: ask again instead of storing it. Returns 409 when the session has no open page. */
+	createLiveView(
+		sessionId: PathParam<"sessions", "createBrowserLiveView", "session_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "createBrowserLiveView">>, CheckfuSdkError>
+	createLiveView(
+		sessionId: PathParam<"sessions", "createBrowserLiveView", "session_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "createBrowserLiveView">, CheckfuSdkError>
+	createLiveView(
+		sessionId: PathParam<"sessions", "createBrowserLiveView", "session_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "createBrowserLiveView">
+		| WithResponse<EndpointSuccess<"sessions", "createBrowserLiveView">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "createBrowserLiveView", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.browser.createLiveView", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.browser.createLiveView",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.createBrowserLiveView({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsEventsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -7730,6 +7786,7 @@ export class EffectSessionsUsageResource {
 
 export class EffectSessionsResource {
 	readonly #runtime: EffectSdkRuntime
+	readonly browser: EffectSessionsBrowserResource
 	readonly events: EffectSessionsEventsResource
 	readonly outputs: EffectSessionsOutputsResource
 	readonly resources: EffectSessionsResourcesResource
@@ -7737,6 +7794,7 @@ export class EffectSessionsResource {
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+		this.browser = new EffectSessionsBrowserResource(runtime)
 		this.events = new EffectSessionsEventsResource(runtime)
 		this.outputs = new EffectSessionsOutputsResource(runtime)
 		this.resources = new EffectSessionsResourcesResource(runtime)
@@ -11803,6 +11861,27 @@ export class ProviderCredentialsResource {
 	}
 }
 
+export class SessionsBrowserResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Mint a short-lived link a person opens to watch or use the tab the agent is on. Use it while a request_browser_handoff waits. The link is a bearer credential with a connect window of a few minutes: ask again instead of storing it. Returns 409 when the session has no open page. */
+	createLiveView(
+		sessionId: PathParam<"sessions", "createBrowserLiveView", "session_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"sessions", "createBrowserLiveView">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsBrowserResource(effectRuntime).createLiveView(sessionId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
 export class SessionsEventsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -12075,6 +12154,7 @@ export class SessionsUsageResource {
 
 export class SessionsResource {
 	readonly #runtime: PromiseSdkRuntime
+	readonly browser: SessionsBrowserResource
 	readonly events: SessionsEventsResource
 	readonly outputs: SessionsOutputsResource
 	readonly resources: SessionsResourcesResource
@@ -12082,6 +12162,7 @@ export class SessionsResource {
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+		this.browser = new SessionsBrowserResource(runtime)
 		this.events = new SessionsEventsResource(runtime)
 		this.outputs = new SessionsOutputsResource(runtime)
 		this.resources = new SessionsResourcesResource(runtime)
