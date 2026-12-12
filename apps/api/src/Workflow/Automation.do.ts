@@ -74,6 +74,7 @@ export type AutomationObjectShape = {
 				readonly reason: "paused" | "at_capacity"
 				readonly activeCount: number
 		  }
+		| { readonly admitted: false; readonly reason: "duplicate"; readonly runId: string }
 	>
 	readonly releaseRun: (
 		runId: string,
