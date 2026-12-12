@@ -6,7 +6,7 @@ import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import { resolveHarnessModel } from "@checkfu/pi/providers"
+import { resolveModelSpecifier } from "@checkfu/pi/providers"
 import {
 	ProviderCredentialRegistry,
 	listWorkspaceProviderCredentials,
@@ -38,8 +38,8 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 		const allowsHarness = yield* ModelCatalogHarnessPolicy
 		const ids = suggestedCatalogModelIds(providers)
 		const byHarness: Record<AgentHarness, ReadonlyArray<string>> = { pi: ids }
-		const providerOf = (harness: AgentHarness, id: string) =>
-			resolveHarnessModel(harness, id, providers)?.provider
+		const providerOf = (id: string) =>
+			resolveModelSpecifier(id, { customProviders: providers })?.provider
 		const configured = yield* configuredProviderIds
 		const available = Effect.gen(function* () {
 			const registry = yield* ProviderCredentialRegistry
@@ -57,7 +57,7 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 				return []
 			}
 			return byHarness[harness].filter((id) => {
-				const provider = providerOf(harness, id)
+				const provider = providerOf(id)
 				return provider !== undefined && providerIds.has(provider)
 			})
 		}

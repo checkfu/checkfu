@@ -1,11 +1,8 @@
-import { managedModelToolConflict } from "@checkfu/pi/providers"
 import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
-import type { AgentHarness, AgentModelWithCredential } from "@checkfu/sdk/Schemas"
 import {
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
 	encodeAgentTools,
 	encodeMcpServers,
-	harnessTools,
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
 import * as Effect from "effect/Effect"
@@ -104,16 +101,6 @@ export const declaredTools = (tools: ReadonlyArray<AgentTool>, servers: Readonly
 		}
 		return { tools, text }
 	})
-
-export const validateManagedModelTool = (
-	harness: AgentHarness,
-	model: AgentModelWithCredential,
-	tools: ReadonlyArray<AgentTool>,
-) => {
-	const declared = harnessTools(tools)
-	const conflict = managedModelToolConflict(harness, model.id, declared.length > 0)
-	return conflict === undefined ? Effect.void : reject(400, conflict)
-}
 
 export const validateBuiltinToolset = (
 	repliesOnly: boolean | undefined,

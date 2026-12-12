@@ -27,12 +27,7 @@ import {
 } from "@checkfu/domain/ResourceMetadata"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
-import {
-	MAX_MODEL_ID_LENGTH,
-	harnessModelProvider,
-	resolveHarnessModel,
-	supportsHarnessModel,
-} from "@checkfu/pi/providers"
+import { MAX_MODEL_ID_LENGTH, resolveModelSpecifier } from "@checkfu/pi/providers"
 import { subagentCredentialConflict } from "@checkfu/pi/session-protocol"
 import type { SubagentAgent } from "@checkfu/pi/session-protocol"
 import {
@@ -73,7 +68,6 @@ import {
 	declaredTools,
 	toolsetsNameServers,
 	validateBuiltinToolset,
-	validateManagedModelTool,
 } from "./AgentToolInputs.ts"
 import { CheckfuApi } from "./Api.ts"
 import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
@@ -424,7 +418,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				roster.push(agent)
 				pinned.push({ agent_id: entry.agent_id, version: listed.version })
 			}
-			const target = resolveHarnessModel("pi", coordinator.model.id, customProviders)
+			const target = resolveModelSpecifier(coordinator.model.id, { customProviders })
 			const credentialId = coordinator.model.provider_credential_id ?? undefined
 			const conflict =
 				target === null
@@ -452,15 +446,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			return text
 		})
 
-		const providerForModel = (candidateHarness: AgentHarness, modelId: string) => {
-			const target = resolveHarnessModel(candidateHarness, modelId, customProviders)
-			return target === null
-				? undefined
-				: harnessModelProvider(candidateHarness, target.provider, target.modelId, customProviders)
-		}
+		const providerForModel = (modelId: string) =>
+			resolveModelSpecifier(modelId, { customProviders })?.provider
 
 		const validateExecution = (
-			harness: AgentHarness,
 			model: AgentModelWithCredential,
 			workspaceId: WorkspaceId,
 			options?: {
@@ -469,18 +458,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			},
 		) =>
 			Effect.gen(function* () {
-				const target = resolveHarnessModel(harness, model.id, customProviders)
+				const target = resolveModelSpecifier(model.id, { customProviders })
 				const supportsModel = isSupportedModel(model.id)
 				if (model.id.length > MAX_MODEL_ID_LENGTH || !supportsModel) {
 					return yield* unsupportedModel(model, options?.emptyCreate === true)
 				}
-				if (target !== null && !supportsHarnessModel(harness, target, customProviders)) {
-					return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
-				}
-				const provider =
-					target === null
-						? undefined
-						: harnessModelProvider(harness, target.provider, target.modelId, customProviders)
+				const provider = target?.provider
 				const credentialId = model.provider_credential_id
 				if (credentialId !== undefined && credentialId !== null) {
 					if (provider === undefined) {
@@ -584,7 +567,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						skillsText = existing.skills
 						subagentsText = existing.subagents
 					} else {
-						resolvedModel = yield* validateExecution(harness, model, workspaceId, {
+						resolvedModel = yield* validateExecution(model, workspaceId, {
 							emptyCreate: idempotencyKey !== undefined,
 							autoResolveCredential: model.provider_credential_id === undefined,
 						})
@@ -592,7 +575,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							yield* imported(toolInput ?? [], serverNames),
 							serverNames,
 						)
-						yield* validateManagedModelTool(harness, resolvedModel, declared.tools)
 						yield* validateBuiltinToolset(repliesOnly, declared.tools)
 						toolsText = declared.text
 						skillsText = yield* declaredSkills(skills ?? [], workspaceId)
@@ -791,8 +773,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const providerChanged =
 						modelInput !== undefined &&
 						isAgentHarness(head.harness) &&
-						providerForModel(head.harness, head.model_id) !==
-							providerForModel(harness, submittedModel.id)
+						providerForModel(head.model_id) !== providerForModel(submittedModel.id)
 					const credentialId =
 						submittedModel.provider_credential_id === undefined
 							? providerChanged || head.provider_credential_id === ""
@@ -820,7 +801,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						if (toolsInput === undefined) {
 							yield* toolsetsNameServers(savedTools, serverNames)
 						}
-						resolvedModel = yield* validateExecution(harness, model, workspaceId, {
+						resolvedModel = yield* validateExecution(model, workspaceId, {
 							autoResolveCredential:
 								modelInput !== undefined &&
 								submittedModel.provider_credential_id === undefined &&
@@ -834,7 +815,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 									yield* imported(toolsInput, serverNames, savedTools),
 									serverNames,
 								)
-					yield* validateManagedModelTool(harness, resolvedModel, tools?.tools ?? savedTools)
 					yield* validateBuiltinToolset(repliesOnly, tools?.tools ?? savedTools)
 					const nextName = named.name ?? head.name
 					const nextModel = storedModel(resolvedModel)

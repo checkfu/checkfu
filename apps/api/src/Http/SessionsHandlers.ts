@@ -35,13 +35,7 @@ import type {
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
-import {
-	harnessModelProvider,
-	managedModelToolConflict,
-	resolveHarnessModel,
-	supportsHarnessModel,
-	MAX_MODEL_ID_LENGTH,
-} from "@checkfu/pi/providers"
+import { MAX_MODEL_ID_LENGTH, resolveModelSpecifier } from "@checkfu/pi/providers"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import { conversationName, subagentCredentialConflict } from "@checkfu/pi/session-protocol"
 import { subagentAgentOf } from "../Harness/Subagents.ts"
@@ -120,7 +114,6 @@ import type { ListingOrder } from "@checkfu/domain/Listing"
 import {
 	NO_MCP_SERVER_CREDENTIALS,
 	decodeMcpServerCredentials,
-	harnessTools,
 	openApiServers,
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
@@ -131,7 +124,6 @@ import {
 	declaredTools,
 	toolsetsNameServers,
 	validateBuiltinToolset,
-	validateManagedModelTool,
 } from "./AgentToolInputs.ts"
 import { fileResource } from "./FileResources.ts"
 import { makeSessionInputs, repositoryName, withAgentSkills } from "./SessionInputs.ts"
@@ -1187,7 +1179,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (tools === undefined || asked.tools === undefined) {
 					yield* toolsetsNameServers(effective, names)
 				}
-				yield* validateManagedModelTool(selectedHarness, { id: modelId }, effective)
 				yield* validateBuiltinToolset(agent.replies_only, effective)
 				return {
 					...(servers === undefined ? {} : { mcp_servers: servers }),
@@ -1309,24 +1300,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			modelId: string,
 			agent: AgentVersionSnapshot,
 			workspaceId: WorkspaceId,
-			tools: ReadonlyArray<AgentTool> = agent.tools,
 		) =>
 			Effect.gen(function* () {
-				const resolved = resolveHarnessModel(selectedHarness, modelId, customProviders)
-				if (
-					modelId.length > MAX_MODEL_ID_LENGTH ||
-					resolved === null ||
-					!supportsHarnessModel(selectedHarness, resolved, customProviders)
-				) {
+				const resolved = resolveModelSpecifier(modelId, { customProviders })
+				if (modelId.length > MAX_MODEL_ID_LENGTH || resolved === null) {
 					return yield* reject(
 						400,
 						`Harness "${selectedHarness}" does not support model "${modelId}".`,
 					)
-				}
-				const declared = harnessTools(tools)
-				const conflict = managedModelToolConflict(selectedHarness, modelId, declared.length > 0)
-				if (conflict !== undefined) {
-					return yield* reject(400, conflict)
 				}
 				const credentialId = agent.model.provider_credential_id
 				if (selectedHarness === "pi" && agent.subagents !== null) {
@@ -1359,16 +1340,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									ProviderCredentialId.make(credentialId),
 									workspaceId,
 								)
-					if (
-						credential === null ||
-						credential.provider !==
-							harnessModelProvider(
-								selectedHarness,
-								resolved.provider,
-								resolved.modelId,
-								customProviders,
-							)
-					) {
+					if (credential === null || credential.provider !== resolved.provider) {
 						return yield* reject(
 							400,
 							"Choose a model that uses the Agent's active provider credential.",
@@ -1799,13 +1771,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						if (!isAgentHarness(pinnedReady.harness)) {
 							return yield* reject(400, `Agent ${agentId} has no available harness.`)
 						}
-						yield* checkRuntime(
-							pinnedReady.harness,
-							overrideModel.id,
-							pinnedReady,
-							workspaceId,
-							sessionToolConfiguration(pinnedReady, given.overrides).tools,
-						)
+						yield* checkRuntime(pinnedReady.harness, overrideModel.id, pinnedReady, workspaceId)
 					}
 					let initialImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
 					if (imageCount > 0) {
@@ -2166,13 +2132,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (agent.subagents !== null && selectedHarness !== "pi") {
 						return yield* reject(409, "This Session uses subagents, which require the Pi harness.")
 					}
-					yield* checkRuntime(
-						selectedHarness,
-						model.id,
-						agent,
-						workspaceId,
-						sessionToolConfiguration(agent, decodeSessionOverrides(current.overrides)).tools,
-					)
+					yield* checkRuntime(selectedHarness, model.id, agent, workspaceId)
 					if (
 						current.runtime?.harness === selectedHarness &&
 						current.runtime.model.id === model.id
