@@ -4,7 +4,6 @@ import { MAX_PARALLEL_CHILDREN } from "../src/Session/SessionState.ts"
 import { MAX_INLINE_TOOL_RESULT_BYTES, makeSessionStore } from "../src/Session/SessionStore.ts"
 import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
 import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
-import type { UsageSettlementItem } from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("SessionDO SQLite store", () => {
@@ -215,14 +214,37 @@ describe("SessionDO SQLite store", () => {
 					}
 					tenant.syncSessionStatus(payload)
 				} else {
-					const payload = JSON.parse(item.payloadJson) as UsageSettlementItem
-					tenant.settleUsageBatch([payload])
+					const payload = JSON.parse(item.payloadJson) as {
+						readonly requestId: string
+						readonly sessionId: string
+						readonly agentId: string
+						readonly model: string
+						readonly inputTokens: number
+						readonly outputTokens: number
+						readonly costMicroUsd: number | null
+						readonly settledAt: number
+					}
+					tenant.recordUsageLedgerRow({
+						id: payload.requestId,
+						workspace_id: "t_acme",
+						session_id: payload.sessionId,
+						agent_id: payload.agentId,
+						model: payload.model,
+						input_tokens: payload.inputTokens,
+						output_tokens: payload.outputTokens,
+						total_tokens: payload.inputTokens + payload.outputTokens,
+						cost_micro_usd: payload.costMicroUsd ?? 0,
+						occurred_at_ms: payload.settledAt,
+					})
 				}
 			}, clock + 100)
 			expect(flushed.flushed).toBe(2)
 			expect(flushed.remaining).toBe(0)
 			expect(tenant.getSessionIndex("sess_parent")).toMatchObject({ status: "running", turn: 1 })
-			expect(tenant.usageTotals()).toMatchObject({ requests: 1, costMicroUsd: 250 })
+			expect(tenant.listUsageLedgerRows({ workspace_id: "t_acme" }).totals).toMatchObject({
+				requests: 1,
+				cost_micro_usd: 250,
+			})
 		} finally {
 			sessionDb.close()
 			tenantDb.close()

@@ -165,4 +165,14 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"DROP TABLE IF EXISTS erasure_jobs",
 		],
 	},
+	{
+		version: 9,
+		name: "drop_dead_v1_usage_and_budget_tables",
+		statements: [
+			"DROP TABLE IF EXISTS budgets",
+			"DROP TABLE IF EXISTS usage_settled_ids",
+			"DROP TABLE IF EXISTS usage_daily",
+			"DROP TABLE IF EXISTS usage_session_daily",
+		],
+	},
 ]

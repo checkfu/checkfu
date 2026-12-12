@@ -218,10 +218,6 @@ const makeTenantClientLayer = <E, R>(
 						call("syncSessionStatus", (s) => s.syncSessionStatus(input)),
 					listSessionsIndex: (options) =>
 						call("listSessionsIndex", (s) => s.listSessionsIndex(options)),
-					putBudget: (input) => call("putBudget", (s) => s.putBudget(input)),
-					isBlockedByBudget: (input) =>
-						call("isBlockedByBudget", (s) => s.isBlockedByBudget(input)),
-					settleUsageBatch: (items) => call("settleUsageBatch", (s) => s.settleUsageBatch(items)),
 					appendAuditEvent: (input) => call("appendAuditEvent", (s) => s.appendAuditEvent(input)),
 					listAuditEvents: (options) => call("listAuditEvents", (s) => s.listAuditEvents(options)),
 					recordListingRows: (rows, mounts) =>
@@ -584,9 +580,6 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().findActiveSessionByReuseKey(reuseKey)),
 			syncSessionStatus: (input) => Effect.sync(() => s().syncSessionStatus(input)),
 			listSessionsIndex: (options) => Effect.sync(() => s().listSessionsIndex(options)),
-			putBudget: (input) => Effect.sync(() => s().putBudget(input)),
-			isBlockedByBudget: (input) => Effect.sync(() => s().isBlockedByBudget(input)),
-			settleUsageBatch: (items) => Effect.sync(() => s().settleUsageBatch(items)),
 			appendAuditEvent: (input) => Effect.sync(() => s().appendAuditEvent(input)),
 			listAuditEvents: (options) => Effect.sync(() => s().listAuditEvents(options)),
 			recordListingRows: (rows, mounts) => Effect.sync(() => s().recordListingRows(rows, mounts)),

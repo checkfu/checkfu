@@ -18,7 +18,6 @@ export * from "./TenantResourceStore.ts"
 export * from "./TenantVaultStore.ts"
 
 export const AUDIT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
-export const RUNAWAY_BUDGET_MULTIPLIER = 2
 export const TENANT_KEY_PREFIX = "cfk_"
 
 export interface ParsedTenantApiKey {
@@ -304,41 +303,6 @@ export interface ApiKeyRecord {
 	readonly createdAt: number
 }
 
-export interface UsageSettlementItem {
-	readonly requestId: string
-	readonly sessionId: string
-	readonly agentId: string
-	readonly model: string
-	readonly inputTokens: number
-	readonly outputTokens: number
-	readonly costMicroUsd: number | null
-	readonly settledAt: number
-}
-
-export interface BudgetRecord {
-	readonly id: string
-	readonly scopeKind: "workspace" | "agent" | "session"
-	readonly scopeResourceId: string
-	readonly metric: "cost_micro_usd" | "total_tokens"
-	readonly windowKind: "daily" | "monthly" | "lifetime"
-	readonly periodKey: string
-	readonly periodOrder: number
-	readonly hardLimit: number
-	readonly spentUnits: number
-	readonly action: "block" | "alert"
-	readonly status: "active" | "paused" | "archived"
-	readonly createdAt: number
-	readonly updatedAt: number
-}
-
-export interface UsageSettlementOutcome {
-	readonly appliedCount: number
-	readonly deduplicatedCount: number
-	readonly blockedBudgetIds: ReadonlyArray<string>
-	readonly runawayBudgetIds: ReadonlyArray<string>
-	readonly sessionsToStop: ReadonlyArray<string>
-}
-
 export interface AuditEventRecord {
 	readonly seq: number
 	readonly id: string
@@ -353,26 +317,6 @@ export interface AuditEventRecord {
 export interface PageResult<T> {
 	readonly data: ReadonlyArray<T>
 	readonly nextCursor: string | null
-}
-
-const dateKeyOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
-
-interface PeriodKey {
-	readonly key: string
-	readonly order: number
-}
-
-const periodKeyForWindow = (windowKind: BudgetRecord["windowKind"], nowMs: number): PeriodKey => {
-	if (windowKind === "lifetime") {
-		return { key: "lifetime", order: 0 }
-	}
-	const iso = new Date(nowMs).toISOString()
-	if (windowKind === "daily") {
-		const key = iso.slice(0, 10)
-		return { key, order: Number(key.replaceAll("-", "")) }
-	}
-	const key = iso.slice(0, 7)
-	return { key, order: Number(key.replaceAll("-", "")) }
 }
 
 const encodeCursor = (createdAt: number, id: string): string => `${createdAt}:${id}`
@@ -444,29 +388,6 @@ const decodeApiKey = (row: SqlRow): ApiKeyRecord => ({
 	lastUsedAt: rowNullableNumber(row, "last_used_at"),
 	createdAt: rowNumber(row, "created_at"),
 })
-
-const decodeBudget = (row: SqlRow): BudgetRecord => {
-	const scopeKind = rowString(row, "scope_kind")
-	const metric = rowString(row, "metric")
-	const windowKind = rowString(row, "window_kind")
-	const action = rowString(row, "action")
-	const status = rowString(row, "status")
-	return {
-		id: rowString(row, "id"),
-		scopeKind: scopeKind === "agent" || scopeKind === "session" ? scopeKind : "workspace",
-		scopeResourceId: rowString(row, "scope_resource_id"),
-		metric: metric === "total_tokens" ? "total_tokens" : "cost_micro_usd",
-		windowKind: windowKind === "daily" || windowKind === "monthly" ? windowKind : "lifetime",
-		periodKey: rowString(row, "period_key"),
-		periodOrder: rowNumber(row, "period_order"),
-		hardLimit: rowNumber(row, "hard_limit"),
-		spentUnits: rowNumber(row, "spent_units"),
-		action: action === "alert" ? "alert" : "block",
-		status: status === "paused" || status === "archived" ? status : "active",
-		createdAt: rowNumber(row, "created_at"),
-		updatedAt: rowNumber(row, "updated_at"),
-	}
-}
 
 const decodeAuditEvent = (row: SqlRow): AuditEventRecord => ({
 	seq: rowNumber(row, "seq"),
@@ -967,245 +888,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			data: items,
 			nextCursor: hasMore && last !== undefined ? encodeCursor(last.createdAt, last.id) : null,
 		}
-	}
-
-	// --- Budgets & Idempotent Usage Settlement ---
-	const putBudget = (input: {
-		readonly id: string
-		readonly scopeKind: BudgetRecord["scopeKind"]
-		readonly scopeResourceId: string
-		readonly metric: BudgetRecord["metric"]
-		readonly windowKind: BudgetRecord["windowKind"]
-		readonly hardLimit: number
-		readonly action: BudgetRecord["action"]
-		readonly status?: BudgetRecord["status"]
-	}): BudgetRecord => {
-		const ts = now()
-		const period = periodKeyForWindow(input.windowKind, ts)
-		const status = input.status ?? "active"
-		sql.exec(
-			"INSERT INTO budgets (id, scope_kind, scope_resource_id, metric, window_kind, period_key, period_order, hard_limit, spent_units, action, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET hard_limit = excluded.hard_limit, action = excluded.action, status = excluded.status, updated_at = excluded.updated_at",
-			input.id,
-			input.scopeKind,
-			input.scopeResourceId,
-			input.metric,
-			input.windowKind,
-			period.key,
-			period.order,
-			input.hardLimit,
-			input.action,
-			status,
-			ts,
-			ts,
-		)
-		const row = sqlOne(
-			sql,
-			"SELECT id, scope_kind, scope_resource_id, metric, window_kind, period_key, period_order, hard_limit, spent_units, action, status, created_at, updated_at FROM budgets WHERE id = ?",
-			input.id,
-		)
-		if (row === undefined) {
-			throw new Error(`Budget ${input.id} missing after insert`)
-		}
-		return decodeBudget(row)
-	}
-
-	const listActiveBudgets = (): ReadonlyArray<BudgetRecord> =>
-		sqlAll(
-			sql,
-			"SELECT id, scope_kind, scope_resource_id, metric, window_kind, period_key, period_order, hard_limit, spent_units, action, status, created_at, updated_at FROM budgets WHERE status = 'active' ORDER BY created_at ASC, id ASC",
-		).map(decodeBudget)
-
-	const isBlockedByBudget = (input: {
-		readonly agentId: string
-		readonly sessionId: string
-		readonly nowMs?: number
-	}): boolean => {
-		const ts = input.nowMs ?? now()
-		for (const budget of listActiveBudgets()) {
-			if (budget.action !== "block") {
-				continue
-			}
-			const applies =
-				budget.scopeKind === "workspace" ||
-				(budget.scopeKind === "agent" && budget.scopeResourceId === input.agentId) ||
-				(budget.scopeKind === "session" && budget.scopeResourceId === input.sessionId)
-			if (!applies) {
-				continue
-			}
-			const period = periodKeyForWindow(budget.windowKind, ts)
-			const effectiveSpent =
-				budget.windowKind === "lifetime" || budget.periodKey === period.key ? budget.spentUnits : 0
-			if (effectiveSpent >= budget.hardLimit) {
-				return true
-			}
-		}
-		return false
-	}
-
-	const settleUsageBatch = (items: ReadonlyArray<UsageSettlementItem>): UsageSettlementOutcome => {
-		if (items.length === 0) {
-			return {
-				appliedCount: 0,
-				deduplicatedCount: 0,
-				blockedBudgetIds: [],
-				runawayBudgetIds: [],
-				sessionsToStop: [],
-			}
-		}
-		return sql.transaction(() => {
-			let appliedCount = 0
-			let deduplicatedCount = 0
-			const blockedBudgetIds = new Set<string>()
-			const runawayBudgetIds = new Set<string>()
-			const sessionsToStop = new Set<string>()
-			const budgets = listActiveBudgets()
-
-			for (const item of items) {
-				const already = sqlOne(
-					sql,
-					"SELECT request_id FROM usage_settled_ids WHERE request_id = ?",
-					item.requestId,
-				)
-				if (already !== undefined) {
-					deduplicatedCount += 1
-					continue
-				}
-				sql.exec(
-					"INSERT INTO usage_settled_ids (request_id, session_id, settled_at) VALUES (?, ?, ?)",
-					item.requestId,
-					item.sessionId,
-					item.settledAt,
-				)
-				appliedCount += 1
-
-				const dateKey = dateKeyOf(item.settledAt)
-				const totalTokens = item.inputTokens + item.outputTokens
-				const cost = item.costMicroUsd ?? 0
-				const unpriced = item.costMicroUsd === null ? 1 : 0
-
-				sql.exec(
-					"INSERT INTO usage_daily (date_key, agent_id, model, requests, input_tokens, output_tokens, total_tokens, cost_micro_usd, unpriced_requests, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?) ON CONFLICT(date_key, agent_id, model) DO UPDATE SET requests = requests + 1, input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens, total_tokens = total_tokens + excluded.total_tokens, cost_micro_usd = cost_micro_usd + excluded.cost_micro_usd, unpriced_requests = unpriced_requests + excluded.unpriced_requests, updated_at = excluded.updated_at",
-					dateKey,
-					item.agentId,
-					item.model,
-					item.inputTokens,
-					item.outputTokens,
-					totalTokens,
-					cost,
-					unpriced,
-					item.settledAt,
-				)
-				sql.exec(
-					"INSERT INTO usage_session_daily (date_key, session_id, agent_id, requests, total_tokens, cost_micro_usd, unpriced_requests, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT(date_key, session_id) DO UPDATE SET requests = requests + 1, total_tokens = total_tokens + excluded.total_tokens, cost_micro_usd = cost_micro_usd + excluded.cost_micro_usd, unpriced_requests = unpriced_requests + excluded.unpriced_requests, updated_at = excluded.updated_at",
-					dateKey,
-					item.sessionId,
-					item.agentId,
-					totalTokens,
-					cost,
-					unpriced,
-					item.settledAt,
-				)
-
-				for (const budget of budgets) {
-					const applies =
-						budget.scopeKind === "workspace" ||
-						(budget.scopeKind === "agent" && budget.scopeResourceId === item.agentId) ||
-						(budget.scopeKind === "session" && budget.scopeResourceId === item.sessionId)
-					if (!applies) {
-						continue
-					}
-					const delta = budget.metric === "total_tokens" ? totalTokens : cost
-					if (delta <= 0) {
-						continue
-					}
-					const period = periodKeyForWindow(budget.windowKind, item.settledAt)
-					const currentRow = sqlOne(
-						sql,
-						"SELECT period_key, period_order, spent_units FROM budgets WHERE id = ?",
-						budget.id,
-					)
-					if (currentRow === undefined) {
-						continue
-					}
-					const curOrder = rowNumber(currentRow, "period_order")
-					const curKey = rowString(currentRow, "period_key")
-					if (budget.windowKind !== "lifetime" && period.order < curOrder) {
-						continue
-					}
-					const nextSpent =
-						budget.windowKind === "lifetime" || curKey === period.key
-							? rowNumber(currentRow, "spent_units") + delta
-							: delta
-					sql.exec(
-						"UPDATE budgets SET period_key = ?, period_order = ?, spent_units = ?, updated_at = ? WHERE id = ?",
-						period.key,
-						period.order,
-						nextSpent,
-						item.settledAt,
-						budget.id,
-					)
-					if (budget.action === "block" && nextSpent >= budget.hardLimit) {
-						blockedBudgetIds.add(budget.id)
-						const isRunaway =
-							budget.hardLimit <= 0
-								? nextSpent > 0
-								: nextSpent >= budget.hardLimit * RUNAWAY_BUDGET_MULTIPLIER
-						if (isRunaway) {
-							runawayBudgetIds.add(budget.id)
-							// Identify all active sessions covered by this exhausted budget so TenantDO pushes stops.
-							const activeRows =
-								budget.scopeKind === "session"
-									? sqlAll(
-											sql,
-											"SELECT id FROM sessions_index WHERE id = ? AND archived = 0 AND status = 'running'",
-											budget.scopeResourceId,
-										)
-									: budget.scopeKind === "agent"
-										? sqlAll(
-												sql,
-												"SELECT id FROM sessions_index WHERE agent_id = ? AND archived = 0 AND status = 'running'",
-												budget.scopeResourceId,
-											)
-										: sqlAll(
-												sql,
-												"SELECT id FROM sessions_index WHERE archived = 0 AND status = 'running'",
-											)
-							for (const active of activeRows) {
-								sessionsToStop.add(rowString(active, "id"))
-							}
-						}
-					}
-				}
-			}
-
-			return {
-				appliedCount,
-				deduplicatedCount,
-				blockedBudgetIds: [...blockedBudgetIds],
-				runawayBudgetIds: [...runawayBudgetIds],
-				sessionsToStop: [...sessionsToStop],
-			}
-		})
-	}
-
-	const usageTotals = (): {
-		readonly requests: number
-		readonly totalTokens: number
-		readonly costMicroUsd: number
-		readonly unpricedRequests: number
-	} => {
-		const row = sqlOne(
-			sql,
-			"SELECT COALESCE(SUM(requests), 0) AS requests, COALESCE(SUM(total_tokens), 0) AS total_tokens, COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd, COALESCE(SUM(unpriced_requests), 0) AS unpriced_requests FROM usage_daily",
-		)
-		return row === undefined
-			? { requests: 0, totalTokens: 0, costMicroUsd: 0, unpricedRequests: 0 }
-			: {
-					requests: rowNumber(row, "requests"),
-					totalTokens: rowNumber(row, "total_tokens"),
-					costMicroUsd: rowNumber(row, "cost_micro_usd"),
-					unpricedRequests: rowNumber(row, "unpriced_requests"),
-				}
 	}
 
 	// --- Retention-Capped Audit Events (30 d) ---
@@ -1739,11 +1421,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		archiveSessionIndex,
 		deleteSessionIndex,
 		listSessionsIndex,
-		putBudget,
-		listActiveBudgets,
-		isBlockedByBudget,
-		settleUsageBatch,
-		usageTotals,
 		appendAuditEvent,
 		listAuditEvents,
 		pruneAuditEvents,

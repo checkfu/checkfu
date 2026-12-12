@@ -134,89 +134,80 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
-	it("handles 50 concurrent session settlements idempotently and identifies runaway sessions at 2x budget", () => {
+	it("handles 50 concurrent workspace budget spend settlements idempotently and flags 2x runaway", () => {
 		const { sql, close } = makeTestDoSql()
 		const baseNow = Date.UTC(2026, 11, 11, 12, 0, 0)
+		const scope = {
+			workspace_id: "ws_fanin",
+			agent_id: "agnt_1",
+			session_id: "sess_fan_0",
+			now_ms: baseNow,
+		}
 		try {
 			const store = makeTenantStore(sql, () => baseNow)
-			const env = store.ensureDefaultEnvironment("ws_fanin")
-			store.putBudget({
-				id: "bdg_workspace",
-				scopeKind: "workspace",
-				scopeResourceId: "ws_fanin",
-				metric: "cost_micro_usd",
-				windowKind: "daily",
-				hardLimit: 1000,
-				action: "block",
-			})
-
-			for (let i = 0; i < 50; i += 1) {
-				store.createSessionIndex({
-					id: `sess_fan_${i}`,
-					agentId: "agnt_1",
-					environmentId: env.id,
-				})
-				store.syncSessionStatus({
-					sessionId: `sess_fan_${i}`,
-					status: "running",
-					turn: 1,
-					syncedAt: baseNow + 1,
-				})
-			}
-
-			// First 25 sessions settle 30 micro_usd each -> 750 < 1000 limit (not blocked).
-			const batch1 = Array.from({ length: 25 }, (_, i) => ({
-				requestId: `req_${i}`,
-				sessionId: `sess_fan_${i}`,
-				agentId: "agnt_1",
-				model: "anthropic/claude-sonnet-4-5",
-				inputTokens: 100,
-				outputTokens: 50,
-				costMicroUsd: 30,
-				settledAt: baseNow + 10 + i,
-			}))
-			const r1 = store.settleUsageBatch(batch1)
-			expect(r1).toEqual({
-				appliedCount: 25,
-				deduplicatedCount: 0,
-				blockedBudgetIds: [],
-				runawayBudgetIds: [],
-				sessionsToStop: [],
-			})
 			expect(
-				store.isBlockedByBudget({ agentId: "agnt_1", sessionId: "sess_fan_0", nowMs: baseNow }),
-			).toBe(false)
-
-			// Replaying batch1 is 100% idempotent (zero double-counting).
-			const replay = store.settleUsageBatch(batch1)
-			expect(replay.appliedCount).toBe(0)
-			expect(replay.deduplicatedCount).toBe(25)
-
-			// Next 25 sessions settle 60 micro_usd each -> total 750 + 1500 = 2250 >= 2x (2000) -> blocked + runaway stop signal for all 50 active sessions!
-			const batch2 = Array.from({ length: 25 }, (_, i) => ({
-				requestId: `req_${25 + i}`,
-				sessionId: `sess_fan_${25 + i}`,
-				agentId: "agnt_1",
-				model: "anthropic/claude-sonnet-4-5",
-				inputTokens: 200,
-				outputTokens: 100,
-				costMicroUsd: 60,
-				settledAt: baseNow + 100 + i,
-			}))
-			const r2 = store.settleUsageBatch(batch2)
-			expect(r2.appliedCount).toBe(25)
-			expect(r2.blockedBudgetIds).toEqual(["bdg_workspace"])
-			expect(r2.runawayBudgetIds).toEqual(["bdg_workspace"])
-			expect(r2.sessionsToStop).toHaveLength(50)
-			expect(store.usageTotals()).toEqual({
-				requests: 50,
-				totalTokens: 25 * 150 + 25 * 300,
-				costMicroUsd: 2250,
-				unpricedRequests: 0,
-			})
-			expect(
-				store.isBlockedByBudget({ agentId: "agnt_1", sessionId: "sess_fan_0", nowMs: baseNow }),
+				store.createWorkspaceBudget({
+					id: "bdg_workspace",
+					workspace_id: "ws_fanin",
+					name: "Daily workspace spend",
+					scope_kind: "workspace",
+					scope_resource_id: "",
+					metric: "total_spend_micro_usd",
+					window_kind: "daily",
+					soft_limit: 500,
+					hard_limit: 1000,
+					action: "block",
+					period_key: "2026-12-11",
+					now_ms: baseNow,
+				}).ok,
 			).toBe(true)
+
+			const settle = (
+				offset: number,
+				count: number,
+				cost: number,
+				inTok: number,
+				outTok: number,
+				at: number,
+			) =>
+				Array.from({ length: count }, (_, i) => {
+					const idx = offset + i
+					const applied = store.recordWorkspaceBudgetSpend({
+						budget_id: "bdg_workspace",
+						workspace_id: "ws_fanin",
+						request_id: `req_${idx}`,
+						period_key: "2026-12-11",
+						delta_units: cost,
+						now_ms: at + i,
+					})
+					store.recordUsageLedgerRow({
+						id: `req_${idx}`,
+						workspace_id: "ws_fanin",
+						session_id: `sess_fan_${idx}`,
+						agent_id: "agnt_1",
+						model: "anthropic/claude-sonnet-4-5",
+						input_tokens: inTok,
+						output_tokens: outTok,
+						total_tokens: inTok + outTok,
+						cost_micro_usd: cost,
+						occurred_at_ms: at + i,
+					})
+					return applied
+				})
+
+			expect(settle(0, 25, 30, 100, 50, baseNow + 10).every(Boolean)).toBe(true)
+			expect(store.isBlockedByWorkspaceBudget(scope)).toBe(false)
+			expect(settle(0, 25, 30, 100, 50, baseNow + 50).some(Boolean)).toBe(false)
+			expect(settle(25, 25, 60, 200, 100, baseNow + 100).every(Boolean)).toBe(true)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_fanin" }).totals).toEqual({
+				requests: 50,
+				input_tokens: 7500,
+				output_tokens: 3750,
+				total_tokens: 11_250,
+				cost_micro_usd: 2250,
+			})
+			expect(store.isBlockedByWorkspaceBudget(scope)).toBe(true)
+			expect(store.isRunawayOverWorkspaceBudget(scope)).toBe(true)
 		} finally {
 			close()
 		}
