@@ -1029,6 +1029,13 @@ const serializeStoredEventRow = (
 				...(parsed.evaluated_permission === undefined
 					? {}
 					: { evaluated_permission: parsed.evaluated_permission }),
+				...(parsed.permission_source === undefined
+					? {}
+					: { permission_source: parsed.permission_source }),
+				...(parsed.tool_title === undefined ? {} : { tool_title: parsed.tool_title }),
+				...(parsed.tool_annotations === undefined
+					? {}
+					: { tool_annotations: parsed.tool_annotations }),
 				...(parsed.display === undefined ? {} : { display: parsed.display }),
 				...(parsed.result === undefined ? {} : { result: parsed.result }),
 				...(parsed.deny_message === undefined ? {} : { deny_message: parsed.deny_message }),
@@ -1180,6 +1187,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				const snapshot = yield* runner.getSession(id, workspaceId)
 				if (snapshot === null || snapshot.workspace_id !== workspaceId) {
 					return yield* reject(404, `Session ${id} not found.`)
+				}
+				if (snapshot.status === "running") {
+					yield* runner.ensureTurnActive(id, workspaceId)
 				}
 				return snapshot
 			})

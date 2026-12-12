@@ -31,6 +31,11 @@ const hasActiveWorkerRequest = (ctx: Cloudflare.WorkerExecutionContext["Service"
 	}
 }
 
+export const isInsideWorkerRequest: Effect.Effect<boolean> = Effect.gen(function* () {
+	const ctx = yield* Cloudflare.WorkerExecutionContext
+	return hasActiveWorkerRequest(ctx)
+}).pipe(Effect.catchDefect(() => Effect.succeed(false)))
+
 export const retainInWorkerContext = (effect: Effect.Effect<void>): Effect.Effect<void> =>
 	Effect.gen(function* () {
 		const ctx = yield* Cloudflare.WorkerExecutionContext

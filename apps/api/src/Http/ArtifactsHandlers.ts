@@ -613,22 +613,31 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 			readonly occurred_at: number
 		}) =>
 			Effect.gen(function* () {
-				if (webhookEvents === undefined) {
-					return
-				}
 				const eventId =
 					input.event_id ??
 					`evt_artifact_${input.resource_id}_${(yield* random.uuidV4()).slice(0, 8)}`
-				yield* webhookEvents
-					.publish({
-						event_id: eventId,
-						event_type: input.event_type,
-						resource_type: "artifact",
-						resource_id: input.resource_id,
-						workspace_id: input.workspace_id,
-						occurred_at: input.occurred_at,
+				if (webhookEvents !== undefined) {
+					yield* webhookEvents
+						.publish({
+							event_id: eventId,
+							event_type: input.event_type,
+							resource_type: "artifact",
+							resource_id: input.resource_id,
+							workspace_id: input.workspace_id,
+							occurred_at: input.occurred_at,
+						})
+						.pipe(Effect.ignore)
+				}
+				if (automationExecutor !== undefined) {
+					yield* automationExecutor.dispatchPlatformEvent({
+						workspaceId: input.workspace_id,
+						eventId,
+						eventType: input.event_type,
+						resourceId: input.resource_id,
+						resourceType: "artifact",
+						occurredAt: input.occurred_at,
 					})
-					.pipe(Effect.ignore)
+				}
 			})
 		const scheduleBackgroundPurge = (workspaceId: WorkspaceId, id: ArtifactId) => {
 			const retryLoop = Effect.gen(function* () {
@@ -902,16 +911,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						workspace_id: workspaceId,
 						occurred_at: created.artifact.created_at,
 					})
-					if (automationExecutor !== undefined) {
-						yield* automationExecutor.dispatchPlatformEvent({
-							workspaceId,
-							eventId: `evt_artifact_${id}_${created.artifact.version}`,
-							eventType: "artifact.created",
-							resourceId: id,
-							resourceType: "artifact",
-							occurredAt: created.artifact.created_at,
-						})
-					}
 					return yield* createdArtifact(id, created.artifact, built).pipe(
 						orCommitted(retryAfterCommit(`Artifact ${id} could not be read back.`)),
 					)
@@ -1247,16 +1246,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						workspace_id: workspaceId,
 						occurred_at: added.artifact.updated_at,
 					})
-					if (automationExecutor !== undefined) {
-						yield* automationExecutor.dispatchPlatformEvent({
-							workspaceId,
-							eventId: `evt_artifact_${id}_${added.artifact.version}`,
-							eventType: "artifact.version_added",
-							resourceId: id,
-							resourceType: "artifact",
-							occurredAt: added.artifact.updated_at,
-						})
-					}
 					const result = yield* loadVersion(id, added.artifact.version, workspaceId, built).pipe(
 						orCommitted(
 							retryAfterCommit(

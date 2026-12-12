@@ -837,7 +837,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	}): SessionIndexRecord => {
 		const ts = now()
 		sql.exec(
-			"INSERT INTO sessions_index (id, agent_id, environment_id, status, turn, title, archived, reuse_key, metadata_json, created_at, updated_at, last_status_sync_at) VALUES (?, ?, ?, 'idle', 0, ?, 0, ?, ?, ?, ?, ?)",
+			"INSERT OR IGNORE INTO sessions_index (id, agent_id, environment_id, status, turn, title, archived, reuse_key, metadata_json, created_at, updated_at, last_status_sync_at) VALUES (?, ?, ?, 'idle', 0, ?, 0, ?, ?, ?, ?, ?)",
 			input.id,
 			input.agentId,
 			input.environmentId,
@@ -848,20 +848,22 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			ts,
 			ts,
 		)
-		return {
-			id: input.id,
-			agentId: input.agentId,
-			environmentId: input.environmentId,
-			status: "idle",
-			turn: 0,
-			title: input.title ?? null,
-			archived: false,
-			reuseKey: input.reuseKey ?? null,
-			metadataJson: input.metadataJson ?? "{}",
-			createdAt: ts,
-			updatedAt: ts,
-			lastStatusSyncAt: ts,
-		}
+		return (
+			getSessionIndex(input.id) ?? {
+				id: input.id,
+				agentId: input.agentId,
+				environmentId: input.environmentId,
+				status: "idle",
+				turn: 0,
+				title: input.title ?? null,
+				archived: false,
+				reuseKey: input.reuseKey ?? null,
+				metadataJson: input.metadataJson ?? "{}",
+				createdAt: ts,
+				updatedAt: ts,
+				lastStatusSyncAt: ts,
+			}
+		)
 	}
 
 	const getSessionIndex = (id: string): SessionIndexRecord | null => {

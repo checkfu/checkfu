@@ -3518,6 +3518,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						scheduleCron: config.scheduleCron,
 					})
 					yield* autoStub.patchDetails({ archived_at: nowMs })
+					yield* tenant.clearAutomationResourceRefs(config.automationId).pipe(Effect.ignore)
 					yield* tenant
 						.recordListingRows(
 							[

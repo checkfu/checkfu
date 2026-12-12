@@ -254,6 +254,38 @@ const decodeIdleTurnPayload = Schema.decodeUnknownOption(IdleTurnPayload)
 
 const decisionFeedbackKey = (id: AutomationId, node: string): string => `${id}:${node}`
 
+const collectAutomationResourceRefs = (
+	agentId: string | null,
+	environmentId: string | null,
+	graph: AutomationGraph,
+) => {
+	const agentIds = new Set<string>()
+	const environmentIds = new Set<string>()
+	if (agentId !== null && agentId !== "") {
+		agentIds.add(agentId)
+	}
+	if (environmentId !== null && environmentId !== "") {
+		environmentIds.add(environmentId)
+	}
+	for (const step of Object.values(graph.nodes)) {
+		const node = step.type === "each" ? step.do : step
+		if (node.type === "agent") {
+			if (node.agent?.id !== undefined && node.agent.id !== "") {
+				agentIds.add(node.agent.id)
+			}
+			if (node.environment_id !== undefined && node.environment_id !== "") {
+				environmentIds.add(node.environment_id)
+			}
+		} else if (node.type === "sessions" && node.agent_id !== undefined && node.agent_id !== "") {
+			agentIds.add(node.agent_id)
+		}
+	}
+	return {
+		agent_ids: Array.from(agentIds),
+		environment_ids: Array.from(environmentIds),
+	}
+}
+
 export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (handlers) =>
 	Effect.gen(function* () {
 		const automations = yield* AutomationClient
@@ -331,6 +363,36 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				const [details, stats] = yield* Effect.all([stub.getDetails(), readAutomationStats(stub)])
 				return { config, details, stats }
 			})
+
+		const claimAutomationResources = Effect.fnUntraced(function* (
+			workspaceId: WorkspaceId,
+			automationId: AutomationId,
+			agentId: string | null,
+			environmentId: string | null,
+			graph: AutomationGraph,
+			allowArchived: boolean = false,
+		) {
+			const refs = collectAutomationResourceRefs(agentId, environmentId, graph)
+			const claimed = yield* tenants.forTenant(workspaceId).claimAutomationResourceRefs({
+				automation_id: automationId,
+				workspace_id: workspaceId,
+				agent_ids: refs.agent_ids,
+				environment_ids: refs.environment_ids,
+				allow_archived: allowArchived,
+			})
+			switch (claimed.status) {
+				case "ok":
+					return
+				case "agent_not_found":
+					return yield* rejectUnavailableReference(404, `Agent ${claimed.id} not found.`)
+				case "agent_archived":
+					return yield* rejectUnavailableReference(409, `Agent ${claimed.id} is archived.`)
+				case "environment_not_found":
+					return yield* rejectUnavailableReference(404, "Environment does not exist.")
+				case "environment_archived":
+					return yield* rejectUnavailableReference(409, `Environment ${claimed.id} is archived.`)
+			}
+		})
 
 		const validateAgentAndEnvironment = Effect.fnUntraced(function* (
 			workspaceId: WorkspaceId,
@@ -1240,6 +1302,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				),
 			)
 
+			yield* claimAutomationResources(
+				workspace_id,
+				id,
+				definition.agent_id || null,
+				definition.environment_id || null,
+				graph,
+				false,
+			)
+
 			const nextRevision = details.revision + 1
 			const nextDraftRevision = draft.revision + 1
 			const scheduleJson = encodeAutomationScheduleJson(definition.schedule)
@@ -1429,6 +1500,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				payload.metadata === undefined
 					? EMPTY_RESOURCE_METADATA
 					: encodeResourceMetadata(payload.metadata)
+			yield* claimAutomationResources(workspaceId, id, agent_id, environment_id, graph, false)
 			const createdConfig = yield* autoStub.upsertConfig({
 				automationId: id,
 				tenantId: workspaceId,
@@ -1655,6 +1727,15 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				return yield* present(current)
 			}
 
+			yield* claimAutomationResources(
+				workspaceId,
+				id,
+				nextAgentId,
+				nextEnvId,
+				graph,
+				agent === undefined && environment_id === undefined && !graphChanged,
+			)
+
 			const stub = automations.forAutomation(id)
 			const updatedConfig = yield* stub.upsertConfig({
 				automationId: id,
@@ -1832,6 +1913,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					scheduleCron: current.config.scheduleCron,
 				})
 				const updatedDetails = yield* stub.patchDetails({ archived_at: nowMs })
+				yield* tenants.forTenant(workspaceId).clearAutomationResourceRefs(id).pipe(Effect.ignore)
 				yield* tenants
 					.forTenant(workspaceId)
 					.recordListingRows(

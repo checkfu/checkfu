@@ -408,6 +408,9 @@ const makeTenantClientLayer = <E, R>(
 					writeMemoryV2: (input) => call((s) => s.writeMemoryV2(input)),
 					deleteMemoryV2: (input) => call((s) => s.deleteMemoryV2(input)),
 					listMemoriesV2: (options) => call((s) => s.listMemoriesV2(options)),
+					claimAutomationResourceRefs: (input) => call((s) => s.claimAutomationResourceRefs(input)),
+					clearAutomationResourceRefs: (automationId) =>
+						call((s) => s.clearAutomationResourceRefs(automationId)),
 				}
 			}
 
@@ -868,5 +871,9 @@ export const makeTenantClientFromStores = (
 					s().deleteMemoryV2({ ...input, now_ms: nowMs }),
 				),
 			listMemoriesV2: (options) => Effect.sync(() => s().listMemoriesV2(options)),
+			claimAutomationResourceRefs: (input) =>
+				Effect.sync(() => s().claimAutomationResourceRefs(input)),
+			clearAutomationResourceRefs: (automationId) =>
+				Effect.sync(() => s().clearAutomationResourceRefs(automationId)),
 		}
 	})

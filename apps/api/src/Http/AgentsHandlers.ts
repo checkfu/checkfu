@@ -41,7 +41,7 @@ import {
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { AgentEffort, AutomationId, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type { AgentHarness, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -925,6 +925,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (updated.status === "version_conflict") {
 						return yield* reject(409, "Agent version does not match.")
 					}
+					if (updated.status !== "ok") {
+						return yield* reject(500, "Failed to update agent.")
+					}
 					yield* tenant.recordListingRows([agentListingRow(updated.agent, LISTED, false)], [])
 					yield* publishEvent({
 						event_type: "agent.updated",
@@ -963,6 +966,16 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					}
 					if (archived.status === "version_conflict") {
 						return yield* reject(409, "Agent version does not match.")
+					}
+					if (archived.status === "in_use") {
+						return yield* reject(
+							409,
+							`Automation ${archived.automation_id} still references this resource.`,
+							{
+								code: ERROR_CODES.automationDependencyInUse,
+								automation_id: AutomationId.make(archived.automation_id),
+							},
+						)
 					}
 					if (archived.status !== "ok") {
 						return yield* reject(500, "Failed to archive agent.")

@@ -5,6 +5,8 @@ import {
 	encodeResourceMetadata,
 	resourceMetadataFields,
 } from "@checkfu/domain/ResourceMetadata"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { memoryStoreProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
 import { MAX_MEMORY_CONTENT_BYTES, MemoryId, MemoryPath, MemoryStoreId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId, WritePrecondition } from "@checkfu/sdk/Schemas"
@@ -22,6 +24,7 @@ import { MemoryAccess } from "../MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow, TenantMemoryStoreRecord } from "../Tenant/TenantStore.ts"
+import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import { CheckfuApi } from "./Api.ts"
 import { canonicalJsonDigest, handled, recordedAt, reject, reusedKey } from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
@@ -85,6 +88,42 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		const access = yield* MemoryAccess
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+		const automationExecutor = Option.getOrUndefined(
+			yield* Effect.serviceOption(AutomationRunExecutor),
+		)
+
+		const publishMemoryStoreEvent = (input: {
+			readonly event_id: string
+			readonly event_type: WebhookPublicationEventType
+			readonly resource_id: string
+			readonly workspace_id: WorkspaceId
+			readonly occurred_at: number
+		}) =>
+			Effect.gen(function* () {
+				if (webhookEvents !== undefined) {
+					yield* webhookEvents
+						.publish({
+							event_id: input.event_id,
+							event_type: input.event_type,
+							resource_type: "memory_store",
+							resource_id: input.resource_id,
+							workspace_id: input.workspace_id,
+							occurred_at: input.occurred_at,
+						})
+						.pipe(Effect.ignore)
+				}
+				if (automationExecutor !== undefined) {
+					yield* automationExecutor.dispatchPlatformEvent({
+						workspaceId: input.workspace_id,
+						eventId: input.event_id,
+						eventType: input.event_type,
+						resourceId: input.resource_id,
+						resourceType: "memory_store",
+						occurredAt: input.occurred_at,
+					})
+				}
+			})
 
 		const requireStore = (id: MemoryStoreId, workspaceId: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -225,6 +264,13 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						}
 					}
 					yield* tenant.recordListingRows([memoryStoreListingRow(created.store, LISTED)], [])
+					yield* publishMemoryStoreEvent({
+						event_id: `evt_memory_store_${created.store.id}_created`,
+						event_type: "memory_store.created",
+						resource_id: created.store.id,
+						workspace_id: workspaceId,
+						occurred_at: created.store.created_at,
+					})
 					return storeResource(created.store)
 				}).pipe(handled),
 			)
@@ -311,6 +357,13 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						return storeResource(yield* requireStore(id, workspaceId))
 					}
 					yield* tenant.recordListingRows([memoryStoreListingRow(archived.store, ARCHIVED)], [])
+					yield* publishMemoryStoreEvent({
+						event_id: `evt_memory_store_${archived.store.id}_archived`,
+						event_type: "memory_store.archived",
+						resource_id: archived.store.id,
+						workspace_id: workspaceId,
+						occurred_at: archived.store.archived_at ?? archived.store.updated_at,
+					})
 					return storeResource(archived.store)
 				}).pipe(handled),
 			)
@@ -323,6 +376,13 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					const deleted = yield* tenant.deleteMemoryStoreV2(id)
 					if (deleted !== null) {
 						yield* tenant.recordListingRows([memoryStoreListingRow(deleted, DELETED)], [])
+						yield* publishMemoryStoreEvent({
+							event_id: `evt_memory_store_${deleted.id}_deleted`,
+							event_type: "memory_store.deleted",
+							resource_id: deleted.id,
+							workspace_id: workspaceId,
+							occurred_at: deleted.updated_at,
+						})
 					}
 					return { id, type: "memory_store_deleted" as const }
 				}).pipe(handled),

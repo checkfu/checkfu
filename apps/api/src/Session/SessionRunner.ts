@@ -54,7 +54,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
-import { forkBackground } from "../CloudflareWaitUntil.ts"
+import { forkBackground, isInsideWorkerRequest } from "../CloudflareWaitUntil.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
@@ -301,6 +301,7 @@ export interface SessionRunnerService {
 		timeout?: Duration.Input,
 	) => Effect.Effect<{ readonly settled: boolean; readonly snapshot: SessionViewSnapshot | null }>
 	readonly getQueuedMessages: (sessionId: string) => ReadonlyArray<QueuedTurnMessage>
+	readonly ensureTurnActive: (sessionId: SessionId, workspaceId: WorkspaceId) => Effect.Effect<void>
 	readonly beginModelUsage: (input: {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
@@ -421,7 +422,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const webhookEventsOpt = yield* Effect.serviceOption(WebhookEvents)
 	const scope = yield* Effect.scope
 
-	const activeTurnFibers = new Map<string, Fiber.Fiber<void, never>>()
+	const activeTurnEntries = new Map<
+		string,
+		{ readonly fiber: Fiber.Fiber<void, never>; readonly startedAt: number }
+	>()
 	const activeOutputSaves = new Map<string, Fiber.Fiber<void, never>>()
 	const activeInterruptRetries = new Map<string, Fiber.Fiber<void, never>>()
 	const activeTurnInputs = new Map<string, ReadonlyArray<QueuedTurnMessage>>()
@@ -441,7 +445,21 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const withSessionLock = <A, E, R>(
 		sessionId: string,
 		effect: Effect.Effect<A, E, R>,
-	): Effect.Effect<A, E, R> => lockFor(sessionId).withPermit(effect)
+	): Effect.Effect<A, E, R> =>
+		Effect.flatMap(isInsideWorkerRequest, (inWorker) => {
+			const lock = lockFor(sessionId)
+			if (!inWorker) {
+				return lock.withPermit(effect)
+			}
+			const acquire: Effect.Effect<A, E, R> = Effect.flatMap(
+				lock.withPermitsIfAvailable(1)(effect),
+				(result) =>
+					Option.isSome(result)
+						? Effect.succeed(result.value)
+						: Effect.andThen(Effect.sleep("5 millis"), acquire),
+			)
+			return acquire
+		})
 
 	const getMetaOrNull = (stub: ReturnType<typeof sessions.forSession>) =>
 		stub.getMeta().pipe(Effect.catchDefect(() => Effect.succeed(null)))
@@ -651,10 +669,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 					) {
 						return null
 					}
-					const runningFiber = activeTurnFibers.get(sessionId)
-					if (runningFiber !== undefined) {
-						yield* Fiber.interrupt(runningFiber).pipe(Effect.ignore)
-						activeTurnFibers.delete(sessionId)
+					const runningEntry = activeTurnEntries.get(sessionId)
+					if (runningEntry !== undefined) {
+						yield* Fiber.interrupt(runningEntry.fiber).pipe(Effect.ignore)
+						activeTurnEntries.delete(sessionId)
 					}
 					const cancelledIds = yield* cancelPendingConfirmations(stub, turn)
 					if (openRequestId !== null) {
@@ -738,6 +756,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		turn: number,
 		segment: number,
 		batch: ReadonlyArray<QueuedTurnMessage>,
+		existingRequestId?: string | null,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			const setup = yield* withSessionLock(
@@ -760,6 +779,13 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const ext = decodeSessionExtendedContext(details.system_context_json)
 					const runtime = decodeSessionRuntimeJson(details.runtime_json)
 					const resources = decodeSessionResourcesJson(details.resources_json)
+					if (
+						existingRequestId !== undefined &&
+						existingRequestId !== null &&
+						details.open_model_request_id === existingRequestId
+					) {
+						return { meta, ext, runtime, resources, requestId: existingRequestId }
+					}
 					const requestId = `${segmentKey(sessionId, turn, segment)}:req:${segment}`
 
 					yield* updateExtendedContext(sessionId, (cur) => ({
@@ -1369,29 +1395,148 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 		})
 
+	const WORKER_RECOVERY_REFRESH_MS = 25_000
+
 	const forkTurnExecution = (
 		sessionId: SessionId,
 		turn: number,
 		segment: number,
 		batch: ReadonlyArray<QueuedTurnMessage>,
+		existingRequestId?: string | null,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			if (batch.length > 0) {
 				activeTurnInputs.set(`${sessionId}:${turn}`, batch)
 			}
+			const startedAt = yield* Clock.currentTimeMillis
 			const holder: TurnFiberHolder = { fiber: undefined }
-			const work = executeTurn(sessionId, turn, segment, batch).pipe(
+			const work = executeTurn(sessionId, turn, segment, batch, existingRequestId).pipe(
 				Effect.ensuring(
 					Effect.sync(() => {
-						if (activeTurnFibers.get(sessionId) === holder.fiber) {
-							activeTurnFibers.delete(sessionId)
+						if (activeTurnEntries.get(sessionId)?.fiber === holder.fiber) {
+							activeTurnEntries.delete(sessionId)
 						}
 					}),
 				),
 			)
 			const fiber = yield* forkBackground(work, scope)
 			holder.fiber = fiber
-			activeTurnFibers.set(sessionId, fiber)
+			activeTurnEntries.set(sessionId, { fiber, startedAt })
+		})
+
+	const StoredUserMessagePayload = Schema.fromJsonString(
+		Schema.Struct({
+			content: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						type: Schema.String,
+						text: Schema.optionalKey(Schema.String),
+					}),
+				),
+			),
+			images: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						file_id: Schema.String,
+						media_type: Schema.Literals(["image/gif", "image/jpeg", "image/png", "image/webp"]),
+					}),
+				),
+			),
+		}),
+	)
+	const decodeStoredUserMessagePayload = Schema.decodeUnknownOption(StoredUserMessagePayload)
+
+	const readTurnMessages = (
+		stub: ReturnType<typeof sessions.forSession>,
+		turn: number,
+	): Effect.Effect<ReadonlyArray<QueuedTurnMessage>> =>
+		Effect.gen(function* () {
+			const page = yield* stub
+				.listEvents({ types: ["user.message"], order: "desc", limit: 20 })
+				.pipe(Effect.catchDefect(() => Effect.succeed({ data: [], nextCursor: null })))
+			const messages: Array<QueuedTurnMessage> = []
+			for (const row of page.data.toReversed()) {
+				if (row.turn !== turn) {
+					continue
+				}
+				const decoded = decodeStoredUserMessagePayload(row.payloadJson)
+				if (Option.isNone(decoded)) {
+					continue
+				}
+				const text = (decoded.value.content ?? [])
+					.filter((block) => block.type === "text" && block.text !== undefined)
+					.map((block) => block.text ?? "")
+					.join("\n")
+				messages.push({
+					event_id: row.eventId,
+					text,
+					images: decoded.value.images ?? [],
+				})
+			}
+			return messages
+		})
+
+	const ensureTurnActive: SessionRunnerService["ensureTurnActive"] = (sessionId, workspaceId) =>
+		Effect.gen(function* () {
+			if (Option.isNone(harnessOpt)) {
+				return
+			}
+			const inWorker = yield* isInsideWorkerRequest
+			const nowMs = yield* Clock.currentTimeMillis
+			const currentEntry = activeTurnEntries.get(sessionId)
+			if (
+				currentEntry !== undefined &&
+				(!inWorker || nowMs - currentEntry.startedAt < WORKER_RECOVERY_REFRESH_MS)
+			) {
+				return
+			}
+			const pending = yield* withSessionLock(
+				sessionId,
+				Effect.gen(function* () {
+					const entryNow = activeTurnEntries.get(sessionId)
+					if (
+						entryNow !== undefined &&
+						(!inWorker || nowMs - entryNow.startedAt < WORKER_RECOVERY_REFRESH_MS)
+					) {
+						return null
+					}
+					const stub = sessions.forSession(sessionId)
+					const meta = yield* getMetaOrNull(stub)
+					if (meta === null || meta.tenantId !== workspaceId) {
+						return null
+					}
+					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+					if (
+						details.archived ||
+						details.deleted ||
+						details.paused ||
+						state.status !== "running" ||
+						state.turn <= 0
+					) {
+						return null
+					}
+					const cachedBatch = activeTurnInputs.get(`${sessionId}:${state.turn}`)
+					const batch =
+						cachedBatch !== undefined && cachedBatch.length > 0
+							? cachedBatch
+							: yield* readTurnMessages(stub, state.turn)
+					return {
+						turn: state.turn,
+						segment: Math.max(1, details.model_requests_started),
+						batch,
+						existingRequestId: details.open_model_request_id,
+					}
+				}),
+			)
+			if (pending !== null) {
+				yield* forkTurnExecution(
+					sessionId,
+					pending.turn,
+					pending.segment,
+					pending.batch,
+					pending.existingRequestId,
+				)
+			}
 		})
 
 	const maybeDrainPendingQueue = (
@@ -2393,10 +2538,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return { found: true as const, justArchived: false as const }
 					}
 					const nowMs = yield* Clock.currentTimeMillis
-					const runningFiber = activeTurnFibers.get(sessionId)
-					if (runningFiber !== undefined) {
-						yield* Fiber.interrupt(runningFiber).pipe(Effect.ignore)
-						activeTurnFibers.delete(sessionId)
+					const runningEntry = activeTurnEntries.get(sessionId)
+					if (runningEntry !== undefined) {
+						yield* Fiber.interrupt(runningEntry.fiber).pipe(Effect.ignore)
+						activeTurnEntries.delete(sessionId)
 					}
 					const wasActive = state.status === "running" || state.status === "paused"
 					const cancelledIds = wasActive ? yield* cancelPendingConfirmations(stub, state.turn) : []
@@ -2718,6 +2863,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		forkSession,
 		waitForTurnSettlement,
 		getQueuedMessages: (sessionId) => queuedMessages.get(sessionId) ?? [],
+		ensureTurnActive,
 		beginModelUsage,
 		settleModelUsage,
 	} satisfies SessionRunnerService

@@ -134,4 +134,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS automation_directory (automation_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
 		],
 	},
+	{
+		version: 6,
+		name: "tenant_automation_resource_refs",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS automation_resource_refs (automation_id TEXT NOT NULL, resource_kind TEXT NOT NULL, resource_id TEXT NOT NULL, PRIMARY KEY (automation_id, resource_kind, resource_id))",
+			"CREATE INDEX IF NOT EXISTS automation_resource_refs_lookup_idx ON automation_resource_refs (resource_kind, resource_id, automation_id)",
+		],
+	},
 ]

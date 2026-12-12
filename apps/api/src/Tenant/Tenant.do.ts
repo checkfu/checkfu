@@ -31,6 +31,7 @@ import type {
 	TenantAuditChainAppendResult,
 	TenantAuditChainHeadRecord,
 	TenantAuditChainRow,
+	TenantAutomationResourceClaimResult,
 	TenantBudgetMutationResult,
 	TenantCredentialCreateResult,
 	TenantCredentialMutationResult,
@@ -959,6 +960,14 @@ export type TenantObjectShape = {
 		readonly after_path?: string
 		readonly limit?: number
 	}) => Effect.Effect<TenantMemoryPage>
+	readonly claimAutomationResourceRefs: (input: {
+		readonly automation_id: string
+		readonly workspace_id: string
+		readonly agent_ids: ReadonlyArray<string>
+		readonly environment_ids: ReadonlyArray<string>
+		readonly allow_archived?: boolean
+	}) => Effect.Effect<TenantAutomationResourceClaimResult>
+	readonly clearAutomationResourceRefs: (automationId: string) => Effect.Effect<void>
 }
 
 export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
@@ -1517,6 +1526,10 @@ export const TenantDOLive = TenantDO.make(
 					store().deleteMemoryV2({ ...input, now_ms: nowMs }),
 				),
 			listMemoriesV2: (options) => Effect.sync(() => store().listMemoriesV2(options)),
+			claimAutomationResourceRefs: (input) =>
+				Effect.sync(() => store().claimAutomationResourceRefs(input)),
+			clearAutomationResourceRefs: (automationId) =>
+				Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
 		})
 	}),
 )
