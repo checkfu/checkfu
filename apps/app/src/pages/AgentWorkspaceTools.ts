@@ -49,6 +49,14 @@ const Message = UiSchema.TaggedEnum({
 	Reset: {},
 })
 const Event = UiSchema.TaggedEnum({ Changed: { toolset: Schema.NullOr(AgentToolset) } })
+const withoutPermission = <
+	Entry extends { readonly enabled?: boolean; readonly permission_policy?: unknown },
+>(
+	entry: Entry,
+): Omit<Entry, "enabled" | "permission_policy"> => {
+	const { enabled: _enabled, permission_policy: _policy, ...kept } = entry
+	return kept
+}
 const replacePermission = (
 	toolset: typeof AgentToolset.Type | null,
 	name: typeof WorkspaceToolName.Type | null,
@@ -60,18 +68,28 @@ const replacePermission = (
 	const configs = [...previous]
 	if (name !== null) {
 		const index = configs.findIndex((entry) => entry.name === name)
-		if (index === -1) {
+		const existing = configs[index]
+		if (existing === undefined) {
 			if (!empty) {
 				configs.push({ name, ...permission })
 			}
 		} else {
-			configs.splice(index, 1, ...(empty ? [] : [{ name, ...permission }]))
+			// Keep the entry's other settings, such as ones the form has no editor for.
+			const entry = { ...withoutPermission(existing), ...permission }
+			configs.splice(index, 1, ...(Object.keys(entry).length > 1 ? [entry] : []))
 		}
+	}
+	const {
+		default_config: _defaults,
+		configs: _configs,
+		...rest
+	} = toolset ?? {
+		type: "agent_toolset" as const,
 	}
 	return defaults === undefined && configs.length === 0
 		? null
 		: {
-				type: "agent_toolset",
+				...rest,
 				...(defaults === undefined ? {} : { default_config: defaults }),
 				...(configs.length === 0 ? {} : { configs }),
 			}
