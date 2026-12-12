@@ -3,6 +3,8 @@ title: "HTTP API"
 description: "Rules shared by every Checkfu HTTP endpoint."
 ---
 
+import IdempotencyKeys from "/snippets/generated/idempotency-keys.mdx"
+
 ```sh
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
@@ -68,29 +70,7 @@ Agent versions and Webhook deliveries return newest first. Memories sort by path
 
 Send `Idempotency-Key` (1 to 128 characters, no leading or trailing whitespace) on the requests below to make retries safe. Repeating the same key and body returns the original result. Reusing a key with a different body returns `409` `idempotency_key_reused`.
 
-| Method | Endpoint                                          | Key      |
-| :----- | :------------------------------------------------ | :------- |
-| `POST` | `/v1/agents`                                      | Optional |
-| `POST` | `/v1/environments`                                | Optional |
-| `POST` | `/v1/sessions`                                    | Optional |
-| `POST` | `/v1/sessions/{session_id}/events`                | Optional |
-| `POST` | `/v1/sessions/{session_id}/fork`                  | Optional |
-| `POST` | `/v1/sessions/{session_id}/runs`                  | Optional |
-| `POST` | `/v1/automations`                                 | Optional |
-| `POST` | `/v1/automations/{automation_id}/run`             | Optional |
-| `POST` | `/v1/automations/{automation_id}/run_with_input`  | Optional |
-| `POST` | `/v1/automation_runs/{automation_run_id}/rerun`   | Optional |
-| `POST` | `/v1/automation_runs/{automation_run_id}/recover` | Optional |
-| `POST` | `/v1/inbound_bindings/mcp_events/subscriptions`   | Optional |
-| `POST` | `/v1/artifacts`                                   | Optional |
-| `POST` | `/v1/files`                                       | Optional |
-| `POST` | `/v1/vaults`                                      | Optional |
-| `POST` | `/v1/vaults/{vault_id}/credentials`               | Optional |
-| `POST` | `/v1/webhooks`                                    | Optional |
-| `POST` | `/v1/webhooks/{webhook_id}/rotate_secret`         | Optional |
-| `POST` | `/v1/memory_stores`                               | Optional |
-| `POST` | `/v1/provider_credentials`                        | Optional |
-| `POST` | `/v1/workspaces`                                  | Optional |
+<IdempotencyKeys />
 
 Use the same key to recover a manual Automation Run after an uncertain response. Each unkeyed call can start a new run. Session events can also carry their own `id`.
 

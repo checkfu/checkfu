@@ -1,4 +1,5 @@
 import type { Forge } from "@cloudflare/forge"
+import * as Schema from "effect/Schema"
 import { buildSurfaceCatalog } from "./SurfaceCatalog.ts"
 import type { GeneratedFile } from "./SurfaceCatalog.ts"
 
@@ -12,13 +13,36 @@ const handWrittenCliCommands = {
 const code = (values: Iterable<string>): string =>
 	Array.from(values, (value) => `\`${value}\``).join(", ")
 
-const table = (
-	header: readonly [string, string],
-	rows: Iterable<readonly [string, string]>,
-): string =>
-	[header, [":---", ":---"], ...rows].map(([left, right]) => `| ${left} | ${right} |\n`).join("")
+const table = (header: ReadonlyArray<string>, rows: Iterable<ReadonlyArray<string>>): string =>
+	[header, header.map(() => ":---"), ...rows].map((cells) => `| ${cells.join(" | ")} |\n`).join("")
 
-export const generateDocsTables = (forge: Forge): ReadonlyArray<GeneratedFile> => {
+const OpenApiPaths = Schema.fromJsonString(
+	Schema.Struct({
+		paths: Schema.Record(
+			Schema.String,
+			Schema.Record(
+				Schema.String,
+				Schema.Struct({
+					parameters: Schema.optionalKey(
+						Schema.Array(
+							Schema.Struct({
+								name: Schema.String,
+								in: Schema.String,
+								required: Schema.optionalKey(Schema.Boolean),
+							}),
+						),
+					),
+				}),
+			),
+		),
+	}),
+)
+
+export const generateDocsTables = (
+	forge: Forge,
+	openApiJson: string,
+): ReadonlyArray<GeneratedFile> => {
+	const openApi = Schema.decodeSync(OpenApiPaths)(openApiJson)
 	const { operations } = buildSurfaceCatalog(forge)
 
 	const commands = new Map<string, Array<string>>()
@@ -61,6 +85,25 @@ export const generateDocsTables = (forge: Forge): ReadonlyArray<GeneratedFile> =
 			content: table(
 				["Property", "Subresources"],
 				Array.from(resources, ([root, nested]) => [code([root]), code(nested)] as const),
+			),
+		},
+		{
+			path: "idempotency-keys.mdx",
+			content: table(
+				["Method", "Endpoint", "Key"],
+				Object.entries(openApi.paths)
+					.flatMap(([path, methods]) =>
+						Object.entries(methods).flatMap(([method, { parameters }]) =>
+							(parameters ?? [])
+								.filter((p) => p.in === "header" && p.name.toLowerCase() === "idempotency-key")
+								.map((p) => [
+									code([method.toUpperCase()]),
+									code([path]),
+									p.required === true ? "Required" : "Optional",
+								]),
+						),
+					)
+					.sort(([, left = ""], [, right = ""]) => left.localeCompare(right)),
 			),
 		},
 	]

@@ -29,32 +29,10 @@ const http = read("apps/docs/reference/http-api.mdx")
 const error = read("apps/docs/reference/errors.mdx")
 const alphabetical = (left: string, right: string) => left.localeCompare(right)
 
-const keysIn = (source: string) =>
-	[...source.matchAll(/^\|\s*`([A-Z]+)`\s*\|\s*`(\/v1\/[^`]+)`\s*\|\s*(Required|Optional)\s*\|/gmu)]
-		.map(([, method, path, required]) => `${method} ${path} ${required}`)
-		.sort(alphabetical)
 const codesIn = (source: string) =>
 	[...source.matchAll(/^\|\s*`([a-z_]+)`\s*\|\s*`[0-9]{3}`/gmu)]
 		.flatMap(([, code]) => (code === undefined ? [] : [code]))
 		.sort(alphabetical)
-
-it("documents every method accepting an idempotency key with its requiredness", () => {
-	const expected = Object.entries(paths)
-		.flatMap(([path, operations]) =>
-			Object.entries(operations).flatMap(([method, { parameters }]) =>
-				(parameters ?? []).flatMap(({ name, in: location, required }) =>
-					location === "header" && name.toLowerCase() === "idempotency-key"
-						? [`${method.toUpperCase()} ${path} ${required === true ? "Required" : "Optional"}`]
-						: [],
-				),
-			),
-		)
-		.sort(alphabetical)
-	expect(keysIn(http)).toEqual(expected)
-	expect(keysIn(http.replace("`/v1/automations`", "`/v1/oops`"))).not.toEqual(expected)
-	expect(keysIn(http.replace("| Optional |", "| Required |"))).not.toEqual(expected)
-	expect(keysIn(http + "\n| `PUT` | `/v1/extra` | Optional |\n")).not.toEqual(expected)
-})
 
 it("documents every registered public error code", () => {
 	const expected = Object.values(ERROR_CODES).sort(alphabetical)

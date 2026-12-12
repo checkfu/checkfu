@@ -6,6 +6,7 @@ const docs = new URL("../../apps/docs/", import.meta.url)
 it.each([
 	["reference/cli.mdx", "## Resource commands", "CliResourceCommands", "cli-resource-commands.mdx"],
 	["reference/typescript-sdk.mdx", "## Resources", "SdkResources", "sdk-resources.mdx"],
+	["reference/http-api.mdx", "## Idempotency", "IdempotencyKeys", "idempotency-keys.mdx"],
 ])("%s renders its generated table under %s", (page, heading, component, snippet) => {
 	const source = readFileSync(new URL(page, docs), "utf8")
 	expect(existsSync(new URL(`snippets/generated/${snippet}`, docs))).toBe(true)

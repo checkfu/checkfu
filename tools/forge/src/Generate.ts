@@ -118,7 +118,7 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 			relativePath: `${generatedDirectories.mcp}/${file.path}`,
 			content: file.content,
 		})),
-		...generateDocsTables(forge).map((file) => ({
+		...generateDocsTables(forge, openApiJson).map((file) => ({
 			relativePath: `${generatedDirectories.docs}/${file.path}`,
 			content: file.content,
 		})),
