@@ -1128,6 +1128,43 @@
 					}
 				}
 			},
+			"GET /connect/callback/{issuer}": {
+				"operationId": "connect_pages.callback",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "issuer",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["text/html"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"303": {
+						"contentTypes": [],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+					},
+					"400": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"410": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"502": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					}
+				}
+			},
 			"GET /health": {
 				"operationId": "health.health",
 				"parameters": [],
@@ -6771,8 +6808,8 @@
 					"required": true,
 					"contentTypes": ["application/x-www-form-urlencoded"],
 					"fields": [],
-					"requiredFields": ["credential", "service", "token"],
-					"schemaHash": "87da7c70bd89324fd08d54136d69ff38122e203e7f2fcd8c487c9eeb74fab173"
+					"requiredFields": ["service"],
+					"schemaHash": "43f2c9b05f44e307049b27e9cea5bf75d7c460409b1ebae1d3568a8d8cba5a97"
 				},
 				"responses": {
 					"200": {

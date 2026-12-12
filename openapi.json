@@ -128277,7 +128277,7 @@
 						}
 					},
 					"303": {
-						"description": "The key was saved. Location is return_url with status and service."
+						"description": "The key was saved, and Location is return_url with status and service. For a sign-in, Location is the service's authorization endpoint."
 					},
 					"400": {
 						"description": "The service refused the key. The form is shown again.",
@@ -128342,15 +128342,15 @@
 				},
 				"summary": "Submit a connect session's form",
 				"x-forge-skip": true,
-				"description": "Checks the submitted key with the service, then saves it into the link's vault. The token in the path is the only authorization.",
+				"description": "Checks the submitted key with the service, then saves it into the link's vault. With intent=sign_in, starts the service's OAuth sign-in with the workspace's OAuth client for it instead. The token in the path is the only authorization.",
 				"requestBody": {
 					"required": true,
-					"description": "The page's form, up to 16,384 bytes. Each setting is sent as setting.<id>.",
+					"description": "The page's form, up to 16,384 bytes. Each setting is sent as setting.<id>. A sign-in form sends only service and intent=sign_in.",
 					"content": {
 						"application/x-www-form-urlencoded": {
 							"schema": {
 								"type": "object",
-								"required": ["service", "credential", "token"],
+								"required": ["service"],
 								"additionalProperties": {
 									"type": "string"
 								}
@@ -128358,6 +128358,71 @@
 						}
 					}
 				}
+			}
+		},
+		"/connect/callback/{issuer}": {
+			"get": {
+				"tags": ["connect_pages"],
+				"operationId": "connect_pages.callback",
+				"parameters": [
+					{
+						"name": "issuer",
+						"in": "path",
+						"schema": {
+							"type": "string"
+						},
+						"required": true
+					}
+				],
+				"security": [],
+				"responses": {
+					"200": {
+						"description": "The credential was saved and the link has no return_url.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"303": {
+						"description": "The credential was saved. Location is return_url with status and service."
+					},
+					"400": {
+						"description": "The state is forged or was already used, the attempt expired, or the service returned an error.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "The link has expired, its vault no longer accepts credentials, or the OAuth client changed.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"502": {
+						"description": "The service did not issue tokens.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				},
+				"summary": "Finish a connect page sign-in",
+				"x-forge-skip": true,
+				"description": "Where a service sends the end user back after OAuth sign-in. The path names the authorization server. The signed state, bound to the connect link, its vault, the service and a single-use attempt, is the only authorization. The code is exchanged with the OAuth client's secret and the tokens are saved in the link's vault as an api_oauth credential."
 			}
 		},
 		"/v1/webhooks": {

@@ -44,10 +44,14 @@ const options = (
 		)
 		.join("")
 
+const signInForm = (service: Service) =>
+	`<form method="post"><input type="hidden" name="service" value="${escapeHtml(service.id)}"><input type="hidden" name="intent" value="sign_in"><button>Sign in with ${escapeHtml(service.name)}</button></form><p>Or connect with a key.</p>`
+
 export const formPage = (
 	service: Service,
 	values: Readonly<Record<string, string>>,
 	error?: string,
+	signIn = false,
 ) => {
 	const settings = service.settings.map((item) => {
 		const name = escapeHtml(`setting.${item.id}`)
@@ -75,6 +79,7 @@ export const formPage = (
 		`Connect ${service.name}`,
 		[
 			error === undefined ? "" : `<p class="error" role="alert">${escapeHtml(error)}</p>`,
+			signIn ? signInForm(service) : "",
 			`<form method="post"><input type="hidden" name="service" value="${escapeHtml(service.id)}">`,
 			...settings,
 			kind,

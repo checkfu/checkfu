@@ -8,6 +8,7 @@ import {
 	ConnectionNetwork,
 } from "../../src/Connection/Connection.do.ts"
 import { CustodyCipherLive, vaultEncryptionEnv } from "../../src/Connection/CustodyCipherLive.ts"
+import { OAUTH_CLIENT_REGISTRY } from "../../src/Connection/OAuthClientRegistry.ts"
 import { SessionHostWorker } from "../../src/Harness/SessionHost.ts"
 import { placedStub, placement } from "../../src/Placement.ts"
 import { unusedPiHarnessRoutes } from "./UnusedPiHarness.ts"
@@ -58,6 +59,16 @@ export default SessionHostWorker.make(
 					Effect.orDie(connection(vaultId).toolAuthorization(credentialId)),
 				eraseSecret: (vaultId, credentialId) =>
 					Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
+				listOAuthClients: (...args) =>
+					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).listOAuthClients(...args)),
+				createOAuthClient: (...args) =>
+					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).createOAuthClient(...args)),
+				oauthClientForService: (...args) =>
+					Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).oauthClientForService(...args)),
+				beginConnectSignIn: (vaultId, attempt) =>
+					Effect.orDie(connection(vaultId).beginConnectSignIn(attempt)),
+				takeConnectSignIn: (vaultId, id, nonce) =>
+					Effect.orDie(connection(vaultId).takeConnectSignIn(id, nonce)),
 			})
 		}).pipe(
 			Effect.provide(

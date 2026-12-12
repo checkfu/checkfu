@@ -1,0 +1,354 @@
+import { createHash } from "node:crypto"
+import github from "@checkfu/integrations/services/github"
+import { fakeService } from "@checkfu/integrations/testing"
+import { VaultId } from "@checkfu/domain/Vault"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { describe, expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Mac from "effect/crypto/Mac"
+import * as SecureRandom from "effect/crypto/SecureRandom"
+import { connectSigningSecret, mintConnectToken } from "../src/Connection/ConnectToken.ts"
+import { connectTokenHash, signConnectState } from "../src/Connection/ConnectSignIn.ts"
+import { OAuthClientRegistry } from "../src/Connection/OAuthClientRegistry.ts"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import { CatalogCredentialNetwork } from "../src/Http/VaultsHandlers.ts"
+import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
+import {
+	AUTH_HEADERS,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+import { makeOAuthClientTestStore } from "./helpers/OAuthClientTestStore.ts"
+import { makeVaultsTestLayer } from "./helpers/VaultsHarness.ts"
+
+const CLIENT = { clientId: "Iv1.fixture", clientSecret: "client-SECRET-do-not-leak-3b9f" }
+const CSP =
+	/^default-src 'none'; style-src 'sha256-([A-Za-z0-9+/=]+)'; form-action 'self'((?: https:\/\/[a-z.]+)*); frame-ancestors 'none'; base-uri 'none'$/u
+
+type Send = (
+	method: string,
+	path: string,
+	payload?: unknown,
+	headers?: Record<string, string>,
+) => Effect.Effect<Response>
+
+const world = async <A, E>(
+	body: (
+		send: Send,
+		vendor: ReturnType<typeof fakeService>,
+		sent: ReadonlyArray<Request>,
+	) => Effect.Effect<A, E>,
+) => {
+	const vendor = fakeService(github, { credentials: {}, oauth: { app: CLIENT } })
+	const sent: Array<Request> = []
+	const store = makeOAuthClientTestStore()
+	const transcript: Array<string> = []
+	const base = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "unused", 1, 1),
+		{ vaults: makeVaultsTestLayer().layer },
+	)
+	try {
+		const result = await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(CatalogCredentialNetwork, (input, init) => {
+						const request = new Request(input, init)
+						sent.push(request.clone())
+						return vendor(request)
+					}),
+				)
+				return yield* body(
+					(method, path, payload, headers = AUTH_HEADERS) =>
+						Effect.tap(
+							sendRequest(apiFetch, {
+								method,
+								path,
+								...(typeof payload === "string"
+									? {
+											rawBody: payload,
+											headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+										}
+									: { headers, ...(payload === undefined ? {} : { body: payload }) }),
+							}),
+							(response) =>
+								Effect.promise(async () => {
+									transcript.push(
+										await response.clone().text(),
+										JSON.stringify([...response.headers]),
+									)
+								}),
+						),
+					vendor,
+					sent,
+				)
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(
+					base.layer.pipe(Layer.provideMerge(Layer.succeed(OAuthClientRegistry, store.registry))),
+				),
+			),
+		)
+		return { result, transcript }
+	} finally {
+		await base.closeAll()
+		store.close()
+	}
+}
+
+const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>)
+
+const setup = (send: Send, services: ReadonlyArray<string>, returnUrl?: string) =>
+	Effect.gen(function* () {
+		const vault = (yield* json<{ id: string }>(
+			yield* send("POST", "/v1/vaults", { display_name: "Alice" }),
+		)).id
+		const session = yield* json<{ url: string }>(
+			yield* send("POST", `/v1/vaults/${vault}/connect_sessions`, {
+				services,
+				...(returnUrl === undefined ? {} : { return_url: returnUrl }),
+			}),
+		)
+		return { vault, path: new URL(session.url).pathname }
+	})
+
+const registerClient = (send: Send) =>
+	Effect.gen(function* () {
+		const response = yield* send("POST", "/v1/oauth_clients", {
+			service: "github",
+			client_id: CLIENT.clientId,
+			client_secret: CLIENT.clientSecret,
+			scopes: ["repo", "read:user"],
+		})
+		expect(response.status).toBe(201)
+		return yield* json<{ id: string; redirect_uri: string }>(response)
+	})
+
+const html = (send: Send, method: string, path: string, form?: Record<string, string>) =>
+	Effect.gen(function* () {
+		const response = yield* send(
+			method,
+			path,
+			form === undefined ? undefined : new URLSearchParams(form).toString(),
+			{},
+		)
+		const body = yield* Effect.promise(() => response.text())
+		expect(response.headers.get("cache-control")).toBe("no-store")
+		expect(response.headers.get("referrer-policy")).toBe("no-referrer")
+		let formAction = ""
+		if (response.status !== 303) {
+			const [, hash, origins = ""] =
+				CSP.exec(response.headers.get("content-security-policy") ?? "") ?? []
+			const style = body.split("<style>")[1]?.split("</style>")[0] ?? ""
+			expect(hash).toBe(createHash("sha256").update(style).digest("base64"))
+			expect(body.toLowerCase()).not.toContain("<script")
+			formAction = origins.trim()
+		}
+		return {
+			status: response.status,
+			body,
+			formAction,
+			location: response.headers.get("location"),
+		}
+	})
+
+const credentialsOf = (send: Send, vault: string) =>
+	Effect.gen(function* () {
+		const page = yield* json<{ data: ReadonlyArray<{ readonly display_name: string }> }>(
+			yield* send("GET", `/v1/vaults/${vault}/credentials`),
+		)
+		return page.data
+	})
+
+const signIn = (send: Send, path: string) =>
+	Effect.gen(function* () {
+		const started = yield* html(send, "POST", path, { service: "github", intent: "sign_in" })
+		expect(started.status).toBe(303)
+		return new URL(started.location ?? "")
+	})
+
+const minted = (claims: Parameters<typeof mintConnectToken>[0]) =>
+	Effect.gen(function* () {
+		const secret = yield* (yield* connectSigningSecret)()
+		return yield* Effect.promise(() => mintConnectToken(claims, secret))
+	}).pipe(
+		Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
+		Effect.provide(SecureRandom.layerWebCrypto),
+	)
+
+const signedState = (state: Parameters<typeof signConnectState>[0]) =>
+	Effect.gen(function* () {
+		const secret = yield* (yield* connectSigningSecret)()
+		return yield* Effect.promise(() => signConnectState(state, secret))
+	}).pipe(
+		Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
+		Effect.provide(SecureRandom.layerWebCrypto),
+	)
+
+describe("Connect page OAuth sign-in", () => {
+	it("signs the end user in with the app's client and saves an api_oauth credential in their vault", async () => {
+		const { transcript } = await world((send, vendor, sent) =>
+			Effect.gen(function* () {
+				const client = yield* registerClient(send)
+				const { vault, path } = yield* setup(send, ["github"], "https://app.example.com/done")
+				const other = yield* setup(send, ["github"])
+				const shown = yield* html(send, "GET", path)
+				expect(shown.status).toBe(200)
+				expect(shown.body).toContain(
+					'<input type="hidden" name="intent" value="sign_in"><button>Sign in with GitHub</button>',
+				)
+				expect(shown.formAction.split(" ").toSorted()).toEqual([
+					"https://app.example.com",
+					"https://github.com",
+				])
+				const authorization = yield* signIn(send, path)
+				expect(authorization.origin + authorization.pathname).toBe(
+					"https://github.com/login/oauth/authorize",
+				)
+				const query = authorization.searchParams
+				expect(query.get("client_id")).toBe(CLIENT.clientId)
+				expect(query.get("response_type")).toBe("code")
+				expect(query.get("code_challenge_method")).toBe("S256")
+				expect(query.get("code_challenge")).toMatch(/^[\w-]{43}$/u)
+				expect(query.get("scope")).toBe("repo read:user")
+				expect(query.get("redirect_uri")).toBe(client.redirect_uri)
+				expect(query.get("state")).toMatch(/^cns_st_/u)
+				const { redirectUrl } = vendor.authorize("app", query)
+				const callback = new URL(redirectUrl ?? "")
+				expect(callback.origin).toBe("http://localhost")
+				const back = `${callback.pathname}${callback.search}&iss=https%3A%2F%2Fgithub.com`
+				const done = yield* html(send, "GET", back)
+				expect(done).toMatchObject({
+					status: 303,
+					location: "https://app.example.com/done?status=connected&service=github",
+				})
+				const saved = yield* credentialsOf(send, vault)
+				expect(saved).toHaveLength(1)
+				expect(saved[0]).toMatchObject({
+					display_name: "GitHub",
+					custody: "held",
+					auth: {
+						type: "api_oauth",
+						scope: { match: "prefix", targets: ["https://api.github.com/"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						expires_at: expect.any(String),
+						refresh: {
+							token_endpoint: "https://github.com/login/oauth/access_token",
+							client_id: CLIENT.clientId,
+							token_endpoint_auth: "client_secret_post",
+						},
+					},
+				})
+				expect(yield* credentialsOf(send, other.vault)).toEqual([])
+				const [exchange] = sent
+				expect(sent).toHaveLength(1)
+				expect(exchange?.headers.get("accept")).toBe("application/json")
+				const form = new URLSearchParams(yield* Effect.promise(() => exchange!.text()))
+				expect(form.get("grant_type")).toBe("authorization_code")
+				expect(form.get("redirect_uri")).toBe(client.redirect_uri)
+				expect(form.get("code_verifier")).toMatch(/^[\w-]{43}$/u)
+				const replayed = yield* html(send, "GET", back)
+				expect(replayed.status).toBe(400)
+				expect(yield* credentialsOf(send, vault)).toHaveLength(1)
+				const plain = yield* signIn(send, other.path)
+				const second = new URL(vendor.authorize("app", plain.searchParams).redirectUrl ?? "")
+				const connected = yield* html(send, "GET", `${second.pathname}${second.search}`)
+				expect(connected.status).toBe(200)
+				expect(connected.body).toContain("GitHub is connected.")
+				expect(yield* credentialsOf(send, other.vault)).toHaveLength(1)
+			}),
+		)
+		const text = transcript.join("\n")
+		expect(text).not.toContain(CLIENT.clientSecret)
+		expect(text).not.toContain("access_fixture_1")
+		expect(text).not.toContain("refresh_fixture_1")
+	})
+
+	it("refuses forged state, a provider error, and a callback that does not match the sign-in", async () => {
+		await world((send, vendor, sent) =>
+			Effect.gen(function* () {
+				yield* registerClient(send)
+				const { vault, path } = yield* setup(send, ["github"])
+				const authorization = yield* signIn(send, path)
+				const state = authorization.searchParams.get("state") ?? ""
+				const callback = new URL(authorization.searchParams.get("redirect_uri") ?? "")
+				const [payload = "", signature = ""] = state.split(".")
+				const forged = `${payload}.${signature.slice(0, -2)}AA`
+				const at = (params: Record<string, string>) =>
+					`${callback.pathname}?${new URLSearchParams(params).toString()}`
+				expect(
+					(yield* html(send, "GET", at({ state: forged, code: "code_fixture_1" }))).status,
+				).toBe(400)
+				expect((yield* html(send, "GET", at({ code: "code_fixture_1" }))).status).toBe(400)
+				const denied = yield* html(send, "GET", at({ state, error: "access_denied" }))
+				expect(denied).toMatchObject({ status: 400 })
+				expect(denied.body).toContain("did not finish the sign-in")
+				const { code } = vendor.authorize("app", authorization.searchParams)
+				expect((yield* html(send, "GET", at({ state, code }))).status).toBe(400)
+				const mixed = yield* signIn(send, path)
+				const mixedState = mixed.searchParams.get("state") ?? ""
+				const other = vendor.authorize("app", mixed.searchParams).code
+				expect(
+					(yield* html(
+						send,
+						"GET",
+						`/connect/callback/${"0".repeat(64)}?state=${mixedState}&code=${other}`,
+					)).status,
+				).toBe(400)
+				expect((yield* html(send, "GET", at({ state: mixedState, code: other }))).status).toBe(400)
+				expect(sent).toEqual([])
+				expect(yield* credentialsOf(send, vault)).toEqual([])
+			}),
+		)
+	})
+
+	it("refuses an expired link, a service outside the link, and a service without an OAuth client", async () => {
+		await world((send) =>
+			Effect.gen(function* () {
+				yield* registerClient(send)
+				const { vault } = yield* setup(send, ["github"])
+				const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+				const claims = {
+					workspace_id: WorkspaceId.make("ws_default"),
+					vault_id: VaultId.make(vault),
+					services: ["github"],
+					return_url: null,
+					exp: now - 1,
+				}
+				const expired = yield* minted(claims)
+				const form = { service: "github", intent: "sign_in" }
+				expect((yield* html(send, "GET", `/connect/${expired}`)).status).toBe(410)
+				expect((yield* html(send, "POST", `/connect/${expired}`, form)).status).toBe(410)
+				const live = yield* minted({ ...claims, exp: now + 600 })
+				const started = yield* html(send, "POST", `/connect/${live}`, form)
+				const issued = new URL(started.location ?? "")
+				const lapsed = yield* signedState({
+					attempt: "attempt",
+					vault_id: VaultId.make(vault),
+					service: "github",
+					nonce: "nonce",
+					token: yield* Effect.promise(() => connectTokenHash(live)),
+					exp: now - 1,
+				})
+				const callback = new URL(issued.searchParams.get("redirect_uri") ?? "")
+				expect(
+					(yield* html(send, "GET", `${callback.pathname}?state=${lapsed}&code=code_fixture_1`))
+						.status,
+				).toBe(410)
+				const stripe = yield* setup(send, ["stripe", "asana"])
+				expect((yield* html(send, "POST", stripe.path, form)).status).toBe(404)
+				const asana = yield* html(send, "GET", `${stripe.path}?service=asana`)
+				expect(asana.status).toBe(200)
+				expect(asana.body).not.toContain("Sign in with")
+				expect(asana.formAction).toBe("")
+				expect(
+					(yield* html(send, "POST", stripe.path, { service: "asana", intent: "sign_in" })).status,
+				).toBe(404)
+				expect(yield* credentialsOf(send, vault)).toEqual([])
+				expect(yield* credentialsOf(send, stripe.vault)).toEqual([])
+			}),
+		)
+	})
+})
