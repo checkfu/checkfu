@@ -70,12 +70,17 @@ import { ArtifactObjectsLive, ArtifactStoreR2 } from "./Artifacts/ArtifactObject
 import { FileBytesLive } from "./Files/FileBytesLive.ts"
 import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
 import { RepoClientLive } from "./Repo/RepoClient.ts"
-import { SessionDOLive, SessionRecoveryDriver } from "./Session/Session.do.ts"
+import {
+	SessionDOLive,
+	SessionDeletionDriver,
+	SessionRecoveryDriver,
+} from "./Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
 import { SessionEventBusLive } from "./Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "./Session/SessionRunner.ts"
 import type { SessionRunnerService } from "./Session/SessionRunner.ts"
 import { TenantClientLive } from "./Tenant/TenantClient.ts"
+import { SessionWorkspaces } from "./Workspace/SessionWorkspaces.ts"
 import {
 	TenantAuditStore,
 	TenantListingStore,
@@ -187,11 +192,20 @@ const SessionRecoveryDriverLive = Layer.succeed(SessionRecoveryDriver, {
 		}),
 })
 
+const SessionDeletionDriverLive = Layer.effect(
+	SessionDeletionDriver,
+	Effect.map(SessionWorkspaces, (workspaces) => ({
+		discardWorkspace: (sessionId) => Effect.orDie(workspaces.discardWorkspace(sessionId)),
+	})),
+).pipe(Layer.provide(SessionWorkspacesLive))
+
 const SessionClientRuntimeLive = SessionClientLive.pipe(
 	Layer.provide(
 		SessionDOLive.pipe(
 			Layer.provide(TenantClientLive),
+			Layer.provide(RepoClientLive),
 			Layer.provide(SessionRecoveryDriverLive),
+			Layer.provide(SessionDeletionDriverLive),
 			Layer.provide(SessionEventBusLive),
 			Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 			Layer.provide(PlacedObjectHost),

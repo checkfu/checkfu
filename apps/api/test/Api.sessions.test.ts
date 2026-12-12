@@ -4495,7 +4495,8 @@ describe("Session delete", () => {
 						})).status,
 					).toBe(404)
 					const deletedStub = (yield* SessionClient).forSession(deleted.id)
-					expect((yield* deletedStub.getDetails()).deleted).toBe(true)
+					expect(yield* deletedStub.getSnapshot()).toBeNull()
+					expect((yield* deletedStub.getDetails()).deleted).toBe(false)
 					const history = yield* deletedStub.listEvents({ limit: 10, order: "asc" })
 					expect(history.data).toEqual([])
 

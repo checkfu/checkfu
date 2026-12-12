@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { DELETED } from "@checkfu/domain/Listing"
 import { submittedSessionEventId } from "@checkfu/domain/Session"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
@@ -7,6 +8,8 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
+import { RepoClient } from "../Repo/RepoClient.ts"
+import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
@@ -35,6 +38,7 @@ import {
 	makeSessionStore,
 } from "./SessionStore.ts"
 import type {
+	BeginDeletionResult,
 	ChildSessionRecord,
 	DrainPendingInputsResult,
 	OutboxFlushResult,
@@ -61,14 +65,47 @@ import type {
 export const RECOVERY_JOB_ID = "session:recovery-tick"
 /** Stable `alarm_jobs.kind` for a session's autonomous recovery tick alarm. */
 export const RECOVERY_JOB_KIND = "session_recovery_tick"
+/** Stable `alarm_jobs.job_id` for a session's durable deletion cleanup alarm. */
+export const DELETION_CLEANUP_JOB_ID = "session:deletion-cleanup"
+/** Stable `alarm_jobs.kind` for a session's durable deletion cleanup alarm. */
+export const DELETION_CLEANUP_JOB_KIND = "session_deletion_cleanup"
 
 const OUTBOX_FLUSH_JOB_ID = "session:tenant-outbox-flush"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
 const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
 const PENDING_DRAIN_RECOVERY_DELAY_MS = 5000
+const R2_DELETE_LIST_LIMIT = 1000
+const R2_DELETE_BATCH_LIMIT = 1000
 const RECOVERY_EXHAUSTED_MESSAGE =
 	"The run was sealed after 3 crash recovery strikes within 15 minutes."
+
+const deleteR2Prefix = async (r2: SessionSpilloverR2Port, prefix: string): Promise<void> => {
+	if (prefix.length === 0 || r2.list === undefined || r2.deleteMany === undefined) {
+		return
+	}
+	if (!prefix.endsWith("/")) {
+		throw new Error(`Refusing non-slash-terminated R2 deletion prefix: ${prefix}`)
+	}
+	let cursor: string | undefined
+	for (;;) {
+		const page = await r2.list({
+			prefix,
+			...(cursor === undefined ? {} : { cursor }),
+			limit: R2_DELETE_LIST_LIMIT,
+		})
+		if (page.keys.length > 0) {
+			// Keep R2 calls strictly sequential (concurrency 1 <= 6) and bounded per delete batch.
+			for (let offset = 0; offset < page.keys.length; offset += R2_DELETE_BATCH_LIMIT) {
+				await r2.deleteMany(page.keys.slice(offset, offset + R2_DELETE_BATCH_LIMIT))
+			}
+		}
+		if (!page.truncated || page.cursor === undefined) {
+			return
+		}
+		cursor = page.cursor
+	}
+}
 
 /** Configurable interval in milliseconds for `SessionDO` recovery ticks (defaults to `RECOVERY_TICK_INTERVAL_MS`). */
 export const SessionRecoveryTickMs = Context.Reference<number>(
@@ -86,6 +123,17 @@ export class SessionRecoveryDriver extends Context.Service<
 	SessionRecoveryDriver,
 	SessionRecoveryDriverService
 >()("@checkfu/api/Session/SessionRecoveryDriver") {}
+
+/** Service interface invoked by `SessionDO` deletion cleanup alarms for idempotent workspace teardown. */
+export interface SessionDeletionDriverService {
+	readonly discardWorkspace: (sessionId: string) => Effect.Effect<void>
+}
+
+/** Effect service tag providing alarm-driven workspace teardown during session deletion to `SessionDO`. */
+export class SessionDeletionDriver extends Context.Service<
+	SessionDeletionDriver,
+	SessionDeletionDriverService
+>()("@checkfu/api/Session/SessionDeletionDriver") {}
 
 /** RPC surface exposed by a per-session `SessionDO` Durable Object. */
 export type SessionObjectShape = {
@@ -230,6 +278,10 @@ export type SessionObjectShape = {
 	>
 	readonly flushTenantOutbox: () => Effect.Effect<OutboxFlushResult>
 	readonly pendingOutboxCount: () => Effect.Effect<number>
+	readonly beginDeletion: (input?: {
+		readonly workspaceId?: string
+	}) => Effect.Effect<BeginDeletionResult>
+	readonly driveDeletionCleanup: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>
 }
 
@@ -240,7 +292,9 @@ export interface SessionObjectControllerOptions {
 	readonly now?: () => number
 	readonly spillover?: SessionSpilloverR2Port
 	readonly tenants?: TenantClientService
+	readonly repos?: RepoClientService
 	readonly recoveryDriver?: SessionRecoveryDriverService
+	readonly deletionDriver?: SessionDeletionDriverService
 	readonly eventBus?: SessionEventBusService
 	readonly recoveryTickMs?: number
 	readonly waitUntil?: (promise: Promise<unknown>) => void
@@ -270,6 +324,7 @@ export const makeSessionObjectController = (
 	let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
 	let outboxAlarmArmed = false
 	let recoveryAlarmArmed = false
+	let activeDeletionCleanup: Promise<boolean> | undefined
 
 	const store = () =>
 		(storeInstance ??= makeSessionStore(options.sql, {
@@ -278,6 +333,84 @@ export const makeSessionObjectController = (
 		}))
 
 	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, options.alarmPlatform))
+
+	const runDeletionCleanup = async (): Promise<boolean> => {
+		const currentStore = store()
+		const marker = currentStore.getDeletionMarker()
+		if (marker === null) {
+			return false
+		}
+		if (options.tenants !== undefined) {
+			await runEffect(
+				options.tenants.forTenant(marker.workspace_id).recordListingRows(
+					[
+						{
+							kind: "session",
+							id: marker.session_id,
+							workspace_id: marker.workspace_id,
+							created_at: marker.created_at,
+							agent_id: null,
+							status: DELETED,
+							resource_created_at: null,
+							resource_name_search: null,
+							resource_name_version: null,
+							session_agent_version: null,
+							session_title_search: null,
+							file_name_search: null,
+							file_session_id: null,
+							deployment_id: null,
+							run_trigger: null,
+							run_has_error: null,
+							run_status: null,
+							session_status: null,
+							session_status_seq: null,
+							session_requires_action: null,
+						},
+					],
+					[],
+				),
+			)
+			await runEffect(options.tenants.directory.deleteSessionDirectory(marker.session_id))
+		}
+		if (options.repos !== undefined && marker.lineage_id.length > 0) {
+			const refs = Array.from(
+				new Set([marker.ref_name, marker.harness_home_ref].filter((ref) => ref.length > 0)),
+			)
+			if (refs.length > 0) {
+				await runEffect(options.repos.forLineage(marker.lineage_id).deleteRefsAndGc(refs))
+			}
+		}
+		if (options.deletionDriver !== undefined) {
+			await runEffect(options.deletionDriver.discardWorkspace(marker.session_id))
+		}
+		if (options.spillover !== undefined) {
+			await deleteR2Prefix(options.spillover, marker.spillover_prefix)
+			if (options.spillover.deleteMany !== undefined && marker.dep_cache_key.length > 0) {
+				await options.spillover.deleteMany([marker.dep_cache_key])
+			}
+			await deleteR2Prefix(options.spillover, marker.dep_cache_prefix)
+		}
+		outboxAlarmArmed = false
+		recoveryAlarmArmed = false
+		currentStore.eraseAll()
+		if (options.alarmPlatform.deleteAlarm !== undefined) {
+			await options.alarmPlatform.deleteAlarm()
+		}
+		return true
+	}
+
+	const executeDeletionCleanup = (): Promise<boolean> => {
+		if (activeDeletionCleanup !== undefined) {
+			return activeDeletionCleanup
+		}
+		const run = runDeletionCleanup().finally(() => {
+			if (activeDeletionCleanup === run) {
+				activeDeletionCleanup = undefined
+			}
+		})
+		activeDeletionCleanup = run
+		return run
+	}
 
 	const scheduleOutboxFlush = async (nowMs: number, delayMs = OUTBOX_INITIAL_DELAY_MS) => {
 		if (outboxAlarmArmed && delayMs === OUTBOX_INITIAL_DELAY_MS) {
@@ -560,6 +693,9 @@ export const makeSessionObjectController = (
 		const nowMs = atMs ?? (options.now !== undefined ? options.now() : Date.now())
 		const currentAlarms = alarms()
 		await currentAlarms.runDue(nowMs, {
+			[DELETION_CLEANUP_JOB_KIND]: async () => {
+				await executeDeletionCleanup()
+			},
 			[RECOVERY_JOB_KIND]: async () => {
 				await handleRecoveryTick(nowMs)
 			},
@@ -698,6 +834,28 @@ export const makeSessionObjectController = (
 				Effect.promise(() => drainTenantOutbox(nowMs)),
 			),
 		pendingOutboxCount: () => Effect.sync(() => store().countPendingOutbox()),
+		beginDeletion: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const result = store().beginDeletion(input, nowMs)
+					if (result.status === "not_found") {
+						return result
+					}
+					outboxAlarmArmed = false
+					recoveryAlarmArmed = false
+					// Schedule durable deletion cleanup BEFORE cancelling older jobs so the platform alarm never drops.
+					await alarms().schedule({
+						jobId: DELETION_CLEANUP_JOB_ID,
+						kind: DELETION_CLEANUP_JOB_KIND,
+						dueAt: nowMs,
+						policy: "retry",
+					})
+					await alarms().cancel(OUTBOX_FLUSH_JOB_ID)
+					await alarms().cancel(RECOVERY_JOB_ID)
+					return result
+				}),
+			),
+		driveDeletionCleanup: () => Effect.promise(() => executeDeletionCleanup()),
 		erase: () =>
 			Effect.promise(async () => {
 				outboxAlarmArmed = false
@@ -730,14 +888,27 @@ export const SessionDOLive = SessionDO.make(
 			const state = yield* Cloudflare.DurableObjectState
 			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+			const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
 			const recoveryDriver = Option.getOrUndefined(
 				yield* Effect.serviceOption(SessionRecoveryDriver),
 			)
+			const deletionDriver = Option.getOrUndefined(
+				yield* Effect.serviceOption(SessionDeletionDriver),
+			)
 			const eventBus = Option.getOrUndefined(yield* Effect.serviceOption(SessionEventBus))
 			const recoveryTickMs = yield* SessionRecoveryTickMs
-			return { state, bucket, tenants, recoveryDriver, eventBus, recoveryTickMs }
+			return {
+				state,
+				bucket,
+				tenants,
+				repos,
+				recoveryDriver,
+				deletionDriver,
+				eventBus,
+				recoveryTickMs,
+			}
 		}),
-		({ state, bucket, tenants, recoveryDriver, eventBus, recoveryTickMs }) =>
+		({ state, bucket, tenants, repos, recoveryDriver, deletionDriver, eventBus, recoveryTickMs }) =>
 			Effect.gen(function* () {
 				const runtime = yield* RuntimeContext
 				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
@@ -769,9 +940,41 @@ export const SessionDOLive = SessionDO.make(
 									return obj === null ? null : yield* obj.bytes()
 								}).pipe(Effect.provideService(RuntimeContext, runtime)),
 							),
+						list: ({ prefix, cursor, limit }) =>
+							runWith(
+								bucket
+									.list({
+										prefix,
+										...(cursor === undefined ? {} : { cursor }),
+										...(limit === undefined ? {} : { limit }),
+									})
+									.pipe(
+										Effect.map((page) =>
+											page.truncated
+												? {
+														keys: page.objects.map((object) => object.key),
+														truncated: true as const,
+														cursor: page.cursor,
+													}
+												: {
+														keys: page.objects.map((object) => object.key),
+														truncated: false as const,
+													},
+										),
+										Effect.provideService(RuntimeContext, runtime),
+									),
+							),
+						deleteMany: (keys) =>
+							keys.length === 0
+								? Promise.resolve()
+								: runWith(
+										bucket.delete([...keys]).pipe(Effect.provideService(RuntimeContext, runtime)),
+									),
 					},
 					...(tenants === undefined ? {} : { tenants }),
+					...(repos === undefined ? {} : { repos }),
 					...(recoveryDriver === undefined ? {} : { recoveryDriver }),
+					...(deletionDriver === undefined ? {} : { deletionDriver }),
 					...(eventBus === undefined ? {} : { eventBus }),
 					recoveryTickMs,
 					waitUntil: (p) => state.raw.waitUntil(p),
@@ -823,6 +1026,8 @@ export const SessionDOLive = SessionDO.make(
 					claimIdempotency: controller.claimIdempotency,
 					flushTenantOutbox: controller.flushTenantOutbox,
 					pendingOutboxCount: controller.pendingOutboxCount,
+					beginDeletion: controller.beginDeletion,
+					driveDeletionCleanup: controller.driveDeletionCleanup,
 					erase: controller.erase,
 				} satisfies SessionObjectShape & Cloudflare.DurableObjectShape
 			}),

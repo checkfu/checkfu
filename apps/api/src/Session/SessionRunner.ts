@@ -6,7 +6,7 @@ import {
 	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation"
 import type { McpServerCredential } from "@checkfu/domain/Mcp"
-import { ARCHIVED, DELETED, LISTED } from "@checkfu/domain/Listing"
+import { ARCHIVED, LISTED } from "@checkfu/domain/Listing"
 import {
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
@@ -2752,28 +2752,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 				activeInterruptRetries.delete(sessionId)
 			}
 			yield* archiveSession(sessionId, workspaceId)
-			yield* stub.erase()
-			yield* stub.patchDetails({ deleted: true })
+			const begun = yield* stub.beginDeletion({ workspaceId })
 			sessionLocks.delete(sessionId)
-			yield* tenants.forTenant(workspaceId).recordListingRows(
-				[
-					makeSessionListingRow({
-						id: sessionId,
-						workspace_id: workspaceId,
-						created_at: meta.createdAt,
-						status: DELETED,
-					}),
-				],
-				[],
-			)
-			yield* tenants.directory.deleteSessionDirectory(sessionId)
-			const repoClient = Option.getOrUndefined(repoClientOpt)
-			if (repoClient !== undefined) {
-				yield* repoClient
-					.forLineage(meta.lineageId)
-					.deleteRefsAndGc([meta.refName, meta.harnessHomeRef])
-					.pipe(Effect.ignore)
+			if (begun.status === "not_found") {
+				return false
 			}
+			yield* stub.driveDeletionCleanup().pipe(
+				Effect.catchDefect(() => Effect.void),
+				Effect.asVoid,
+			)
 			return true
 		})
 

@@ -103,6 +103,8 @@ const makeSessionClientLayer = <E, R>(
 					claimIdempotency: (input) => call("claimIdempotency", (s) => s.claimIdempotency(input)),
 					flushTenantOutbox: () => call("flushTenantOutbox", (s) => s.flushTenantOutbox()),
 					pendingOutboxCount: () => call("pendingOutboxCount", (s) => s.pendingOutboxCount()),
+					beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
+					driveDeletionCleanup: () => call("driveDeletionCleanup", (s) => s.driveDeletionCleanup()),
 					erase: () => call("erase", (s) => s.erase()),
 				}
 			}
@@ -172,6 +174,16 @@ export const makeSessionClientFromStores = (
 					maxLagMs: 0,
 				})),
 			pendingOutboxCount: () => Effect.sync(() => s().countPendingOutbox()),
+			beginDeletion: (input) => Effect.sync(() => s().beginDeletion(input)),
+			driveDeletionCleanup: () =>
+				Effect.sync(() => {
+					const store = s()
+					if (store.getDeletionMarker() === null) {
+						return false
+					}
+					store.eraseAll()
+					return true
+				}),
 			erase: () => Effect.sync(() => s().eraseAll()),
 		}
 	},

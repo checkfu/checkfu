@@ -234,7 +234,10 @@ export const checkfuWithHarness = <E, R>(
 ) => {
 	const tenantClient = makeTenantClientMemory()
 	const repoClient = makeRepoClientMemory()
-	const sessionClient = makeSessionClientMemory()
+	const sessionClient = makeSessionClientMemory(undefined, {
+		tenants: tenantClient.service,
+		repos: repoClient.service,
+	})
 	const automationClient = makeAutomationClientMemory()
 	const fileStore = makeFileStoreMemory()
 	const artifactStore = makeArtifactStoreMemory()
@@ -924,7 +927,10 @@ export const makePiDurableTestLayer = (
 	const fileStore = makeFileStoreMemory()
 	const tenantClient = makeTenantClientMemory()
 	const repoClient = makeRepoClientMemory()
-	const sessionClientMem = makeSessionClientMemory()
+	const sessionClientMem = makeSessionClientMemory(undefined, {
+		tenants: tenantClient.service,
+		repos: repoClient.service,
+	})
 	const automationClient = makeAutomationClientMemory()
 	const usageStore = makeUsageStoreMemory()
 	const auditStore = makeAuditStoreMemory()

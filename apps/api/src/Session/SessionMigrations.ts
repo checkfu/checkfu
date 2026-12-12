@@ -32,4 +32,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS session_idempotency (key_hash TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, result_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 3,
+		name: "session_durable_deletion_marker",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS session_deletion (id INTEGER PRIMARY KEY CHECK (id = 1), payload_json TEXT NOT NULL, requested_at INTEGER NOT NULL)",
+		],
+	},
 ]
