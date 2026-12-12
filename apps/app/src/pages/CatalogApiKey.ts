@@ -11,6 +11,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SecretField } from "../effect-ui/VaultControls.ts"
 import { ListWorkspaceItems, ReloadWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { vaultCredentialWrites } from "../vault-credential-api.ts"
+import { CatalogApiSignIn } from "./CatalogApiSignIn.ts"
 
 const Values = Schema.Record(Schema.String, Schema.String)
 const Result = UiSchema.TaggedEnum({
@@ -121,25 +122,32 @@ export const CatalogApiKey = Html.component({
 				setup?.credentials.filter(
 					({ id }) => bodyCredentialCheckField(h.props.service, id) === null,
 				) ?? []
+			const signIn = CatalogApiSignIn(h, {
+				key: `sign-in-${h.props.service}`,
+				props: { service: h.props.service },
+			})
 			if (setup === null || credentials.length === 0) {
-				return h.div
+				return h.div.children(signIn)
 			}
 			if (model.result?._tag === "Saved") {
-				return h.p
-					.attr("role", "status")
-					.attrs(sx(ui.hint))
-					.children(
-						model.result.name === null
-							? "Credential checked and saved."
-							: `Credential checked and saved as ${model.result.name}.`,
-					)
+				return h.div.children(
+					h.p
+						.attr("role", "status")
+						.attrs(sx(ui.hint))
+						.children(
+							model.result.name === null
+								? "Credential checked and saved."
+								: `Credential checked and saved as ${model.result.name}.`,
+						),
+					signIn,
+				)
 			}
 			const listing = valueOf(h.queries.vaults)
 			const vaults = listing?.items.filter(({ archived }) => !archived) ?? []
 			const vault = vaults.find(({ id }) => id === model.vault)?.id ?? vaults[0]?.id ?? ""
 			const selected =
 				credentials.find(({ id }) => id === model.credential)?.id ?? credentials[0]?.id ?? ""
-			return h.form
+			const form = h.form
 				.attrs({ "aria-labelledby": "catalog-api-key", ...sx(styles.toolCard) })
 				.on("submit", ({ fields }) =>
 					Message.Submit({ vault, credential: selected, token: Redacted.make(fields.token ?? "") }),
@@ -224,6 +232,7 @@ export const CatalogApiKey = Html.component({
 								.children(model.saving ? "Checking credential…" : "Check and save credential"),
 						),
 				)
+			return h.div.children(form, signIn)
 		},
 	})
 	.pipe(Component.provide([SaveApiKey.layer, ListWorkspaceItems.layer, ReloadWorkspaceItems.layer]))
