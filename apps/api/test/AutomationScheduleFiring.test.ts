@@ -1,0 +1,155 @@
+import * as Effect from "effect/Effect"
+import { describe, expect, it } from "vitest"
+import type {
+	StartAutomationRunInput,
+	StartAutomationRunResult,
+} from "../src/Workflow/AutomationRunExecutorService.ts"
+import {
+	fireScheduleTick,
+	scheduleRearm,
+	scheduleTick,
+} from "../src/Workflow/AutomationScheduleFiring.ts"
+
+const DUE = Date.UTC(2026, 0, 5, 14, 0, 0)
+const HOUR = 3_600_000
+const hourly = JSON.stringify({ type: "cron", expression: "0 * * * *", timezone: "UTC" })
+const once = JSON.stringify({ type: "once", at: DUE })
+const started = { status: "started", run_id: "arun_auto_1_1", run_number: 1 } as const
+
+describe("a schedule alarm that came due", () => {
+	it("fires an active cron schedule and finds the next occurrence after its slot", () => {
+		expect(
+			scheduleTick({ status: "active", scheduleJson: hourly, scheduledAt: DUE, nowMs: DUE + 10 }),
+		).toEqual({ fire: true, following: DUE + HOUR })
+	})
+
+	it("skips occurrences that passed while the alarm was late", () => {
+		const nowMs = DUE + 2 * HOUR + 1
+		expect(
+			scheduleTick({ status: "active", scheduleJson: hourly, scheduledAt: DUE, nowMs }),
+		).toEqual({ fire: true, following: DUE + 3 * HOUR })
+	})
+
+	it("fires a one-time schedule only at its own instant", () => {
+		expect(
+			scheduleTick({ status: "active", scheduleJson: once, scheduledAt: DUE, nowMs: DUE }),
+		).toEqual({ fire: true, following: null })
+		expect(
+			scheduleTick({ status: "active", scheduleJson: once, scheduledAt: DUE - HOUR, nowMs: DUE }),
+		).toEqual({ fire: false })
+	})
+
+	it("starts nothing for an Automation that is paused, archived or has no schedule", () => {
+		for (const status of ["paused", "archived"] as const) {
+			expect(scheduleTick({ status, scheduleJson: hourly, scheduledAt: DUE, nowMs: DUE })).toEqual({
+				fire: false,
+			})
+		}
+		expect(
+			scheduleTick({ status: "active", scheduleJson: null, scheduledAt: DUE, nowMs: DUE }),
+		).toEqual({ fire: false })
+	})
+})
+
+describe("the schedule alarm after a firing", () => {
+	const following = DUE + HOUR
+
+	it("moves to the next occurrence once the slot started its run or already had one", () => {
+		for (const result of [started, { status: "duplicate", run_id: "arun_auto_1_1" }] as const) {
+			expect(scheduleRearm({ started: result, scheduledAt: DUE, following })).toEqual({
+				type: "arm",
+				dueAt: following,
+				scheduledAt: following,
+			})
+			expect(scheduleRearm({ started: result, scheduledAt: DUE, following: null })).toEqual({
+				type: "stop",
+			})
+		}
+	})
+
+	it("retries a slot refused for capacity until the next occurrence is due", () => {
+		const refused = (retry_at_ms: number) => ({ status: "at_capacity", retry_at_ms }) as const
+		expect(scheduleRearm({ started: refused(DUE + 5000), scheduledAt: DUE, following })).toEqual({
+			type: "arm",
+			dueAt: DUE + 5000,
+			scheduledAt: DUE,
+		})
+		expect(
+			scheduleRearm({ started: refused(DUE + 5000), scheduledAt: DUE, following: null }),
+		).toEqual({ type: "arm", dueAt: DUE + 5000, scheduledAt: DUE })
+		expect(scheduleRearm({ started: refused(following), scheduledAt: DUE, following })).toEqual({
+			type: "arm",
+			dueAt: following,
+			scheduledAt: following,
+		})
+	})
+
+	it("keeps the next occurrence when the start fails or the workspace is paused", () => {
+		for (const result of ["failed", { status: "workspace_paused" }] as const) {
+			expect(scheduleRearm({ started: result, scheduledAt: DUE, following })).toEqual({
+				type: "arm",
+				dueAt: following,
+				scheduledAt: following,
+			})
+		}
+		expect(scheduleRearm({ started: "failed", scheduledAt: DUE, following: null })).toEqual({
+			type: "retry",
+		})
+	})
+
+	it("is not armed again for an Automation paused, archived or deleted meanwhile", () => {
+		for (const status of ["paused", "archived", "not_found"] as const) {
+			expect(scheduleRearm({ started: { status }, scheduledAt: DUE, following })).toEqual({
+				type: "stop",
+			})
+		}
+	})
+})
+
+describe("firing a schedule alarm", () => {
+	const fire = (
+		scheduleJson: string | null,
+		start: (input: StartAutomationRunInput) => Effect.Effect<StartAutomationRunResult>,
+	) => {
+		const calls: Array<StartAutomationRunInput> = []
+		const rearm = Effect.runSync(
+			fireScheduleTick((input) => {
+				calls.push(input)
+				return start(input)
+			})({
+				automationId: "auto_1",
+				workspaceId: "wrk_1",
+				status: "active",
+				scheduleJson,
+				scheduledAt: DUE,
+			}),
+		)
+		return { calls, rearm }
+	}
+
+	it("starts a scheduled run for its slot", () => {
+		const { calls, rearm } = fire(once, () => Effect.succeed(started))
+		expect(calls).toEqual([
+			{
+				automation_id: "auto_1",
+				workspace_id: "wrk_1",
+				trigger_type: "schedule",
+				scheduled_at: DUE,
+			},
+		])
+		expect(rearm).toEqual({ type: "stop" })
+	})
+
+	it("starts nothing when the schedule was removed", () => {
+		expect(fire(null, () => Effect.succeed(started))).toEqual({
+			calls: [],
+			rearm: { type: "stop" },
+		})
+	})
+
+	it("treats a start that dies as a failed start", () => {
+		expect(fire(once, () => Effect.die(new Error("unavailable"))).rearm).toEqual({ type: "retry" })
+		const cron = fire(hourly, () => Effect.die(new Error("unavailable")))
+		expect(cron.rearm).toMatchObject({ type: "arm" })
+	})
+})

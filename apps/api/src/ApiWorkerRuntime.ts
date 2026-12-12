@@ -51,11 +51,12 @@ import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
-import { AutomationDOLive } from "./Workflow/Automation.do.ts"
+import { AutomationDOLive, AutomationScheduleDriver } from "./Workflow/Automation.do.ts"
 import { AutomationRunDOLive, AutomationRunDriver } from "./Workflow/AutomationRun.do.ts"
 import { AutomationClientLive } from "./Workflow/AutomationClient.ts"
 import { AutomationRunExecutorLive } from "./Workflow/AutomationRunExecutor.ts"
 import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
+import { fireScheduleTick } from "./Workflow/AutomationScheduleFiring.ts"
 import type { AutomationRunExecutorService } from "./Workflow/AutomationRunExecutorService.ts"
 import { AutomationModelLive } from "./Workflow/AutomationModel.ts"
 import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
@@ -216,6 +217,18 @@ const AutomationRunDriverLive = Layer.succeed(AutomationRunDriver, {
 		}),
 })
 
+const AutomationScheduleDriverLive = Layer.succeed(AutomationScheduleDriver, {
+	fire: (input) =>
+		Effect.suspend(() => {
+			if (automationRunDriverExecutor === undefined) {
+				return Effect.die(
+					new Error("AutomationRunExecutor is not initialized yet for scheduled automation runs."),
+				)
+			}
+			return fireScheduleTick(automationRunDriverExecutor.startRun)(input)
+		}),
+})
+
 const SessionClientRuntimeLive = SessionClientLive.pipe(
 	Layer.provide(
 		SessionDOLive.pipe(
@@ -233,7 +246,7 @@ const SessionClientRuntimeLive = SessionClientLive.pipe(
 const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 	Layer.provide(
 		Layer.mergeAll(
-			AutomationDOLive,
+			AutomationDOLive.pipe(Layer.provide(AutomationScheduleDriverLive)),
 			AutomationRunDOLive.pipe(Layer.provide(AutomationRunDriverLive)),
 		).pipe(Layer.provide(PlacedObjectHost)),
 	),

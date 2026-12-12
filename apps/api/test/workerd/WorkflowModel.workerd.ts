@@ -112,6 +112,41 @@ const outcome = async (sdk: Checkfu, id: string, timeout = 40_000) => {
 }
 
 it(
+	"starts one run for each occurrence of a schedule when its alarm fires",
+	{ timeout: 240_000, tags: ["acceptance"] },
+	async () => {
+		const automation = await root.automations.create({
+			name: "Every minute",
+			start: "done",
+			nodes: { done: { type: "end", result: "The scheduled workflow finished." } },
+			schedule: { type: "cron", expression: "* * * * *", timezone: "UTC" },
+		})
+		const slots = async () => {
+			const { data } = await root.automations.runs.list(automation.id)
+			return data
+				.map(({ trigger }) => (trigger.type === "schedule" ? Date.parse(trigger.scheduled_at) : 0))
+				.toSorted((a, b) => a - b)
+		}
+		// Nothing reads the Automation while it waits: only its alarm can start these runs.
+		await expect.poll(slots, { timeout: 200_000, interval: 1000 }).toHaveLength(2)
+		const [first = 0, second = 0] = await slots()
+		expect(first % 60_000).toBe(0)
+		expect(second - first).toBe(60_000)
+		const runs = await root.automations.runs.list(automation.id)
+		for (const run of runs.data) {
+			expect(await outcome(root, run.id)).toMatchObject({
+				status: "succeeded",
+				result: "The scheduled workflow finished.",
+			})
+		}
+		const saved = await root.automations.retrieve(automation.id)
+		expect(saved).toMatchObject({ status: "active" })
+		expect(saved.run_count).toBeGreaterThanOrEqual(2)
+		await root.automations.archive(automation.id)
+	},
+)
+
+it(
 	"shows the selected tool item without sending any item to the provider",
 	{ timeout: 90_000, tags: ["acceptance"] },
 	async () => {

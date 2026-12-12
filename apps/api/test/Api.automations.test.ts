@@ -30,6 +30,7 @@ import type { AutomationGraph, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import { AutomationRunExecutor } from "../src/Workflow/AutomationRunExecutorService.ts"
+import { fireScheduleTick } from "../src/Workflow/AutomationScheduleFiring.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { makeSessionAutomationMcp } from "../src/Workflow/SessionAutomationMcp.ts"
 import { refuseWorkflowResource } from "../src/Workflow/WorkflowResourceAccess.ts"
@@ -4510,22 +4511,38 @@ it("validates one-time schedules and records scheduled runs", () => {
 					upcoming_runs_at: [at],
 				})
 				const executor = yield* AutomationRunExecutor
-				const started = yield* executor.startRun({
-					automation_id: AutomationId.make(created.body.id),
-					workspace_id: DEFAULT_WORKSPACE_ID,
-					trigger_type: "schedule",
-				})
-				expect(started.status).toBe("started")
+				const tick = fireScheduleTick(executor.startRun)
+				const slot = {
+					automationId: created.body.id,
+					workspaceId: DEFAULT_WORKSPACE_ID,
+					status: "active",
+					scheduleJson: JSON.stringify({ type: "once", at: Date.parse(at) }),
+					scheduledAt: Date.parse(at),
+				} as const
+				expect(yield* tick(slot)).toEqual({ type: "stop" })
 				const runs = yield* settledRuns(apiFetch, created.body.id, 1)
 				expect(runs.body).toMatchObject({
 					data: [
 						{
 							status: "succeeded",
 							result: "once",
-							trigger: { type: "schedule" },
+							trigger: { type: "schedule", scheduled_at: at },
 						},
 					],
 				})
+				// The same slot delivered again starts nothing.
+				expect(yield* tick(slot)).toEqual({ type: "stop" })
+				expect(
+					yield* executor.startRun({
+						automation_id: AutomationId.make(created.body.id),
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						trigger_type: "schedule",
+						scheduled_at: Date.parse(at),
+					}),
+				).toEqual({ status: "duplicate", run_id: runs.body.data[0]?.id })
+				expect(
+					(yield* call(apiFetch, "GET", `/v1/automations/${created.body.id}`)).body,
+				).toMatchObject({ run_count: 1 })
 			}),
 		() => now,
 	)
