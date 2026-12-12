@@ -200,18 +200,21 @@ export type AgentHarness = typeof AgentHarness.Type
 export const ProviderCredentialId = Schema.String.check(Schema.isPattern(/^pcrd_[0-9a-f]{32}$/u))
 export type ProviderCredentialId = typeof ProviderCredentialId.Type
 
-export const ProviderCredentialProvider = Schema.Literals([
-	"openai",
-	"anthropic",
-	"openrouter",
-	"typesafe",
-	"deepseek",
-])
+export const ProviderCredentialProvider = Schema.String.check(
+	Schema.isPattern(/^[a-z][a-z0-9-]{0,63}$/u),
+).annotate({
+	description:
+		"Model provider ID, such as openai. A key can be saved for each catalog provider Checkfu runs with a saved key.",
+})
 export type ProviderCredentialProvider = typeof ProviderCredentialProvider.Type
+
+/** Host-owned credential provider. Its keys are never sent to an inference address. */
+export const HOST_CREDENTIAL_PROVIDER = "typesafe"
 
 export const isDecisionCredentialProvider = (
 	provider: ProviderCredentialProvider | undefined,
-): provider is "typesafe" | "openrouter" => provider === "typesafe" || provider === "openrouter"
+): provider is typeof HOST_CREDENTIAL_PROVIDER | "openrouter" =>
+	provider === HOST_CREDENTIAL_PROVIDER || provider === "openrouter"
 
 const CLOUDFLARE_DECISION_PREFIX = "cloudflare-ai-gateway/"
 export const cloudflareDecisionModel = (model: string) =>
