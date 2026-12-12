@@ -1212,6 +1212,7 @@ describe("PiSession real Durable Object under workerd", () => {
 		},
 		async () => {
 			const baselines = loadWorkerBaselines()
+			const allViolations: Array<string> = []
 			// Alchemy names the directory after the Worker ID and the entry after its source file.
 			for (const { name: worker, entry } of WORKER_BUNDLE_SPECS) {
 				const measured = await measureBundle(
@@ -1219,9 +1220,9 @@ describe("PiSession real Durable Object under workerd", () => {
 					entry,
 				)
 				process.stdout.write(`${describeMeasured(worker, measured)}\n`)
-				const violations = evaluateWorkerBudget(worker, measured, baselines.get(worker))
-				expect(violations, violations.join("\n\n")).toEqual([])
+				allViolations.push(...evaluateWorkerBudget(worker, measured, baselines.get(worker)))
 			}
+			expect(allViolations, allViolations.join("\n\n")).toEqual([])
 		},
 	)
 

@@ -11,9 +11,9 @@
 	"workers": [
 		{
 			"name": "ApiWorker",
-			"total_bytes": 3289904,
-			"eager_bytes": 888766,
-			"startup_cpu_ms": 128.28
+			"total_bytes": 3871188,
+			"eager_bytes": 888410,
+			"startup_cpu_ms": 168
 		},
 		{
 			"name": "PiHarnessWorker",
