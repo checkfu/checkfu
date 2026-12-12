@@ -208,4 +208,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE workspaces ADD COLUMN admission_changed_at INTEGER NOT NULL DEFAULT 0",
 		],
 	},
+	{
+		version: 14,
+		name: "webhook_outcome_dedup_recorded_at_idx",
+		statements: [
+			"CREATE INDEX IF NOT EXISTS webhook_outcome_dedup_recorded_at_idx ON webhook_outcome_dedup (recorded_at)",
+		],
+	},
 ]

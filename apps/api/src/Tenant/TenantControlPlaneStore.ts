@@ -9,6 +9,9 @@ export const DEFAULT_WORKSPACE_NAME_VALUE = "Default"
 export const WEBHOOK_SECRET_ROTATION_GRACE_MS = 86_400_000
 /** Failure duration window in milliseconds before a failing webhook is automatically disabled. */
 export const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
+/** Retention window in milliseconds for `webhook_outcome_dedup` rows, matching the 14-day delivery retention window. */
+export const WEBHOOK_OUTCOME_DEDUP_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
+const WEBHOOK_OUTCOME_DEDUP_PRUNE_BATCH = 500
 /** Settled-spend multiplier over hard limit that triggers runaway budget abort. */
 export const RUNAWAY_BUDGET_ABORT_MULTIPLIER = 2
 
@@ -2212,6 +2215,20 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 		})
 
+	const pruneExpiredWebhookOutcomeDedup = (nowMs: number): void => {
+		sql.exec(
+			`DELETE FROM webhook_outcome_dedup
+			 WHERE rowid IN (
+				SELECT rowid FROM webhook_outcome_dedup
+				WHERE recorded_at < ?
+				ORDER BY recorded_at ASC
+				LIMIT ?
+			 )`,
+			nowMs - WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
+			WEBHOOK_OUTCOME_DEDUP_PRUNE_BATCH,
+		)
+	}
+
 	const recordWebhookOutcome = (input: {
 		readonly id: string
 		readonly outcome_id: string
@@ -2226,6 +2243,12 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			if (existing === null) {
 				return null
 			}
+			if (
+				existing.status !== "active" ||
+				input.definition_revision !== existing.definition_revision
+			) {
+				return existing
+			}
 			const already = sqlOne(
 				sql,
 				"SELECT 1 AS seen FROM webhook_outcome_dedup WHERE webhook_id = ? AND outcome_id = ?",
@@ -2235,18 +2258,13 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			if (already !== undefined) {
 				return existing
 			}
+			pruneExpiredWebhookOutcomeDedup(ts)
 			sql.exec(
 				"INSERT INTO webhook_outcome_dedup (webhook_id, outcome_id, recorded_at) VALUES (?, ?, ?)",
 				input.id,
 				input.outcome_id,
 				ts,
 			)
-			if (
-				existing.status !== "active" ||
-				input.definition_revision !== existing.definition_revision
-			) {
-				return existing
-			}
 			if (input.outcome === "redirect") {
 				const existingStart =
 					existing.failure_window_started_at === 0
@@ -2407,6 +2425,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				ts,
 				id,
 			)
+			sql.exec("DELETE FROM webhook_outcome_dedup WHERE webhook_id = ?", id)
 			recordSubscriptionHistory(id, existing.definition_revision, ts, false, existing.event_types)
 			return {
 				ok: true as const,

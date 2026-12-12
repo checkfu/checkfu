@@ -11,13 +11,19 @@ import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import { hostObjectState } from "@alchemy.run/cloudflare/Workers/ObjectHost"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { placedStub } from "../../src/Placement.ts"
 import { wrapDurableObjectSql } from "../../src/Sqlite/SqlStorage.ts"
 import { TenantClient, makeTenantClientFromStores } from "../../src/Tenant/TenantClient.ts"
 import { makeTenantStore } from "../../src/Tenant/TenantStore.ts"
-import type { TenantStore } from "../../src/Tenant/TenantStore.ts"
+import type {
+	TenantStore,
+	TenantWebhookCreateResult,
+	TenantWebhookEndpointRecord,
+	TenantWebhookMutationResult,
+} from "../../src/Tenant/TenantStore.ts"
 import { webhookFanoutObject } from "../../src/Webhooks/WebhookFanout.ts"
 import {
 	WebhookDeliveryStore,
@@ -51,10 +57,84 @@ export interface FanoutStatus {
 	readonly deliveries: ReadonlyArray<DeliveryAttempt>
 }
 
+export interface DedupRow {
+	readonly webhook_id: string
+	readonly outcome_id: string
+	readonly recorded_at: number
+}
+
+export interface DedupInspection {
+	readonly schemaVersion: number
+	readonly indexes: ReadonlyArray<string>
+	readonly pruneQueryPlan: ReadonlyArray<string>
+	readonly deleteQueryPlan: ReadonlyArray<string>
+	readonly count: number
+	readonly rows: ReadonlyArray<DedupRow>
+}
+
+const CreateWebhookPayload = Schema.Struct({
+	id: Schema.String,
+	workspace_id: Schema.String,
+	url: Schema.String,
+	description: Schema.String,
+	event_types: Schema.String,
+	secret_salt: Schema.String,
+	now_ms: Schema.Finite,
+})
+type CreateWebhookInput = typeof CreateWebhookPayload.Type
+
+const RecordOutcomePayload = Schema.Struct({
+	id: Schema.String,
+	outcome_id: Schema.String,
+	definition_revision: Schema.Finite,
+	outcome: Schema.Literals(["delivered", "redirect", "failed"]),
+	observed_at: Schema.Finite,
+	now_ms: Schema.Finite,
+})
+type RecordOutcomeInput = typeof RecordOutcomePayload.Type
+
+const WebhookLifecyclePayload = Schema.Struct({
+	id: Schema.String,
+	workspace_id: Schema.String,
+	now_ms: Schema.Finite,
+})
+type WebhookLifecycleInput = typeof WebhookLifecyclePayload.Type
+
+const SeedDedupPayload = Schema.Struct({
+	rows: Schema.Array(
+		Schema.Struct({
+			webhook_id: Schema.String,
+			outcome_id: Schema.String,
+			recorded_at: Schema.Finite,
+		}),
+	),
+})
+type SeedDedupInput = typeof SeedDedupPayload.Type
+
+const decodeCreateWebhook = Schema.decodeUnknownSync(CreateWebhookPayload)
+const decodeRecordOutcome = Schema.decodeUnknownSync(RecordOutcomePayload)
+const decodeWebhookLifecycle = Schema.decodeUnknownSync(WebhookLifecyclePayload)
+const decodeSeedDedup = Schema.decodeUnknownSync(SeedDedupPayload)
+
 interface FixtureShape {
 	readonly publish: () => Effect.Effect<void, never, RuntimeContext>
 	readonly snapshot: () => Effect.Effect<FanoutStatus, never, RuntimeContext>
 	readonly releaseRetry: () => Effect.Effect<void>
+	readonly createWebhook: (input: CreateWebhookInput) => Effect.Effect<TenantWebhookCreateResult>
+	readonly recordOutcome: (
+		input: RecordOutcomeInput,
+	) => Effect.Effect<TenantWebhookEndpointRecord | null>
+	readonly pauseWebhook: (
+		input: WebhookLifecycleInput,
+	) => Effect.Effect<TenantWebhookMutationResult>
+	readonly resumeWebhook: (
+		input: WebhookLifecycleInput,
+	) => Effect.Effect<TenantWebhookMutationResult>
+	readonly deleteWebhook: (
+		input: WebhookLifecycleInput,
+	) => Effect.Effect<TenantWebhookMutationResult>
+	readonly seedDedupRows: (input: SeedDedupInput) => Effect.Effect<{ readonly inserted: number }>
+	readonly inspectDedup: () => Effect.Effect<DedupInspection>
 }
 
 class FanoutFixture extends Cloudflare.DurableObject<FanoutFixture, FixtureShape>()(
@@ -132,6 +212,7 @@ const FixtureLive = FanoutFixture.make(
 			return {
 				init,
 				state,
+				getStore,
 				tenants,
 				digest,
 				store,
@@ -140,7 +221,7 @@ const FixtureLive = FanoutFixture.make(
 				release,
 			}
 		}),
-		({ init, state, tenants, digest, store, attempts, deliveries, release }) =>
+		({ init, state, getStore, tenants, digest, store, attempts, deliveries, release }) =>
 			Effect.map(init, (fanout) => {
 				let event: WebhookEventPublication | undefined
 				return {
@@ -208,6 +289,89 @@ const FixtureLive = FanoutFixture.make(
 							}
 						}),
 					releaseRetry: () => Deferred.succeed(release, undefined).pipe(Effect.asVoid),
+					createWebhook: (input) => Effect.sync(() => getStore().createWebhookEndpoint(input)),
+					recordOutcome: (input) => Effect.sync(() => getStore().recordWebhookOutcome(input)),
+					pauseWebhook: (input) =>
+						Effect.sync(() =>
+							getStore().pauseWebhookEndpoint(input.id, input.workspace_id, input.now_ms),
+						),
+					resumeWebhook: (input) =>
+						Effect.sync(() =>
+							getStore().resumeWebhookEndpoint(input.id, input.workspace_id, input.now_ms),
+						),
+					deleteWebhook: (input) =>
+						Effect.sync(() =>
+							getStore().deleteWebhookEndpoint(input.id, input.workspace_id, input.now_ms),
+						),
+					seedDedupRows: (input) =>
+						Effect.sync(() => {
+							getStore()
+							state.raw.storage.transactionSync(() => {
+								for (const row of input.rows) {
+									state.raw.storage.sql.exec(
+										"INSERT INTO webhook_outcome_dedup (webhook_id, outcome_id, recorded_at) VALUES (?, ?, ?)",
+										row.webhook_id,
+										row.outcome_id,
+										row.recorded_at,
+									)
+								}
+							})
+							return { inserted: input.rows.length }
+						}),
+					inspectDedup: () =>
+						Effect.sync(() => {
+							const tenantStore = getStore()
+							const indexes = state.raw.storage.sql
+								.exec<{ readonly name: string }>(
+									"SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'webhook_outcome_dedup' ORDER BY name ASC",
+								)
+								.toArray()
+								.map((row) => String(row.name))
+							const pruneQueryPlan = state.raw.storage.sql
+								.exec<{ readonly detail: string }>(
+									`EXPLAIN QUERY PLAN
+									 DELETE FROM webhook_outcome_dedup
+									 WHERE rowid IN (
+										SELECT rowid FROM webhook_outcome_dedup
+										WHERE recorded_at < ?
+										ORDER BY recorded_at ASC
+										LIMIT ?
+									 )`,
+									100,
+									500,
+								)
+								.toArray()
+								.map((row) => String(row.detail))
+							const deleteQueryPlan = state.raw.storage.sql
+								.exec<{ readonly detail: string }>(
+									"EXPLAIN QUERY PLAN DELETE FROM webhook_outcome_dedup WHERE webhook_id = ?",
+									"wh_plan",
+								)
+								.toArray()
+								.map((row) => String(row.detail))
+							const rows = state.raw.storage.sql
+								.exec<{
+									readonly webhook_id: string
+									readonly outcome_id: string
+									readonly recorded_at: number
+								}>(
+									"SELECT webhook_id, outcome_id, recorded_at FROM webhook_outcome_dedup ORDER BY recorded_at ASC, webhook_id ASC, outcome_id ASC",
+								)
+								.toArray()
+								.map((row) => ({
+									webhook_id: String(row.webhook_id),
+									outcome_id: String(row.outcome_id),
+									recorded_at: Number(row.recorded_at),
+								}))
+							return {
+								schemaVersion: tenantStore.migrationReport.currentVersion,
+								indexes,
+								pruneQueryPlan,
+								deleteQueryPlan,
+								count: rows.length,
+								rows,
+							}
+						}),
 				} satisfies FixtureShape
 			}),
 	),
@@ -225,6 +389,46 @@ export default FanoutTestWorker.make(
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const path = new URL(request.url, "http://fixture.test").pathname
+				if (path.startsWith("/dedup/")) {
+					const dedup = stub("dedup")
+					if (request.method === "GET" && path === "/dedup/inspect") {
+						return HttpServerResponse.jsonUnsafe(yield* dedup.inspectDedup())
+					}
+					if (request.method === "POST") {
+						const body = yield* request.json.pipe(Effect.orDie)
+						if (path === "/dedup/create") {
+							return HttpServerResponse.jsonUnsafe(
+								yield* dedup.createWebhook(decodeCreateWebhook(body)),
+							)
+						}
+						if (path === "/dedup/outcome") {
+							return HttpServerResponse.jsonUnsafe(
+								yield* dedup.recordOutcome(decodeRecordOutcome(body)),
+							)
+						}
+						if (path === "/dedup/pause") {
+							return HttpServerResponse.jsonUnsafe(
+								yield* dedup.pauseWebhook(decodeWebhookLifecycle(body)),
+							)
+						}
+						if (path === "/dedup/resume") {
+							return HttpServerResponse.jsonUnsafe(
+								yield* dedup.resumeWebhook(decodeWebhookLifecycle(body)),
+							)
+						}
+						if (path === "/dedup/delete") {
+							return HttpServerResponse.jsonUnsafe(
+								yield* dedup.deleteWebhook(decodeWebhookLifecycle(body)),
+							)
+						}
+						if (path === "/dedup/seed") {
+							return HttpServerResponse.jsonUnsafe(
+								yield* dedup.seedDedupRows(decodeSeedDedup(body)),
+							)
+						}
+					}
+					return HttpServerResponse.empty({ status: 404 })
+				}
 				const fixture = stub("fanout")
 				if (request.method === "POST" && path === "/publish") {
 					yield* fixture.publish()
