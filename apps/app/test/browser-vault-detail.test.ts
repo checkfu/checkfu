@@ -175,7 +175,14 @@ it.skipIf(!required && !chrome)(
 									await listing.promise
 									return {
 										status: "listed",
-										tools: [{ name: "find_book", description: "Find a book by title." }],
+										catalog: false,
+										tools: [
+											{
+												name: "find_book",
+												description: "Find a book by title.",
+												effect: "destructive",
+											},
+										],
 									}
 								},
 							},
