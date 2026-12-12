@@ -27,4 +27,5 @@ export type {
 	OpenApiToolset,
 	openApiToolsets,
 } from "./Mcp/McpServers.ts"
-export { configuredToolPermission } from "./Mcp/ToolPermission.ts"
+export { configuredToolPermission, resolveReviewedPermission } from "./Mcp/ToolPermission.ts"
+export type { EvaluatedToolPermission } from "./Mcp/ToolPermission.ts"

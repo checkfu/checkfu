@@ -154,4 +154,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS channel_sessions (workspace_id TEXT NOT NULL, session_key TEXT NOT NULL, session_id TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (workspace_id, session_key))",
 		],
 	},
+	{
+		version: 8,
+		name: "tenant_interactions_index",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS workspace_interactions (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, session_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', title TEXT NOT NULL, prompt TEXT, tool_name TEXT, tool_use_id TEXT, questions_json TEXT NOT NULL DEFAULT '[]', payload_json TEXT NOT NULL DEFAULT '{}', resolution_json TEXT, actor_json TEXT, resolved_by_json TEXT, expires_at_ms INTEGER, created_at_ms INTEGER NOT NULL, resolved_at_ms INTEGER)",
+			"CREATE INDEX IF NOT EXISTS workspace_interactions_status_idx ON workspace_interactions (workspace_id, status, created_at_ms DESC, id DESC)",
+			"CREATE INDEX IF NOT EXISTS workspace_interactions_session_idx ON workspace_interactions (workspace_id, session_id, status, created_at_ms DESC)",
+		],
+	},
 ]

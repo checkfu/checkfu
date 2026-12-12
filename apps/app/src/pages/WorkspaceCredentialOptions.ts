@@ -50,9 +50,11 @@ const permissionLabel = (permission: ReturnType<typeof configuredToolPermission>
 		? "Always run"
 		: permission === "ask"
 			? "Ask first"
-			: permission === "read_only"
-				? "Run reads, ask before changes"
-				: "Disabled"
+			: permission === "review"
+				? "Review first (fail closed)"
+				: permission === "read_only"
+					? "Run reads, ask before changes"
+					: "Disabled"
 
 function toolPermissions<M>(h: Html.H<M>, server: Server, tools: ReviewTools) {
 	const toolset = tools?.find((tool) =>

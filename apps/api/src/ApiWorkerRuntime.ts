@@ -20,6 +20,8 @@ import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -47,7 +49,11 @@ import { SessionDOLive } from "./Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
 import { SessionEventBusLive } from "./Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "./Session/SessionRunner.ts"
-import { TenantClientLive } from "./Tenant/TenantClient.ts"
+import { verifySessionToken } from "./Session/SessionToken.ts"
+import { extractSessionWebSocketId } from "./Session/SessionWebSocket.ts"
+import { TenantClient, TenantClientLive } from "./Tenant/TenantClient.ts"
+import { makeApiKeyWorkspaceVerifier } from "./Http/ApiKeyAuth.ts"
+import { SessionTokenSigningSecret } from "./Http/SessionsHandlers.ts"
 import {
 	TenantAuditStore,
 	TenantListingStore,
@@ -225,6 +231,51 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	const fromHarness = from("harness")
 	const bodies = yield* makeWorkBodies.pipe(Effect.provide(services))
 	const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
+	const wsVerifyApiKey = yield* makeApiKeyWorkspaceVerifier.pipe(Effect.provide(services))
+	const wsTenants = yield* TenantClient.pipe(Effect.provide(services))
+	const wsSessions = yield* SessionClient.pipe(Effect.provide(services))
+	const wsTokenSecret = yield* SessionTokenSigningSecret.pipe(Effect.provide(services))
+
+	const fetchWithWebSocket = Effect.gen(function* () {
+		const request = yield* HttpServerRequest.HttpServerRequest
+		const upgradeHeader = request.headers["upgrade"]
+		if (upgradeHeader !== undefined && upgradeHeader.toLowerCase() === "websocket") {
+			const url = new URL(request.url, "http://api.local")
+			const sessionId = extractSessionWebSocketId(url.pathname)
+			if (sessionId !== null) {
+				const authHeader = request.headers["authorization"]
+				const bearer =
+					authHeader !== undefined && authHeader.toLowerCase().startsWith("bearer ")
+						? authHeader.slice(7).trim()
+						: (url.searchParams.get("token") ?? "")
+				if (bearer.length === 0) {
+					return HttpServerResponse.text("Missing bearer token.", { status: 401 })
+				}
+				const nowMs = yield* Clock.currentTimeMillis
+				const claims = yield* Effect.promise(() =>
+					verifySessionToken(bearer, wsTokenSecret, Math.floor(nowMs / 1000)),
+				)
+				let authorized =
+					claims !== null && claims.sessionId === sessionId && claims.scopes.includes("events:read")
+				if (!authorized) {
+					const dir = yield* wsTenants.directory.lookupSessionDirectory(sessionId)
+					if (dir === null) {
+						return HttpServerResponse.text(`Session ${sessionId} not found.`, { status: 404 })
+					}
+					authorized = yield* wsVerifyApiKey(bearer, WorkspaceId.make(dir.workspace_id))
+				}
+				if (!authorized) {
+					return HttpServerResponse.text("Invalid or unauthorized token.", { status: 401 })
+				}
+				const stub = wsSessions.forSession(sessionId)
+				if (stub.connectWebSocket === undefined) {
+					return HttpServerResponse.text("WebSocket upgrade unavailable.", { status: 501 })
+				}
+				return yield* stub.connectWebSocket(request)
+			}
+		}
+		return yield* handler.fetch
+	})
 	return {
 		startMcpAuthorization: (request) =>
 			from("app")(oauth.startMcpAuthorization(request).pipe(Effect.provide(services))),
@@ -245,7 +296,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					return checkCatalogCredential(request, fetch)
 				}),
 			),
-		fetch: handler.fetch,
+		fetch: fetchWithWebSocket,
 		beginModelUsage: (input) =>
 			fromHarness(
 				Effect.gen(function* () {

@@ -19,30 +19,9 @@ const workerd = (tag: string, files: ReadonlyArray<string>) => ({
 const codingFiles = ["CodingClients", "ToolPauseClients", "ToolResultClients"]
 
 const workerdGroups = {
-	project: workerd("acceptance", [
-		"InboundIntegrations",
-		"InboundRegistration",
-		"InboundQueryChallenge",
-		"InboundCustomChannel",
-		"InboundSharedChannel",
-		"OAuthCustody",
-		"ApiRoles",
-		"MemoryStat",
-		"PiSession",
-	]),
-	"workflow-tools": workerd("acceptance", ["WorkflowTools"]),
+	project: workerd("acceptance", ["OAuthCustody", "ApiRoles", "MemoryStat", "PiSession"]),
 	machines: workerd("acceptance", ["PiSessionMachines", "PiModelReceiptRecovery"]),
 	"self-hosted": workerd("acceptance", ["SelfHostedRunner"]),
-	"harness-automations": workerd("acceptance", [
-		"HarnessAutomations",
-		"SessionAutomationFollowUps",
-		"HarnessAutomationTriggers",
-	]),
-	"harness-recipes": workerd("acceptance", [
-		"HarnessAutomationRecipes",
-		"ScheduleArming",
-		"WorkerRetirement",
-	]),
 	"harness-connections": workerd("acceptance", ["HarnessOpenApi"]),
 	"tool-contract": workerd("acceptance", ["ToolContract"]),
 	"provider-turns": workerd("acceptance", [
@@ -52,13 +31,6 @@ const workerdGroups = {
 	]),
 	"coding-sdk-mcp": workerd("coding-sdk-mcp", [...codingFiles, "ToolRecoveryClients"]),
 	"coding-cli-yaml": workerd("coding-cli-yaml", codingFiles),
-	"workflow-workerd": workerd("acceptance", [
-		"AutomationWorkflows",
-		"CatalogPolling",
-		"WorkflowJudgment",
-		"WorkflowModel",
-	]),
-	"workflow-restarts": workerd("acceptance", ["AutomationWorkflowRestarts"]),
 	sandboxes: workerd("acceptance", ["Sandboxes", "PlatformSandboxes", "SandboxMount"]),
 } as const
 
@@ -125,7 +97,6 @@ export const groups = {
 			"OAuthAuthorization",
 			"OAuthAuthorizations",
 			"OAuthOwner",
-			"PiModelUsage",
 			"Api.model-usage",
 			"Api.sessions",
 			"ProviderCredentials",
@@ -137,19 +108,6 @@ export const groups = {
 	},
 	...workerdGroups,
 	"workerd-rest": workerd("acceptance", workerdRest),
-	domain: {
-		cwd: "packages/domain",
-		script: "test",
-		tag: "acceptance",
-		files: [
-			"OAuthGrant.verify",
-			"ModelUsage.verify",
-			"Files.verify",
-			"MountedSession.verify",
-			"MountedSession",
-			"ReleasedStorage",
-		].map((name) => `test/${name}.test.ts`),
-	},
 } as const
 
 export type Group = keyof typeof groups

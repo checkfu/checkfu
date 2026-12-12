@@ -171,7 +171,7 @@ Subscribe to specific event types, or `["*"]` to receive every event.
 
 A wildcard subscription also receives new event types as they are added. Use the [receiver example](/guides/receive-webhooks) to verify every delivery and dispatch the types you handle. If your code uses the SDK's typed decoder, list the event types it handles in `event_types`. You can update the event types of an existing Webhook in place.
 
-- **Session:** `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`, `session.schedule_fired`
+- **Session:** `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`, `session.schedule_fired`, `session.interaction_requested`, `session.interaction_resolved`
 - **Channel:** `channel.message_received`
 - **Artifact:** `artifact.created`, `artifact.version_added`, `artifact.deleted`
 - **Agent:** `agent.created`, `agent.updated`, `agent.archived`

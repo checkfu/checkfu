@@ -2713,6 +2713,66 @@ const filesRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(filesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a file's name, type, size and sha256"))
 
+const interactionsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "interactions list",
+	apiGroup: "interactions",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const interactionsListCommand = CommandMake(
+	"list",
+	{
+		status: FlagLiterals("status", ["pending", "resolved", "expired", "cancelled"]).pipe(
+			FlagWithDescription("Query parameter status"),
+			FlagOptional,
+		),
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Query parameter session_id"),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(interactionsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Cross-session inbox of pending or historical interactions across the current workspace.",
+	),
+)
+
 const memoryStoresArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores archive",
 	apiGroup: "memory_stores",
@@ -4214,6 +4274,14 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "needsInput",
+			flagName: "needs-input",
+			wireName: "needs_input",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "createdAtGt",
 			flagName: "created-at-gt",
 			wireName: "created_at[gt]",
@@ -4301,6 +4369,12 @@ const sessionsListCommand = CommandMake(
 		),
 		requiresAction: FlagLiterals("requires-action", ["true", "false"]).pipe(
 			FlagWithDescription("Filter by whether a turn is waiting for a tool approval or result."),
+			FlagOptional,
+		),
+		needsInput: FlagLiterals("needs-input", ["true", "false"]).pipe(
+			FlagWithDescription(
+				"Filter by whether the session has pending interactions or awaits user input.",
+			),
 			FlagOptional,
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
@@ -4528,6 +4602,145 @@ const sessionsUpdateCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Change a session's title, metadata, model spend limit, MCP servers or tools; the fields left out keep their values. A title, metadata or spend limit change leaves a running turn undisturbed. MCP servers, tools and their credentials change only while no turn runs, and the next turn uses them; a running session answers 409. An archived session can't be updated, and an ended session's spend limit, MCP servers and tools can't be changed. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const sessionsUpsertByKeyCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions upsert-by-key",
+	apiGroup: "sessions",
+	apiEndpoint: "upsertByKey",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionKey",
+			flagName: "session-key",
+			wireName: "session_key",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "agent",
+			flagName: "agent",
+			wireName: "agent",
+			location: "body",
+			kind: "text-or-object",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "title",
+			flagName: "title",
+			wireName: "title",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "initialEvents",
+			flagName: "initial-events",
+			wireName: "initial_events",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "issueToken",
+			flagName: "issue-token",
+			wireName: "issue_token",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "tokenScopes",
+			flagName: "token-scopes",
+			wireName: "token_scopes",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "tokenTtlSeconds",
+			flagName: "token-ttl-seconds",
+			wireName: "token_ttl_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const sessionsUpsertByKeyCommand = CommandMake(
+	"upsert-by-key",
+	{
+		sessionKey: FlagString("session-key").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Caller-chosen stable key identifying an active session (e.g. thread or conversation key).",
+			),
+		),
+		agent: FlagString("agent").pipe(
+			FlagWithMetavar("VALUE|JSON|@FILE"),
+			FlagWithDescription(
+				'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file)',
+			),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field environment_id"),
+			FlagOptional,
+		),
+		title: FlagString("title").pipe(FlagWithDescription("Optional session title"), FlagOptional),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the session. (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		initialEvents: FlagString("initial-events").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"User messages to send in order when the session is created. Each message keeps its text blocks in order. The agent reads them joined with newlines, as one turn. Each combined message can contain up to 16384 UTF-16 code units. The JSON array of text block arrays can contain up to 1048576 UTF-8 bytes. The whole request body can contain up to 2097152 UTF-8 bytes. Images in all initial messages together count against the 1500000-byte limit of one message. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		issueToken: FlagBoolean("issue-token").pipe(
+			FlagWithDescription("When true, mint a scoped ses_tok_ bearer token in the same round-trip."),
+			FlagOptional,
+		),
+		tokenScopes: FlagString("token-scopes").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Scoped capabilities granted to the browser-safe session token. Defaults to all session event scopes. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		tokenTtlSeconds: FlagInt("token-ttl-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Token lifetime in seconds (60 to 86400, default 3600)."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsUpsertByKeyCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Idempotently look up or create an active session bound to a caller-chosen stable key, optionally minting a scoped ses_tok_ token in the same round-trip. (accepts flags and/or JSON/YAML on stdin; resources is read only from stdin because it carries a secret)",
 	),
 )
 
@@ -4802,6 +5015,286 @@ const sessionsEventsStreamCommand = CommandMake(
 			description: "Resume after sequence 5 and extract message text",
 		},
 	]),
+)
+
+const sessionsInteractionsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:interactions create",
+	apiGroup: "session_interactions",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "kind",
+			flagName: "kind",
+			wireName: "kind",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "title",
+			flagName: "title",
+			wireName: "title",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "prompt",
+			flagName: "prompt",
+			wireName: "prompt",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "toolName",
+			flagName: "tool-name",
+			wireName: "tool_name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "toolUseId",
+			flagName: "tool-use-id",
+			wireName: "tool_use_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "questions",
+			flagName: "questions",
+			wireName: "questions",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "payload",
+			flagName: "payload",
+			wireName: "payload",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "expiresInSeconds",
+			flagName: "expires-in-seconds",
+			wireName: "expires_in_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const sessionsInteractionsCreateCommand = CommandMake(
+	"create",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		kind: FlagLiterals("kind", ["approve", "ask_user", "request_secret", "request_handoff"]).pipe(
+			FlagWithDescription("Body field kind"),
+			FlagOptional,
+		),
+		title: FlagString("title").pipe(FlagWithDescription("Body field title"), FlagOptional),
+		prompt: FlagString("prompt").pipe(FlagWithDescription("Body field prompt"), FlagOptional),
+		toolName: FlagString("tool-name").pipe(
+			FlagWithDescription("Body field tool_name"),
+			FlagOptional,
+		),
+		toolUseId: FlagString("tool-use-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field tool_use_id"),
+			FlagOptional,
+		),
+		questions: FlagString("questions").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field questions (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		payload: FlagString("payload").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field payload (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Identity that submitted a message or resolved an interaction. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Body field expires_in_seconds"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsInteractionsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a structured non-blocking interaction (approval, question, secret request, or handoff) on a session. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const sessionsInteractionsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:interactions list",
+	apiGroup: "session_interactions",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const sessionsInteractionsListCommand = CommandMake(
+	"list",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		status: FlagLiterals("status", ["pending", "resolved", "expired", "cancelled"]).pipe(
+			FlagWithDescription("Query parameter status"),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsInteractionsListCommandSpec, flags),
+).pipe(CommandWithDescription("List interactions recorded on a session."))
+
+const sessionsInteractionsResolveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:interactions resolve",
+	apiGroup: "session_interactions",
+	apiEndpoint: "resolve",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "interactionId",
+			flagName: "interaction-id",
+			wireName: "interaction_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "resolution",
+			flagName: "resolution",
+			wireName: "resolution",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "actor",
+			flagName: "actor",
+			wireName: "actor",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const sessionsInteractionsResolveCommand = CommandMake(
+	"resolve",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		interactionId: FlagString("interaction-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Interaction ID"),
+		),
+		status: FlagLiterals("status", ["resolved", "cancelled"]).pipe(
+			FlagWithDescription("Body field status"),
+			FlagOptional,
+		),
+		resolution: FlagString("resolution").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field resolution (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		actor: FlagString("actor").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Identity that submitted a message or resolved an interaction. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsInteractionsResolveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Atomically resolve or cancel a pending interaction with first-writer-wins semantics. (accepts flags and/or JSON/YAML on stdin)",
+	),
 )
 
 const sessionsOutputsHistoryCommandSpec: GeneratedOperationDescriptor = {
@@ -7478,12 +7971,14 @@ export const buildGeneratedResourceCommands = <
 	const ChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const InteractionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ProviderCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsInteractionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsSchedulesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -7506,12 +8001,14 @@ export const buildGeneratedResourceCommands = <
 	readonly channels?: ChannelsExtras
 	readonly environments?: EnvironmentsExtras
 	readonly files?: FilesExtras
+	readonly interactions?: InteractionsExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
 	readonly models?: ModelsExtras
 	readonly "provider-credentials"?: ProviderCredentialsExtras
 	readonly sessions?: SessionsExtras
 	readonly "sessions:events"?: SessionsEventsExtras
+	readonly "sessions:interactions"?: SessionsInteractionsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
 	readonly "sessions:schedules"?: SessionsSchedulesExtras
@@ -7630,6 +8127,13 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["files"] ?? ([] as const)),
 			]),
 		),
+		CommandMake("interactions").pipe(
+			CommandWithDescription("Manage interactions"),
+			CommandWithSubcommands([
+				interactionsListCommand,
+				...(extras?.["interactions"] ?? ([] as const)),
+			]),
+		),
 		CommandMake("memory-stores").pipe(
 			CommandWithDescription("Manage memory-stores"),
 			CommandWithSubcommands([
@@ -7685,6 +8189,7 @@ export const buildGeneratedResourceCommands = <
 				sessionsRetrieveCommand,
 				sessionsSelectRuntimeCommand,
 				sessionsUpdateCommand,
+				sessionsUpsertByKeyCommand,
 				...(extras?.["sessions"] ?? ([] as const)),
 			]),
 		),
@@ -7695,6 +8200,15 @@ export const buildGeneratedResourceCommands = <
 				sessionsEventsSendCommand,
 				sessionsEventsStreamCommand,
 				...(extras?.["sessions:events"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:interactions").pipe(
+			CommandWithDescription("Manage sessions:interactions"),
+			CommandWithSubcommands([
+				sessionsInteractionsCreateCommand,
+				sessionsInteractionsListCommand,
+				sessionsInteractionsResolveCommand,
+				...(extras?.["sessions:interactions"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("sessions:outputs").pipe(

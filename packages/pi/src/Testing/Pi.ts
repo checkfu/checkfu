@@ -26,3 +26,9 @@ export {
 	makeAssistantReply,
 	makeScriptedPiModels,
 } from "./PiModels.ts"
+export {
+	makeScriptedDirectiveModels,
+	parseScriptedDirectives,
+	scriptedDirectiveHandler,
+} from "./ScriptedModel.ts"
+export type { ScriptedDirectives, ScriptedToolInvocation } from "./ScriptedModel.ts"

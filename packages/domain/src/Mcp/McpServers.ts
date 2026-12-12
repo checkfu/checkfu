@@ -87,7 +87,7 @@ export const harnessTools = (tools: ReadonlyArray<AgentTool>) =>
 
 const builtinConfig = (config: {
 	readonly enabled?: boolean
-	readonly permission_policy?: { readonly type: "always_allow" | "always_ask" }
+	readonly permission_policy?: { readonly type: "always_allow" | "always_ask" | "review" }
 }) => ({
 	...(config.enabled === undefined ? {} : { enabled: config.enabled }),
 	...(config.permission_policy === undefined ? {} : { policy: config.permission_policy.type }),

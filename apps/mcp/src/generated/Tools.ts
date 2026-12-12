@@ -311,6 +311,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "interactions_listInteractions",
+		title: "List workspace interactions",
+		description:
+			"Cross-session inbox of pending or historical interactions across the current workspace.",
+		method: "GET",
+		path: "/v1/interactions",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "memoryStores_archiveMemoryStore",
 		title: "Archive a memory store",
 		description: "Make a memory store read-only and stop new sessions from attaching it",
@@ -497,6 +508,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "sessions_createInteraction",
+		title: "Create a session interaction",
+		description:
+			"Create a structured non-blocking interaction (approval, question, secret request, or handoff) on a session.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/interactions",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "sessions_createRun",
 		title: "Run a prompt on a session",
 		description:
@@ -647,6 +669,16 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_listInteractions",
+		title: "List session interactions",
+		description: "List interactions recorded on a session.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/interactions",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "sessions_listOutputHistory",
 		title: "List a session's output history",
 		description:
@@ -701,6 +733,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_resolveInteraction",
+		title: "Resolve a session interaction",
+		description:
+			"Atomically resolve or cancel a pending interaction with first-writer-wins semantics.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/interactions/{interaction_id}/resolve",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "sessions_selectRuntime",
 		title: "Select a session runtime",
 		description:
@@ -752,6 +795,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: false,
 		idempotent: false,
 		destructive: true,
+	},
+	{
+		name: "sessions_upsertByKey",
+		title: "Upsert a session by stable key",
+		description:
+			"Idempotently look up or create an active session bound to a caller-chosen stable key, optionally minting a scoped ses_tok_ token in the same round-trip.",
+		method: "PUT",
+		path: "/v1/sessions/by-key/{session_key}",
+		readOnly: false,
+		idempotent: true,
+		destructive: false,
 	},
 	{
 		name: "vaults_archiveCredential",

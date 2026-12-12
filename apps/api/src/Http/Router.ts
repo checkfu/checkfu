@@ -32,6 +32,7 @@ import { BudgetsLive, UsageLive } from "./BudgetsUsageHandlers.ts"
 import { ChannelIngressLive, ChannelsLive } from "./ChannelsHandlers.ts"
 import { FilesLive } from "./FilesHandlers.ts"
 import { EnvironmentsLive } from "./EnvironmentsHandlers.ts"
+import { InteractionsLive, SessionInteractionsLive } from "./InteractionsHandlers.ts"
 import { SessionSchedulesLive } from "./SchedulesHandlers.ts"
 import { RunnerAuthenticationLive, RunnerLive, WorkBodyLimitLive } from "./RunnerHandlers.ts"
 import {
@@ -112,6 +113,8 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	EnvironmentsLive,
 	SessionsLive,
 	SessionSchedulesLive,
+	SessionInteractionsLive,
+	InteractionsLive,
 	ArtifactsLive,
 	FilesLive,
 	VaultsLive,

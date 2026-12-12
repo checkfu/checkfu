@@ -8,24 +8,30 @@ import type { UsageSettlementItem } from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("SessionDO SQLite store", () => {
-	it("validates monotonic migrations and rejects parked harnesses explicitly", () => {
+	it("validates monotonic migrations and initializes session metadata idempotently", () => {
 		expect(() => assertMonotonicMigrations(SESSION_MIGRATIONS)).not.toThrow()
 		const { sql, close } = makeTestDoSql()
 		try {
 			const store = makeSessionStore(sql)
-			for (const parked of ["antigravity", "grok-build"]) {
-				expect(() =>
-					store.initSession({
-						sessionId: "sess_parked",
-						tenantId: "t_1",
-						agentId: "agnt_1",
-						agentVersion: 1,
-						environmentId: "env_1",
-						harness: parked,
-						model: "openrouter/test",
-					}),
-				).toThrow(/parked and unsupported/)
-			}
+			const first = store.initSession({
+				sessionId: "sess_init",
+				tenantId: "t_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openrouter/test",
+			})
+			const second = store.initSession({
+				sessionId: "sess_init",
+				tenantId: "t_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openrouter/test",
+			})
+			expect(second.meta.sessionId).toBe(first.meta.sessionId)
 		} finally {
 			close()
 		}

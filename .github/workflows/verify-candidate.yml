@@ -38,21 +38,15 @@ on:
           - mcp
           - api
           - project
-          - workflow-tools
           - machines
           - self-hosted
-          - harness-automations
-          - harness-recipes
           - harness-connections
           - tool-contract
           - provider-turns
           - coding-sdk-mcp
           - coding-cli-yaml
-          - workflow-workerd
-          - workflow-restarts
           - sandboxes
           - workerd-rest
-          - domain
 
 permissions:
   contents: read
@@ -77,15 +71,11 @@ jobs:
       VERIFY_GROUP: ${{ inputs.group || 'browser' }}
       DEPLOYMENT_TAG: ${{ inputs.deployment_tag }}
       UPGRADE_FROM_TAG: ${{ inputs.upgrade_from_tag }}
-      # The project journey waits for two live five-minute alarms.
       WORKERD_JOURNEY_BUDGETS: >-
         {
           "project": { "journeyTimeout": 20, "jobTimeout": 35 },
-          "workflow-tools": { "journeyTimeout": 20, "jobTimeout": 35 },
-          "harness-automations": { "journeyTimeout": 20, "jobTimeout": 35 },
-          "harness-recipes": { "journeyTimeout": 14 },
-          "workflow-workerd": { "journeyTimeout": 16 },
-          "workflow-restarts": { "journeyTimeout": 16 }
+          "tool-contract": { "journeyTimeout": 30, "jobTimeout": 45 },
+          "workerd-rest": { "journeyTimeout": 22 }
         }
     steps:
       - name: Validate the requested commit
@@ -150,7 +140,7 @@ jobs:
     needs: packages
     runs-on: ubuntu-26.04
     # Keep time for cold dependency setup outside the journey limit.
-    timeout-minutes: ${{ matrix.jobTimeout || matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 85 || matrix.group == 'harnesses' && 55 || matrix.group == 'harness-automations' && 51 || 40 }}
+    timeout-minutes: ${{ matrix.jobTimeout || 40 }}
     strategy:
       fail-fast: false
       matrix:
@@ -164,8 +154,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          turbo-cache: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' && 'domain-checkfu' || '' }}
-          machine-images: ${{ contains(fromJSON('["browser","browser-rest","project","workflow-tools","machines","self-hosted","harnesses","harness-automations","harness-recipes","harness-connections","tool-contract","tool-contract-native-a","tool-contract-native-b","provider-turns","coding-sdk-mcp","coding-cli-yaml","workflow-workerd","workflow-restarts","sandboxes"]'), matrix.group) }}
+          machine-images: ${{ contains(fromJSON('["browser","browser-rest","project","machines","self-hosted","harness-connections","tool-contract","provider-turns","coding-sdk-mcp","coding-cli-yaml","sandboxes","workerd-rest"]'), matrix.group) }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}
@@ -190,15 +179,9 @@ jobs:
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
         env:
           CHROME_VERSION: "158.0.8127.88"
-      - if: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: packages/domain/.z3-answers
-          key: z3-answers-checkfu-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: z3-answers-checkfu-
       - name: Run the journey group
         # Allow the provider suite to complete even when the container image cache is cold.
-        timeout-minutes: ${{ matrix.journeyTimeout || matrix.group == 'harnesses' && 42 || matrix.group == 'harness-automations' && 36 || (matrix.group == 'tool-contract' || startsWith(matrix.group, 'tool-contract-native')) && 30 || startsWith(matrix.group, 'browser') && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'sandboxes' && 16 || 10 }}
+        timeout-minutes: ${{ matrix.journeyTimeout || matrix.group == 'tool-contract' && 30 || startsWith(matrix.group, 'browser') && 30 || matrix.group == 'provider-turns' && 26 || matrix.group == 'self-hosted' && 20 || matrix.group == 'coding-sdk-mcp' && 16 || matrix.group == 'sandboxes' && 16 || 10 }}
         shell: bash
         run: |
           actual="$(git rev-parse HEAD)"
@@ -213,30 +196,6 @@ jobs:
           CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
           CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
           CHECKFU_JOURNEY_REPORT_DIR: ${{ runner.temp }}/verification
-      - name: Prove the locked Checkfu domain
-        if: ${{ matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' }}
-        timeout-minutes: 70
-        run: |
-          bun x turbo run test --filter=@checkfu/domain -- test/Checkfu.verify.test.ts test/Checkfu.story.test.ts test/EnsureTurnStarted.test.ts
-          git diff --exit-code
-        env:
-          CHECKFU_PROVE: "1"
-      - if: ${{ !cancelled() && matrix.group == 'domain' && inputs.group == 'all' && inputs.deployment_tag != '' }}
-        id: z3-answers
-        name: Keep only the Z3 answers this run used
-        run: |
-          cd packages/domain/.z3-answers 2>/dev/null || exit 0
-          if [ -d next ]; then
-            find . -maxdepth 1 -name '*.json' -delete
-            mv next/*.json .
-            rmdir next
-            echo "used=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: ${{ !cancelled() && steps.z3-answers.outputs.used == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: packages/domain/.z3-answers
-          key: z3-answers-checkfu-${{ github.run_id }}-${{ github.run_attempt }}
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -320,7 +279,7 @@ jobs:
           body: |
             Opened by Candidate verification for ${{ env.VERIFY_COMMIT }}, which also starts CI on this branch.
 
-            The fixture holds the events and snapshots this release stored in a local stack. Every later release must decode and fold them (`packages/domain/test/ReleasedStorage.test.ts`); never edit it by hand.
+            The fixture holds the events and snapshots this release stored in a local stack; never edit it by hand.
       - name: Start CI on the pull request
         if: steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated'
         env:

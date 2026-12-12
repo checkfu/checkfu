@@ -419,6 +419,10 @@ const makeTenantClientLayer = <E, R>(
 					claimChannelDelivery: (input) => call((s) => s.claimChannelDelivery(input)),
 					getChannelSession: (wsId, key) => call((s) => s.getChannelSession(wsId, key)),
 					bindChannelSession: (input) => call((s) => s.bindChannelSession(input)),
+					upsertWorkspaceInteraction: (input) => call((s) => s.upsertWorkspaceInteraction(input)),
+					listWorkspaceInteractions: (options) => call((s) => s.listWorkspaceInteractions(options)),
+					listSessionIdsWithPendingInteractions: (wsId) =>
+						call((s) => s.listSessionIdsWithPendingInteractions(wsId)),
 				}
 			}
 
@@ -898,6 +902,16 @@ export const makeTenantClientFromStores = (
 			bindChannelSession: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().bindChannelSession({ ...input, now_ms: nowMs }),
+				),
+			upsertWorkspaceInteraction: (input) =>
+				Effect.sync(() => s().upsertWorkspaceInteraction(input)),
+			listWorkspaceInteractions: (options) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().listWorkspaceInteractions({ ...options, now_ms: nowMs }),
+				),
+			listSessionIdsWithPendingInteractions: (wsId) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().listSessionIdsWithPendingInteractions(wsId, nowMs),
 				),
 		}
 	})

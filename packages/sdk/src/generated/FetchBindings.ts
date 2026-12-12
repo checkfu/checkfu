@@ -82,6 +82,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["files.delete", "DELETE", "/v1/files/{file_id}", 0],
 	["files.list", "GET", "/v1/files", 0, ["page", "limit", "order", "filename", "session_id"]],
 	["files.retrieve", "GET", "/v1/files/{file_id}", 0],
+	["interactions.list", "GET", "/v1/interactions", 0, ["status", "session_id", "limit"]],
 	[
 		"memoryStores.archive",
 		"POST",
@@ -156,6 +157,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 			"memory_store_id",
 			"statuses",
 			"requires_action",
+			"needs_input",
 			"created_at[gt]",
 			"created_at[gte]",
 			"created_at[lt]",
@@ -165,6 +167,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["sessions.retrieve", "GET", "/v1/sessions/{session_id}", 0],
 	["sessions.selectRuntime", "POST", "/v1/sessions/{session_id}/runtime", 24],
 	["sessions.update", "POST", "/v1/sessions/{session_id}", 24],
+	["sessions.upsertByKey", "PUT", "/v1/sessions/by-key/{session_key}", 24],
 	[
 		"sessions.events.list",
 		"GET",
@@ -188,6 +191,20 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		"/v1/sessions/{session_id}/events/stream",
 		1,
 		["event_deltas[]", "after"],
+	],
+	["sessions.interactions.create", "POST", "/v1/sessions/{session_id}/interactions", 24],
+	[
+		"sessions.interactions.list",
+		"GET",
+		"/v1/sessions/{session_id}/interactions",
+		0,
+		["status", "limit"],
+	],
+	[
+		"sessions.interactions.resolve",
+		"POST",
+		"/v1/sessions/{session_id}/interactions/{interaction_id}/resolve",
+		24,
 	],
 	[
 		"sessions.outputs.history",

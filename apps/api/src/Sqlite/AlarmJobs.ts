@@ -14,6 +14,8 @@ export const ALARM_JOBS_STATEMENTS: ReadonlyArray<string> = [
 	"CREATE INDEX IF NOT EXISTS alarm_jobs_kind_idx ON alarm_jobs (kind)",
 ]
 
+export type AlarmJobPolicy = "retry" | "best_effort"
+
 export interface AlarmJobRecord {
 	readonly jobId: string
 	readonly kind: string
@@ -21,6 +23,7 @@ export interface AlarmJobRecord {
 	readonly payloadJson: string
 	readonly attempts: number
 	readonly maxAttempts: number
+	readonly policy: AlarmJobPolicy
 	readonly backoffMs: number
 	readonly lastError: string | null
 }
@@ -30,6 +33,7 @@ export interface ScheduleAlarmJobInput {
 	readonly kind: string
 	readonly dueAt: number
 	readonly payload?: unknown
+	readonly policy?: AlarmJobPolicy
 	readonly maxAttempts?: number
 	readonly backoffMs?: number
 }
@@ -52,16 +56,20 @@ const DEFAULT_BACKOFF_MS = 5000
 const MAX_BACKOFF_MS = 60 * 60 * 1000
 const DEFAULT_DUE_BATCH = 50
 
-const decodeJob = (row: SqlRow): AlarmJobRecord => ({
-	jobId: rowString(row, "job_id"),
-	kind: rowString(row, "kind"),
-	dueAt: rowNumber(row, "due_at"),
-	payloadJson: rowString(row, "payload_json"),
-	attempts: rowNumber(row, "attempts"),
-	maxAttempts: rowNumber(row, "max_attempts"),
-	backoffMs: rowNumber(row, "backoff_ms"),
-	lastError: rowNullableString(row, "last_error"),
-})
+const decodeJob = (row: SqlRow): AlarmJobRecord => {
+	const maxAttempts = rowNumber(row, "max_attempts")
+	return {
+		jobId: rowString(row, "job_id"),
+		kind: rowString(row, "kind"),
+		dueAt: rowNumber(row, "due_at"),
+		payloadJson: rowString(row, "payload_json"),
+		attempts: rowNumber(row, "attempts"),
+		maxAttempts,
+		policy: maxAttempts <= 0 ? "retry" : "best_effort",
+		backoffMs: rowNumber(row, "backoff_ms"),
+		lastError: rowNullableString(row, "last_error"),
+	}
+}
 
 export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 	const nextDueAt = (): number | null => {
@@ -83,7 +91,9 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 
 	const schedule = async (input: ScheduleAlarmJobInput): Promise<number | null> => {
 		const payloadJson = JSON.stringify(input.payload ?? null)
-		const maxAttempts = Math.max(1, input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)
+		const policy: AlarmJobPolicy = input.policy ?? "best_effort"
+		const maxAttempts =
+			policy === "retry" ? 0 : Math.max(1, input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)
 		const backoffMs = Math.max(100, input.backoffMs ?? DEFAULT_BACKOFF_MS)
 		sql.exec(
 			"INSERT INTO alarm_jobs (job_id, kind, due_at, payload_json, attempts, max_attempts, backoff_ms, last_error) VALUES (?, ?, ?, ?, 0, ?, ?, NULL) ON CONFLICT(job_id) DO UPDATE SET kind = excluded.kind, due_at = excluded.due_at, payload_json = excluded.payload_json, attempts = 0, max_attempts = excluded.max_attempts, backoff_ms = excluded.backoff_ms, last_error = NULL",
@@ -157,12 +167,12 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 			} catch (error) {
 				const nextAttempt = job.attempts + 1
 				const message = error instanceof Error ? error.message : String(error)
-				if (nextAttempt >= job.maxAttempts) {
+				if (job.policy === "best_effort" && nextAttempt >= job.maxAttempts) {
 					sql.exec("DELETE FROM alarm_jobs WHERE job_id = ?", job.jobId)
 					deadLettered += 1
 					options?.onFailure?.(job, error, true)
 				} else {
-					const delay = Math.min(MAX_BACKOFF_MS, job.backoffMs * 2 ** (nextAttempt - 1))
+					const delay = Math.min(MAX_BACKOFF_MS, job.backoffMs * 2 ** Math.min(20, nextAttempt - 1))
 					sql.exec(
 						"UPDATE alarm_jobs SET attempts = ?, due_at = ?, last_error = ? WHERE job_id = ?",
 						nextAttempt,

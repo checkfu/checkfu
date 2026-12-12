@@ -60,8 +60,8 @@ const agent: JsonAgent = {
 
 const Changed = UiSchema.TaggedEnum({ Draft: { draft: Draft } })
 
-const open = async () => {
-	const held = { draft: draftOf(agent) }
+const open = async (initial = agent, openApiVisible = false) => {
+	const held = { draft: draftOf(initial) }
 	const Form = Html.component({ name: "AgentToolFixture", model: Draft, message: Changed }).make({
 		init: () => held.draft,
 		update: {
@@ -78,14 +78,16 @@ const open = async () => {
 					problemsOf(draft),
 					(next) => Changed.Draft({ draft: next }),
 					{ accounts: {}, choose: () => Changed.Draft({ draft }) },
-					{ visible: false, toggle: Changed.Draft({ draft }), service: undefined },
+					{ visible: openApiVisible, toggle: Changed.Draft({ draft }), service: undefined },
 				),
 			),
 	})
 	const mounted = await mountView("/", (container) =>
 		BrowserHost.mountEffect(Form, Effect.succeed({}), container),
 	)
-	await waitFor(() => expect(names(mounted.container)).toHaveLength(1), { timeout: 5000 })
+	await waitFor(() => expect(names(mounted.container)).toHaveLength(initial.mcp_servers.length), {
+		timeout: 5000,
+	})
 	return { ...mounted, held }
 }
 
@@ -298,6 +300,132 @@ describe("the agent form's MCP servers", () => {
 		expect(bodyOf(form.held.draft).tools).toEqual([])
 		await form.unmount()
 	})
+	it("supports review policy for MCP servers and built-in bot tools in the form", async () => {
+		const form = await open()
+		try {
+			await choose(permissionFields(form.container)[0] ?? null, "review")
+			const summary = await waitFor(() => {
+				const element = [...form.container.querySelectorAll("summary")].find(
+					(node) => node.textContent === "Workspace tools",
+				)
+				if (element === undefined) {
+					throw new Error("Missing Workspace tools summary")
+				}
+				return element
+			})
+			await click(summary)
+			const defaultApproval = await waitFor(() => {
+				const element = form.container.querySelector<HTMLSelectElement>(
+					"#workspace-default-approval",
+				)
+				expect(element).not.toBeNull()
+				return element
+			})
+			await choose(defaultApproval, "review")
+			const choice = form.container.querySelector<HTMLSelectElement>("#workspace-tool-choice")
+			expect([...(choice?.options ?? [])].map((option) => option.value)).toEqual(
+				expect.arrayContaining(["web_search", "web_fetch", "remember"]),
+			)
+			await choose(choice, "web_search")
+			await choose(
+				form.container.querySelector<HTMLSelectElement>("#workspace-tool-web_search-approval"),
+				"review",
+			)
+			await choose(choice, "web_fetch")
+			await choose(
+				form.container.querySelector<HTMLSelectElement>("#workspace-tool-web_fetch-approval"),
+				"always_ask",
+			)
+			await choose(choice, "remember")
+			await choose(
+				form.container.querySelector<HTMLSelectElement>("#workspace-tool-remember-availability"),
+				"disabled",
+			)
+			expect(bodyOf(form.held.draft).tools).toEqual([
+				{
+					type: "mcp_toolset",
+					mcp_server_name: "git",
+					default_config: { permission_policy: { type: "review" } },
+				},
+				{
+					type: "agent_toolset",
+					default_config: { permission_policy: { type: "review" } },
+					configs: [
+						{ name: "web_search", permission_policy: { type: "review" } },
+						{ name: "web_fetch", permission_policy: { type: "always_ask" } },
+						{ name: "remember", enabled: false },
+					],
+				},
+			])
+		} finally {
+			await form.unmount()
+		}
+	})
+
+	it("preserves and edits review policies on OpenAPI operations", async () => {
+		const withOpenApi: JsonAgent = {
+			...agent,
+			tools: [
+				...agent.tools,
+				{
+					type: "openapi_toolset",
+					name: "billing",
+					base_url: "https://billing.example.com",
+					default_config: { permission_policy: { type: "always_ask" } },
+					configs: [{ name: "refund", permission_policy: { type: "review" } }],
+					operations: [
+						{
+							name: "refund",
+							description: "Issue a refund.",
+							method: "post",
+							path: "/refunds",
+							parameters: [],
+							input_schema: { type: "object" },
+						},
+						{
+							name: "listRefunds",
+							description: "List refunds.",
+							method: "get",
+							path: "/refunds",
+							parameters: [],
+							input_schema: { type: "object" },
+						},
+					],
+				},
+			],
+		}
+		const form = await open(withOpenApi, true)
+		try {
+			const reviewButton = await waitFor(() => button(form.container, "Review billing"), {
+				timeout: 5000,
+			})
+			await click(reviewButton)
+			const refundSelect = await waitFor(() => {
+				const element = form.container.querySelector<HTMLSelectElement>("#openapi-policy-refund")
+				expect(element).not.toBeNull()
+				return element
+			})
+			expect(refundSelect?.value).toBe("review")
+			const listSelect = form.container.querySelector<HTMLSelectElement>(
+				"#openapi-policy-listRefunds",
+			)
+			expect(listSelect?.value).toBe("always_ask")
+			await choose(listSelect, "review")
+			await click(button(form.container, "Use selected operations"))
+			const saved = bodyOf(form.held.draft).tools.find((tool) => tool.type === "openapi_toolset")
+			expect(saved).toMatchObject({
+				type: "openapi_toolset",
+				name: "billing",
+				default_config: { permission_policy: { type: "always_ask" } },
+				configs: [
+					{ name: "refund", permission_policy: { type: "review" } },
+					{ name: "listRefunds", permission_policy: { type: "review" } },
+				],
+			})
+		} finally {
+			await form.unmount()
+		}
+	})
 })
 
 describe("the default MCP permission", () => {
@@ -504,6 +632,38 @@ describe("agent revision navigation", () => {
 		})
 		await view.findByText("All tools · Ask first (default)", undefined, routeRenderWait)
 		expect(view.container.textContent).not.toMatch(/read-only/iu)
+	})
+
+	it("shows review policies on saved MCP servers and OpenAPI operations", async () => {
+		const view = await openRoute(agentPath, {
+			...agent,
+			tools: [
+				{
+					type: "mcp_toolset",
+					mcp_server_name: "git",
+					default_config: { permission_policy: { type: "review" } },
+				},
+				{
+					type: "openapi_toolset",
+					name: "billing",
+					base_url: "https://billing.example.com",
+					default_config: { permission_policy: { type: "always_ask" } },
+					configs: [{ name: "refund", permission_policy: { type: "review" } }],
+					operations: [
+						{
+							name: "refund",
+							description: "Issue a refund.",
+							method: "post",
+							path: "/refunds",
+							parameters: [],
+							input_schema: { type: "object" },
+						},
+					],
+				},
+			],
+		})
+		await view.findByText("All tools · Review first (fail closed)", undefined, routeRenderWait)
+		await view.findByText("Review first", undefined, routeRenderWait)
 	})
 
 	it("refreshes the shown version after archive refusal and preserves dependency errors", async () => {
