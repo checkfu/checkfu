@@ -1,3 +1,4 @@
+import { DEPLOY_CONFIG_REQUIREMENTS } from "@checkfu/pi/config-manifest"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness, AgentId, EnvironmentId, SessionId } from "@checkfu/sdk/Schemas"
 import * as Command from "effect/cli/Command"
@@ -282,6 +283,7 @@ export const doctorCommand = Command.make("doctor", doctorFlags, (input) =>
 		const report = {
 			base_url: baseUrl,
 			auth: "ok" as const,
+			config: DEPLOY_CONFIG_REQUIREMENTS,
 			provider_credentials: credentialsResult.credentials,
 			...(credentialsResult.warning === undefined
 				? {}

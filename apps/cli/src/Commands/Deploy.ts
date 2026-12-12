@@ -1,3 +1,4 @@
+import { API_KEY_SECRET_NAME } from "@checkfu/pi/config-manifest"
 import {
 	CLOUDFLARE_ACCOUNT_ID_ENV,
 	CLOUDFLARE_AI_API_KEY_ENV,
@@ -88,7 +89,7 @@ import { writeStderrLine } from "../TerminalOutput.ts"
 
 export const STACK_NAME = "Checkfu"
 export const DEFAULT_STAGE = "live"
-const API_KEY_ENV = "CHECKFU_API_KEY"
+const API_KEY_ENV = API_KEY_SECRET_NAME
 
 export interface ModelProvider {
 	readonly id?: string
