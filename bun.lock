@@ -249,6 +249,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@checkfu/authoring": "workspace:*",
+        "@checkfu/cli": "workspace:*",
         "@checkfu/integrations": "catalog:",
         "@checkfu/mcp": "workspace:*",
         "@checkfu/pi": "workspace:*",
@@ -292,7 +293,7 @@
   "catalog": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@alchemy.run/docker": "2.0.0-beta.88",
-    "@checkfu/integrations": "0.0.9-main-ce88480d3",
+    "@checkfu/integrations": "0.0.9-main-2ab78b45c",
     "@cloudflare/computer": "0.11.4",
     "@cloudflare/forge": "0.3.0",
     "@distilled.cloud/cloudflare": "1.0.0-rc.23",
@@ -463,7 +464,7 @@
 
     "@checkfu/forge": ["@checkfu/forge@workspace:tools/forge"],
 
-    "@checkfu/integrations": ["@checkfu/integrations@0.0.9-main-ce88480d3", "", {}, "sha512-VwZz6WuK7ZdxiueIT+hq4cDmNA5GUH/c7bop7LCkFOyVBCopWlWbemLokYQja8CCKh0fycGO2kJR39F7namt7Q=="],
+    "@checkfu/integrations": ["@checkfu/integrations@0.0.9-main-2ab78b45c", "", {}, "sha512-zqaYN09AKyiL+2QPXDS5rloECc3Pi1hUoITn9H1maGA/HNUuEOPJCfcwK6vJV+rO3uZKW8SuZfijDrpAl3Mc4A=="],
 
     "@checkfu/mcp": ["@checkfu/mcp@workspace:apps/mcp"],
 
