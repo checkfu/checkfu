@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it } from "vitest"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import type { OAuthProfile, OAuthTokenPair } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
-import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import {
+	exactToken,
+	makeCustodyDatabase,
+	testCustodyEncryption,
+} from "./helpers/CustodyDatabase.ts"
 
 const credential = "credential-a"
 const profile: OAuthProfile = {
@@ -37,12 +41,17 @@ afterEach(() => {
 const fixture = () => {
 	const db = makeCustodyDatabase()
 	databases.push(db)
-	const custody = makeSecretCustody(db.sql, {
-		replaced: (id) => grants.replaced(id),
-		erased: (id) => grants.erased(id),
-		sealed: () => grants.sealed(),
-	})
-	const grants = makeOAuthGrantStore(db.sql, custody)
+	const encryption = testCustodyEncryption()
+	const custody = makeSecretCustody(
+		db.sql,
+		{
+			replaced: (id) => grants.replaced(id),
+			erased: (id) => grants.erased(id),
+			sealed: () => grants.sealed(),
+		},
+		encryption,
+	)
+	const grants = makeOAuthGrantStore(db.sql, custody, encryption)
 	custody.put(credential, exactToken("managed-placeholder", profile.server_url), "create")
 	const authorize = () => {
 		const epoch = grants.beginAuthorization(credential, profile)
@@ -179,7 +188,7 @@ describe("private OAuth grant storage", { tags: ["acceptance"] }, () => {
 		if (inFlight === null) {
 			throw new Error("Refresh was refused")
 		}
-		const reopened = makeOAuthGrantStore(db.sql, custody)
+		const reopened = makeOAuthGrantStore(db.sql, custody, testCustodyEncryption())
 		expect(reopened.beginRefresh(credential, original, 0)).toBeNull()
 		expect(
 			reopened.lose(credential, inFlight.lifecycle.epoch, { reason: "invalid_grant", at: 0 }),

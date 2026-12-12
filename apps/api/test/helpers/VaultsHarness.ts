@@ -17,7 +17,7 @@ import {
 } from "../../src/Connection/VaultCustodySettler.ts"
 import type { SecretCustody } from "../../src/Connection/SecretCustody.ts"
 import { TenantClient } from "../../src/Tenant/TenantClient.ts"
-import { makeCustodyDatabase } from "./CustodyDatabase.ts"
+import { makeCustodyDatabase, testCustodyEncryption } from "./CustodyDatabase.ts"
 import type { CustodyRows } from "./CustodyDatabase.ts"
 
 interface InMemoryConnection {
@@ -50,12 +50,17 @@ export const makeVaultsTestLayer = (
 			return existing
 		}
 		const database = makeCustodyDatabase()
-		const custody = makeSecretCustody(database.sql, {
-			replaced: (id) => grants.replaced(id),
-			erased: (id) => grants.erased(id),
-			sealed: () => grants.sealed(),
-		})
-		const grants = makeOAuthGrantStore(database.sql, custody)
+		const encryption = testCustodyEncryption(vaultId)
+		const custody = makeSecretCustody(
+			database.sql,
+			{
+				replaced: (id) => grants.replaced(id),
+				erased: (id) => grants.erased(id),
+				sealed: () => grants.sealed(),
+			},
+			encryption,
+		)
+		const grants = makeOAuthGrantStore(database.sql, custody, encryption)
 		const connection: InMemoryConnection = { database, custody, grants }
 		connections.set(vaultId, connection)
 		return connection
@@ -94,7 +99,9 @@ export const makeVaultsTestLayer = (
 			),
 		putOAuth: (vaultId, id, auth, grant, mode) =>
 			call(mode === "create" ? "putOAuth" : "replaceOAuth", vaultId, id, (_, connection) =>
-				supplyOAuthGrant(connection.database.sql, id, auth, grant, mode),
+				supplyOAuthGrant(connection.database.sql, id, auth, grant, mode, {
+					encryption: testCustodyEncryption(vaultId),
+				}),
 			),
 		oauthSummary: (vaultId, id) =>
 			call("oauthSummary", vaultId, id, (_, connection) =>

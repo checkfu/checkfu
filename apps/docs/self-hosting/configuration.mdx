@@ -12,24 +12,25 @@ export CHECKFU_API_DOMAIN=api.example.com
 checkfu deploy
 ```
 
-| Variable                                                     | Purpose                                                                                                                               |
-| :----------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
-| `CHECKFU_API_KEY`                                            | The deployment's root API key. Generated on first deploy if unset. To change it later, see [Rotate the API key](#rotate-the-api-key). |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`  | Default credentials for built-in model providers.                                                                                     |
-| `TYPESAFE_API_KEY`                                           | Deployment key for typed decisions in automation workflows. A decision can also select a saved TypeSafe or OpenRouter credential.     |
-| `CLOUDFLARE_GATEWAY_ID`                                      | Cloudflare AI Gateway.                                                                                                                |
-| `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`             | Cloudflare Workers AI and AI Gateway over HTTPS. The model key needs Workers AI Read permission.                                      |
-| `CHECKFU_PROVIDERS`                                          | Custom providers as a JSON manifest. See [Models and providers](/concepts/models-and-providers).                                      |
-| `CHECKFU_PROVIDER_SECRET_*`                                  | Secrets referenced by name from `CHECKFU_PROVIDERS`. Never put keys directly in the manifest.                                         |
-| `CHECKFU_JURISDICTION`                                       | `eu`, `fedramp`, or `us`. Controls where Durable Objects and R2 store data.                                                           |
-| `CHECKFU_LOCATION_HINT`                                      | Preferred region for new Durable Objects, such as `wnam` or `weur`.                                                                   |
-| `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`                   | Custom hostnames for the API and MCP server. Must be distinct hostnames.                                                              |
-| `CHECKFU_PUBLISH_DOMAIN`                                     | Dedicated zone apex for published artifacts, served at `https://<address>.<domain>/`.                                                 |
-| `CHECKFU_MACHINE_IDLE`                                       | How long an idle Session Linux machine stays warm before sleeping (default `10 minutes`).                                             |
-| `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN` | Public-only egress proxy URL and optional bearer token for webhook deliveries.                                                        |
-| `ALCHEMY_PROFILE`                                            | Cloudflare credential profile used by `checkfu deploy` when working across multiple accounts.                                         |
+| Variable                                                     | Purpose                                                                                                                                                                                                        |
+| :----------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHECKFU_API_KEY`                                            | The deployment's root API key. Generated on first deploy if unset. To change it later, see [Rotate the API key](#rotate-the-api-key).                                                                          |
+| `CHECKFU_VAULT_ENCRYPTION_KEYS`                              | Optional comma-separated vault encryption keys (newest first) used ahead of the stage's `VaultEncryptionSecret` for explicit key management and rotation. See [Vault encryption keys](#vault-encryption-keys). |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`  | Default credentials for built-in model providers.                                                                                                                                                              |
+| `TYPESAFE_API_KEY`                                           | Deployment key for typed decisions in automation workflows. A decision can also select a saved TypeSafe or OpenRouter credential.                                                                              |
+| `CLOUDFLARE_GATEWAY_ID`                                      | Cloudflare AI Gateway.                                                                                                                                                                                         |
+| `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`             | Cloudflare Workers AI and AI Gateway over HTTPS. The model key needs Workers AI Read permission.                                                                                                               |
+| `CHECKFU_PROVIDERS`                                          | Custom providers as a JSON manifest. See [Models and providers](/concepts/models-and-providers).                                                                                                               |
+| `CHECKFU_PROVIDER_SECRET_*`                                  | Secrets referenced by name from `CHECKFU_PROVIDERS`. Never put keys directly in the manifest.                                                                                                                  |
+| `CHECKFU_JURISDICTION`                                       | `eu`, `fedramp`, or `us`. Controls where Durable Objects and R2 store data.                                                                                                                                    |
+| `CHECKFU_LOCATION_HINT`                                      | Preferred region for new Durable Objects, such as `wnam` or `weur`.                                                                                                                                            |
+| `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`                   | Custom hostnames for the API and MCP server. Must be distinct hostnames.                                                                                                                                       |
+| `CHECKFU_PUBLISH_DOMAIN`                                     | Dedicated zone apex for published artifacts, served at `https://<address>.<domain>/`.                                                                                                                          |
+| `CHECKFU_MACHINE_IDLE`                                       | How long an idle Session Linux machine stays warm before sleeping (default `10 minutes`).                                                                                                                      |
+| `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN` | Public-only egress proxy URL and optional bearer token for webhook deliveries.                                                                                                                                 |
+| `ALCHEMY_PROFILE`                                            | Cloudflare credential profile used by `checkfu deploy` when working across multiple accounts.                                                                                                                  |
 
-The CLI saves the API key and provider settings per stage. It does not save jurisdiction, location hint, custom hostnames, publish domain, idle timeout, or webhook egress settings, so export those same values on every deploy.
+The CLI saves the API key and provider settings per stage. It does not save jurisdiction, location hint, custom hostnames, publish domain, idle timeout, webhook egress settings, or `CHECKFU_VAULT_ENCRYPTION_KEYS`, so export those same values on every deploy.
 
 If you already deployed a stage, exporting a different `CHECKFU_API_KEY` in your shell causes `checkfu deploy` to stop rather than deploy it. Unset `CHECKFU_API_KEY` or match the saved key when updating.
 
@@ -38,6 +39,26 @@ If you already deployed a stage, exporting a different `CHECKFU_API_KEY` in your
 The saved key is `CHECKFU_API_KEY` in the stage's private `.env`, under `deploy/stages/<stage>/` in your Checkfu config directory. To rotate it, replace that value with a new key, for example from `openssl rand -hex 32`, make sure `CHECKFU_API_KEY` is unset in your shell (or set to the new key), and run `checkfu deploy --stage <name>`. The CLI saves the new key in its connection when the deploy finishes.
 
 The old key stops working as soon as the new one is deployed. Every client, script, and MCP connection that holds it is refused until you give it the new key, and every dashboard sign-in ends, because dashboard sessions are signed with the key.
+
+## Vault encryption keys
+
+Vault secrets, OAuth grants, model provider credentials, and workspace repository tokens are encrypted at rest with AES-256-GCM using the stage's `VaultEncryptionSecret`, which `checkfu deploy` generates and persists automatically.
+
+Checkfu refuses to store credentials if no encryption key is configured. If an earlier deployment wrote unencrypted rows, Checkfu automatically rewraps those legacy plaintext rows in place on first access.
+
+For explicit key management or rotation, export `CHECKFU_VAULT_ENCRYPTION_KEYS` as a comma-separated list of keys with the newest key first before running `checkfu deploy`:
+
+```sh
+export CHECKFU_VAULT_ENCRYPTION_KEYS="new-key-v2,previous-key-v1"
+checkfu deploy --stage live
+```
+
+Checkfu uses the first key to encrypt new writes and tries every remaining key (followed by the stage's `VaultEncryptionSecret`) when decrypting existing rows. Keep older keys in the list until existing rows have been rotated to the newest key.
+
+<Warning>
+	Losing the stage's encryption key locks stored credentials. Requests fail closed rather than
+	exposing or overwriting locked credentials until the missing key is restored.
+</Warning>
 
 ## Jurisdiction
 

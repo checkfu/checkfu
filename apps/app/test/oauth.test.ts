@@ -5,7 +5,11 @@ import { makeOAuthAuthorizations } from "../../api/src/Connection/OAuthAuthoriza
 import { makeOAuthGrantStore } from "../../api/src/Connection/OAuthGrantStore.ts"
 import { makeOAuthCredentials } from "../../api/src/Connection/OAuthCredentials.ts"
 import { makeSecretCustody } from "../../api/src/Connection/SecretCustody.ts"
-import { makeCustodyDatabase, exactToken } from "../../api/test/helpers/CustodyDatabase.ts"
+import {
+	makeCustodyDatabase,
+	exactToken,
+	testCustodyEncryption,
+} from "../../api/test/helpers/CustodyDatabase.ts"
 import { makeOAuthProvider } from "../../api/test/helpers/OAuthProvider.ts"
 import { readOAuthForm } from "../src/oauth-form.ts"
 import worker from "../worker.ts"
@@ -26,22 +30,27 @@ const fixture = (
 	const db = makeCustodyDatabase()
 	closing.push(db.close)
 	const provider = makeOAuthProvider({ now: Date.now, ...settings })
-	const custody = makeSecretCustody(db.sql, {
-		replaced: (id) => {
-			grants.replaced(id)
-			attempts.erased(id)
+	const encryption = testCustodyEncryption()
+	const custody = makeSecretCustody(
+		db.sql,
+		{
+			replaced: (id) => {
+				grants.replaced(id)
+				attempts.erased(id)
+			},
+			erased: (id) => {
+				grants.erased(id)
+				attempts.erased(id)
+			},
+			sealed: () => {
+				grants.sealed()
+				attempts.sealed()
+			},
 		},
-		erased: (id) => {
-			grants.erased(id)
-			attempts.erased(id)
-		},
-		sealed: () => {
-			grants.sealed()
-			attempts.sealed()
-		},
-	})
-	const grants = makeOAuthGrantStore(db.sql, custody)
-	const attempts = makeOAuthAuthorizations(db.sql, grants, Date.now)
+		encryption,
+	)
+	const grants = makeOAuthGrantStore(db.sql, custody, encryption)
+	const attempts = makeOAuthAuthorizations(db.sql, grants, Date.now, encryption)
 	const options = {
 		fetch: provider.fetch,
 		now: Date.now,
@@ -50,6 +59,7 @@ const fixture = (
 		reserve: async (write: () => boolean) => db.sql.transaction(write),
 		changed: (id: string) => owner.changed(id),
 		retain: (_promise: Promise<void>) => {},
+		encryption,
 	}
 	const owner = makeOAuthOwner(db.sql, custody, grants, attempts, options)
 	const credentials = makeOAuthCredentials(custody, grants, options)

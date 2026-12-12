@@ -1,7 +1,16 @@
 import { DatabaseSync } from "node:sqlite"
 import type { SQLInputValue } from "node:sqlite"
 import { BEARER_SEND } from "@checkfu/sdk/CredentialTarget"
+import { makeAesGcmCustodyCipher } from "../../src/Connection/CustodyCipher.ts"
+import type { CustodyEncryption } from "../../src/Connection/CustodyCipher.ts"
 import type { CustodySql, HeldSecret } from "../../src/Connection/SecretCustody.ts"
+
+const testCustodyCipher = makeAesGcmCustodyCipher({ keys: ["test-vault-key"] })
+
+export const testCustodyEncryption = (scope = "test"): CustodyEncryption => ({
+	cipher: testCustodyCipher,
+	scope,
+})
 
 export const exactToken = (token: string, target: string): HeldSecret => ({
 	token,

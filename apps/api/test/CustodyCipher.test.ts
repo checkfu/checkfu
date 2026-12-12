@@ -1,15 +1,34 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto"
+import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "vitest"
-import { runAttemptExpiryAlarm } from "../src/Connection/Connection.do.ts"
+import {
+	rewrapPlaintextProviderCredentials,
+	rewrapPlaintextVaultCustody,
+	runAttemptExpiryAlarm,
+} from "../src/Connection/Connection.do.ts"
 import {
 	CREDENTIAL_LOCKED_MESSAGE,
+	CustodyCipher,
+	VAULT_ENCRYPTION_ENVELOPE_PREFIX,
+	VAULT_ENCRYPTION_KEYS_ENV,
+	VAULT_ENCRYPTION_KEY_MISSING_MESSAGE,
+	canSealCustody,
+	makeAesGcmCustodyCipher,
+	parseVaultEncryptionKeys,
+	plaintextCustodyCipher,
 	rewrapCustodyValue,
 	sumRewrapResults,
+	unconfiguredCustodyCipher,
 } from "../src/Connection/CustodyCipher.ts"
 import type { CustodyCipherService } from "../src/Connection/CustodyCipher.ts"
+import {
+	CustodyCipherTest,
+	VaultEncryptionSecret,
+	vaultEncryptionEnv,
+} from "../src/Connection/CustodyCipherLive.ts"
 import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
 import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.ts"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
@@ -19,7 +38,13 @@ import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
 import { withRepositoryCredentials } from "../src/Workspace/Repositories.ts"
-import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import { rewrapPlaintextRepositoryTokens } from "../src/Workspace/SessionWorkspace.do.ts"
+import type { WorkspaceTokenKvStore } from "../src/Workspace/SessionWorkspace.do.ts"
+import {
+	exactToken,
+	makeCustodyDatabase,
+	testCustodyEncryption,
+} from "./helpers/CustodyDatabase.ts"
 
 const ENVELOPE_PREFIX = "enc:test:"
 
@@ -396,8 +421,9 @@ describe("CustodyCipher seam", () => {
 	it("rewraps plaintext rows direction-safely, skips downgrade in decrypt_only mode, and supports key rotation", () => {
 		const db = makeCustodyDatabase()
 		const scope = "vlt_rewrap"
-		const plainCustody = makeSecretCustody(db.sql)
-		const plainGrants = makeOAuthGrantStore(db.sql, plainCustody)
+		const plainEncryption = { cipher: plaintextCustodyCipher, scope }
+		const plainCustody = makeSecretCustody(db.sql, undefined, plainEncryption)
+		const plainGrants = makeOAuthGrantStore(db.sql, plainCustody, plainEncryption)
 		plainCustody.put("cred_1", exactToken("legacy-secret", TARGET), "create")
 		const epoch = plainGrants.beginAuthorization("cred_1", OAUTH_PROFILE)!
 		plainGrants.commitAuthorization("cred_1", epoch, {
@@ -455,9 +481,10 @@ describe("CustodyCipher seam", () => {
 	it("expires due OAuth authorization attempts and reschedules remaining attempts when the Connection alarm runs", async () => {
 		const db = makeCustodyDatabase()
 		let now = 1000
-		const custody = makeSecretCustody(db.sql)
-		const grants = makeOAuthGrantStore(db.sql, custody)
-		const attempts = makeOAuthAuthorizations(db.sql, grants, () => now)
+		const encryption = testCustodyEncryption()
+		const custody = makeSecretCustody(db.sql, undefined, encryption)
+		const grants = makeOAuthGrantStore(db.sql, custody, encryption)
+		const attempts = makeOAuthAuthorizations(db.sql, grants, () => now, encryption)
 
 		custody.put("cred_expired", exactToken("tok-1", TARGET), "create")
 		custody.put("cred_active", exactToken("tok-2", TARGET), "create")
@@ -518,5 +545,413 @@ describe("CustodyCipher seam", () => {
 		expect(remainingIds).toEqual(["att_active"])
 		expect(scheduled).toBe(500_000)
 		db.close()
+	})
+
+	it("refuses to store credentials when no vault encryption key is configured", () => {
+		const defaultCipher = Effect.runSync(CustodyCipher)
+		expect(() => defaultCipher.seal("top-secret-token", "secret:vault:cred_1")).toThrow(
+			/vault encryption key/iu,
+		)
+
+		const db = makeCustodyDatabase()
+		try {
+			const custody = makeSecretCustody(db.sql)
+			expect(() => custody.put("cred_1", exactToken("raw-token-123", TARGET), "create")).toThrow(
+				/vault encryption key/iu,
+			)
+			expect(db.rows().secrets).toEqual([])
+
+			const providers = makeProviderCredentials(db.sql, globalThis.fetch, Date.now)
+			expect(() =>
+				providers.create(
+					ProviderCredentialId.make(`pcrd_${"aa".repeat(16)}`),
+					"openai",
+					"unconfigured-key",
+					{},
+					Redacted.make("sk-should-never-store"),
+					"sk-...store",
+				),
+			).toThrow(/vault encryption key/iu)
+		} finally {
+			db.close()
+		}
+	})
+
+	it("seals, opens, rotates, and refuses empty keys with the built-in AES-256-GCM custody cipher", () => {
+		expect(parseVaultEncryptionKeys(" key-2 , , key-1 , key-2 ")).toEqual(["key-2", "key-1"])
+		expect(parseVaultEncryptionKeys(null)).toEqual([])
+
+		const emptyCipher = makeAesGcmCustodyCipher({ keys: [] })
+		expect(() => emptyCipher.seal("secret", "aad")).toThrow(/vault encryption key/iu)
+
+		const v1 = makeAesGcmCustodyCipher({ keys: ["stage-secret-v1"] })
+		const sealed = v1.seal("super-secret-value", "secret:vault_1:cred_1")
+		expect(sealed.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)).toBe(true)
+		expect(sealed).not.toContain("super-secret-value")
+		expect(v1.isSealed(sealed)).toBe(true)
+		expect(v1.open(sealed, "secret:vault_1:cred_1")).toEqual({
+			ok: true,
+			value: "super-secret-value",
+		})
+		// Wrong AAD fails closed.
+		expect(v1.open(sealed, "secret:vault_1:cred_other")).toEqual({ ok: false, reason: "locked" })
+		// Wrong key fails closed.
+		const wrong = makeAesGcmCustodyCipher({ keys: ["wrong-secret"] })
+		expect(wrong.open(sealed, "secret:vault_1:cred_1")).toEqual({ ok: false, reason: "locked" })
+
+		// Key rotation: decrypts with previous key and rewraps under active key.
+		const v2 = makeAesGcmCustodyCipher({ keys: ["stage-secret-v2", "stage-secret-v1"] })
+		expect(v2.open(sealed, "secret:vault_1:cred_1")).toEqual({
+			ok: true,
+			value: "super-secret-value",
+		})
+		const rotated = rewrapCustodyValue(v2, sealed, "secret:vault_1:cred_1", "rotate")
+		expect(rotated.status).toBe("updated")
+		if (rotated.status === "updated") {
+			const v2Only = makeAesGcmCustodyCipher({ keys: ["stage-secret-v2"] })
+			expect(v2Only.open(rotated.value, "secret:vault_1:cred_1")).toEqual({
+				ok: true,
+				value: "super-secret-value",
+			})
+		}
+	})
+
+	it("automatically rewraps legacy plaintext rows across vault tables and provider credentials on first open", async () => {
+		const db = makeCustodyDatabase()
+		const vaultScope = "vlt_legacy_upgrade"
+		const providerScope = "provider-credentials"
+		const now = 10_000
+		const plainVault = { cipher: plaintextCustodyCipher, scope: vaultScope }
+		const plainProviders = { cipher: plaintextCustodyCipher, scope: providerScope }
+		const foreignCipher = makeAesGcmCustodyCipher({ keys: ["foreign-key"] })
+		const activeCipher = makeAesGcmCustodyCipher({ keys: ["stage-upgrade-key"] })
+		const providerId = ProviderCredentialId.make(`pcrd_${"11".repeat(16)}`)
+		const lockedProviderId = ProviderCredentialId.make(`pcrd_${"22".repeat(16)}`)
+		const sentHeaders: Array<string | null> = []
+		const network: typeof fetch = async (input, init) => {
+			sentHeaders.push(new Request(input, init).headers.get("authorization"))
+			return new Response("ok")
+		}
+		try {
+			// Seed legacy plaintext rows in secrets, oauth_grants, oauth_authorizations_v1, and provider_credentials.
+			const legacyCustody = makeSecretCustody(db.sql, undefined, plainVault)
+			const legacyGrants = makeOAuthGrantStore(db.sql, legacyCustody, plainVault)
+			const legacyAttempts = makeOAuthAuthorizations(db.sql, legacyGrants, () => now, plainVault)
+			const legacyProviderStore = makeProviderCredentials(
+				db.sql,
+				network,
+				() => now,
+				plainProviders,
+			)
+
+			legacyCustody.put("cred_legacy", exactToken("legacy-plain-token", TARGET), "create")
+			const epoch = legacyAttempts.begin(
+				"att_legacy",
+				"cred_legacy",
+				{
+					profile: OAUTH_PROFILE,
+					scope: "tools:read",
+					issParameterSupported: true,
+					redirect: "https://app.example/cb",
+				},
+				{
+					nonce: "legacy-nonce",
+					state: "legacy-state",
+					browser: "legacy-browser",
+					redirect: "https://app.example/cb",
+					verifier: "legacy-pkce-verifier",
+					admitted: () => true,
+				},
+			)
+			expect(epoch).not.toBeNull()
+			expect(
+				legacyGrants.commitAuthorization("cred_legacy", epoch!, {
+					access_token: "legacy-oauth-access",
+					refresh_token: "legacy-oauth-refresh",
+					expires_at: 99_999,
+					scope: "tools:read",
+				}),
+			).toBe(true)
+			legacyProviderStore.create(
+				providerId,
+				"openai",
+				"Legacy Provider Key",
+				{},
+				Redacted.make("sk-legacy-provider-plain"),
+				null,
+			)
+
+			// Seed locked rows encrypted under an unavailable key so we prove they remain intact.
+			const foreignCustody = makeSecretCustody(db.sql, undefined, {
+				cipher: foreignCipher,
+				scope: vaultScope,
+			})
+			foreignCustody.put("cred_locked", exactToken("locked-secret-token", TARGET), "create")
+			const lockedRawSecret = (
+				Array.from(
+					db.sql.exec("SELECT secret FROM secrets WHERE credential_id = ?", "cred_locked"),
+				)[0] as { secret: string }
+			).secret
+			const foreignProviders = makeProviderCredentials(db.sql, network, () => now, {
+				cipher: foreignCipher,
+				scope: providerScope,
+			})
+			foreignProviders.create(
+				lockedProviderId,
+				"openai",
+				"Locked Provider Key",
+				{},
+				Redacted.make("sk-locked-provider"),
+				null,
+			)
+			const lockedRawProvider = (
+				Array.from(
+					db.sql.exec("SELECT secret FROM provider_credentials WHERE id = ?", lockedProviderId),
+				)[0] as { secret: string }
+			).secret
+
+			// Unconfigured and plaintext ciphers do not seal or write.
+			expect(canSealCustody(unconfiguredCustodyCipher)).toBe(false)
+			expect(canSealCustody(plaintextCustodyCipher)).toBe(false)
+			expect(canSealCustody(activeCipher)).toBe(true)
+			expect(
+				rewrapPlaintextVaultCustody(db.sql, {
+					cipher: unconfiguredCustodyCipher,
+					scope: vaultScope,
+				}),
+			).toEqual({ updated: 0, skipped: 0, locked: 0 })
+			expect(
+				rewrapPlaintextProviderCredentials(db.sql, {
+					cipher: unconfiguredCustodyCipher,
+					scope: providerScope,
+				}),
+			).toEqual({ updated: 0, skipped: 0, locked: 0 })
+
+			// First open with AES-256-GCM upgrades all legacy plaintext rows in place.
+			expect(
+				rewrapPlaintextVaultCustody(db.sql, { cipher: activeCipher, scope: vaultScope }),
+			).toEqual({ updated: 3, skipped: 0, locked: 1 })
+			expect(
+				rewrapPlaintextProviderCredentials(db.sql, {
+					cipher: activeCipher,
+					scope: providerScope,
+				}),
+			).toEqual({ updated: 1, skipped: 0, locked: 1 })
+
+			// Verify raw SQLite rows are all enc:v1: with zero plaintext leakage and locked rows untouched.
+			const secretRows = Array.from(
+				db.sql.exec("SELECT credential_id, secret FROM secrets"),
+			) as Array<{
+				credential_id: string
+				secret: string
+			}>
+			const grantRows = Array.from(
+				db.sql.exec("SELECT credential_id, grant FROM oauth_grants"),
+			) as Array<{
+				credential_id: string
+				grant: string
+			}>
+			const attemptRows = Array.from(
+				db.sql.exec("SELECT id, record FROM oauth_authorizations_v1"),
+			) as Array<{ id: string; record: string }>
+			const providerRows = Array.from(
+				db.sql.exec("SELECT id, secret FROM provider_credentials WHERE secret IS NOT NULL"),
+			) as Array<{ id: string; secret: string }>
+
+			for (const row of secretRows) {
+				expect(row.secret.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)).toBe(true)
+			}
+			for (const row of grantRows) {
+				expect(row.grant.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)).toBe(true)
+			}
+			for (const row of attemptRows) {
+				expect(row.record.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)).toBe(true)
+			}
+			for (const row of providerRows) {
+				expect(row.secret.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)).toBe(true)
+			}
+			expect(secretRows.find((r) => r.credential_id === "cred_locked")?.secret).toBe(
+				lockedRawSecret,
+			)
+			expect(providerRows.find((r) => r.id === lockedProviderId)?.secret).toBe(lockedRawProvider)
+
+			const rawDump = JSON.stringify([secretRows, grantRows, attemptRows, providerRows])
+			expect(rawDump).not.toContain("legacy-plain-token")
+			expect(rawDump).not.toContain("legacy-oauth-access")
+			expect(rawDump).not.toContain("legacy-oauth-refresh")
+			expect(rawDump).not.toContain("legacy-pkce-verifier")
+			expect(rawDump).not.toContain("sk-legacy-provider-plain")
+
+			// Second pass performs zero SQL UPDATE writes and skips already-sealed rows.
+			let updateCount = 0
+			const countingSql = {
+				exec: (query: string, ...bindings: ReadonlyArray<string | number | null>) => {
+					if (/^\s*UPDATE\b/iu.test(query)) {
+						updateCount += 1
+					}
+					return db.sql.exec(query, ...bindings)
+				},
+				transaction: <A>(run: () => A) => db.sql.transaction(run),
+			}
+			expect(
+				rewrapPlaintextVaultCustody(countingSql, { cipher: activeCipher, scope: vaultScope }),
+			).toEqual({ updated: 0, skipped: 3, locked: 1 })
+			expect(
+				rewrapPlaintextProviderCredentials(countingSql, {
+					cipher: activeCipher,
+					scope: providerScope,
+				}),
+			).toEqual({ updated: 0, skipped: 1, locked: 1 })
+			expect(updateCount).toBe(0)
+
+			// Rewrapped rows remain fully readable and dispatchable under the active cipher.
+			const upgradedCustody = makeSecretCustody(db.sql, undefined, {
+				cipher: activeCipher,
+				scope: vaultScope,
+			})
+			const upgradedGrants = makeOAuthGrantStore(db.sql, upgradedCustody, {
+				cipher: activeCipher,
+				scope: vaultScope,
+			})
+			const upgradedProviders = makeProviderCredentials(db.sql, network, () => now, {
+				cipher: activeCipher,
+				scope: providerScope,
+			})
+			expect(upgradedCustody.read("cred_legacy")?.token).toBe("legacy-plain-token")
+			expect(upgradedGrants.read("cred_legacy")).toMatchObject({
+				type: "held",
+				grant: { access_token: "legacy-oauth-access", refresh_token: "legacy-oauth-refresh" },
+			})
+			const response = await upgradedProviders.dispatch(
+				providerId,
+				"openai",
+				new Request("https://api.openai.com/v1/responses", { method: "POST" }),
+			)
+			expect(response.status).toBe(200)
+			expect(sentHeaders).toEqual(["Bearer sk-legacy-provider-plain"])
+		} finally {
+			db.close()
+		}
+	})
+
+	it("automatically upgrades plaintext SessionWorkspace repository token entries and stays idempotent", () => {
+		const sessionId = "sesn_repo_upgrade"
+		const activeCipher = makeAesGcmCustodyCipher({ keys: ["workspace-stage-key"] })
+		const foreignCipher = makeAesGcmCustodyCipher({ keys: ["workspace-other-key"] })
+		const sealedExisting = activeCipher.seal(
+			"ghp_already_sealed",
+			`repo_token:${sessionId}:repo_sealed`,
+		)
+		const lockedExisting = foreignCipher.seal(
+			"ghp_locked_other_key",
+			`repo_token:${sessionId}:repo_locked`,
+		)
+
+		const store = new Map<string, unknown>([
+			["token:repo_plain", "ghp_legacy_plaintext"],
+			["token:repo_sealed", sealedExisting],
+			["token:repo_locked", lockedExisting],
+			["environment-config", { type: "cloud" }],
+		])
+		let putCalls = 0
+		const kv: WorkspaceTokenKvStore = {
+			get: <A>(key: string) => store.get(key) as A | undefined,
+			put: (key: string, value: unknown) => {
+				putCalls += 1
+				store.set(key, value)
+			},
+			list: <A = unknown>(options?: { readonly prefix?: string }) => {
+				const prefix = options?.prefix ?? ""
+				return Array.from(store.entries()).filter(([key]) => key.startsWith(prefix)) as Array<
+					readonly [string, A]
+				>
+			},
+		}
+
+		// Unconfigured cipher does nothing.
+		expect(rewrapPlaintextRepositoryTokens(kv, sessionId, unconfiguredCustodyCipher)).toEqual({
+			updated: 0,
+			skipped: 0,
+			locked: 0,
+		})
+		expect(putCalls).toBe(0)
+
+		// First pass seals only the plaintext token entry.
+		expect(rewrapPlaintextRepositoryTokens(kv, sessionId, activeCipher)).toEqual({
+			updated: 1,
+			skipped: 1,
+			locked: 1,
+		})
+		expect(putCalls).toBe(1)
+
+		const upgraded = store.get("token:repo_plain")
+		expect(typeof upgraded).toBe("string")
+		expect((upgraded as string).startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)).toBe(true)
+		expect(upgraded).not.toContain("ghp_legacy_plaintext")
+		expect(activeCipher.open(upgraded as string, `repo_token:${sessionId}:repo_plain`)).toEqual({
+			ok: true,
+			value: "ghp_legacy_plaintext",
+		})
+		expect(store.get("token:repo_sealed")).toBe(sealedExisting)
+		expect(store.get("token:repo_locked")).toBe(lockedExisting)
+		expect(store.get("environment-config")).toEqual({ type: "cloud" })
+
+		// Second pass performs zero writes.
+		expect(rewrapPlaintextRepositoryTokens(kv, sessionId, activeCipher)).toEqual({
+			updated: 0,
+			skipped: 2,
+			locked: 1,
+		})
+		expect(putCalls).toBe(1)
+
+		// Discarded workspaces are skipped without writing.
+		store.set("token:repo_after_discard", "ghp_should_not_touch")
+		store.set("discarded", true)
+		expect(rewrapPlaintextRepositoryTokens(kv, sessionId, activeCipher)).toEqual({
+			updated: 0,
+			skipped: 0,
+			locked: 0,
+		})
+		expect(putCalls).toBe(1)
+	})
+
+	it("provides a working CustodyCipherTest layer, VaultEncryptionSecret resource, and optional vaultEncryptionEnv", () => {
+		expect(VaultEncryptionSecret).toBeDefined()
+		expect(() => unconfiguredCustodyCipher.seal("secret", "aad")).toThrow(
+			VAULT_ENCRYPTION_KEY_MISSING_MESSAGE,
+		)
+		expect(unconfiguredCustodyCipher.isSealed("enc:v1:abc:def")).toBe(true)
+		expect(unconfiguredCustodyCipher.open("enc:v1:abc:def", "aad")).toEqual({
+			ok: false,
+			reason: "locked",
+		})
+		expect(unconfiguredCustodyCipher.open("legacy-plain", "aad")).toEqual({
+			ok: true,
+			value: "legacy-plain",
+		})
+
+		const testCipher = Effect.runSync(CustodyCipher.pipe(Effect.provide(CustodyCipherTest)))
+		const sealed = testCipher.seal("hello", "aad:test")
+		expect(sealed.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)).toBe(true)
+		expect(testCipher.open(sealed, "aad:test")).toEqual({ ok: true, value: "hello" })
+
+		const emptyEnv = Effect.runSync(
+			vaultEncryptionEnv.pipe(
+				Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: {} })),
+			),
+		)
+		expect(emptyEnv).toEqual({})
+
+		const configuredEnv = Effect.runSync(
+			vaultEncryptionEnv.pipe(
+				Effect.provideService(
+					ConfigProvider.ConfigProvider,
+					ConfigProvider.fromEnv({ env: { [VAULT_ENCRYPTION_KEYS_ENV]: "key-2,key-1" } }),
+				),
+			),
+		)
+		expect(VAULT_ENCRYPTION_KEYS_ENV in configuredEnv).toBe(true)
+		const value = configuredEnv[VAULT_ENCRYPTION_KEYS_ENV]
+		expect(value !== undefined && Redacted.value(value)).toBe("key-2,key-1")
 	})
 })

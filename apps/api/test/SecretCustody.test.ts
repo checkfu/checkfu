@@ -1,14 +1,21 @@
 import { describe, expect, it } from "@effect/vitest"
 import { BEARER_SEND, credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
-import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import {
+	exactToken,
+	makeCustodyDatabase,
+	testCustodyEncryption,
+} from "./helpers/CustodyDatabase.ts"
 
 const TARGET = "https://docs.mcp.example/mcp"
 const secret = (token: string) => exactToken(token, TARGET)
 
 const vault = () => {
 	const database = makeCustodyDatabase()
-	return { ...database, custody: makeSecretCustody(database.sql) }
+	return {
+		...database,
+		custody: makeSecretCustody(database.sql, undefined, testCustodyEncryption()),
+	}
 }
 
 describe("Sealing a vault's secrets", () => {

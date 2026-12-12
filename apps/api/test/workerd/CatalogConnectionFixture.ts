@@ -1,11 +1,13 @@
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import { TURN_WORKER_PROPS } from "../../src/Compatibility.ts"
 import {
 	Connection,
 	ConnectionLive,
 	ConnectionNetwork,
 } from "../../src/Connection/Connection.do.ts"
+import { CustodyCipherLive, vaultEncryptionEnv } from "../../src/Connection/CustodyCipherLive.ts"
 import { SessionHostWorker } from "../../src/Harness/SessionHost.ts"
 import { placedStub, placement } from "../../src/Placement.ts"
 import { unusedPiHarnessRoutes } from "./UnusedPiHarness.ts"
@@ -21,7 +23,11 @@ export default SessionHostWorker.make(
 			...TURN_WORKER_PROPS,
 			main: import.meta.url,
 			workersDev: false,
-			env: { OAUTH_PROVIDER_URL: proxy, OAUTH_PROVIDER_ORIGIN: origin },
+			env: {
+				OAUTH_PROVIDER_URL: proxy,
+				OAUTH_PROVIDER_ORIGIN: origin,
+				...(yield* vaultEncryptionEnv),
+			},
 		}
 	}),
 	Effect.gen(function* () {
@@ -53,6 +59,13 @@ export default SessionHostWorker.make(
 				eraseSecret: (vaultId, credentialId) =>
 					Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
 			})
-		}).pipe(Effect.provide(ConnectionLive), Effect.provideService(ConnectionNetwork, network))
+		}).pipe(
+			Effect.provide(
+				ConnectionLive.pipe(
+					Layer.provide(CustodyCipherLive),
+					Layer.provide(Layer.succeed(ConnectionNetwork, network)),
+				),
+			),
+		)
 	}),
 )

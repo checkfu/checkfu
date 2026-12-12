@@ -7,7 +7,11 @@ import { OAuthHarnessCalls } from "../src/Connection/OAuthCalls.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import type { CredentialAccess } from "../src/Api.ts"
-import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import {
+	exactToken,
+	makeCustodyDatabase,
+	testCustodyEncryption,
+} from "./helpers/CustodyDatabase.ts"
 
 const server = "https://tools.example/mcp"
 const issuer = "https://auth.example"
@@ -53,22 +57,27 @@ const fixture = (
 ) => {
 	const db = makeCustodyDatabase()
 	closing.push(db.close)
-	const custody = makeSecretCustody(db.sql, {
-		replaced: (id) => {
-			grants.replaced(id)
-			attempts.erased(id)
+	const encryption = testCustodyEncryption()
+	const custody = makeSecretCustody(
+		db.sql,
+		{
+			replaced: (id) => {
+				grants.replaced(id)
+				attempts.erased(id)
+			},
+			erased: (id) => {
+				grants.erased(id)
+				attempts.erased(id)
+			},
+			sealed: () => {
+				grants.sealed()
+				attempts.sealed()
+			},
 		},
-		erased: (id) => {
-			grants.erased(id)
-			attempts.erased(id)
-		},
-		sealed: () => {
-			grants.sealed()
-			attempts.sealed()
-		},
-	})
-	const grants = makeOAuthGrantStore(db.sql, custody)
-	const attempts = makeOAuthAuthorizations(db.sql, grants, () => 2000)
+		encryption,
+	)
+	const grants = makeOAuthGrantStore(db.sql, custody, encryption)
+	const attempts = makeOAuthAuthorizations(db.sql, grants, () => 2000, encryption)
 	const sent: Array<Request> = []
 	let authorization: URL | undefined
 	let redeemed = false
@@ -137,6 +146,7 @@ const fixture = (
 		retain: (promise: Promise<void>) => {
 			retained.push(promise)
 		},
+		encryption,
 	}
 	const owner = makeOAuthOwner(db.sql, custody, grants, attempts, options)
 	const begin = async () => {

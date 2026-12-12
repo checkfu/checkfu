@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { TRACE_SAMPLING_RATE } from "../../src/Compatibility.ts"
 import { ConnectionLive } from "../../src/Connection/Connection.do.ts"
+import { CustodyCipherLive, vaultEncryptionEnv } from "../../src/Connection/CustodyCipherLive.ts"
 import { mcpLocalRuntimeEnv } from "../../src/Connection/McpDestination.ts"
 import { SessionHostWorker } from "../../src/Harness/SessionHost.ts"
 import {
@@ -23,14 +24,15 @@ const NoopSandboxes = Layer.succeed(Sandboxes, {
 })
 
 const turnBudgetSessionHostImplementation = sessionHostRoutes().pipe(
-	Effect.provide([
-		Layer.provideMerge(
-			PiSessionLive,
-			Layer.provide(SessionWorkspaceLive, [NoopSandboxes, SelfHostedSandboxesLive]),
-		),
-		Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
-	]),
-	Effect.provide(ConnectionLive),
+	Effect.provide(
+		Layer.mergeAll(
+			Layer.provideMerge(
+				PiSessionLive,
+				Layer.provide(SessionWorkspaceLive, [NoopSandboxes, SelfHostedSandboxesLive]),
+			),
+			Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
+		).pipe(Layer.provideMerge(ConnectionLive), Layer.provide(CustodyCipherLive)),
+	),
 )
 
 export default SessionHostWorker.make(
@@ -44,6 +46,7 @@ export default SessionHostWorker.make(
 				...aiProps.env,
 				...(yield* mcpLocalRuntimeEnv),
 				...(yield* turnTelemetryWorkerEnv),
+				...(yield* vaultEncryptionEnv),
 			},
 		}
 	}),

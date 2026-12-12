@@ -2,6 +2,7 @@ import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { ConnectionNetwork } from "../../src/Connection/Connection.do.ts"
+import { vaultEncryptionEnv } from "../../src/Connection/CustodyCipherLive.ts"
 import { SessionHostWorker } from "../../src/Harness/SessionHost.ts"
 import {
 	SESSION_HOST_WORKER_PROPS,
@@ -18,6 +19,7 @@ export default SessionHostWorker.make(
 			env: {
 				OAUTH_PROVIDER_URL: proxy,
 				...(Option.isNone(origin) ? {} : { OAUTH_PROVIDER_ORIGIN: origin.value }),
+				...(yield* vaultEncryptionEnv),
 			},
 		}
 	}),

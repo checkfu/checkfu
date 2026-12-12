@@ -62,6 +62,20 @@ Each stage is a separate deployment with its own data and API key. The default f
 
 `checkfu deploy` remembers the last stage you deployed in `deploy/active.json`. After `checkfu deploy --stage staging`, a later `checkfu deploy` without `--stage` updates `staging`, not `live`. Pass `--stage` explicitly when switching back. A stage named `production` enables extra safeguards against destructive updates.
 
+## Encryption at rest
+
+`checkfu deploy` automatically generates and persists a per-stage `VaultEncryptionSecret` in the stage's deployment state. Checkfu encrypts Vault secrets, OAuth grants, saved model provider credentials, and workspace repository tokens at rest with AES-256-GCM using that key.
+
+Checkfu refuses to store credentials if no encryption key is configured. When updating an earlier deployment that still has unencrypted rows, Checkfu automatically rewraps those legacy plaintext rows in place on first access.
+
+To manage or rotate encryption keys explicitly, set `CHECKFU_VAULT_ENCRYPTION_KEYS` (a comma-separated list of keys, newest first); see [Vault encryption keys](/self-hosting/configuration#vault-encryption-keys).
+
+<Warning>
+	Keep the stage's deployment state intact. Losing the stage's `VaultEncryptionSecret` (or removing
+	a key still needed by stored rows from `CHECKFU_VAULT_ENCRYPTION_KEYS`) locks stored credentials
+	until that key is restored.
+</Warning>
+
 ## Unattended deploys
 
 ```sh

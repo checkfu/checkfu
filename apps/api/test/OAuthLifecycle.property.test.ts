@@ -4,7 +4,11 @@ import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.t
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
-import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import {
+	exactToken,
+	makeCustodyDatabase,
+	testCustodyEncryption,
+} from "./helpers/CustodyDatabase.ts"
 
 const server = "https://tools.example/mcp"
 const credential = "tools"
@@ -133,22 +137,27 @@ const makeSystem = () => {
 	const provider = makeProvider(clock)
 	const pending: Array<Promise<void>> = []
 	const open = () => {
-		const custody = makeSecretCustody(db.sql, {
-			replaced: (id) => {
-				grants.replaced(id)
-				attempts.erased(id)
+		const encryption = testCustodyEncryption()
+		const custody = makeSecretCustody(
+			db.sql,
+			{
+				replaced: (id) => {
+					grants.replaced(id)
+					attempts.erased(id)
+				},
+				erased: (id) => {
+					grants.erased(id)
+					attempts.erased(id)
+				},
+				sealed: () => {
+					grants.sealed()
+					attempts.sealed()
+				},
 			},
-			erased: (id) => {
-				grants.erased(id)
-				attempts.erased(id)
-			},
-			sealed: () => {
-				grants.sealed()
-				attempts.sealed()
-			},
-		})
-		const grants = makeOAuthGrantStore(db.sql, custody)
-		const attempts = makeOAuthAuthorizations(db.sql, grants, () => clock.now)
+			encryption,
+		)
+		const grants = makeOAuthGrantStore(db.sql, custody, encryption)
+		const attempts = makeOAuthAuthorizations(db.sql, grants, () => clock.now, encryption)
 		const credentials = makeOAuthCredentials(custody, grants, {
 			fetch: provider.fetch,
 			now: () => clock.now,

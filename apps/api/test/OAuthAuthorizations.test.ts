@@ -6,7 +6,11 @@ import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.t
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
-import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import {
+	exactToken,
+	makeCustodyDatabase,
+	testCustodyEncryption,
+} from "./helpers/CustodyDatabase.ts"
 
 const server = "https://tools.example/mcp"
 const credential = "tools"
@@ -57,23 +61,28 @@ const fixture = (path?: string) => {
 		}
 	}
 	closing.push(close)
-	const custody = makeSecretCustody(db.sql, {
-		replaced: (id) => {
-			grants.replaced(id)
-			attempts.erased(id)
+	const encryption = testCustodyEncryption()
+	const custody = makeSecretCustody(
+		db.sql,
+		{
+			replaced: (id) => {
+				grants.replaced(id)
+				attempts.erased(id)
+			},
+			erased: (id) => {
+				grants.erased(id)
+				attempts.erased(id)
+			},
+			sealed: () => {
+				grants.sealed()
+				attempts.sealed()
+			},
 		},
-		erased: (id) => {
-			grants.erased(id)
-			attempts.erased(id)
-		},
-		sealed: () => {
-			grants.sealed()
-			attempts.sealed()
-		},
-	})
-	const grants = makeOAuthGrantStore(db.sql, custody)
+		encryption,
+	)
+	const grants = makeOAuthGrantStore(db.sql, custody, encryption)
 	let now = 2000
-	const attempts = makeOAuthAuthorizations(db.sql, grants, () => now)
+	const attempts = makeOAuthAuthorizations(db.sql, grants, () => now, encryption)
 	custody.put(credential, exactToken("managed-placeholder", server), "create")
 	const begin = (id = "attempt") => {
 		const epoch = attempts.begin(id, credential, prepared, options)

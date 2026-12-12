@@ -6,7 +6,7 @@ import { defineService } from "@checkfu/integrations/validate"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
-import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import { makeCustodyDatabase, testCustodyEncryption } from "./helpers/CustodyDatabase.ts"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import {
 	makeInboundSubscription,
@@ -275,12 +275,17 @@ const withAccount = Effect.fnUntraced(function* (
 	const db = yield* Effect.acquireRelease(Effect.sync(makeCustodyDatabase), (db) =>
 		Effect.sync(db.close),
 	)
-	const custody = makeSecretCustody(db.sql, {
-		replaced: (id) => grants.replaced(id),
-		erased: (id) => grants.erased(id),
-		sealed: () => grants.sealed(),
-	})
-	const grants = makeOAuthGrantStore(db.sql, custody)
+	const encryption = testCustodyEncryption()
+	const custody = makeSecretCustody(
+		db.sql,
+		{
+			replaced: (id) => grants.replaced(id),
+			erased: (id) => grants.erased(id),
+			sealed: () => grants.sealed(),
+		},
+		encryption,
+	)
+	const grants = makeOAuthGrantStore(db.sql, custody, encryption)
 	const credential = scope.credential.credential_id
 	const auth = {
 		type: "static_secret",

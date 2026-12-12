@@ -8,7 +8,11 @@ import {
 } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
-import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import {
+	exactToken,
+	makeCustodyDatabase,
+	testCustodyEncryption,
+} from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
@@ -73,12 +77,17 @@ const fixture = (
 ) => {
 	const db = makeCustodyDatabase()
 	databases.push(db)
-	const custody = makeSecretCustody(db.sql, {
-		replaced: (id) => grants.replaced(id),
-		erased: (id) => grants.erased(id),
-		sealed: () => grants.sealed(),
-	})
-	const grants = makeOAuthGrantStore(db.sql, custody)
+	const encryption = testCustodyEncryption()
+	const custody = makeSecretCustody(
+		db.sql,
+		{
+			replaced: (id) => grants.replaced(id),
+			erased: (id) => grants.erased(id),
+			sealed: () => grants.sealed(),
+		},
+		encryption,
+	)
+	const grants = makeOAuthGrantStore(db.sql, custody, encryption)
 	custody.put(credential, exactToken("managed-placeholder", server), "create")
 	const epoch = grants.beginAuthorization(credential, profile)
 	if (
@@ -196,7 +205,7 @@ it("reconnects a v0.0.2 grant saved after authorization loss", async () => {
 		}),
 		credential,
 	)
-	const grants = makeOAuthGrantStore(f.db.sql, f.custody)
+	const grants = makeOAuthGrantStore(f.db.sql, f.custody, testCustodyEncryption())
 	const credentials = makeOAuthCredentials(f.custody, grants, f.settings)
 	expect(credentials.status(credential)).toMatchObject({ state: "reconnect" })
 	expect(credentials.authorization(credential)).toBeNull()
@@ -783,7 +792,7 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 			expect(f.grants.beginRefresh(credential, f.epoch, 0)).not.toBeNull()
 			const reopened = makeOAuthCredentials(
 				f.custody,
-				makeOAuthGrantStore(f.db.sql, f.custody),
+				makeOAuthGrantStore(f.db.sql, f.custody, testCustodyEncryption()),
 				f.settings,
 			)
 			const first = await reopened.resolve(credential, server)
@@ -801,7 +810,7 @@ describe("managed OAuth credentials at request dispatch", { tags: ["acceptance"]
 		expect(f.grants.beginRefresh(credential, f.epoch, 0)).not.toBeNull()
 		const reopened = makeOAuthCredentials(
 			f.custody,
-			makeOAuthGrantStore(f.db.sql, f.custody),
+			makeOAuthGrantStore(f.db.sql, f.custody, testCustodyEncryption()),
 			f.settings,
 		)
 		expect(reopened.status(credential)).toMatchObject({ state: "connected" })
