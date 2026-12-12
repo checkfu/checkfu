@@ -258,15 +258,19 @@ import {
 } from "./Schemas.ts"
 import type { SessionEventType } from "./Schemas.ts"
 
+/** HTTP header name carrying the server-generated request identifier. */
 export const REQUEST_ID_HEADER = "request-id"
 
+/** Schema for a branded non-empty API request identifier. */
 export const RequestId = NonEmptyString.pipe(Schema.brand("RequestId"))
+/** Branded string type representing an API request identifier. */
 export type RequestId = typeof RequestId.Type
 
 const ErrorAccepted = Schema.Array(Schema.Unknown)
 const ErrorIndex = Schema.Finite
 const isErrorIndex = Schema.is(ErrorIndex)
 
+/** Mapping from handler-produced HTTP error status codes to API error type strings. */
 export const HANDLER_ERROR_TYPES = {
 	400: "invalid_request_error",
 	404: "not_found_error",
@@ -276,6 +280,7 @@ export const HANDLER_ERROR_TYPES = {
 	503: "service_unavailable",
 } as const
 
+/** Mapping from all API HTTP error status codes to API error type strings. */
 export const ERROR_TYPES = {
 	...HANDLER_ERROR_TYPES,
 	406: "not_acceptable",
@@ -285,9 +290,13 @@ export const ERROR_TYPES = {
 	415: "unsupported_media_type",
 } as const
 
+/** Union of HTTP status codes returned by endpoint handlers. */
 export type HandlerErrorStatus = keyof typeof HANDLER_ERROR_TYPES
+/** Union of all HTTP error status codes returned by the API. */
 export type ErrorStatus = keyof typeof ERROR_TYPES
+/** Union of API error type strings produced by endpoint handlers. */
 export type HandlerErrorType = (typeof HANDLER_ERROR_TYPES)[HandlerErrorStatus]
+/** Union of all API error type strings across every HTTP error status. */
 export type ApiErrorType = (typeof ERROR_TYPES)[ErrorStatus]
 
 export { ERROR_CODES } from "./ErrorCodes.ts"
@@ -299,6 +308,7 @@ const ErrorCodeSchema: Schema.Literals<ReadonlyArray<ErrorCode>> = Schema.Litera
 	identifier: "ErrorCode",
 })
 
+/** Optional machine-readable error code schema field that ignores unknown codes on decode. */
 export const ErrorCodeField = Schema.optionalKey(ErrorCodeSchema).pipe(
 	Schema.catchDecoding(() => Effect.succeedNone),
 )
@@ -321,6 +331,7 @@ const errorEnvelope = <const S extends ErrorStatus, const Details extends Schema
 		unconfirmed_index: Schema.optionalKey(ErrorIndex),
 	}).pipe(HttpApiSchema.status(status))
 
+/** Map of HTTP error status codes to their API error envelope schemas. */
 export const ERRORS = {
 	400: errorEnvelope(400, {}),
 	401: errorEnvelope(401, {}),
@@ -335,7 +346,9 @@ export const ERRORS = {
 	503: errorEnvelope(503, {}),
 } as const
 
+/** Union of decoded API error envelope payloads across all HTTP error statuses. */
 export type ApiError = (typeof ERRORS)[ErrorStatus]["Type"]
+/** Union of decoded API error envelope payloads produced by endpoint handlers. */
 export type HandlerError = (typeof ERRORS)[HandlerErrorStatus]["Type"]
 
 interface ApiErrorExtra {
@@ -386,6 +399,7 @@ const ERROR_FACTORIES = {
 	503: makeError(503),
 } satisfies ErrorFactories
 
+/** Builds a typed API error envelope for the given HTTP status, message, and request ID. */
 export const apiError = <S extends ErrorStatus>(
 	status: S,
 	message: string,
@@ -415,10 +429,12 @@ const HANDLER_ERROR_STATUS_BY_TYPE: ReadonlyMap<HandlerErrorType, HandlerErrorSt
 	HANDLER_ERROR_STATUS_ENTRIES,
 )
 
+/** Lookup map from API error type strings to their corresponding HTTP status codes. */
 export const STATUS_OF_ERROR_TYPE: ReadonlyMap<string, ErrorStatus> = new Map(
 	ALL_ERROR_STATUS_ENTRIES,
 )
 
+/** Tuple of all supported API error type string literals. */
 export const API_ERROR_TYPE_LITERALS = [
 	ERROR_TYPES[400],
 	ERROR_TYPES[401],
@@ -433,12 +449,15 @@ export const API_ERROR_TYPE_LITERALS = [
 	ERROR_TYPES[503],
 ] as const
 
+/** Type guard that checks whether an unknown value is a recognized API error type string. */
 export const isApiErrorType = (type: unknown): type is ApiErrorType =>
 	typeof type === "string" && STATUS_OF_ERROR_TYPE.has(type)
 
+/** Returns the HTTP status code for an API error type, defaulting to 500. */
 export const statusOfErrorType = (type: ApiErrorType): ErrorStatus =>
 	STATUS_OF_ERROR_TYPE.get(type) ?? 500
 
+/** Returns the HTTP status code corresponding to a decoded API error envelope. */
 export const statusOf = (error: ApiError): ErrorStatus => statusOfErrorType(error.error.type)
 
 const HandlerErrorInput = Schema.Struct({
@@ -463,6 +482,7 @@ const HandlerErrorInput = Schema.Struct({
 
 const decodeHandlerErrorInput = Schema.decodeUnknownOption(HandlerErrorInput)
 
+/** Decodes an unknown error value into a normalized `HandlerError` envelope, or returns undefined. */
 export const parseHandlerError = (
 	err: unknown,
 	request_id: RequestId,
@@ -482,6 +502,7 @@ export const parseHandlerError = (
 	})
 }
 
+/** Redacted summary of an API error envelope safe for structured logging. */
 export interface LoggableApiFailure {
 	readonly error_type: ApiErrorType | "unknown"
 	readonly accepted_count?: number
@@ -489,6 +510,7 @@ export interface LoggableApiFailure {
 	readonly unconfirmed_index?: number
 }
 
+/** Extracts a log-safe failure summary from an unknown error envelope, or returns null. */
 export const redactApiErrorEnvelope = (error: unknown): LoggableApiFailure | null => {
 	if (typeof error !== "object" || error === null || !("type" in error) || error.type !== "error") {
 		return null
@@ -531,10 +553,12 @@ const GuardedArchiveErrors = handlerErrors(
 )
 const BodyErrors = [...HandlerErrors, ERRORS[413], ERRORS[415]]
 
+/** Effect service tag identifying whether the authenticated caller used a root or named key. */
 export class ApiCaller extends Context.Service<ApiCaller, "root" | "named">()(
 	"@checkfu/api/ApiCaller",
 ) {}
 
+/** HTTP API middleware enforcing bearer or API-key authentication and providing `ApiCaller`. */
 export class Authentication extends HttpApiMiddleware.Service<
 	Authentication,
 	{ provides: ApiCaller }
@@ -546,6 +570,7 @@ export class Authentication extends HttpApiMiddleware.Service<
 	error: [ERRORS[401], ERRORS[503]],
 }) {}
 
+/** HTTP API middleware resolving and validating the active workspace scope for a request. */
 export class WorkspaceScope extends HttpApiMiddleware.Service<WorkspaceScope>()(
 	"@checkfu/api/WorkspaceScope",
 	{
@@ -553,11 +578,13 @@ export class WorkspaceScope extends HttpApiMiddleware.Service<WorkspaceScope>()(
 	},
 ) {}
 
+/** Effect service tag holding the redacted bearer credential of an authenticated runner. */
 export class RunnerCredential extends Context.Service<
 	RunnerCredential,
 	Redacted.Redacted<string>
 >()("@checkfu/api/RunnerCredential") {}
 
+/** HTTP API middleware authenticating runner bearer keys and providing `RunnerCredential`. */
 export class RunnerAuthentication extends HttpApiMiddleware.Service<
 	RunnerAuthentication,
 	{ provides: RunnerCredential }
@@ -566,29 +593,35 @@ export class RunnerAuthentication extends HttpApiMiddleware.Service<
 	error: ERRORS[401],
 }) {}
 
+/** HTTP API middleware enforcing payload size limits on runner work endpoints. */
 export class WorkBodyLimit extends HttpApiMiddleware.Service<WorkBodyLimit>()(
 	"@checkfu/api/WorkBodyLimit",
 	{ error: ERRORS[413] },
 ) {}
 
+/** HTTP API middleware performing top-level request validation across all API groups. */
 export class RequestValidation extends HttpApiMiddleware.Service<RequestValidation>()(
 	"@checkfu/api/RequestValidation",
 	{ error: [ERRORS[400], ERRORS[500]] },
 ) {}
 
+/** HTTP API middleware enforcing payload size limits on agent mutation endpoints. */
 export class AgentBodyLimit extends HttpApiMiddleware.Service<AgentBodyLimit>()(
 	"@checkfu/api/AgentBodyLimit",
 ) {}
 
+/** HTTP API middleware enforcing payload size limits on session event batch submissions. */
 export class EventBatchBodyLimit extends HttpApiMiddleware.Service<EventBatchBodyLimit>()(
 	"@checkfu/api/EventBatchBodyLimit",
 ) {}
 
+/** HTTP API middleware enforcing payload size limits on artifact creation and version endpoints. */
 export class ArtifactBodyLimit extends HttpApiMiddleware.Service<ArtifactBodyLimit>()(
 	"@checkfu/api/ArtifactBodyLimit",
 	{ error: ERRORS[413] },
 ) {}
 
+/** HTTP API middleware enforcing payload size limits on file upload endpoints. */
 export class FileBodyLimit extends HttpApiMiddleware.Service<FileBodyLimit>()(
 	"@checkfu/api/FileBodyLimit",
 	{ error: ERRORS[413] },
@@ -597,6 +630,7 @@ export class FileBodyLimit extends HttpApiMiddleware.Service<FileBodyLimit>()(
 const MCP_SERVER_URL =
 	/^(?:https:\/\/[^\s/?#@]+|http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?)(?:[/?#]\S*)?$/u
 
+/** Normalizes an MCP server URL string by parsing it and stripping any URL fragment. */
 export const canonicalMcpServerUrl = (input: string): string => {
 	const url = new URL(input)
 	url.hash = ""
@@ -650,6 +684,7 @@ const McpServersInput = Schema.Array(
 	Schema.isMaxLength(MAX_MCP_SERVERS),
 )
 
+/** Tool names reserved by the platform that cannot be claimed by custom tools. */
 export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	...BUILTIN_TOOL_NAMES,
 	"run_code",
@@ -690,7 +725,9 @@ const CustomToolInput = Schema.Struct({
 	),
 })
 
+/** Maximum byte size allowed for an unfiltered OpenAPI document import (4 MiB). */
 export const MAX_OPENAPI_DOCUMENT_BYTES = 4 * 1024 * 1024
+/** Maximum byte size allowed for an OpenAPI document import with a non-empty include filter (16 MiB). */
 export const MAX_SELECTED_OPENAPI_DOCUMENT_BYTES = 16 * 1024 * 1024
 
 const openApiConfigs = Schema.optionalKey(
@@ -818,12 +855,14 @@ const AgentToolsetInput = Schema.Struct({
 	),
 })
 
+/** Schema for a single tool or toolset declaration accepted when creating or updating an agent. */
 export const AgentToolInput = Schema.Union([
 	McpToolsetInput,
 	CustomToolInput,
 	OpenApiToolsetInput,
 	AgentToolsetInput,
 ])
+/** Decoded type for a single agent tool or toolset input declaration. */
 export type AgentToolInput = typeof AgentToolInput.Type
 
 const AgentToolsInput = Schema.Array(AgentToolInput).check(
@@ -857,10 +896,12 @@ const AgentToolsInput = Schema.Array(AgentToolInput).check(
 	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS + 1),
 )
 
+/** HTTP API middleware enforcing payload size limits on memory endpoints. */
 export class MemoryBodyLimit extends HttpApiMiddleware.Service<MemoryBodyLimit>()(
 	"@checkfu/api/MemoryBodyLimit",
 ) {}
 
+/** HTTP API middleware enforcing payload size limits on session creation and update endpoints. */
 export class SessionBodyLimit extends HttpApiMiddleware.Service<SessionBodyLimit>()(
 	"@checkfu/api/SessionBodyLimit",
 ) {}
@@ -880,6 +921,7 @@ const RepliesOnlyInput = Schema.optionalKey(
 	}),
 )
 
+/** Request body schema for creating a new agent. */
 export const CreateAgentBody = Schema.Struct({
 	name: AgentName.annotate({ description: "Human-readable agent name" }),
 	replies_only: RepliesOnlyInput,
@@ -922,8 +964,10 @@ export const CreateAgentBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for creating a new agent. */
 export type CreateAgentBody = typeof CreateAgentBody.Type
 
+/** Request body schema for updating an agent and creating a new version. */
 export const UpdateAgentBody = Schema.Struct({
 	version: Schema.optionalKey(
 		PositiveInt.annotate({
@@ -970,8 +1014,10 @@ export const UpdateAgentBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for updating an agent. */
 export type UpdateAgentBody = typeof UpdateAgentBody.Type
 
+/** Request body schema for creating a new execution environment. */
 export const CreateEnvironmentBody = Schema.Struct({
 	name: EnvironmentName.annotate({ description: "Human-readable environment name" }),
 	description: Schema.optionalKey(
@@ -986,8 +1032,10 @@ export const CreateEnvironmentBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for creating a new execution environment. */
 export type CreateEnvironmentBody = typeof CreateEnvironmentBody.Type
 
+/** Request body schema for updating an existing execution environment. */
 export const UpdateEnvironmentBody = Schema.Struct({
 	version: Schema.optionalKey(
 		PositiveInt.annotate({
@@ -1012,16 +1060,19 @@ export const UpdateEnvironmentBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for updating an execution environment. */
 export type UpdateEnvironmentBody = typeof UpdateEnvironmentBody.Type
 
 const ArtifactFilesField = ArtifactFilesInput.annotate({
 	description: "Every file of the version; a new version replaces the whole set",
 })
 
+/** Schema identifying a source artifact version from which another artifact version is derived. */
 export const ArtifactMadeFrom = Schema.Struct({
 	artifact_id: ArtifactId,
 	version: PositiveInt,
 })
+/** Decoded reference to a source artifact version used by `made_from`. */
 export type ArtifactMadeFrom = typeof ArtifactMadeFrom.Type
 
 const MadeFromField = Schema.optionalKey(
@@ -1031,6 +1082,7 @@ const MadeFromField = Schema.optionalKey(
 	}),
 )
 
+/** Request body schema for creating a new versioned artifact. */
 export const CreateArtifactBody = Schema.Struct({
 	name: ArtifactName.annotate({ description: "Human-readable artifact name" }),
 	files: Schema.optionalKey(
@@ -1041,8 +1093,10 @@ export const CreateArtifactBody = Schema.Struct({
 	),
 	made_from: MadeFromField,
 })
+/** Decoded request body type for creating a new artifact. */
 export type CreateArtifactBody = typeof CreateArtifactBody.Type
 
+/** Request body schema for publishing a new version of an existing artifact. */
 export const CreateArtifactVersionBody = Schema.Struct({
 	version: PositiveInt.annotate({
 		description: "Current artifact version for optimistic concurrency",
@@ -1055,6 +1109,7 @@ export const CreateArtifactVersionBody = Schema.Struct({
 	),
 	made_from: MadeFromField,
 })
+/** Decoded request body type for publishing a new artifact version. */
 export type CreateArtifactVersionBody = typeof CreateArtifactVersionBody.Type
 
 const AgentReference = Schema.Union([
@@ -1066,6 +1121,7 @@ const AgentReference = Schema.Union([
 	}),
 ])
 
+/** Request body schema for creating a new memory store. */
 export const CreateMemoryStoreBody = Schema.Struct({
 	name: MemoryStoreName.annotate({ description: "Name shown to the agent" }),
 	description: Schema.optionalKey(
@@ -1085,6 +1141,7 @@ const ConfigurationPrecondition = Schema.optionalKey(
 	}).annotate({ description: "Apply only if the current configuration has this SHA-256." }),
 )
 
+/** Request body schema for updating a memory store's metadata or display fields. */
 export const UpdateMemoryStoreBody = Schema.Struct({
 	precondition: ConfigurationPrecondition,
 	name: Schema.optionalKey(MemoryStoreName.annotate({ description: "New name" })),
@@ -1098,11 +1155,13 @@ export const UpdateMemoryStoreBody = Schema.Struct({
 	),
 })
 
+/** Request body schema for creating a memory entry at a path inside a memory store. */
 export const CreateMemoryBody = Schema.Struct({
 	path: MemoryPath.annotate({ description: "Path inside the store, such as /notes/todo.md" }),
 	content: MemoryContent.annotate({ description: "Text of the memory, up to 100 kB" }),
 })
 
+/** Request body schema for updating the content of an existing memory entry. */
 export const UpdateMemoryBody = Schema.Struct({
 	content: MemoryContent.annotate({ description: "New text of the memory" }),
 	precondition: Schema.optionalKey(
@@ -1115,12 +1174,14 @@ export const UpdateMemoryBody = Schema.Struct({
 	),
 })
 
+/** Schema for a single memory entry returned when listing a memory store. */
 export const MemoryListItem = Schema.Struct({
 	...MemoryIndexEntry.fields,
 	type: Schema.Literal("memory"),
 	memory_store_id: MemoryStoreId,
 })
 
+/** Schema for a resource specification mounted when creating a session. */
 export const CreateSessionResource = Schema.Union([
 	GitHubRepositoryParams,
 	MemoryStoreParams,
@@ -1128,6 +1189,7 @@ export const CreateSessionResource = Schema.Union([
 	SkillMountParams,
 	FileMountParams,
 ])
+/** Decoded type for a resource specification mounted when creating a session. */
 export type CreateSessionResource = typeof CreateSessionResource.Type
 
 const CreateSessionResources = Schema.Array(CreateSessionResource).check(
@@ -1227,6 +1289,7 @@ const MessageInput = Schema.Array(InputBlock)
 		description: `Text blocks, and up to ${MAX_MESSAGE_IMAGES} PNG, JPEG, GIF or WebP images. A message needs text or at least one image. Text and images together take at most ${MAX_IMAGE_INPUT_BYTES} bytes as JSON with images in base64; send larger images as Files.`,
 	})
 
+/** Request body schema for creating a new agent session. */
 export const CreateSessionBody = Schema.Struct({
 	agent: SessionAgentReference,
 	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
@@ -1279,11 +1342,15 @@ export const CreateSessionBody = Schema.Struct({
 		ResourceMetadata.annotate({ description: "Key-value metadata for the session." }),
 	),
 })
+/** Decoded request body type for creating a new agent session. */
 export type CreateSessionBody = typeof CreateSessionBody.Type
 
+/** Schema for capability scopes granted to a browser-safe session token. */
 export const SessionTokenScope = Schema.Literals(["events:read", "events:write", "actions:respond"])
+/** Union of capability scopes granted to a session token. */
 export type SessionTokenScope = typeof SessionTokenScope.Type
 
+/** Request body schema for minting a scoped session token. */
 export const CreateSessionTokenBody = Schema.Struct({
 	scopes: Schema.optionalKey(
 		Schema.Array(SessionTokenScope).annotate({
@@ -1300,8 +1367,10 @@ export const CreateSessionTokenBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for minting a scoped session token. */
 export type CreateSessionTokenBody = typeof CreateSessionTokenBody.Type
 
+/** Response schema for a newly minted scoped session token. */
 export const SessionTokenResource = Schema.Struct({
 	type: Schema.Literal("session_token"),
 	token: Schema.String.annotate({
@@ -1311,8 +1380,10 @@ export const SessionTokenResource = Schema.Struct({
 	scopes: Schema.Array(SessionTokenScope),
 	expires_at: Schema.DateTimeUtcFromString,
 })
+/** Decoded response type for a minted scoped session token. */
 export type SessionTokenResource = typeof SessionTokenResource.Type
 
+/** Request body schema for submitting a prompt run to a session. */
 export const CreateSessionRunBody = Schema.Struct({
 	prompt: Schema.String.check(
 		Schema.isMinLength(1),
@@ -1335,8 +1406,10 @@ export const CreateSessionRunBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for submitting a prompt run to a session. */
 export type CreateSessionRunBody = typeof CreateSessionRunBody.Type
 
+/** Response schema for a session prompt run result. */
 export const SessionRunResource = Schema.Struct({
 	type: Schema.Literal("session_run"),
 	session_id: SessionId,
@@ -1345,8 +1418,10 @@ export const SessionRunResource = Schema.Struct({
 	stop_reason: Schema.NullOr(Schema.String),
 	event_id: Schema.String,
 })
+/** Decoded response type for a session prompt run result. */
 export type SessionRunResource = typeof SessionRunResource.Type
 
+/** Request body schema for forking a session at an optional sequence number. */
 export const ForkSessionBody = Schema.Struct({
 	at_seq: Schema.optionalKey(
 		Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
@@ -1357,8 +1432,10 @@ export const ForkSessionBody = Schema.Struct({
 		Schema.NullOr(SessionTitle).annotate({ description: "Optional title for the forked session." }),
 	),
 })
+/** Decoded request body type for forking a session. */
 export type ForkSessionBody = typeof ForkSessionBody.Type
 
+/** Request body schema for updating a session's configuration, metadata, or spend limit. */
 export const UpdateSessionBody = Schema.Struct({
 	title: Schema.optionalKey(
 		Schema.NullOr(SessionTitle).annotate({
@@ -1395,6 +1472,7 @@ export const UpdateSessionBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for updating a session. */
 export type UpdateSessionBody = typeof UpdateSessionBody.Type
 
 const AutomationInitialEvent = Schema.Struct({
@@ -1434,6 +1512,7 @@ const automationTriggerFields = {
 	),
 }
 
+/** Request body schema for creating a new automation workflow. */
 export const CreateAutomationBody = Schema.Struct({
 	name: AutomationName.annotate({ description: "Human-readable automation name" }),
 	description: Schema.optionalKey(
@@ -1471,11 +1550,14 @@ export const CreateAutomationBody = Schema.Struct({
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
+/** Decoded request body type for creating a new automation workflow. */
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
+/** Schema for the editable automation definition stored inside a draft (without metadata). */
 export const AutomationDraftDocument = CreateAutomationBody.mapFields(
 	({ metadata: _metadata, ...definition }) => definition,
 ).annotate({ identifier: "AutomationDraftDocument" })
+/** Decoded automation definition type stored inside a draft. */
 export type AutomationDraftDocument = typeof AutomationDraftDocument.Type
 
 const DraftRevision = {
@@ -1484,6 +1566,7 @@ const DraftRevision = {
 	}),
 }
 
+/** Request body schema for saving an automation draft revision. */
 export const SaveAutomationDraftBody = Schema.Struct({
 	...DraftRevision,
 	base_revision: PositiveInt.annotate({
@@ -1491,13 +1574,16 @@ export const SaveAutomationDraftBody = Schema.Struct({
 	}),
 	definition: AutomationDraftDocument,
 })
+/** Decoded request body type for saving an automation draft revision. */
 export type SaveAutomationDraftBody = typeof SaveAutomationDraftBody.Type
 
+/** Request body schema for restoring an earlier published revision into an automation draft. */
 export const RestoreAutomationDraftBody = Schema.Struct({
 	...DraftRevision,
 	base_revision: PositiveInt.annotate({ description: "Current published revision." }),
 	source_revision: PositiveInt.annotate({ description: "Earlier published revision to restore." }),
 })
+/** Decoded request body type for restoring a published revision into a draft. */
 export type RestoreAutomationDraftBody = typeof RestoreAutomationDraftBody.Type
 
 const AutomationDraftResource = Schema.Struct({
@@ -1514,6 +1600,7 @@ const AutomationDraftResource = Schema.Struct({
 		}),
 	]),
 }).annotate({ identifier: "AutomationDraftResource" })
+/** Decoded resource type representing an automation's current draft state. */
 export type AutomationDraft = typeof AutomationDraftResource.Type
 
 const PublishAutomationDraftReceipt = Schema.Struct({
@@ -1522,6 +1609,7 @@ const PublishAutomationDraftReceipt = Schema.Struct({
 	draft_revision: PositiveInt,
 })
 
+/** Request body schema for updating an automation's definition, schedule, triggers, or metadata. */
 export const UpdateAutomationBody = Schema.Struct({
 	revision: Schema.optionalKey(
 		PositiveInt.annotate({
@@ -1596,13 +1684,16 @@ export const UpdateAutomationBody = Schema.Struct({
 	platform_triggers: automationTriggerFields.platform_triggers,
 	polling: automationTriggerFields.polling,
 })
+/** Decoded request body type for updating an automation. */
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
+/** Schema for a caller-supplied idempotency identifier on a submitted session event. */
 export const ClientEventId = Schema.String.check(
 	Schema.isTrimmed(),
 	Schema.isMinLength(1),
 	Schema.isMaxLength(CLIENT_EVENT_ID_MAX_LENGTH),
 )
+/** String type for a caller-supplied session event identifier. */
 export type ClientEventId = typeof ClientEventId.Type
 
 const ToolUseEventId = Schema.String.check(
@@ -1610,6 +1701,7 @@ const ToolUseEventId = Schema.String.check(
 	Schema.isMaxLength(2 * MAX_IDENTIFIER_LENGTH + "sevt__tool_".length),
 )
 
+/** Request body schema for submitting an ordered batch of events to a session. */
 export const SendSessionEventsBody = Schema.Struct({
 	events: Schema.Array(
 		Schema.Union([
@@ -1662,8 +1754,10 @@ export const SendSessionEventsBody = Schema.Struct({
 			description: "Session events in submission order.",
 		}),
 })
+/** Decoded request body type for submitting session events. */
 export type SendSessionEventsBody = typeof SendSessionEventsBody.Type
 
+/** Response schema for an agent resource returned by the API. */
 export const AgentResource = Schema.Struct({
 	...Struct.omit(AgentSnapshot.fields, ["current_version_id"]),
 	skills: AgentSnapshot.fields.skills.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
@@ -1671,6 +1765,7 @@ export const AgentResource = Schema.Struct({
 		Schema.withDecodingDefaultKey(Effect.succeed(null)),
 	),
 })
+/** Decoded API resource type for an agent. */
 export type Agent = typeof AgentResource.Type
 
 const EnvironmentResource = Schema.Struct({
@@ -1679,8 +1774,10 @@ const EnvironmentResource = Schema.Struct({
 		Schema.withDecodingDefaultKey(Effect.succeed(null)),
 	),
 })
+/** Decoded API resource type for an execution environment. */
 export type Environment = typeof EnvironmentResource.Type
 
+/** Response schema returned once when minting a runner authentication key for an environment. */
 export const RunnerKeyCreated = Schema.Struct({
 	type: Schema.Literal("runner_key"),
 	environment_id: EnvironmentId,
@@ -1691,26 +1788,34 @@ export const RunnerKeyCreated = Schema.Struct({
 	}),
 	created_at: Schema.DateTimeUtc,
 })
+/** Decoded response type for a newly created runner authentication key. */
 export type RunnerKeyCreated = typeof RunnerKeyCreated.Type
 
+/** Response schema confirming deletion of an environment. */
 export const EnvironmentDeleted = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("environment_deleted"),
 })
+/** Decoded response type confirming deletion of an environment. */
 export type EnvironmentDeleted = typeof EnvironmentDeleted.Type
 
+/** Response schema confirming deletion of a session. */
 export const SessionDeleted = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("session_deleted"),
 })
+/** Decoded response type confirming deletion of a session. */
 export type SessionDeleted = typeof SessionDeleted.Type
 
+/** Response schema confirming removal of a resource mounted in a session. */
 export const SessionResourceDeleted = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("session_resource_deleted"),
 })
+/** Decoded response type confirming removal of a session resource. */
 export type SessionResourceDeleted = typeof SessionResourceDeleted.Type
 
+/** Request body schema for creating a new credential vault. */
 export const CreateVaultBody = Schema.Struct({
 	display_name: VaultDisplayName.annotate({ description: "Human-readable vault name" }),
 	end_user: Schema.optionalKey(
@@ -1723,8 +1828,10 @@ export const CreateVaultBody = Schema.Struct({
 		ResourceMetadata.annotate({ description: "Key-value metadata for the vault." }),
 	),
 })
+/** Decoded request body type for creating a credential vault. */
 export type CreateVaultBody = typeof CreateVaultBody.Type
 
+/** Request body schema for creating or retrieving a vault keyed by end-user identifier. */
 export const UpsertVaultByEndUserBody = Schema.Struct({
 	display_name: Schema.optionalKey(
 		VaultDisplayName.annotate({
@@ -1738,8 +1845,10 @@ export const UpsertVaultByEndUserBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for upserting a vault by end-user identifier. */
 export type UpsertVaultByEndUserBody = typeof UpsertVaultByEndUserBody.Type
 
+/** Request body schema for updating a vault's display name or metadata. */
 export const UpdateVaultBody = Schema.Struct({
 	precondition: ConfigurationPrecondition,
 	display_name: Schema.optionalKey(
@@ -1751,6 +1860,7 @@ export const UpdateVaultBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for updating a credential vault. */
 export type UpdateVaultBody = typeof UpdateVaultBody.Type
 
 const ScopedCredentialAuthInput = Schema.Struct({
@@ -1774,11 +1884,13 @@ const ScopedCredentialAuthInput = Schema.Struct({
 	}),
 }).annotate({ description: "The credential's fixed targets, send rule, and token" })
 
+/** Schema for client authentication methods supported at an OAuth token endpoint. */
 export const OAuthTokenEndpointAuth = Schema.Literals([
 	"none",
 	"client_secret_basic",
 	"client_secret_post",
 ]).annotate({ description: "How the client authenticates at the token endpoint" })
+/** Union of OAuth token endpoint client authentication methods. */
 export type OAuthTokenEndpointAuth = typeof OAuthTokenEndpointAuth.Type
 
 const OAuthEndpointInput = Schema.String.check(
@@ -1841,6 +1953,7 @@ const OAuthCredentialAuthInput = Schema.Struct({
 })
 
 const OAuthTokens = Schema.Struct(OAuthTokensInput)
+/** Decoded input type for OAuth access tokens, expiration, and optional refresh settings. */
 export type OAuthTokens = typeof OAuthTokens.Type
 
 const OAuthTokenReplacementInput = {
@@ -1860,6 +1973,7 @@ const OAuthTokenReplacementInput = {
 	),
 }
 const OAuthTokenReplacement = Schema.Struct(OAuthTokenReplacementInput)
+/** Decoded input type for replacing OAuth tokens and secrets on an existing credential. */
 export type OAuthTokenReplacement = typeof OAuthTokenReplacement.Type
 
 const EnvironmentVariableCredentialAuthInput = Schema.Struct({
@@ -1905,6 +2019,7 @@ const CatalogCredentialAuthInput = Schema.Struct({
 		"A token for a catalog service. It is checked with the service, then stored as a static_secret credential with the service's address as a prefix scope and the service's send rule.",
 })
 
+/** Request body schema for creating a credential inside a vault. */
 export const CreateCredentialBody = Schema.Struct({
 	auth: Schema.Union([
 		ScopedCredentialAuthInput,
@@ -1922,8 +2037,10 @@ export const CreateCredentialBody = Schema.Struct({
 		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
 	),
 })
+/** Decoded request body type for creating a vault credential. */
 export type CreateCredentialBody = typeof CreateCredentialBody.Type
 
+/** Request body schema for rotating secrets or updating metadata on a vault credential. */
 export const UpdateCredentialBody = Schema.Struct({
 	token: Schema.optionalKey(
 		CredentialSecret.annotate({
@@ -1955,11 +2072,15 @@ export const UpdateCredentialBody = Schema.Struct({
 			"Specify either token or auth for a credential update",
 	),
 )
+/** Decoded request body type for updating a vault credential. */
 export type UpdateCredentialBody = typeof UpdateCredentialBody.Type
 
+/** Response schema for a credential vault returned by the API. */
 export const VaultResource = VaultSnapshot.annotate({ identifier: "Vault" })
+/** Decoded API resource type for a credential vault. */
 export type Vault = typeof VaultResource.Type
 
+/** Response schema for an end-user vault upsert operation. */
 export const VaultUpsert = Schema.Struct({
 	type: Schema.Literal("vault_upsert"),
 	created: Schema.Boolean.annotate({
@@ -1967,11 +2088,15 @@ export const VaultUpsert = Schema.Struct({
 	}),
 	vault: VaultResource,
 }).annotate({ identifier: "VaultUpsert" })
+/** Decoded response type for an end-user vault upsert operation. */
 export type VaultUpsert = typeof VaultUpsert.Type
 
+/** Response schema for a scoped static-secret vault credential. */
 export const CredentialResource = CredentialSnapshot.annotate({ identifier: "VaultCredential" })
+/** Decoded API resource type for a scoped static-secret vault credential. */
 export type ScopedVaultCredential = typeof CredentialResource.Type
 
+/** Response schema for an OAuth vault credential targeting an MCP server. */
 export const OAuthCredentialResource = Schema.Struct({
 	...CredentialSnapshot.fields,
 	auth: Schema.Struct({
@@ -1992,6 +2117,7 @@ export const OAuthCredentialResource = Schema.Struct({
 	}),
 }).annotate({ identifier: "OAuthVaultCredential" })
 
+/** Response schema for an environment-variable vault credential injected outside the sandbox. */
 export const EnvironmentVariableCredentialResource = Schema.Struct({
 	...CredentialSnapshot.fields,
 	auth: Schema.Struct({
@@ -2002,23 +2128,29 @@ export const EnvironmentVariableCredentialResource = Schema.Struct({
 	}),
 }).annotate({ identifier: "EnvironmentVariableVaultCredential" })
 
+/** Union response schema covering all vault credential resource variants. */
 export const CredentialResponse = Schema.Union([
 	OAuthCredentialResource,
 	EnvironmentVariableCredentialResource,
 	CredentialResource,
 ])
+/** Decoded API resource union type covering all vault credential variants. */
 export type VaultCredential = typeof CredentialResponse.Type
 
+/** Response schema confirming deletion of a credential vault. */
 export const VaultDeleted = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("vault_deleted"),
 })
+/** Decoded response type confirming deletion of a credential vault. */
 export type VaultDeleted = typeof VaultDeleted.Type
 
+/** Response schema confirming deletion of a vault credential. */
 export const CredentialDeleted = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("vault_credential_deleted"),
 })
+/** Decoded response type confirming deletion of a vault credential. */
 export type CredentialDeleted = typeof CredentialDeleted.Type
 
 const resourceTimestamps = {
@@ -2026,6 +2158,7 @@ const resourceTimestamps = {
 	updated_at: Schema.DateTimeUtc,
 }
 
+/** Schema for a mounted session resource entry including timestamps. */
 export const SessionResourceItem = Schema.Union([
 	Schema.Struct({ ...GitHubRepositoryResource.fields, ...resourceTimestamps }),
 	Schema.Struct({ ...MemoryStoreResource.fields, ...resourceTimestamps }),
@@ -2033,14 +2166,17 @@ export const SessionResourceItem = Schema.Union([
 	Schema.Struct({ ...SkillMount.fields, ...resourceTimestamps }),
 	Schema.Struct({ ...FileMount.fields, ...resourceTimestamps }),
 ])
+/** Decoded type for a mounted session resource entry. */
 export type SessionResourceItem = typeof SessionResourceItem.Type
 
+/** Request body schema for rotating the authorization token on a mounted repository resource. */
 export const UpdateSessionResourceBody = Schema.Struct({
 	authorization_token: RepositoryTokenText.annotate({
 		description: "New GitHub token for the repository. Never returned.",
 	}),
 })
 
+/** Response schema for a session resource including its pinned agent configuration and mounts. */
 export const SessionResource = Schema.Struct({
 	...Struct.omit(SessionSnapshot.fields, ["agent_id", "agent_version", "resources"]),
 	vault_ids: SessionSnapshot.fields.vault_ids.pipe(
@@ -2066,8 +2202,10 @@ export const SessionResource = Schema.Struct({
 	}).annotate({ description: "The pinned agent configuration used by the session." }),
 	resources: Schema.Array(SessionResourceItem),
 })
+/** Decoded API resource type for a session. */
 export type Session = typeof SessionResource.Type
 
+/** Response schema for an automation resource returned by the API. */
 export const AutomationResource = Schema.Struct({
 	...Struct.omit(AutomationSnapshot.fields, [
 		"agent_id",
@@ -2113,8 +2251,10 @@ export const AutomationResource = Schema.Struct({
 	workflow_usage: Schema.optionalKey(AutomationWorkflowUsage),
 	upcoming_runs_at: Schema.Array(Schema.DateTimeUtc),
 })
+/** Decoded API resource type for an automation. */
 export type Automation = typeof AutomationResource.Type
 
+/** Response schema for a published immutable revision of an automation. */
 export const AutomationVersionResource = Schema.Struct({
 	...Struct.pick(AutomationResource.fields, [
 		"name",
@@ -2136,14 +2276,17 @@ export const AutomationVersionResource = Schema.Struct({
 	automation_id: AutomationId,
 	revision: PositiveInt,
 }).annotate({ identifier: "AutomationVersionResource" })
+/** Decoded API resource type for a published automation revision. */
 export type AutomationVersion = typeof AutomationVersionResource.Type
 
+/** Schema recording the state of an automation run's initial session turn. */
 export const AutomationRunFirstTurn = Schema.Struct({
 	status: AutomationRunFirstTurnStatus,
 	stop_reason: Schema.NullOr(IdleStopReason.fields.type),
 	event_seq: PositiveInt,
 	updated_at: Schema.DateTimeUtc,
 })
+/** Decoded type describing an automation run's initial session turn state. */
 export type AutomationRunFirstTurn = typeof AutomationRunFirstTurn.Type
 
 const AutomationRunWait = Schema.Struct({
@@ -2154,6 +2297,7 @@ const AutomationRunWait = Schema.Struct({
 	expires_at: Schema.DateTimeUtc,
 })
 
+/** Response schema for an automation run including steps, waits, trigger, and outcome. */
 export const AutomationRunResource = Schema.Struct({
 	id: ResourceId,
 	type: Schema.Literal("automation_run"),
@@ -2235,8 +2379,10 @@ export const AutomationRunResource = Schema.Struct({
 	),
 	created_at: Schema.DateTimeUtc,
 })
+/** Decoded API resource type for an automation run. */
 export type AutomationRun = typeof AutomationRunResource.Type
 
+/** Schema for an inbound delivery payload captured by an automation run. */
 export const AutomationDeliveryResource = Schema.Struct({
 	source: Schema.String,
 	event: Schema.NullOr(Schema.String),
@@ -2255,6 +2401,7 @@ const AutomationSamplePinResource = Schema.Struct({
 	),
 }).annotate({ identifier: "AutomationSamplePin" })
 
+/** Response schema summarizing confidence-threshold calibration candidates for a decide node. */
 export const AutomationDecisionCalibration = Schema.Struct({
 	samples: NonNegativeInt,
 	ignored: NonNegativeInt,
@@ -2270,6 +2417,7 @@ export const AutomationDecisionCalibration = Schema.Struct({
 	),
 }).annotate({ identifier: "AutomationDecisionCalibration" })
 
+/** Request body schema for dry-running or previewing an automation workflow graph. */
 export const TestAutomationBody = Schema.Struct({
 	...automationGraphFields,
 	automation_id: Schema.optionalKey(AutomationId),
@@ -2288,8 +2436,10 @@ export const TestAutomationBody = Schema.Struct({
 		body: Schema.Json,
 	}),
 })
+/** Decoded request body type for dry-running or previewing an automation. */
 export type TestAutomationBody = typeof TestAutomationBody.Type
 
+/** Response schema for an automation test or step preview run. */
 export const AutomationTestResult = Schema.Struct({
 	verdict: Schema.Literals(["agent", "ended", "failed", "waiting", "completed", "cancelled"]),
 	steps: Schema.Array(AutomationRunStep),
@@ -2305,11 +2455,13 @@ export const AutomationTestResult = Schema.Struct({
 	error: Schema.NullOr(AutomationRunError),
 }).annotate({ identifier: "AutomationTestResult" })
 
+/** Response schema reporting readiness checks and problems across an automation's tool nodes. */
 export const AutomationToolReadiness = Schema.Struct({
 	checked: NonNegativeInt,
 	problems: Schema.Array(Schema.Struct({ node: AutomationNodeId, problem: Schema.String })),
 }).annotate({ identifier: "AutomationToolReadiness" })
 
+/** Response schema returned with HTTP 201 when a manual automation run is queued. */
 export const AutomationRunQueued = Schema.Struct({
 	id: ResourceId,
 	type: Schema.Literal("automation_run"),
@@ -2322,10 +2474,12 @@ export const AutomationRunQueued = Schema.Struct({
 			"Session ID reserved on queueing. Use the run ID to follow the workflow and its agent steps to find the sessions it opened.",
 	}),
 }).pipe(HttpApiSchema.status(201))
+/** Decoded response type for a newly queued manual automation run. */
 export type AutomationRunQueued = typeof AutomationRunQueued.Type
 
 const ArtifactCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
+/** Response schema for an artifact resource including its current version's file list. */
 export const ArtifactResource = Schema.Struct({
 	id: ArtifactId,
 	type: Schema.Literal("artifact"),
@@ -2340,13 +2494,17 @@ export const ArtifactResource = Schema.Struct({
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 })
+/** Decoded API resource type for an artifact with its files. */
 export type Artifact = typeof ArtifactResource.Type
 
+/** Response schema for an artifact summary without its individual file list. */
 export const ArtifactSummaryResource = ArtifactResource.mapFields(
 	({ files: _files, ...fields }) => fields,
 )
+/** Decoded API resource type for an artifact summary. */
 export type ArtifactSummary = typeof ArtifactSummaryResource.Type
 
+/** Response schema for a specific immutable version of an artifact including its files. */
 export const ArtifactVersionResource = Schema.Struct({
 	type: Schema.Literal("artifact_version"),
 	artifact_id: Schema.String,
@@ -2359,11 +2517,14 @@ export const ArtifactVersionResource = Schema.Struct({
 	files: Schema.Array(ArtifactFile),
 	created_at: Schema.DateTimeUtc,
 })
+/** Decoded API resource type for an artifact version with its files. */
 export type ArtifactVersion = typeof ArtifactVersionResource.Type
 
+/** Response schema for an artifact version summary without its file list. */
 export const ArtifactVersionSummaryResource = ArtifactVersionResource.mapFields(
 	({ files: _files, ...fields }) => fields,
 )
+/** Decoded API resource type for an artifact version summary. */
 export type ArtifactVersionSummary = typeof ArtifactVersionSummaryResource.Type
 
 const ArtifactSkillInspection = Schema.Union([
@@ -2376,6 +2537,7 @@ const ArtifactSkillInspection = Schema.Union([
 	Schema.Struct({ ok: Schema.Literal(false), version: PositiveInt, message: Schema.String }),
 ])
 
+/** Response schema for a single file's content and metadata fetched from an artifact. */
 export const ArtifactFileResource = Schema.Struct({
 	type: Schema.Literal("artifact_file"),
 	path: ArtifactPath,
@@ -2385,8 +2547,10 @@ export const ArtifactFileResource = Schema.Struct({
 	encoding: Schema.Literals(["utf8", "base64"]),
 	content: Schema.String,
 })
+/** Decoded response type for an artifact file's content and metadata. */
 export type ArtifactFileContent = typeof ArtifactFileResource.Type
 
+/** Schema describing whether a stored file came from a direct upload or a session output. */
 export const FileOrigin = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("upload") }),
 	Schema.Struct({
@@ -2400,6 +2564,7 @@ export const FileOrigin = Schema.Union([
 		"Where the file came from: an upload or a session. Session file paths are relative to the directory where they were saved.",
 })
 
+/** Response schema for a stored file resource returned by the API. */
 export const FileResource = Schema.Struct({
 	id: FileId,
 	type: Schema.Literal("file"),
@@ -2417,8 +2582,10 @@ export const FileResource = Schema.Struct({
 		})
 		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
+/** Decoded API resource type for a stored file. */
 export type File = typeof FileResource.Type
 
+/** Response schema for the latest output capture recorded for a session. */
 export const SessionOutputsResource = Schema.Struct({
 	type: Schema.Literal("session_outputs"),
 	session_id: SessionId,
@@ -2438,8 +2605,10 @@ export const SessionOutputsResource = Schema.Struct({
 	}),
 	recorded_at: Schema.NullOr(Schema.DateTimeUtc),
 })
+/** Decoded API resource type for a session's latest output capture. */
 export type SessionOutputs = typeof SessionOutputsResource.Type
 
+/** Response schema for a single turn's output capture entry in a session's output history. */
 export const SessionOutputCapture = Schema.Struct({
 	type: Schema.Literal("session_output_capture"),
 	session_id: SessionId,
@@ -2454,18 +2623,23 @@ export const SessionOutputCapture = Schema.Struct({
 	recorded_at: Schema.DateTimeUtc,
 })
 
+/** Response schema confirming deletion of a stored file. */
 export const FileDeleted = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("file_deleted"),
 })
+/** Decoded response type confirming deletion of a stored file. */
 export type FileDeleted = typeof FileDeleted.Type
 
+/** Response schema confirming deletion of an artifact. */
 export const ArtifactDeleted = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("artifact_deleted"),
 })
+/** Decoded response type confirming deletion of an artifact. */
 export type ArtifactDeleted = typeof ArtifactDeleted.Type
 
+/** Schema for the bounded non-empty list of event types subscribed by an outbound webhook. */
 export const WebhookEventSubscriptions = Schema.Array(WebhookEventSubscription)
 	.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_WEBHOOK_EVENT_TYPES))
 	.annotate({
@@ -2473,6 +2647,7 @@ export const WebhookEventSubscriptions = Schema.Array(WebhookEventSubscription)
 			'Subscribed event types (or ["*"] for all event types). Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
 	})
 
+/** Request body schema for registering a new outbound webhook endpoint. */
 export const CreateWebhookBody = Schema.Struct({
 	url: WebhookUrl.annotate({
 		description: "Public HTTPS destination URL that receives signed webhook POST requests",
@@ -2484,8 +2659,10 @@ export const CreateWebhookBody = Schema.Struct({
 	),
 	event_types: WebhookEventSubscriptions,
 })
+/** Decoded request body type for creating an outbound webhook endpoint. */
 export type CreateWebhookBody = typeof CreateWebhookBody.Type
 
+/** Request body schema for updating or reactivating an outbound webhook endpoint. */
 export const UpdateWebhookBody = Schema.Struct({
 	url: Schema.optionalKey(
 		WebhookUrl.annotate({
@@ -2504,10 +2681,12 @@ export const UpdateWebhookBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for updating an outbound webhook endpoint. */
 export type UpdateWebhookBody = typeof UpdateWebhookBody.Type
 
 const WebhookCount = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
+/** Response schema for an outbound webhook endpoint configuration. */
 export const WebhookResource = Schema.Struct({
 	id: WebhookId,
 	type: Schema.Literal("webhook"),
@@ -2525,8 +2704,10 @@ export const WebhookResource = Schema.Struct({
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 })
+/** Decoded API resource type for an outbound webhook endpoint. */
 export type Webhook = typeof WebhookResource.Type
 
+/** Response schema returned once on webhook creation, including the initial signing secret. */
 export const WebhookCreatedResource = WebhookResource.mapFields((fields) => ({
 	...fields,
 	signing_secret: NonEmptyString.annotate({
@@ -2534,8 +2715,10 @@ export const WebhookCreatedResource = WebhookResource.mapFields((fields) => ({
 			"Standard Webhooks signing secret (whsec_...). Shown once when the endpoint is created.",
 	}),
 }))
+/** Decoded response type for a newly created outbound webhook endpoint. */
 export type WebhookCreated = typeof WebhookCreatedResource.Type
 
+/** Response schema returned once when rotating an outbound webhook's signing secret. */
 export const WebhookSecretRotatedResource = WebhookResource.mapFields((fields) => ({
 	...fields,
 	signing_secret: NonEmptyString.annotate({
@@ -2543,14 +2726,18 @@ export const WebhookSecretRotatedResource = WebhookResource.mapFields((fields) =
 			"New Standard Webhooks signing secret (whsec_...). Shown once; the previous secret stays active for 24 hours.",
 	}),
 }))
+/** Decoded response type for a webhook signing secret rotation. */
 export type WebhookSecretRotated = typeof WebhookSecretRotatedResource.Type
 
+/** Response schema confirming deletion of an outbound webhook endpoint. */
 export const WebhookDeletedResource = Schema.Struct({
 	id: WebhookId,
 	type: Schema.Literal("webhook_deleted"),
 })
+/** Decoded response type confirming deletion of an outbound webhook endpoint. */
 export type WebhookDeleted = typeof WebhookDeletedResource.Type
 
+/** Response schema for a single outbound webhook delivery attempt record. */
 export const WebhookDeliveryResource = Schema.Struct({
 	id: WebhookDeliveryId,
 	type: Schema.Literal("webhook_delivery"),
@@ -2569,8 +2756,10 @@ export const WebhookDeliveryResource = Schema.Struct({
 	updated_at: Schema.DateTimeUtc,
 	completed_at: Schema.NullOr(Schema.DateTimeUtc),
 })
+/** Decoded API resource type for an outbound webhook delivery record. */
 export type WebhookDelivery = typeof WebhookDeliveryResource.Type
 
+/** Schema decoding a positive decimal path parameter string into an artifact version integer. */
 export const ArtifactVersionFromString = Schema.String.check(Schema.isPattern(/^[1-9]\d{0,8}$/u))
 	.annotate({ description: "Artifact version number" })
 	.pipe(
@@ -2580,6 +2769,7 @@ export const ArtifactVersionFromString = Schema.String.check(Schema.isPattern(/^
 		}),
 	)
 
+/** Receipt schema returned when a `user.message` event is accepted by a session. */
 export const UserMessageEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.message"),
 	id: Schema.String,
@@ -2588,15 +2778,19 @@ export const UserMessageEventReceipt = Schema.Struct({
 	queued: Schema.Boolean,
 	content: SessionEventFields["user.message"].content,
 })
+/** Decoded receipt type for an accepted `user.message` session event. */
 export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
 
+/** Receipt schema returned when a `user.interrupt` event is accepted by a session. */
 export const UserInterruptEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.interrupt"),
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
 })
+/** Decoded receipt type for an accepted `user.interrupt` session event. */
 export type UserInterruptEventReceipt = typeof UserInterruptEventReceipt.Type
 
+/** Receipt schema returned when a `user.tool_confirmation` event is accepted by a session. */
 export const UserToolConfirmationEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.tool_confirmation"),
 	id: Schema.String,
@@ -2605,8 +2799,10 @@ export const UserToolConfirmationEventReceipt = Schema.Struct({
 	result: ToolConfirmationResult,
 	deny_message: Schema.optionalKey(DenyMessage),
 })
+/** Decoded receipt type for an accepted `user.tool_confirmation` session event. */
 export type UserToolConfirmationEventReceipt = typeof UserToolConfirmationEventReceipt.Type
 
+/** Receipt schema returned when a `user.custom_tool_result` event is accepted by a session. */
 export const UserCustomToolResultEventReceipt = Schema.Struct({
 	type: Schema.Literal("user.custom_tool_result"),
 	id: Schema.String,
@@ -2615,8 +2811,10 @@ export const UserCustomToolResultEventReceipt = Schema.Struct({
 	content: Schema.optionalKey(SessionEventFields["user.custom_tool_result"].content),
 	is_error: Schema.optionalKey(Schema.Boolean),
 })
+/** Decoded receipt type for an accepted `user.custom_tool_result` session event. */
 export type UserCustomToolResultEventReceipt = typeof UserCustomToolResultEventReceipt.Type
 
+/** Receipt schema returned when a `system.message` event is accepted by a session. */
 export const SystemMessageEventReceipt = Schema.Struct({
 	type: Schema.Literal("system.message"),
 	id: Schema.String,
@@ -2624,6 +2822,7 @@ export const SystemMessageEventReceipt = Schema.Struct({
 	content: TextBlocks,
 })
 
+/** Union schema of receipts returned for individual submitted session events. */
 export const SendSessionEventReceipt = Schema.Union([
 	SystemMessageEventReceipt,
 	UserMessageEventReceipt,
@@ -2631,11 +2830,14 @@ export const SendSessionEventReceipt = Schema.Union([
 	UserToolConfirmationEventReceipt,
 	UserCustomToolResultEventReceipt,
 ]).annotate({ identifier: "SendSessionEventReceipt" })
+/** Decoded union type of receipts for individual submitted session events. */
 export type SendSessionEventReceipt = typeof SendSessionEventReceipt.Type
 
+/** Response schema wrapping the ordered list of accepted session event receipts. */
 export const SendSessionEventsResponse = Schema.Struct({
 	data: Schema.Array(SendSessionEventReceipt),
 })
+/** Decoded response type returned after submitting a batch of session events. */
 export type SendSessionEventsResponse = typeof SendSessionEventsResponse.Type
 
 const wireSessionEvent = <const T extends SessionEventType, const F extends Schema.Struct.Fields>(
@@ -2651,57 +2853,69 @@ const wireSessionEvent = <const T extends SessionEventType, const F extends Sche
 		...fields,
 	})
 
+/** Wire schema for a `system.message` session event. */
 export const SystemMessageSessionEvent = wireSessionEvent(
 	"system.message",
 	SessionEventFields["system.message"],
 ).annotate({ description: "Privileged context appended to the session's system instructions." })
 
+/** Wire schema for a `user.message` session event. */
 export const UserMessageSessionEvent = wireSessionEvent(
 	"user.message",
 	SessionEventFields["user.message"],
 ).annotate({
 	description: "A user message in the session conversation, with text and image content blocks.",
 })
+/** Wire schema for a `user.interrupt` session event. */
 export const UserInterruptSessionEvent = wireSessionEvent(
 	"user.interrupt",
 	SessionEventFields["user.interrupt"],
 ).annotate({ description: "An interrupt that stops the agent's current turn." })
+/** Wire schema for a `user.tool_confirmation` session event. */
 export const UserToolConfirmationSessionEvent = wireSessionEvent("user.tool_confirmation", {
 	...SessionEventFields["user.tool_confirmation"],
 	tool_use_id: ToolUseEventId,
 })
+/** Wire schema for a `user.custom_tool_result` session event. */
 export const UserCustomToolResultSessionEvent = wireSessionEvent("user.custom_tool_result", {
 	...SessionEventFields["user.custom_tool_result"],
 	custom_tool_use_id: ToolUseEventId,
 })
+/** Wire schema for an `agent.custom_tool_use` session event. */
 export const AgentCustomToolUseSessionEvent = wireSessionEvent("agent.custom_tool_use", {
 	...SessionEventFields["agent.custom_tool_use"],
 	tool_use_id: ToolUseEventId,
 })
+/** Wire schema for a `session.status_running` session event. */
 export const SessionStatusRunningEvent = wireSessionEvent(
 	"session.status_running",
 	SessionEventFields["session.status_running"],
 ).annotate({ description: "The agent is processing a turn." })
+/** Wire schema for a `span.model_request_start` session event. */
 export const SpanModelRequestStartEvent = wireSessionEvent(
 	"span.model_request_start",
 	SessionEventFields["span.model_request_start"],
 ).annotate({ description: "A model request started." })
 const TOOL_CALL_RECORD =
 	"A turn's calls come before its end event, whether the turn replied, failed or was interrupted."
+/** Wire schema for an `agent.tool_use` session event. */
 export const AgentToolUseSessionEvent = wireSessionEvent("agent.tool_use", {
 	...SessionEventFields["agent.tool_use"],
 	tool_use_id: ToolUseEventId,
 }).annotate({ description: `The agent called a tool. ${TOOL_CALL_RECORD}` })
+/** Wire schema for an `agent.tool_result` session event. */
 export const AgentToolResultSessionEvent = wireSessionEvent("agent.tool_result", {
 	...SessionEventFields["agent.tool_result"],
 	tool_use_id: ToolUseEventId,
 }).annotate({
 	description: `The result of a tool call, including why the call was rejected when applicable. ${TOOL_CALL_RECORD}`,
 })
+/** Wire schema for an `agent.mcp_tool_use` session event. */
 export const AgentMcpToolUseSessionEvent = wireSessionEvent("agent.mcp_tool_use", {
 	...SessionEventFields["agent.mcp_tool_use"],
 	tool_use_id: ToolUseEventId,
 }).annotate({ description: `Records an MCP call the model made. ${TOOL_CALL_RECORD}` })
+/** Wire schema for an `agent.mcp_tool_result` session event. */
 export const AgentMcpToolResultSessionEvent = wireSessionEvent("agent.mcp_tool_result", {
 	...SessionEventFields["agent.mcp_tool_result"],
 	tool_use_id: ToolUseEventId,
@@ -2709,18 +2923,22 @@ export const AgentMcpToolResultSessionEvent = wireSessionEvent("agent.mcp_tool_r
 }).annotate({
 	description: `Records what an MCP call the model made returned, or, with rejected, why it did not run. ${TOOL_CALL_RECORD}`,
 })
+/** Wire schema for an `agent.thinking` session event. */
 export const AgentThinkingSessionEvent = wireSessionEvent(
 	"agent.thinking",
 	SessionEventFields["agent.thinking"],
 ).annotate({ description: "The agent is thinking." })
+/** Wire schema for an `agent.message` session event. */
 export const AgentMessageSessionEvent = wireSessionEvent(
 	"agent.message",
 	SessionEventFields["agent.message"],
 ).annotate({ description: "The agent's response, with text content blocks." })
+/** Wire schema for a `span.model_request_end` session event. */
 export const SpanModelRequestEndEvent = wireSessionEvent("span.model_request_end", {
 	...SessionEventFields["span.model_request_end"],
 	start_event_id: Schema.optionalKey(NonEmptyString),
 }).annotate({ description: "A model request finished. Includes token usage in model_usage." })
+/** Wire schema for a `session.status_idle` session event. */
 export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	...SessionEventFields["session.status_idle"],
 	stop_reason: Schema.Union([StopReason, RequiresActionStopReason]),
@@ -2742,6 +2960,7 @@ export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	description:
 		"The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. A pause or a change to its pending calls uses requires_action.",
 })
+/** Wire schema for a `session.error` session event. */
 export const SessionErrorSessionEvent = wireSessionEvent(
 	"session.error",
 	SessionEventFields["session.error"],
@@ -2749,15 +2968,18 @@ export const SessionErrorSessionEvent = wireSessionEvent(
 	description:
 		"An error occurred while processing a turn. Includes the error and its retry status.",
 })
+/** Wire schema for a `session.status_terminated` session event. */
 export const SessionStatusTerminatedEvent = wireSessionEvent("session.status_terminated", {
 	...SessionEventFields["session.status_terminated"],
 	cancelled_event_ids: Schema.optionalKey(CancelledEventIds),
 })
+/** Wire schema for a `session.archived` session event. */
 export const SessionArchivedEvent = wireSessionEvent(
 	"session.archived",
 	SessionEventFields["session.archived"],
 )
 
+/** Union schema of all persisted wire events emitted on a session event log. */
 export const SessionEvent = Schema.Union([
 	SystemMessageSessionEvent,
 	UserMessageSessionEvent,
@@ -2780,11 +3002,14 @@ export const SessionEvent = Schema.Union([
 	SessionArchivedEvent,
 ]).annotate({ identifier: "SessionEvent" })
 
+/** Decoded union type of all persisted session wire events. */
 export type SessionEvent = typeof SessionEvent.Type
 
 const SessionPreviewType = Schema.Literals(["agent.message", "agent.thinking"])
+/** Union of session event types that support incremental streaming previews. */
 export type SessionPreviewType = typeof SessionPreviewType.Type
 
+/** Schema for an incremental streaming preview frame (`event_start` or `event_delta`). */
 export const SessionEventPreview = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("event_start"),
@@ -2800,9 +3025,12 @@ export const SessionEventPreview = Schema.Union([
 		}),
 	}),
 ]).annotate({ identifier: "SessionEventPreview" })
+/** Decoded type for an incremental session event preview frame. */
 export type SessionEventPreview = typeof SessionEventPreview.Type
 
+/** Union schema of persisted session events and incremental preview frames sent over SSE. */
 export const SessionStreamEvent = Schema.Union([SessionEvent, SessionEventPreview])
+/** Decoded union type of items emitted by a session event stream. */
 export type SessionStreamEvent = typeof SessionStreamEvent.Type
 
 const SessionPreviewTypes = Schema.Array(SessionPreviewType)
@@ -2817,7 +3045,9 @@ const listResponse = <A extends Schema.Top>(resource: A) =>
 		}),
 	})
 
+/** Paginated response schema for listing session events. */
 export const ListSessionEventsResponse = listResponse(SessionEvent)
+/** Decoded paginated response type for listing session events. */
 export type ListSessionEventsResponse = typeof ListSessionEventsResponse.Type
 
 const MemoryListPage = Schema.String.check(
@@ -2827,31 +3057,42 @@ const MemoryListPage = Schema.String.check(
 	description: "Token from the previous response's next_page. Keep the same path filters.",
 })
 
+/** Paginated response schema for listing automation runs. */
 export const ListAutomationRunsResponse = listResponse(AutomationRunResource)
+/** Decoded paginated response type for listing automation runs. */
 export type ListAutomationRunsResponse = typeof ListAutomationRunsResponse.Type
 
 const VersionPage = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)).annotate({
 	description: "Opaque cursor returned by the previous page.",
 })
 
+/** Paginated response schema for listing versions of an agent. */
 export const ListAgentVersionsResponse = Schema.Struct({
 	data: Schema.Array(AgentResource),
 	next_page: Schema.NullOr(VersionPage),
 })
 
+/** Paginated response schema for listing versions of an artifact. */
 export const ListArtifactVersionsResponse = Schema.Struct({
 	data: Schema.Array(ArtifactVersionSummaryResource),
 	next_page: Schema.NullOr(VersionPage),
 })
+/** Decoded paginated response type for listing artifact versions. */
 export type ListArtifactVersionsResponse = typeof ListArtifactVersionsResponse.Type
 
+/** Paginated response schema for listing agents. */
 export const ListAgentsResponse = listResponse(AgentResource)
+/** Decoded paginated response type for listing agents. */
 export type ListAgentsResponse = typeof ListAgentsResponse.Type
 
+/** Paginated response schema for listing environments. */
 export const ListEnvironmentsResponse = listResponse(EnvironmentResource)
+/** Paginated response schema for listing memory stores. */
 export const ListMemoryStoresResponse = listResponse(MemoryStoreSnapshot)
+/** Decoded paginated response type for listing environments. */
 export type ListEnvironmentsResponse = typeof ListEnvironmentsResponse.Type
 
+/** Paginated response schema for listing sessions with forward and reverse cursors. */
 export const ListSessionsResponse = Schema.Struct({
 	...listResponse(SessionResource).fields,
 	prev_page: Schema.optionalKey(
@@ -2860,29 +3101,45 @@ export const ListSessionsResponse = Schema.Struct({
 		}),
 	),
 })
+/** Decoded paginated response type for listing sessions. */
 export type ListSessionsResponse = typeof ListSessionsResponse.Type
 
+/** Paginated response schema for listing stored files. */
 export const ListFilesResponse = listResponse(FileResource)
+/** Decoded paginated response type for listing stored files. */
 export type ListFilesResponse = typeof ListFilesResponse.Type
 
+/** Paginated response schema for listing artifact summaries. */
 export const ListArtifactsResponse = listResponse(ArtifactSummaryResource)
+/** Decoded paginated response type for listing artifact summaries. */
 export type ListArtifactsResponse = typeof ListArtifactsResponse.Type
 
+/** Paginated response schema for listing credential vaults. */
 export const ListVaultsResponse = listResponse(VaultResource)
+/** Decoded paginated response type for listing credential vaults. */
 export type ListVaultsResponse = typeof ListVaultsResponse.Type
 
+/** Paginated response schema for listing credentials within a vault. */
 export const ListCredentialsResponse = listResponse(CredentialResponse)
+/** Decoded paginated response type for listing vault credentials. */
 export type ListCredentialsResponse = typeof ListCredentialsResponse.Type
 
+/** Paginated response schema for listing automations. */
 export const ListAutomationsResponse = listResponse(AutomationResource)
+/** Decoded paginated response type for listing automations. */
 export type ListAutomationsResponse = typeof ListAutomationsResponse.Type
 
+/** Paginated response schema for listing outbound webhooks. */
 export const ListWebhooksResponse = listResponse(WebhookResource)
+/** Decoded paginated response type for listing outbound webhooks. */
 export type ListWebhooksResponse = typeof ListWebhooksResponse.Type
 
+/** Paginated response schema for listing outbound webhook deliveries. */
 export const ListWebhookDeliveriesResponse = listResponse(WebhookDeliveryResource)
+/** Decoded paginated response type for listing outbound webhook deliveries. */
 export type ListWebhookDeliveriesResponse = typeof ListWebhookDeliveriesResponse.Type
 
+/** Schema decoding a decimal query string into a bounded non-negative integer cursor. */
 export const CursorFromString = Schema.String.check(Schema.isPattern(/^\d{1,15}$/u)).pipe(
 	Schema.decodeTo(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_QUERY_INTEGER })), {
 		decode: SchemaGetter.transform(Number),
@@ -2900,6 +3157,7 @@ const EventTimestampBound = Schema.optionalKey(
 	}),
 )
 
+/** Schema for an array of session event type literals used to filter event queries. */
 export const SessionEventTypes = Schema.Array(
 	Schema.Literals(SessionEvent.members.map((event) => event.fields.type.literal)),
 )
@@ -3326,6 +3584,7 @@ const ProviderCredentialParams = Schema.Struct({
 	credential_id: ProviderCredentialId.annotate({ description: "Provider credential ID" }),
 })
 
+/** Request body schema for storing a new model provider API key credential. */
 export const CreateProviderCredentialBody = Schema.Struct({
 	provider: ProviderCredentialProvider.annotate({
 		description:
@@ -3337,8 +3596,10 @@ export const CreateProviderCredentialBody = Schema.Struct({
 		ResourceMetadata.annotate({ description: "Key-value metadata for the credential." }),
 	),
 })
+/** Decoded request body type for creating a model provider credential. */
 export type CreateProviderCredentialBody = typeof CreateProviderCredentialBody.Type
 
+/** Request body schema for renaming, patching metadata on, or rotating a provider credential. */
 export const UpdateProviderCredentialBody = Schema.Struct({
 	display_name: Schema.optionalKey(
 		CredentialDisplayName.annotate({ description: "Updated credential name" }),
@@ -3352,9 +3613,12 @@ export const UpdateProviderCredentialBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for updating a model provider credential. */
 export type UpdateProviderCredentialBody = typeof UpdateProviderCredentialBody.Type
 
+/** Paginated response schema for listing model provider credentials. */
 export const ListProviderCredentialsResponse = listResponse(ProviderCredential)
+/** Decoded paginated response type for listing model provider credentials. */
 export type ListProviderCredentialsResponse = typeof ListProviderCredentialsResponse.Type
 
 const ProviderCredentials = HttpApiGroup.make("provider_credentials")
@@ -3486,6 +3750,7 @@ const InboundChannelVerificationToken = secretText([
 	},
 ])
 
+/** Schema for an inbound channel identifier (`inc_` followed by 24 lowercase hex characters). */
 export const InboundChannelId = Schema.String.check(Schema.isPattern(/^inc_[0-9a-f]{24}$/u))
 const channelCoordinate = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/u),
@@ -3516,6 +3781,7 @@ const InboundCustomChannelOptions = Schema.Record(
 	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
 	Schema.String.check(Schema.isMaxLength(2048)),
 ).check(Schema.makeFilter((options) => Object.keys(options).length <= 32))
+/** Request body schema for binding an agent to an inbound conversation channel. */
 export const CreateInboundChannel = Schema.Struct({
 	...inboundChannelTarget,
 	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
@@ -3542,7 +3808,9 @@ export const CreateInboundChannel = Schema.Struct({
 			"The separate setup token for a channel that verifies its callback with a query challenge.",
 	}),
 })
+/** Decoded request body type for creating an inbound channel binding. */
 export type CreateInboundChannel = typeof CreateInboundChannel.Type
+/** Response schema for a bound inbound conversation channel. */
 export const InboundChannel = Schema.Struct({
 	id: InboundChannelId,
 	...inboundChannelTarget,
@@ -3551,6 +3819,7 @@ export const InboundChannel = Schema.Struct({
 	receiver_url: Schema.optionalKey(Schema.String),
 	resource_state: Schema.optionalKey(Schema.Literals(["pending", "registered", "uncertain"])),
 })
+/** Decoded API resource type for a bound inbound conversation channel. */
 export type InboundChannel = typeof InboundChannel.Type
 const InboundChannelParams = Schema.Struct({ channel_id: InboundChannelId })
 
@@ -3607,6 +3876,7 @@ const InboundBindingMetadata = Schema.optionalKey(
 	ResourceMetadata.annotate({ description: "Key-value metadata for the incoming endpoint." }),
 )
 
+/** Request body schema for creating an inbound event binding to an automation. */
 export const InboundBindingInput = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("webhook"),
@@ -3663,6 +3933,7 @@ export const InboundBindingInput = Schema.Union([
 		event: Schema.String.check(Schema.isMaxLength(100)),
 	}),
 ])
+/** Decoded request body type for creating an inbound automation binding. */
 export type InboundBindingInput = typeof InboundBindingInput.Type
 export type {
 	InboundBinding,
@@ -3672,6 +3943,7 @@ export type {
 	InboundSetup,
 } from "./Schemas.ts"
 
+/** Request body schema for patching metadata on an inbound binding. */
 export const UpdateInboundBindingBody = Schema.Struct({
 	metadata: Schema.optionalKey(
 		Schema.NullOr(ResourceMetadataPatch).annotate({
@@ -3679,8 +3951,10 @@ export const UpdateInboundBindingBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for updating an inbound binding. */
 export type UpdateInboundBindingBody = typeof UpdateInboundBindingBody.Type
 
+/** Request body schema for registering a remote event subscription on an inbound binding. */
 export const RegisterInboundSubscriptionBody = Schema.Struct({
 	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
 	events: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))).check(
@@ -3690,8 +3964,10 @@ export const RegisterInboundSubscriptionBody = Schema.Struct({
 	inputs: Schema.optionalKey(ResourceMetadata),
 	settings: Schema.optionalKey(ResourceMetadata),
 })
+/** Decoded request body type for registering a remote inbound event subscription. */
 export type RegisterInboundSubscriptionBody = typeof RegisterInboundSubscriptionBody.Type
 
+/** Request body schema for subscribing an automation to events from an MCP server. */
 export const CreateMcpEventSubscriptionBody = Schema.Struct({
 	automation_id: AutomationId,
 	mcp_server_url: McpServerUrlInput,
@@ -3699,6 +3975,7 @@ export const CreateMcpEventSubscriptionBody = Schema.Struct({
 	event: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
 	arguments: Schema.optionalKey(Schema.JsonObject),
 })
+/** Decoded request body type for creating an MCP event subscription. */
 export type CreateMcpEventSubscriptionBody = typeof CreateMcpEventSubscriptionBody.Type
 
 const McpEventArgumentHint = Schema.Struct({
@@ -4515,6 +4792,7 @@ const workItemParams = {
 
 const RunnerErrors = [...HandlerErrors, ERRORS[401], ERRORS[413]]
 
+/** Request body schema for leasing queued work items from an environment runner endpoint. */
 export const LeaseWorkBody = Schema.Struct({
 	runner_id: RunnerId,
 	capacity: Schema.optionalKey(
@@ -4529,11 +4807,13 @@ export const LeaseWorkBody = Schema.Struct({
 	),
 })
 
+/** Response schema containing the batch of work items leased to a runner. */
 export const WorkLease = Schema.Struct({
 	type: Schema.Literal("work_lease"),
 	items: Schema.Array(RunnerWorkItem),
 })
 
+/** Request body schema sent by a runner to extend leases on in-progress work items. */
 export const WorkHeartbeatBody = Schema.Struct({
 	runner_id: RunnerId,
 	leased: Schema.Array(Schema.String).check(Schema.isMaxLength(256)).annotate({
@@ -4541,6 +4821,7 @@ export const WorkHeartbeatBody = Schema.Struct({
 	}),
 })
 
+/** Response schema listing leased work items that a runner must cancel or treat as expired. */
 export const WorkHeartbeat = Schema.Struct({
 	type: Schema.Literal("work_heartbeat"),
 	cancel: Schema.Array(Schema.String).annotate({
@@ -4551,6 +4832,7 @@ export const WorkHeartbeat = Schema.Struct({
 	}),
 })
 
+/** Request body schema reporting inline output, spilled output, or an execution error for a work item. */
 export const WorkResultBody = Schema.Union([
 	Schema.Struct({
 		runner_id: RunnerId,
@@ -4572,6 +4854,7 @@ export const WorkResultBody = Schema.Union([
 	}),
 ])
 
+/** Response schema returned after uploading large stdout for a runner work item. */
 export const WorkOutputStored = Schema.Struct({
 	type: Schema.Literal("work_output"),
 	item_id: Schema.String,
@@ -4579,6 +4862,7 @@ export const WorkOutputStored = Schema.Struct({
 	size: Schema.Int,
 })
 
+/** Response schema acknowledging acceptance of a runner work item result. */
 export const WorkResultReceipt = Schema.Struct({
 	type: Schema.Literal("work_result"),
 	item_id: Schema.String,
@@ -7273,6 +7557,7 @@ const Webhooks = HttpApiGroup.make("webhooks")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+/** Request body schema for creating a new workspace. */
 export const CreateWorkspaceBody = Schema.Struct({
 	name: WorkspaceName.annotate({ description: "Human-readable workspace name." }),
 	description: Schema.optionalKey(
@@ -7284,8 +7569,10 @@ export const CreateWorkspaceBody = Schema.Struct({
 		ResourceMetadata.annotate({ description: "Key-value metadata for the workspace." }),
 	),
 })
+/** Decoded request body type for creating a new workspace. */
 export type CreateWorkspaceBody = typeof CreateWorkspaceBody.Type
 
+/** Request body schema for updating a workspace's name, description, or metadata. */
 export const UpdateWorkspaceBody = Schema.Struct({
 	name: Schema.optionalKey(
 		Schema.NullOr(WorkspaceName).annotate({ description: "Updated workspace name." }),
@@ -7301,6 +7588,7 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for updating a workspace. */
 export type UpdateWorkspaceBody = typeof UpdateWorkspaceBody.Type
 
 const workspaceParams = {
@@ -7443,6 +7731,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+/** Request body schema for creating a named API key with optional workspace scoping. */
 export const CreateApiKeyBody = Schema.Struct({
 	name: ApiKeyName.annotate({ description: "A name that says where the key is used." }),
 	workspace_id: Schema.optionalKey(
@@ -7452,6 +7741,7 @@ export const CreateApiKeyBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for creating a named API key. */
 export type CreateApiKeyBody = typeof CreateApiKeyBody.Type
 
 const apiKeyParams = {
@@ -7546,6 +7836,7 @@ const ApiKeys = HttpApiGroup.make("api_keys")
 	)
 	.middleware(Authentication)
 
+/** Request body schema for creating a spend or token usage budget. */
 export const CreateBudgetBody = Schema.Struct({
 	name: BudgetName.annotate({ description: "Human-readable name for the budget." }),
 	scope_kind: Schema.optionalKey(
@@ -7583,8 +7874,10 @@ export const CreateBudgetBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body type for creating a usage budget. */
 export type CreateBudgetBody = typeof CreateBudgetBody.Type
 
+/** Request body schema for updating a budget's name, thresholds, or enforcement action. */
 export const UpdateBudgetBody = Schema.Struct({
 	name: Schema.optionalKey(BudgetName.annotate({ description: "Updated budget name." })),
 	soft_limit: Schema.optionalKey(
@@ -7597,6 +7890,7 @@ export const UpdateBudgetBody = Schema.Struct({
 		BudgetAction.annotate({ description: 'Updated hard-limit action: "alert" or "block".' }),
 	),
 })
+/** Decoded request body type for updating a usage budget. */
 export type UpdateBudgetBody = typeof UpdateBudgetBody.Type
 
 const budgetParams = {
@@ -7881,6 +8175,7 @@ type CheckfuApiGroup =
 	| typeof MemoryStores
 	| typeof Runner
 
+/** Complete Checkfu HTTP API definition aggregating all endpoint groups and middleware. */
 export const CheckfuApi: HttpApi.HttpApi<
 	"checkfu",
 	HttpApiGroup.AddMiddleware<CheckfuApiGroup, RequestValidation>
@@ -7919,12 +8214,14 @@ export const CheckfuApi: HttpApi.HttpApi<
 	.annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
 	.middleware(RequestValidation)
 
+/** Typed Effect HTTP API client interface derived from `CheckfuApi`. */
 export type CheckfuHttpApiClient<E = never, R = never> = HttpApiClient.ForApi<
 	typeof CheckfuApi,
 	E,
 	R
 >
 
+/** Creates a typed Checkfu HTTP API client using the `HttpClient` service from the Effect context. */
 export const makeCheckfuHttpApiClient = (options?: {
 	readonly transformClient?: ((client: HttpClient.HttpClient) => HttpClient.HttpClient) | undefined
 	readonly transformResponse?:
@@ -7936,6 +8233,7 @@ export const makeCheckfuHttpApiClient = (options?: {
 }): Effect.Effect<CheckfuHttpApiClient, never, HttpClient.HttpClient> =>
 	HttpApiClient.make(CheckfuApi, options)
 
+/** Creates a typed Checkfu HTTP API client bound to an explicitly provided `HttpClient` instance. */
 export const makeCheckfuHttpApiClientWith = <E, R>(options: {
 	readonly httpClient: HttpClient.HttpClient.With<E, R>
 	readonly transformResponse?:
