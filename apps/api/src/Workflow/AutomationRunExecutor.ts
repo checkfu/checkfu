@@ -103,6 +103,7 @@ import type {
 	StartAutomationRunInput,
 	StartAutomationRunResult,
 } from "./AutomationRunExecutorService.ts"
+import { deterministicScheduleSlotId } from "./AutomationStore.ts"
 import type { AutomationConfigRecord, AutomationDetailsRecord } from "./AutomationStore.ts"
 
 const utf8 = new TextEncoder()
@@ -3391,9 +3392,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			}
 			const runNumber = details.runs_count + 1
 			const runId = input.run_id ?? automationRunId(input.automation_id, runNumber)
+			const scheduledAt = input.scheduled_at
 			const admission = yield* autoStub.admitRun({
 				runId,
-				slotId: input.slot_id ?? null,
+				slotId:
+					scheduledAt === undefined
+						? (input.slot_id ?? null)
+						: deterministicScheduleSlotId(input.automation_id, scheduledAt),
 				...(allowPaused ? { allowPaused: true } : {}),
 			})
 			if (!admission.admitted) {
@@ -3401,6 +3406,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					return { status: "paused" as const }
 				}
 				return { status: "at_capacity" as const, retry_at_ms: nowMs + 5000 }
+			}
+			// Claimed only once admitted, so a slot refused for capacity can be tried again.
+			if (scheduledAt !== undefined) {
+				const slot = yield* autoStub.claimScheduledSlot({ scheduledForMs: scheduledAt, runId })
+				if (!slot.claimed) {
+					yield* autoStub.releaseRun(runId, "cancelled")
+					return { status: "duplicate" as const, run_id: slot.runId }
+				}
 			}
 
 			let sourceDelivery = runDeliveryFromInput(input)
@@ -3445,7 +3458,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				automation_name: config.name,
 				automation_revision: revision,
 				trigger_type: input.trigger_type,
-				scheduled_at: extra?.scheduled_at ?? (input.trigger_type === "schedule" ? nowMs : null),
+				scheduled_at:
+					extra?.scheduled_at ?? scheduledAt ?? (input.trigger_type === "schedule" ? nowMs : null),
 				...(sourceDelivery === undefined ? {} : { delivery: sourceDelivery }),
 				...(input.trigger_payload === undefined ? {} : { trigger_payload: input.trigger_payload }),
 				session_id: sessionId,

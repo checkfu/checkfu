@@ -1,7 +1,12 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
+import type { AlarmJobRecord } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { makeAutomationStore } from "./AutomationStore.ts"
 import type {
@@ -12,9 +17,28 @@ import type {
 	AutomationVersionRecord,
 	McpEventFiringRecord,
 } from "./AutomationStore.ts"
+import type { ScheduleRearm, ScheduleTickInput } from "./AutomationScheduleFiring.ts"
 
 const SCHEDULE_TICK_JOB_ID = "automation:schedule-tick"
 const SCHEDULE_TICK_JOB_KIND = "automation_schedule_tick"
+
+/** Payload of the schedule alarm job: the slot it fires, which a retried job's due time no longer shows. */
+const ScheduleTickPayload = Schema.Struct({ scheduledAt: Schema.Finite })
+
+const decodeScheduleTickPayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(ScheduleTickPayload),
+)
+
+/** Starts the run an `AutomationDO` schedule alarm came due for and says where the alarm goes next. */
+export interface AutomationScheduleDriverService {
+	readonly fire: (input: ScheduleTickInput) => Effect.Effect<ScheduleRearm>
+}
+
+/** Gives `AutomationDO` a way to start scheduled runs; without it a schedule alarm starts nothing. */
+export class AutomationScheduleDriver extends Context.Service<
+	AutomationScheduleDriver,
+	AutomationScheduleDriverService
+>()("@checkfu/api/Workflow/AutomationScheduleDriver") {}
 
 export type AutomationObjectShape = {
 	readonly upsertConfig: (input: {
@@ -105,8 +129,14 @@ export class AutomationDO extends Cloudflare.DurableObject<AutomationDO, Automat
 	"AutomationDO",
 ) {}
 
+const automationObjectInit = Effect.gen(function* () {
+	const state = yield* Cloudflare.DurableObjectState
+	const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationScheduleDriver))
+	return { state, driver }
+})
+
 export const AutomationDOLive = AutomationDO.make(
-	Effect.map(Cloudflare.DurableObjectState, (state) => {
+	Effect.map(automationObjectInit, ({ state, driver }) => {
 		const { storage } = state.raw
 		const sql = wrapDurableObjectSql(storage)
 		let storeInstance: AutomationStore | undefined
@@ -119,14 +149,72 @@ export const AutomationDOLive = AutomationDO.make(
 				deleteAlarm: () => storage.deleteAlarm(),
 			}))
 
-		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
-			Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-				Effect.promise(async () => {
-					store()
-					await alarms().runDue(nowMs, {
-						[SCHEDULE_TICK_JOB_KIND]: () => undefined,
+		const armSchedule = (dueAt: number, scheduledAt: number) =>
+			alarms().schedule({
+				jobId: SCHEDULE_TICK_JOB_ID,
+				kind: SCHEDULE_TICK_JOB_KIND,
+				dueAt,
+				payload: { scheduledAt },
+				policy: "retry",
+			})
+
+		const fireSchedule = async (
+			job: AlarmJobRecord,
+			run: (effect: Effect.Effect<ScheduleRearm>) => Promise<ScheduleRearm>,
+		): Promise<void> => {
+			const current = store()
+			const config = current.getConfig()
+			if (driver === undefined || config === null) {
+				return
+			}
+			const scheduledAt = Option.match(decodeScheduleTickPayload(job.payloadJson), {
+				onNone: () => job.dueAt,
+				onSome: (payload) => payload.scheduledAt,
+			})
+			const scheduleJson = current.getDetails().schedule_json
+			const rearm = await run(
+				driver
+					.fire({
+						automationId: config.automationId,
+						workspaceId: config.tenantId,
+						status: config.status,
+						scheduleJson,
+						scheduledAt,
 					})
-				}),
+					.pipe(
+						Effect.provideService(BackgroundWaitUntil, (promise) => state.raw.waitUntil(promise)),
+					),
+			)
+			// A pause, archive or schedule change while the run started has settled the alarm itself.
+			const latest = alarms()
+				.list()
+				.find((other) => other.jobId === job.jobId)
+			if (
+				current.getConfig()?.status !== "active" ||
+				current.getDetails().schedule_json !== scheduleJson ||
+				(latest !== undefined &&
+					(latest.dueAt !== job.dueAt || latest.payloadJson !== job.payloadJson))
+			) {
+				return
+			}
+			if (rearm.type === "retry") {
+				throw new Error("The scheduled run did not start.")
+			}
+			if (rearm.type === "arm") {
+				await armSchedule(rearm.dueAt, rearm.scheduledAt)
+			}
+		}
+
+		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
+			Effect.flatMap(
+				Effect.all([Clock.currentTimeMillis, Effect.context<never>()]),
+				([nowMs, context]) =>
+					Effect.promise(async () => {
+						store()
+						await alarms().runDue(nowMs, {
+							[SCHEDULE_TICK_JOB_KIND]: (job) => fireSchedule(job, Effect.runPromiseWith(context)),
+						})
+					}),
 			)
 
 		return Effect.succeed<AutomationObjectShape & Cloudflare.DurableObjectShape>({
@@ -136,12 +224,7 @@ export const AutomationDOLive = AutomationDO.make(
 			armNextSchedule: (nextDueAtMs) =>
 				Effect.promise(async () => {
 					store()
-					await alarms().schedule({
-						jobId: SCHEDULE_TICK_JOB_ID,
-						kind: SCHEDULE_TICK_JOB_KIND,
-						dueAt: nextDueAtMs,
-						policy: "retry",
-					})
+					await armSchedule(nextDueAtMs, nextDueAtMs)
 				}),
 			claimScheduledSlot: (input) => Effect.sync(() => store().claimScheduledSlot(input)),
 			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),

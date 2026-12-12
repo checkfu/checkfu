@@ -15,6 +15,11 @@ export interface StartAutomationRunInput {
 	readonly delivery?: AutomationDelivery
 	readonly run_id?: string
 	readonly slot_id?: string | null
+	/**
+	 * The schedule slot a scheduled run is for. A slot starts at most one run: a second start for
+	 * the same slot returns `duplicate`.
+	 */
+	readonly scheduled_at?: number
 	readonly resume_from_run_id?: string
 	readonly start_node?: string
 	readonly platform_origin?: PlatformAutomationOrigin
