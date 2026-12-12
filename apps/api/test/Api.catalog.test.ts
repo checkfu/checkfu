@@ -111,9 +111,9 @@ describe("Catalog", () => {
 	it("lists curated entries before indexed ones by name, a page at a time, with no gaps or duplicates", async () => {
 		await world().run((call) =>
 			Effect.gen(function* () {
-				expect((yield* call("GET", "/v1/catalog", undefined, {})).status).toBe(401)
+				expect((yield* call("GET", "/v1/catalog_entries", undefined, {})).status).toBe(401)
 				const all: Array<Summary> = []
-				let path = "/v1/catalog?limit=100"
+				let path = "/v1/catalog_entries?limit=100"
 				for (;;) {
 					const res = yield* call("GET", path)
 					expect(res.status).toBe(200)
@@ -123,7 +123,7 @@ describe("Catalog", () => {
 					if (page.next_page === null) {
 						break
 					}
-					path = "/v1/catalog?limit=100&page=" + page.next_page
+					path = "/v1/catalog_entries?limit=100&page=" + page.next_page
 				}
 				expect(new Set(all.map(({ id }) => id)).size).toBe(all.length)
 				const curated = all.filter(({ tier }) => tier === "curated")
@@ -148,7 +148,7 @@ describe("Catalog", () => {
 						}),
 					).toBe(true)
 				}
-				const first = (yield* call("GET", "/v1/catalog")).body as Page
+				const first = (yield* call("GET", "/v1/catalog_entries")).body as Page
 				expect(first.data).toEqual(all.slice(0, 50))
 				expect(Object.keys(first.data[0] ?? {}).toSorted()).toEqual(
 					["categories", "domain", "id", "kinds", "name", "tier", "type"].toSorted(),
@@ -162,7 +162,7 @@ describe("Catalog", () => {
 		await world().run((call) =>
 			Effect.gen(function* () {
 				const list = (query: string) =>
-					Effect.map(call("GET", "/v1/catalog?" + query), (res) => {
+					Effect.map(call("GET", "/v1/catalog_entries?" + query), (res) => {
 						expect(res.status).toBe(200)
 						return res.body as Page
 					})
@@ -200,7 +200,7 @@ describe("Catalog", () => {
 					"tier=other",
 					"query=" + "a".repeat(101),
 				]) {
-					expect((yield* call("GET", "/v1/catalog?" + refused)).status).toBe(400)
+					expect((yield* call("GET", "/v1/catalog_entries?" + refused)).status).toBe(400)
 				}
 			}),
 		)
@@ -209,8 +209,8 @@ describe("Catalog", () => {
 	it("describes an entry's settings, credentials, MCP server and provider without vendor knowledge", async () => {
 		await world().run((call) =>
 			Effect.gen(function* () {
-				const read = (id: string) => call("GET", "/v1/catalog/" + encodeURIComponent(id))
-				expect((yield* call("GET", "/v1/catalog/stripe", undefined, {})).status).toBe(401)
+				const read = (id: string) => call("GET", "/v1/catalog_entries/" + encodeURIComponent(id))
+				expect((yield* call("GET", "/v1/catalog_entries/stripe", undefined, {})).status).toBe(401)
 				const service = yield* read("stripe")
 				expect(service.status).toBe(200)
 				expect(service.body).toMatchObject({
@@ -407,7 +407,9 @@ describe("Catalog credentials", () => {
 				if (uncheckable === undefined) {
 					return expect.unreachable("Expected a catalog credential that is not one header secret.")
 				}
-				expect((yield* call("GET", "/v1/catalog/" + uncheckable.service)).body).toMatchObject({
+				expect(
+					(yield* call("GET", "/v1/catalog_entries/" + uncheckable.service)).body,
+				).toMatchObject({
 					api: {
 						credentials: expect.arrayContaining([
 							expect.objectContaining({ id: uncheckable.credential, checkable: false }),
@@ -438,6 +440,8 @@ describe("Catalog credentials", () => {
 					body(TOKEN),
 				)
 				expect(absent.status).toBe(404)
+				const asAuth = yield* call("POST", path, { auth: { type: "catalog", ...body(TOKEN) } })
+				expect(asAuth.status).toBe(400)
 				expect(stripe).toHaveBeenCalledTimes(1)
 				expect(vaults.calls).toEqual([])
 				expect((yield* call("GET", path)).body).toEqual({ data: [], next_page: null })

@@ -529,7 +529,6 @@ export interface OpenSessionInput {
 	readonly mcp_server_credentials: ReadonlyArray<McpServerCredential>
 	readonly machine_credentials: ReadonlyArray<MachineCredential>
 	readonly vault_ids: ReadonlyArray<string>
-	readonly end_user?: string
 	readonly model_spend_limit_micro_usd?: number
 	readonly max_steps?: number
 	readonly reuse_key?: string | null

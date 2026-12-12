@@ -104,8 +104,8 @@ export type BudgetCreateParams = RequestBody<"budgets", "create">
 export type BudgetListParams = RelaxOptionalProps<EndpointQuery<"budgets", "list">>
 /** Parameters for `budgets.update`. */
 export type BudgetUpdateParams = RequestBody<"budgets", "update">
-/** Parameters for `catalog.list`. */
-export type CatalogListParams = RelaxOptionalProps<EndpointQuery<"catalog", "list">>
+/** Parameters for `catalogEntries.list`. */
+export type CatalogEntryListParams = RelaxOptionalProps<EndpointQuery<"catalog_entries", "list">>
 /** Parameters for `environments.archive`. */
 export type EnvironmentArchiveParams = RelaxOptionalProps<EndpointQuery<"environments", "archive">>
 /** Parameters for `environments.create`. */
@@ -244,8 +244,6 @@ export type VaultCreateParams = RequestBody<"vaults", "create">
 export type VaultListParams = RelaxOptionalProps<EndpointQuery<"vaults", "list">>
 /** Parameters for `vaults.update`. */
 export type VaultUpdateParams = RequestBody<"vaults", "update">
-/** Parameters for `vaults.upsertByEndUser`. */
-export type VaultUpsertByEndUserParams = RequestBody<"vaults", "upsertByEndUser">
 /** Parameters for `vaults.catalogCredentials.create`. */
 export type VaultCatalogCredentialsCreateParams = RequestBody<"vaults", "createCatalogCredential">
 /** Parameters for `vaults.connectSessions.create`. */
@@ -332,7 +330,7 @@ export interface ParamsByOperation {
 	readonly "budgets.create": BudgetCreateParams
 	readonly "budgets.list": BudgetListParams
 	readonly "budgets.update": BudgetUpdateParams
-	readonly "catalog.list": CatalogListParams
+	readonly "catalogEntries.list": CatalogEntryListParams
 	readonly "environments.archive": EnvironmentArchiveParams
 	readonly "environments.create": EnvironmentCreateParams
 	readonly "environments.list": EnvironmentListParams
@@ -381,7 +379,6 @@ export interface ParamsByOperation {
 	readonly "vaults.create": VaultCreateParams
 	readonly "vaults.list": VaultListParams
 	readonly "vaults.update": VaultUpdateParams
-	readonly "vaults.upsertByEndUser": VaultUpsertByEndUserParams
 	readonly "vaults.catalogCredentials.create": VaultCatalogCredentialsCreateParams
 	readonly "vaults.connectSessions.create": VaultConnectSessionsCreateParams
 	readonly "vaults.credentials.create": VaultCredentialsCreateParams

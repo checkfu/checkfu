@@ -130,7 +130,6 @@ const makeSessionListingRow = (input: {
 	readonly session_agent_version?: number | null
 	readonly session_title_search?: string | null
 	readonly deployment_id?: string | null
-	readonly session_end_user?: string | null
 	readonly session_status?: string | null
 	readonly session_status_seq?: number | null
 	readonly session_requires_action?: number | null
@@ -155,7 +154,6 @@ const makeSessionListingRow = (input: {
 	session_status: input.session_status ?? null,
 	session_status_seq: input.session_status_seq ?? null,
 	session_requires_action: input.session_requires_action ?? null,
-	session_end_user: input.session_end_user ?? null,
 })
 
 // A turn the spend limit stops keeps what it left in its outputs, like one that replies.
@@ -1937,7 +1935,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				mcp_server_credentials: input.mcp_server_credentials,
 				machine_credentials: input.machine_credentials,
 				vault_ids: input.vault_ids,
-				...(input.end_user === undefined ? {} : { end_user: input.end_user }),
 				...(input.automation_run === undefined ? {} : { automation_run: input.automation_run }),
 				...(unattended === undefined ? {} : { unattended }),
 				...(input.model_spend_limit_micro_usd === undefined
@@ -1965,12 +1962,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 			})
 			const meta = yield* stub.getMeta()
 			const createdAt = meta.createdAt
-			const memoryMounts = input.resources
-				.filter(
-					(r): r is Extract<SessionResource, { readonly type: "memory_store" }> =>
-						r.type === "memory_store",
-				)
-				.map((r) => ({ session_id: input.session_id, memory_store_id: r.memory_store_id }))
+			const links = [
+				...input.resources
+					.filter(
+						(r): r is Extract<SessionResource, { readonly type: "memory_store" }> =>
+							r.type === "memory_store",
+					)
+					.map((r) => ({ session_id: input.session_id, memory_store_id: r.memory_store_id })),
+				...input.vault_ids.map((vault_id) => ({ session_id: input.session_id, vault_id })),
+			]
 			yield* tenant
 				.recordListingRows(
 					[
@@ -1983,13 +1983,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 							session_agent_version: input.agent_version,
 							session_title_search: listingSearchKey(input.title ?? ""),
 							deployment_id: input.automation_run?.automation_id ?? null,
-							session_end_user: input.end_user ?? null,
 							session_status: "idle",
 							session_status_seq: createdAt,
 							session_requires_action: 0,
 						}),
 					],
-					memoryMounts,
+					links,
 				)
 				.pipe(Effect.ignore)
 			if (input.initial_message !== undefined) {
@@ -3042,7 +3041,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				mcp_server_credentials: sourceExt.mcp_server_credentials,
 				machine_credentials: sourceExt.machine_credentials,
 				vault_ids: sourceExt.vault_ids,
-				...(sourceExt.end_user === undefined ? {} : { end_user: sourceExt.end_user }),
 				...(sourceExt.model_spend_limit_micro_usd === undefined
 					? {}
 					: { model_spend_limit_micro_usd: sourceExt.model_spend_limit_micro_usd }),
@@ -3339,7 +3337,6 @@ export const makeSessionRunnerRemote = (
 					mcp_server_credentials: sourceExt.mcp_server_credentials,
 					machine_credentials: sourceExt.machine_credentials,
 					vault_ids: sourceExt.vault_ids,
-					...(sourceExt.end_user === undefined ? {} : { end_user: sourceExt.end_user }),
 					...(sourceExt.model_spend_limit_micro_usd === undefined
 						? {}
 						: { model_spend_limit_micro_usd: sourceExt.model_spend_limit_micro_usd }),

@@ -43,8 +43,9 @@ export const describedProviderRoute = (
 			name: definition.name,
 			base_url: definition.base_url,
 			format: definition.format,
-			auth: definition.auth ?? "bearer",
-			...(definition.header === undefined ? {} : { header: definition.header }),
+			...(definition.auth?.type === "header"
+				? { auth: "header", header: definition.auth.name }
+				: { auth: "bearer" }),
 			models: "none",
 		}).reference.speaks[0]
 		return (

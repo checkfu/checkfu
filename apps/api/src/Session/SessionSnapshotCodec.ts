@@ -39,7 +39,6 @@ export interface SessionExtendedContext {
 	readonly mcp_server_credentials: ReadonlyArray<McpServerCredential>
 	readonly machine_credentials: ReadonlyArray<MachineCredential>
 	readonly vault_ids: ReadonlyArray<string>
-	readonly end_user?: string
 	readonly automation_run?: {
 		readonly automation_id: string
 		readonly run_id: string
@@ -135,7 +134,6 @@ const StoredExtendedContextSchema = Schema.Struct({
 	mcp_server_credentials: Schema.optionalKey(Schema.Array(StoredMcpServerCredentialSchema)),
 	machine_credentials: Schema.optionalKey(Schema.Array(StoredMachineCredentialSchema)),
 	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
-	end_user: Schema.optionalKey(Schema.String),
 	automation_run: Schema.optionalKey(StoredAutomationRunSchema),
 	unattended: Schema.optionalKey(Unattended),
 	usage: Schema.optionalKey(StoredModelUsageSchema),
@@ -191,7 +189,6 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		mcp_server_credentials: record.mcp_server_credentials ?? [],
 		machine_credentials: record.machine_credentials ?? [],
 		vault_ids: record.vault_ids ?? [],
-		...(record.end_user === undefined ? {} : { end_user: record.end_user }),
 		...(automationRun === undefined ? {} : { automation_run: automationRun }),
 		...(record.unattended === undefined ? {} : { unattended: record.unattended }),
 		usage: record.usage ?? EMPTY_MODEL_USAGE,
@@ -342,7 +339,6 @@ export const buildSessionViewSnapshot = (
 		mcp_server_credentials: ext.mcp_server_credentials,
 		machine_credentials: ext.machine_credentials,
 		vault_ids: ext.vault_ids.map((id) => VaultId.make(id)),
-		end_user: ext.end_user ?? null,
 		metadata: details.metadata_json,
 		preview: ext.preview,
 		...(resourcesAddedAt === undefined ? {} : { resources_added_at: resourcesAddedAt }),

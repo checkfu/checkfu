@@ -56,7 +56,6 @@ export interface TenantVaultRecord {
 	readonly workspace_id: string
 	readonly status: TenantVaultStatus
 	readonly display_name: string
-	readonly end_user: string | null
 	readonly metadata_json: string
 	readonly configuration_version: number
 	readonly sealed: boolean
@@ -72,19 +71,12 @@ export interface TenantVaultPage {
 	readonly next_page: string | null
 }
 
-/** Outcome of creating a credential vault with idempotency and end-user uniqueness checks. */
+/** Outcome of creating a credential vault with idempotency checks. */
 export type TenantVaultCreateResult =
 	| { readonly status: "created"; readonly vault: TenantVaultRecord }
 	| { readonly status: "idempotent"; readonly vault: TenantVaultRecord }
 	| { readonly status: "idempotency_conflict" }
 	| { readonly status: "already_exists" }
-	| { readonly status: "end_user_taken" }
-
-/** Result of upserting an end-user-keyed credential vault. */
-export interface TenantVaultUpsertResult {
-	readonly created: boolean
-	readonly vault: TenantVaultRecord
-}
 
 /** Outcome of updating a credential vault's metadata or sealing configuration. */
 export type TenantVaultUpdateResult =
@@ -325,7 +317,6 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 			workspace_id: rowString(row, "workspace_id"),
 			status: decodeVaultStatus(rowString(row, "status")),
 			display_name: rowString(row, "display_name"),
-			end_user: rowNullableString(row, "end_user"),
 			metadata_json: rowString(row, "metadata_json"),
 			configuration_version: rowNumber(row, "configuration_version"),
 			sealed: rowNumber(row, "sealed") !== 0,
@@ -381,21 +372,8 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 	const getVault = (id: string): TenantVaultRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, workspace_id, status, display_name, end_user, metadata_json, configuration_version, sealed, created_at, updated_at, archived_at FROM vaults WHERE id = ?",
+			"SELECT id, workspace_id, status, display_name, metadata_json, configuration_version, sealed, created_at, updated_at, archived_at FROM vaults WHERE id = ?",
 			id,
-		)
-		return row === undefined ? null : decodeVaultRow(row)
-	}
-
-	const getActiveVaultByEndUser = (
-		workspaceId: string,
-		endUser: string,
-	): TenantVaultRecord | null => {
-		const row = sqlOne(
-			sql,
-			"SELECT id, workspace_id, status, display_name, end_user, metadata_json, configuration_version, sealed, created_at, updated_at, archived_at FROM vaults WHERE workspace_id = ? AND end_user = ? AND status = 'active'",
-			workspaceId,
-			endUser,
 		)
 		return row === undefined ? null : decodeVaultRow(row)
 	}
@@ -405,51 +383,25 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 			readonly id: string
 			readonly workspace_id: string
 			readonly display_name: string
-			readonly end_user?: string
 			readonly metadata_json: string
 		},
 		ts: number,
 	): void => {
 		sql.exec(
-			"INSERT INTO vaults (id, workspace_id, status, display_name, end_user, metadata_json, configuration_version, sealed, created_at, updated_at, archived_at) VALUES (?, ?, 'active', ?, ?, ?, 0, 0, ?, ?, NULL)",
+			"INSERT INTO vaults (id, workspace_id, status, display_name, metadata_json, configuration_version, sealed, created_at, updated_at, archived_at) VALUES (?, ?, 'active', ?, ?, 0, 0, ?, ?, NULL)",
 			input.id,
 			input.workspace_id,
 			input.display_name,
-			input.end_user ?? null,
 			input.metadata_json,
 			ts,
 			ts,
 		)
 	}
 
-	const upsertVaultByEndUser = (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly end_user: string
-		readonly display_name: string
-		readonly metadata_json: string
-		readonly now_ms?: number
-	}): TenantVaultUpsertResult => {
-		const ts = input.now_ms ?? now()
-		return sql.transaction(() => {
-			const existing = getActiveVaultByEndUser(input.workspace_id, input.end_user)
-			if (existing !== null) {
-				return { created: false, vault: existing }
-			}
-			insertVault(input, ts)
-			const vault = getVault(input.id)
-			if (vault === null) {
-				throw new Error(`Vault ${input.id} missing after insert`)
-			}
-			return { created: true, vault }
-		})
-	}
-
 	const createVault = (input: {
 		readonly id: string
 		readonly workspace_id: string
 		readonly display_name: string
-		readonly end_user?: string
 		readonly metadata_json: string
 		readonly idempotency_key_hash?: string
 		readonly idempotency_fingerprint?: string
@@ -480,12 +432,6 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 			const existing = getVault(input.id)
 			if (existing !== null) {
 				return { status: "already_exists" as const }
-			}
-			if (
-				input.end_user !== undefined &&
-				getActiveVaultByEndUser(input.workspace_id, input.end_user) !== null
-			) {
-				return { status: "end_user_taken" as const }
 			}
 			insertVault(input, ts)
 			if (input.idempotency_key_hash !== undefined) {
@@ -664,7 +610,6 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 	const listVaults = (options: {
 		readonly workspace_id: string
 		readonly include_archived?: boolean
-		readonly end_user?: string
 		readonly order?: "asc" | "desc"
 		readonly limit?: number
 		readonly page?: string
@@ -679,10 +624,6 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		} else {
 			clauses.push("status = 'active'")
 		}
-		if (options.end_user !== undefined) {
-			clauses.push("end_user = ?")
-			bindings.push(options.end_user)
-		}
 		if (cur !== null) {
 			if (order === "asc") {
 				clauses.push("(created_at > ? OR (created_at = ? AND rowid > ?))")
@@ -695,7 +636,7 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT rowid, id, workspace_id, status, display_name, end_user, metadata_json, configuration_version, sealed, created_at, updated_at, archived_at FROM vaults WHERE ${clauses.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
+			`SELECT rowid, id, workspace_id, status, display_name, metadata_json, configuration_version, sealed, created_at, updated_at, archived_at FROM vaults WHERE ${clauses.join(" AND ")} ORDER BY created_at ${dir}, rowid ${dir} LIMIT ?`,
 			...bindings,
 		)
 		const hasMore = rows.length > limit
@@ -714,7 +655,7 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 	const listPendingVaultSeals = (): ReadonlyArray<TenantVaultRecord> =>
 		sqlAll(
 			sql,
-			"SELECT id, workspace_id, status, display_name, end_user, metadata_json, configuration_version, sealed, created_at, updated_at, archived_at FROM vaults WHERE status IN ('archived', 'deleted') AND sealed = 0",
+			"SELECT id, workspace_id, status, display_name, metadata_json, configuration_version, sealed, created_at, updated_at, archived_at FROM vaults WHERE status IN ('archived', 'deleted') AND sealed = 0",
 		).map(decodeVaultRow)
 
 	// --- Credentials ---
@@ -1486,8 +1427,6 @@ export const makeTenantVaultStore = (sql: DoSql, now: () => number = Date.now) =
 		lookupMcpEventSubscriptionWorkspace,
 		deleteMcpEventSubscriptionDirectory,
 		getVault,
-		getActiveVaultByEndUser,
-		upsertVaultByEndUser,
 		createVault,
 		updateVault,
 		archiveVault,
