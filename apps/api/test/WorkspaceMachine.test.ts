@@ -41,6 +41,7 @@ const makePlatform = () => {
 		failWrite: false,
 		opening: Promise.resolve(),
 		writing: Promise.resolve(),
+		packing: Promise.resolve(),
 	}
 	const done = (stdout = "", exitCode = 0): ExecResult => ({ exitCode, stdout, stderr: "" })
 	const stagedUnder = (disk: Disk, directory: string): ReadonlyArray<Uint8Array> =>
@@ -83,8 +84,10 @@ const makePlatform = () => {
 					}
 					if (script.includes("tar -c")) {
 						expect(script).toContain("tar -c -C /")
-						disk.staged.set(`${args[1]}/000000`, bytesOf(disk.content))
-						return done("1\n")
+						return state.packing.then(() => {
+							disk.staged.set(`${args[1]}/000000`, bytesOf(disk.content))
+							return done("1\n")
+						})
 					}
 					if (script.includes(': >"$call.stop"')) {
 						state.stopped.push(args[0] ?? "")
@@ -1199,5 +1202,80 @@ describe("workspace machine", () => {
 			undefined,
 		)
 		expect(textOf(afterRecovery)).toBe("ok")
+	})
+
+	describe("a save that runs out of time", () => {
+		const TIMED_OUT = "Workspace checkpoint timed out."
+		const textOf = (result: WorkspaceToolResult): string =>
+			result.content[0]?.type === "text" ? result.content[0].text : ""
+		const start = async () => {
+			const events: Array<WorkspaceMachineEvent> = []
+			const made = makeMachine(undefined, {
+				onEvent: (event) => {
+					events.push(event)
+				},
+			})
+			made.state.answer = () => Promise.resolve({ exitCode: 0, stdout: "ok\n", stderr: "3 0" })
+			const say = async (): Promise<string> =>
+				textOf(await made.machine.command(["echo"], { cwd: "/workspace", seconds: 5 }, undefined))
+			const timeOut = async (): Promise<void> => {
+				made.state.packing = new Promise<void>(() => {})
+				const budget = new AbortController()
+				const saving = made.machine.checkpoint(budget.signal)
+				await pause(10)
+				budget.abort(new Error(TIMED_OUT))
+				await expect(saving).rejects.toThrow()
+				made.state.packing = Promise.resolve()
+			}
+			await say()
+			return { ...made, events, say, timeOut }
+		}
+		const failures = (events: ReadonlyArray<WorkspaceMachineEvent>) =>
+			events.filter((event) => event.event === "workspace.save.failed")
+
+		it("is recorded as a failed save, and the model is told once", async () => {
+			const { events, say, timeOut, savedContent } = await start()
+			await timeOut()
+			expect(savedContent()).toBeUndefined()
+			expect(failures(events)).toMatchObject([
+				{
+					level: "warning",
+					fields: { session_id: "sess_1", mode: "checkpoint", attempt: 1, cause: TIMED_OUT },
+				},
+			])
+			expect(await say()).toContain("last automatic save of this workspace failed")
+			expect(await say()).toBe("ok")
+		})
+
+		it("is recorded when the time ran out before the save began", async () => {
+			const { machine, events } = await start()
+			await expect(machine.checkpoint(AbortSignal.abort(new Error(TIMED_OUT)))).rejects.toThrow(
+				TIMED_OUT,
+			)
+			expect(failures(events)).toMatchObject([{ fields: { attempt: 1, cause: TIMED_OUT } }])
+		})
+
+		it("makes the replacement notice say that recent changes were lost", async () => {
+			const { events, say, timeOut, kill } = await start()
+			await timeOut()
+			kill()
+			await expect(say()).rejects.toThrow("replaced after its last save failed")
+			expect(events.find((event) => event.event === "workspace.machine.replaced")).toMatchObject({
+				fields: { previous_save_failed: true, failed_save_count: 1 },
+			})
+		})
+
+		it("is forgotten once a later save succeeds", async () => {
+			const { machine, events, say, timeOut, kill, savedContent, state } = await start()
+			await timeOut()
+			await timeOut()
+			expect(failures(events).map((event) => event.fields["attempt"])).toEqual([1, 2])
+			state.disk!.content = "saved in time"
+			await machine.checkpoint()
+			expect(savedContent()).toBe("saved in time")
+			expect(await say()).toBe("ok")
+			kill()
+			await expect(say()).rejects.toThrow("restored from the last save")
+		})
 	})
 })
