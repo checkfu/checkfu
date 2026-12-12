@@ -95,7 +95,9 @@ Checkfu rejects more than one `browser_toolset`, a `browser_toolset` when `repli
 
 ## MCP tools
 
-The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. By default, every MCP call pauses for approval (`evaluated_permission: "ask"`) unless an `mcp_toolset` allows it with `always_allow` or `allow_read_only` (which runs tools the server marks read-only without asking, and asks for the rest):
+The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. By default, an MCP call pauses for approval (`evaluated_permission: "ask"`) unless an `mcp_toolset` allows it with `always_allow` or `allow_read_only` (which runs tools the server marks read-only without asking, and asks for the rest).
+
+A server's tool annotations are claims the server makes about itself, so Checkfu trusts them only when the server's URL is exactly the address of a curated MCP server in the [catalog](/concepts/vaults#credentials-from-the-catalog). From such a server, a tool annotated `readOnlyHint: true` runs without asking when no `permission_policy` applies to it. Every other tool, and every tool from any other URL, still asks. The URL decides; no field on the Agent marks a server as trusted. A configured `permission_policy`, such as `always_ask`, always wins:
 
 ```json
 {

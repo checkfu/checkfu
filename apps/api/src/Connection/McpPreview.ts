@@ -20,7 +20,14 @@ export type McpPreviewRequest = typeof McpPreviewRequest.Type
 export const McpPreview = Schema.Union([
 	Schema.Struct({
 		status: Schema.Literal("listed"),
-		tools: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),
+		catalog: Schema.Boolean,
+		tools: Schema.Array(
+			Schema.Struct({
+				name: Schema.String,
+				description: Schema.String,
+				effect: Schema.Literals(["read", "write", "destructive"]),
+			}),
+		),
 	}),
 	Schema.Struct({
 		status: Schema.Literal("schema"),
