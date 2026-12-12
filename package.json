@@ -48,6 +48,8 @@
 	"scripts": {
 		"generate": "bun tools/forge/src/Generate.ts",
 		"generate:check": "bun tools/forge/src/Generate.ts --check",
+		"surface:check": "bun tools/forge/src/CheckPublicSurface.ts",
+		"surface:update": "bun tools/forge/src/CheckPublicSurface.ts --update",
 		"checkfu": "BUN_OPTIONS= bun --no-env-file --config=apps/cli/bunfig.toml apps/cli/src/main.ts",
 		"checkfu:build": "bun run --cwd apps/cli build",
 		"dev": "alchemy dev",
@@ -65,7 +67,7 @@
 		"format:check": "oxfmt --check .",
 		"prepare": "bun .githooks/install.mjs",
 		"codemod": "bun tools/codemod/src/Run.ts",
-		"check": "bun run generate:check && bun run format:check && bun run lint --type-check",
+		"check": "bun run generate:check && bun run surface:check && bun run format:check && bun run lint --type-check",
 		"release:build": "bun tools/release/Build.ts",
 		"release:pack-workspace": "bun tools/release/PackWorkspace.ts",
 		"release:publish-workspace": "bun tools/release/PublishWorkspace.ts",
