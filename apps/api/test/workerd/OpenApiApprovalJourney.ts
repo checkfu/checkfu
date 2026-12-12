@@ -115,6 +115,7 @@ export const verifyOpenApiApproval = async (
 					{
 						type: "openapi_toolset",
 						name: "orders",
+						default_config: { permission_policy: { type: "always_ask" } },
 						configs: [{ name: "report", permission_policy: { type: "always_allow" } }],
 						document: {
 							openapi: "3.1.0",
