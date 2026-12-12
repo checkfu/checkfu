@@ -16,6 +16,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const key = "ck_tool_issues_browser_fixture"
 const at = "2026-11-30T12:00:00.000Z"
 const session: JsonSession = {
+	end_user: null,
 	type: "session",
 	id: "sess_000000000000000000000001",
 	title: "Reading list review",

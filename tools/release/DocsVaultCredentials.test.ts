@@ -49,6 +49,7 @@ const vault = {
 	id: "vlt_docs_example",
 	type: "vault",
 	display_name: "Support tools",
+	end_user: null,
 	metadata: {},
 	custody: { storing: 0, held: 0, erasing: 0 },
 }

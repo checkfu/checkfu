@@ -85,6 +85,12 @@ const model = await run(["models", "retrieve", "--model-id", modelPage.data[0].i
 assert.deepEqual(model, modelPage.data[0])
 assert.deepEqual(model, await get(`models/${encodeURIComponent(model.id)}`))
 
+const catalogPage = await run(["catalog", "list", "--limit", "1"])
+assert.equal(catalogPage.data.length, 1)
+assert.deepEqual(catalogPage, await get("catalog?limit=1"))
+const catalogEntry = await run(["catalog", "retrieve", "--catalog-id", catalogPage.data[0].id])
+assert.equal(catalogEntry.id, catalogPage.data[0].id)
+
 const workspace = await run(["workspaces", "create", "--name", "Review queue"])
 const workspaceId = ["--workspace-id", workspace.id]
 const workspacePath = `workspaces/${workspace.id}`
@@ -327,6 +333,13 @@ const vaultId = ["--vault-id", vault.id]
 await run(["vaults", "update", ...vaultId, "--display-name", "Updated vault"])
 assert.equal((await run(["vaults", "retrieve", ...vaultId])).display_name, "Updated vault")
 await listed(["vaults", "list"], vault.id)
+const endUserVault = await run(["vaults", "upsert-by-end-user", "--end-user", "cli-user-1"])
+assert.equal(endUserVault.created, true)
+assert.equal(endUserVault.vault.end_user, "cli-user-1")
+const sameEndUserVault = await run(["vaults", "upsert-by-end-user", "--end-user", "cli-user-1"])
+assert.equal(sameEndUserVault.created, false)
+assert.equal(sameEndUserVault.vault.id, endUserVault.vault.id)
+await run(["vaults", "delete", "--vault-id", endUserVault.vault.id])
 const credential = await run(["vaults:credentials", "create", ...vaultId], {
 	display_name: "Example credential",
 	auth: {

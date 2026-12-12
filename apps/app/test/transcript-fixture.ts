@@ -9,6 +9,7 @@ export const waitingCallName = "waiting_fixture"
 const earlierReserve = 800
 
 export const transcriptSession: JsonSession = {
+	end_user: null,
 	id: "sess_transcript_fixture",
 	type: "session",
 	title: "Transcript fixture",

@@ -42,6 +42,7 @@ const session = {
 	mcp_server_credentials: [],
 	machine_credentials: [],
 	vault_ids: [],
+	end_user: null,
 	metadata: {},
 	resources: [],
 	usage: { input_tokens: 1, output_tokens: 1 },

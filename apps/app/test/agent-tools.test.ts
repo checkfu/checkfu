@@ -355,6 +355,7 @@ describe("agent revision navigation", () => {
 	const agentPath = `/agents/${agent.id}`
 	const agentApiPath = `/v1${agentPath}`
 	const session: JsonSession = {
+		end_user: null,
 		id: "sesn_1",
 		type: "session",
 		title: "Run using version one",
