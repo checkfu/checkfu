@@ -9,6 +9,7 @@ import {
 	matchesAnyTarget,
 	matchesBinding,
 	matchesTarget,
+	sendAddress,
 	sendHeaders,
 	sentSecrets,
 	tokenProblem,
@@ -131,6 +132,25 @@ describe("send rules", () => {
 		expect(sendHeaders({ type: "basic", username: "{token}", password: "X" }, "s3cret")).toEqual([
 			["Authorization", `Basic ${btoa("s3cret:X")}`],
 		])
+	})
+
+	it("accepts a query parameter rule and refuses a name that is not one parameter", () => {
+		expect(secret({ send: { type: "query", name: "api_key" } })._tag).toBe("Success")
+		for (const name of ["", "a&b", "a=b", "a b", "a#b", "{token}"]) {
+			expect(secret({ send: { type: "query", name } })._tag, name).toBe("Failure")
+		}
+	})
+
+	it("sets a query credential in place of the caller's value and sends no header", () => {
+		const send = { type: "query", name: "key" } as const
+		expect(sendHeaders(send, "s3cret")).toEqual([])
+		expect(sentSecrets(send, "s3cret")).toEqual(["s3cret"])
+		expect(sendAddress(send, "s 3&cret", "https://api.example.com/v1/items?key=mine&page=2")).toBe(
+			"https://api.example.com/v1/items?page=2&key=s%203%26cret",
+		)
+		expect(sendAddress(send, "s3cret", "https://api.example.com/v1/items")).toBe(
+			"https://api.example.com/v1/items?key=s3cret",
+		)
 	})
 
 	it("treats an MCP server token as a bearer token for its server URL", () => {

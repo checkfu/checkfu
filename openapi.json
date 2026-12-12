@@ -112965,9 +112965,25 @@
 																},
 																"required": ["type", "prefix"],
 																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["query"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[A-Za-z0-9_.~-]{1,64}$",
+																		"description": "The query parameter that carries the token. It is set after the request matches the credential scope and replaces a value the caller sent under the same name."
+																	}
+																},
+																"required": ["type", "name"],
+																"additionalProperties": false
 															}
 														],
-														"description": "How the token is attached to each request: a header, HTTP Basic auth, or a path prefix. {token} appears exactly once. The remaining rule is stored and returned as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"token": {
 														"type": "string",
@@ -113208,9 +113224,25 @@
 																},
 																"required": ["type", "prefix"],
 																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["query"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"pattern": "^[A-Za-z0-9_.~-]{1,64}$",
+																		"description": "The query parameter that carries the token. It is set after the request matches the credential scope and replaces a value the caller sent under the same name."
+																	}
+																},
+																"required": ["type", "name"],
+																"additionalProperties": false
 															}
 														],
-														"description": "How the token is attached to each request: a header, HTTP Basic auth, or a path prefix. {token} appears exactly once. The remaining rule is stored and returned as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"token": {
 														"type": "string",
@@ -132260,9 +132292,25 @@
 										},
 										"required": ["type", "prefix"],
 										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["query"]
+											},
+											"name": {
+												"type": "string",
+												"pattern": "^[A-Za-z0-9_.~-]{1,64}$",
+												"description": "The query parameter that carries the token. It is set after the request matches the credential scope and replaces a value the caller sent under the same name."
+											}
+										},
+										"required": ["type", "name"],
+										"additionalProperties": false
 									}
 								],
-								"description": "How the token is attached to each request: a header, HTTP Basic auth, or a path prefix. {token} appears exactly once. The remaining rule is stored and returned as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 							}
 						},
 						"required": ["type", "scope", "send"],
@@ -132434,9 +132482,25 @@
 										},
 										"required": ["type", "prefix"],
 										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["query"]
+											},
+											"name": {
+												"type": "string",
+												"pattern": "^[A-Za-z0-9_.~-]{1,64}$",
+												"description": "The query parameter that carries the token. It is set after the request matches the credential scope and replaces a value the caller sent under the same name."
+											}
+										},
+										"required": ["type", "name"],
+										"additionalProperties": false
 									}
 								],
-								"description": "How the token is attached to each request: a header, HTTP Basic auth, or a path prefix. {token} appears exactly once. The remaining rule is stored and returned as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 							}
 						},
 						"required": ["type", "name", "allowed_hosts", "send"],

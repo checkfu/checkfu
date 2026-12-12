@@ -1,5 +1,6 @@
 import { SCRIPT_OUTPUT } from "../src/Workspace/WorkspacePolicy.ts"
 import type { openApiToolsets } from "@checkfu/domain/Mcp"
+import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { resolveMcpServerCredentials } from "@checkfu/domain/Mcp"
 import { describe, expect, it } from "@effect/vitest"
 import { compile } from "@earendil-works/pi-schema"
@@ -66,6 +67,7 @@ const session = (options: {
 	readonly credential?: { readonly vault_id: string; readonly credential_id: string }
 	readonly hosts?: ReadonlyArray<string>
 	readonly tools?: ReadonlyArray<OpenApiToolset>
+	readonly send?: CredentialAuth["send"]
 }) => {
 	const kv = new Map<string, string>()
 	const fetched: Array<Request> = []
@@ -80,7 +82,11 @@ const session = (options: {
 							auth: {
 								type: "static_secret",
 								scope: { match: "prefix", targets: [`${BASE}/`] },
-								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								send: options.send ?? {
+									type: "header",
+									name: "Authorization",
+									value: "Bearer {token}",
+								},
 							},
 						},
 			ended: () => false,
@@ -160,7 +166,7 @@ const session = (options: {
 		)
 		return result
 	}
-	return { mcp, call, registered, fetched, vaulted }
+	return { mcp, call, registered, fetched, vaulted, kv }
 }
 
 describe("an agent's OpenAPI toolset in a session", () => {
@@ -551,6 +557,32 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		})
 		expect(fetched).toEqual([])
 		expect(vaulted.map((request) => request.url)).toEqual([`${BASE}/invoices/inv_1`])
+	})
+
+	it("records nothing that holds a credential sent as a query parameter", async () => {
+		const sent: Array<string> = []
+		const { registered, fetched, vaulted, kv } = session({
+			credential: VAULT_CREDENTIAL,
+			send: { type: "query", name: "api_key" },
+			answer: (request) => {
+				sent.push(request.url)
+				return Response.json(
+					{ requested: request.url, key: new URL(request.url).searchParams.get("api_key") },
+					{ headers: { "x-request-url": request.url } },
+				)
+			},
+		})
+		const result = await registered("mcp__billing__getInvoice").execute(
+			{ path: { id: "inv_1" } },
+			{} as never,
+			{} as never,
+		)
+		expect(sent).toEqual([`${BASE}/invoices/inv_1?api_key=${VAULT_TOKEN}`])
+		expect(result.isError).toBe(false)
+		const recorded = JSON.stringify([result, vaulted, [...kv.entries()]])
+		expect(recorded).toContain("/invoices/inv_1")
+		expect(recorded).not.toContain(VAULT_TOKEN)
+		expect(fetched).toEqual([])
 	})
 
 	it("qualifies the response against its schema after the vault redacts it", async () => {

@@ -108,18 +108,55 @@ const requestedImports = (tools: Schema.JsonArray): ReadonlySet<string> =>
 		),
 	)
 
+const namedToolsets = (tools: Schema.JsonArray): ReadonlyMap<string, Schema.JsonObject> =>
+	new Map(
+		tools.flatMap((tool) =>
+			isJsonObject(tool) && tool["type"] === "openapi_toolset" && typeof tool["name"] === "string"
+				? [[tool["name"], tool] as const]
+				: [],
+		),
+	)
+
+const statedEffects = (toolset: Schema.JsonObject | undefined): ReadonlySet<Schema.Json> =>
+	new Set(
+		(isJsonArray(toolset?.["operations"]) ? toolset["operations"] : []).flatMap((operation) =>
+			isJsonObject(operation) && operation["effect"] !== undefined
+				? [operation["name"] ?? null]
+				: [],
+		),
+	)
+
+// The API adds sign_in and each operation's effect; compare only those the definition states.
 const matchingToolForm = (tools: Schema.JsonArray, desired: Schema.JsonArray): Schema.JsonArray => {
 	const importedNames = requestedImports(desired)
+	const wanted = namedToolsets(desired)
 	return tools.map((tool) => {
 		if (
 			!isJsonObject(tool) ||
 			tool["type"] !== "openapi_toolset" ||
-			typeof tool["name"] !== "string" ||
-			!importedNames.has(tool["name"])
+			typeof tool["name"] !== "string"
 		) {
 			return tool
 		}
-		const { source, operations: _operations, base_url: _base, ...rest } = tool
+		const stated = wanted.get(tool["name"])
+		const { sign_in: _signIn, ...described } = tool
+		const kept = stated?.["sign_in"] === undefined ? described : tool
+		if (!importedNames.has(tool["name"])) {
+			const effects = statedEffects(stated)
+			const operations = kept["operations"]
+			if (!isJsonArray(operations)) {
+				return kept
+			}
+			const declared = operations.map((operation) => {
+				if (!isJsonObject(operation) || effects.has(operation["name"] ?? null)) {
+					return operation
+				}
+				const { effect: _effect, ...rest } = operation
+				return rest
+			})
+			return Object.fromEntries([...Object.entries(kept), ["operations", declared]])
+		}
+		const { source, operations: _operations, base_url: _base, ...rest } = kept
 		return isJsonObject(source)
 			? Object.fromEntries([...Object.entries(rest), ...Object.entries(source)])
 			: tool

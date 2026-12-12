@@ -197,7 +197,7 @@ const displayName = (name: string, account: string | null) => {
 }
 
 export const checkedCatalogCredential = async (
-	request: Parameters<typeof checkCatalogCredential>[0],
+	request: Parameters<typeof checkCatalogCredential>[0] & { readonly service: string },
 	network: typeof fetch,
 ) => {
 	const checked = await checkCatalogCredential(request, network)

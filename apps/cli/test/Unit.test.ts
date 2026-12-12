@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import type * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as YAML from "yaml"
 import {
@@ -1484,5 +1485,71 @@ describe("agent skill pins", () => {
 		expect(Object.keys(configurationChanges(saved, body([{ artifact_id: "art_review" }])))).toEqual(
 			["skills"],
 		)
+	})
+})
+
+describe("agent OpenAPI toolsets", () => {
+	type Fields = Schema.JsonObject
+	const operation = {
+		name: "getItem",
+		description: "Read an item.",
+		method: "get",
+		path: "/items",
+		parameters: [],
+	}
+	const toolset = {
+		type: "openapi_toolset",
+		name: "catalog",
+		base_url: "https://catalog.example.com",
+	}
+	const sign_in = { base_url: toolset.base_url, credentials: [] }
+	const saved = (operations: ReadonlyArray<Fields>, source?: Fields) =>
+		({
+			type: "agent",
+			id: "agent_1",
+			name: "Catalog",
+			description: null,
+			system: null,
+			harness: "pi",
+			model: { id: "fixture-model" },
+			mcp_servers: [],
+			tools: [{ ...toolset, ...(source === undefined ? {} : { source }), sign_in, operations }],
+			skills: [],
+			metadata: {},
+			version: 1,
+			created_at: "2026-12-01T00:00:00Z",
+			updated_at: "2026-12-01T00:00:00Z",
+			archived_at: null,
+		}) as unknown as Agent
+	const body = (tool: Fields) =>
+		({ name: "Catalog", model: { id: "fixture-model" }, tools: [tool] }) as never
+	const derived = { ...operation, effect: "read" }
+
+	it("ignores the sign-in and effects the API derived for a definition that states neither", () => {
+		expect(
+			configurationChanges(saved([derived]), body({ ...toolset, operations: [operation] })),
+		).toEqual({})
+		const document_url = "https://catalog.example.com/openapi.json"
+		expect(
+			configurationChanges(
+				saved([derived], { document_url }),
+				body({ type: toolset.type, name: toolset.name, document_url }),
+			),
+		).toEqual({})
+	})
+
+	it("reports a sign-in the definition states differently", () => {
+		expect(
+			Object.keys(
+				configurationChanges(
+					saved([derived]),
+					body({
+						...toolset,
+						sign_in: { ...sign_in, credentials: [{ id: "key" }] },
+						operations: [operation],
+					}),
+				),
+			),
+		).toEqual(["tools"])
 	})
 })

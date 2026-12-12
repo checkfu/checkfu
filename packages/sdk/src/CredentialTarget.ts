@@ -75,10 +75,27 @@ export const PathPrefixSend = Schema.Struct({
 	}),
 })
 
-const SEND_DESCRIPTION =
-	"How the token is attached to each request: a header, HTTP Basic auth, or a path prefix. {token} appears exactly once. The remaining rule is stored and returned as written."
+const QUERY_NAME = /^[A-Za-z0-9_.~-]{1,64}$/u
 
-export const CredentialSend = Schema.Union([HeaderSend, BasicSend, PathPrefixSend]).annotate({
+export const QuerySend = Schema.Struct({
+	type: Schema.Literal("query"),
+	name: Schema.String.check(
+		Schema.isPattern(QUERY_NAME, { expected: "a query parameter name" }),
+	).annotate({
+		description:
+			"The query parameter that carries the token. It is set after the request matches the credential scope and replaces a value the caller sent under the same name.",
+	}),
+})
+
+const SEND_DESCRIPTION =
+	"How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+
+export const CredentialSend = Schema.Union([
+	HeaderSend,
+	BasicSend,
+	PathPrefixSend,
+	QuerySend,
+]).annotate({
 	description: SEND_DESCRIPTION,
 })
 export type CredentialSend = typeof CredentialSend.Type
@@ -88,6 +105,11 @@ export const sendProblem = (send: CredentialSend): string | undefined => {
 		return PATH_PREFIX.test(send.prefix)
 			? undefined
 			: "The path prefix must be one segment ending in {token}."
+	}
+	if (send.type === "query") {
+		return QUERY_NAME.test(send.name)
+			? undefined
+			: "The query parameter name may contain letters, digits, dots, underscores, tildes and hyphens."
 	}
 	if (send.type === "header") {
 		const name = send.name.toLowerCase()
@@ -204,15 +226,26 @@ export const tokenProblem = (send: CredentialSend, token: string): string | unde
 const filled = (template: string, token: string): string =>
 	template.split(TOKEN_PLACEHOLDER).join(token)
 
+const queryPairName = (pair: string): string | undefined =>
+	new URLSearchParams(pair).keys().next().value
+
 export const sendAddress = (send: CredentialSend, token: string, url: string): string | null => {
-	if (send.type !== "path_prefix") {
+	if (send.type !== "path_prefix" && send.type !== "query") {
 		return url
 	}
 	if (sendProblem(send) !== undefined || tokenProblem(send, token) !== undefined) {
 		return null
 	}
 	const target = new URL(url)
-	target.pathname = filled(send.prefix, token) + target.pathname
+	if (send.type === "path_prefix") {
+		target.pathname = filled(send.prefix, token) + target.pathname
+		return target.href
+	}
+	const kept = target.search
+		.slice(1)
+		.split("&")
+		.filter((pair) => pair !== "" && queryPairName(pair) !== send.name)
+	target.search = [...kept, `${send.name}=${encodeURIComponent(token)}`].join("&")
 	return target.href
 }
 
@@ -240,6 +273,9 @@ const decodedBasicSecrets = (header: string): ReadonlyArray<string> => {
 }
 
 export const sentSecrets = (send: CredentialSend, token: string): ReadonlyArray<string> => {
+	if (send.type === "query") {
+		return [token]
+	}
 	if (send.type === "path_prefix") {
 		return [token, filled(send.prefix, token)]
 	}
@@ -257,7 +293,7 @@ export const sendHeaders = (
 	send: CredentialSend,
 	token: string,
 ): ReadonlyArray<readonly [string, string]> => {
-	if (send.type === "path_prefix") {
+	if (send.type === "path_prefix" || send.type === "query") {
 		return []
 	}
 	if (send.type === "header") {

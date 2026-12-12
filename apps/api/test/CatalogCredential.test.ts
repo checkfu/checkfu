@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
+import stripeDefinition from "@checkfu/integrations/services/stripe"
+import type { ServiceDefinition } from "@checkfu/integrations/validate"
 import { checkCatalogCredential } from "../src/Connection/CatalogCredential.ts"
 
 const token = "integration-test-only"
@@ -48,6 +50,30 @@ describe("catalog credential checks", () => {
 				type: "static_secret",
 				scope: { match: "prefix", targets: ["https://api.telegram.org/"] },
 				send: { type: "path_prefix", prefix: "/bot{token}" },
+			},
+		})
+		expect(fetcher).toHaveBeenCalledTimes(1)
+	})
+
+	it("checks a credential a definition places in a query parameter", async () => {
+		const service = structuredClone(stripeDefinition) as ServiceDefinition
+		const surface = service.reference.surfaces.api as { accepts: ReadonlyArray<unknown> }
+		surface.accepts = [{ credential: "api_key", send: { query: "api_key" } }]
+		const fetcher = vi.fn<typeof fetch>(async (input) => {
+			const request = new Request(input)
+			expect(request.url).toBe(`https://api.stripe.com/v1/account?api_key=${token}`)
+			expect(request.headers.has("authorization")).toBe(false)
+			return Response.json({ object: "account", id: `acct_${token}` })
+		})
+		expect(
+			await checkCatalogCredential({ service, credential: "api_key", token }, fetcher),
+		).toEqual({
+			ok: true,
+			account: "acct_[redacted]",
+			auth: {
+				type: "static_secret",
+				scope: { match: "prefix", targets: ["https://api.stripe.com/"] },
+				send: { type: "query", name: "api_key" },
 			},
 		})
 		expect(fetcher).toHaveBeenCalledTimes(1)
