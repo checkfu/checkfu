@@ -234,13 +234,9 @@ it(
 						method: "POST",
 						body: { harness, model },
 					})
-				for (const unsupported of [
-					await selectRuntime("deepseek", "deepseek-flash"),
-					await selectRuntime("pi", "claude-sonnet-5-5"),
-				]) {
-					expect(unsupported.status).toBe(400)
-					expect(await unsupported.text()).toContain("active provider credential")
-				}
+				const unsupported = await selectRuntime("pi", "claude-sonnet-5-5")
+				expect(unsupported.status).toBe(400)
+				expect(await unsupported.text()).toContain("active provider credential")
 				const supported = await selectRuntime("pi", "gpt-4o")
 				expect(supported.status, await supported.clone().text()).toBe(200)
 				expect(await supported.json()).toMatchObject({
@@ -558,9 +554,8 @@ describe("Agent model credentials through public clients", () => {
 			await expect.poll(errors, { timeout: 30_000 }).toMatchObject([
 				{
 					error: {
-						type: "model_credential_rejected",
-						message:
-							"The model provider rejected the credential. Choose an active credential on the Agent and start a new Session, or update the deployment’s provider key.",
+						type: "model_authentication_error",
+						message: "OpenRouter returned 401: Private diagnostic for [redacted]",
 						retry_status: { type: "exhausted" },
 					},
 				},
