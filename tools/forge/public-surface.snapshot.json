@@ -15611,6 +15611,7 @@
 					"CheckfuOptions",
 					"CheckfuSdkError",
 					"ConnectorPermissionPolicy",
+					"ConnectSessionCreateParams",
 					"ContentBlock",
 					"CredentialAuth",
 					"CredentialCustody",
@@ -17298,6 +17299,7 @@
 					"CheckfuOperations",
 					"CheckfuSdkError",
 					"ConnectorPermissionPolicy",
+					"ConnectSessionCreateParams",
 					"ContentBlock",
 					"CredentialAuth",
 					"CredentialCustody",
@@ -18832,6 +18834,11 @@
 			"catalog.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/catalog/{catalog_id}",
+				"kind": "unary"
+			},
+			"connectSessions.create": {
+				"httpMethod": "POST",
+				"path": "/v1/connect_sessions",
 				"kind": "unary"
 			},
 			"environments.archive": {
@@ -21368,6 +21375,47 @@
 					"name": "catalog-id",
 					"aliases": [],
 					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu connect-sessions": {
+			"command": "checkfu connect-sessions",
+			"args": [],
+			"flags": []
+		},
+		"checkfu connect-sessions create": {
+			"command": "checkfu connect-sessions create",
+			"args": [],
+			"flags": [
+				{
+					"name": "end-user",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "expires-in",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "return-url",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "services",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "vault-id",
+					"aliases": [],
+					"required": false,
 					"type": "ID"
 				}
 			]
@@ -24742,6 +24790,13 @@
 				"method": "GET",
 				"path": "/v1/catalog",
 				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"connect_sessions_createConnectSession": {
+				"method": "POST",
+				"path": "/v1/connect_sessions",
+				"readOnly": false,
 				"idempotent": true,
 				"destructive": false
 			},

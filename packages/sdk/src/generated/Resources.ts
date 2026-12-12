@@ -623,6 +623,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"catalog", "get">,
 		EndpointJsonBody<"catalog", "get">
 	>
+	readonly "connectSessions.create": OperationShape<
+		EndpointParams<"connect_sessions", "create">,
+		EndpointQuery<"connect_sessions", "create">,
+		RequestBody<"connect_sessions", "create">,
+		EndpointSuccess<"connect_sessions", "create">,
+		EndpointJsonSuccess<"connect_sessions", "create">,
+		EndpointJsonBody<"connect_sessions", "create">
+	>
 	readonly "environments.archive": OperationShape<
 		EndpointParams<"environments", "archive">,
 		RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
@@ -4710,6 +4718,51 @@ export class EffectCatalogResource {
 								}),
 						),
 					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectConnectSessionsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a short-lived link for one end user. The page behind it asks for a service's key, checks it with the service and saves it into the vault. Your API key never reaches the browser. */
+	create(
+		params: RequestBody<"connect_sessions", "create">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"connect_sessions", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"connect_sessions", "create">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"connect_sessions", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"connect_sessions", "create">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"connect_sessions", "create">
+		| WithResponse<EndpointSuccess<"connect_sessions", "create">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("connectSessions.create", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.connectSessions.create",
+					"idempotent",
+					options,
+					() =>
+						this.#runtime.raw.connect_sessions.create({
+							payload: requestPayload("connect_sessions", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "connect_sessions", endpoint: "create" }),
+				),
 			),
 			options,
 		)
@@ -9865,6 +9918,7 @@ export class EffectResources {
 	readonly automations: EffectAutomationsResource
 	readonly budgets: EffectBudgetsResource
 	readonly catalog: EffectCatalogResource
+	readonly connectSessions: EffectConnectSessionsResource
 	readonly environments: EffectEnvironmentsResource
 	readonly files: EffectFilesResource
 	readonly inboundBindings: EffectInboundBindingsResource
@@ -9887,6 +9941,7 @@ export class EffectResources {
 		this.automations = new EffectAutomationsResource(runtime)
 		this.budgets = new EffectBudgetsResource(runtime)
 		this.catalog = new EffectCatalogResource(runtime)
+		this.connectSessions = new EffectConnectSessionsResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
@@ -11023,6 +11078,27 @@ export class CatalogResource {
 	): APIPromise<EndpointJsonResult<"catalog", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectCatalogResource(effectRuntime).retrieve(catalogId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
+export class ConnectSessionsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a short-lived link for one end user. The page behind it asks for a service's key, checks it with the service and saves it into the vault. Your API key never reaches the browser. */
+	create(
+		params: RequestBody<"connect_sessions", "create">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"connect_sessions", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectConnectSessionsResource(effectRuntime).create(params, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -12815,6 +12891,7 @@ export class PromiseResources {
 	readonly automations: AutomationsResource
 	readonly budgets: BudgetsResource
 	readonly catalog: CatalogResource
+	readonly connectSessions: ConnectSessionsResource
 	readonly environments: EnvironmentsResource
 	readonly files: FilesResource
 	readonly inboundBindings: InboundBindingsResource
@@ -12837,6 +12914,7 @@ export class PromiseResources {
 		this.automations = new AutomationsResource(runtime)
 		this.budgets = new BudgetsResource(runtime)
 		this.catalog = new CatalogResource(runtime)
+		this.connectSessions = new ConnectSessionsResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
 		this.files = new FilesResource(runtime)
 		this.inboundBindings = new InboundBindingsResource(runtime)

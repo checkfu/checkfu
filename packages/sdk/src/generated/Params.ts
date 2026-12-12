@@ -106,6 +106,8 @@ export type BudgetListParams = RelaxOptionalProps<EndpointQuery<"budgets", "list
 export type BudgetUpdateParams = RequestBody<"budgets", "update">
 /** Parameters for `catalog.list`. */
 export type CatalogListParams = RelaxOptionalProps<EndpointQuery<"catalog", "list">>
+/** Parameters for `connectSessions.create`. */
+export type ConnectSessionCreateParams = RequestBody<"connect_sessions", "create">
 /** Parameters for `environments.archive`. */
 export type EnvironmentArchiveParams = RelaxOptionalProps<EndpointQuery<"environments", "archive">>
 /** Parameters for `environments.create`. */
@@ -329,6 +331,7 @@ export interface ParamsByOperation {
 	readonly "budgets.list": BudgetListParams
 	readonly "budgets.update": BudgetUpdateParams
 	readonly "catalog.list": CatalogListParams
+	readonly "connectSessions.create": ConnectSessionCreateParams
 	readonly "environments.archive": EnvironmentArchiveParams
 	readonly "environments.create": EnvironmentCreateParams
 	readonly "environments.list": EnvironmentListParams

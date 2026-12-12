@@ -116391,7 +116391,17 @@
 					},
 					"required": true
 				},
-				"x-forge-skip": true
+				"x-forge-group-name": "connectSessions",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": {
+					"group": "connect_sessions",
+					"endpoint": "create"
+				},
+				"x-checkfu-mcp": {
+					"name": "connect_sessions_createConnectSession",
+					"destructive": false
+				},
+				"x-checkfu-idempotent": true
 			}
 		},
 		"/v1/connect/{token}": {

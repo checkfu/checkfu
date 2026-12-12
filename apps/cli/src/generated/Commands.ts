@@ -4404,6 +4404,95 @@ const catalogRetrieveCommand = CommandMake(
 	),
 )
 
+const connectSessionsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "connect-sessions create",
+	apiGroup: "connect_sessions",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "endUser",
+			flagName: "end-user",
+			wireName: "end_user",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "vaultId",
+			flagName: "vault-id",
+			wireName: "vault_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "services",
+			flagName: "services",
+			wireName: "services",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "returnUrl",
+			flagName: "return-url",
+			wireName: "return_url",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "expiresIn",
+			flagName: "expires-in",
+			wireName: "expires_in",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const connectSessionsCreateCommand = CommandMake(
+	"create",
+	{
+		endUser: FlagString("end-user").pipe(
+			FlagWithDescription(
+				"Your own identifier for the end user. Their vault is created when there is none. Send this or vault_id, not both.",
+			),
+			FlagOptional,
+		),
+		vaultId: FlagString("vault-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Vault the credential is saved into, instead of end_user"),
+			FlagOptional,
+		),
+		services: FlagString("services").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Catalog entry IDs the end user may connect. Each needs a checkable API credential. Defaults to every such curated entry. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		returnUrl: FlagString("return-url").pipe(
+			FlagWithDescription(
+				"Public HTTPS URL the browser is sent to after a credential is saved, with status=connected and service added to its query.",
+			),
+			FlagOptional,
+		),
+		expiresIn: FlagInt("expires-in").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Lifetime of the link in seconds (60 to 3600, default 900)."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(connectSessionsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a short-lived link for one end user. The page behind it asks for a service's key, checks it with the service and saves it into the vault. Your API key never reaches the browser. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const environmentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments archive",
 	apiGroup: "environments",
@@ -10369,6 +10458,7 @@ export const buildGeneratedResourceCommands = <
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CatalogExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const ConnectSessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -10401,6 +10491,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "automations:runs"?: AutomationsRunsExtras
 	readonly budgets?: BudgetsExtras
 	readonly catalog?: CatalogExtras
+	readonly "connect-sessions"?: ConnectSessionsExtras
 	readonly environments?: EnvironmentsExtras
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
@@ -10555,6 +10646,13 @@ export const buildGeneratedResourceCommands = <
 				catalogListCommand,
 				catalogRetrieveCommand,
 				...(extras?.["catalog"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("connect-sessions").pipe(
+			CommandWithDescription("Manage connect-sessions"),
+			CommandWithSubcommands([
+				connectSessionsCreateCommand,
+				...(extras?.["connect-sessions"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("environments").pipe(

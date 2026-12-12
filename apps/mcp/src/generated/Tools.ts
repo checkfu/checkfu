@@ -562,6 +562,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "connect_sessions_createConnectSession",
+		title: "Create a connect session",
+		description:
+			"Create a short-lived link for one end user. The page behind it asks for a service's key, checks it with the service and saves it into the vault. Your API key never reaches the browser.",
+		method: "POST",
+		path: "/v1/connect_sessions",
+		readOnly: false,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "environments_archiveEnvironment",
 		title: "Archive an environment",
 		description: "Archive an environment",

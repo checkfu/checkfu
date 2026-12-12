@@ -382,6 +382,12 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/catalog/{catalog_id}",
 			},
 			{
+				group: "connect-sessions",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/connect_sessions",
+			},
+			{
 				group: "environments",
 				name: "archive",
 				httpMethod: "POST",

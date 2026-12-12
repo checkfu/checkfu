@@ -339,6 +339,12 @@ assert.equal(endUserVault.vault.end_user, "cli-user-1")
 const sameEndUserVault = await run(["vaults", "upsert-by-end-user", "--end-user", "cli-user-1"])
 assert.equal(sameEndUserVault.created, false)
 assert.equal(sameEndUserVault.vault.id, endUserVault.vault.id)
+const connectSession = await run(
+	["connect-sessions", "create", "--end-user", "cli-user-1", "--expires-in", "60"],
+	{ services: ["stripe"] },
+)
+assert.equal(connectSession.vault_id, endUserVault.vault.id)
+assert.ok(connectSession.url.endsWith(`/v1/connect/${connectSession.token}`))
 await run(["vaults", "delete", "--vault-id", endUserVault.vault.id])
 const credential = await run(["vaults:credentials", "create", ...vaultId], {
 	display_name: "Example credential",

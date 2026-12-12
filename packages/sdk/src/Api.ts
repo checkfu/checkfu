@@ -7412,7 +7412,13 @@ const ConnectSessions = HttpApiGroup.make("connect_sessions")
 				OpenApi.Description,
 				"Create a short-lived link for one end user. The page behind it asks for a service's key, checks it with the service and saves it into the vault. Your API key never reaches the browser.",
 			)
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "connectSessions",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "connect_sessions", endpoint: "create" },
+				"x-checkfu-mcp": { name: "connect_sessions_createConnectSession", destructive: false },
+				"x-checkfu-idempotent": true,
+			}),
 	)
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
