@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest"
 import {
 	MAX_CACHED_BLOB_BYTES,
 	MAX_R2_CONCURRENCY,
+	MAX_TREE_ENTRIES_BYTES,
+	RepoCommitMissingBlobs,
+	RepoTreeTooLarge,
 	environmentSeedDepCacheKey,
 	lineageBlobKey,
 	makeRepoStore,
 	sessionDepCacheKey,
+	sha256BytesHex,
 } from "../src/Repo/RepoStore.ts"
 import type { RepoR2Port } from "../src/Repo/RepoStore.ts"
 import { REPO_MIGRATIONS } from "../src/Repo/RepoMigrations.ts"
@@ -271,6 +275,113 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 				{ path: "src/app.ts", line: 1, text: "export const needle = 1" },
 			])
 			expect(full.wakeContainerRecommended).toBe(false)
+		} finally {
+			close()
+		}
+	})
+
+	it("refuses a commit whose tree names content the store does not hold, and leaves the ref restorable", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		let clock = 20_000
+		try {
+			const store = makeRepoStore(sql, r2.port, { now: () => clock })
+			store.ensureLineage("t_acme", "lin_integrity")
+			const encoder = new TextEncoder()
+
+			const first = await store.applyFileChanges({
+				refName: "refs/heads/main",
+				author: "agent",
+				message: "first",
+				writes: [{ path: "kept.txt", bytes: encoder.encode("kept") }],
+			})
+			const kept = store.entriesOfRef("refs/heads/main")[0]!
+
+			// A tree may be created before its blobs arrive, but it cannot become a ref's head.
+			const lateBytes = encoder.encode("uploaded after the first attempt")
+			const lateSha = await sha256BytesHex(lateBytes)
+			const absent = ["e".repeat(64), "c".repeat(64), "a".repeat(64), "d".repeat(64)]
+			const treeId = await store.createTree([
+				kept,
+				{ path: "late.txt", sha256: lateSha, size: lateBytes.byteLength, mode: 0o644 },
+				...absent.map((sha256, i) => ({ path: `absent/${i}`, sha256, size: 1, mode: 0o644 })),
+				{ path: "absent/again", sha256: absent[0]!, size: 1, mode: 0o644 },
+			])
+			clock += 10
+			const refused = await store
+				.commitRef({ refName: "refs/heads/main", treeId, author: "agent", message: "bad" })
+				.catch((error: unknown) => error)
+			expect(refused).toBeInstanceOf(RepoCommitMissingBlobs)
+			// Each missing digest counts once; the error lists the lowest three.
+			const firstMissing = [...absent, lateSha].toSorted().slice(0, 3)
+			expect(refused).toMatchObject({ treeId, missingCount: 5, firstMissing })
+			expect((refused as Error).message).toContain("5 blobs")
+			expect((refused as Error).message).toContain(firstMissing.join(", "))
+
+			// The ref did not move, no commit was recorded, and the previous state still restores.
+			expect(store.getRef("refs/heads/main")?.commitId).toBe(first.commit.commitId)
+			expect(store.listCommitHistory("refs/heads/main")).toHaveLength(1)
+			const restored = await store.readFileAtRef("refs/heads/main", "kept.txt")
+			expect(new TextDecoder().decode(restored!.bytes)).toBe("kept")
+
+			// Once every named blob is uploaded, a tree of the same shape commits and reads back.
+			await store.putBlob(lateBytes, lateSha)
+			const completeTree = await store.createTree([
+				kept,
+				{ path: "late.txt", sha256: lateSha, size: lateBytes.byteLength, mode: 0o644 },
+			])
+			const second = await store.commitRef({
+				refName: "refs/heads/main",
+				treeId: completeTree,
+				author: "agent",
+				message: "good",
+				expectedParentId: first.commit.commitId,
+			})
+			expect(store.getRef("refs/heads/main")?.commitId).toBe(second.commit.commitId)
+			const late = await store.readFileAtRef("refs/heads/main", "late.txt")
+			expect(late?.bytes).toEqual(lateBytes)
+
+			// A blob held only in R2 (flushed, then evicted from SQLite) still counts as present.
+			await store.flushR2Outbox(clock + 100)
+			store.pruneBlobCache(0)
+			expect(store.sqliteCacheBytes()).toBe(0)
+			clock += 10
+			const third = await store.commitRef({
+				refName: "refs/heads/main",
+				treeId: completeTree,
+				author: "agent",
+				message: "from r2",
+			})
+			expect(third.commit.parentId).toBe(second.commit.commitId)
+		} finally {
+			close()
+		}
+	})
+
+	it("refuses a tree too large for one SQLite row with an error naming the limit and entry count", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeRepoStore(sql, makeMemoryR2().port)
+			store.ensureLineage("t_acme", "lin_wide")
+			const stored = await store.putBlob(new TextEncoder().encode("x"))
+			const entryCount = 20_000
+			const entries = Array.from({ length: entryCount }, (_, i) => ({
+				path: `packages/some-package/node_modules/dependency/lib/file-${String(i).padStart(8, "0")}.js`,
+				sha256: stored.sha256,
+				size: stored.size,
+				mode: 0o644,
+			}))
+
+			const refused = await store.createTree(entries).catch((error: unknown) => error)
+			expect(refused).toBeInstanceOf(RepoTreeTooLarge)
+			expect(refused).toMatchObject({ entryCount, limitBytes: MAX_TREE_ENTRIES_BYTES })
+			expect((refused as RepoTreeTooLarge).entriesBytes).toBeGreaterThan(MAX_TREE_ENTRIES_BYTES)
+			expect((refused as Error).message).toContain(`${entryCount} entries`)
+			expect((refused as Error).message).toContain(`${MAX_TREE_ENTRIES_BYTES}-byte`)
+
+			// A tree under the limit is unaffected.
+			const treeId = await store.createTree(entries.slice(0, 1000))
+			expect(store.getTree(treeId)).toHaveLength(1000)
 		} finally {
 			close()
 		}
