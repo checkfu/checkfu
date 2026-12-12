@@ -1022,7 +1022,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+								"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 							},
 							"configs": {
 								"type": "array",
@@ -1042,6 +1042,7 @@
 												"bash",
 												"copy_file",
 												"save_artifact",
+												"send_channel_message",
 												"codemode"
 											]
 										},
@@ -1064,7 +1065,7 @@
 									"required": ["name"],
 									"additionalProperties": false
 								},
-								"maxItems": 11
+								"maxItems": 12
 							}
 						},
 						"required": ["type"],

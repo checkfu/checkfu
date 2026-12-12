@@ -521,6 +521,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "inbound-channels",
+				name: "list-conversations",
+				httpMethod: "GET",
+				path: "/v1/inbound_channels/{channel_id}/conversations",
+			},
+			{
+				group: "inbound-channels",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/inbound_channels/{channel_id}",
@@ -530,6 +536,12 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "revoke",
 				httpMethod: "DELETE",
 				path: "/v1/inbound_channels/{channel_id}",
+			},
+			{
+				group: "inbound-channels",
+				name: "send-message",
+				httpMethod: "POST",
+				path: "/v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages",
 			},
 			{
 				group: "memory-stores",

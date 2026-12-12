@@ -11,6 +11,7 @@ export const BUILTIN_TOOL_NAMES = [
 	"bash",
 	"copy_file",
 	"save_artifact",
+	"send_channel_message",
 	"codemode",
 ] as const
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number]
@@ -44,18 +45,25 @@ export type BuiltinTools = typeof BuiltinTools.Type
 
 export type BuiltinPermission = "allow" | "ask"
 
+// It reaches people, so it asks unless a policy allows it.
+const CHANNEL_MESSAGE_TOOL = "send_channel_message"
+
 export const builtinPermission = (
 	config: BuiltinTools | undefined,
 	name: string,
 ): BuiltinPermission | null => {
-	if (config === undefined || !isBuiltinToolName(name)) {
+	if (!isBuiltinToolName(name)) {
 		return "allow"
 	}
-	const named = config.tools?.[name]
-	if ((named?.enabled ?? config.default?.enabled) === false) {
+	const named = config?.tools?.[name]
+	if ((named?.enabled ?? config?.default?.enabled) === false) {
 		return null
 	}
-	return (named?.policy ?? config.default?.policy) === "always_ask" ? "ask" : "allow"
+	const policy =
+		named?.policy ??
+		config?.default?.policy ??
+		(name === CHANNEL_MESSAGE_TOOL ? "always_ask" : "always_allow")
+	return policy === "always_ask" ? "ask" : "allow"
 }
 
 export const disabledBuiltinTools = (config: BuiltinTools): ReadonlyArray<BuiltinToolName> =>
@@ -65,6 +73,6 @@ export const builtinToolOf = (
 	config: BuiltinTools | undefined,
 	name: string,
 ): { readonly server: string; readonly tool: string; readonly permission: "ask" } | undefined =>
-	config !== undefined && isBuiltinToolName(name) && builtinPermission(config, name) === "ask"
+	isBuiltinToolName(name) && builtinPermission(config, name) === "ask"
 		? { server: BUILTIN_TOOL_SERVER, tool: name, permission: "ask" }
 		: undefined

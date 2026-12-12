@@ -1,0 +1,92 @@
+import { ChannelConversationId } from "@checkfu/sdk/Api"
+import { DEFAULT_WORKSPACE_ID, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { SentChannelMessage } from "../Workspace/ChannelMessageTool.ts"
+import { conversationChannel, InboundChannels } from "./InboundChannels.ts"
+
+const isSessionId = Schema.is(SessionId)
+const isConversationId = Schema.is(ChannelConversationId)
+
+const refused = (message: string): SentChannelMessage => ({ ok: false, message })
+
+export const sessionChannelMessage = (
+	sessionId: string,
+	turn: number,
+	conversationId: string,
+	text: string,
+) =>
+	Effect.gen(function* () {
+		const channels = yield* InboundChannels
+		if (channels === null) {
+			return refused("Channels are unavailable on this deployment.")
+		}
+		if (!isSessionId(sessionId) || (conversationId !== "" && !isConversationId(conversationId))) {
+			return refused("conversation_id must be a chc_ ID the channel issued.")
+		}
+		const sessions = yield* SessionClient
+		const stub = sessions.forSession(sessionId)
+		const state = yield* stub.getState()
+		const details = yield* stub.getDetails()
+		if (details.deleted || details.archived || state.status === "terminated") {
+			return refused("The session has ended.")
+		}
+		if (state.status !== "running" || state.turn !== turn || details.interrupted) {
+			return refused("The turn is no longer running.")
+		}
+		const target =
+			conversationId === ""
+				? decodeSessionExtendedContext(details.system_context_json).channel_conversation
+				: conversationId
+		if (target === undefined) {
+			return refused(
+				"This session did not start from a channel conversation. Pass the conversation_id of one.",
+			)
+		}
+		const meta = yield* stub.getMeta()
+		const workspace =
+			meta.tenantId === ""
+				? (yield* (yield* TenantClient).resolveSessionWorkspace(sessionId)) || DEFAULT_WORKSPACE_ID
+				: meta.tenantId
+		const sent = yield* channels.send(
+			conversationChannel(target),
+			WorkspaceId.make(workspace),
+			target,
+			text,
+			meta.agentId,
+		)
+		switch (sent.status) {
+			case "sent":
+				return { ok: true, id: sent.id, conversation_id: target } satisfies SentChannelMessage
+			case "unrelated":
+				return refused(
+					"That conversation belongs to a channel bound to another agent, so this session cannot post to it.",
+				)
+			case "too_long":
+				return refused(
+					`The message is longer than the ${sent.limit} characters this channel accepts.`,
+				)
+			case "rate_limited":
+				return refused(
+					"This conversation has had too many messages in the last minute. Send fewer, longer messages.",
+				)
+			case "unavailable":
+				return refused("The channel's credential is unavailable; try again later.")
+			case "refused":
+				return refused(
+					"The channel refused the message or could not be reached. The bot may have been removed from the conversation.",
+				)
+			default:
+				return refused("No stored conversation has that ID.")
+		}
+	}).pipe(
+		Effect.catchCause((cause) =>
+			Effect.andThen(
+				Effect.logError("Sending a channel message failed", cause),
+				Effect.succeed(refused("Sending the message failed; try again.")),
+			),
+		),
+	)

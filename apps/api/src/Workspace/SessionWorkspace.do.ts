@@ -95,6 +95,7 @@ import type {
 } from "./WorkspaceStorageProxy.ts"
 import {
 	ARTIFACT_TOOL,
+	CHANNEL_MESSAGE_TOOL,
 	BASH_SECONDS,
 	BASH_TOOL,
 	COPY_FILE_TOOL,
@@ -925,6 +926,18 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						} catch (error) {
 							return failed(messageOf(error))
 						}
+					}
+					if (call.name === CHANNEL_MESSAGE_TOOL.name) {
+						const { sendChannelMessage } = await import("./ChannelMessageTool.ts")
+						return sendChannelMessage(call.arguments, (conversationId, text) =>
+							askApi(api.sessionChannelMessage(sessionId, turn, conversationId, text), { signal }),
+						).catch((error: unknown) =>
+							failed(
+								signal.aborted
+									? "The turn was interrupted while sending the message. It may have been sent."
+									: messageOf(error),
+							),
+						)
 					}
 					if (call.name === ARTIFACT_TOOL.name) {
 						const { saveArtifact } = await import("./ArtifactTool.ts")

@@ -14391,7 +14391,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 															},
 															"configs": {
 																"type": "array",
@@ -14411,6 +14411,7 @@
 																				"bash",
 																				"copy_file",
 																				"save_artifact",
+																				"send_channel_message",
 																				"codemode"
 																			]
 																		},
@@ -14433,7 +14434,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 11
+																"maxItems": 12
 															}
 														},
 														"required": ["type"],
@@ -16142,7 +16143,7 @@
 																}
 															},
 															"additionalProperties": false,
-															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 														},
 														"configs": {
 															"type": "array",
@@ -16162,6 +16163,7 @@
 																			"bash",
 																			"copy_file",
 																			"save_artifact",
+																			"send_channel_message",
 																			"codemode"
 																		]
 																	},
@@ -16184,7 +16186,7 @@
 																"required": ["name"],
 																"additionalProperties": false
 															},
-															"maxItems": 11
+															"maxItems": 12
 														}
 													},
 													"required": ["type"],
@@ -17212,7 +17214,7 @@
 																				}
 																			},
 																			"additionalProperties": false,
-																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																		},
 																		"configs": {
 																			"type": "array",
@@ -17232,6 +17234,7 @@
 																							"bash",
 																							"copy_file",
 																							"save_artifact",
+																							"send_channel_message",
 																							"codemode"
 																						]
 																					},
@@ -17254,7 +17257,7 @@
 																				"required": ["name"],
 																				"additionalProperties": false
 																			},
-																			"maxItems": 11
+																			"maxItems": 12
 																		}
 																	},
 																	"required": ["type"],
@@ -18659,7 +18662,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 															},
 															"configs": {
 																"type": "array",
@@ -18679,6 +18682,7 @@
 																				"bash",
 																				"copy_file",
 																				"save_artifact",
+																				"send_channel_message",
 																				"codemode"
 																			]
 																		},
@@ -18701,7 +18705,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 11
+																"maxItems": 12
 															}
 														},
 														"required": ["type"],
@@ -20077,7 +20081,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 															},
 															"configs": {
 																"type": "array",
@@ -20097,6 +20101,7 @@
 																				"bash",
 																				"copy_file",
 																				"save_artifact",
+																				"send_channel_message",
 																				"codemode"
 																			]
 																		},
@@ -20119,7 +20124,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 11
+																"maxItems": 12
 															}
 														},
 														"required": ["type"],
@@ -21848,7 +21853,7 @@
 																}
 															},
 															"additionalProperties": false,
-															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 														},
 														"configs": {
 															"type": "array",
@@ -21868,6 +21873,7 @@
 																			"bash",
 																			"copy_file",
 																			"save_artifact",
+																			"send_channel_message",
 																			"codemode"
 																		]
 																	},
@@ -21890,7 +21896,7 @@
 																"required": ["name"],
 																"additionalProperties": false
 															},
-															"maxItems": 11
+															"maxItems": 12
 														}
 													},
 													"required": ["type"],
@@ -22888,7 +22894,7 @@
 																				}
 																			},
 																			"additionalProperties": false,
-																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																		},
 																		"configs": {
 																			"type": "array",
@@ -22908,6 +22914,7 @@
 																							"bash",
 																							"copy_file",
 																							"save_artifact",
+																							"send_channel_message",
 																							"codemode"
 																						]
 																					},
@@ -22930,7 +22937,7 @@
 																				"required": ["name"],
 																				"additionalProperties": false
 																			},
-																			"maxItems": 11
+																			"maxItems": 12
 																		}
 																	},
 																	"required": ["type"],
@@ -24337,7 +24344,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 															},
 															"configs": {
 																"type": "array",
@@ -24357,6 +24364,7 @@
 																				"bash",
 																				"copy_file",
 																				"save_artifact",
+																				"send_channel_message",
 																				"codemode"
 																			]
 																		},
@@ -24379,7 +24387,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 11
+																"maxItems": 12
 															}
 														},
 														"required": ["type"],
@@ -39769,6 +39777,1096 @@
 				"x-checkfu-mcp": false
 			}
 		},
+		"/v1/inbound_channels/{channel_id}/conversations": {
+			"get": {
+				"tags": ["inbound_channels"],
+				"operationId": "inbound_channels.list_conversations",
+				"parameters": [
+					{
+						"name": "channel_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"pattern": "^inc_[0-9a-f]{24}$"
+						},
+						"required": true
+					},
+					{
+						"name": "page",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^chc_[0-9a-f]{48}$"
+						},
+						"required": false
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^(?:[1-9]\\d?|100)$",
+							"description": "Maximum number of results to return (1-100, default 50)"
+						},
+						"required": false
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["channel_conversation"]
+													},
+													"id": {
+														"type": "string",
+														"pattern": "^chc_[0-9a-f]{48}$"
+													},
+													"channel_id": {
+														"type": "string",
+														"pattern": "^inc_[0-9a-f]{24}$"
+													},
+													"kind": {
+														"type": "string",
+														"enum": ["direct", "shared"],
+														"description": "direct for a one-to-one conversation, shared for a group or channel."
+													},
+													"session_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256,
+														"description": "The session the conversation's messages go to."
+													},
+													"last_activity_at": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"type",
+													"id",
+													"channel_id",
+													"kind",
+													"session_id",
+													"last_activity_at"
+												],
+												"additionalProperties": false
+											}
+										},
+										"next_page": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Token for the next page, or null when there are no more results."
+										}
+									},
+									"required": ["data", "next_page"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "List the conversations the channel stored from verified deliveries, in ID order. Only these can receive a message the agent or the API starts.",
+				"summary": "List a channel's conversations",
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "listConversations",
+				"x-checkfu-endpoint": {
+					"group": "inbound_channels",
+					"endpoint": "list_conversations"
+				},
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					"intQueryParams": {
+						"limit": {
+							"min": 1,
+							"max": 100,
+							"metavar": "N"
+						}
+					}
+				}
+			}
+		},
+		"/v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages": {
+			"post": {
+				"tags": ["inbound_channels"],
+				"operationId": "inbound_channels.send_message",
+				"parameters": [
+					{
+						"name": "channel_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"pattern": "^inc_[0-9a-f]{24}$"
+						},
+						"required": true
+					},
+					{
+						"name": "conversation_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"pattern": "^chc_[0-9a-f]{48}$"
+						},
+						"required": true
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"201": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["channel_message"]
+										},
+										"id": {
+											"type": "string",
+											"pattern": "^chm_[0-9a-f]{24}$"
+										},
+										"conversation_id": {
+											"type": "string",
+											"pattern": "^chc_[0-9a-f]{48}$"
+										},
+										"created_at": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "id", "conversation_id", "created_at"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["permission_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["payload_too_large"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["unsupported_media_type"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Post a message to a conversation the channel stored, without a message from it first. The address is the one the vendor's verified delivery named; no field takes another. Each conversation accepts a few messages a minute, and a refusal by the vendor, such as when the bot was removed, answers 409.",
+				"summary": "Send a message to a channel conversation",
+				"requestBody": {
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"text": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 16384,
+										"description": "The message. It must also fit the channel's own length limit; a longer one is refused, not cut."
+									}
+								},
+								"required": ["text"],
+								"additionalProperties": false
+							}
+						}
+					},
+					"required": true
+				},
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "sendMessage",
+				"x-checkfu-endpoint": {
+					"group": "inbound_channels",
+					"endpoint": "send_message"
+				},
+				"x-checkfu-mcp": false
+			}
+		},
 		"/v1/incoming/{binding_id}/{kind}/{nonce}": {
 			"post": {
 				"tags": ["inbound_deliveries"],
@@ -47129,7 +48227,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -47149,6 +48247,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -47171,7 +48270,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -48208,7 +49307,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -48228,6 +49327,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -48250,7 +49350,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -50240,7 +51340,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -50260,6 +51360,7 @@
 																									"bash",
 																									"copy_file",
 																									"save_artifact",
+																									"send_channel_message",
 																									"codemode"
 																								]
 																							},
@@ -50282,7 +51383,7 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 11
+																					"maxItems": 12
 																				}
 																			},
 																			"required": ["type"],
@@ -51778,7 +52879,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -51798,6 +52899,7 @@
 																									"bash",
 																									"copy_file",
 																									"save_artifact",
+																									"send_channel_message",
 																									"codemode"
 																								]
 																							},
@@ -51820,7 +52922,7 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 11
+																					"maxItems": 12
 																				}
 																			},
 																			"required": ["type"],
@@ -52864,7 +53966,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -52884,6 +53986,7 @@
 																									"bash",
 																									"copy_file",
 																									"save_artifact",
+																									"send_channel_message",
 																									"codemode"
 																								]
 																							},
@@ -52906,7 +54009,7 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 11
+																					"maxItems": 12
 																				}
 																			},
 																			"required": ["type"],
@@ -54599,7 +55702,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -54619,6 +55722,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -54641,7 +55745,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -55678,7 +56782,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -55698,6 +56802,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -55720,7 +56825,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -57367,7 +58472,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -57387,6 +58492,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -57409,7 +58515,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -58446,7 +59552,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -58466,6 +59572,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -58488,7 +59595,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -60442,7 +61549,7 @@
 																		}
 																	},
 																	"additionalProperties": false,
-																	"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																	"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																},
 																"configs": {
 																	"type": "array",
@@ -60462,6 +61569,7 @@
 																					"bash",
 																					"copy_file",
 																					"save_artifact",
+																					"send_channel_message",
 																					"codemode"
 																				]
 																			},
@@ -60484,7 +61592,7 @@
 																		"required": ["name"],
 																		"additionalProperties": false
 																	},
-																	"maxItems": 11
+																	"maxItems": 12
 																}
 															},
 															"required": ["type"],
@@ -61855,7 +62963,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -61875,6 +62983,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -61897,7 +63006,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -62934,7 +64043,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -62954,6 +64063,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -62976,7 +64086,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -66418,7 +67528,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -66438,6 +67548,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -66460,7 +67571,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -67497,7 +68608,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -67517,6 +68628,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -67539,7 +68651,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -69316,7 +70428,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -69336,6 +70448,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -69358,7 +70471,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],
@@ -70395,7 +71508,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -70415,6 +71528,7 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"send_channel_message",
 																						"codemode"
 																					]
 																				},
@@ -70437,7 +71551,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 11
+																		"maxItems": 12
 																	}
 																},
 																"required": ["type"],

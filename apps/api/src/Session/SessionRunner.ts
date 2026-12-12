@@ -1950,6 +1950,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				machine_credentials: input.machine_credentials,
 				vault_ids: input.vault_ids,
 				...(input.automation_run === undefined ? {} : { automation_run: input.automation_run }),
+				...(input.channel_conversation === undefined
+					? {}
+					: { channel_conversation: input.channel_conversation }),
 				...(unattended === undefined ? {} : { unattended }),
 				...(input.model_spend_limit_micro_usd === undefined
 					? {}

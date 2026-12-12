@@ -43,6 +43,7 @@ import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegis
 import { VaultCustodySettlerLive } from "./Connection/VaultCustodySettler.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
 import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
+import { sessionChannelMessage } from "./Incoming/SessionChannelMessages.ts"
 import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
@@ -626,5 +627,12 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionFileSave(...args))),
 		sessionArtifactSave: (...args) =>
 			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSave(...args))),
+		sessionChannelMessage: (...args) =>
+			fromHarness(
+				sessionChannelMessage(...args).pipe(
+					Effect.provide(services),
+					Effect.provideService(RuntimeContext, runtime),
+				),
+			),
 	} satisfies Parameters<typeof ApiWorker.of>[0]
 })

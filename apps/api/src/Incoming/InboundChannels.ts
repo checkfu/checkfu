@@ -53,7 +53,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
-import { idempotentCommandId, idempotentId } from "../Http/HttpHelpers.ts"
+import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../Http/HttpHelpers.ts"
 import { queuedImagesTooLarge } from "../Http/MessageImages.ts"
 import { makeSessionInputs } from "../Http/SessionInputs.ts"
 import type { ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
@@ -137,6 +137,19 @@ interface Service {
 		headers: Readonly<Record<string, string>>,
 		bytes: Uint8Array,
 	) => Effect.Effect<ChannelReply>
+	readonly conversations: (
+		id: string,
+		workspace: WorkspaceId,
+		after: string | undefined,
+		limit: number,
+	) => Effect.Effect<ConversationPage | null>
+	readonly send: (
+		id: string,
+		workspace: WorkspaceId,
+		conversationId: string,
+		text: string,
+		agentId: string | null,
+	) => Effect.Effect<ChannelSend>
 }
 
 export const InboundChannels = Context.Reference<Service | null>(
@@ -200,12 +213,43 @@ interface DeliveryJob {
 	readonly file?: ChannelImageRequest
 	readonly image?: MessageImage | null
 	readonly address?: ChannelAddress
+	readonly kind?: "direct" | "shared"
 }
 
 interface ResourceDeliveryJob {
 	readonly resourceId: string
 	readonly subscriptionId: string
 	readonly receivedAt: number
+}
+
+interface Conversation {
+	readonly id: string
+	readonly thread: string
+	readonly kind: "direct" | "shared"
+	readonly session: SessionId
+	readonly lastActivityAt: number
+	readonly address?: ChannelAddress
+}
+
+interface ConversationPage {
+	readonly data: ReadonlyArray<{
+		readonly id: string
+		readonly kind: "direct" | "shared"
+		readonly session_id: string
+		readonly last_activity_at: number
+	}>
+	readonly next: string | null
+}
+
+type ChannelSend =
+	| { readonly status: "sent"; readonly id: string; readonly createdAt: number }
+	| { readonly status: "rate_limited"; readonly retryAt: number }
+	| { readonly status: "too_long"; readonly limit: number }
+	| { readonly status: "not_found" | "unrelated" | "unavailable" | "refused" }
+
+interface SendWindow {
+	readonly start: number
+	readonly count: number
 }
 
 interface ReplyJob {
@@ -244,6 +288,21 @@ const seenKey = (deliveryId: string) => `received:${deliveryId}`
 const verificationTokenScope = (id: string) => `channel-verification:${id}`
 const resourceKey = (id: string) => `resource-delivery:${id}`
 const replySigningScope = (id: string) => `channel-reply-signing:${id}`
+const CONVERSATION = "conversation:"
+const conversationKey = (id: string) => `${CONVERSATION}${id}`
+const sendWindowKey = (id: string) => `send-window:${id}`
+// Five messages a minute per conversation stops a runaway loop and leaves room for a real report.
+const SEND_WINDOW_MS = 60_000
+const SEND_WINDOW_LIMIT = 5
+
+/** The inbound channel a conversation ID was issued under. */
+export const conversationChannel = (conversationId: string) => `inc_${conversationId.slice(4, 28)}`
+
+const conversationIdOf = (digest: Digest.Digest["Service"], channelId: string, thread: string) =>
+	Effect.map(
+		sha256Json(digest, ["channel-conversation", channelId, thread]),
+		(hash) => `chc_${channelId.slice(4)}${hash.slice(0, 24)}`,
+	)
 
 function canonicalStandardKey(secret: string): string | null {
 	if (!secret.startsWith(WEBHOOK_SECRET_PREFIX)) {
@@ -719,6 +778,10 @@ const channelObject = Effect.gen(function* () {
 								() => [],
 							)
 						: []
+				const conversation =
+					job.kind === undefined
+						? undefined
+						: yield* conversationIdOf(digest, owned.channel.id, job.thread)
 				const opened = yield* sessionRunner
 					.openSession({
 						session_id: session,
@@ -734,9 +797,94 @@ const channelObject = Effect.gen(function* () {
 						mcp_server_credentials: mcpServerCredentials,
 						machine_credentials: machineCredentials,
 						vault_ids: [...owned.sessionInputs.vault_ids],
+						...(conversation === undefined ? {} : { channel_conversation: conversation }),
 					})
 					.pipe(Effect.option)
 				return Option.isSome(opened) ? session : ("retry" as const)
+			})
+
+			const replyRoute = (owned: Binding) => {
+				const source = channelSource(owned)
+				const catalog = typeof source === "string" ? catalogChannel(source) : undefined
+				const form = formAddress(owned.channel)
+				const transport =
+					form === null || source === undefined ? null : formMessageTransport(source)
+				const maxReplyCharacters =
+					transport?.maxReplyCharacters ??
+					(owned.resource === undefined ? undefined : 16_384) ??
+					(typeof source === "string"
+						? catalog?.channel.maxReplyCharacters
+						: source?.surfaces?.channel?.maxReplyCharacters)
+				return source === undefined || maxReplyCharacters === undefined
+					? null
+					: { source, catalog, form, maxReplyCharacters }
+			}
+
+			const deliverText = Effect.fnUntraced(function* (
+				owned: Binding,
+				{ source, catalog, form }: NonNullable<ReturnType<typeof replyRoute>>,
+				thread: string,
+				address: ChannelAddress | undefined,
+				text: string,
+				key: string,
+				replyScope: ReadonlyArray<unknown>,
+			) {
+				const resource = owned.resource
+				const shared =
+					owned.channel.identity_id !== undefined &&
+					catalog?.surface.shared_conversation !== undefined
+				const keyed =
+					(typeof source === "string" ? catalog?.surface : source.reference.surfaces.channel)?.reply
+						.idempotency_key === true
+				const replyId =
+					keyed || owned.sealedReplySigningSecret !== undefined
+						? yield* idempotentId(digest, "reply", replyScope)
+						: undefined
+				const replySignature =
+					owned.sealedReplySigningSecret === undefined || replyId === undefined
+						? undefined
+						: {
+								secret: yield* secrets.open(
+									replySigningScope(owned.channel.id),
+									owned.sealedReplySigningSecret,
+								),
+								id: replyId,
+								timestampSeconds: Math.floor((yield* Clock.currentTimeMillis) / 1000),
+							}
+				return yield* address !== undefined && typeof source === "string"
+					? replyWithBearer(owned, source, address, text, key)
+					: resource !== undefined
+						? vault.resource.reply(
+								owned,
+								source,
+								thread,
+								{
+									inputs: resource.config.inputs,
+									tenant: resource.config.tenant,
+									sender: owned.channel.bot_user_id,
+								},
+								text,
+								key,
+							)
+						: form !== null
+							? vault.replyForm(owned, source, form, owned.channel.space, text, key)
+							: vault.reply(
+									owned,
+									source,
+									{
+										space: owned.channel.space,
+										thread: owned.channel.identity_id === undefined ? thread : null,
+										...(owned.channel.identity_id === undefined ||
+										(!shared && catalog?.surface.signed_conversation === undefined)
+											? {}
+											: { route: owned.channel.identity_id }),
+									},
+									text,
+									key,
+									shared ? owned.channel.bot_user_id : undefined,
+									replySignature,
+									replyId,
+								)
 			})
 
 			const runReply = Effect.fnUntraced(function* (key: string) {
@@ -758,21 +906,8 @@ const channelObject = Effect.gen(function* () {
 					yield* storage.delete(key)
 					return
 				}
-				const source = channelSource(owned)
-				const catalog = typeof source === "string" ? catalogChannel(source) : undefined
-				const shared =
-					owned.channel.identity_id !== undefined &&
-					catalog?.surface.shared_conversation !== undefined
-				const form = formAddress(owned.channel)
-				const transport =
-					form === null || source === undefined ? null : formMessageTransport(source)
-				const maxReplyCharacters =
-					transport?.maxReplyCharacters ??
-					(owned.resource === undefined ? undefined : 16_384) ??
-					(typeof source === "string"
-						? catalog?.channel.maxReplyCharacters
-						: source?.surfaces?.channel?.maxReplyCharacters)
-				if (source === undefined || maxReplyCharacters === undefined) {
+				const route = replyRoute(owned)
+				if (route === null) {
 					yield* storage.delete(key)
 					return
 				}
@@ -792,65 +927,15 @@ const channelObject = Effect.gen(function* () {
 				}
 				// Keep this durable fence before an external POST whose receipt can be lost.
 				yield* storage.put(key, { ...job, state: "sending" })
-				const keyed =
-					(typeof source === "string" ? catalog?.surface : source.reference.surfaces.channel)?.reply
-						.idempotency_key === true
-				const replyId =
-					keyed || owned.sealedReplySigningSecret !== undefined
-						? yield* idempotentId(digest, "reply", [owned.channel.id, job.session, job.turn])
-						: undefined
-				const replySignature =
-					owned.sealedReplySigningSecret === undefined || replyId === undefined
-						? undefined
-						: {
-								secret: yield* secrets.open(
-									replySigningScope(owned.channel.id),
-									owned.sealedReplySigningSecret,
-								),
-								id: replyId,
-								timestampSeconds: Math.floor((yield* Clock.currentTimeMillis) / 1000),
-							}
-				const sent = yield* job.address !== undefined && typeof source === "string"
-					? replyWithBearer(owned, source, job.address, truncateText(text, maxReplyCharacters), key)
-					: resource !== undefined
-						? vault.resource.reply(
-								owned,
-								source,
-								job.thread,
-								{
-									inputs: resource.config.inputs,
-									tenant: resource.config.tenant,
-									sender: owned.channel.bot_user_id,
-								},
-								truncateText(text, maxReplyCharacters),
-								key,
-							)
-						: form !== null
-							? vault.replyForm(
-									owned,
-									source,
-									form,
-									owned.channel.space,
-									truncateText(text, maxReplyCharacters),
-									key,
-								)
-							: vault.reply(
-									owned,
-									source,
-									{
-										space: owned.channel.space,
-										thread: owned.channel.identity_id === undefined ? job.thread : null,
-										...(owned.channel.identity_id === undefined ||
-										(!shared && catalog?.surface.signed_conversation === undefined)
-											? {}
-											: { route: owned.channel.identity_id }),
-									},
-									truncateText(text, maxReplyCharacters),
-									key,
-									shared ? owned.channel.bot_user_id : undefined,
-									replySignature,
-									replyId,
-								)
+				const sent = yield* deliverText(
+					owned,
+					route,
+					job.thread,
+					job.address,
+					truncateText(text, route.maxReplyCharacters),
+					key,
+					[owned.channel.id, job.session, job.turn],
+				)
 				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
 			})
 			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
@@ -982,8 +1067,23 @@ const channelObject = Effect.gen(function* () {
 					yield* reschedule(deliver, id, id)
 					return
 				}
+				const channelId = (yield* binding)?.channel.id
+				const conversation: Conversation | undefined =
+					replyJob === null || job.kind === undefined || channelId === undefined
+						? undefined
+						: {
+								id: yield* conversationIdOf(digest, channelId, job.thread),
+								thread: job.thread,
+								kind: job.kind,
+								session: replyJob.session,
+								lastActivityAt: job.receivedAt,
+								...(job.address === undefined ? {} : { address: job.address }),
+							}
 				yield* storage.transaction(
 					Effect.gen(function* () {
+						if (conversation !== undefined) {
+							yield* storage.put(conversationKey(conversation.id), conversation)
+						}
 						if (replyJob !== null) {
 							const replyId = replyKey(replyJob.session, replyJob.turn)
 							if ((yield* storage.get<ReplyJob>(replyId)) === undefined) {
@@ -2215,6 +2315,7 @@ const channelObject = Effect.gen(function* () {
 						thread: message.sender,
 						text: message.text,
 						receivedAt: now,
+						kind: "direct",
 					})
 					return admitted.status === 200 ? transport.acknowledgement : admitted
 				}
@@ -2290,6 +2391,7 @@ const channelObject = Effect.gen(function* () {
 								thread: route.thread,
 								text,
 								receivedAt: now,
+								kind: message.kind,
 								...(file === undefined ? {} : { file }),
 								...(route.address === undefined ? {} : { address: route.address }),
 							},
@@ -2302,6 +2404,89 @@ const channelObject = Effect.gen(function* () {
 					}
 				}
 				return queued ? accepted : ignored
+			})
+
+			const conversations = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+				after: string | undefined,
+				limit: number,
+			) {
+				const owned = yield* binding
+				if (owned?.workspaceId !== workspace) {
+					return null
+				}
+				const listed = yield* storage.list<Conversation>({
+					prefix: CONVERSATION,
+					...(after === undefined ? {} : { startAfter: conversationKey(after) }),
+					limit: limit + 1,
+				})
+				const rows = [...listed.values()]
+				const page = rows.slice(0, limit)
+				return {
+					data: page.map(({ id, kind, session, lastActivityAt }) => ({
+						id,
+						kind,
+						session_id: session,
+						last_activity_at: lastActivityAt,
+					})),
+					next: rows.length > limit ? (page.at(-1)?.id ?? null) : null,
+				} satisfies ConversationPage
+			})
+
+			const send = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+				conversationId: string,
+				text: string,
+				agentId: string | null,
+			): Effect.fn.Return<ChannelSend> {
+				const owned = yield* binding
+				const conversation = yield* storage.get<Conversation>(conversationKey(conversationId))
+				if (owned?.workspaceId !== workspace || conversation === undefined) {
+					return { status: "not_found" }
+				}
+				if (agentId !== null && agentId !== owned.channel.agent_id) {
+					return { status: "unrelated" }
+				}
+				const route = replyRoute(owned)
+				if (route === null) {
+					return { status: "not_found" }
+				}
+				if (text.length > route.maxReplyCharacters) {
+					return { status: "too_long", limit: route.maxReplyCharacters }
+				}
+				const now = yield* Clock.currentTimeMillis
+				const retryAt = yield* storage.transaction(
+					Effect.gen(function* () {
+						const key = sendWindowKey(conversationId)
+						const window = yield* storage.get<SendWindow>(key)
+						if (window === undefined || now - window.start >= SEND_WINDOW_MS) {
+							yield* storage.put(key, { start: now, count: 1 } satisfies SendWindow)
+							return undefined
+						}
+						if (window.count >= SEND_WINDOW_LIMIT) {
+							return window.start + SEND_WINDOW_MS
+						}
+						yield* storage.put(key, { ...window, count: window.count + 1 } satisfies SendWindow)
+						return undefined
+					}),
+				)
+				if (retryAt !== undefined) {
+					return { status: "rate_limited", retryAt }
+				}
+				if ((yield* vault.active(owned)) !== "active") {
+					return { status: "unavailable" }
+				}
+				const id = yield* randomId(random, "chm")
+				const sent = yield* deliverText(
+					owned,
+					route,
+					conversation.thread,
+					conversation.address,
+					text,
+					`channel:${owned.channel.id}:message:${id}`,
+					[owned.channel.id, id],
+				)
+				return sent ? { status: "sent", id, createdAt: now } : { status: "refused" }
 			})
 			return {
 				create: (
@@ -2385,6 +2570,14 @@ const channelObject = Effect.gen(function* () {
 				customVerificationHeaders: () => reportDefects(Effect.orDie(customVerificationHeaders)),
 				receive: (headers: Readonly<Record<string, string>>, bytes: string) =>
 					reportDefects(Effect.orDie(receive(headers, bytes))),
+				conversations: (workspace: WorkspaceId, after: string | undefined, limit: number) =>
+					reportDefects(Effect.orDie(conversations(workspace, after, limit))),
+				send: (
+					workspace: WorkspaceId,
+					conversationId: string,
+					text: string,
+					agentId: string | null,
+				) => reportDefects(Effect.orDie(send(workspace, conversationId, text, agentId))),
 			}
 		}),
 	),
@@ -2433,6 +2626,25 @@ export const InboundChannelsLive = Layer.effect(
 				callPlacedObject<ReadonlyArray<string>>(objects, id, "customVerificationHeaders"),
 			receive: (id, headers, bytes) =>
 				callPlacedObject<ChannelReply>(objects, id, "receive", headers, Base64.encode(bytes)),
+			conversations: (id, workspace, after, limit) =>
+				callPlacedObject<ConversationPage | null>(
+					objects,
+					id,
+					"conversations",
+					workspace,
+					after,
+					limit,
+				),
+			send: (id, workspace, conversationId, text, agentId) =>
+				callPlacedObject<ChannelSend>(
+					objects,
+					id,
+					"send",
+					workspace,
+					conversationId,
+					text,
+					agentId,
+				),
 		}
 	}),
 )

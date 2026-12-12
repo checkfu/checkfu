@@ -1,0 +1,327 @@
+import { serve } from "@emulators/core"
+import teams from "@checkfu/integrations/services/microsoft-teams"
+import {
+	channelSigningKeys,
+	fakeService,
+	signedChannelDelivery,
+} from "@checkfu/integrations/testing"
+import { WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import { once } from "node:events"
+import { expect, it } from "vitest"
+import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
+import { startAlchemyDev } from "./WorkerdStack.ts"
+
+interface Conversation {
+	readonly type: string
+	readonly id: string
+	readonly channel_id: string
+	readonly kind: string
+	readonly session_id: string
+}
+
+it(
+	"sends to a stored Teams conversation from the API and the agent, and refuses every other target",
+	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 240_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const appId = "8e0b8d4a-1111-4222-8333-444455556666"
+		const password = "fixture-teams-bot-password"
+		const tenant = "2432b57b-0abd-43db-aa7b-16eadd115d34"
+		const tokenOrigin = "https://login.microsoftonline.com"
+		const tokenUrl = `${tokenOrigin}/${tenant}/oauth2/v2.0/token`
+		const keysUrl = "https://login.botframework.com/v1/.well-known/keys"
+		const serviceUrl = "https://smba.trafficmanager.net/amer"
+		const conversation = "a:1workerd-proactive-conversation"
+		const activities = `${serviceUrl}/v3/conversations/${encodeURIComponent(conversation)}/activities`
+		const minted = "minted-workerd-bearer"
+		const keys = await channelSigningKeys("microsoft-teams")
+		if (keys === null) {
+			throw new Error("Microsoft Teams has no token proof.")
+		}
+		const service = fakeService(teams, { credentials: { bot: { access_token: minted } } })
+		const bearers: Array<string | null> = []
+		let refuse = false
+		const gateway = serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: async (request) => {
+				const upstream = URL.parse(request.headers.get("x-fixture-provider-url") ?? "")
+				if (upstream?.href === keysUrl) {
+					return Response.json({ keys: keys.keySet.keys })
+				}
+				if (upstream?.href === tokenUrl && request.method === "POST") {
+					return Response.json({ token_type: "Bearer", expires_in: 3600, access_token: minted })
+				}
+				if (upstream === null) {
+					return new Response(null, { status: 404 })
+				}
+				if (refuse) {
+					return Response.json({ error: { code: "BotNotInConversationRoster" } }, { status: 403 })
+				}
+				bearers.push(request.headers.get("authorization"))
+				const headers = new Headers(request.headers)
+				headers.delete("x-fixture-provider-url")
+				return service(
+					new Request(upstream, { method: request.method, headers, body: await request.text() }),
+				)
+			},
+		})
+		if (!gateway.listening) {
+			await once(gateway, "listening")
+		}
+		const address = gateway.address()
+		if (address === null || typeof address === "string") {
+			throw new Error("The Teams fixture did not bind a port.")
+		}
+		let target = ""
+		const model = await startFakeOpenAIResponsesServer((request) => {
+			const outcome = request.toolOutputs.at(-1)
+			if (request.lastUserText === "Report later") {
+				return outcome === undefined
+					? {
+							kind: "tool_call",
+							name: "send_channel_message",
+							arguments: { text: "Own conversation report" },
+						}
+					: { kind: "reply", text: `Done: ${outcome}` }
+			}
+			if (request.lastUserText === "Intrude") {
+				return outcome === undefined
+					? {
+							kind: "tool_call",
+							name: "send_channel_message",
+							arguments: { conversation_id: target, text: "Intruding" },
+						}
+					: { kind: "reply", text: outcome }
+			}
+			return { kind: "reply", text: "Teams reply" }
+		})
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startAlchemyDev(model.baseUrl, model.baseUrl, undefined, {
+				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+				oauthProviderOrigin: tokenOrigin,
+				waitForApply: true,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/InboundRegistrationFixture.stack.ts",
+					stack: "InboundRegistrationFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const [agent, outsider, environment, vault] = await Promise.all([
+				api.createResource("/v1/agents", {
+					name: "Teams agent",
+					model: "gpt-4o-mini",
+					tools: [
+						{
+							type: "agent_toolset",
+							configs: [
+								{ name: "send_channel_message", permission_policy: { type: "always_allow" } },
+							],
+						},
+					],
+				}),
+				api.createResource("/v1/agents", { name: "Unrelated agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/environments", { name: "Teams environment" }),
+				api.createResource("/v1/vaults", { display_name: "Teams vault" }),
+			])
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				auth: {
+					type: "static_secret",
+					token: password,
+					scope: { match: "prefix", targets: [tokenUrl] },
+					send: { type: "basic", username: appId, password: "{token}" },
+				},
+			})
+			const binding = await api.createResource<{ id: string; path: string }>(
+				"/v1/inbound_channels",
+				{
+					type: "microsoft-teams",
+					space: tenant,
+					settings: { tenant },
+					agent_id: agent.id,
+					environment_id: environment.id,
+					credential: { vault_id: vault.id, credential_id: credential.id },
+				},
+			)
+			const deliver = async (text: string) => {
+				const signed = await signedChannelDelivery(
+					"microsoft-teams",
+					{ text, id: text, space: conversation, route: tenant, base: serviceUrl },
+					"",
+					{ jwt: { keys, audience: appId } },
+				)
+				if (!signed.ok) {
+					throw new Error(signed.reason)
+				}
+				const response = await fetch(baseUrl + binding.path, {
+					method: "POST",
+					headers: Object.fromEntries(signed.request.headers),
+					body: await signed.request.text(),
+					signal,
+				})
+				expect(await response.json()).toEqual({ status: "accepted" })
+			}
+			const texts = () =>
+				service.calls.map((call) => {
+					expect(call).toMatchObject({ kind: "reply", url: activities })
+					return (call.body as { readonly text?: string }).text
+				})
+
+			await deliver("Hello Teams")
+			await expect.poll(texts, { timeout: 60_000 }).toEqual(["Teams reply"])
+			const listed = await api.apiJson<{
+				readonly data: ReadonlyArray<Conversation>
+				readonly next_page: string | null
+			}>(`/v1/inbound_channels/${binding.id}/conversations`)
+			expect(listed.status).toBe(200)
+			expect(listed.body.next_page).toBeNull()
+			const [stored] = listed.body.data
+			expect(listed.body.data).toHaveLength(1)
+			expect(stored).toMatchObject({
+				type: "channel_conversation",
+				channel_id: binding.id,
+				kind: "direct",
+			})
+			if (stored === undefined) {
+				throw new Error("No conversation was stored.")
+			}
+			target = stored.id
+
+			await deliver("Report later")
+			await expect
+				.poll(texts, { timeout: 90_000 })
+				.toEqual([
+					"Teams reply",
+					"Own conversation report",
+					expect.stringMatching(
+						new RegExp(`Sent message chm_[0-9a-f]{24} to conversation ${target}`, "u"),
+					),
+				])
+
+			const messages = `/v1/inbound_channels/${binding.id}/conversations/${target}/messages`
+			const send = (
+				text: string,
+				extra: Record<string, string> = {},
+				headers: Record<string, string> = {},
+				path = messages,
+			) =>
+				api.apiJson<{
+					readonly id?: string
+					readonly error?: { readonly message: string }
+				}>(path, {
+					method: "POST",
+					body: { text, ...extra },
+					headers,
+				})
+			const sent = await send("Daily summary")
+			expect(sent).toMatchObject({
+				status: 201,
+				body: { type: "channel_message", conversation_id: target },
+			})
+			expect(sent.body.id).toMatch(/^chm_[0-9a-f]{24}$/u)
+			expect(texts().at(-1)).toBe("Daily summary")
+			expect(bearers.every((bearer) => bearer === `Bearer ${minted}`)).toBe(true)
+
+			const delivered = service.calls.length
+			for (const extra of [
+				{ base: "https://smba.infra.gcc.teams.microsoft.com/amer" },
+				{ space: "a:1another-conversation" },
+				{ address: "https://attacker.example.com/v3/conversations" },
+			]) {
+				expect((await send("Elsewhere", extra)).status).toBe(400)
+			}
+			const foreign = await api.createResource("/v1/workspaces", { name: "Foreign workspace" })
+			const unknown = `${target.slice(0, 28)}${"0".repeat(24)}`
+			const otherChannel = `chc_${"0".repeat(24)}${target.slice(28)}`
+			expect((await send("Unknown", {}, {}, messages.replace(target, unknown))).status).toBe(404)
+			expect((await send("Moved", {}, {}, messages.replace(target, otherChannel))).status).toBe(404)
+			expect((await send("Foreign", {}, { [WORKSPACE_HEADER]: foreign.id })).status).toBe(404)
+			expect(
+				(
+					await api.apiJson(`/v1/inbound_channels/${binding.id}/conversations`, {
+						headers: { [WORKSPACE_HEADER]: foreign.id },
+					})
+				).status,
+			).toBe(404)
+
+			const session = await api.createResource<{ readonly id: string }>("/v1/sessions", {
+				agent: outsider.id,
+				environment_id: environment.id,
+			})
+			const events = `/v1/sessions/${session.id}/events`
+			const stopOf = async () =>
+				(await api.listAllEvents(session.id)).findLast(
+					(event) => event.type === "session.status_idle",
+				)?.stop_reason?.type
+			expect(
+				(
+					await api.apiJson(events, {
+						method: "POST",
+						body: {
+							events: [{ type: "user.message", content: [{ type: "text", text: "Intrude" }] }],
+						},
+					})
+				).status,
+			).toBe(200)
+			await expect.poll(stopOf, { timeout: 60_000 }).toBe("requires_action")
+			const asked = (await api.listAllEvents(session.id)).find(
+				(event) => event.type.endsWith("tool_use") && event.name === "send_channel_message",
+			)
+			expect(asked).toMatchObject({ evaluated_permission: "ask" })
+			expect(
+				(
+					await api.apiJson(events, {
+						method: "POST",
+						body: {
+							events: [
+								{
+									type: "user.tool_confirmation",
+									tool_use_id: asked?.tool_use_id,
+									result: "allow",
+								},
+							],
+						},
+					})
+				).status,
+			).toBe(200)
+			await expect.poll(stopOf, { timeout: 60_000 }).toBe("end_turn")
+			const answer = (await api.listAllEvents(session.id)).findLast(
+				(event) => event.type === "agent.message",
+			)
+			expect(answer?.content?.[0]?.text).toContain("bound to another agent")
+			expect(service.calls).toHaveLength(delivered)
+
+			refuse = true
+			const removed = await send("Removed")
+			expect(removed.status).toBe(409)
+			expect(removed.body.error?.message).toContain("removed from the conversation")
+			refuse = false
+			const burst: Array<number> = []
+			for (let attempt = 0; attempt < 6; attempt++) {
+				burst.push((await send(`Burst ${attempt}`)).status)
+			}
+			const limited = burst.indexOf(429)
+			expect(limited).toBeGreaterThan(0)
+			expect(burst.slice(0, limited).every((status) => status === 201)).toBe(true)
+			expect(burst.slice(limited).every((status) => status === 429)).toBe(true)
+			expect(service.calls).toHaveLength(delivered + limited)
+		} finally {
+			await worker?.stop()
+			await model.close()
+			await new Promise<void>((resolve) => {
+				gateway.close(() => resolve())
+				gateway.closeAllConnections()
+			})
+		}
+	},
+)

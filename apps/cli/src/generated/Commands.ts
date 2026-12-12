@@ -5932,6 +5932,62 @@ const inboundChannelsCreateCommand = CommandMake(
 	),
 )
 
+const inboundChannelsListConversationsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels list-conversations",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "list_conversations",
+	hasBody: false,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const inboundChannelsListConversationsCommand = CommandMake(
+	"list-conversations",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsListConversationsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the conversations the channel stored from verified deliveries, in ID order. Only these can receive a message the agent or the API starts.",
+	),
+)
+
 const inboundChannelsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-channels retrieve",
 	apiGroup: "inbound_channels",
@@ -5987,6 +6043,64 @@ const inboundChannelsRevokeCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsRevokeCommandSpec, flags),
 ).pipe(CommandWithDescription("Revoke a bound incoming channel"))
+
+const inboundChannelsSendMessageCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels send-message",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "send_message",
+	hasBody: true,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "conversationId",
+			flagName: "conversation-id",
+			wireName: "conversation_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "text",
+			flagName: "text",
+			wireName: "text",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const inboundChannelsSendMessageCommand = CommandMake(
+	"send-message",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+		conversationId: FlagString("conversation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("conversation id parameter"),
+		),
+		text: FlagString("text").pipe(
+			FlagWithDescription(
+				"The message. It must also fit the channel's own length limit; a longer one is refused, not cut.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsSendMessageCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Post a message to a conversation the channel stored, without a message from it first. The address is the one the vendor's verified delivery named; no field takes another. Each conversation accepts a few messages a minute, and a refusal by the vendor, such as when the bot was removed, answers 409. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
 
 const memoryStoresArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores archive",
@@ -10762,8 +10876,10 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Manage inbound-channels"),
 			CommandWithSubcommands([
 				inboundChannelsCreateCommand,
+				inboundChannelsListConversationsCommand,
 				inboundChannelsRetrieveCommand,
 				inboundChannelsRevokeCommand,
+				inboundChannelsSendMessageCommand,
 				...(extras?.["inbound-channels"] ?? ([] as const)),
 			]),
 		),

@@ -136,6 +136,7 @@ const WEB_TOOLS = new Set([
 ])
 const CHECKFU_TOOLS = new Set([
 	"save_artifact",
+	"send_channel_message",
 	"codemode",
 	"tool_search",
 	"subagent",

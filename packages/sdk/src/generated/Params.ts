@@ -150,6 +150,12 @@ export type InboundBindingSetSigningSecretParams = RequestBody<
 export type InboundBindingUpdateParams = RequestBody<"inbound_bindings", "update">
 /** Parameters for `inboundChannels.create`. */
 export type InboundChannelCreateParams = RequestBody<"inbound_channels", "create">
+/** Parameters for `inboundChannels.listConversations`. */
+export type InboundChannelListConversationsParams = RelaxOptionalProps<
+	EndpointQuery<"inbound_channels", "list_conversations">
+>
+/** Parameters for `inboundChannels.sendMessage`. */
+export type InboundChannelSendMessageParams = RequestBody<"inbound_channels", "send_message">
 /** Parameters for `memoryStores.archive`. */
 export type MemoryStoreArchiveParams = RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>
 /** Parameters for `memoryStores.create`. */
@@ -346,6 +352,8 @@ export interface ParamsByOperation {
 	readonly "inboundBindings.setSigningSecret": InboundBindingSetSigningSecretParams
 	readonly "inboundBindings.update": InboundBindingUpdateParams
 	readonly "inboundChannels.create": InboundChannelCreateParams
+	readonly "inboundChannels.listConversations": InboundChannelListConversationsParams
+	readonly "inboundChannels.sendMessage": InboundChannelSendMessageParams
 	readonly "memoryStores.archive": MemoryStoreArchiveParams
 	readonly "memoryStores.create": MemoryStoreCreateParams
 	readonly "memoryStores.list": MemoryStoreListParams
