@@ -53,6 +53,7 @@ const PlannedWorkspace = SessionWorkspace.make(
 			saveToolResultFiles: planOnly,
 			prepare: planOnly,
 			storeRepositoryToken: planOnly,
+			configureStorage: planOnly,
 			rewrapRepositoryTokens: planOnly,
 			discard: planOnly,
 		}),

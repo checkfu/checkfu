@@ -6,6 +6,49 @@ export const WORKSPACE_AGENT_UID = 1002
 export const WORKSPACE_AGENT_CONTROL_DIR = "/run/checkfu-workspace-agent"
 export const WORKSPACE_AGENT_SOCKET_PATH = `${WORKSPACE_AGENT_CONTROL_DIR}/control.sock`
 
+/** Request payload sent to hosted container `POST /hydrate` (no endpoints, credentials, or signed URLs). */
+export const HostedHydrateRequestSchema = Schema.Struct({
+	ref: Schema.optionalKey(Schema.String),
+	commit_id: Schema.optionalKey(Schema.String),
+	target_dir: Schema.optionalKey(Schema.String),
+	excluded_dirs: Schema.optionalKey(Schema.Array(Schema.String)),
+	allow_missing_ref: Schema.optionalKey(Schema.Boolean),
+})
+
+/** Request payload sent to hosted container `POST /commit` (no endpoints, credentials, or signed URLs). */
+export const HostedCommitRequestSchema = Schema.Struct({
+	ref: Schema.optionalKey(Schema.String),
+	parent_commit_id: Schema.optionalKey(Schema.String),
+	message: Schema.optionalKey(Schema.String),
+	target_dir: Schema.optionalKey(Schema.String),
+	excluded_dirs: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+
+/** Request payload sent to hosted container `POST /dep-cache/restore` (no signed URLs). */
+export const HostedDepCacheRestoreRequestSchema = Schema.Struct({
+	target_dir: Schema.optionalKey(Schema.String),
+	skip_seed: Schema.optionalKey(Schema.Boolean),
+})
+
+/** Request payload sent to hosted container `POST /dep-cache/save` (no signed URLs). */
+export const HostedDepCacheSaveRequestSchema = Schema.Struct({
+	target_dir: Schema.optionalKey(Schema.String),
+	dep_dirs: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+
+/** All request schemas sent from the host into a hosted container workspace agent. */
+export const HOSTED_CONTAINER_REQUEST_SCHEMAS = {
+	hydrate: HostedHydrateRequestSchema,
+	commit: HostedCommitRequestSchema,
+	restoreDepCache: HostedDepCacheRestoreRequestSchema,
+	saveDepCache: HostedDepCacheSaveRequestSchema,
+} as const
+
+export type HostedHydrateRequest = typeof HostedHydrateRequestSchema.Type
+export type HostedCommitRequest = typeof HostedCommitRequestSchema.Type
+export type HostedDepCacheRestoreRequest = typeof HostedDepCacheRestoreRequestSchema.Type
+export type HostedDepCacheSaveRequest = typeof HostedDepCacheSaveRequestSchema.Type
+
 const HealthResponseSchema = Schema.Struct({
 	ok: Schema.Boolean,
 	uid: Schema.Finite,
@@ -81,32 +124,25 @@ export interface WorkspaceAgentTransport {
 
 export interface WorkspaceAgentClient {
 	readonly health: () => Promise<WorkspaceAgentHealth>
-	readonly hydrate: (input: {
-		readonly repoEndpoint: string
+	readonly hydrate: (input?: {
 		readonly ref?: string
 		readonly commitId?: string
 		readonly targetDir?: string
-		readonly authToken?: string
 		readonly excludedDirs?: ReadonlyArray<string>
 		readonly allowMissingRef?: boolean
 	}) => Promise<WorkspaceAgentHydrateResult>
-	readonly commit: (input: {
-		readonly repoEndpoint: string
+	readonly commit: (input?: {
 		readonly ref?: string
 		readonly parentCommitId?: string
 		readonly message?: string
 		readonly targetDir?: string
-		readonly authToken?: string
 		readonly excludedDirs?: ReadonlyArray<string>
 	}) => Promise<WorkspaceAgentCommitResult>
-	readonly restoreDepCache: (input: {
-		readonly sessionArchiveUrl: string
-		readonly seedArchiveUrl?: string
+	readonly restoreDepCache: (input?: {
 		readonly targetDir?: string
-		readonly dirs?: ReadonlyArray<string>
+		readonly skipSeed?: boolean
 	}) => Promise<DepCacheRestoreResult>
-	readonly saveDepCache: (input: {
-		readonly sessionArchiveUrl: string
+	readonly saveDepCache: (input?: {
 		readonly targetDir?: string
 		readonly dirs?: ReadonlyArray<string>
 	}) => Promise<DepCacheSaveResult>
@@ -129,53 +165,41 @@ export const makeWorkspaceAgentClient = (
 
 	return {
 		health: async () => decodeHealth(await call("GET", "/health")),
-		hydrate: async (input) =>
-			decodeHydrate(
-				await call("POST", "/hydrate", {
-					repo_endpoint: input.repoEndpoint,
-					...(input.ref === undefined ? {} : { ref: input.ref }),
-					...(input.commitId === undefined ? {} : { commit_id: input.commitId }),
-					...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
-					...(input.authToken === undefined ? {} : { auth_token: input.authToken }),
-					...(input.excludedDirs === undefined ? {} : { excluded_dirs: input.excludedDirs }),
-					...(input.allowMissingRef === undefined
-						? {}
-						: { allow_missing_ref: input.allowMissingRef }),
-				}),
-			),
-		commit: async (input) =>
-			decodeCommit(
-				await call("POST", "/commit", {
-					repo_endpoint: input.repoEndpoint,
-					...(input.ref === undefined ? {} : { ref: input.ref }),
-					...(input.parentCommitId === undefined ? {} : { parent_commit_id: input.parentCommitId }),
-					...(input.message === undefined ? {} : { message: input.message }),
-					...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
-					...(input.authToken === undefined ? {} : { auth_token: input.authToken }),
-					...(input.excludedDirs === undefined ? {} : { excluded_dirs: input.excludedDirs }),
-				}),
-			),
-		restoreDepCache: async (input) =>
-			decodeDepRestore(
-				await call("POST", "/dep-cache/restore", {
-					session_archive_url: input.sessionArchiveUrl,
-					...(input.seedArchiveUrl === undefined ? {} : { seed_url: input.seedArchiveUrl }),
-					...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
-				}),
-			),
-		saveDepCache: async (input) => {
-			if (input.sessionArchiveUrl.includes("/seeds/")) {
-				throw new Error(
-					"Trust boundary violation: model-controlled sessions may never write shared Environment dependency cache seeds.",
-				)
+		hydrate: async (input = {}) => {
+			const payload: HostedHydrateRequest = {
+				...(input.ref === undefined ? {} : { ref: input.ref }),
+				...(input.commitId === undefined ? {} : { commit_id: input.commitId }),
+				...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
+				...(input.excludedDirs === undefined ? {} : { excluded_dirs: input.excludedDirs }),
+				...(input.allowMissingRef === undefined
+					? {}
+					: { allow_missing_ref: input.allowMissingRef }),
 			}
-			return decodeDepSave(
-				await call("POST", "/dep-cache/save", {
-					session_archive_url: input.sessionArchiveUrl,
-					...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
-					...(input.dirs === undefined ? {} : { dep_dirs: input.dirs }),
-				}),
-			)
+			return decodeHydrate(await call("POST", "/hydrate", payload))
+		},
+		commit: async (input = {}) => {
+			const payload: HostedCommitRequest = {
+				...(input.ref === undefined ? {} : { ref: input.ref }),
+				...(input.parentCommitId === undefined ? {} : { parent_commit_id: input.parentCommitId }),
+				...(input.message === undefined ? {} : { message: input.message }),
+				...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
+				...(input.excludedDirs === undefined ? {} : { excluded_dirs: input.excludedDirs }),
+			}
+			return decodeCommit(await call("POST", "/commit", payload))
+		},
+		restoreDepCache: async (input = {}) => {
+			const payload: HostedDepCacheRestoreRequest = {
+				...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
+				...(input.skipSeed === undefined ? {} : { skip_seed: input.skipSeed }),
+			}
+			return decodeDepRestore(await call("POST", "/dep-cache/restore", payload))
+		},
+		saveDepCache: async (input = {}) => {
+			const payload: HostedDepCacheSaveRequest = {
+				...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
+				...(input.dirs === undefined ? {} : { dep_dirs: input.dirs }),
+			}
+			return decodeDepSave(await call("POST", "/dep-cache/save", payload))
 		},
 	}
 }
@@ -193,19 +217,15 @@ export interface CommitBeforeStepResult {
  */
 export const commitWorkspaceBeforeStep = async (input: {
 	readonly agent: WorkspaceAgentClient
-	readonly repoEndpoint: string
 	readonly ref: string
 	readonly parentCommitId?: string
-	readonly authToken?: string
 	readonly targetDir?: string
 	readonly message?: string
 	readonly recordStep: (commitId: string) => Promise<JournalStepSummary> | JournalStepSummary
 }): Promise<CommitBeforeStepResult> => {
 	const commit = await input.agent.commit({
-		repoEndpoint: input.repoEndpoint,
 		ref: input.ref,
 		...(input.parentCommitId === undefined ? {} : { parentCommitId: input.parentCommitId }),
-		...(input.authToken === undefined ? {} : { authToken: input.authToken }),
 		...(input.targetDir === undefined ? {} : { targetDir: input.targetDir }),
 		...(input.message === undefined ? {} : { message: input.message }),
 	})

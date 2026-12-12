@@ -28,6 +28,10 @@ import (
 )
 
 const (
+	// DefaultStorageOrigin is the fixed internal storage proxy origin intercepted by the host.
+	DefaultStorageOrigin = "http://checkfu-storage.internal"
+	// DefaultRepoEndpoint is the default proxied repo endpoint inside the container.
+	DefaultRepoEndpoint = DefaultStorageOrigin + "/repo"
 	// DefaultRef is used when a hydrate or commit request omits ref.
 	DefaultRef = "refs/heads/main"
 	// DefaultConcurrency is the default number of parallel RepoLineageDO HTTP workers.
@@ -49,7 +53,7 @@ var (
 	ErrDigestMismatch = errors.New("syncer: blob sha256 mismatch")
 )
 
-// UpstreamError wraps an HTTP status failure from RepoLineageDO without leaking auth headers.
+// UpstreamError wraps an HTTP status failure from the workspace storage proxy.
 type UpstreamError struct {
 	Method     string
 	Path       string
@@ -76,7 +80,7 @@ type TreeEntry struct {
 	Mode   uint32 `json:"mode,omitempty"`
 }
 
-// TreeManifest is returned by GET {repo_endpoint}/tree.
+// TreeManifest is returned by GET /tree on the workspace storage proxy.
 type TreeManifest struct {
 	Ref      string      `json:"ref"`
 	CommitID string      `json:"commit_id"`
@@ -86,15 +90,12 @@ type TreeManifest struct {
 
 // HydrateRequest describes a POST /hydrate control call.
 type HydrateRequest struct {
-	RepoEndpoint    string            `json:"repo_endpoint"`
-	Ref             string            `json:"ref,omitempty"`
-	CommitID        string            `json:"commit_id,omitempty"`
-	TargetDir       string            `json:"target_dir,omitempty"`
-	AuthToken       string            `json:"auth_token,omitempty"`
-	Headers         map[string]string `json:"headers,omitempty"`
-	ExcludedDirs    []string          `json:"excluded_dirs,omitempty"`
-	Concurrency     int               `json:"concurrency,omitempty"`
-	AllowMissingRef bool              `json:"allow_missing_ref,omitempty"`
+	Ref             string   `json:"ref,omitempty"`
+	CommitID        string   `json:"commit_id,omitempty"`
+	TargetDir       string   `json:"target_dir,omitempty"`
+	ExcludedDirs    []string `json:"excluded_dirs,omitempty"`
+	Concurrency     int      `json:"concurrency,omitempty"`
+	AllowMissingRef bool     `json:"allow_missing_ref,omitempty"`
 }
 
 // HydrateResponse summarizes the outcome of a hydrate operation.
@@ -113,15 +114,12 @@ type HydrateResponse struct {
 
 // CommitRequest describes a POST /commit control call.
 type CommitRequest struct {
-	RepoEndpoint   string            `json:"repo_endpoint"`
-	Ref            string            `json:"ref,omitempty"`
-	ParentCommitID string            `json:"parent_commit_id,omitempty"`
-	Message        string            `json:"message,omitempty"`
-	TargetDir      string            `json:"target_dir,omitempty"`
-	AuthToken      string            `json:"auth_token,omitempty"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	ExcludedDirs   []string          `json:"excluded_dirs,omitempty"`
-	Concurrency    int               `json:"concurrency,omitempty"`
+	Ref            string   `json:"ref,omitempty"`
+	ParentCommitID string   `json:"parent_commit_id,omitempty"`
+	Message        string   `json:"message,omitempty"`
+	TargetDir      string   `json:"target_dir,omitempty"`
+	ExcludedDirs   []string `json:"excluded_dirs,omitempty"`
+	Concurrency    int      `json:"concurrency,omitempty"`
 }
 
 // CommitResponse summarizes the outcome of an incremental commit operation.
@@ -143,7 +141,10 @@ type Config struct {
 	// StateDir stores per-(targetDir, ref) index and head commit files with 0600 perms.
 	// If empty, state is kept in memory for the lifetime of the Syncer.
 	StateDir string
-	// HTTPClient is used for RepoLineageDO requests. If nil, a bounded default client is created.
+	// RepoEndpoint overrides the fixed internal storage proxy repo endpoint (for tests).
+	// If empty, DefaultRepoEndpoint is used.
+	RepoEndpoint string
+	// HTTPClient is used for storage proxy requests. If nil, a bounded default client is created.
 	HTTPClient *http.Client
 	// DefaultConcurrency bounds parallel RepoLineageDO requests (clamped to [1, 6]).
 	DefaultConcurrency int
@@ -158,9 +159,10 @@ type refState struct {
 }
 
 // Syncer performs bounded-concurrency hydrate and incremental commit operations
-// against RepoLineageDO while maintaining a local mtime+size index per (targetDir, ref).
+// against the host storage proxy while maintaining a local mtime+size index per (targetDir, ref).
 type Syncer struct {
 	stateDir           string
+	repoEndpoint       string
 	client             *http.Client
 	defaultConcurrency int
 
@@ -181,8 +183,13 @@ func New(cfg Config) *Syncer {
 			Timeout:   2 * time.Minute,
 		}
 	}
+	repoEndpoint := cfg.RepoEndpoint
+	if repoEndpoint == "" {
+		repoEndpoint = DefaultRepoEndpoint
+	}
 	return &Syncer{
 		stateDir:           cfg.StateDir,
+		repoEndpoint:       repoEndpoint,
 		client:             client,
 		defaultConcurrency: clampConcurrency(cfg.DefaultConcurrency, DefaultConcurrency),
 		memState:           make(map[string]*refState),
@@ -195,7 +202,7 @@ func New(cfg Config) *Syncer {
 func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateResponse, error) {
 	start := time.Now()
 
-	baseURL, err := validateEndpoint(req.RepoEndpoint)
+	baseURL, err := validateEndpoint(s.repoEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
 	}
@@ -213,7 +220,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 	}
 	concurrency := clampConcurrency(req.Concurrency, s.defaultConcurrency)
 
-	manifest, err := s.fetchTree(ctx, baseURL, ref, req.CommitID, req.AuthToken, req.Headers, req.AllowMissingRef)
+	manifest, err := s.fetchTree(ctx, baseURL, ref, req.CommitID, req.AllowMissingRef)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +331,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 					if dlCtx.Err() != nil {
 						return
 					}
-					idxEntry, written, err := s.downloadAndWriteBlob(dlCtx, baseURL, req.AuthToken, req.Headers, root, realTarget, entry, buf)
+					idxEntry, written, err := s.downloadAndWriteBlob(dlCtx, baseURL, root, realTarget, entry, buf)
 					if err != nil {
 						errOnce.Do(func() {
 							firstErr = err
@@ -390,7 +397,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 // uploads missing blobs in bounded batches (<=6 concurrent uploads), and records a new commit
 // against RepoLineageDO.
 func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse, error) {
-	baseURL, err := validateEndpoint(req.RepoEndpoint)
+	baseURL, err := validateEndpoint(s.repoEndpoint)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
 	}
@@ -439,7 +446,7 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 	// Ask RepoLineageDO which blobs are missing if supported; fall back to uploading all changed blobs.
 	missingSHAs := uniqueSHAs
 	if len(uniqueSHAs) > 0 {
-		checked, ok, err := s.checkMissingBlobs(ctx, baseURL, req.AuthToken, req.Headers, uniqueSHAs)
+		checked, ok, err := s.checkMissingBlobs(ctx, baseURL, uniqueSHAs)
 		if err != nil {
 			return nil, err
 		}
@@ -460,7 +467,7 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 		}
 		defer root.Close()
 
-		uploaded, err := s.uploadBlobsBounded(ctx, baseURL, req.AuthToken, req.Headers, root, uniqueBlobs, missingSHAs, concurrency)
+		uploaded, err := s.uploadBlobsBounded(ctx, baseURL, root, uniqueBlobs, missingSHAs, concurrency)
 		if err != nil {
 			return nil, err
 		}
@@ -488,7 +495,7 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 		changedPaths[i] = c.Path
 	}
 
-	commitResult, err := s.createCommit(ctx, baseURL, req.AuthToken, req.Headers, createCommitPayload{
+	commitResult, err := s.createCommit(ctx, baseURL, createCommitPayload{
 		Ref:            ref,
 		ParentCommitID: parentCommit,
 		Message:        req.Message,
@@ -532,8 +539,6 @@ func (s *Syncer) fetchTree(
 	baseURL *url.URL,
 	ref string,
 	commitID string,
-	authToken string,
-	headers map[string]string,
 	allowMissingRef bool,
 ) (*TreeManifest, error) {
 	u := baseURL.JoinPath("tree")
@@ -550,7 +555,6 @@ func (s *Syncer) fetchTree(
 	if err != nil {
 		return nil, fmt.Errorf("syncer: build tree request: %w", err)
 	}
-	applyAuthHeaders(httpReq, authToken, headers)
 	httpReq.Header.Set("Accept", "application/json")
 
 	resp, err := s.client.Do(httpReq)
@@ -580,8 +584,6 @@ func (s *Syncer) fetchTree(
 func (s *Syncer) downloadAndWriteBlob(
 	ctx context.Context,
 	baseURL *url.URL,
-	authToken string,
-	headers map[string]string,
 	root *os.Root,
 	realTarget string,
 	entry TreeEntry,
@@ -592,7 +594,6 @@ func (s *Syncer) downloadAndWriteBlob(
 	if err != nil {
 		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: build blob GET for %q: %w", entry.Path, err)
 	}
-	applyAuthHeaders(httpReq, authToken, headers)
 
 	resp, err := s.client.Do(httpReq)
 	if err != nil {
@@ -699,8 +700,6 @@ type checkBlobsResponse struct {
 func (s *Syncer) checkMissingBlobs(
 	ctx context.Context,
 	baseURL *url.URL,
-	authToken string,
-	headers map[string]string,
 	shas []string,
 ) ([]string, bool, error) {
 	body, err := json.Marshal(checkBlobsRequest{SHA256s: shas})
@@ -712,7 +711,6 @@ func (s *Syncer) checkMissingBlobs(
 	if err != nil {
 		return nil, false, fmt.Errorf("syncer: build blobs/check request: %w", err)
 	}
-	applyAuthHeaders(httpReq, authToken, headers)
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
 
@@ -743,8 +741,6 @@ func (s *Syncer) checkMissingBlobs(
 func (s *Syncer) uploadBlobsBounded(
 	ctx context.Context,
 	baseURL *url.URL,
-	authToken string,
-	headers map[string]string,
 	root *os.Root,
 	uniqueBlobs map[string]scanner.IndexEntry,
 	missingSHAs []string,
@@ -781,7 +777,7 @@ func (s *Syncer) uploadBlobsBounded(
 				if uploadCtx.Err() != nil {
 					return
 				}
-				didUpload, err := s.uploadSingleBlob(uploadCtx, baseURL, authToken, headers, root, entry)
+				didUpload, err := s.uploadSingleBlob(uploadCtx, baseURL, root, entry)
 				if err != nil {
 					errOnce.Do(func() {
 						firstErr = err
@@ -806,8 +802,6 @@ func (s *Syncer) uploadBlobsBounded(
 func (s *Syncer) uploadSingleBlob(
 	ctx context.Context,
 	baseURL *url.URL,
-	authToken string,
-	headers map[string]string,
 	root *os.Root,
 	entry scanner.IndexEntry,
 ) (bool, error) {
@@ -844,7 +838,6 @@ func (s *Syncer) uploadSingleBlob(
 		return false, fmt.Errorf("syncer: build blob PUT for %q: %w", entry.Path, err)
 	}
 	httpReq.ContentLength = finfo.Size()
-	applyAuthHeaders(httpReq, authToken, headers)
 	httpReq.Header.Set("Content-Type", "application/octet-stream")
 	httpReq.Header.Set("X-Checkfu-Blob-SHA256", entry.SHA256)
 
@@ -884,8 +877,6 @@ type createCommitResponse struct {
 func (s *Syncer) createCommit(
 	ctx context.Context,
 	baseURL *url.URL,
-	authToken string,
-	headers map[string]string,
 	payload createCommitPayload,
 ) (*createCommitResponse, error) {
 	body, err := json.Marshal(payload)
@@ -897,7 +888,6 @@ func (s *Syncer) createCommit(
 	if err != nil {
 		return nil, fmt.Errorf("syncer: build commit request: %w", err)
 	}
-	applyAuthHeaders(httpReq, authToken, headers)
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "application/json")
 
@@ -1264,17 +1254,6 @@ func normalizeFileMode(raw uint32) fs.FileMode {
 	}
 	// Strip setuid/setgid/sticky bits; keep standard rwx bits only.
 	return fs.FileMode(raw & 0o777)
-}
-
-func applyAuthHeaders(req *http.Request, authToken string, headers map[string]string) {
-	for k, v := range headers {
-		if k != "" {
-			req.Header.Set(k, v)
-		}
-	}
-	if authToken != "" {
-		req.Header.Set("Authorization", "Bearer "+authToken)
-	}
 }
 
 func readUpstreamError(method, endpointPath string, resp *http.Response) error {

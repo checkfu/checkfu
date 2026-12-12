@@ -11,6 +11,7 @@ import {
 export const NATIVE_RELAY_ORIGIN = "http://checkfu-native.internal"
 export const NATIVE_RELAY_CONVERSATION_HEADER = "x-checkfu-conversation"
 export const MCP_PROXY_ORIGIN = "http://checkfu-mcp.internal"
+export const WORKSPACE_STORAGE_ORIGIN = "http://checkfu-storage.internal"
 
 export const notAllowed = (host: string) =>
 	`The session's environment does not let the workspace reach ${host}: add it to its networking's allowed_hosts.`
@@ -47,12 +48,21 @@ export const createWorkspaceFetch =
 	(options: {
 		readonly sessionId: string
 		readonly egress: (request: Request) => Promise<Response>
+		readonly storageProxy?: (request: Request) => Promise<Response>
 		readonly relay?: (conversation: string, request: Request) => Promise<Response>
 		readonly mcpProxy?: (request: Request) => Promise<Response>
 		readonly defaultConversation?: () => string | undefined
 	}) =>
 	async (request: Request): Promise<Response> => {
 		const url = new URL(request.url)
+		if (url.origin === WORKSPACE_STORAGE_ORIGIN) {
+			if (options.storageProxy === undefined) {
+				return new Response("The workspace storage proxy is unavailable for this session.", {
+					status: 503,
+				})
+			}
+			return options.storageProxy(request)
+		}
 		if (
 			url.origin === MCP_PROXY_ORIGIN ||
 			(url.origin === NATIVE_RELAY_ORIGIN &&

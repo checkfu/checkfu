@@ -124,9 +124,9 @@ describe("RepoWorkspaceDisk & WorkspaceMachine repo-backed sync", () => {
 					concurrency: 6,
 				}),
 				hydrate: async (input) => {
-					calls.push(`hydrate:${input.ref}`)
+					calls.push(`hydrate:${input?.ref}`)
 					return {
-						ref: input.ref ?? "refs/heads/main",
+						ref: input?.ref ?? "refs/heads/main",
 						commit_id: "commit_1",
 						target_dir: "/workspace",
 						total_files: 5,
@@ -138,11 +138,11 @@ describe("RepoWorkspaceDisk & WorkspaceMachine repo-backed sync", () => {
 					}
 				},
 				commit: async (input) => {
-					calls.push(`commit:${input.ref}:${input.message}`)
+					calls.push(`commit:${input?.ref}:${input?.message}`)
 					return {
 						commit_id: "commit_2",
 						tree_id: "tree_2",
-						ref: input.ref ?? "refs/heads/main",
+						ref: input?.ref ?? "refs/heads/main",
 						changed_files: 2,
 						deleted_files: 0,
 						uploaded_blobs: 2,
@@ -153,11 +153,11 @@ describe("RepoWorkspaceDisk & WorkspaceMachine repo-backed sync", () => {
 					}
 				},
 				restoreDepCache: async (input) => {
-					calls.push(`restoreDepCache:${input.targetDir}`)
+					calls.push(`restoreDepCache:${input?.targetDir}`)
 					return { restored: true, source: "session", bytes: 4096, duration_ms: 8 }
 				},
 				saveDepCache: async (input) => {
-					calls.push(`saveDepCache:${input.targetDir}`)
+					calls.push(`saveDepCache:${input?.targetDir}`)
 					return { saved: true, bytes: 4096, duration_ms: 9 }
 				},
 			}
@@ -193,13 +193,8 @@ describe("RepoWorkspaceDisk & WorkspaceMachine repo-backed sync", () => {
 				disk,
 				workspaceAgent: {
 					client: agentClient,
-					repoEndpoint: "http://repo.internal",
 					refName: "refs/heads/main",
-					authToken: "tok_123",
-					depCache: {
-						sessionArchiveUrl: "https://r2.internal/session.tar.gz",
-						seedUrl: "https://r2.internal/seed.tar.gz",
-					},
+					depCache: {},
 				},
 				directory: "/workspace",
 				stored: emptyStored,
