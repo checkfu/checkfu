@@ -122,6 +122,9 @@ export type AutomationRunObjectShape = {
 	readonly listForkBranches: (
 		forkNodeId: string,
 	) => Effect.Effect<ReadonlyArray<RunForkBranchRecord>>
+	/** Claims a non-idempotent action before it is sent; false when an earlier attempt claimed it. */
+	readonly claimDispatch: (marker: string) => Effect.Effect<boolean>
+	readonly isDispatchClaimed: (marker: string) => Effect.Effect<boolean>
 	readonly finishRun: (
 		status: "completed" | "failed" | "cancelled",
 		outputsJson: string,
@@ -341,6 +344,8 @@ export const makeAutomationRunObjectController = (
 		settleForkBranch: (branchId, status, outputJson) =>
 			Effect.sync(() => store().settleForkBranch(branchId, status, outputJson)),
 		listForkBranches: (forkNodeId) => Effect.sync(() => store().listForkBranches(forkNodeId)),
+		claimDispatch: (marker) => Effect.sync(() => store().claimDispatch(marker)),
+		isDispatchClaimed: (marker) => Effect.sync(() => store().isDispatchClaimed(marker)),
 		finishRun: (status, outputsJson, error) =>
 			Effect.promise(async () => {
 				store().finishRun(status, outputsJson, error)
@@ -416,6 +421,8 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					openForkBranch: controller.openForkBranch,
 					settleForkBranch: controller.settleForkBranch,
 					listForkBranches: controller.listForkBranches,
+					claimDispatch: controller.claimDispatch,
+					isDispatchClaimed: controller.isDispatchClaimed,
 					finishRun: controller.finishRun,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,

@@ -646,6 +646,20 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		})
 	}
 
+	// A non-idempotent action claims its marker before it is sent. A second claim, after a Worker
+	// restart, finds the marker taken and reports the outcome as unconfirmed instead of resending.
+	const claimDispatch = (marker: string): boolean =>
+		sqlOne(
+			sql,
+			"INSERT INTO run_dispatch_claims (marker, claimed_at) VALUES (?, ?) ON CONFLICT (marker) DO NOTHING RETURNING marker",
+			marker,
+			now(),
+		) !== undefined
+
+	const isDispatchClaimed = (marker: string): boolean =>
+		sqlOne(sql, "SELECT 1 AS claimed FROM run_dispatch_claims WHERE marker = ?", marker) !==
+		undefined
+
 	const runRuntimeStore = makeAutomationRunRuntimeStore(sql)
 
 	const eraseAll = (): void => {
@@ -654,6 +668,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			sql.exec("DELETE FROM run_steps")
 			sql.exec("DELETE FROM run_waits")
 			sql.exec("DELETE FROM run_branches")
+			sql.exec("DELETE FROM run_dispatch_claims")
 			sql.exec("DELETE FROM alarm_jobs")
 			sql.exec("DELETE FROM run_meta")
 		})
@@ -673,6 +688,8 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		settleForkBranch,
 		listForkBranches,
 		recordRecoveryStrike,
+		claimDispatch,
+		isDispatchClaimed,
 		finishRun,
 		eraseAll,
 	}
