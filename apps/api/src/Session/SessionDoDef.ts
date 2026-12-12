@@ -1,0 +1,371 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import type { MessageImage, SessionId, TextBlock, ToolResultContent } from "@checkfu/domain/Session"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type * as Effect from "effect/Effect"
+import type * as Stream from "effect/Stream"
+import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
+import type {
+	ContainerRebuildSeed,
+	JournalStepSummary,
+	OpenSessionInput,
+	SessionAction,
+	SessionCoreState,
+	SessionTransitionResult,
+} from "./SessionState.ts"
+import type {
+	BeginDeletionResult,
+	ChildSessionRecord,
+	DrainPendingInputsResult,
+	OutboxFlushResult,
+	PendingInputRow,
+	SessionDetailsRecord,
+	SessionEventPage,
+	SessionEventRow,
+	SessionForkSnapshot,
+	SessionMeta,
+	SessionModelRequestPageItem,
+	SessionModelRequestRecord,
+	SessionOutputRecord,
+	SessionSnapshot,
+	SessionStore,
+	SessionToolConfirmationRecord,
+	SessionUsageSummaryRecord,
+	SubmitUserInputRequest,
+	SubmitUserInputResult,
+} from "./SessionStore.ts"
+
+/** Wire-safe input payload for `SessionDO.runnerSendInitialMessages`. */
+export interface RunnerSendInitialMessagesInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly messages: ReadonlyArray<{
+		readonly text: string
+		readonly blocks?: ReadonlyArray<TextBlock>
+		readonly images?: ReadonlyArray<MessageImage>
+		readonly incoming_event?: unknown
+	}>
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerSendInitialMessages`. */
+export interface RunnerSendInitialMessagesResult {
+	readonly started: boolean
+	readonly turn: number
+}
+
+/** Wire-safe input payload for `SessionDO.runnerSendUserMessage`. */
+export interface RunnerSendUserMessageInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly text: string
+	readonly blocks?: ReadonlyArray<TextBlock>
+	readonly images?: ReadonlyArray<MessageImage>
+	readonly incoming_event?: unknown
+	readonly event_id?: string
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerSendUserMessage`. */
+export type RunnerSendUserMessageResult =
+	| {
+			readonly status: "ok"
+			readonly event: SessionEventRow
+			readonly turn: number
+			readonly started: boolean
+	  }
+	| { readonly status: "not_found" }
+	| { readonly status: "terminated" }
+	| { readonly status: "workspace_paused" }
+	| { readonly status: "queue_full"; readonly awaiting_action?: true }
+
+/** Wire-safe input payload for `SessionDO.runnerSendSystemMessage`. */
+export interface RunnerSendSystemMessageInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly text: string
+	readonly blocks?: ReadonlyArray<TextBlock>
+	readonly event_id?: string
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerSendSystemMessage`. */
+export type RunnerSendSystemMessageResult =
+	| { readonly status: "ok"; readonly event: SessionEventRow }
+	| { readonly status: "not_found" }
+	| { readonly status: "terminated" }
+	| { readonly status: "awaiting_action" }
+	| { readonly status: "context_full" }
+
+/** Wire-safe input payload for `SessionDO.runnerSendUserInterrupt`. */
+export interface RunnerSendUserInterruptInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly event_id?: string
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerSendUserInterrupt`. */
+export type RunnerSendUserInterruptResult =
+	| { readonly status: "ok"; readonly event: SessionEventRow }
+	| { readonly status: "not_found" }
+	| { readonly status: "not_running" }
+	| { readonly status: "terminated" }
+
+/** Wire-safe input payload for `SessionDO.runnerAnswerToolConfirmation`. */
+export interface RunnerAnswerToolConfirmationInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly tool_use_id: string
+	readonly allow: boolean
+	readonly deny_message?: string | null
+	readonly event_id?: string
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerAnswerToolConfirmation`. */
+export type RunnerAnswerToolConfirmationResult =
+	| { readonly status: "ok"; readonly event: SessionEventRow; readonly resumed: boolean }
+	| { readonly status: "not_found" }
+	| { readonly status: "not_pending" }
+	| { readonly status: "terminated" }
+
+/** Wire-safe input payload for `SessionDO.runnerReturnCustomToolResult`. */
+export interface RunnerReturnCustomToolResultInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly tool_use_id: string
+	readonly text: string
+	readonly content?: ToolResultContent
+	readonly images?: ReadonlyArray<MessageImage>
+	readonly is_error?: boolean
+	readonly event_id?: string
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerReturnCustomToolResult`. */
+export type RunnerReturnCustomToolResultResult =
+	| { readonly status: "ok"; readonly event: SessionEventRow; readonly resumed: boolean }
+	| { readonly status: "not_found" }
+	| { readonly status: "not_pending" }
+	| { readonly status: "terminated" }
+
+/** Wire-safe outcome returned by `SessionDO.runnerWaitForTurnSettlement` (plain JSON snapshot, no `DateTime`). */
+export interface RunnerWaitForTurnSettlementResult {
+	readonly settled: boolean
+	readonly snapshot: SessionSnapshot | null
+}
+
+/** Wire-safe input payload for `SessionDO.runnerBeginModelUsage`. */
+export interface RunnerBeginModelUsageInput {
+	readonly session_id: SessionId
+	readonly workspace_id?: WorkspaceId
+	readonly request_id: string
+	readonly turn: number
+	readonly provider: string
+	readonly model: string
+	readonly pricing_json?: string
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerBeginModelUsage`. */
+export type RunnerBeginModelUsageResult =
+	| { readonly allowed: true }
+	| {
+			readonly allowed: false
+			readonly reason: "budget_reached" | "budget_unavailable" | "not_found"
+	  }
+
+/** Wire-safe input payload for `SessionDO.runnerSettleModelUsage`. */
+export interface RunnerSettleModelUsageInput {
+	readonly session_id: SessionId
+	readonly workspace_id?: WorkspaceId
+	readonly agent_id?: string
+	readonly request_id: string
+	readonly model?: string
+	readonly status: "settled" | "failed"
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly total_tokens: number
+	readonly cost_micro_usd: number
+	readonly priced: boolean
+	readonly record_workspace_budgets?: boolean
+}
+
+/** Wire-safe outcome returned by `SessionDO.runnerSettleModelUsage`. */
+export interface RunnerSettleModelUsageResult {
+	readonly ok: boolean
+	readonly abortRunaway: boolean
+}
+
+/** RPC surface exposed by a per-session `SessionDO` Durable Object. */
+export type SessionObjectShape = {
+	readonly init: (
+		input: Parameters<SessionStore["initSession"]>[0],
+	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
+	readonly getMeta: () => Effect.Effect<SessionMeta>
+	readonly getState: () => Effect.Effect<SessionCoreState>
+	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
+	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
+	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
+	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
+	readonly countPendingInputs: () => Effect.Effect<number>
+	readonly drainPendingInputs: (input: {
+		readonly runId: string
+	}) => Effect.Effect<DrainPendingInputsResult>
+	readonly heartbeatRun: (runId: string) => Effect.Effect<boolean>
+	readonly appendEvent: (input: {
+		readonly eventId: string
+		readonly turn: number
+		readonly type: string
+		readonly payload: unknown
+		readonly commitId?: string | null
+	}) => Effect.Effect<SessionEventRow>
+	readonly listEvents: (options?: {
+		readonly afterSeq?: number
+		readonly limit?: number
+		readonly maxBytes?: number
+		readonly order?: "asc" | "desc"
+		readonly types?: ReadonlyArray<string>
+	}) => Effect.Effect<SessionEventPage>
+	readonly getLatestSeq: () => Effect.Effect<number>
+	readonly subscribeEvents: (sessionId: string) => Stream.Stream<SessionEventStreamChunk>
+	readonly recordStep: (input: {
+		readonly runId: string
+		readonly turn: number
+		readonly kind: string
+		readonly commitId?: string | null
+		readonly payload: unknown
+		readonly compactionSummary?: string | null
+		readonly stepSchemaVersion?: number
+	}) => Effect.Effect<JournalStepSummary>
+	readonly rebuildSeedForContainer: (maxRecentSteps?: number) => Effect.Effect<ContainerRebuildSeed>
+	readonly exportForkSnapshot: (atSeq?: number) => Effect.Effect<SessionForkSnapshot>
+	readonly importForkEvents: (
+		events: ReadonlyArray<SessionEventRow>,
+		headCommitId: string | null,
+	) => Effect.Effect<void>
+	readonly registerChild: (
+		input: Parameters<SessionStore["registerChild"]>[0],
+	) => Effect.Effect<ChildSessionRecord>
+	readonly settleChild: (
+		childSessionId: string,
+		status: "completed" | "failed" | "aborted",
+	) => Effect.Effect<void>
+	readonly listChildren: () => Effect.Effect<ReadonlyArray<ChildSessionRecord>>
+	readonly receiveTenantBudgetStop: () => Effect.Effect<SessionTransitionResult>
+	readonly getDetails: () => Effect.Effect<SessionDetailsRecord>
+	readonly patchDetails: (
+		patch: Partial<SessionDetailsRecord>,
+	) => Effect.Effect<SessionDetailsRecord>
+	readonly putToolConfirmation: (input: {
+		readonly id: string
+		readonly turn: number
+		readonly tool_use_id: string
+		readonly tool_name: string
+		readonly server_name?: string | null
+		readonly input_json: string
+		readonly kind: "confirmation" | "custom_tool"
+	}) => Effect.Effect<SessionToolConfirmationRecord>
+	readonly getToolConfirmation: (id: string) => Effect.Effect<SessionToolConfirmationRecord | null>
+	readonly resolveToolConfirmation: (input: {
+		readonly id: string
+		readonly status: "approved" | "denied" | "returned" | "cancelled"
+		readonly approved?: boolean | null
+		readonly result_json?: string | null
+	}) => Effect.Effect<SessionToolConfirmationRecord | null>
+	readonly listPendingToolConfirmations: (
+		turn?: number,
+	) => Effect.Effect<ReadonlyArray<SessionToolConfirmationRecord>>
+	readonly putSessionOutputs: (input: {
+		readonly turn: number
+		readonly saved_json: string
+		readonly skipped_json: string
+	}) => Effect.Effect<SessionOutputRecord>
+	readonly getSessionOutputs: (turn: number) => Effect.Effect<SessionOutputRecord | null>
+	readonly listSessionOutputs: (options?: {
+		readonly order?: "asc" | "desc"
+		readonly after_turn?: number
+		readonly limit?: number
+	}) => Effect.Effect<{
+		readonly data: ReadonlyArray<SessionOutputRecord>
+		readonly next_cursor: string | null
+	}>
+	readonly beginModelRequest: (input: {
+		readonly request_id: string
+		readonly turn: number
+		readonly provider: string
+		readonly model: string
+		readonly pricing_json?: string
+	}) => Effect.Effect<SessionModelRequestRecord>
+	readonly settleModelRequest: (input: {
+		readonly request_id: string
+		readonly status: "settled" | "failed"
+		readonly input_tokens: number
+		readonly output_tokens: number
+		readonly total_tokens: number
+		readonly cost_micro_usd: number
+		readonly priced: boolean
+	}) => Effect.Effect<SessionModelRequestRecord | null>
+	readonly getModelRequest: (requestId: string) => Effect.Effect<SessionModelRequestRecord | null>
+	readonly listModelRequests: (options?: {
+		readonly order?: "asc" | "desc"
+		readonly after?: number
+		readonly limit?: number
+	}) => Effect.Effect<{
+		readonly data: ReadonlyArray<SessionModelRequestPageItem>
+		readonly next_cursor: string | null
+	}>
+	readonly getUsageSummary: () => Effect.Effect<SessionUsageSummaryRecord>
+	readonly claimIdempotency: (input: {
+		readonly key_hash: string
+		readonly fingerprint: string
+		readonly result_json: string
+	}) => Effect.Effect<
+		| { readonly status: "claimed" }
+		| { readonly status: "reused"; readonly result_json: string }
+		| { readonly status: "conflict" }
+	>
+	readonly flushTenantOutbox: () => Effect.Effect<OutboxFlushResult>
+	readonly pendingOutboxCount: () => Effect.Effect<number>
+	readonly beginDeletion: (input?: {
+		readonly workspaceId?: string
+	}) => Effect.Effect<BeginDeletionResult>
+	readonly driveDeletionCleanup: () => Effect.Effect<boolean>
+	readonly erase: () => Effect.Effect<void>
+	readonly runnerOpenSession: (input: OpenSessionInput) => Effect.Effect<SessionSnapshot>
+	readonly runnerSendInitialMessages: (
+		input: RunnerSendInitialMessagesInput,
+	) => Effect.Effect<RunnerSendInitialMessagesResult>
+	readonly runnerSendUserMessage: (
+		input: RunnerSendUserMessageInput,
+	) => Effect.Effect<RunnerSendUserMessageResult>
+	readonly runnerSendSystemMessage: (
+		input: RunnerSendSystemMessageInput,
+	) => Effect.Effect<RunnerSendSystemMessageResult>
+	readonly runnerSendUserInterrupt: (
+		input: RunnerSendUserInterruptInput,
+	) => Effect.Effect<RunnerSendUserInterruptResult>
+	readonly runnerAnswerToolConfirmation: (
+		input: RunnerAnswerToolConfirmationInput,
+	) => Effect.Effect<RunnerAnswerToolConfirmationResult>
+	readonly runnerReturnCustomToolResult: (
+		input: RunnerReturnCustomToolResultInput,
+	) => Effect.Effect<RunnerReturnCustomToolResultResult>
+	readonly runnerArchiveSession: (
+		sessionId: SessionId,
+		workspaceId: WorkspaceId,
+	) => Effect.Effect<SessionSnapshot | null>
+	readonly runnerDeleteSession: (
+		sessionId: SessionId,
+		workspaceId: WorkspaceId,
+	) => Effect.Effect<boolean>
+	readonly runnerWaitForTurnSettlement: (
+		sessionId: string,
+		turn: number,
+		timeoutMs: number,
+	) => Effect.Effect<RunnerWaitForTurnSettlementResult>
+	readonly runnerBeginModelUsage: (
+		input: RunnerBeginModelUsageInput,
+	) => Effect.Effect<RunnerBeginModelUsageResult>
+	readonly runnerSettleModelUsage: (
+		input: RunnerSettleModelUsageInput,
+	) => Effect.Effect<RunnerSettleModelUsageResult>
+}
+
+/** Durable Object binding for authoritative per-session state, events, and step journals. */
+export class SessionDO extends Cloudflare.DurableObject<SessionDO, SessionObjectShape>()(
+	"SessionDO",
+) {}

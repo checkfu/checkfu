@@ -1,0 +1,611 @@
+import { DatabaseSync } from "node:sqlite"
+import { SessionId } from "@checkfu/domain/Session"
+import type { Harness, HarnessReply, HarnessTurnInput } from "@checkfu/domain/Session"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as DateTime from "effect/DateTime"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
+import * as Latch from "effect/Latch"
+import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import * as Scope from "effect/Scope"
+import * as Sink from "effect/Sink"
+import * as Stream from "effect/Stream"
+import { describe, expect, it } from "vitest"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
+import { makeSessionObjectController } from "../src/Session/Session.do.ts"
+import type { SessionObjectShape } from "../src/Session/Session.do.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import type { SessionClientService } from "../src/Session/SessionClient.ts"
+import { SessionEventBus, SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
+import { SessionRunner, SessionRunnerRemoteLive } from "../src/Session/SessionRunner.ts"
+import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
+import type { SessionEventRow } from "../src/Session/SessionStore.ts"
+import type { DoSql, SqlBinding, SqlRow } from "../src/Sqlite/SqlStorage.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+
+const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
+	exec: (query: string, ...bindings: ReadonlyArray<SqlBinding>): Iterable<SqlRow> => {
+		const stmt = db.prepare(query)
+		if (stmt.columns().length > 0) {
+			return stmt.all(...bindings) as ReadonlyArray<SqlRow>
+		}
+		stmt.run(...bindings)
+		return []
+	},
+	transaction: <A>(fn: () => A): A => {
+		db.exec("BEGIN IMMEDIATE")
+		try {
+			const out = fn()
+			db.exec("COMMIT")
+			return out
+		} catch (error) {
+			db.exec("ROLLBACK")
+			throw error
+		}
+	},
+})
+
+const WORKSPACE_ID = WorkspaceId.make("wksp_in_do_runner")
+const NOOP_ALARM = { setAlarm: () => {}, deleteAlarm: () => {} }
+
+const makeReply = (text: string): HarnessReply => ({
+	thinking: null,
+	text,
+	input_tokens: 12,
+	output_tokens: 8,
+	stop_reason: { type: "end_turn" },
+})
+
+const makeStubHarness = (
+	onRunTurn: (args: HarnessTurnInput) => Effect.Effect<HarnessReply>,
+): Harness["Service"] => ({
+	runTurn: onRunTurn,
+	interrupt: () => Effect.void,
+	storeRepositoryToken: () => Effect.void,
+	discardWorkspace: () => Effect.void,
+	eraseSession: () => Effect.void,
+})
+
+/**
+ * Simulates the real Cloudflare DO JSRPC boundary:
+ * 1. Fresh per-RPC `Scope` closed immediately when the RPC returns (Pitfall 1).
+ * 2. `structuredClone` on wire args and return values (Pitfall 3).
+ * 3. Eager `Stream.peel(..., Sink.head())` on `subscribeEvents` matching Alchemy's `toRpcStream` (Pitfall 2).
+ */
+const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionObjectShape) => {
+	const rpcCounts = new Map<string, number>()
+	const record = (method: string) => rpcCounts.set(method, (rpcCounts.get(method) ?? 0) + 1)
+
+	const runInPerRpcScope = <A>(effect: Effect.Effect<A>): Effect.Effect<A> =>
+		Effect.gen(function* () {
+			const perRpcScope = Scope.makeUnsafe()
+			try {
+				return structuredClone(yield* effect.pipe(Effect.provideService(Scope.Scope, perRpcScope)))
+			} finally {
+				yield* Scope.close(perRpcScope, Exit.void)
+			}
+		})
+
+	const service: SessionClientService = {
+		forSession: (sessionId) => {
+			const c = getController(sessionId)
+			const w0 =
+				<A>(name: keyof SessionObjectShape & string, fn: () => Effect.Effect<A>) =>
+				() =>
+					Effect.suspend(() => {
+						record(name)
+						return runInPerRpcScope(fn())
+					})
+			const w1 =
+				<T, A>(name: keyof SessionObjectShape & string, fn: (a: T) => Effect.Effect<A>) =>
+				(a: T) =>
+					Effect.suspend(() => {
+						record(name)
+						return runInPerRpcScope(fn(structuredClone(a)))
+					})
+			const w2 =
+				<T1, T2, A>(
+					name: keyof SessionObjectShape & string,
+					fn: (a: T1, b: T2) => Effect.Effect<A>,
+				) =>
+				(a: T1, b: T2) =>
+					Effect.suspend(() => {
+						record(name)
+						return runInPerRpcScope(fn(structuredClone(a), structuredClone(b)))
+					})
+			const w3 =
+				<T1, T2, T3, A>(
+					name: keyof SessionObjectShape & string,
+					fn: (a: T1, b: T2, d: T3) => Effect.Effect<A>,
+				) =>
+				(a: T1, b: T2, d: T3) =>
+					Effect.suspend(() => {
+						record(name)
+						return runInPerRpcScope(fn(structuredClone(a), structuredClone(b), structuredClone(d)))
+					})
+			return {
+				init: w1("init", c.init),
+				getMeta: w0("getMeta", c.getMeta),
+				getState: w0("getState", c.getState),
+				getSnapshot: w0("getSnapshot", c.getSnapshot),
+				applyAction: w1("applyAction", c.applyAction),
+				submitUserInput: w1("submitUserInput", c.submitUserInput),
+				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),
+				countPendingInputs: w0("countPendingInputs", c.countPendingInputs),
+				drainPendingInputs: w1("drainPendingInputs", c.drainPendingInputs),
+				heartbeatRun: w1("heartbeatRun", c.heartbeatRun),
+				appendEvent: w1("appendEvent", c.appendEvent),
+				listEvents: w1("listEvents", c.listEvents),
+				getLatestSeq: w0("getLatestSeq", c.getLatestSeq),
+				subscribeEvents: (sid) =>
+					Stream.unwrap(
+						Effect.gen(function* () {
+							record("subscribeEvents")
+							const streamScope = Scope.makeUnsafe()
+							const [head, rest] = yield* Stream.peel(
+								c.subscribeEvents(structuredClone(sid)),
+								Sink.head(),
+							).pipe(
+								Effect.provideService(Scope.Scope, streamScope),
+								Effect.onError((cause) => Scope.close(streamScope, Exit.failCause(cause))),
+							)
+							const reassembled = Option.isSome(head)
+								? Stream.concat(Stream.succeed(head.value), rest)
+								: rest
+							return reassembled.pipe(
+								Stream.map((chunk) => structuredClone(chunk)),
+								Stream.ensuring(Scope.close(streamScope, Exit.void)),
+							)
+						}),
+					),
+				recordStep: w1("recordStep", c.recordStep),
+				rebuildSeedForContainer: w1("rebuildSeedForContainer", c.rebuildSeedForContainer),
+				exportForkSnapshot: w1("exportForkSnapshot", c.exportForkSnapshot),
+				importForkEvents: w2("importForkEvents", c.importForkEvents),
+				registerChild: w1("registerChild", c.registerChild),
+				settleChild: w2("settleChild", c.settleChild),
+				listChildren: w0("listChildren", c.listChildren),
+				receiveTenantBudgetStop: w0("receiveTenantBudgetStop", c.receiveTenantBudgetStop),
+				getDetails: w0("getDetails", c.getDetails),
+				patchDetails: w1("patchDetails", c.patchDetails),
+				putToolConfirmation: w1("putToolConfirmation", c.putToolConfirmation),
+				getToolConfirmation: w1("getToolConfirmation", c.getToolConfirmation),
+				resolveToolConfirmation: w1("resolveToolConfirmation", c.resolveToolConfirmation),
+				listPendingToolConfirmations: w1(
+					"listPendingToolConfirmations",
+					c.listPendingToolConfirmations,
+				),
+				putSessionOutputs: w1("putSessionOutputs", c.putSessionOutputs),
+				getSessionOutputs: w1("getSessionOutputs", c.getSessionOutputs),
+				listSessionOutputs: w1("listSessionOutputs", c.listSessionOutputs),
+				beginModelRequest: w1("beginModelRequest", c.beginModelRequest),
+				settleModelRequest: w1("settleModelRequest", c.settleModelRequest),
+				getModelRequest: w1("getModelRequest", c.getModelRequest),
+				listModelRequests: w1("listModelRequests", c.listModelRequests),
+				getUsageSummary: w0("getUsageSummary", c.getUsageSummary),
+				claimIdempotency: w1("claimIdempotency", c.claimIdempotency),
+				flushTenantOutbox: w0("flushTenantOutbox", c.flushTenantOutbox),
+				pendingOutboxCount: w0("pendingOutboxCount", c.pendingOutboxCount),
+				beginDeletion: w1("beginDeletion", c.beginDeletion),
+				driveDeletionCleanup: w0("driveDeletionCleanup", c.driveDeletionCleanup),
+				erase: w0("erase", c.erase),
+				runnerOpenSession: w1("runnerOpenSession", c.runnerOpenSession),
+				runnerSendInitialMessages: w1("runnerSendInitialMessages", c.runnerSendInitialMessages),
+				runnerSendUserMessage: w1("runnerSendUserMessage", c.runnerSendUserMessage),
+				runnerSendSystemMessage: w1("runnerSendSystemMessage", c.runnerSendSystemMessage),
+				runnerSendUserInterrupt: w1("runnerSendUserInterrupt", c.runnerSendUserInterrupt),
+				runnerAnswerToolConfirmation: w1(
+					"runnerAnswerToolConfirmation",
+					c.runnerAnswerToolConfirmation,
+				),
+				runnerReturnCustomToolResult: w1(
+					"runnerReturnCustomToolResult",
+					c.runnerReturnCustomToolResult,
+				),
+				runnerArchiveSession: w2("runnerArchiveSession", c.runnerArchiveSession),
+				runnerDeleteSession: w2("runnerDeleteSession", c.runnerDeleteSession),
+				runnerWaitForTurnSettlement: w3(
+					"runnerWaitForTurnSettlement",
+					c.runnerWaitForTurnSettlement,
+				),
+				runnerBeginModelUsage: w1("runnerBeginModelUsage", c.runnerBeginModelUsage),
+				runnerSettleModelUsage: w1("runnerSettleModelUsage", c.runnerSettleModelUsage),
+			} satisfies SessionObjectShape
+		},
+	}
+
+	return {
+		service,
+		layer: Layer.succeed(SessionClient, service),
+		countOf: (method: string): number => rpcCounts.get(method) ?? 0,
+		resetCounts: () => rpcCounts.clear(),
+	}
+}
+
+const makeOpenSessionInput = (sessionId: SessionId) => ({
+	session_id: sessionId,
+	workspace_id: WORKSPACE_ID,
+	agent_id: "agnt_in_do",
+	agent_version: 1,
+	environment_id: "env_in_do",
+	harness: "pi",
+	model: "openai/gpt-4o-mini",
+	title: "In-DO Runner Test",
+	metadata_json: "{}",
+	resources: [],
+	mcp_server_credentials: [],
+	machine_credentials: [],
+	vault_ids: [],
+})
+
+const buildRemoteRunner = (
+	rpcLayer: Layer.Layer<SessionClient>,
+	repoLayer: ReturnType<typeof makeRepoClientMemory>["layer"],
+	scope: Scope.Closeable,
+) =>
+	Layer.buildWithScope(
+		SessionRunnerRemoteLive.pipe(Layer.provide([rpcLayer, repoLayer])),
+		scope,
+	).pipe(Effect.flatMap((services) => SessionRunner.pipe(Effect.provide(services))))
+
+const buildRemoteBus = (rpcLayer: Layer.Layer<SessionClient>, scope: Scope.Closeable) =>
+	Layer.buildWithScope(SessionEventBusRemoteLive.pipe(Layer.provide(rpcLayer)), scope).pipe(
+		Effect.flatMap((services) => SessionEventBus.pipe(Effect.provide(services))),
+	)
+
+describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
+	it("delivers committed events across isolates without deadlocking idle SSE subscribers and executes turns inside SessionDO with 0 internal RPC hops", async () => {
+		const db = new DatabaseSync(":memory:")
+		const clockMs = 1_700_500_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const turnStarted = Latch.makeUnsafe(false)
+		const releaseTurn = Latch.makeUnsafe(false)
+		const harnessCalls: Array<HarnessTurnInput> = []
+
+		const controller = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: makeStubHarness((args) =>
+				Effect.gen(function* () {
+					harnessCalls.push(args)
+					yield* turnStarted.open
+					yield* releaseTurn.await
+					return makeReply(`In-DO reply to: ${args.input.join(" + ")}`)
+				}),
+			),
+		})
+		const remoteRpc = makeSimulatedDoRpcClient(() => controller)
+		const sessionId = SessionId.make("sesn_in_do_sse_01")
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const sseScope = yield* Scope.make()
+					const callerScope = yield* Scope.make()
+					// Isolate A: SSE subscriber isolate; Isolate B: remote API caller isolate.
+					const sseBus = yield* buildRemoteBus(remoteRpc.layer, sseScope)
+					const callerRunner = yield* buildRemoteRunner(remoteRpc.layer, repoMem.layer, callerScope)
+
+					try {
+						// 1. Open session from Isolate B via single runnerOpenSession RPC; verify DateTime.Utc rebuilt cleanly.
+						const opened = yield* callerRunner.openSession(makeOpenSessionInput(sessionId))
+						expect(opened.id).toBe(sessionId)
+						expect(opened.status).toBe("idle")
+						expect(DateTime.isUtc(opened.created_at)).toBe(true)
+						expect(DateTime.isUtc(opened.updated_at)).toBe(true)
+
+						// 2. Idle session MUST NOT deadlock subscribeEvents() / SessionEventBusRemoteLive.open().
+						const idleSubOpt = yield* sseBus
+							.open(sessionId)
+							.pipe(Effect.timeoutOption("500 millis"))
+						expect(Option.isSome(idleSubOpt)).toBe(true)
+						if (Option.isNone(idleSubOpt)) {
+							throw new Error("Expected idle SSE subscription to open without deadlocking")
+						}
+						const liveSub = idleSubOpt.value
+						const collectedFiber = yield* Effect.forkChild(
+							liveSub.stream.pipe(
+								Stream.takeUntil((row) => row.type === "session.status_idle"),
+								Stream.runCollect,
+							),
+						)
+
+						// 3. Isolate B triggers turn 1 via runnerSendUserMessage (per-RPC scope closes right after return!).
+						remoteRpc.resetCounts()
+						const sent = yield* callerRunner.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "hello in-do runner",
+						})
+						expect(sent.status).toBe("ok")
+						if (sent.status !== "ok") {
+							throw new Error("Expected sendUserMessage to succeed")
+						}
+						expect(sent.started).toBe(true)
+						expect(sent.turn).toBe(1)
+
+						// Forked turn fiber MUST survive past runnerSendUserMessage's closed per-RPC scope.
+						const startedInTime = yield* turnStarted.await.pipe(Effect.timeoutOption("1 second"))
+						expect(Option.isSome(startedInTime)).toBe(true)
+						expect(harnessCalls).toHaveLength(1)
+						expect(harnessCalls[0]?.input).toEqual(["hello in-do runner"])
+
+						yield* releaseTurn.open
+						const receivedOpt = yield* Fiber.join(collectedFiber).pipe(
+							Effect.timeoutOption("2 seconds"),
+						)
+						expect(Option.isSome(receivedOpt)).toBe(true)
+						if (Option.isNone(receivedOpt)) {
+							throw new Error("Expected Isolate A SSE stream to receive committed turn events")
+						}
+						const receivedRows: ReadonlyArray<SessionEventRow> = receivedOpt.value
+						expect(receivedRows.map((row) => row.type)).toEqual([
+							"user.message",
+							"session.status_running",
+							"span.model_request_start",
+							"agent.message",
+							"span.model_request_end",
+							"session.status_idle",
+						])
+						expect(receivedRows.map((row) => row.seq)).toEqual([1, 2, 3, 4, 5, 6])
+
+						// 4. Assert 0 remote RPC hops for internal SessionStore reads/writes during the entire turn.
+						expect(remoteRpc.countOf("runnerSendUserMessage")).toBe(1)
+						for (const internalMethod of [
+							"getMeta",
+							"getState",
+							"getSnapshot",
+							"getDetails",
+							"patchDetails",
+							"applyAction",
+							"submitUserInput",
+							"listPendingInputs",
+							"countPendingInputs",
+							"drainPendingInputs",
+							"heartbeatRun",
+							"appendEvent",
+							"listEvents",
+							"recordStep",
+							"claimIdempotency",
+							"beginModelRequest",
+							"settleModelRequest",
+							"getToolConfirmation",
+							"resolveToolConfirmation",
+							"listPendingToolConfirmations",
+						]) {
+							expect(
+								remoteRpc.countOf(internalMethod),
+								`Internal SessionStore RPC ${internalMethod} must be 0 during in-DO turn`,
+							).toBe(0)
+						}
+
+						// 5. Verify model usage RPCs fold into 1 DO RPC each with 0 internal SessionStore hops.
+						remoteRpc.resetCounts()
+						const begun = yield* callerRunner.beginModelUsage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							request_id: "req_in_do_1",
+							turn: 1,
+							provider: "openai",
+							model: "gpt-4o-mini",
+						})
+						expect(begun).toEqual({ allowed: true })
+						expect(remoteRpc.countOf("runnerBeginModelUsage")).toBe(1)
+						expect(remoteRpc.countOf("getMeta")).toBe(0)
+						expect(remoteRpc.countOf("getSnapshot")).toBe(0)
+						expect(remoteRpc.countOf("applyAction")).toBe(0)
+						expect(remoteRpc.countOf("beginModelRequest")).toBe(0)
+
+						const settled = yield* callerRunner.settleModelUsage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							agent_id: "agnt_in_do",
+							request_id: "req_in_do_1",
+							model: "gpt-4o-mini",
+							status: "settled",
+							input_tokens: 12,
+							output_tokens: 8,
+							total_tokens: 20,
+							cost_micro_usd: 15,
+							priced: true,
+						})
+						expect(settled).toEqual({ abortRunaway: false })
+						expect(remoteRpc.countOf("runnerSettleModelUsage")).toBe(1)
+						expect(remoteRpc.countOf("settleModelRequest")).toBe(0)
+						expect(remoteRpc.countOf("applyAction")).toBe(0)
+						expect(remoteRpc.countOf("getState")).toBe(0)
+
+						yield* liveSub.close
+					} finally {
+						yield* releaseTurn.open
+						yield* Scope.close(sseScope, Exit.void)
+						yield* Scope.close(callerScope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("settles SessionRunnerRemoteLive.waitForTurnSettlement across isolates without isolate-local SessionEventBus", async () => {
+		const db = new DatabaseSync(":memory:")
+		const clockMs = 1_700_600_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const turnStarted = Latch.makeUnsafe(false)
+		const releaseTurn = Latch.makeUnsafe(false)
+
+		const controller = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: makeStubHarness(() =>
+				Effect.gen(function* () {
+					yield* turnStarted.open
+					yield* releaseTurn.await
+					return makeReply("settled cross-isolate")
+				}),
+			),
+		})
+		const remoteRpc = makeSimulatedDoRpcClient(() => controller)
+		const sessionId = SessionId.make("sesn_in_do_wait_01")
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scopeB = yield* Scope.make()
+					const scopeC = yield* Scope.make()
+					const runnerB = yield* buildRemoteRunner(remoteRpc.layer, repoMem.layer, scopeB)
+					const runnerC = yield* buildRemoteRunner(remoteRpc.layer, repoMem.layer, scopeC)
+
+					try {
+						yield* runnerB.openSession(makeOpenSessionInput(sessionId))
+						const sent = yield* runnerB.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "wait across isolates",
+						})
+						expect(sent.status).toBe("ok")
+						yield* turnStarted.await
+
+						const waiterFiber = yield* Effect.forkChild(
+							runnerC.waitForTurnSettlement(sessionId, 1, "5 seconds"),
+						)
+						yield* Effect.sleep("25 millis")
+						yield* releaseTurn.open
+
+						const waitedOpt = yield* Fiber.join(waiterFiber).pipe(Effect.timeoutOption("2 seconds"))
+						expect(Option.isSome(waitedOpt)).toBe(true)
+						if (Option.isNone(waitedOpt) || waitedOpt.value.snapshot === null) {
+							throw new Error("Expected waitForTurnSettlement to resolve with a snapshot")
+						}
+						expect(waitedOpt.value.settled).toBe(true)
+						expect(waitedOpt.value.snapshot.status).toBe("idle")
+						expect(waitedOpt.value.snapshot.turn).toBe(1)
+						expect(DateTime.isUtc(waitedOpt.value.snapshot.created_at)).toBe(true)
+
+						const immediateOpt = yield* runnerC
+							.waitForTurnSettlement(sessionId, 1, "500 millis")
+							.pipe(Effect.timeoutOption("300 millis"))
+						expect(Option.isSome(immediateOpt)).toBe(true)
+						if (Option.isSome(immediateOpt)) {
+							expect(immediateOpt.value.settled).toBe(true)
+							expect(immediateOpt.value.snapshot?.status).toBe("idle")
+						}
+					} finally {
+						yield* releaseTurn.open
+						yield* Scope.close(scopeB, Exit.void)
+						yield* Scope.close(scopeC, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("drives stale-turn recovery directly via its lazy in-DO SessionRunner when no external recoveryDriver is configured", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_700_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const turnStarted = Latch.makeUnsafe(false)
+
+		const hungController = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: makeStubHarness(() =>
+				Effect.gen(function* () {
+					yield* turnStarted.open
+					return yield* Effect.never
+				}),
+			),
+		})
+		const sessionId = SessionId.make("sesn_in_do_recovery_01")
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scopeA = yield* Scope.make()
+					const rpcA = makeSimulatedDoRpcClient(() => hungController)
+					const runnerA = yield* buildRemoteRunner(rpcA.layer, repoMem.layer, scopeA)
+					try {
+						yield* runnerA.openSession(makeOpenSessionInput(sessionId))
+						yield* runnerA.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "recover me in-DO",
+						})
+						yield* turnStarted.await
+					} finally {
+						yield* Scope.close(scopeA, Exit.void)
+					}
+
+					const recoveredInputs: Array<ReadonlyArray<string>> = []
+					const restartedController = makeSessionObjectController({
+						sql: wrapNodeSqlite(db),
+						alarmPlatform: NOOP_ALARM,
+						now: () => clockMs,
+						tenants: tenantMem.service,
+						repos: repoMem.service,
+						harness: makeStubHarness((args) =>
+							Effect.sync(() => {
+								recoveredInputs.push(args.input)
+								return makeReply("recovered in-DO")
+							}),
+						),
+					})
+
+					const rpcB = makeSimulatedDoRpcClient(() => restartedController)
+					const scopeB = yield* Scope.make()
+					const runnerB = yield* buildRemoteRunner(rpcB.layer, repoMem.layer, scopeB)
+					const busB = yield* buildRemoteBus(rpcB.layer, scopeB)
+
+					try {
+						const sub = yield* busB.open(sessionId)
+						const idleFiber = yield* Effect.forkChild(
+							sub.stream.pipe(
+								Stream.filter((row) => row.type === "session.status_idle"),
+								Stream.take(1),
+								Stream.runCollect,
+							),
+						)
+						clockMs += RECOVERY_TICK_INTERVAL_MS
+						yield* Effect.promise(() => restartedController.fireAlarm(clockMs))
+
+						const settled = yield* runnerB.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						expect(settled.settled).toBe(true)
+						expect(settled.snapshot?.status).toBe("idle")
+						expect(recoveredInputs).toEqual([["recover me in-DO"]])
+						expect(
+							Option.isSome(yield* Fiber.join(idleFiber).pipe(Effect.timeoutOption("2 seconds"))),
+						).toBe(true)
+						yield* sub.close
+					} finally {
+						yield* Scope.close(scopeB, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+})

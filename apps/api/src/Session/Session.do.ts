@@ -1,65 +1,87 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { DELETED } from "@checkfu/domain/Listing"
-import { submittedSessionEventId } from "@checkfu/domain/Session"
+import { Harness, OutputsSaver, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Scope from "effect/Scope"
+import * as Semaphore from "effect/Semaphore"
+import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
+import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
+import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
+import { FileStore } from "../Files/FileStore.ts"
+import type { FileStoreService } from "../Files/FileStore.ts"
+import { OutputsSaverLive } from "../Files/OutputsSaverLive.ts"
+import { SessionHarnessLive } from "../Harness/SessionHarness.ts"
+import { TurnExecutor } from "../Harness/TurnExecutor.ts"
+import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
+import { Metrics } from "../Metrics.ts"
+import type { MetricsService } from "../Metrics.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
-import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
+import {
+	TurnTelemetryCaller,
+	instrumentDurableObjectSql,
+	readTurnTelemetryReporter,
+} from "../Sqlite/TurnTelemetry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
-import { SessionEventBus } from "./SessionEventBus.ts"
-import type { SessionEventBusService } from "./SessionEventBus.ts"
+import {
+	getSettlementBudgetTargets,
+	recordSpendAgainstWorkspaceBudgets,
+} from "../Usage/UsageStore.ts"
+import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
+import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
+import { SessionClient } from "./SessionClient.ts"
+import type { SessionClientService } from "./SessionClient.ts"
+import { SessionDO } from "./SessionDoDef.ts"
+import type { SessionObjectShape } from "./SessionDoDef.ts"
+import { SessionEventBus, makeSessionEventBus } from "./SessionEventBus.ts"
+import type { SessionEventBusService, SessionEventStreamChunk } from "./SessionEventBus.ts"
+import { makeSessionRunner } from "./SessionRunner.ts"
+import type { SessionRunnerService } from "./SessionRunner.ts"
 import {
 	EMPTY_MODEL_USAGE,
 	EMPTY_PREVIEW_STATE,
 	decodeSessionExtendedContext,
 } from "./SessionSnapshotCodec.ts"
-import { RECOVERY_TICK_INTERVAL_MS, isAutoDrainableStopReason } from "./SessionState.ts"
-import type {
-	ContainerRebuildSeed,
-	JournalStepSummary,
-	SessionAction,
-	SessionCoreState,
-	SessionTransitionResult,
+import {
+	RECOVERY_TICK_INTERVAL_MS,
+	SessionRecoveryTickMs,
+	isAutoDrainableStopReason,
 } from "./SessionState.ts"
+import type { SessionCoreState } from "./SessionState.ts"
 import {
 	decodeSessionStatusSyncOutboxPayload,
 	decodeSessionUsageSettlementOutboxPayload,
 	makeSessionStore,
 } from "./SessionStore.ts"
 import type {
-	BeginDeletionResult,
-	ChildSessionRecord,
-	DrainPendingInputsResult,
 	OutboxFlushResult,
-	PendingInputRow,
-	SessionDetailsRecord,
-	SessionEventPage,
 	SessionEventRow,
-	SessionForkSnapshot,
-	SessionMeta,
-	SessionModelRequestPageItem,
-	SessionModelRequestRecord,
 	SessionOutboxItem,
-	SessionOutputRecord,
 	SessionSnapshot,
 	SessionSpilloverR2Port,
 	SessionStore,
-	SessionToolConfirmationRecord,
-	SessionUsageSummaryRecord,
-	SubmitUserInputRequest,
-	SubmitUserInputResult,
 } from "./SessionStore.ts"
+
+export { SessionDO } from "./SessionDoDef.ts"
+export type { SessionObjectShape } from "./SessionDoDef.ts"
 
 /** Stable `alarm_jobs.job_id` for a session's autonomous recovery tick alarm. */
 export const RECOVERY_JOB_ID = "session:recovery-tick"
@@ -107,182 +129,14 @@ const deleteR2Prefix = async (r2: SessionSpilloverR2Port, prefix: string): Promi
 	}
 }
 
-/** Configurable interval in milliseconds for `SessionDO` recovery ticks (defaults to `RECOVERY_TICK_INTERVAL_MS`). */
-export const SessionRecoveryTickMs = Context.Reference<number>(
-	"@checkfu/api/Session/SessionRecoveryTickMs",
-	{ defaultValue: () => RECOVERY_TICK_INTERVAL_MS },
-)
-
 /** Service interface invoked by `SessionDO` alarms to resume stale runs or drain pending inputs. */
 export interface SessionRecoveryDriverService {
 	readonly recoverSession: (sessionId: string, workspaceId: string) => Effect.Effect<void>
 }
 
-/** Effect service tag providing alarm-driven session recovery to `SessionDO`. */
-export class SessionRecoveryDriver extends Context.Service<
-	SessionRecoveryDriver,
-	SessionRecoveryDriverService
->()("@checkfu/api/Session/SessionRecoveryDriver") {}
-
 /** Service interface invoked by `SessionDO` deletion cleanup alarms for idempotent workspace teardown. */
 export interface SessionDeletionDriverService {
 	readonly discardWorkspace: (sessionId: string) => Effect.Effect<void>
-}
-
-/** Effect service tag providing alarm-driven workspace teardown during session deletion to `SessionDO`. */
-export class SessionDeletionDriver extends Context.Service<
-	SessionDeletionDriver,
-	SessionDeletionDriverService
->()("@checkfu/api/Session/SessionDeletionDriver") {}
-
-/** RPC surface exposed by a per-session `SessionDO` Durable Object. */
-export type SessionObjectShape = {
-	readonly init: (input: {
-		readonly sessionId: string
-		readonly tenantId: string
-		readonly agentId: string
-		readonly agentVersion: number
-		readonly environmentId: string
-		readonly harness: string
-		readonly model: string
-		readonly lineageId?: string
-		readonly refName?: string
-		readonly harnessHomeRef?: string
-		readonly parentSessionId?: string | null
-		readonly limitMicroUsd?: number
-		readonly maxSteps?: number
-	}) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
-	readonly getMeta: () => Effect.Effect<SessionMeta>
-	readonly getState: () => Effect.Effect<SessionCoreState>
-	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
-	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
-	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
-	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>
-	readonly countPendingInputs: () => Effect.Effect<number>
-	readonly drainPendingInputs: (input: {
-		readonly runId: string
-	}) => Effect.Effect<DrainPendingInputsResult>
-	readonly heartbeatRun: (runId: string) => Effect.Effect<boolean>
-	readonly appendEvent: (input: {
-		readonly eventId: string
-		readonly turn: number
-		readonly type: string
-		readonly payload: unknown
-		readonly commitId?: string | null
-	}) => Effect.Effect<SessionEventRow>
-	readonly listEvents: (options?: {
-		readonly afterSeq?: number
-		readonly limit?: number
-		readonly maxBytes?: number
-		readonly order?: "asc" | "desc"
-		readonly types?: ReadonlyArray<string>
-	}) => Effect.Effect<SessionEventPage>
-	readonly getLatestSeq: () => Effect.Effect<number>
-	readonly recordStep: (input: {
-		readonly runId: string
-		readonly turn: number
-		readonly kind: string
-		readonly commitId?: string | null
-		readonly payload: unknown
-		readonly compactionSummary?: string | null
-		readonly stepSchemaVersion?: number
-	}) => Effect.Effect<JournalStepSummary>
-	readonly rebuildSeedForContainer: (maxRecentSteps?: number) => Effect.Effect<ContainerRebuildSeed>
-	readonly exportForkSnapshot: (atSeq?: number) => Effect.Effect<SessionForkSnapshot>
-	readonly importForkEvents: (
-		events: ReadonlyArray<SessionEventRow>,
-		headCommitId: string | null,
-	) => Effect.Effect<void>
-	readonly registerChild: (input: {
-		readonly childSessionId: string
-		readonly parentTurn: number
-		readonly harness: string
-	}) => Effect.Effect<ChildSessionRecord>
-	readonly settleChild: (
-		childSessionId: string,
-		status: "completed" | "failed" | "aborted",
-	) => Effect.Effect<void>
-	readonly listChildren: () => Effect.Effect<ReadonlyArray<ChildSessionRecord>>
-	readonly receiveTenantBudgetStop: () => Effect.Effect<SessionTransitionResult>
-	readonly getDetails: () => Effect.Effect<SessionDetailsRecord>
-	readonly patchDetails: (
-		patch: Partial<SessionDetailsRecord>,
-	) => Effect.Effect<SessionDetailsRecord>
-	readonly putToolConfirmation: (input: {
-		readonly id: string
-		readonly turn: number
-		readonly tool_use_id: string
-		readonly tool_name: string
-		readonly server_name?: string | null
-		readonly input_json: string
-		readonly kind: "confirmation" | "custom_tool"
-	}) => Effect.Effect<SessionToolConfirmationRecord>
-	readonly getToolConfirmation: (id: string) => Effect.Effect<SessionToolConfirmationRecord | null>
-	readonly resolveToolConfirmation: (input: {
-		readonly id: string
-		readonly status: "approved" | "denied" | "returned" | "cancelled"
-		readonly approved?: boolean | null
-		readonly result_json?: string | null
-	}) => Effect.Effect<SessionToolConfirmationRecord | null>
-	readonly listPendingToolConfirmations: (
-		turn?: number,
-	) => Effect.Effect<ReadonlyArray<SessionToolConfirmationRecord>>
-	readonly putSessionOutputs: (input: {
-		readonly turn: number
-		readonly saved_json: string
-		readonly skipped_json: string
-	}) => Effect.Effect<SessionOutputRecord>
-	readonly getSessionOutputs: (turn: number) => Effect.Effect<SessionOutputRecord | null>
-	readonly listSessionOutputs: (options?: {
-		readonly order?: "asc" | "desc"
-		readonly after_turn?: number
-		readonly limit?: number
-	}) => Effect.Effect<{
-		readonly data: ReadonlyArray<SessionOutputRecord>
-		readonly next_cursor: string | null
-	}>
-	readonly beginModelRequest: (input: {
-		readonly request_id: string
-		readonly turn: number
-		readonly provider: string
-		readonly model: string
-		readonly pricing_json?: string
-	}) => Effect.Effect<SessionModelRequestRecord>
-	readonly settleModelRequest: (input: {
-		readonly request_id: string
-		readonly status: "settled" | "failed"
-		readonly input_tokens: number
-		readonly output_tokens: number
-		readonly total_tokens: number
-		readonly cost_micro_usd: number
-		readonly priced: boolean
-	}) => Effect.Effect<SessionModelRequestRecord | null>
-	readonly getModelRequest: (requestId: string) => Effect.Effect<SessionModelRequestRecord | null>
-	readonly listModelRequests: (options?: {
-		readonly order?: "asc" | "desc"
-		readonly after?: number
-		readonly limit?: number
-	}) => Effect.Effect<{
-		readonly data: ReadonlyArray<SessionModelRequestPageItem>
-		readonly next_cursor: string | null
-	}>
-	readonly getUsageSummary: () => Effect.Effect<SessionUsageSummaryRecord>
-	readonly claimIdempotency: (input: {
-		readonly key_hash: string
-		readonly fingerprint: string
-		readonly result_json: string
-	}) => Effect.Effect<
-		| { readonly status: "claimed" }
-		| { readonly status: "reused"; readonly result_json: string }
-		| { readonly status: "conflict" }
-	>
-	readonly flushTenantOutbox: () => Effect.Effect<OutboxFlushResult>
-	readonly pendingOutboxCount: () => Effect.Effect<number>
-	readonly beginDeletion: (input?: {
-		readonly workspaceId?: string
-	}) => Effect.Effect<BeginDeletionResult>
-	readonly driveDeletionCleanup: () => Effect.Effect<boolean>
-	readonly erase: () => Effect.Effect<void>
 }
 
 /** Configuration accepted by `makeSessionObjectController` for live `SessionDO` instances and tests. */
@@ -293,6 +147,18 @@ export interface SessionObjectControllerOptions {
 	readonly spillover?: SessionSpilloverR2Port
 	readonly tenants?: TenantClientService
 	readonly repos?: RepoClientService
+	readonly sessionClient?: SessionClientService
+	readonly fileStore?: FileStoreService
+	readonly webhookEvents?: WebhookEvents["Service"]
+	readonly automations?: AutomationClientService
+	readonly turnExecutor?: TurnExecutorService
+	readonly workspaces?: SessionWorkspaces["Service"]
+	readonly providerCredentialRegistry?: ProviderCredentialAdminCalls | null
+	readonly metrics?: MetricsService
+	readonly digest?: Digest.Digest["Service"]
+	readonly random?: SecureRandom.SecureRandom["Service"]
+	readonly harness?: Harness["Service"]
+	readonly outputsSaver?: OutputsSaver["Service"]
 	readonly recoveryDriver?: SessionRecoveryDriverService
 	readonly deletionDriver?: SessionDeletionDriverService
 	readonly eventBus?: SessionEventBusService
@@ -320,8 +186,19 @@ export const makeSessionObjectController = (
 	const readNow = (fallbackClock: Effect.Effect<number>): Effect.Effect<number> =>
 		options.now !== undefined ? Effect.sync(options.now) : fallbackClock
 
+	const instanceScope = Scope.makeUnsafe()
+	const localBus = makeSessionEventBus()
+	const inDoEventBus: SessionEventBusService = {
+		publish: () => Effect.void,
+		open: localBus.open,
+		subscribe: localBus.subscribe,
+	}
+	const inDoRunnerLock = Semaphore.makeUnsafe(1)
+
 	let storeInstance: SessionStore | undefined
 	let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
+	let inDoRunnerInstance: SessionRunnerService | undefined
+	let localSessionId: string | undefined
 	let outboxAlarmArmed = false
 	let recoveryAlarmArmed = false
 	let activeDeletionCleanup: Promise<boolean> | undefined
@@ -342,46 +219,68 @@ export const makeSessionObjectController = (
 		}
 		if (options.tenants !== undefined) {
 			await runEffect(
-				options.tenants.forTenant(marker.workspace_id).recordListingRows(
-					[
-						{
-							kind: "session",
-							id: marker.session_id,
-							workspace_id: marker.workspace_id,
-							created_at: marker.created_at,
-							agent_id: null,
-							status: DELETED,
-							resource_created_at: null,
-							resource_name_search: null,
-							resource_name_version: null,
-							session_agent_version: null,
-							session_title_search: null,
-							file_name_search: null,
-							file_session_id: null,
-							deployment_id: null,
-							run_trigger: null,
-							run_has_error: null,
-							run_status: null,
-							session_status: null,
-							session_status_seq: null,
-							session_requires_action: null,
-						},
-					],
-					[],
-				),
+				options.tenants
+					.forTenant(marker.workspace_id)
+					.recordListingRows(
+						[
+							{
+								kind: "session",
+								id: marker.session_id,
+								workspace_id: marker.workspace_id,
+								created_at: marker.created_at,
+								agent_id: null,
+								status: DELETED,
+								resource_created_at: null,
+								resource_name_search: null,
+								resource_name_version: null,
+								session_agent_version: null,
+								session_title_search: null,
+								file_name_search: null,
+								file_session_id: null,
+								deployment_id: null,
+								run_trigger: null,
+								run_has_error: null,
+								run_status: null,
+								session_status: null,
+								session_status_seq: null,
+								session_requires_action: null,
+							},
+						],
+						[],
+					)
+					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO")),
 			)
-			await runEffect(options.tenants.directory.deleteSessionDirectory(marker.session_id))
+			await runEffect(
+				options.tenants.directory
+					.deleteSessionDirectory(marker.session_id)
+					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO")),
+			)
 		}
 		if (options.repos !== undefined && marker.lineage_id.length > 0) {
 			const refs = Array.from(
 				new Set([marker.ref_name, marker.harness_home_ref].filter((ref) => ref.length > 0)),
 			)
 			if (refs.length > 0) {
-				await runEffect(options.repos.forLineage(marker.lineage_id).deleteRefsAndGc(refs))
+				await runEffect(
+					options.repos
+						.forLineage(marker.lineage_id)
+						.deleteRefsAndGc(refs)
+						.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO")),
+				)
 			}
 		}
 		if (options.deletionDriver !== undefined) {
-			await runEffect(options.deletionDriver.discardWorkspace(marker.session_id))
+			await runEffect(
+				options.deletionDriver
+					.discardWorkspace(marker.session_id)
+					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO")),
+			)
+		} else if (options.workspaces !== undefined) {
+			await runEffect(
+				Effect.orDie(options.workspaces.discardWorkspace(marker.session_id)).pipe(
+					Effect.provideService(TurnTelemetryCaller, "SessionDO"),
+				),
+			)
 		}
 		if (options.spillover !== undefined) {
 			await deleteR2Prefix(options.spillover, marker.spillover_prefix)
@@ -453,23 +352,212 @@ export const makeSessionObjectController = (
 		await cancelRecoveryAlarm()
 	}
 
+	const publishCommittedEventEffect = (sessionId: string, row: SessionEventRow) =>
+		Effect.gen(function* () {
+			yield* localBus.publish(sessionId, row).pipe(Effect.ignore)
+			if (options.eventBus !== undefined) {
+				yield* options.eventBus.publish(sessionId, row).pipe(Effect.ignore)
+			}
+		})
+
 	const publishEventIfBus = async (sessionId: string, row: SessionEventRow) => {
-		if (options.eventBus === undefined) {
-			return
-		}
-		await runEffect(options.eventBus.publish(sessionId, row).pipe(Effect.ignore))
+		await runEffect(publishCommittedEventEffect(sessionId, row))
 	}
 
+	const selfSessionClient: SessionClientService = {
+		forSession: (sessionId) => {
+			const currentId = localSessionId ?? store().getSnapshot()?.meta.sessionId
+			if (currentId === undefined || sessionId === currentId) {
+				return shape
+			}
+			return options.sessionClient !== undefined
+				? options.sessionClient.forSession(sessionId)
+				: shape
+		},
+	}
+
+	const provideInDoCallContext = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E> => {
+		let out = effect.pipe(
+			Effect.provideService(SessionClient, selfSessionClient),
+			Effect.provideService(SessionEventBus, inDoEventBus),
+			Effect.provideService(SessionRecoveryTickMs, recoveryTickMs),
+			Effect.provideService(TurnTelemetryCaller, "SessionDO"),
+		)
+		if (options.tenants !== undefined) {
+			out = out.pipe(Effect.provideService(TenantClient, options.tenants))
+		}
+		if (options.repos !== undefined) {
+			out = out.pipe(Effect.provideService(RepoClient, options.repos))
+		}
+		if (options.automations !== undefined) {
+			out = out.pipe(Effect.provideService(AutomationClient, options.automations))
+		}
+		if (options.providerCredentialRegistry !== undefined) {
+			out = out.pipe(
+				Effect.provideService(ProviderCredentialRegistry, options.providerCredentialRegistry),
+			)
+		}
+		if (options.metrics !== undefined) {
+			out = out.pipe(Effect.provideService(Metrics, options.metrics))
+		}
+		if (options.waitUntil !== undefined) {
+			out = out.pipe(Effect.provideService(BackgroundWaitUntil, options.waitUntil))
+		}
+		return out
+	}
+
+	const buildInDoHarness = (
+		tenants: TenantClientService,
+	): Effect.Effect<Harness["Service"] | undefined> => {
+		if (options.harness !== undefined) {
+			return Effect.succeed(options.harness)
+		}
+		if (
+			options.turnExecutor === undefined ||
+			options.workspaces === undefined ||
+			options.fileStore === undefined
+		) {
+			return Effect.undefined
+		}
+		const harnessLayer = SessionHarnessLive.pipe(
+			Layer.provide([
+				Layer.succeed(TenantClient, tenants),
+				Layer.succeed(SessionClient, selfSessionClient),
+				Layer.succeed(SessionEventBus, inDoEventBus),
+				Layer.succeed(FileStore, options.fileStore),
+				Layer.succeed(TurnExecutor, options.turnExecutor),
+				Layer.succeed(SessionWorkspaces, options.workspaces),
+				...(options.metrics === undefined ? [] : [Layer.succeed(Metrics, options.metrics)]),
+				...(options.providerCredentialRegistry === undefined
+					? []
+					: [Layer.succeed(ProviderCredentialRegistry, options.providerCredentialRegistry)]),
+			]),
+		)
+		return Layer.buildWithScope(harnessLayer, instanceScope).pipe(
+			Effect.flatMap((services) => Harness.pipe(Effect.provide(services))),
+		)
+	}
+
+	const buildInDoOutputsSaver = (
+		tenants: TenantClientService,
+	): Effect.Effect<OutputsSaver["Service"] | undefined> => {
+		if (options.outputsSaver !== undefined) {
+			return Effect.succeed(options.outputsSaver)
+		}
+		if (options.workspaces === undefined || options.fileStore === undefined) {
+			return Effect.undefined
+		}
+		const digestLayer =
+			options.digest === undefined
+				? Digest.layerWebCrypto
+				: Layer.succeed(Digest.Digest, options.digest)
+		const saverLayer = OutputsSaverLive.pipe(
+			Layer.provide([
+				Layer.succeed(SessionWorkspaces, options.workspaces),
+				Layer.succeed(SessionClient, selfSessionClient),
+				Layer.succeed(TenantClient, tenants),
+				Layer.succeed(FileStore, options.fileStore),
+				digestLayer,
+				...(options.webhookEvents === undefined
+					? []
+					: [Layer.succeed(WebhookEvents, options.webhookEvents)]),
+			]),
+		)
+		return Layer.buildWithScope(saverLayer, instanceScope).pipe(
+			Effect.flatMap((services) => OutputsSaver.pipe(Effect.provide(services))),
+		)
+	}
+
+	const getInDoRunner = (): Effect.Effect<SessionRunnerService> =>
+		Effect.suspend(() => {
+			if (inDoRunnerInstance !== undefined) {
+				return Effect.succeed(inDoRunnerInstance)
+			}
+			return inDoRunnerLock.withPermit(
+				Effect.gen(function* () {
+					if (inDoRunnerInstance !== undefined) {
+						return inDoRunnerInstance
+					}
+					const tenants = options.tenants
+					if (tenants === undefined) {
+						return yield* Effect.die(new Error("SessionDO in-DO runner requires TenantClient."))
+					}
+					const harness = yield* buildInDoHarness(tenants)
+					const outputsSaver = yield* buildInDoOutputsSaver(tenants)
+					let runnerEffect: Effect.Effect<SessionRunnerService> = makeSessionRunner.pipe(
+						Scope.provide(instanceScope),
+						Effect.provideService(SessionClient, selfSessionClient),
+						Effect.provideService(TenantClient, tenants),
+						Effect.provideService(SessionEventBus, inDoEventBus),
+						Effect.provideService(SessionRecoveryTickMs, recoveryTickMs),
+						Effect.provideService(TurnTelemetryCaller, "SessionDO"),
+					)
+					if (options.repos !== undefined) {
+						runnerEffect = runnerEffect.pipe(Effect.provideService(RepoClient, options.repos))
+					}
+					if (harness !== undefined) {
+						runnerEffect = runnerEffect.pipe(Effect.provideService(Harness, harness))
+					}
+					if (outputsSaver !== undefined) {
+						runnerEffect = runnerEffect.pipe(Effect.provideService(OutputsSaver, outputsSaver))
+					}
+					if (options.webhookEvents !== undefined) {
+						runnerEffect = runnerEffect.pipe(
+							Effect.provideService(WebhookEvents, options.webhookEvents),
+						)
+					}
+					if (options.automations !== undefined) {
+						runnerEffect = runnerEffect.pipe(
+							Effect.provideService(AutomationClient, options.automations),
+						)
+					}
+					if (options.random !== undefined) {
+						runnerEffect = runnerEffect.pipe(
+							Effect.provideService(SecureRandom.SecureRandom, options.random),
+						)
+					}
+					if (options.waitUntil !== undefined) {
+						runnerEffect = runnerEffect.pipe(
+							Effect.provideService(BackgroundWaitUntil, options.waitUntil),
+						)
+					}
+					const built = yield* runnerEffect
+					inDoRunnerInstance = built
+					return built
+				}),
+			)
+		})
+
+	const withInDoRunner = <A>(
+		fn: (runner: SessionRunnerService) => Effect.Effect<A>,
+	): Effect.Effect<A> => provideInDoCallContext(Effect.flatMap(getInDoRunner(), fn))
+
+	const canBuildInDoRunner = (): boolean =>
+		options.tenants !== undefined &&
+		(options.harness !== undefined ||
+			(options.turnExecutor !== undefined &&
+				options.workspaces !== undefined &&
+				options.fileStore !== undefined))
+
 	const invokeRecoveryDriver = async (sessionId: string, workspaceId: string) => {
-		if (options.recoveryDriver === undefined) {
+		if (options.recoveryDriver !== undefined) {
+			const effect = options.recoveryDriver.recoverSession(sessionId, workspaceId)
+			const retained =
+				options.waitUntil === undefined
+					? effect
+					: effect.pipe(Effect.provideService(BackgroundWaitUntil, options.waitUntil))
+			await runEffect(retained.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO")))
 			return
 		}
-		const effect = options.recoveryDriver.recoverSession(sessionId, workspaceId)
-		const retained =
-			options.waitUntil === undefined
-				? effect
-				: effect.pipe(Effect.provideService(BackgroundWaitUntil, options.waitUntil))
-		await runEffect(retained)
+		if (!canBuildInDoRunner()) {
+			return
+		}
+		localSessionId = sessionId
+		await runEffect(
+			withInDoRunner((runner) =>
+				runner.recoverSessionFromAlarm(SessionId.make(sessionId), WorkspaceId.make(workspaceId)),
+			),
+		)
 	}
 
 	const sealRecoveryExhausted = async (
@@ -560,50 +648,56 @@ export const makeSessionObjectController = (
 		if (item.kind === "usage_settlement") {
 			const payload = decodeSessionUsageSettlementOutboxPayload(item.payloadJson)
 			await runEffect(
-				tenantClient.forTenant(payload.workspaceId).recordUsageLedgerRow({
-					id: payload.requestId,
-					workspace_id: payload.workspaceId,
-					session_id: payload.sessionId,
-					agent_id: payload.agentId,
-					model: payload.model,
-					input_tokens: payload.inputTokens,
-					output_tokens: payload.outputTokens,
-					total_tokens: payload.totalTokens,
-					cost_micro_usd: payload.costMicroUsd ?? 0,
-					occurred_at_ms: payload.settledAt,
-				}),
+				tenantClient
+					.forTenant(payload.workspaceId)
+					.recordUsageLedgerRow({
+						id: payload.requestId,
+						workspace_id: payload.workspaceId,
+						session_id: payload.sessionId,
+						agent_id: payload.agentId,
+						model: payload.model,
+						input_tokens: payload.inputTokens,
+						output_tokens: payload.outputTokens,
+						total_tokens: payload.totalTokens,
+						cost_micro_usd: payload.costMicroUsd ?? 0,
+						occurred_at_ms: payload.settledAt,
+					})
+					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 			)
 			return
 		}
 		const payload = decodeSessionStatusSyncOutboxPayload(item.payloadJson)
 		await runEffect(
-			tenantClient.forTenant(payload.workspaceId).recordListingRows(
-				[
-					{
-						kind: "session",
-						id: payload.sessionId,
-						workspace_id: payload.workspaceId,
-						created_at: payload.syncedAt,
-						agent_id: null,
-						status: payload.status === "terminated" ? 1 : 0,
-						resource_created_at: null,
-						resource_name_search: null,
-						resource_name_version: null,
-						session_agent_version: null,
-						session_title_search: null,
-						file_name_search: null,
-						file_session_id: null,
-						deployment_id: null,
-						run_trigger: null,
-						run_has_error: null,
-						run_status: null,
-						session_status: payload.status === "paused" ? "idle" : payload.status,
-						session_status_seq: payload.syncedAt,
-						session_requires_action: payload.status === "paused" ? 1 : 0,
-					},
-				],
-				[],
-			),
+			tenantClient
+				.forTenant(payload.workspaceId)
+				.recordListingRows(
+					[
+						{
+							kind: "session",
+							id: payload.sessionId,
+							workspace_id: payload.workspaceId,
+							created_at: payload.syncedAt,
+							agent_id: null,
+							status: payload.status === "terminated" ? 1 : 0,
+							resource_created_at: null,
+							resource_name_search: null,
+							resource_name_version: null,
+							session_agent_version: null,
+							session_title_search: null,
+							file_name_search: null,
+							file_session_id: null,
+							deployment_id: null,
+							run_trigger: null,
+							run_has_error: null,
+							run_status: null,
+							session_status: payload.status === "paused" ? "idle" : payload.status,
+							session_status_seq: payload.syncedAt,
+							session_requires_action: payload.status === "paused" ? 1 : 0,
+						},
+					],
+					[],
+				)
+				.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
 		)
 	}
 
@@ -710,7 +804,11 @@ export const makeSessionObjectController = (
 	}
 
 	const shape: SessionObjectShape = {
-		init: (input) => Effect.sync(() => store().initSession(input)),
+		init: (input) =>
+			Effect.sync(() => {
+				localSessionId = input.sessionId
+				return store().initSession(input)
+			}),
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(() => store().getSnapshot()),
@@ -743,19 +841,28 @@ export const makeSessionObjectController = (
 				}),
 			),
 		submitUserInput: (input) =>
-			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
-				Effect.promise(async () => {
-					const currentStore = store()
-					const result = await currentStore.submitUserInput(input, nowMs)
-					if (result.status === "started") {
+			Effect.gen(function* () {
+				const nowMs = yield* readNow(Clock.currentTimeMillis)
+				const currentStore = store()
+				const result = yield* Effect.promise(async () => {
+					const submitted = await currentStore.submitUserInput(input, nowMs)
+					if (submitted.status === "started") {
 						await scheduleRecoveryAlarm(nowMs + recoveryTickMs)
 						if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
 							await scheduleOutboxFlush(nowMs)
 						}
 					}
-					return result
-				}),
-			),
+					return submitted
+				})
+				if ((result.status === "started" || result.status === "queued") && result.event !== null) {
+					const sessionId = localSessionId ?? currentStore.getSnapshot()?.meta.sessionId
+					if (sessionId !== undefined) {
+						localSessionId = sessionId
+						yield* publishCommittedEventEffect(sessionId, result.event)
+					}
+				}
+				return result
+			}),
 		listPendingInputs: () => Effect.sync(() => store().listPendingInputs()),
 		countPendingInputs: () => Effect.sync(() => store().countPendingInputs()),
 		drainPendingInputs: (input) =>
@@ -776,9 +883,32 @@ export const makeSessionObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.sync(() => store().heartbeatRun(runId, nowMs)),
 			),
-		appendEvent: (input) => Effect.promise(() => store().appendEvent(input)),
+		appendEvent: (input) =>
+			Effect.gen(function* () {
+				const currentStore = store()
+				const row = yield* Effect.promise(() => currentStore.appendEvent(input))
+				const sessionId = localSessionId ?? currentStore.getSnapshot()?.meta.sessionId
+				if (sessionId !== undefined) {
+					localSessionId = sessionId
+					yield* publishCommittedEventEffect(sessionId, row)
+				}
+				return row
+			}),
 		listEvents: (opts) => Effect.sync(() => store().listEvents(opts)),
 		getLatestSeq: () => Effect.sync(() => store().getLatestSeq()),
+		subscribeEvents: (sessionId) =>
+			Stream.unwrap(
+				Effect.acquireRelease(localBus.open(sessionId), (sub) => sub.close).pipe(
+					Effect.map((sub) =>
+						Stream.concat(
+							Stream.succeed<SessionEventStreamChunk>({ _tag: "ready" }),
+							sub.stream.pipe(
+								Stream.map((row): SessionEventStreamChunk => ({ _tag: "event", row })),
+							),
+						),
+					),
+				),
+			),
 		recordStep: (input) => Effect.promise(() => store().recordStep(input)),
 		rebuildSeedForContainer: (maxRecentSteps) =>
 			Effect.sync(() => store().rebuildSeedForContainer(maxRecentSteps)),
@@ -865,6 +995,153 @@ export const makeSessionObjectController = (
 					await options.alarmPlatform.deleteAlarm()
 				}
 			}),
+		runnerOpenSession: (input) =>
+			withInDoRunner((runner) =>
+				Effect.gen(function* () {
+					localSessionId = input.session_id
+					yield* runner.openSession(input)
+					const snap = store().getSnapshot()
+					if (snap === null) {
+						return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
+					}
+					return snap
+				}),
+			),
+		runnerSendInitialMessages: (input) =>
+			withInDoRunner((runner) => {
+				localSessionId = input.session_id
+				return runner.sendInitialMessages(input)
+			}),
+		runnerSendUserMessage: (input) =>
+			withInDoRunner((runner) => {
+				localSessionId = input.session_id
+				return runner.sendUserMessage(input)
+			}),
+		runnerSendSystemMessage: (input) =>
+			withInDoRunner((runner) => {
+				localSessionId = input.session_id
+				return runner.sendSystemMessage(input)
+			}),
+		runnerSendUserInterrupt: (input) =>
+			withInDoRunner((runner) => {
+				localSessionId = input.session_id
+				return runner.sendUserInterrupt(input)
+			}),
+		runnerAnswerToolConfirmation: (input) =>
+			withInDoRunner((runner) => {
+				localSessionId = input.session_id
+				return runner.answerToolConfirmation(input)
+			}),
+		runnerReturnCustomToolResult: (input) =>
+			withInDoRunner((runner) => {
+				localSessionId = input.session_id
+				return runner.returnCustomToolResult(input)
+			}),
+		runnerArchiveSession: (sessionId, workspaceId) =>
+			withInDoRunner((runner) =>
+				Effect.gen(function* () {
+					localSessionId = sessionId
+					const archived = yield* runner.archiveSession(sessionId, workspaceId)
+					return archived === null ? null : store().getSnapshot()
+				}),
+			),
+		runnerDeleteSession: (sessionId, workspaceId) =>
+			withInDoRunner((runner) => {
+				localSessionId = sessionId
+				return runner.deleteSession(sessionId, workspaceId)
+			}),
+		runnerWaitForTurnSettlement: (sessionId, turn, timeoutMs) =>
+			withInDoRunner((runner) =>
+				Effect.gen(function* () {
+					localSessionId = sessionId
+					const result = yield* runner.waitForTurnSettlement(
+						sessionId,
+						turn,
+						Duration.millis(Math.max(0, timeoutMs)),
+					)
+					return {
+						settled: result.settled,
+						snapshot: result.snapshot === null ? null : store().getSnapshot(),
+					}
+				}),
+			),
+		runnerBeginModelUsage: (input) =>
+			withInDoRunner((runner) =>
+				Effect.gen(function* () {
+					localSessionId = input.session_id
+					const snapshot = store().getSnapshot()
+					if (snapshot === null || snapshot.meta.tenantId === "") {
+						return { allowed: false as const, reason: "not_found" as const }
+					}
+					const workspaceId = input.workspace_id ?? WorkspaceId.make(snapshot.meta.tenantId)
+					return yield* runner.beginModelUsage({
+						session_id: input.session_id,
+						workspace_id: workspaceId,
+						request_id: input.request_id,
+						turn: input.turn,
+						provider: input.provider,
+						model: input.model,
+						...(input.pricing_json === undefined ? {} : { pricing_json: input.pricing_json }),
+					})
+				}),
+			),
+		runnerSettleModelUsage: (input) =>
+			withInDoRunner((runner) =>
+				Effect.gen(function* () {
+					localSessionId = input.session_id
+					const snapshot = store().getSnapshot()
+					if (snapshot === null || snapshot.meta.tenantId === "") {
+						if (input.workspace_id === undefined) {
+							return { ok: false, abortRunaway: false }
+						}
+					}
+					const meta = snapshot?.meta
+					const workspaceId =
+						input.workspace_id ?? WorkspaceId.make(meta === undefined ? "" : meta.tenantId)
+					const agentId =
+						input.agent_id ?? (meta === undefined || meta.agentId === "" ? "unknown" : meta.agentId)
+					const prev = input.model === undefined ? store().getModelRequest(input.request_id) : null
+					const model = input.model ?? (prev === null || prev.model === "" ? "unknown" : prev.model)
+					const nowMs = yield* readNow(Clock.currentTimeMillis)
+					const tenants = options.tenants
+					const budgetTargets =
+						input.record_workspace_budgets === true && tenants !== undefined
+							? yield* getSettlementBudgetTargets({
+									workspaceId,
+									agentId,
+									sessionId: input.session_id,
+								}).pipe(Effect.provideService(TenantClient, tenants))
+							: []
+					const settled = yield* runner.settleModelUsage({
+						session_id: input.session_id,
+						workspace_id: workspaceId,
+						agent_id: agentId,
+						request_id: input.request_id,
+						model,
+						status: input.status,
+						input_tokens: input.input_tokens,
+						output_tokens: input.output_tokens,
+						total_tokens: input.total_tokens,
+						cost_micro_usd: input.cost_micro_usd,
+						priced: input.priced,
+					})
+					if (
+						input.record_workspace_budgets === true &&
+						budgetTargets.length > 0 &&
+						tenants !== undefined
+					) {
+						yield* recordSpendAgainstWorkspaceBudgets({
+							requestId: input.request_id,
+							budgetTargets,
+							workspaceId,
+							totalTokens: input.total_tokens,
+							costMicroUsd: input.cost_micro_usd,
+							nowMs,
+						}).pipe(Effect.provideService(TenantClient, tenants))
+					}
+					return { ok: true, abortRunaway: settled.abortRunaway }
+				}),
+			),
 	}
 
 	return {
@@ -876,12 +1153,7 @@ export const makeSessionObjectController = (
 	}
 }
 
-/** Durable Object binding for authoritative per-session state, events, and step journals. */
-export class SessionDO extends Cloudflare.DurableObject<SessionDO, SessionObjectShape>()(
-	"SessionDO",
-) {}
-
-/** Live `SessionDO` Durable Object implementation backed by SQLite, R2 spillover, and tenant outbox delivery. */
+/** Live `SessionDO` Durable Object implementation backed by SQLite, R2 spillover, in-DO runner, and tenant outbox delivery. */
 export const SessionDOLive = SessionDO.make(
 	Effect.map(
 		Effect.gen(function* () {
@@ -889,12 +1161,15 @@ export const SessionDOLive = SessionDO.make(
 			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 			const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
-			const recoveryDriver = Option.getOrUndefined(
-				yield* Effect.serviceOption(SessionRecoveryDriver),
-			)
-			const deletionDriver = Option.getOrUndefined(
-				yield* Effect.serviceOption(SessionDeletionDriver),
-			)
+			const fileStore = Option.getOrUndefined(yield* Effect.serviceOption(FileStore))
+			const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+			const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
+			const turnExecutor = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
+			const workspaces = Option.getOrUndefined(yield* Effect.serviceOption(SessionWorkspaces))
+			const providerCredentialRegistry = yield* ProviderCredentialRegistry
+			const metrics = yield* Metrics
+			const digest = Option.getOrUndefined(yield* Effect.serviceOption(Digest.Digest))
+			const random = Option.getOrUndefined(yield* Effect.serviceOption(SecureRandom.SecureRandom))
 			const eventBus = Option.getOrUndefined(yield* Effect.serviceOption(SessionEventBus))
 			const recoveryTickMs = yield* SessionRecoveryTickMs
 			return {
@@ -902,16 +1177,44 @@ export const SessionDOLive = SessionDO.make(
 				bucket,
 				tenants,
 				repos,
-				recoveryDriver,
-				deletionDriver,
+				fileStore,
+				webhookEvents,
+				automations,
+				turnExecutor,
+				workspaces,
+				providerCredentialRegistry,
+				metrics,
+				digest,
+				random,
 				eventBus,
 				recoveryTickMs,
 			}
 		}),
-		({ state, bucket, tenants, repos, recoveryDriver, deletionDriver, eventBus, recoveryTickMs }) =>
+		({
+			state,
+			bucket,
+			tenants,
+			repos,
+			fileStore,
+			webhookEvents,
+			automations,
+			turnExecutor,
+			workspaces,
+			providerCredentialRegistry,
+			metrics,
+			digest,
+			random,
+			eventBus,
+			recoveryTickMs,
+		}) =>
 			Effect.gen(function* () {
 				const runtime = yield* RuntimeContext
-				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
+				const baseContext = Context.add(
+					yield* Effect.context<never>(),
+					TurnTelemetryCaller,
+					"SessionDO",
+				)
+				const runWith = Effect.runPromiseWith(baseContext)
 				const telemetry = yield* readTurnTelemetryReporter
 				const { storage } = state.raw
 				const sql = wrapDurableObjectSql(
@@ -973,8 +1276,15 @@ export const SessionDOLive = SessionDO.make(
 					},
 					...(tenants === undefined ? {} : { tenants }),
 					...(repos === undefined ? {} : { repos }),
-					...(recoveryDriver === undefined ? {} : { recoveryDriver }),
-					...(deletionDriver === undefined ? {} : { deletionDriver }),
+					...(fileStore === undefined ? {} : { fileStore }),
+					...(webhookEvents === undefined ? {} : { webhookEvents }),
+					...(automations === undefined ? {} : { automations }),
+					...(turnExecutor === undefined ? {} : { turnExecutor }),
+					...(workspaces === undefined ? {} : { workspaces }),
+					providerCredentialRegistry,
+					metrics,
+					...(digest === undefined ? {} : { digest }),
+					...(random === undefined ? {} : { random }),
 					...(eventBus === undefined ? {} : { eventBus }),
 					recoveryTickMs,
 					waitUntil: (p) => state.raw.waitUntil(p),
@@ -1001,6 +1311,7 @@ export const SessionDOLive = SessionDO.make(
 					appendEvent: controller.appendEvent,
 					listEvents: controller.listEvents,
 					getLatestSeq: controller.getLatestSeq,
+					subscribeEvents: controller.subscribeEvents,
 					recordStep: controller.recordStep,
 					rebuildSeedForContainer: controller.rebuildSeedForContainer,
 					exportForkSnapshot: controller.exportForkSnapshot,
@@ -1029,6 +1340,18 @@ export const SessionDOLive = SessionDO.make(
 					beginDeletion: controller.beginDeletion,
 					driveDeletionCleanup: controller.driveDeletionCleanup,
 					erase: controller.erase,
+					runnerOpenSession: controller.runnerOpenSession,
+					runnerSendInitialMessages: controller.runnerSendInitialMessages,
+					runnerSendUserMessage: controller.runnerSendUserMessage,
+					runnerSendSystemMessage: controller.runnerSendSystemMessage,
+					runnerSendUserInterrupt: controller.runnerSendUserInterrupt,
+					runnerAnswerToolConfirmation: controller.runnerAnswerToolConfirmation,
+					runnerReturnCustomToolResult: controller.runnerReturnCustomToolResult,
+					runnerArchiveSession: controller.runnerArchiveSession,
+					runnerDeleteSession: controller.runnerDeleteSession,
+					runnerWaitForTurnSettlement: controller.runnerWaitForTurnSettlement,
+					runnerBeginModelUsage: controller.runnerBeginModelUsage,
+					runnerSettleModelUsage: controller.runnerSettleModelUsage,
 				} satisfies SessionObjectShape & Cloudflare.DurableObjectShape
 			}),
 	),

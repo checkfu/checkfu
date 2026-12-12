@@ -1,8 +1,20 @@
+import type { McpServerCredential } from "@checkfu/domain/Mcp"
+import type {
+	MachineCredential,
+	MessageImage,
+	SessionId,
+	SessionResource,
+	SessionRuntime,
+} from "@checkfu/domain/Session"
+import type { Unattended } from "@checkfu/pi/session-protocol"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
 import {
 	MAX_RECOVERY_STRIKES,
 	RECOVERY_STRIKE_WINDOW_MS,
 	recordWindowedRecoveryStrike,
 } from "../Sqlite/RecoveryStrikes.ts"
+import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
 
 export { MAX_RECOVERY_STRIKES, RECOVERY_STRIKE_WINDOW_MS }
 
@@ -10,6 +22,11 @@ export { MAX_RECOVERY_STRIKES, RECOVERY_STRIKE_WINDOW_MS }
 export const CURRENT_STEP_SCHEMA_VERSION = 1
 /** Interval in milliseconds between session recovery check alarm ticks. */
 export const RECOVERY_TICK_INTERVAL_MS = 30_000
+/** Configurable interval in milliseconds for `SessionDO` recovery ticks (defaults to `RECOVERY_TICK_INTERVAL_MS`). */
+export const SessionRecoveryTickMs = Context.Reference<number>(
+	"@checkfu/api/Session/SessionRecoveryTickMs",
+	{ defaultValue: () => RECOVERY_TICK_INTERVAL_MS },
+)
 /** Settled-spend multiplier above the spend limit that triggers runaway session abort. */
 export const RUNAWAY_SPEND_MULTIPLIER = 2
 /** Maximum number of concurrent child sessions permitted under one parent session. */
@@ -493,5 +510,43 @@ export const buildContainerRebuildSeed = (
 		compactionStepSeq: compactionStep?.stepSeq ?? null,
 		recentSteps,
 		headCommitId,
+	}
+}
+
+/** Input payload required to initialize and open a new session. */
+export interface OpenSessionInput {
+	readonly session_id: SessionId
+	readonly workspace_id: WorkspaceId
+	readonly agent_id: string
+	readonly agent_version: number
+	readonly environment_id: string
+	readonly harness: string
+	readonly model: string
+	readonly title: string | null
+	readonly metadata_json: string
+	readonly overrides_json?: string
+	readonly resources: ReadonlyArray<SessionResource>
+	readonly mcp_server_credentials: ReadonlyArray<McpServerCredential>
+	readonly machine_credentials: ReadonlyArray<MachineCredential>
+	readonly vault_ids: ReadonlyArray<string>
+	readonly end_user?: string
+	readonly model_spend_limit_micro_usd?: number
+	readonly max_steps?: number
+	readonly reuse_key?: string | null
+	readonly lineage_id?: string
+	readonly ref_name?: string
+	readonly parent_session_id?: string | null
+	readonly automation_run?: SessionExtendedContext["automation_run"]
+	readonly unattended?: Unattended
+	readonly runtime?: SessionRuntime
+	readonly idempotency?: {
+		readonly key_hash: string
+		readonly fingerprint: string
+		readonly result_json?: string
+	}
+	readonly initial_message?: {
+		readonly text: string
+		readonly images?: ReadonlyArray<MessageImage>
+		readonly incoming_event?: unknown
 	}
 }
