@@ -1,3 +1,5 @@
+import { isLocalOrPrivateHost } from "../Protocol/ProtocolSchemas.ts"
+
 const EXPLICIT_LOOPBACK_PORT = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):(\d+)(?:\/|$)/i
 
 const readNativeUrlHref = (input: unknown): string | null => {
@@ -53,52 +55,6 @@ export const parseLoopbackBaseUrl = (raw: string, envLabel = "provider base URL"
 	return `${parsed.protocol}//${parsed.hostname}:${portNumber}${pathname}`
 }
 
-const IPV4_OCTETS = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
-
-const isDisallowedPrivateOrLoopbackHost = (hostname: string): boolean => {
-	const lower = hostname.toLowerCase().replace(/\.+$/, "")
-	if (lower === "localhost" || lower.endsWith(".localhost")) {
-		return true
-	}
-	if (lower.startsWith("[") && lower.endsWith("]")) {
-		const inner = lower.slice(1, -1)
-		if (
-			inner === "::" ||
-			inner === "::1" ||
-			inner.startsWith("fc") ||
-			inner.startsWith("fd") ||
-			inner.startsWith("fe8") ||
-			inner.startsWith("fe9") ||
-			inner.startsWith("fea") ||
-			inner.startsWith("feb") ||
-			inner.startsWith("::ffff:")
-		) {
-			return true
-		}
-		return false
-	}
-	const match = IPV4_OCTETS.exec(lower)
-	if (match === null) {
-		return false
-	}
-	const a = Number(match[1])
-	const b = Number(match[2])
-	const c = Number(match[3])
-	const d = Number(match[4])
-	if ([a, b, c, d].some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) {
-		return true
-	}
-	return (
-		a === 0 ||
-		a === 10 ||
-		a === 127 ||
-		(a === 100 && b >= 64 && b <= 127) ||
-		(a === 169 && b === 254) ||
-		(a === 172 && b >= 16 && b <= 31) ||
-		(a === 192 && b === 168)
-	)
-}
-
 export const parseProviderBaseUrl = (
 	raw: string,
 	options: { readonly allowLoopbackHttp: boolean; readonly label?: string },
@@ -136,7 +92,7 @@ export const parseProviderBaseUrl = (
 			`Invalid ${label}: must be an https:// URL without credentials, query string, or fragment.`,
 		)
 	}
-	if (isDisallowedPrivateOrLoopbackHost(parsed.hostname)) {
+	if (isLocalOrPrivateHost(parsed.hostname)) {
 		throw new TypeError(`Refusing private or loopback host "${parsed.hostname}" for ${label}.`)
 	}
 	const pathname = parsed.pathname.replace(/\/+$/, "")

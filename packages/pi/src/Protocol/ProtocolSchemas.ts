@@ -185,7 +185,8 @@ const isPublicIpAddress = (ip: string): boolean => {
 	return Result.isSuccess(parsed) && isPublicAddress(parsed.success)
 }
 
-const isLocalOrPrivateHost = (hostname: string): boolean => {
+/** Returns true when a hostname refers to a local, private, reserved, or non-public host. */
+export const isLocalOrPrivateHost = (hostname: string): boolean => {
 	const lower = hostname.toLowerCase().replace(/\.+$/u, "")
 	if (lower.length === 0) {
 		return true
@@ -194,12 +195,13 @@ const isLocalOrPrivateHost = (hostname: string): boolean => {
 		lower === "localhost" ||
 		lower.endsWith(".localhost") ||
 		lower.endsWith(".local") ||
+		lower.endsWith(".localdomain") ||
 		lower.endsWith(".internal") ||
 		lower.endsWith(".arpa")
 	) {
 		return true
 	}
-	if (lower.startsWith("[") && lower.endsWith("]")) {
+	if ((lower.startsWith("[") && lower.endsWith("]")) || lower.includes(":")) {
 		return !isPublicIpAddress(lower)
 	}
 	const ipv4 = NetAddress.ipv4FromString(lower)

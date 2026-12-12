@@ -1,4 +1,4 @@
-import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
+import type { Api, AssistantMessage, AssistantMessageEvent, Model } from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
@@ -81,6 +81,40 @@ const countAttempts = (message: AssistantMessage, attempts: number): void => {
 	withProviderFailure(message, { ...failure, message: `${failure.message} (${attempts} attempts)` })
 }
 
+const errorMessageOf = (error: unknown): string => {
+	if (error instanceof Error) {
+		return error.message
+	}
+	try {
+		return String(error)
+	} catch {
+		return "Model stream failed."
+	}
+}
+
+const streamErrorEvent = (model: Model<Api>, error: unknown): AssistantMessageEvent => ({
+	type: "error",
+	reason: "error",
+	error: {
+		role: "assistant",
+		content: [],
+		api: model.api,
+		provider: model.provider,
+		model: model.id,
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+		stopReason: "error",
+		errorMessage: errorMessageOf(error),
+		timestamp: Date.now(),
+	},
+})
+
 /**
  * Decorates a `MutableModels` registry to retry a request that failed transiently before streaming anything, with
  * jittered exponential backoff that honours `Retry-After`. A request that streamed output is never sent again. Each
@@ -98,54 +132,75 @@ export const retryTransientModelFailures = (
 		const output = createAssistantMessageEventStream()
 		void (async () => {
 			let started = false
-			for (let attempt = 1; ; attempt++) {
-				let streamed = false
-				let retry: { readonly failed: AssistantMessage; readonly delay: number } | undefined
-				for await (const event of start()) {
-					if (event.type === "start") {
-						if (!started) {
-							started = true
-							output.push(event)
-						}
-						continue
-					}
-					if (event.type === "error") {
-						const delay = streamed ? undefined : modelRetryDelayMs(event.error, attempt, policy)
-						if (delay !== undefined) {
-							retry = { failed: event.error, delay }
+			let terminal = false
+			try {
+				for (let attempt = 1; ; attempt++) {
+					let streamed = false
+					let retry: { readonly failed: AssistantMessage; readonly delay: number } | undefined
+					for await (const event of start()) {
+						if (event.type === "start") {
+							if (!started) {
+								started = true
+								output.push(event)
+							}
 							continue
 						}
-						if (attempt > 1 && event.reason === "error") {
-							countAttempts(event.error, attempt)
+						if (event.type === "error") {
+							const delay = streamed ? undefined : modelRetryDelayMs(event.error, attempt, policy)
+							if (delay !== undefined) {
+								retry = { failed: event.error, delay }
+								continue
+							}
+							if (attempt > 1 && event.reason === "error") {
+								countAttempts(event.error, attempt)
+							}
+							terminal = true
+						} else if (event.type === "done") {
+							terminal = true
+						} else {
+							streamed = true
 						}
-					} else if (event.type !== "done") {
-						streamed = true
+						output.push(event)
 					}
-					output.push(event)
-				}
-				if (retry === undefined) {
-					output.end()
-					return
-				}
-				const failure = providerFailureOf(retry.failed)
-				logWarning("pi model request retry", {
-					provider: model.provider,
-					model: model.id,
-					error_type: failure.error_type,
-					status: providerFailureStatus(retry.failed),
-					attempt,
-					delay_ms: retry.delay,
-				})
-				if (!(await pause(retry.delay, signal))) {
-					const { errorMessage: _errorMessage, ...failed } = retry.failed
-					output.push({
-						type: "error",
-						reason: "aborted",
-						error: { ...failed, stopReason: "aborted" },
+					if (retry === undefined) {
+						if (!terminal) {
+							terminal = true
+							output.push(
+								streamErrorEvent(
+									model,
+									new Error("The model stream ended without a terminal event."),
+								),
+							)
+						}
+						return
+					}
+					const failure = providerFailureOf(retry.failed)
+					logWarning("pi model request retry", {
+						provider: model.provider,
+						model: model.id,
+						error_type: failure.error_type,
+						status: providerFailureStatus(retry.failed),
+						attempt,
+						delay_ms: retry.delay,
 					})
-					output.end()
-					return
+					if (!(await pause(retry.delay, signal))) {
+						const { errorMessage: _errorMessage, ...failed } = retry.failed
+						terminal = true
+						output.push({
+							type: "error",
+							reason: "aborted",
+							error: { ...failed, stopReason: "aborted" },
+						})
+						return
+					}
 				}
+			} catch (error) {
+				if (!terminal) {
+					terminal = true
+					output.push(streamErrorEvent(model, error))
+				}
+			} finally {
+				output.end()
 			}
 		})()
 		return output
