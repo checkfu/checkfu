@@ -1,6 +1,12 @@
+import {
+	MAX_RECOVERY_STRIKES,
+	RECOVERY_STRIKE_WINDOW_MS,
+	recordWindowedRecoveryStrike,
+} from "../Sqlite/RecoveryStrikes.ts"
+
+export { MAX_RECOVERY_STRIKES, RECOVERY_STRIKE_WINDOW_MS }
+
 export const CURRENT_STEP_SCHEMA_VERSION = 1
-export const RECOVERY_STRIKE_WINDOW_MS = 15 * 60 * 1000
-export const MAX_RECOVERY_STRIKES = 3
 export const RECOVERY_TICK_INTERVAL_MS = 30_000
 export const RUNAWAY_SPEND_MULTIPLIER = 2
 export const MAX_PARALLEL_CHILDREN = 16
@@ -327,29 +333,27 @@ export const reduceSession = (
 			if (state.status !== "running") {
 				return unchanged(state)
 			}
-			const cutoff = action.atMs - RECOVERY_STRIKE_WINDOW_MS
-			const windowStrikes = [...state.recoveryStrikes.filter((ts) => ts >= cutoff), action.atMs]
+			const outcome = recordWindowedRecoveryStrike(state.recoveryStrikes, action.atMs)
 			// Interrupted open tools are NEVER re-sent; report them as unknown_interrupted.
 			const interruptedToolCallIds = state.openToolCalls.map((c) => c.callId)
-			const exhausted = windowStrikes.length >= MAX_RECOVERY_STRIKES
 			return {
-				state: exhausted
+				state: outcome.exhausted
 					? {
 							...state,
 							status: "idle",
 							activeRunId: null,
 							openToolCalls: [],
-							recoveryStrikes: windowStrikes,
+							recoveryStrikes: outcome.strikes,
 							lastStopReason: "recovery_exhausted",
 						}
 					: {
 							...state,
 							openToolCalls: [],
-							recoveryStrikes: windowStrikes,
+							recoveryStrikes: outcome.strikes,
 						},
 				abortedForRunawaySpend: false,
 				interruptedToolCallIds,
-				failedByRecoveryExhaustion: exhausted,
+				failedByRecoveryExhaustion: outcome.exhausted,
 			}
 		}
 

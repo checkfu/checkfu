@@ -1,9 +1,18 @@
+import { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
+import {
+	RECOVERY_STRIKE_WINDOW_MS,
+	recordWindowedRecoveryStrike,
+} from "../src/Sqlite/RecoveryStrikes.ts"
 import {
 	AUTOMATION_MIGRATIONS,
 	AUTOMATION_RUN_MIGRATIONS,
 } from "../src/Workflow/AutomationMigrations.ts"
+import { makeAutomationModelService } from "../src/Workflow/AutomationModel.ts"
 import { makeAutomationRunStore, makeAutomationStore } from "../src/Workflow/AutomationStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
@@ -126,8 +135,87 @@ describe("AutomationDO and AutomationRunDO", () => {
 			})
 			expect(run.getRun()?.status).toBe("failed")
 			expect(run.getRun()?.error).toContain("3 strikes")
+
+			// Dead run_traces table is dropped by migration v3.
+			const tables = new Set(
+				Array.from(sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'"), (row) =>
+					String(row["name"]),
+				),
+			)
+			expect(tables.has("run_traces")).toBe(false)
 		} finally {
 			close()
 		}
+	})
+
+	it("prunes expired crash-recovery strikes outside the rolling window", () => {
+		const s1 = recordWindowedRecoveryStrike([], 1000)
+		expect(s1).toEqual({ strikes: [1000], strikesInWindow: 1, exhausted: false })
+		const s2 = recordWindowedRecoveryStrike(s1.strikes, 2000)
+		expect(s2).toEqual({ strikes: [1000, 2000], strikesInWindow: 2, exhausted: false })
+		const afterWindow = 1000 + RECOVERY_STRIKE_WINDOW_MS + 1
+		const s3 = recordWindowedRecoveryStrike(s2.strikes, afterWindow)
+		expect(s3).toEqual({ strikes: [2000, afterWindow], strikesInWindow: 2, exhausted: false })
+		const s4 = recordWindowedRecoveryStrike(s3.strikes, afterWindow + 10)
+		expect(s4.exhausted).toBe(true)
+		expect(s4.strikesInWindow).toBe(3)
+	})
+
+	it("blocks AutomationModel calls before provider dispatch when workspace budget is reached", async () => {
+		const workspaceId = Schema.decodeSync(WorkspaceId)("ws_default")
+		const credentialId = Schema.decodeSync(ProviderCredentialId)(
+			"pcrd_00000000000000000000000000000001",
+		)
+		let dispatched = 0
+		const blockedModel = makeAutomationModelService({
+			dispatch: () =>
+				Effect.sync(() => {
+					dispatched += 1
+					return { status: 200, text: "" }
+				}),
+			isBudgetBlocked: () => Effect.succeed(true),
+		})
+		const refusedExit = await Effect.runPromiseExit(
+			blockedModel.complete({
+				workspace_id: workspaceId,
+				request: {
+					model: "openai/gpt-4.1-mini",
+					provider_credential_id: credentialId,
+					prompt: "Summarize status",
+				},
+			}),
+		)
+		expect(Exit.isFailure(refusedExit)).toBe(true)
+		expect(dispatched).toBe(0)
+		if (Exit.isFailure(refusedExit)) {
+			expect(String(refusedExit.cause)).toContain("budget_reached")
+		}
+
+		const allowedModel = makeAutomationModelService({
+			dispatch: () =>
+				Effect.sync(() => {
+					dispatched += 1
+					return {
+						status: 200,
+						text: JSON.stringify({
+							choices: [{ finish_reason: "stop", message: { content: "All green" } }],
+							usage: { prompt_tokens: 10, completion_tokens: 4 },
+						}),
+					}
+				}),
+			isBudgetBlocked: () => Effect.succeed(false),
+		})
+		const result = await Effect.runPromise(
+			allowedModel.complete({
+				workspace_id: workspaceId,
+				request: {
+					model: "openai/gpt-4.1-mini",
+					provider_credential_id: credentialId,
+					prompt: "Summarize status",
+				},
+			}),
+		)
+		expect(dispatched).toBe(1)
+		expect(result).toEqual({ output: "All green", input_tokens: 10, output_tokens: 4 })
 	})
 })

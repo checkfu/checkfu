@@ -11,10 +11,10 @@ import {
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import {
-	CURRENT_STEP_SCHEMA_VERSION,
-	MAX_RECOVERY_STRIKES,
-	RECOVERY_STRIKE_WINDOW_MS,
-} from "../Session/SessionState.ts"
+	RECOVERY_STRIKE_EXHAUSTED_MESSAGE,
+	recordWindowedRecoveryStrike,
+} from "../Sqlite/RecoveryStrikes.ts"
+import { CURRENT_STEP_SCHEMA_VERSION } from "../Session/SessionState.ts"
 import { AUTOMATION_MIGRATIONS, AUTOMATION_RUN_MIGRATIONS } from "./AutomationMigrations.ts"
 import {
 	makeAutomationRunRuntimeStore,
@@ -589,33 +589,21 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		return { allSettled: (open === undefined ? 0 : rowNumber(open, "count")) === 0 }
 	}
 
-	const appendTrace = (nodeId: string | null, kind: string, payload: unknown): void => {
-		sql.exec(
-			"INSERT INTO run_traces (node_id, kind, payload_json, created_at) VALUES (?, ?, ?, ?)",
-			nodeId,
-			kind,
-			JSON.stringify(payload),
-			now(),
-		)
-	}
-
 	const recordRecoveryStrike = (atMs: number = now()): RecoveryStrikeResult => {
 		const meta = getRun()
 		if (meta === null || meta.status !== "running") {
 			return { exhausted: false, strikesInWindow: 0 }
 		}
-		const cutoff = atMs - RECOVERY_STRIKE_WINDOW_MS
-		const strikes = [...meta.strikeTimestamps.filter((ts) => ts >= cutoff), atMs]
-		const exhausted = strikes.length >= MAX_RECOVERY_STRIKES
+		const outcome = recordWindowedRecoveryStrike(meta.strikeTimestamps, atMs)
 		sql.exec(
 			"UPDATE run_meta SET strike_timestamps_json = ?, status = ?, error = ?, updated_at = ?, finished_at = ? WHERE id = 1",
-			JSON.stringify(strikes),
-			exhausted ? "failed" : meta.status,
-			exhausted ? "Recovery strike budget exhausted (3 strikes in 15 minutes)." : meta.error,
+			JSON.stringify(outcome.strikes),
+			outcome.exhausted ? "failed" : meta.status,
+			outcome.exhausted ? RECOVERY_STRIKE_EXHAUSTED_MESSAGE : meta.error,
 			atMs,
-			exhausted ? atMs : meta.finishedAt,
+			outcome.exhausted ? atMs : meta.finishedAt,
 		)
-		return { exhausted, strikesInWindow: strikes.length }
+		return { exhausted: outcome.exhausted, strikesInWindow: outcome.strikesInWindow }
 	}
 
 	const finishRun = (
@@ -642,7 +630,6 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			sql.exec("DELETE FROM run_steps")
 			sql.exec("DELETE FROM run_waits")
 			sql.exec("DELETE FROM run_branches")
-			sql.exec("DELETE FROM run_traces")
 			sql.exec("DELETE FROM alarm_jobs")
 			sql.exec("DELETE FROM run_meta")
 		})
@@ -659,7 +646,6 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		resolveWait,
 		openForkBranch,
 		settleForkBranch,
-		appendTrace,
 		recordRecoveryStrike,
 		finishRun,
 		eraseAll,
