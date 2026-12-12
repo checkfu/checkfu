@@ -1,11 +1,11 @@
 // Package depcache implements safe streaming tar.gz packing/unpacking and two-tier
-// presigned R2 URL dependency cache restore and session-only save.
+// host-proxied dependency cache restore and session-only save.
 //
 // Architectural trust boundary:
-//   - Restore tries the per-session archive URL first (authoritative for this session),
-//     falling back to the read-only Environment-setup lockfile seed URL ONLY on HTTP 404.
-//   - Save uploads via PUT ONLY to the per-session presigned R2 URL and strictly refuses
-//     any attempt to write to a shared Environment seed URL.
+//   - Restore tries GET {storageBaseURL}/dep-cache/session first (authoritative for this session),
+//     falling back to the read-only GET {storageBaseURL}/dep-cache/seed ONLY on HTTP 404.
+//   - Save uploads via PUT ONLY to {storageBaseURL}/dep-cache/session; no URL or credential is
+//     accepted in request payloads, and the host egress proxy rejects any write to shared seeds.
 package depcache
 
 import (
@@ -23,16 +23,14 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 )
 
 var (
 	// ErrInvalidRequest indicates missing or malformed request parameters.
 	ErrInvalidRequest = errors.New("depcache: invalid request")
-	// ErrSeedWriteForbidden is returned when a Save call attempts to write to a shared
-	// Environment seed URL instead of a per-session archive URL.
-	ErrSeedWriteForbidden = errors.New("depcache: writing to a shared environment seed URL is forbidden")
+	// ErrSeedWriteForbidden is returned when the host proxy refuses a dependency cache write.
+	ErrSeedWriteForbidden = errors.New("depcache: writing to a shared environment seed is forbidden")
 	// ErrPathTraversal is returned when a tar archive attempts ZipSlip or absolute path extraction.
 	ErrPathTraversal = errors.New("depcache: archive path traversal rejected")
 	// ErrSymlinkEscape is returned when a tar archive contains a symlink or hardlink that
@@ -40,17 +38,19 @@ var (
 	ErrSymlinkEscape = errors.New("depcache: archive symlink escape rejected")
 	// ErrUnsupportedEntry is returned when an archive contains device nodes, FIFOs, or other unsafe entries.
 	ErrUnsupportedEntry = errors.New("depcache: unsupported archive entry type")
-	// ErrUpstream indicates a non-success HTTP response from presigned R2 storage.
+	// ErrUpstream indicates a non-success HTTP response from the host storage proxy.
 	ErrUpstream = errors.New("depcache: upstream storage error")
 )
 
 const (
-	streamBufSize  = 32 * 1024
-	maxSymlinkHops = 16
+	// DefaultStorageOrigin is the fixed internal storage proxy origin intercepted by the host.
+	DefaultStorageOrigin = "http://checkfu-storage.internal"
+	streamBufSize        = 32 * 1024
+	maxSymlinkHops       = 16
 )
 
 // DefaultDepDirs returns a fresh copy of the dependency directory names packed and
-// restored via presigned R2 archives.
+// restored via the workspace storage proxy.
 func DefaultDepDirs() []string {
 	return []string{
 		"node_modules",
@@ -61,8 +61,7 @@ func DefaultDepDirs() []string {
 	}
 }
 
-// UpstreamError wraps an HTTP failure from presigned R2 storage with query strings stripped
-// so presigned signatures are never exposed in errors or logs.
+// UpstreamError wraps an HTTP failure from the host storage proxy.
 type UpstreamError struct {
 	Method     string
 	URLPath    string
@@ -79,9 +78,8 @@ func (e *UpstreamError) Unwrap() error {
 
 // RestoreRequest describes a POST /dep-cache/restore control call.
 type RestoreRequest struct {
-	TargetDir         string `json:"target_dir,omitempty"`
-	SessionArchiveURL string `json:"session_archive_url,omitempty"`
-	SeedURL           string `json:"seed_url,omitempty"`
+	TargetDir string `json:"target_dir,omitempty"`
+	SkipSeed  bool   `json:"skip_seed,omitempty"`
 }
 
 // RestoreResponse summarizes a dependency cache restore operation.
@@ -95,11 +93,8 @@ type RestoreResponse struct {
 
 // SaveRequest describes a POST /dep-cache/save control call.
 type SaveRequest struct {
-	TargetDir         string `json:"target_dir,omitempty"`
-	SessionArchiveURL string `json:"session_archive_url"`
-	// SeedURL is strictly forbidden on Save; if populated, Save refuses with ErrSeedWriteForbidden.
-	SeedURL string   `json:"seed_url,omitempty"`
-	DepDirs []string `json:"dep_dirs,omitempty"`
+	TargetDir string   `json:"target_dir,omitempty"`
+	DepDirs   []string `json:"dep_dirs,omitempty"`
 }
 
 // SaveResponse summarizes a dependency cache save operation.
@@ -124,70 +119,72 @@ type PackStats struct {
 	BytesPacked int64
 }
 
-// Client executes dependency cache restore and save operations over direct presigned R2 URLs.
-type Client struct {
-	httpClient *http.Client
-
-	seedMu           sync.RWMutex
-	readOnlySeedKeys map[string]struct{}
+// Config configures a dependency cache Client.
+type Config struct {
+	HTTPClient     *http.Client
+	StorageBaseURL string
 }
 
-// New creates a new dependency cache Client.
+// Client executes dependency cache restore and save operations against the host storage proxy.
+type Client struct {
+	httpClient     *http.Client
+	storageBaseURL string
+}
+
+// New creates a new dependency cache Client targeting DefaultStorageOrigin.
 func New(httpClient *http.Client) *Client {
+	return NewWithConfig(Config{HTTPClient: httpClient})
+}
+
+// NewWithConfig creates a new dependency cache Client with explicit configuration.
+func NewWithConfig(cfg Config) *Client {
+	httpClient := cfg.HTTPClient
 	if httpClient == nil {
 		httpClient = &http.Client{
 			Timeout: 10 * time.Minute,
 		}
 	}
+	baseURL := cfg.StorageBaseURL
+	if baseURL == "" {
+		baseURL = DefaultStorageOrigin
+	}
 	return &Client{
-		httpClient:       httpClient,
-		readOnlySeedKeys: make(map[string]struct{}),
+		httpClient:     httpClient,
+		storageBaseURL: baseURL,
 	}
 }
 
 // Restore fetches and safely extracts dependency directories into req.TargetDir.
-// It tries req.SessionArchiveURL first and falls back to req.SeedURL ONLY if the
-// session archive returns HTTP 404 (or was omitted).
+// It tries GET /dep-cache/session first and falls back to GET /dep-cache/seed ONLY on HTTP 404
+// unless req.SkipSeed is set.
 func (c *Client) Restore(ctx context.Context, req RestoreRequest) (*RestoreResponse, error) {
 	start := time.Now()
 	if req.TargetDir == "" {
 		return nil, fmt.Errorf("%w: target_dir is required", ErrInvalidRequest)
 	}
 
-	var sessionURL, seedURL *url.URL
-	var err error
-	if req.SessionArchiveURL != "" {
-		sessionURL, err = validateHTTPURL(req.SessionArchiveURL, "session_archive_url")
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
-		}
-	}
-	if req.SeedURL != "" {
-		seedURL, err = validateHTTPURL(req.SeedURL, "seed_url")
-		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
-		}
-		// Record every seed URL seen as strictly read-only so Save can never write to it.
-		c.rememberReadOnlySeed(seedURL)
+	baseURL, err := validateHTTPURL(c.storageBaseURL, "storage_base_url")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
 	}
 
-	if sessionURL != nil {
-		stats, found, err := c.fetchAndUnpack(ctx, sessionURL, req.TargetDir)
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			return &RestoreResponse{
-				Restored:       true,
-				Source:         "session",
-				FilesExtracted: stats.FilesExtracted,
-				BytesExtracted: stats.BytesExtracted,
-				DurationMS:     time.Since(start).Milliseconds(),
-			}, nil
-		}
+	sessionURL := baseURL.JoinPath("dep-cache", "session")
+	stats, found, err := c.fetchAndUnpack(ctx, sessionURL, req.TargetDir)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		return &RestoreResponse{
+			Restored:       true,
+			Source:         "session",
+			FilesExtracted: stats.FilesExtracted,
+			BytesExtracted: stats.BytesExtracted,
+			DurationMS:     time.Since(start).Milliseconds(),
+		}, nil
 	}
 
-	if seedURL != nil {
+	if !req.SkipSeed {
+		seedURL := baseURL.JoinPath("dep-cache", "seed")
 		stats, found, err := c.fetchAndUnpack(ctx, seedURL, req.TargetDir)
 		if err != nil {
 			return nil, err
@@ -211,27 +208,18 @@ func (c *Client) Restore(ctx context.Context, req RestoreRequest) (*RestoreRespo
 }
 
 // Save packs dependency directories inside req.TargetDir as streaming tar.gz and uploads
-// via HTTP PUT ONLY to req.SessionArchiveURL. Any attempt to write to a shared seed URL
-// is refused with ErrSeedWriteForbidden before any network request is made.
+// via HTTP PUT ONLY to {storageBaseURL}/dep-cache/session.
 func (c *Client) Save(ctx context.Context, req SaveRequest) (*SaveResponse, error) {
 	start := time.Now()
-	if req.SeedURL != "" {
-		return nil, fmt.Errorf("%w: seed_url parameter is not permitted on save", ErrSeedWriteForbidden)
-	}
 	if req.TargetDir == "" {
 		return nil, fmt.Errorf("%w: target_dir is required", ErrInvalidRequest)
 	}
-	if req.SessionArchiveURL == "" {
-		return nil, fmt.Errorf("%w: session_archive_url is required", ErrInvalidRequest)
-	}
 
-	sessionURL, err := validateHTTPURL(req.SessionArchiveURL, "session_archive_url")
+	baseURL, err := validateHTTPURL(c.storageBaseURL, "storage_base_url")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
 	}
-	if c.isForbiddenSeedTarget(sessionURL) {
-		return nil, fmt.Errorf("%w: target URL %s is a read-only environment seed", ErrSeedWriteForbidden, sanitizeURL(sessionURL))
-	}
+	sessionURL := baseURL.JoinPath("dep-cache", "session")
 
 	absTarget, err := filepath.Abs(req.TargetDir)
 	if err != nil {
@@ -298,6 +286,9 @@ func (c *Client) Save(ctx context.Context, req SaveRequest) (*SaveResponse, erro
 	res := <-packDone
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, fmt.Errorf("%w: %s", ErrSeedWriteForbidden, sanitizeURL(sessionURL))
+	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusNoContent {
 		return nil, &UpstreamError{
 			Method:     http.MethodPut,
@@ -940,35 +931,6 @@ func isWithinRoot(realRoot, candidate string) bool {
 	return strings.HasPrefix(cleanCand, prefix)
 }
 
-func (c *Client) rememberReadOnlySeed(u *url.URL) {
-	key := canonicalURLKey(u)
-	c.seedMu.Lock()
-	c.readOnlySeedKeys[key] = struct{}{}
-	c.seedMu.Unlock()
-}
-
-func (c *Client) isForbiddenSeedTarget(u *url.URL) bool {
-	key := canonicalURLKey(u)
-	c.seedMu.RLock()
-	_, knownSeed := c.readOnlySeedKeys[key]
-	c.seedMu.RUnlock()
-	if knownSeed {
-		return true
-	}
-	// Also reject paths whose segments explicitly designate shared environment seed storage.
-	for _, seg := range strings.Split(strings.ToLower(u.Path), "/") {
-		switch seg {
-		case "seeds", "env-seeds", "shared-seeds", "lockfile-seeds":
-			return true
-		}
-	}
-	return false
-}
-
-func canonicalURLKey(u *url.URL) string {
-	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host) + path.Clean("/"+u.Path)
-}
-
 func validateHTTPURL(raw, field string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -983,7 +945,7 @@ func validateHTTPURL(raw, field string) (*url.URL, error) {
 	return u, nil
 }
 
-// sanitizeURL strips query parameters and userinfo so presigned R2 credentials are never logged.
+// sanitizeURL strips query parameters and userinfo before formatting URLs in errors or logs.
 func sanitizeURL(u *url.URL) string {
 	if u == nil {
 		return ""

@@ -16,18 +16,19 @@ import (
 	"time"
 )
 
-type mockPresignedR2 struct {
+type mockStorageProxy struct {
 	server *httptest.Server
 
-	mu      sync.Mutex
-	objects map[string][]byte
-	gets    map[string]int
-	puts    map[string]int
+	mu            sync.Mutex
+	objects       map[string][]byte
+	gets          map[string]int
+	puts          map[string]int
+	forbidPuts    bool
 }
 
-func newMockPresignedR2(t *testing.T) *mockPresignedR2 {
+func newMockStorageProxy(t *testing.T) *mockStorageProxy {
 	t.Helper()
-	m := &mockPresignedR2{
+	m := &mockStorageProxy{
 		objects: make(map[string][]byte),
 		gets:    make(map[string]int),
 		puts:    make(map[string]int),
@@ -48,6 +49,13 @@ func newMockPresignedR2(t *testing.T) *mockPresignedR2 {
 			_, _ = w.Write(data)
 
 		case http.MethodPut:
+			m.mu.Lock()
+			forbid := m.forbidPuts
+			m.mu.Unlock()
+			if forbid || key != "/dep-cache/session" {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -69,7 +77,7 @@ func newMockPresignedR2(t *testing.T) *mockPresignedR2 {
 
 func TestPerSessionSaveAndRestorePreservesAdHocVenvAcrossWipe(t *testing.T) {
 	ctx := context.Background()
-	r2 := newMockPresignedR2(t)
+	proxy := newMockStorageProxy(t)
 
 	// Populate a shared Environment seed with an older baseline package.
 	seedWorkspace := t.TempDir()
@@ -78,9 +86,9 @@ func TestPerSessionSaveAndRestorePreservesAdHocVenvAcrossWipe(t *testing.T) {
 	if _, err := PackStream(ctx, seedWorkspace, nil, &seedBuf); err != nil {
 		t.Fatalf("pack seed: %v", err)
 	}
-	r2.mu.Lock()
-	r2.objects["/env-seeds/py312-lockhash.tar.gz"] = seedBuf.Bytes()
-	r2.mu.Unlock()
+	proxy.mu.Lock()
+	proxy.objects["/dep-cache/seed"] = seedBuf.Bytes()
+	proxy.mu.Unlock()
 
 	// Create session workspace with an ad-hoc installed package in .venv, a relative
 	// internal symlink, node_modules, tracked source files, and a .git dir (must NOT be packed).
@@ -97,13 +105,9 @@ func TestPerSessionSaveAndRestorePreservesAdHocVenvAcrossWipe(t *testing.T) {
 	}
 	mustWriteFile(t, filepath.Join(ws, "node_modules/pkg/index.js"), "export const ok = true;\n", 0o644)
 
-	sessionURL := r2.server.URL + "/session-archives/tenant-1/sess-42/deps.tar.gz?X-Amz-Signature=sig1"
-	seedURL := r2.server.URL + "/env-seeds/py312-lockhash.tar.gz?X-Amz-Signature=sig2"
-
-	client := New(nil)
+	client := NewWithConfig(Config{StorageBaseURL: proxy.server.URL})
 	saveRes, err := client.Save(ctx, SaveRequest{
-		TargetDir:         ws,
-		SessionArchiveURL: sessionURL,
+		TargetDir: ws,
 	})
 	if err != nil {
 		t.Fatalf("Save failed: %v", err)
@@ -123,11 +127,9 @@ func TestPerSessionSaveAndRestorePreservesAdHocVenvAcrossWipe(t *testing.T) {
 		t.Fatalf("wipe .git: %v", err)
 	}
 
-	// Restore with BOTH session archive URL and seed URL: session archive MUST win and seed MUST NOT be fetched.
+	// Restore: per-session archive MUST win and /dep-cache/seed MUST NOT be fetched.
 	restoreRes, err := client.Restore(ctx, RestoreRequest{
-		TargetDir:         ws,
-		SessionArchiveURL: sessionURL,
-		SeedURL:           seedURL,
+		TargetDir: ws,
 	})
 	if err != nil {
 		t.Fatalf("Restore failed: %v", err)
@@ -136,11 +138,11 @@ func TestPerSessionSaveAndRestorePreservesAdHocVenvAcrossWipe(t *testing.T) {
 		t.Fatalf("unexpected RestoreResponse: %+v (want source=session)", restoreRes)
 	}
 
-	r2.mu.Lock()
-	seedGets := r2.gets["/env-seeds/py312-lockhash.tar.gz"]
-	r2.mu.Unlock()
+	proxy.mu.Lock()
+	seedGets := proxy.gets["/dep-cache/seed"]
+	proxy.mu.Unlock()
 	if seedGets != 0 {
-		t.Fatalf("seed URL was fetched %d times even though session archive existed", seedGets)
+		t.Fatalf("seed endpoint was fetched %d times even though session archive existed", seedGets)
 	}
 
 	// Verify ad-hoc .venv package, internal symlink, and node_modules survived wipe, while .git was NOT packed.
@@ -162,7 +164,7 @@ func TestPerSessionSaveAndRestorePreservesAdHocVenvAcrossWipe(t *testing.T) {
 
 func TestRestoreFallsBackToReadOnlySeedOn404(t *testing.T) {
 	ctx := context.Background()
-	r2 := newMockPresignedR2(t)
+	proxy := newMockStorageProxy(t)
 
 	seedSrc := t.TempDir()
 	mustWriteFile(t, filepath.Join(seedSrc, "node_modules/seeded/pkg.json"), `{"name":"seeded"}`, 0o644)
@@ -170,16 +172,14 @@ func TestRestoreFallsBackToReadOnlySeedOn404(t *testing.T) {
 	if _, err := PackStream(ctx, seedSrc, nil, &seedBuf); err != nil {
 		t.Fatalf("pack seed: %v", err)
 	}
-	r2.mu.Lock()
-	r2.objects["/env-seeds/node24-abc.tar.gz"] = seedBuf.Bytes()
-	r2.mu.Unlock()
+	proxy.mu.Lock()
+	proxy.objects["/dep-cache/seed"] = seedBuf.Bytes()
+	proxy.mu.Unlock()
 
 	ws := t.TempDir()
-	client := New(nil)
+	client := NewWithConfig(Config{StorageBaseURL: proxy.server.URL})
 	res, err := client.Restore(ctx, RestoreRequest{
-		TargetDir:         ws,
-		SessionArchiveURL: r2.server.URL + "/session-archives/new-session/deps.tar.gz?sig=1", // 404
-		SeedURL:           r2.server.URL + "/env-seeds/node24-abc.tar.gz?sig=2",
+		TargetDir: ws,
 	})
 	if err != nil {
 		t.Fatalf("Restore fallback failed: %v", err)
@@ -193,10 +193,10 @@ func TestRestoreFallsBackToReadOnlySeedOn404(t *testing.T) {
 	}
 
 	// Both missing (404) -> clean cold start with restored=false, source="none".
-	coldRes, err := client.Restore(ctx, RestoreRequest{
-		TargetDir:         t.TempDir(),
-		SessionArchiveURL: r2.server.URL + "/session-archives/missing/deps.tar.gz",
-		SeedURL:           r2.server.URL + "/env-seeds/missing.tar.gz",
+	emptyProxy := newMockStorageProxy(t)
+	emptyClient := NewWithConfig(Config{StorageBaseURL: emptyProxy.server.URL})
+	coldRes, err := emptyClient.Restore(ctx, RestoreRequest{
+		TargetDir: t.TempDir(),
 	})
 	if err != nil {
 		t.Fatalf("cold Restore failed: %v", err)
@@ -206,57 +206,20 @@ func TestRestoreFallsBackToReadOnlySeedOn404(t *testing.T) {
 	}
 }
 
-func TestSaveStrictlyRefusesWritingToSeedURL(t *testing.T) {
+func TestSaveSurfacesForbiddenFromStorageProxy(t *testing.T) {
 	ctx := context.Background()
-	r2 := newMockPresignedR2(t)
+	proxy := newMockStorageProxy(t)
+	proxy.forbidPuts = true
 
 	ws := t.TempDir()
 	mustWriteFile(t, filepath.Join(ws, "node_modules/a/index.js"), "module.exports = 1;\n", 0o644)
 
-	client := New(nil)
-
-	// 1. Explicit SeedURL field populated on SaveRequest -> rejected immediately.
+	client := NewWithConfig(Config{StorageBaseURL: proxy.server.URL})
 	_, err := client.Save(ctx, SaveRequest{
-		TargetDir:         ws,
-		SessionArchiveURL: r2.server.URL + "/session-archives/s1/deps.tar.gz",
-		SeedURL:           r2.server.URL + "/custom-baseline/v1.tar.gz",
-	})
-	if !errors.Is(err, ErrSeedWriteForbidden) {
-		t.Fatalf("expected ErrSeedWriteForbidden when SeedURL set, got %v", err)
-	}
-
-	// 2. Reusing a URL previously observed as a read-only seed in Restore (even with a new query sig).
-	opaqueSeedBase := r2.server.URL + "/r2/opaque-object-123"
-	_, err = client.Restore(ctx, RestoreRequest{
 		TargetDir: ws,
-		SeedURL:   opaqueSeedBase + "?sig=read-only-1",
-	})
-	if err != nil {
-		t.Fatalf("Restore for seed registration failed: %v", err)
-	}
-	_, err = client.Save(ctx, SaveRequest{
-		TargetDir:         ws,
-		SessionArchiveURL: opaqueSeedBase + "?sig=forged-write-2",
 	})
 	if !errors.Is(err, ErrSeedWriteForbidden) {
-		t.Fatalf("expected ErrSeedWriteForbidden when targeting known seed URL, got %v", err)
-	}
-
-	// 3. Path-based shared seed URL without prior Restore -> also rejected.
-	_, err = client.Save(ctx, SaveRequest{
-		TargetDir:         ws,
-		SessionArchiveURL: r2.server.URL + "/env-seeds/shared-lockfile.tar.gz?sig=write",
-	})
-	if !errors.Is(err, ErrSeedWriteForbidden) {
-		t.Fatalf("expected ErrSeedWriteForbidden for /env-seeds/ path, got %v", err)
-	}
-
-	// Verify ZERO PUT requests ever reached the mock R2 server.
-	r2.mu.Lock()
-	totalPuts := len(r2.puts)
-	r2.mu.Unlock()
-	if totalPuts != 0 {
-		t.Fatalf("expected 0 PUT requests on forbidden seed writes, got %d", totalPuts)
+		t.Fatalf("expected ErrSeedWriteForbidden on HTTP 403, got %v", err)
 	}
 }
 

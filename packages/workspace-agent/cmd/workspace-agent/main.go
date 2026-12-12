@@ -1,9 +1,8 @@
 // Command workspace-agent runs Checkfu's dedicated-UID static Go container workspace agent.
 //
 // It binds an HTTP control API on a 0600 Unix domain socket inside a 0700 control directory
-// owned by the dedicated workspace-agent UID (e.g., UID 1002), isolating RepoLineageDO auth tokens
-// and presigned R2 dependency cache URLs from harness (UID 1000) and agent shell (UID 1001)
-// processes.
+// owned by the dedicated workspace-agent UID (e.g., UID 1002), talking only to the fixed
+// host-intercepted internal storage proxy without carrying any credentials or signed URLs.
 package main
 
 import (
@@ -28,17 +27,19 @@ func run(args []string) int {
 	fs := flag.NewFlagSet("workspace-agent", flag.ContinueOnError)
 
 	var (
-		socketPath   string
-		controlDir   string
-		workspaceDir string
-		devInsecure  bool
-		concurrency  int
-		showVersion  bool
+		socketPath     string
+		controlDir     string
+		workspaceDir   string
+		storageBaseURL string
+		devInsecure    bool
+		concurrency    int
+		showVersion    bool
 	)
 
 	fs.StringVar(&socketPath, "socket", "", "Path to Unix domain control socket (default: <control-dir>/control.sock)")
 	fs.StringVar(&controlDir, "control-dir", "", "Path to 0700 control directory (default: "+server.DefaultControlDir+")")
 	fs.StringVar(&workspaceDir, "workspace", server.DefaultWorkspaceDir, "Default workspace directory to hydrate/commit")
+	fs.StringVar(&storageBaseURL, "storage-url", syncer.DefaultStorageOrigin, "Host storage proxy base URL")
 	fs.BoolVar(&devInsecure, "dev-insecure", false, "Allow relaxed control directory permissions for local development/testing")
 	fs.IntVar(&concurrency, "concurrency", syncer.DefaultConcurrency, "Max concurrent RepoLineageDO HTTP requests (1..6)")
 	fs.BoolVar(&showVersion, "version", false, "Print version and exit")
@@ -54,11 +55,12 @@ func run(args []string) int {
 	logger := log.New(os.Stderr, "workspace-agent: ", log.LstdFlags|log.LUTC)
 
 	srv, err := server.New(server.Config{
-		ControlDir:   controlDir,
-		SocketPath:   socketPath,
-		WorkspaceDir: workspaceDir,
-		Concurrency:  concurrency,
-		DevInsecure:  devInsecure,
+		ControlDir:     controlDir,
+		SocketPath:     socketPath,
+		WorkspaceDir:   workspaceDir,
+		StorageBaseURL: storageBaseURL,
+		Concurrency:    concurrency,
+		DevInsecure:    devInsecure,
 	})
 	if err != nil {
 		logger.Printf("startup failed: %v", err)

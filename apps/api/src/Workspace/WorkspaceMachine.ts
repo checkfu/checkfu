@@ -304,13 +304,10 @@ export interface MachineStore {
 
 export interface WorkspaceAgentSyncConfig {
 	readonly client: WorkspaceAgentClient
-	readonly repoEndpoint: string
 	readonly refName: string
-	readonly authToken: string
 	readonly author?: string
 	readonly depCache?: {
-		readonly sessionArchiveUrl: string
-		readonly seedUrl?: string
+		readonly skipSeed?: boolean
 		readonly depDirs?: ReadonlyArray<string>
 	}
 }
@@ -390,18 +387,15 @@ export const makeWorkspaceMachine = (options: {
 				const saved = options.disk.read()
 				if (options.workspaceAgent !== undefined) {
 					const hydrated = await options.workspaceAgent.client.hydrate({
-						repoEndpoint: options.workspaceAgent.repoEndpoint,
 						ref: options.workspaceAgent.refName,
-						authToken: options.workspaceAgent.authToken,
 					})
 					bytes = hydrated.bytes_downloaded
 					if (options.workspaceAgent.depCache !== undefined) {
 						await options.workspaceAgent.client.restoreDepCache({
 							targetDir: options.directory,
-							sessionArchiveUrl: options.workspaceAgent.depCache.sessionArchiveUrl,
-							...(options.workspaceAgent.depCache.seedUrl === undefined
+							...(options.workspaceAgent.depCache.skipSeed === undefined
 								? {}
-								: { seedUrl: options.workspaceAgent.depCache.seedUrl }),
+								: { skipSeed: options.workspaceAgent.depCache.skipSeed }),
 						})
 					}
 				} else if (saved === undefined) {
@@ -502,16 +496,13 @@ export const makeWorkspaceMachine = (options: {
 			try {
 				if (options.workspaceAgent !== undefined) {
 					const committed = await options.workspaceAgent.client.commit({
-						repoEndpoint: options.workspaceAgent.repoEndpoint,
 						ref: options.workspaceAgent.refName,
-						authToken: options.workspaceAgent.authToken,
 						message: `workspace ${mode}`,
 					})
 					bytes = committed.uploaded_blobs
 					if (options.workspaceAgent.depCache !== undefined) {
 						await options.workspaceAgent.client.saveDepCache({
 							targetDir: options.directory,
-							sessionArchiveUrl: options.workspaceAgent.depCache.sessionArchiveUrl,
 							...(options.workspaceAgent.depCache.depDirs === undefined
 								? {}
 								: { depDirs: options.workspaceAgent.depCache.depDirs }),

@@ -10,12 +10,16 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
 import { Connection } from "../Connection/Connection.do.ts"
 import { CustodyCipher, rewrapCustodyValue } from "../Connection/CustodyCipher.ts"
 import type { CustodyRewrapDirection, CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
 import { placedStub, placement } from "../Placement.ts"
+import { RepoLineageDO } from "../Repo/RepoLineage.do.ts"
+import { RepoWorker } from "../Repo/RepoWorkerDef.ts"
 import { SandboxError, Sandboxes, machineIdle } from "../Sandbox/Sandboxes.ts"
 import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"
 import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
@@ -77,6 +81,8 @@ import {
 } from "./MountMaterializer.ts"
 import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
 import { purgeTables } from "./WorkspaceStorage.ts"
+import { makeWorkspaceStorageProxy } from "./WorkspaceStorageProxy.ts"
+import type { WorkspaceStorageConfig, WorkspaceStorageRepoPort } from "./WorkspaceStorageProxy.ts"
 import {
 	ARTIFACT_TOOL,
 	BASH_SECONDS,
@@ -111,6 +117,7 @@ const hasWritableMemory = (snapshot: SandboxMountSnapshot | undefined): boolean 
 const ENVIRONMENT_CONFIG = "environment-config"
 const MACHINE_CREDENTIALS = "machine-credentials"
 const MOUNT_STATE = "mount-state"
+const STORAGE_SCOPE = "storage-scope"
 const SLEEP = "sleep"
 const MEMORY_ROOT = "/mnt/memory"
 const MEMORY_RECEIPTS = "memory-receipts"
@@ -219,6 +226,7 @@ export interface SessionWorkspaceShape {
 		token: string,
 		replace: boolean,
 	) => Effect.Effect<void>
+	readonly configureStorage: (scope: WorkspaceStorageConfig) => Effect.Effect<void>
 	readonly rewrapRepositoryTokens: (
 		direction: CustodyRewrapDirection,
 	) => Effect.Effect<CustodyRewrapResult>
@@ -238,18 +246,37 @@ const bodyCall = <A>(run: () => Promise<A>) =>
 
 export const SessionWorkspaceLive = SessionWorkspace.make(
 	Effect.map(
-		Effect.all({
-			state: Cloudflare.DurableObjectState,
-			cloud: Sandboxes,
-			selfHosted: Effect.serviceOption(SelfHostedSandboxes),
-			idleAfter: Effect.orDie(machineIdle),
-			baseUrl: githubBaseUrl,
-			apiBaseUrl: githubApiBaseUrl,
-			api: bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker)),
-			connections: Connection,
-			cipher: CustodyCipher,
-			where: Effect.orDie(placement),
-			services: Effect.context<never>(),
+		Effect.gen(function* () {
+			const state = yield* Cloudflare.DurableObjectState
+			const cloud = yield* Sandboxes
+			const selfHosted = yield* Effect.serviceOption(SelfHostedSandboxes)
+			const idleAfter = yield* Effect.orDie(machineIdle)
+			const baseUrl = yield* githubBaseUrl
+			const apiBaseUrl = yield* githubApiBaseUrl
+			const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
+			const repoLineages = yield* RepoLineageDO.from(Cloudflare.Worker.ref(RepoWorker))
+			const artifactBucket = yield* Cloudflare.R2.ReadWriteBucket(
+				yield* Effect.orDie(ArtifactBucket),
+			)
+			const connections = yield* Connection
+			const cipher = yield* CustodyCipher
+			const where = yield* Effect.orDie(placement)
+			const services = yield* Effect.context<never>()
+			return {
+				state,
+				cloud,
+				selfHosted,
+				idleAfter,
+				baseUrl,
+				apiBaseUrl,
+				api,
+				repoLineages,
+				artifactBucket,
+				connections,
+				cipher,
+				where,
+				services,
+			}
 		}),
 		({
 			state,
@@ -259,6 +286,8 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			baseUrl,
 			apiBaseUrl,
 			api,
+			repoLineages,
+			artifactBucket,
 			connections,
 			cipher,
 			where,
@@ -508,9 +537,52 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						}),
 					}),
 				})
+				const runtime = yield* RuntimeContext
+				const repoStubs = placedStub(repoLineages, where)
+				const runObject = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Promise<A> =>
+					runPromise(effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie))
+				const resolveStorageRepo = (lineageId: string): WorkspaceStorageRepoPort => {
+					const stub = repoStubs(lineageId)
+					return {
+						getRef: (refName) => runObject(stub.getRef(refName)),
+						getCommit: (commitId) => runObject(stub.getCommit(commitId)),
+						getTree: (treeId) => runObject(stub.getTree(treeId)),
+						entriesOfRef: (refName) => runObject(stub.entriesOfRef(refName)),
+						hasBlobs: (shas) => runObject(stub.hasBlobs(shas)),
+						getBlob: (sha256) => runObject(stub.getBlob(sha256)),
+						putBlob: (bytes, expectedSha256) => runObject(stub.putBlob(bytes, expectedSha256)),
+						createTree: (entries) => runObject(stub.createTree(entries)),
+						commitRef: (input) => runObject(stub.commitRef(input)),
+					}
+				}
+				const storageProxy = makeWorkspaceStorageProxy({
+					resolveScope: () => {
+						const configured = storage.kv.get<WorkspaceStorageConfig>(STORAGE_SCOPE)
+						return {
+							tenantId: configured?.tenantId ?? "default",
+							sessionId,
+							lineageId: configured?.lineageId ?? sessionId,
+							refName: configured?.refName ?? "refs/heads/main",
+							...(configured?.seedKey === undefined ? {} : { seedKey: configured.seedKey }),
+						}
+					},
+					resolveRepo: resolveStorageRepo,
+					depCache: {
+						get: (key) =>
+							runObject(
+								Effect.gen(function* () {
+									const obj = yield* artifactBucket.get(key)
+									return obj === null ? null : yield* obj.bytes()
+								}),
+							),
+						putSession: (key, bytes) =>
+							runObject(artifactBucket.put(key, bytes).pipe(Effect.asVoid)),
+					},
+				})
 				const workspaceFetch = createWorkspaceFetch({
 					sessionId,
 					egress,
+					storageProxy,
 				})
 				const fence = makeTurnFence<WorkspaceFenceResult>({
 					get: () => storage.kv.get<FencedTurn>(NEWEST_TURN),
@@ -767,7 +839,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 				}
 
-				const runtime = yield* RuntimeContext
 				const stayAwake: Effect.Effect<void> = Effect.suspend(() =>
 					idle
 						.schedule(SLEEP, { after: idleAfter, payload: null })
@@ -983,6 +1054,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								yield* tokens.stored(resourceId)
 							}
 						}),
+					configureStorage: (scope: WorkspaceStorageConfig): Effect.Effect<void> =>
+						Effect.sync(() => {
+							if (storage.kv.get(DISCARDED) !== true) {
+								storage.kv.put(STORAGE_SCOPE, scope)
+							}
+						}),
 					rewrapRepositoryTokens: (
 						direction: CustodyRewrapDirection,
 					): Effect.Effect<CustodyRewrapResult> =>
@@ -1047,4 +1124,4 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				}
 			}).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks)),
 	),
-)
+).pipe(Layer.provide(Cloudflare.R2.ReadWriteBucketBinding))

@@ -268,6 +268,9 @@ jobs:
           - name: turn-budget
             cmd: bun run --cwd apps/api test:workerd test/workerd/TurnBudget.workerd.ts
             machineImages: "false"
+          - name: container-proxy
+            cmd: bun run --cwd apps/api test:workerd test/workerd/ContainerStorageProxy.workerd.ts
+            machineImages: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

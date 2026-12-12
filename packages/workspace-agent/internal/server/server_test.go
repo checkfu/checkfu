@@ -163,7 +163,7 @@ func TestRejectsInsecureControlDirectory(t *testing.T) {
 }
 
 func TestEndToEndUnixSocketControlAPI(t *testing.T) {
-	// 1. Stand up mock RepoLineageDO and mock presigned R2 servers.
+	// 1. Stand up mock host storage proxy serving /repo/* and /dep-cache/*.
 	var repoMu sync.Mutex
 	repoBlobs := make(map[string][]byte)
 	initialContent := []byte("export const hello = 'world';\n")
@@ -182,14 +182,16 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 		},
 	}
 
-	const repoToken = "agent-only-secret-token"
-	repoServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+repoToken {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+	var r2Mu sync.Mutex
+	r2Objects := make(map[string][]byte)
+
+	storageServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			http.Error(w, "unexpected authorization header", http.StatusBadRequest)
 			return
 		}
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/tree":
+		case r.Method == http.MethodGet && r.URL.Path == "/repo/tree":
 			ref := r.URL.Query().Get("ref")
 			repoMu.Lock()
 			m, ok := repoRefs[ref]
@@ -201,8 +203,8 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(m)
 
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/blobs/"):
-			sha := strings.TrimPrefix(r.URL.Path, "/blobs/")
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/repo/blobs/"):
+			sha := strings.TrimPrefix(r.URL.Path, "/repo/blobs/")
 			repoMu.Lock()
 			data, ok := repoBlobs[sha]
 			repoMu.Unlock()
@@ -212,7 +214,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 			}
 			_, _ = w.Write(data)
 
-		case r.Method == http.MethodPost && r.URL.Path == "/blobs/check":
+		case r.Method == http.MethodPost && r.URL.Path == "/repo/blobs/check":
 			var req struct {
 				SHA256s []string `json:"sha256s"`
 			}
@@ -227,15 +229,15 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 			repoMu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"missing": missing})
 
-		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/blobs/"):
-			sha := strings.TrimPrefix(r.URL.Path, "/blobs/")
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/repo/blobs/"):
+			sha := strings.TrimPrefix(r.URL.Path, "/repo/blobs/")
 			body, _ := io.ReadAll(r.Body)
 			repoMu.Lock()
 			repoBlobs[sha] = body
 			repoMu.Unlock()
 			w.WriteHeader(http.StatusCreated)
 
-		case r.Method == http.MethodPost && r.URL.Path == "/commits":
+		case r.Method == http.MethodPost && r.URL.Path == "/repo/commits":
 			var req struct {
 				Ref     string             `json:"ref"`
 				Entries []syncer.TreeEntry `json:"entries"`
@@ -257,17 +259,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 				"ref":       req.Ref,
 			})
 
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer repoServer.Close()
-
-	var r2Mu sync.Mutex
-	r2Objects := make(map[string][]byte)
-	r2Server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
+		case r.Method == http.MethodGet && (r.URL.Path == "/dep-cache/session" || r.URL.Path == "/dep-cache/seed"):
 			r2Mu.Lock()
 			data, ok := r2Objects[r.URL.Path]
 			r2Mu.Unlock()
@@ -276,17 +268,19 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 				return
 			}
 			_, _ = w.Write(data)
-		case http.MethodPut:
+
+		case r.Method == http.MethodPut && r.URL.Path == "/dep-cache/session":
 			body, _ := io.ReadAll(r.Body)
 			r2Mu.Lock()
 			r2Objects[r.URL.Path] = body
 			r2Mu.Unlock()
 			w.WriteHeader(http.StatusOK)
+
 		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			http.NotFound(w, r)
 		}
 	}))
-	defer r2Server.Close()
+	defer storageServer.Close()
 
 	// 2. Start workspace-agent server on Unix domain socket inside 0700 control dir.
 	base := shortTempDir(t)
@@ -294,8 +288,9 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 	wsDir := filepath.Join(base, "ws")
 
 	srv, err := New(Config{
-		ControlDir:   ctrlDir,
-		WorkspaceDir: wsDir,
+		ControlDir:     ctrlDir,
+		WorkspaceDir:   wsDir,
+		StorageBaseURL: storageServer.URL,
 	})
 	if err != nil {
 		t.Fatalf("New server: %v", err)
@@ -335,15 +330,24 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 	// 4. POST /hydrate
 	var hydrateRes syncer.HydrateResponse
 	status := postJSON(t, client, "http://unix/hydrate", syncer.HydrateRequest{
-		RepoEndpoint: repoServer.URL,
-		Ref:          syncer.DefaultRef,
-		AuthToken:    repoToken,
+		Ref: syncer.DefaultRef,
 	}, &hydrateRes)
 	if status != http.StatusOK {
 		t.Fatalf("POST /hydrate status = %d", status)
 	}
 	if hydrateRes.CommitID != "c_initial" || hydrateRes.DownloadedFiles != 1 {
 		t.Fatalf("unexpected hydrate response: %+v", hydrateRes)
+	}
+
+	// Reject legacy credential/endpoint fields strictly via DisallowUnknownFields.
+	var unknownFieldErr ErrorResponse
+	status = postJSON(t, client, "http://unix/hydrate", map[string]any{
+		"ref":           syncer.DefaultRef,
+		"auth_token":    "forged",
+		"repo_endpoint": storageServer.URL,
+	}, &unknownFieldErr)
+	if status != http.StatusBadRequest || unknownFieldErr.Code != "invalid_json" {
+		t.Fatalf("expected 400 invalid_json for credential field, got status=%d res=%+v", status, unknownFieldErr)
 	}
 
 	// 5. Modify source file AND install an ad-hoc .venv dependency, then POST /commit
@@ -359,9 +363,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 
 	var commitRes syncer.CommitResponse
 	status = postJSON(t, client, "http://unix/commit", syncer.CommitRequest{
-		RepoEndpoint: repoServer.URL,
-		Ref:          syncer.DefaultRef,
-		AuthToken:    repoToken,
+		Ref: syncer.DefaultRef,
 	}, &commitRes)
 	if status != http.StatusOK {
 		t.Fatalf("POST /commit status = %d", status)
@@ -370,23 +372,20 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 		t.Fatalf("unexpected commit response: %+v", commitRes)
 	}
 
-	// 6. POST /dep-cache/save (per-session archive)
-	sessionArchiveURL := r2Server.URL + "/sessions/s-100/deps.tar.gz?sig=session-put"
+	// 6. POST /dep-cache/save (per-session archive through host storage proxy)
 	var saveRes depcache.SaveResponse
-	status = postJSON(t, client, "http://unix/dep-cache/save", depcache.SaveRequest{
-		SessionArchiveURL: sessionArchiveURL,
-	}, &saveRes)
+	status = postJSON(t, client, "http://unix/dep-cache/save", depcache.SaveRequest{}, &saveRes)
 	if status != http.StatusOK || !saveRes.Saved || saveRes.BytesUploaded == 0 {
 		t.Fatalf("POST /dep-cache/save status=%d res=%+v", status, saveRes)
 	}
 
-	// 7. POST /dep-cache/save targeting a shared seed URL -> 403 Forbidden
+	// 7. POST /dep-cache/save rejects legacy signed URL fields via DisallowUnknownFields.
 	var errRes ErrorResponse
-	status = postJSON(t, client, "http://unix/dep-cache/save", depcache.SaveRequest{
-		SessionArchiveURL: r2Server.URL + "/env-seeds/shared.tar.gz?sig=nope",
+	status = postJSON(t, client, "http://unix/dep-cache/save", map[string]any{
+		"session_archive_url": storageServer.URL + "/dep-cache/seed",
 	}, &errRes)
-	if status != http.StatusForbidden || errRes.Code != "seed_write_forbidden" {
-		t.Fatalf("expected 403 seed_write_forbidden, got status=%d res=%+v", status, errRes)
+	if status != http.StatusBadRequest || errRes.Code != "invalid_json" {
+		t.Fatalf("expected 400 invalid_json for signed URL field, got status=%d res=%+v", status, errRes)
 	}
 
 	// 8. Wipe .venv and POST /dep-cache/restore -> restores from per-session archive
@@ -394,10 +393,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 		t.Fatalf("wipe .venv: %v", err)
 	}
 	var restoreRes depcache.RestoreResponse
-	status = postJSON(t, client, "http://unix/dep-cache/restore", depcache.RestoreRequest{
-		SessionArchiveURL: sessionArchiveURL,
-		SeedURL:           r2Server.URL + "/env-seeds/shared.tar.gz?sig=read",
-	}, &restoreRes)
+	status = postJSON(t, client, "http://unix/dep-cache/restore", depcache.RestoreRequest{}, &restoreRes)
 	if status != http.StatusOK || !restoreRes.Restored || restoreRes.Source != "session" {
 		t.Fatalf("POST /dep-cache/restore status=%d res=%+v", status, restoreRes)
 	}
@@ -421,13 +417,11 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 	_ = gz.Close()
 
 	r2Mu.Lock()
-	r2Objects["/sessions/evil/deps.tar.gz"] = evilBuf.Bytes()
+	r2Objects["/dep-cache/session"] = evilBuf.Bytes()
 	r2Mu.Unlock()
 
 	var zipErrRes ErrorResponse
-	status = postJSON(t, client, "http://unix/dep-cache/restore", depcache.RestoreRequest{
-		SessionArchiveURL: r2Server.URL + "/sessions/evil/deps.tar.gz",
-	}, &zipErrRes)
+	status = postJSON(t, client, "http://unix/dep-cache/restore", depcache.RestoreRequest{}, &zipErrRes)
 	if status != http.StatusBadRequest || zipErrRes.Code != "path_traversal" {
 		t.Fatalf("expected 400 path_traversal, got status=%d res=%+v", status, zipErrRes)
 	}

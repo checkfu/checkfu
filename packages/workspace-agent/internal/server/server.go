@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -46,12 +47,13 @@ var (
 
 // Config configures the workspace-agent control server.
 type Config struct {
-	ControlDir   string
-	SocketPath   string
-	WorkspaceDir string
-	Concurrency  int
-	DevInsecure  bool
-	Version      string
+	ControlDir     string
+	SocketPath     string
+	WorkspaceDir   string
+	StorageBaseURL string
+	Concurrency    int
+	DevInsecure    bool
+	Version        string
 
 	// Optional HTTP clients for testing or custom transports.
 	SyncHTTPClient     *http.Client
@@ -169,6 +171,11 @@ func New(cfg Config) (*Server, error) {
 		return nil, err
 	}
 
+	storageBaseURL := strings.TrimRight(cfg.StorageBaseURL, "/")
+	if storageBaseURL == "" {
+		storageBaseURL = syncer.DefaultStorageOrigin
+	}
+
 	s := &Server{
 		controlDir:   absControlDir,
 		socketPath:   absSocketPath,
@@ -179,10 +186,14 @@ func New(cfg Config) (*Server, error) {
 		listener:     listener,
 		syncer: syncer.New(syncer.Config{
 			StateDir:           stateDir,
+			RepoEndpoint:       storageBaseURL + "/repo",
 			HTTPClient:         cfg.SyncHTTPClient,
 			DefaultConcurrency: concurrency,
 		}),
-		depcache: depcache.New(cfg.DepCacheHTTPClient),
+		depcache: depcache.NewWithConfig(depcache.Config{
+			HTTPClient:     cfg.DepCacheHTTPClient,
+			StorageBaseURL: storageBaseURL,
+		}),
 		dirLocks: make(map[string]*sync.Mutex),
 	}
 

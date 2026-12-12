@@ -22,7 +22,6 @@ import (
 type mockRepoLineageServer struct {
 	server *httptest.Server
 
-	requiredToken string
 	artificialLag time.Duration
 	corruptBlob   string
 
@@ -38,14 +37,13 @@ type mockRepoLineageServer struct {
 	maxInFlight atomic.Int32
 }
 
-func newMockRepoLineageServer(t *testing.T, token string) *mockRepoLineageServer {
+func newMockRepoLineageServer(t *testing.T) *mockRepoLineageServer {
 	t.Helper()
 	m := &mockRepoLineageServer{
-		requiredToken: token,
-		blobs:         make(map[string][]byte),
-		refs:          make(map[string]TreeManifest),
-		blobGets:      make(map[string]int),
-		blobPuts:      make(map[string]int),
+		blobs:    make(map[string][]byte),
+		refs:     make(map[string]TreeManifest),
+		blobGets: make(map[string]int),
+		blobPuts: make(map[string]int),
 	}
 	m.server = httptest.NewServer(http.HandlerFunc(m.handle))
 	t.Cleanup(m.server.Close)
@@ -99,8 +97,8 @@ func (m *mockRepoLineageServer) trackConcurrency() func() {
 }
 
 func (m *mockRepoLineageServer) handle(w http.ResponseWriter, r *http.Request) {
-	if m.requiredToken != "" && r.Header.Get("Authorization") != "Bearer "+m.requiredToken {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	if r.Header.Get("Authorization") != "" {
+		http.Error(w, "unexpected authorization header", http.StatusBadRequest)
 		return
 	}
 
@@ -216,7 +214,7 @@ func (m *mockRepoLineageServer) handle(w http.ResponseWriter, r *http.Request) {
 
 func TestHydrateSkipsMatchingRemovesStalePreservesDeps(t *testing.T) {
 	ctx := context.Background()
-	mock := newMockRepoLineageServer(t, "secret-lineage-token")
+	mock := newMockRepoLineageServer(t)
 
 	unchangedBytes := []byte("console.log('already-present');\n")
 	unchangedSum := sha256.Sum256(unchangedBytes)
@@ -249,12 +247,10 @@ func TestHydrateSkipsMatchingRemovesStalePreservesDeps(t *testing.T) {
 	mustWrite("node_modules/pkg/index.js", []byte("module.exports = 42;\n"))
 	mustWrite(".venv/bin/activate", []byte("# venv"))
 
-	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state")})
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
 	res, err := s.Hydrate(ctx, HydrateRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          DefaultRef,
-		TargetDir:    ws,
-		AuthToken:    "secret-lineage-token",
+		Ref:       DefaultRef,
+		TargetDir: ws,
 	})
 	if err != nil {
 		t.Fatalf("Hydrate failed: %v", err)
@@ -310,7 +306,7 @@ func TestHydrateSkipsMatchingRemovesStalePreservesDeps(t *testing.T) {
 
 func TestHydrateDetectsDigestMismatch(t *testing.T) {
 	ctx := context.Background()
-	mock := newMockRepoLineageServer(t, "tok")
+	mock := newMockRepoLineageServer(t)
 	payload := []byte("valid-content")
 	sum := sha256.Sum256(payload)
 	sha := hex.EncodeToString(sum[:])
@@ -318,11 +314,9 @@ func TestHydrateDetectsDigestMismatch(t *testing.T) {
 	mock.seedRef(DefaultRef, "c1", map[string][]byte{"a.txt": payload}, nil)
 	mock.corruptBlob = sha
 
-	s := New(Config{})
+	s := New(Config{RepoEndpoint: mock.server.URL})
 	_, err := s.Hydrate(ctx, HydrateRequest{
-		RepoEndpoint: mock.server.URL,
-		TargetDir:    t.TempDir(),
-		AuthToken:    "tok",
+		TargetDir: t.TempDir(),
 	})
 	if !errors.Is(err, ErrDigestMismatch) {
 		t.Fatalf("expected ErrDigestMismatch, got %v", err)
@@ -331,7 +325,7 @@ func TestHydrateDetectsDigestMismatch(t *testing.T) {
 
 func TestIncrementalSingleFileCommitFastUnder500ms(t *testing.T) {
 	ctx := context.Background()
-	mock := newMockRepoLineageServer(t, "tok")
+	mock := newMockRepoLineageServer(t)
 
 	// Seed 1,000 files into RepoLineageDO and hydrate workspace.
 	files := make(map[string][]byte, 1000)
@@ -342,12 +336,10 @@ func TestIncrementalSingleFileCommitFastUnder500ms(t *testing.T) {
 	mock.seedRef(DefaultRef, "commit-base", files, nil)
 
 	ws := t.TempDir()
-	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state")})
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
 	if _, err := s.Hydrate(ctx, HydrateRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          DefaultRef,
-		TargetDir:    ws,
-		AuthToken:    "tok",
+		Ref:       DefaultRef,
+		TargetDir: ws,
 	}); err != nil {
 		t.Fatalf("Hydrate failed: %v", err)
 	}
@@ -365,11 +357,9 @@ func TestIncrementalSingleFileCommitFastUnder500ms(t *testing.T) {
 
 	start := time.Now()
 	commitRes, err := s.Commit(ctx, CommitRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          DefaultRef,
-		TargetDir:    ws,
-		AuthToken:    "tok",
-		Message:      "single-file edit",
+		Ref:       DefaultRef,
+		TargetDir: ws,
+		Message:   "single-file edit",
 	})
 	elapsed := time.Since(start)
 	if err != nil {
@@ -404,10 +394,8 @@ func TestIncrementalSingleFileCommitFastUnder500ms(t *testing.T) {
 		t.Fatalf("remove file: %v", err)
 	}
 	delRes, err := s.Commit(ctx, CommitRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          DefaultRef,
-		TargetDir:    ws,
-		AuthToken:    "tok",
+		Ref:       DefaultRef,
+		TargetDir: ws,
 	})
 	if err != nil {
 		t.Fatalf("delete Commit failed: %v", err)
@@ -422,7 +410,7 @@ func TestIncrementalSingleFileCommitFastUnder500ms(t *testing.T) {
 
 func TestBoundedConcurrencyMaxSixInFlight(t *testing.T) {
 	ctx := context.Background()
-	mock := newMockRepoLineageServer(t, "tok")
+	mock := newMockRepoLineageServer(t)
 	mock.artificialLag = 15 * time.Millisecond
 
 	files := make(map[string][]byte, 36)
@@ -432,15 +420,13 @@ func TestBoundedConcurrencyMaxSixInFlight(t *testing.T) {
 	mock.seedRef(DefaultRef, "c1", files, nil)
 
 	ws := t.TempDir()
-	s := New(Config{DefaultConcurrency: 20}) // Must clamp to MaxConcurrency (6).
+	s := New(Config{RepoEndpoint: mock.server.URL, DefaultConcurrency: 20}) // Must clamp to MaxConcurrency (6).
 
 	mock.resetConcurrencyMetrics()
 	if _, err := s.Hydrate(ctx, HydrateRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          DefaultRef,
-		TargetDir:    ws,
-		AuthToken:    "tok",
-		Concurrency:  24, // Deliberately request > 6 to verify hard ceiling.
+		Ref:         DefaultRef,
+		TargetDir:   ws,
+		Concurrency: 24, // Deliberately request > 6 to verify hard ceiling.
 	}); err != nil {
 		t.Fatalf("Hydrate failed: %v", err)
 	}
@@ -463,11 +449,9 @@ func TestBoundedConcurrencyMaxSixInFlight(t *testing.T) {
 
 	mock.resetConcurrencyMetrics()
 	commitRes, err := s.Commit(ctx, CommitRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          DefaultRef,
-		TargetDir:    ws,
-		AuthToken:    "tok",
-		Concurrency:  24,
+		Ref:         DefaultRef,
+		TargetDir:   ws,
+		Concurrency: 24,
 	})
 	if err != nil {
 		t.Fatalf("Commit failed: %v", err)
@@ -487,7 +471,7 @@ func TestBoundedConcurrencyMaxSixInFlight(t *testing.T) {
 
 func TestSecondRefHarnessHomeIsolation(t *testing.T) {
 	ctx := context.Background()
-	mock := newMockRepoLineageServer(t, "tok")
+	mock := newMockRepoLineageServer(t)
 
 	const harnessRef = "refs/heads/harness-home"
 	mock.seedRef(DefaultRef, "main-1", map[string][]byte{
@@ -500,22 +484,18 @@ func TestSecondRefHarnessHomeIsolation(t *testing.T) {
 
 	workspaceDir := filepath.Join(t.TempDir(), "workspace")
 	harnessHomeDir := filepath.Join(t.TempDir(), "harness-home")
-	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state")})
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
 
 	// Hydrate both refs into separate directories.
 	if _, err := s.Hydrate(ctx, HydrateRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          DefaultRef,
-		TargetDir:    workspaceDir,
-		AuthToken:    "tok",
+		Ref:       DefaultRef,
+		TargetDir: workspaceDir,
 	}); err != nil {
 		t.Fatalf("hydrate main: %v", err)
 	}
 	homeHydrate, err := s.Hydrate(ctx, HydrateRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          harnessRef,
-		TargetDir:    harnessHomeDir,
-		AuthToken:    "tok",
+		Ref:       harnessRef,
+		TargetDir: harnessHomeDir,
 	})
 	if err != nil {
 		t.Fatalf("hydrate harness-home: %v", err)
@@ -529,10 +509,8 @@ func TestSecondRefHarnessHomeIsolation(t *testing.T) {
 		t.Fatalf("edit harness-home: %v", err)
 	}
 	homeCommit, err := s.Commit(ctx, CommitRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          harnessRef,
-		TargetDir:    harnessHomeDir,
-		AuthToken:    "tok",
+		Ref:       harnessRef,
+		TargetDir: harnessHomeDir,
 	})
 	if err != nil {
 		t.Fatalf("commit harness-home: %v", err)
@@ -543,10 +521,8 @@ func TestSecondRefHarnessHomeIsolation(t *testing.T) {
 
 	// Main ref should remain completely untouched and have 0 changes.
 	mainCommit, err := s.Commit(ctx, CommitRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          DefaultRef,
-		TargetDir:    workspaceDir,
-		AuthToken:    "tok",
+		Ref:       DefaultRef,
+		TargetDir: workspaceDir,
 	})
 	if err != nil {
 		t.Fatalf("commit main: %v", err)
@@ -558,10 +534,8 @@ func TestSecondRefHarnessHomeIsolation(t *testing.T) {
 	// Hydrating harness-home into a fresh container dir restores the updated harness state.
 	freshHomeDir := filepath.Join(t.TempDir(), "fresh-harness-home")
 	if _, err := s.Hydrate(ctx, HydrateRequest{
-		RepoEndpoint: mock.server.URL,
-		Ref:          harnessRef,
-		TargetDir:    freshHomeDir,
-		AuthToken:    "tok",
+		Ref:       harnessRef,
+		TargetDir: freshHomeDir,
 	}); err != nil {
 		t.Fatalf("re-hydrate harness-home: %v", err)
 	}

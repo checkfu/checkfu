@@ -7,7 +7,6 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
-import { makeRepoHttpHandler } from "../src/Repo/RepoHttpHandler.ts"
 import { makeRepoStore } from "../src/Repo/RepoStore.ts"
 import { makeSessionStore } from "../src/Session/SessionStore.ts"
 import {
@@ -16,6 +15,11 @@ import {
 	makeWorkspaceAgentClient,
 } from "../src/Workspace/WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentTransport } from "../src/Workspace/WorkspaceAgentBridge.ts"
+import {
+	makeRepoStoragePortFromStore,
+	makeWorkspaceStorageProxy,
+	sessionDepCacheKey,
+} from "../src/Workspace/WorkspaceStorageProxy.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const makeUnixSocketTransport = (socketPath: string): WorkspaceAgentTransport => ({
@@ -54,7 +58,7 @@ const makeUnixSocketTransport = (socketPath: string): WorkspaceAgentTransport =>
 })
 
 describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () => {
-	it("hydrates, commits before step journaling, saves/restores per-session dep cache, and enforces seed trust boundary", async () => {
+	it("hydrates, commits before step journaling, saves/restores per-session dep cache, and enforces seed trust boundary without credentials", async () => {
 		const tempRoot = mkdtempSync(join(tmpdir(), "checkfu-ws-agent-e2e-"))
 		const controlDir = join(tempRoot, "control")
 		const socketPath = join(controlDir, "control.sock")
@@ -103,48 +107,42 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			refName: "refs/heads/main",
 		})
 
-		const repoToken = "repo_tok_e2e_secret"
-		const repoHandler = makeRepoHttpHandler(repo, { authToken: repoToken })
+		const seedKey = "dep-cache/ten_e2e/seeds/env_1/seed.tar.gz"
+		const storageProxy = makeWorkspaceStorageProxy({
+			resolveScope: () => ({
+				tenantId: "ten_e2e",
+				sessionId: "sess_e2e",
+				lineageId: "lin_e2e",
+				refName: "refs/heads/main",
+				seedKey,
+			}),
+			resolveRepo: () => makeRepoStoragePortFromStore(repo),
+			depCache: {
+				get: async (key) => depCacheObjects.get(key) ?? null,
+				putSession: async (key, bytes) => {
+					depCacheObjects.set(key, new Uint8Array(bytes))
+				},
+			},
+		})
 		const httpServer = createServer((req, res) => {
 			void (async () => {
-				const url = new URL(req.url ?? "/", "http://127.0.0.1")
 				const chunks: Array<Buffer> = []
 				for await (const chunk of req) {
 					chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
 				}
 				const bodyBytes = Buffer.concat(chunks)
-
-				// Simulated presigned R2 dep-cache endpoint
-				if (url.pathname.startsWith("/r2/")) {
-					const key = url.pathname.slice(4)
-					if (req.method === "PUT") {
-						depCacheObjects.set(key, new Uint8Array(bodyBytes))
-						res.writeHead(200).end()
-						return
-					}
-					if (req.method === "GET") {
-						const stored = depCacheObjects.get(key)
-						if (stored === undefined) {
-							res.writeHead(404).end()
-							return
-						}
-						res.writeHead(200, { "content-type": "application/gzip" }).end(Buffer.from(stored))
-						return
-					}
-				}
-
 				const headers = new Headers()
 				for (const [key, value] of Object.entries(req.headers)) {
 					if (typeof value === "string") {
 						headers.set(key, value)
 					}
 				}
-				const webReq = new Request(`http://127.0.0.1${req.url ?? "/"}`, {
+				const webReq = new Request(`http://checkfu-storage.internal${req.url ?? "/"}`, {
 					method: req.method ?? "GET",
 					headers,
 					...(req.method === "GET" || req.method === "HEAD" ? {} : { body: bodyBytes }),
 				})
-				const webRes = await repoHandler(webReq)
+				const webRes = await storageProxy(webReq)
 				res.writeHead(webRes.status, Object.fromEntries(webRes.headers))
 				res.end(Buffer.from(await webRes.arrayBuffer()))
 			})()
@@ -172,12 +170,20 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 
 			agentProc = spawn(
 				binPath,
-				["--control-dir", controlDir, "--socket", socketPath, "--workspace", workspaceDir],
+				[
+					"--control-dir",
+					controlDir,
+					"--socket",
+					socketPath,
+					"--workspace",
+					workspaceDir,
+					"--storage-url",
+					baseUrl,
+				],
 				{ stdio: "pipe" },
 			)
 			const agent = makeWorkspaceAgentClient(makeUnixSocketTransport(socketPath))
 
-			// Wait for Unix socket health check
 			let healthy = false
 			for (let attempt = 0; attempt < 50; attempt += 1) {
 				try {
@@ -194,11 +200,9 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			}
 			expect(healthy).toBe(true)
 
-			// 1. Hydrate from RepoLineageDO
+			// 1. Hydrate from host-proxied RepoLineageDO (zero credentials in request)
 			const hydrated = await agent.hydrate({
-				repoEndpoint: baseUrl,
 				ref: "refs/heads/main",
-				authToken: repoToken,
 			})
 			expect(hydrated.commit_id).toBe(initial.commit.commitId)
 			expect(hydrated.total_files).toBe(2)
@@ -214,13 +218,10 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			const eventsOrder: Array<string> = []
 			const committed = await commitWorkspaceBeforeStep({
 				agent,
-				repoEndpoint: baseUrl,
 				ref: "refs/heads/main",
 				parentCommitId: initial.commit.commitId,
-				authToken: repoToken,
 				message: "turn 1 edits",
 				recordStep: (commitId) => {
-					// Commit MUST already exist in RepoLineageDO when recordStep runs!
 					expect(repo.getCommit(commitId)).not.toBeNull()
 					eventsOrder.push(`step:${commitId}`)
 					return session.recordStep({
@@ -236,7 +237,6 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			expect(committed.step.commitId).toBe(committed.commit.commit_id)
 			expect(eventsOrder).toEqual([`step:${committed.commit.commit_id}`])
 
-			// Verify node_modules was NOT committed to RepoLineageDO
 			const repoEntries = repo.entriesOfRef("refs/heads/main")
 			expect(repoEntries.map((entry) => entry.path).toSorted()).toEqual([
 				"README.txt",
@@ -244,24 +244,24 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				"src/new.ts",
 			])
 
-			// 4. Save per-session dependency cache (and verify shared seed write is strictly refused)
-			const sessionDepUrl = `${baseUrl}/r2/dep-cache/ten_e2e/sessions/sess_e2e.tar.gz`
-			const seedDepUrl = `${baseUrl}/r2/dep-cache/ten_e2e/seeds/env_1/sha/amd64/lock.tar.gz`
-			await expect(agent.saveDepCache({ sessionArchiveUrl: seedDepUrl })).rejects.toThrow(
-				/Trust boundary violation/,
-			)
-			const savedDep = await agent.saveDepCache({ sessionArchiveUrl: sessionDepUrl })
+			// 4. Shared seed write via storage proxy is strictly refused (403); per-session save succeeds
+			const seedPut = await fetch(`${baseUrl}/dep-cache/seed`, {
+				method: "PUT",
+				body: new Uint8Array([1, 2, 3]),
+			})
+			expect(seedPut.status).toBe(403)
+			expect(depCacheObjects.has(seedKey)).toBe(false)
+
+			const savedDep = await agent.saveDepCache()
 			expect(savedDep.saved).toBe(true)
-			expect(depCacheObjects.has("dep-cache/ten_e2e/sessions/sess_e2e.tar.gz")).toBe(true)
+			expect(depCacheObjects.has(sessionDepCacheKey("ten_e2e", "sess_e2e"))).toBe(true)
 
 			// 5. Wipe workspace completely (simulate cold container restart) and restore both repo + dep cache
 			rmSync(workspaceDir, { recursive: true, force: true })
 			mkdirSync(workspaceDir, { mode: 0o755 })
 
 			const rehydrated = await agent.hydrate({
-				repoEndpoint: baseUrl,
 				ref: "refs/heads/main",
-				authToken: repoToken,
 			})
 			expect(rehydrated.commit_id).toBe(committed.commit.commit_id)
 			expect(readFileSync(join(workspaceDir, "src/app.ts"), "utf8")).toBe("export const v = 2\n")
@@ -269,10 +269,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				"export const added = true\n",
 			)
 
-			const restoredDep = await agent.restoreDepCache({
-				sessionArchiveUrl: sessionDepUrl,
-				seedArchiveUrl: seedDepUrl,
-			})
+			const restoredDep = await agent.restoreDepCache()
 			expect(restoredDep.restored).toBe(true)
 			expect(restoredDep.source).toBe("session")
 			expect(readFileSync(join(workspaceDir, "node_modules/fake-pkg/index.js"), "utf8")).toBe(
