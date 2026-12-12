@@ -313,6 +313,11 @@ const ChildRunOutcomeSchema = Schema.Struct({
 	unrecoverable: Schema.optionalKey(Schema.Boolean),
 })
 
+const AutomationSessionPositionSchema = Schema.Struct({
+	after: Schema.NullOr(Schema.String),
+	pending: Schema.Array(Schema.String),
+})
+
 export const StoredRunPositionSchema = Schema.Struct({
 	public_status: Schema.optionalKey(PublicRunStatusSchema),
 	execution_deadline: Schema.optionalKey(Schema.Finite),
@@ -321,6 +326,9 @@ export const StoredRunPositionSchema = Schema.Struct({
 	branch_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	active_session: Schema.optionalKey(
 		Schema.NullOr(Schema.Struct({ session_id: Schema.String, turn: Schema.Finite })),
+	),
+	session_cursors: Schema.optionalKey(
+		Schema.Record(Schema.String, AutomationSessionPositionSchema),
 	),
 })
 
@@ -355,11 +363,6 @@ const StoredScheduleSchema = Schema.Union([
 		at: Schema.Finite,
 	}),
 ])
-
-const AutomationSessionPositionSchema = Schema.Struct({
-	after: Schema.NullOr(Schema.String),
-	pending: Schema.Array(Schema.String),
-})
 
 const LightweightNodeSchema = Schema.Struct({
 	type: Schema.String,
@@ -502,6 +505,7 @@ export interface StoredRunPosition {
 	readonly pending_join?: StoredPendingJoin | null
 	readonly branch_ids?: ReadonlyArray<string>
 	readonly active_session?: { readonly session_id: string; readonly turn: number } | null
+	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
 }
 
 export interface StoredRunProgress {
@@ -2428,12 +2432,23 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								request.type === "sessions"
 									? JSON.stringify([nodeId, request.agent_id, request.status ?? null])
 									: null
-							const rawPosition =
-								cursorKey === null ? null : yield* autoStub.getSessionCursor(cursorKey)
-							const previousPosition: AutomationSessionPosition | undefined =
-								rawPosition === null || rawPosition === ""
+							// The run stages its cursor moves and the Automation keeps them only if the run
+							// does not fail, so a failed run leaves the same Sessions for the next one.
+							const cursorRun = automations.forRun(params.rootRunId)
+							const staged =
+								cursorKey === null
 									? undefined
-									: Option.getOrUndefined(decodeSessionPositionJson(rawPosition))
+									: parseRunPosition((yield* cursorRun.getDetails()).position_json)
+											.session_cursors?.[cursorKey]
+							const rawPosition =
+								cursorKey === null || staged !== undefined
+									? null
+									: yield* autoStub.getSessionCursor(cursorKey)
+							const previousPosition: AutomationSessionPosition | undefined =
+								staged ??
+								(rawPosition === null || rawPosition === ""
+									? undefined
+									: Option.getOrUndefined(decodeSessionPositionJson(rawPosition)))
 							const res = yield* withRuntime(
 								resources.execute({
 									workspace_id: params.workspaceId,
@@ -2455,7 +2470,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								)
 							}
 							if (cursorKey !== null && res.position !== undefined) {
-								yield* autoStub.setSessionCursor(cursorKey, JSON.stringify(res.position))
+								const moved = res.position
+								const current = parseRunPosition((yield* cursorRun.getDetails()).position_json)
+								yield* cursorRun.patchDetails({
+									position_json: JSON.stringify({
+										...current,
+										session_cursors: { ...current.session_cursors, [cursorKey]: moved },
+									} satisfies StoredRunPosition),
+								})
 							}
 							if (outputStorage === undefined) {
 								return { exit: res.exit, output: res.output }
@@ -3284,10 +3306,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			const runStub = automations.forRun(params.runId)
 			const details = yield* runStub.getDetails()
 			const pos = parseRunPosition(details.position_json)
+			if (!params.isInlineBranch && doStatus === "completed" && pos.session_cursors !== undefined) {
+				const autoStub = automations.forAutomation(params.automationId)
+				for (const [cursorKey, position] of Object.entries(pos.session_cursors)) {
+					yield* autoStub.setSessionCursor(cursorKey, JSON.stringify(position))
+				}
+			}
 			yield* runStub.finishRun(doStatus, JSON.stringify(outcome), error)
+			const { session_cursors: _settled, ...settledPos } = pos
 			yield* runStub.patchDetails({
 				position_json: JSON.stringify({
-					...pos,
+					...settledPos,
 					active_wait: null,
 					pending_join: null,
 					active_session: null,
