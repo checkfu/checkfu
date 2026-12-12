@@ -215,4 +215,15 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS webhook_outcome_dedup_recorded_at_idx ON webhook_outcome_dedup (recorded_at)",
 		],
 	},
+	{
+		version: 15,
+		name: "list_sessions_by_vault",
+		statements: [
+			"DROP INDEX IF EXISTS vaults_active_end_user_idx",
+			"ALTER TABLE vaults DROP COLUMN end_user",
+			"DROP INDEX IF EXISTS listing_sessions_by_end_user",
+			"ALTER TABLE listing DROP COLUMN session_end_user",
+			"CREATE TABLE IF NOT EXISTS session_listing_vaults (session_id TEXT NOT NULL, vault_id TEXT NOT NULL, PRIMARY KEY (vault_id, session_id))",
+		],
+	},
 ]

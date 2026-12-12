@@ -69,8 +69,8 @@ export interface ListingChange {
 	readonly file_name_search?: string
 	readonly file_session_id?: string
 	readonly deployment_id?: string
-	readonly session_end_user?: string
 	readonly memory_store_ids?: ReadonlyArray<string>
+	readonly vault_ids?: ReadonlyArray<string>
 	readonly run_trigger?: AutomationTrigger
 	readonly run_has_error?: boolean
 	readonly run_status?: AutomationRunStatus
@@ -94,8 +94,8 @@ export interface ListingFilter {
 	readonly title_contains?: string
 	readonly filename_contains?: string
 	readonly deployment_id?: string
-	readonly end_user?: string
 	readonly memory_store_id?: string
+	readonly vault_id?: string
 	readonly session_id?: string
 	readonly trigger_type?: AutomationTrigger
 	readonly has_error?: boolean
@@ -234,7 +234,6 @@ export const makeListingStoreMemory = () => {
 						(filter.filename_contains === undefined ||
 							row.file_name_search?.includes(filter.filename_contains) === true) &&
 						(filter.deployment_id === undefined || row.deployment_id === filter.deployment_id) &&
-						(filter.end_user === undefined || row.session_end_user === filter.end_user) &&
 						(filter.session_id === undefined || row.file_session_id === filter.session_id) &&
 						(filter.trigger_type === undefined || row.run_trigger === filter.trigger_type) &&
 						(filter.has_error === undefined || (row.run_has_error ?? false) === filter.has_error) &&
@@ -243,6 +242,7 @@ export const makeListingStoreMemory = () => {
 							(row.run_status !== undefined && filter.run_statuses.includes(row.run_status))) &&
 						(filter.memory_store_id === undefined ||
 							row.memory_store_ids?.includes(filter.memory_store_id) === true) &&
+						(filter.vault_id === undefined || row.vault_ids?.includes(filter.vault_id) === true) &&
 						(filter.statuses === undefined ||
 							(row.session_status !== undefined &&
 								filter.statuses.includes(row.session_status.value))) &&

@@ -642,11 +642,11 @@ describe("list cursors", () => {
 })
 
 describe("TenantDO SQLite listing, usage, and audit storage (zero D1)", () => {
-	it("filters sessions by end user and keeps the end user a session was created with", () => {
+	it("filters sessions by a vault they were created with", () => {
 		const testSql = makeTestDoSql()
 		try {
 			const store = makeTenantStore(testSql.sql)
-			const session = (id: string, created_at: number, session_end_user?: string) => ({
+			const session = (id: string, created_at: number) => ({
 				kind: "session",
 				id,
 				workspace_id: "ws_1",
@@ -667,18 +667,23 @@ describe("TenantDO SQLite listing, usage, and audit storage (zero D1)", () => {
 				session_status: "idle",
 				session_status_seq: created_at,
 				session_requires_action: 0,
-				...(session_end_user === undefined ? {} : { session_end_user }),
 			})
 			store.recordListingRows(
 				[
-					session("sesn_a1", 1000, "user_alice"),
-					session("sesn_b1", 2000, "user_bob"),
-					session("sesn_a2", 3000, "user_alice"),
+					session("sesn_a1", 1000),
+					session("sesn_b1", 2000),
+					session("sesn_ab", 3000),
 					session("sesn_none", 4000),
 				],
-				[],
+				[
+					{ session_id: "sesn_a1", vault_id: "vlt_alice" },
+					{ session_id: "sesn_b1", vault_id: "vlt_bob" },
+					{ session_id: "sesn_ab", vault_id: "vlt_alice" },
+					{ session_id: "sesn_ab", vault_id: "vlt_bob" },
+					{ session_id: "sesn_none", memory_store_id: "vlt_alice" },
+				],
 			)
-			const page = (end_user?: string) =>
+			const page = (vault_id?: string) =>
 				store
 					.pageListingRows(
 						{
@@ -687,27 +692,22 @@ describe("TenantDO SQLite listing, usage, and audit storage (zero D1)", () => {
 							include_archived: false,
 							agent_id: null,
 							order: "desc",
-							...(end_user === undefined ? {} : { end_user }),
+							...(vault_id === undefined ? {} : { vault_id }),
 						},
 						undefined,
 						10,
 					)
 					.map((entry) => entry.id)
-			expect(page("user_alice")).toEqual(["sesn_a2", "sesn_a1"])
-			expect(page("user_bob")).toEqual(["sesn_b1"])
-			expect(page("user_carol")).toEqual([])
-			expect(page()).toEqual(["sesn_none", "sesn_a2", "sesn_b1", "sesn_a1"])
+			expect(page("vlt_alice")).toEqual(["sesn_ab", "sesn_a1"])
+			expect(page("vlt_bob")).toEqual(["sesn_ab", "sesn_b1"])
+			expect(page("vlt_carol")).toEqual([])
+			expect(page()).toEqual(["sesn_none", "sesn_ab", "sesn_b1", "sesn_a1"])
 
-			// A later status update carries no end user, and one that names another is ignored.
 			store.recordListingRows(
-				[
-					{ ...session("sesn_a1", 1000), session_status: "running", session_status_seq: 5000 },
-					{ ...session("sesn_b1", 2000, "user_alice"), session_status_seq: 6000 },
-				],
+				[{ ...session("sesn_a1", 1000), session_status: "running", session_status_seq: 5000 }],
 				[],
 			)
-			expect(page("user_alice")).toEqual(["sesn_a2", "sesn_a1"])
-			expect(page("user_bob")).toEqual(["sesn_b1"])
+			expect(page("vlt_alice")).toEqual(["sesn_ab", "sesn_a1"])
 		} finally {
 			testSql.close()
 		}

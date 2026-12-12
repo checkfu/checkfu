@@ -4875,12 +4875,6 @@
 					},
 					{
 						"in": "query",
-						"name": "end_user",
-						"required": false,
-						"schemaHash": "422b8969fa8333270df0c8b5109e193612929409208312478c313c18a43344ef"
-					},
-					{
-						"in": "query",
 						"name": "include_archived",
 						"required": false,
 						"schemaHash": "0f7f8954a95005c4bfbc53d1c9d649bd453eae9160976187f4ea881dd479f13a"
@@ -4926,6 +4920,12 @@
 						"name": "title",
 						"required": false,
 						"schemaHash": "858f07f36d9ca519c364e25e97a8bab20846ee02dc2db59612065a58e056d366"
+					},
+					{
+						"in": "query",
+						"name": "vault_id",
+						"required": false,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
 					}
 				],
 				"responses": {
@@ -5823,12 +5823,6 @@
 			"GET /v1/vaults": {
 				"operationId": "vaults.list",
 				"parameters": [
-					{
-						"in": "query",
-						"name": "end_user",
-						"required": false,
-						"schemaHash": "422b8969fa8333270df0c8b5109e193612929409208312478c313c18a43344ef"
-					},
 					{
 						"in": "query",
 						"name": "include_archived",
@@ -11083,7 +11077,6 @@
 					"contentTypes": ["application/json"],
 					"fields": [
 						"agent",
-						"end_user",
 						"environment_id",
 						"initial_events",
 						"machine_credentials",
@@ -11095,7 +11088,7 @@
 						"vault_ids"
 					],
 					"requiredFields": ["agent"],
-					"schemaHash": "49d50516a314c628a2b863be5afec02041d183248ce4014dc59ff1d67dc01b34"
+					"schemaHash": "0f160e828395a39e5daae4e0ec772304c0b9e508706ad3362d3fb9bdb8b3df6c"
 				},
 				"responses": {
 					"201": {
@@ -12086,9 +12079,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["display_name", "end_user", "metadata"],
+					"fields": ["display_name", "metadata"],
 					"requiredFields": ["display_name"],
-					"schemaHash": "0431807197f35e16b70b2755d664f6bf9d72edd81d2d232ed4a9a518a1f288de"
+					"schemaHash": "b1da4e1cd56f26da2abbf32a40b0561dec269d99432bec788683c0269008f87d"
 				},
 				"responses": {
 					"201": {
@@ -13818,72 +13811,6 @@
 						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
 					}
 				}
-			},
-			"PUT /v1/vaults/by-end-user/{end_user}": {
-				"operationId": "vaults.upsertByEndUser",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "end_user",
-						"required": true,
-						"schemaHash": "422b8969fa8333270df0c8b5109e193612929409208312478c313c18a43344ef"
-					}
-				],
-				"requestBody": {
-					"required": true,
-					"contentTypes": ["application/json"],
-					"fields": ["display_name", "metadata"],
-					"requiredFields": [],
-					"schemaHash": "0e31abdef48cf06d13ba93c14467ce81838a6e00ffb4683452f577f60296b8b2"
-				},
-				"responses": {
-					"200": {
-						"contentTypes": ["application/json"],
-						"fields": [],
-						"requiredFields": [],
-						"schemaHash": "bfd54e705be127bc3dba9bb44085ebfeeb90cb6e79751e75fa170e37dbf6ebe0"
-					},
-					"400": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
-					},
-					"401": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
-					},
-					"403": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
-					},
-					"404": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
-					},
-					"409": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
-					},
-					"413": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
-					},
-					"415": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
-					},
-					"429": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
-					},
-					"500": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
-					},
-					"503": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
-					}
-				}
 			}
 		},
 		"schemas": {
@@ -14608,13 +14535,12 @@
 					"created_at",
 					"custody",
 					"display_name",
-					"end_user",
 					"id",
 					"metadata",
 					"type",
 					"updated_at"
 				],
-				"schemaHash": "8399cb51ed6e2b462dcf8b555622929deaafdfe151606fcd1c0c7e3b7ed1337f"
+				"schemaHash": "71b9982fd7e1ea51016e067c12ffc74ecf1c7413d68639eebffed0bc1355a490"
 			},
 			"VaultConnectSession": {
 				"fields": ["expires_at", "type", "url"],
@@ -14647,11 +14573,6 @@
 					"vault_id"
 				],
 				"schemaHash": "b855a0677d4b3dae2fa7f01d8d2091fad9900d83a6c44fd3d306ecec4e6e4e5f"
-			},
-			"VaultUpsert": {
-				"fields": ["created", "type", "vault"],
-				"required": ["created", "type", "vault"],
-				"schemaHash": "ca86fe59a807a45b7ac164228b7909e0be96a90d4a8b4a20171accf4ff970e30"
 			},
 			"WebhookEventEnvelope": {
 				"fields": ["created_at", "data", "id", "type"],
@@ -16015,7 +15936,6 @@
 					"VaultListParams",
 					"VaultSnapshot",
 					"VaultUpdateParams",
-					"VaultUpsertByEndUserParams",
 					"VerifyWebhookOptions",
 					"Webhook",
 					"WebhookCreated",
@@ -16225,7 +16145,6 @@
 					"UpdateVaultBody",
 					"UpdateWebhookBody",
 					"UpdateWorkspaceBody",
-					"UpsertVaultByEndUserBody",
 					"UserCustomToolResultEventReceipt",
 					"UserCustomToolResultSessionEvent",
 					"UserInterruptEventReceipt",
@@ -16237,7 +16156,6 @@
 					"VaultConnectSession",
 					"VaultDeleted",
 					"VaultResource",
-					"VaultUpsert",
 					"WebhookCreatedResource",
 					"WebhookDeletedResource",
 					"WebhookDeliveryResource",
@@ -16365,7 +16283,6 @@
 					"UpdateVaultBody",
 					"UpdateWebhookBody",
 					"UpdateWorkspaceBody",
-					"UpsertVaultByEndUserBody",
 					"UserCustomToolResultEventReceipt",
 					"UserInterruptEventReceipt",
 					"UserMessageEventReceipt",
@@ -16374,7 +16291,6 @@
 					"VaultConnectSession",
 					"VaultCredential",
 					"VaultDeleted",
-					"VaultUpsert",
 					"Webhook",
 					"WebhookCreated",
 					"WebhookDeleted",
@@ -16558,7 +16474,6 @@
 					"UpdateVaultBody",
 					"UpdateWebhookBody",
 					"UpdateWorkspaceBody",
-					"UpsertVaultByEndUserBody",
 					"UserCustomToolResultEventReceipt",
 					"UserCustomToolResultSessionEvent",
 					"UserInterruptEventReceipt",
@@ -16570,7 +16485,6 @@
 					"VaultConnectSession",
 					"VaultDeleted",
 					"VaultResource",
-					"VaultUpsert",
 					"WebhookCreatedResource",
 					"WebhookDeletedResource",
 					"WebhookDeliveryResource",
@@ -16698,7 +16612,6 @@
 					"UpdateVaultBody",
 					"UpdateWebhookBody",
 					"UpdateWorkspaceBody",
-					"UpsertVaultByEndUserBody",
 					"UserCustomToolResultEventReceipt",
 					"UserInterruptEventReceipt",
 					"UserMessageEventReceipt",
@@ -16707,7 +16620,6 @@
 					"VaultConnectSession",
 					"VaultCredential",
 					"VaultDeleted",
-					"VaultUpsert",
 					"Webhook",
 					"WebhookCreated",
 					"WebhookDeleted",
@@ -17688,7 +17600,6 @@
 					"VaultListParams",
 					"VaultSnapshot",
 					"VaultUpdateParams",
-					"VaultUpsertByEndUserParams",
 					"VerifyWebhookOptions",
 					"Webhook",
 					"WebhookCreated",
@@ -19473,11 +19384,6 @@
 			"vaults.update": {
 				"httpMethod": "POST",
 				"path": "/v1/vaults/{vault_id}",
-				"kind": "unary"
-			},
-			"vaults.upsertByEndUser": {
-				"httpMethod": "PUT",
-				"path": "/v1/vaults/by-end-user/{end_user}",
 				"kind": "unary"
 			},
 			"webhooks.create": {
@@ -23043,12 +22949,6 @@
 					"type": "VALUE|JSON|@FILE"
 				},
 				{
-					"name": "end-user",
-					"aliases": [],
-					"required": false,
-					"type": "string"
-				},
-				{
 					"name": "environment-id",
 					"aliases": [],
 					"required": false,
@@ -23253,12 +23153,6 @@
 					"type": "string"
 				},
 				{
-					"name": "end-user",
-					"aliases": [],
-					"required": false,
-					"type": "string"
-				},
-				{
 					"name": "include-archived",
 					"aliases": [],
 					"required": false,
@@ -23305,6 +23199,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "vault-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
 				}
 			]
 		},
@@ -23851,12 +23751,6 @@
 					"type": "string"
 				},
 				{
-					"name": "end-user",
-					"aliases": [],
-					"required": false,
-					"type": "string"
-				},
-				{
 					"name": "idempotency-key",
 					"aliases": [],
 					"required": false,
@@ -23886,12 +23780,6 @@
 			"command": "checkfu vaults list",
 			"args": [],
 			"flags": [
-				{
-					"name": "end-user",
-					"aliases": [],
-					"required": false,
-					"type": "string"
-				},
 				{
 					"name": "include-archived",
 					"aliases": [],
@@ -23957,30 +23845,6 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
-				}
-			]
-		},
-		"checkfu vaults upsert-by-end-user": {
-			"command": "checkfu vaults upsert-by-end-user",
-			"args": [],
-			"flags": [
-				{
-					"name": "display-name",
-					"aliases": [],
-					"required": false,
-					"type": "string"
-				},
-				{
-					"name": "end-user",
-					"aliases": [],
-					"required": true,
-					"type": "ID"
-				},
-				{
-					"name": "metadata",
-					"aliases": [],
-					"required": false,
-					"type": "JSON|YAML|@FILE"
 				}
 			]
 		},
@@ -25562,13 +25426,6 @@
 				"readOnly": false,
 				"idempotent": false,
 				"destructive": true
-			},
-			"vaults_upsertByEndUser": {
-				"method": "PUT",
-				"path": "/v1/vaults/by-end-user/{end_user}",
-				"readOnly": false,
-				"idempotent": true,
-				"destructive": false
 			},
 			"webhooks_createWebhook": {
 				"method": "POST",

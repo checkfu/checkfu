@@ -16,7 +16,7 @@ import type { UsageLedgerRow, UsageSeriesBucket, UsageSeriesResult } from "../Us
 import { TenantClient } from "./TenantClient.ts"
 import type {
 	TenantAuditChainRow,
-	TenantListingMemoryMount,
+	TenantListingSessionLink,
 	TenantListingUpsertRow,
 	TenantUsageLedgerRow,
 } from "./TenantStore.ts"
@@ -126,13 +126,13 @@ export const TenantListingStore = Layer.effect(
 						string,
 						{
 							readonly rows: Array<TenantListingUpsertRow>
-							readonly mounts: Array<TenantListingMemoryMount>
+							readonly links: Array<TenantListingSessionLink>
 						}
 					>()
 					const bucketFor = (tenantId: string) => {
 						let existing = grouped.get(tenantId)
 						if (existing === undefined) {
-							existing = { rows: [], mounts: [] }
+							existing = { rows: [], links: [] }
 							grouped.set(tenantId, existing)
 						}
 						return existing
@@ -154,7 +154,6 @@ export const TenantListingStore = Layer.effect(
 							file_name_search: row.file_name_search ?? null,
 							file_session_id: row.file_session_id ?? null,
 							deployment_id: row.deployment_id ?? null,
-							session_end_user: row.session_end_user ?? null,
 							run_trigger: row.run_trigger ?? null,
 							run_has_error: row.run_has_error === undefined ? null : Number(row.run_has_error),
 							run_status: row.run_status ?? null,
@@ -168,7 +167,10 @@ export const TenantListingStore = Layer.effect(
 						const target = bucketFor(tenantId)
 						target.rows.push(upsert)
 						for (const memoryStoreId of row.memory_store_ids ?? []) {
-							target.mounts.push({ session_id: row.id, memory_store_id: memoryStoreId })
+							target.links.push({ session_id: row.id, memory_store_id: memoryStoreId })
+						}
+						for (const vaultId of row.vault_ids ?? []) {
+							target.links.push({ session_id: row.id, vault_id: vaultId })
 						}
 						if (tenantId !== DEFAULT_WORKSPACE_ID && GLOBAL_DIRECTORY_KINDS.has(row.kind)) {
 							bucketFor(DEFAULT_WORKSPACE_ID).rows.push(upsert)
@@ -177,7 +179,7 @@ export const TenantListingStore = Layer.effect(
 					yield* Effect.forEach(
 						grouped.entries(),
 						([tenantId, batch]) =>
-							tenants.forTenant(tenantId).recordListingRows(batch.rows, batch.mounts),
+							tenants.forTenant(tenantId).recordListingRows(batch.rows, batch.links),
 						{ discard: true },
 					)
 				}),
