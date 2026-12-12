@@ -70,6 +70,7 @@ import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import {
 	encodeAutomationScheduleJson,
 	makeAutomationListingRow,
+	nodeVisitKey,
 	parseAutomationScheduleJson,
 	parseRunOutcome,
 	parseRunPosition,
@@ -196,6 +197,9 @@ const StoredSamplePinJson = Schema.fromJsonString(
 	}),
 )
 const decodeSamplePin = Schema.decodeUnknownOption(StoredSamplePinJson)
+const decodeSavedWaitAnswer = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ resolution: Schema.String })),
+)
 
 const parseSamplePin = (raw: string | null): StoredSamplePin => {
 	if (raw === null || raw === "") {
@@ -2231,6 +2235,28 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			}
 		})
 
+		const answeredAlready = Effect.fnUntraced(function* (
+			runId: string,
+			node: string,
+			resolution: "approved" | "declined" | "cancelled" | "received",
+			visit: number | undefined,
+		) {
+			if (resolution === "received") {
+				return false
+			}
+			const saved = yield* automations.forRun(runId).getWait(nodeVisitKey(node, visit ?? 1))
+			if (saved === null || saved.status !== "resolved" || saved.signalPayloadJson === null) {
+				return false
+			}
+			if (resolution !== "cancelled" && saved.kind !== "approval") {
+				return false
+			}
+			return Option.match(decodeSavedWaitAnswer(saved.signalPayloadJson), {
+				onNone: () => false,
+				onSome: (answer) => answer.resolution === resolution,
+			})
+		})
+
 		const resolveWaitEndpoint = Effect.fnUntraced(function* <
 			Resolution extends "approved" | "declined" | "cancelled" | "received",
 		>(
@@ -2253,6 +2279,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				(wait.visit ?? 1) !== (visit ?? 1) ||
 				(resolution !== "cancelled" && wait.kind !== expectedKind)
 			) {
+				// Until the run waits again, repeating the saved answer succeeds, so a client can retry a lost reply.
+				if (
+					meta.status !== "waiting" &&
+					(wait === undefined || wait === null) &&
+					(yield* answeredAlready(targetRunId, node, resolution, visit))
+				) {
+					return { run_id: raw, resolution }
+				}
 				return yield* reject(409, "This run is no longer waiting at the named step.")
 			}
 			if (resolution === "received" && wait.token !== undefined && token !== wait.token) {
