@@ -1,0 +1,180 @@
+import * as Base64 from "effect/encoding/Base64"
+import { describe, expect, it } from "vitest"
+import { prepareMcpToolResult, publishedMcpResult } from "../src/Harness/McpToolResult.ts"
+import {
+	MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH,
+	MAX_TOOL_CALLS_PER_TURN,
+	MAX_TOOL_INPUT_JSON_LENGTH,
+	MAX_TURN_PUBLISHED_TOOL_TEXT_LENGTH,
+} from "../src/Protocol/SessionFields.ts"
+import {
+	boundToolEvents,
+	toolUseId,
+	toolUseOf,
+	turnCalls,
+} from "../src/Protocol/ToolEventBounds.ts"
+import type { ToolResultFile } from "../src/Workspace/ToolResultFiles.ts"
+
+describe("ToolEventBounds and McpToolResult bounds", () => {
+	it("parses valid tool_use IDs and rejects malformed identifiers", () => {
+		expect(toolUseId(3, 12)).toBe("tu_3_12")
+		expect(toolUseOf("tu_3_12")).toEqual({ turn: 3, task_id: 12 })
+		expect(toolUseOf("tu_0_0")).toEqual({ turn: 0, task_id: 0 })
+		expect(toolUseOf("tu_01_2")).toBeUndefined()
+		expect(toolUseOf("tu_-1_2")).toBeUndefined()
+		expect(toolUseOf("tu_1_2_3")).toBeUndefined()
+		expect(toolUseOf("bad_1_2")).toBeUndefined()
+	})
+
+	it("caps admitted tool calls per turn and keeps re-admission idempotent", () => {
+		const calls = turnCalls()
+		for (let i = 0; i < MAX_TOOL_CALLS_PER_TURN; i += 1) {
+			expect(calls.admit(i)).toBe(true)
+		}
+		// Existing task IDs remain admitted; new ones beyond the cap are refused.
+		expect(calls.admit(0)).toBe(true)
+		expect(calls.admit(MAX_TOOL_CALLS_PER_TURN)).toBe(false)
+		expect(calls.admitted()).toHaveLength(MAX_TOOL_CALLS_PER_TURN)
+	})
+
+	it("truncates oversized inputs and results, enforces turn text budget, and ignores ambiguous duplicate call IDs", () => {
+		const bounds = boundToolEvents(2, (name) =>
+			name === "mcp_search"
+				? { server: "docs", tool: "search", title: "Search Docs", permission: "allow" }
+				: undefined,
+		)
+
+		// Oversized tool input is omitted with truncated=true; oversized result is clamped.
+		bounds.use({
+			id: "call_big",
+			name: "mcp_search",
+			input: { payload: "x".repeat(MAX_TOOL_INPUT_JSON_LENGTH + 50) },
+		})
+		bounds.result({
+			id: "call_big",
+			task_id: 1,
+			content: [{ type: "text", text: "y".repeat(MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH + 500) }],
+			is_error: false,
+		})
+
+		// Duplicate open IDs in the same round are treated as ambiguous and dropped cleanly.
+		bounds.use({ id: "dup", name: "bash", input: { cmd: "echo 1" } })
+		bounds.use({ id: "dup", name: "bash", input: { cmd: "echo 2" } })
+		bounds.result({
+			id: "dup",
+			task_id: 2,
+			content: [{ type: "text", text: "1" }],
+			is_error: false,
+		})
+		bounds.result({
+			id: "dup",
+			task_id: 3,
+			content: [{ type: "text", text: "2" }],
+			is_error: false,
+		})
+
+		// Exhaust remaining per-turn published text budget across repeated tool results.
+		const roundsNeeded = Math.ceil(
+			MAX_TURN_PUBLISHED_TOOL_TEXT_LENGTH / MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH,
+		)
+		for (let i = 0; i < roundsNeeded; i += 1) {
+			bounds.use({ id: `call_${i}`, name: "bash", input: { i } })
+			bounds.result({
+				id: `call_${i}`,
+				task_id: 10 + i,
+				content: [{ type: "text", text: "z".repeat(MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH) }],
+				is_error: false,
+			})
+		}
+
+		const events = bounds.events()
+		const firstUse = events[0]
+		const firstResult = events[1]
+		expect(firstUse).toMatchObject({
+			type: "tool_use",
+			tool_use_id: "tu_2_1",
+			name: "search",
+			mcp_server_name: "docs",
+			evaluated_permission: "allow",
+			input: {},
+			truncated: true,
+		})
+		expect(firstResult).toMatchObject({
+			type: "tool_result",
+			tool_use_id: "tu_2_1",
+			mcp: true,
+			truncated: true,
+		})
+		if (firstResult?.type === "tool_result") {
+			expect(firstResult.content[0]?.text.length).toBe(MAX_PUBLISHED_TOOL_RESULT_TEXT_LENGTH)
+		}
+
+		const totalResultChars = events
+			.filter((event) => event.type === "tool_result")
+			.flatMap((event) => event.content)
+			.reduce((sum, block) => sum + block.text.length, 0)
+		expect(totalResultChars).toBeLessThanOrEqual(MAX_TURN_PUBLISHED_TOOL_TEXT_LENGTH)
+	})
+
+	it("bounds published MCP results and spills oversized content and images to workspace files", async () => {
+		const published = publishedMcpResult({
+			ok: true,
+			isError: false,
+			content: [
+				{ type: "image", mimeType: "image/png", data: Base64.encode(new Uint8Array([1, 2, 3])) },
+			],
+			structuredContent: { items: [1, 2, 3] },
+		})
+		expect(published.truncated).toBe(true)
+		expect(published.content.map((b) => b.text)).toEqual(['{"items":[1,2,3]}', "[image/png image]"])
+
+		const savedFiles: Array<ToolResultFile> = []
+		const largeStructured = { rows: Array.from({ length: 400 }, (_, i) => `item_${i}_value`) }
+		const prepared = await prepareMcpToolResult(
+			{
+				ok: true,
+				isError: false,
+				content: [
+					{ type: "text", text: '{"huge":true}' },
+					{ type: "image", mimeType: "image/png", data: Base64.encode(new Uint8Array([9, 8, 7])) },
+					{ type: "image", mimeType: "image/svg+xml", data: Base64.encode(new Uint8Array([1])) },
+				],
+				structuredContent: largeStructured,
+			},
+			{ turn: 4, taskId: 7 },
+			async (files) => {
+				savedFiles.push(...files)
+				return true
+			},
+			false,
+			() => false,
+		)
+		expect(savedFiles.map((file) => file.name)).toEqual([
+			"2.png",
+			"structured.json",
+			"content.json",
+		])
+		expect(prepared.isError).toBe(false)
+		expect(prepared.truncated).toBe(true)
+		expect(prepared.full).toBe("/workspace/.checkfu/tool-results/4/7/content.json")
+		expect(prepared.preface.some((b) => b.text.includes("1 tool result images exceeded"))).toBe(
+			true,
+		)
+
+		// When saving result files fails, prepareMcpToolResult marks the call errored and truncated.
+		const failedSave = await prepareMcpToolResult(
+			{
+				ok: true,
+				isError: false,
+				content: [{ type: "text", text: "large output" }],
+			},
+			{ turn: 4, taskId: 8 },
+			async () => false,
+			false,
+			() => false,
+		)
+		expect(failedSave.isError).toBe(true)
+		expect(failedSave.truncated).toBe(true)
+		expect(failedSave.full).toBeUndefined()
+	})
+})
