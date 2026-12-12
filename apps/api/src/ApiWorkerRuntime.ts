@@ -444,7 +444,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					if (outcome.allowed) {
 						return { ok: true as const }
 					}
-					return outcome.reason === "not_found"
+					return outcome.reason === "not_found" || outcome.reason === "not_running"
 						? { ok: false as const }
 						: { ok: false as const, stop_reason: outcome.reason }
 				}).pipe(
@@ -466,7 +466,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					const outcome = yield* client.forSession(input.session_id).runnerSettleModelUsage({
 						session_id: DomainSessionId.make(input.session_id),
 						request_id: input.request_id,
-						status: input.usage_known && !input.close_unadmitted ? "settled" : "failed",
+						status: input.close_unadmitted === true ? "failed" : "settled",
 						input_tokens: inputTokens,
 						output_tokens: outputTokens,
 						total_tokens: totalTokens,

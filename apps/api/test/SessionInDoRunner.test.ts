@@ -336,6 +336,41 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						expect(harnessCalls).toHaveLength(1)
 						expect(harnessCalls[0]?.input).toEqual(["hello in-do runner"])
 
+						// Model usage RPCs for the running turn fold into 1 DO RPC each with 0 internal SessionStore hops.
+						const begun = yield* callerRunner.beginModelUsage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							request_id: "req_in_do_1",
+							turn: 1,
+							provider: "openai",
+							model: "gpt-4o-mini",
+						})
+						expect(begun).toEqual({ allowed: true })
+						expect(remoteRpc.countOf("runnerBeginModelUsage")).toBe(1)
+						expect(remoteRpc.countOf("getMeta")).toBe(0)
+						expect(remoteRpc.countOf("getSnapshot")).toBe(0)
+						expect(remoteRpc.countOf("applyAction")).toBe(0)
+						expect(remoteRpc.countOf("beginModelRequest")).toBe(0)
+
+						const settled = yield* callerRunner.settleModelUsage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							agent_id: "agnt_in_do",
+							request_id: "req_in_do_1",
+							model: "gpt-4o-mini",
+							status: "settled",
+							input_tokens: 12,
+							output_tokens: 8,
+							total_tokens: 20,
+							cost_micro_usd: 15,
+							priced: true,
+						})
+						expect(settled).toEqual({ ok: true, abortRunaway: false })
+						expect(remoteRpc.countOf("runnerSettleModelUsage")).toBe(1)
+						expect(remoteRpc.countOf("settleModelRequest")).toBe(0)
+						expect(remoteRpc.countOf("applyAction")).toBe(0)
+						expect(remoteRpc.countOf("getState")).toBe(0)
+
 						yield* releaseTurn.open
 						const receivedOpt = yield* Fiber.join(collectedFiber).pipe(
 							Effect.timeoutOption("2 seconds"),
@@ -385,41 +420,31 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							).toBe(0)
 						}
 
-						// 5. Verify model usage RPCs fold into 1 DO RPC each with 0 internal SessionStore hops.
-						remoteRpc.resetCounts()
-						const begun = yield* callerRunner.beginModelUsage({
+						// Once the turn has ended, a model request for it is refused and nothing settles.
+						const late = {
 							session_id: sessionId,
 							workspace_id: WORKSPACE_ID,
-							request_id: "req_in_do_1",
+							request_id: "req_in_do_late",
 							turn: 1,
 							provider: "openai",
 							model: "gpt-4o-mini",
+						}
+						expect(yield* callerRunner.beginModelUsage(late)).toEqual({
+							allowed: false,
+							reason: "not_running",
 						})
-						expect(begun).toEqual({ allowed: true })
-						expect(remoteRpc.countOf("runnerBeginModelUsage")).toBe(1)
-						expect(remoteRpc.countOf("getMeta")).toBe(0)
-						expect(remoteRpc.countOf("getSnapshot")).toBe(0)
-						expect(remoteRpc.countOf("applyAction")).toBe(0)
-						expect(remoteRpc.countOf("beginModelRequest")).toBe(0)
-
-						const settled = yield* callerRunner.settleModelUsage({
-							session_id: sessionId,
-							workspace_id: WORKSPACE_ID,
-							agent_id: "agnt_in_do",
-							request_id: "req_in_do_1",
-							model: "gpt-4o-mini",
-							status: "settled",
-							input_tokens: 12,
-							output_tokens: 8,
-							total_tokens: 20,
-							cost_micro_usd: 15,
-							priced: true,
-						})
-						expect(settled).toEqual({ abortRunaway: false })
-						expect(remoteRpc.countOf("runnerSettleModelUsage")).toBe(1)
-						expect(remoteRpc.countOf("settleModelRequest")).toBe(0)
-						expect(remoteRpc.countOf("applyAction")).toBe(0)
-						expect(remoteRpc.countOf("getState")).toBe(0)
+						expect(
+							yield* callerRunner.settleModelUsage({
+								...late,
+								agent_id: "agnt_in_do",
+								status: "settled",
+								input_tokens: 1,
+								output_tokens: 1,
+								total_tokens: 2,
+								cost_micro_usd: 1,
+								priced: true,
+							}),
+						).toEqual({ ok: false, abortRunaway: false })
 
 						yield* liveSub.close
 					} finally {

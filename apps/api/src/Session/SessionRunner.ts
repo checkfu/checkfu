@@ -290,7 +290,10 @@ export interface SessionRunnerService {
 		readonly pricing_json?: string
 	}) => Effect.Effect<
 		| { readonly allowed: true }
-		| { readonly allowed: false; readonly reason: "budget_reached" | "budget_unavailable" }
+		| {
+				readonly allowed: false
+				readonly reason: "budget_reached" | "budget_unavailable" | "not_running"
+		  }
 	>
 	readonly settleModelUsage: (input: {
 		readonly session_id: SessionId
@@ -304,7 +307,7 @@ export interface SessionRunnerService {
 		readonly total_tokens: number
 		readonly cost_micro_usd: number
 		readonly priced: boolean
-	}) => Effect.Effect<{ readonly abortRunaway: boolean }>
+	}) => Effect.Effect<{ readonly ok: boolean; readonly abortRunaway: boolean }>
 }
 
 /** Effect service tag for the session turn coordinator. */
@@ -2836,6 +2839,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return yield* Effect.die(new Error("SessionDO has not been initialized"))
 			}
 			const { meta, state: currentState } = snapshot
+			const existing = yield* stub.getModelRequest(input.request_id)
+			if (existing !== null) {
+				return existing.status === "started" && existing.turn === input.turn
+					? { allowed: true as const }
+					: { allowed: false as const, reason: "not_running" as const }
+			}
+			if (currentState.status !== "running" || currentState.turn !== input.turn) {
+				return { allowed: false as const, reason: "not_running" as const }
+			}
 			const blocked = yield* isBlockedByWorkspaceBudget({
 				workspaceId: input.workspace_id,
 				agentId: meta.agentId,
@@ -2865,7 +2877,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
 			const nowMs = yield* Clock.currentTimeMillis
-			yield* stub.settleModelRequest({
+			const existing = yield* stub.getModelRequest(input.request_id)
+			if (existing === null) {
+				return { ok: input.status === "failed", abortRunaway: false }
+			}
+			if (existing.status !== "started") {
+				return { ok: true, abortRunaway: false }
+			}
+			const settledRequest = yield* stub.settleModelRequest({
 				request_id: input.request_id,
 				status: input.status,
 				input_tokens: input.input_tokens,
@@ -2874,6 +2893,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				cost_micro_usd: input.cost_micro_usd,
 				priced: input.priced,
 			})
+			if (settledRequest === null) {
+				return { ok: true, abortRunaway: false }
+			}
 			const transition = yield* stub.applyAction({
 				type: "model_settled",
 				costMicroUsd: input.priced ? input.cost_micro_usd : null,
@@ -2903,7 +2925,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						.pipe(Effect.ignore)
 				}
 			}
-			return { abortRunaway }
+			return { ok: true, abortRunaway }
 		})
 
 	return {
@@ -3079,6 +3101,7 @@ export const makeSessionRunnerRemote = (
 			}),
 		settleModelUsage: (input) =>
 			Effect.map(sessions.forSession(input.session_id).runnerSettleModelUsage(input), (res) => ({
+				ok: res.ok,
 				abortRunaway: res.abortRunaway,
 			})),
 	} satisfies SessionRunnerService
