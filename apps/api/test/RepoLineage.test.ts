@@ -1,4 +1,6 @@
+import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
+import { OUTBOX_FLUSH_JOB_ID, makeRepoLineageController } from "../src/Repo/RepoLineage.do.ts"
 import {
 	MAX_CACHED_BLOB_BYTES,
 	MAX_R2_CONCURRENCY,
@@ -14,6 +16,7 @@ import {
 import type { RepoR2Port } from "../src/Repo/RepoStore.ts"
 import { REPO_MIGRATIONS } from "../src/Repo/RepoMigrations.ts"
 import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
+import { rowNumber, sqlOne } from "../src/Sqlite/SqlStorage.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const makeMemoryR2 = () => {
@@ -382,6 +385,330 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			// A tree under the limit is unaffected.
 			const treeId = await store.createTree(entries.slice(0, 1000))
 			expect(store.getTree(treeId)).toHaveLength(1000)
+		} finally {
+			close()
+		}
+	})
+
+	it("prevents concurrent GC from corrupting a live ref committed across r2.deleteMany", async () => {
+		const { sql, close } = makeTestDoSql()
+		const objects = new Map<string, Uint8Array>()
+		let deleteStarted!: () => void
+		const deleteStartedPromise = new Promise<void>((resolve) => {
+			deleteStarted = resolve
+		})
+		let releaseDelete!: () => void
+		const releaseDeletePromise = new Promise<void>((resolve) => {
+			releaseDelete = resolve
+		})
+		const r2Port: RepoR2Port = {
+			put: async (key, bytes) => {
+				objects.set(key, Uint8Array.from(bytes))
+			},
+			get: async (key) => objects.get(key) ?? null,
+			deleteMany: async (keys) => {
+				deleteStarted()
+				await releaseDeletePromise
+				for (const key of keys) {
+					objects.delete(key)
+				}
+			},
+		}
+		let clock = 100_000
+		try {
+			const store = makeRepoStore(sql, r2Port, { maxSqliteCacheBytes: 0, now: () => clock })
+			store.ensureLineage("t_acme", "lin_gc_race")
+			const bytes = new TextEncoder().encode("revived-during-gc")
+			const stored = await store.putBlob(bytes)
+			await store.flushR2Outbox(clock + 10)
+			const r2Key = lineageBlobKey("t_acme", "lin_gc_race", stored.sha256)
+			expect(objects.has(r2Key)).toBe(true)
+
+			// Start GC while the blob is unreachable; pause inside r2.deleteMany.
+			const gcPromise = store.collectGarbage()
+			await deleteStartedPromise
+
+			// Concurrently re-upload the same blob, build a tree, and commit a new live ref.
+			let commitCompletedDuringGc = false
+			const commitPromise = (async () => {
+				const rePut = await store.putBlob(bytes)
+				const treeId = await store.createTree([
+					{ path: "live.txt", sha256: rePut.sha256, size: rePut.size, mode: 0o644 },
+				])
+				const committed = await store.commitRef({
+					refName: "refs/heads/sibling",
+					treeId,
+					author: "sibling",
+					message: "commit during gc",
+				})
+				commitCompletedDuringGc = true
+				return committed
+			})()
+
+			// Give the concurrent writer enough time to finish crypto.subtle.digest and race GC.
+			await new Promise<void>((resolve) => {
+				setTimeout(resolve, 25)
+			})
+			const racedDuringGc = commitCompletedDuringGc
+			releaseDelete()
+
+			await gcPromise
+			await commitPromise
+			clock += 100
+			await store.flushR2Outbox(clock)
+
+			expect(objects.has(r2Key)).toBe(true)
+			expect(racedDuringGc).toBe(false)
+			const blob = await store.getBlob(stored.sha256)
+			expect(blob).not.toBeNull()
+			expect(new TextDecoder().decode(blob!.bytes)).toBe("revived-during-gc")
+			const file = await store.readFileAtRef("refs/heads/sibling", "live.txt")
+			expect(file).not.toBeNull()
+			expect(new TextDecoder().decode(file!.bytes)).toBe("revived-during-gc")
+		} finally {
+			close()
+		}
+	})
+
+	it("enforces commitRef CAS expectedParentId and leaseEpoch atomically across concurrent commits", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		let clock = 200_000
+		try {
+			const store = makeRepoStore(sql, r2.port, { now: () => clock })
+			store.ensureLineage("t_acme", "lin_cas_race")
+			const b1 = await store.putBlob(new TextEncoder().encode("v1"))
+			const b2 = await store.putBlob(new TextEncoder().encode("v2"))
+			const t1 = await store.createTree([
+				{ path: "f.txt", sha256: b1.sha256, size: b1.size, mode: 0o644 },
+			])
+			const t2 = await store.createTree([
+				{ path: "f.txt", sha256: b2.sha256, size: b2.size, mode: 0o644 },
+			])
+			const base = await store.commitRef({
+				refName: "refs/heads/main",
+				treeId: t1,
+				author: "init",
+				message: "base",
+			})
+
+			// Two concurrent CAS commits targeting the exact same expectedParentId cannot both succeed.
+			clock += 10
+			const casResults = await Promise.allSettled([
+				store.commitRef({
+					refName: "refs/heads/main",
+					treeId: t1,
+					author: "w1",
+					message: "race-1",
+					expectedParentId: base.commit.commitId,
+				}),
+				store.commitRef({
+					refName: "refs/heads/main",
+					treeId: t2,
+					author: "w2",
+					message: "race-2",
+					expectedParentId: base.commit.commitId,
+				}),
+			])
+			const fulfilled = casResults.filter((r) => r.status === "fulfilled")
+			const rejected = casResults.filter((r) => r.status === "rejected")
+			expect(fulfilled).toHaveLength(1)
+			expect(rejected).toHaveLength(1)
+			expect(String((rejected[0] as PromiseRejectedResult).reason)).toMatch(/CAS conflict/)
+
+			// A commit racing with acquireRefLease (bumping leaseEpoch across sha256) must fail.
+			const lease1 = store.acquireRefLease({
+				refName: "refs/heads/leased",
+				holder: "holder-a",
+				ttlMs: 1000,
+			})
+			expect(lease1).toMatchObject({ ok: true, epoch: 1 })
+			const racingCommit = store.commitRef({
+				refName: "refs/heads/leased",
+				treeId: t1,
+				author: "holder-a",
+				message: "stale-after-await",
+				leaseEpoch: 1,
+			})
+			// Lease expires and holder-b takes epoch 2 before holder-a finishes sha256 + SQLite commit.
+			clock += 2000
+			const lease2 = store.acquireRefLease({
+				refName: "refs/heads/leased",
+				holder: "holder-b",
+				ttlMs: 10_000,
+			})
+			expect(lease2).toMatchObject({ ok: true, epoch: 2 })
+			await expect(racingCommit).rejects.toThrow(/Stale lease epoch/)
+		} finally {
+			close()
+		}
+	})
+
+	it("evicts more than 500 synced cached blobs in pruneBlobCache to satisfy byte budget", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		let clock = 300_000
+		try {
+			const store = makeRepoStore(sql, r2.port, { now: () => clock })
+			store.ensureLineage("t_acme", "lin_prune_many")
+			const encoder = new TextEncoder()
+			for (let i = 0; i < 620; i += 1) {
+				clock += 1
+				await store.putBlob(encoder.encode(`prune-blob-${i}`))
+			}
+			// Flush all 620 blobs across two outbox batches (MAX_R2_OUTBOX_BATCH = 500).
+			clock += 100
+			const first = await store.flushR2Outbox(clock)
+			expect(first.flushed).toBe(500)
+			const second = await store.flushR2Outbox(clock + 1)
+			expect(second.flushed).toBe(120)
+			expect(second.remaining).toBe(0)
+			expect(store.sqliteCacheBytes()).toBeGreaterThan(0)
+
+			const evicted = store.pruneBlobCache(0)
+			expect(evicted).toBe(620)
+			expect(store.sqliteCacheBytes()).toBe(0)
+		} finally {
+			close()
+		}
+	})
+
+	it("avoids outbox alarm starvation under sustained writes, skips alarms for direct R2 blobs, and aligns retry backoff", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		let clock = 400_000
+		let platformAlarmAt: number | null = null
+		const readOutboxDueAt = (): number | null => {
+			const row = sqlOne(sql, "SELECT due_at FROM alarm_jobs WHERE job_id = ?", OUTBOX_FLUSH_JOB_ID)
+			return row === undefined ? null : rowNumber(row, "due_at")
+		}
+		try {
+			const controller = makeRepoLineageController({
+				sql,
+				r2: r2.port,
+				alarmPlatform: {
+					setAlarm: (atMs) => {
+						platformAlarmAt = atMs
+					},
+					deleteAlarm: () => {
+						platformAlarmAt = null
+					},
+				},
+				now: () => clock,
+			})
+			await Effect.runPromise(controller.init("t_acme", "lin_outbox_alarm"))
+
+			// Direct-to-R2 large blobs must NOT schedule an outbox flush alarm.
+			const large = new Uint8Array(MAX_CACHED_BLOB_BYTES + 512).fill(9)
+			await Effect.runPromise(controller.putBlob(large))
+			expect(readOutboxDueAt()).toBeNull()
+			expect(platformAlarmAt).toBeNull()
+			await Effect.runPromise(
+				controller.applyFileChanges({
+					refName: "refs/heads/large",
+					author: "agent",
+					message: "large only",
+					writes: [{ path: "big.bin", bytes: large }],
+				}),
+			)
+			expect(readOutboxDueAt()).toBeNull()
+			expect(platformAlarmAt).toBeNull()
+
+			// Sustained small writes spaced <3s apart must NOT push due_at past initial t0 + 3000.
+			const encoder = new TextEncoder()
+			const t0 = clock
+			await Effect.runPromise(controller.putBlob(encoder.encode("w0")))
+			expect(readOutboxDueAt()).toBe(t0 + 3000)
+
+			for (let i = 1; i <= 5; i += 1) {
+				clock += 1000
+				await Effect.runPromise(controller.putBlob(encoder.encode(`w${i}`)))
+				expect(readOutboxDueAt()).toBe(t0 + 3000)
+			}
+
+			// Firing alarm at current monotonic clock while R2 fails repeatedly aligns next due_at with exponential backoff (>5s).
+			r2.setFailNextPuts(100)
+			await Effect.runPromise(controller.alarm())
+			expect(readOutboxDueAt()).toBe(clock + 5000)
+			// Advance through 4 more failed attempts so outboxBackoffMs(5) = 16_000ms > 5000ms.
+			for (let attempt = 2; attempt <= 5; attempt += 1) {
+				clock = readOutboxDueAt()!
+				await Effect.runPromise(controller.alarm())
+			}
+			// After attempt 5 fails at `clock`, next_attempt_at = clock + 16_000.
+			expect(readOutboxDueAt()).toBe(clock + 16_000)
+			expect(platformAlarmAt).toBe(clock + 16_000)
+
+			// Once R2 recovers, firing the alarm drains the outbox and clears the alarm.
+			r2.setFailNextPuts(0)
+			clock = readOutboxDueAt()!
+			await Effect.runPromise(controller.alarm())
+			expect(readOutboxDueAt()).toBeNull()
+			expect(platformAlarmAt).toBeNull()
+
+			// Deduplicated synced small blob must NOT re-arm the outbox alarm.
+			await Effect.runPromise(controller.putBlob(encoder.encode("w0")))
+			expect(readOutboxDueAt()).toBeNull()
+		} finally {
+			close()
+		}
+	})
+
+	it("releases the GC lock on r2.deleteMany errors and batches hasBlobs / missingBlobsOfTree across >100 digests", async () => {
+		const { sql, close } = makeTestDoSql()
+		const objects = new Map<string, Uint8Array>()
+		let failDelete = true
+		const r2Port: RepoR2Port = {
+			put: async (key, bytes) => {
+				objects.set(key, Uint8Array.from(bytes))
+			},
+			get: async (key) => objects.get(key) ?? null,
+			deleteMany: async (keys) => {
+				await Promise.resolve()
+				if (failDelete) {
+					throw new Error("R2 delete failed")
+				}
+				for (const key of keys) {
+					objects.delete(key)
+				}
+			},
+		}
+		try {
+			const store = makeRepoStore(sql, r2Port)
+			store.ensureLineage("t_acme", "lin_batch_and_err")
+			const encoder = new TextEncoder()
+			const shas: Array<string> = []
+			for (let i = 0; i < 120; i += 1) {
+				const put = await store.putBlob(encoder.encode(`chunked-${i}`))
+				shas.push(put.sha256)
+			}
+			const absentSha = "f".repeat(64)
+			expect(store.hasBlobs([...shas, absentSha])).toEqual([absentSha])
+
+			// Tree spanning >100 unique blobs validates cleanly with chunked missingBlobsOfTree.
+			const bigTree = await store.createTree(
+				shas.map((sha256, i) => ({ path: `f/${i}.txt`, sha256, size: 10, mode: 0o644 })),
+			)
+			const okCommit = await store.commitRef({
+				refName: "refs/heads/batch",
+				treeId: bigTree,
+				author: "agent",
+				message: "120 blobs",
+			})
+			expect(okCommit.commit.treeId).toBe(bigTree)
+
+			// Failing GC must release its lock so a queued putBlob completes instead of hanging.
+			const dead = await store.putBlob(encoder.encode("dead-blob"))
+			const gcErr = store.collectGarbage()
+			const queuedPut = store.putBlob(encoder.encode("after-failed-gc"))
+			await expect(gcErr).rejects.toThrow(/R2 delete failed/)
+			expect((await queuedPut).sha256).toHaveLength(64)
+
+			// Subsequent GC succeeds cleanly once R2 recovers.
+			failDelete = false
+			const report = await store.collectGarbage()
+			expect(report.deletedBlobs).toBe(2)
+			expect(await store.getBlob(dead.sha256)).toBeNull()
 		} finally {
 			close()
 		}
