@@ -22,7 +22,6 @@ import {
 } from "../OpenApi/OpenApiCall.ts"
 import type { ApiRequest } from "../OpenApi/OpenApiCall.ts"
 import { buildRequest } from "../OpenApi/OpenApiRequest.ts"
-import type { ConnectorDiscovery } from "../Harness/ConnectorCall.ts"
 import {
 	MAX_TOOL_LIST_BYTES,
 	cacheableTools,
@@ -62,6 +61,13 @@ import { truncateText } from "../Protocol/TextBounds.ts"
 
 const MCP_DISCOVERY_RETRY_MS = 300_000
 const MCP_SLOW_FAILURE_MS = 5000
+
+interface ConnectorDiscovery {
+	readonly name: string
+	readonly status: "listed" | "empty" | "unavailable"
+	readonly reason?: string
+	readonly error_type?: McpServerErrorType
+}
 
 export const McpTurnAdmission = Schema.Struct({
 	turn: Schema.Finite,

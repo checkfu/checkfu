@@ -21,7 +21,7 @@ import {
 	makeProviderUsageReceipts,
 } from "../Harness/ProviderUsageReceipts.ts"
 import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
-import type { PreviewPacket } from "../Harness/TurnPreviews.ts"
+import type { PreviewPacket } from "../Protocol/PreviewEvents.ts"
 import type {
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
