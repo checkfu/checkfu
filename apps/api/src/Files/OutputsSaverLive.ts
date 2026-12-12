@@ -351,7 +351,15 @@ export const makeOutputsSaver = Effect.gen(function* () {
 	})
 
 	return {
-		save: ({ session_id, turn }: { readonly session_id: SessionId; readonly turn: number }) =>
+		save: ({
+			session_id,
+			turn,
+			replies_only,
+		}: {
+			readonly session_id: SessionId
+			readonly turn: number
+			readonly replies_only?: true
+		}) =>
 			Effect.gen(function* () {
 				const stub = sessionClient.forSession(session_id)
 				if ((yield* stub.getSessionOutputs(turn)) !== null) {
@@ -362,25 +370,28 @@ export const makeOutputsSaver = Effect.gen(function* () {
 					times: attempts - 1,
 					schedule: Schedule.exponential(baseDelay).pipe(Schedule.jittered),
 				}
-				const outcome = yield* capture(session_id, turn).pipe(
-					Effect.retry({
-						while: (error) => error._tag !== "OutputsSuperseded",
-						...retry,
-					}),
-					Effect.catchTag("OutputsSuperseded", () => Effect.succeed(skippedTurn(SUPERSEDED))),
-					Effect.timeoutOrElse({
-						duration: yield* OutputsSaveTimeout,
-						orElse: () => Effect.succeed(skippedTurn(TIMED_OUT)),
-					}),
-					Effect.catchCause((cause) =>
-						Cause.hasInterrupts(cause)
-							? Effect.interrupt
-							: Effect.andThen(
-									Effect.logError("Outputs not saved", cause),
-									Effect.succeed(skippedTurn(FAILED)),
+				const outcome =
+					replies_only === true
+						? { status: "saved" as const, files: "[]", skipped: "[]" }
+						: yield* capture(session_id, turn).pipe(
+								Effect.retry({
+									while: (error) => error._tag !== "OutputsSuperseded",
+									...retry,
+								}),
+								Effect.catchTag("OutputsSuperseded", () => Effect.succeed(skippedTurn(SUPERSEDED))),
+								Effect.timeoutOrElse({
+									duration: yield* OutputsSaveTimeout,
+									orElse: () => Effect.succeed(skippedTurn(TIMED_OUT)),
+								}),
+								Effect.catchCause((cause) =>
+									Cause.hasInterrupts(cause)
+										? Effect.interrupt
+										: Effect.andThen(
+												Effect.logError("Outputs not saved", cause),
+												Effect.succeed(skippedTurn(FAILED)),
+											),
 								),
-					),
-				)
+							)
 				const record =
 					outcome.status === "saved"
 						? stub.putSessionOutputs({

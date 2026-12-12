@@ -57,6 +57,7 @@ export const HarnessTurnInput = Schema.Struct({
 	segment: PositiveInt,
 	runtime: Schema.optionalKey(SessionRuntime),
 	published: Schema.optionalKey(Schema.Array(PublishedTurn)),
+	fresh_dispatch: Schema.optionalKey(Schema.Literal(true)),
 })
 export type HarnessTurnInput = typeof HarnessTurnInput.Type
 
@@ -67,6 +68,7 @@ export interface HarnessReply extends ModelUsage {
 	readonly text_block_lengths?: typeof ModelReplyBlockLengths.Type
 	readonly stop_reason: ModelStopReason
 	readonly truncated?: true
+	readonly replies_only?: true
 }
 
 export interface HarnessService {

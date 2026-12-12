@@ -842,6 +842,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		batch: ReadonlyArray<QueuedTurnMessage>,
 		existingRequestId?: string | null,
 		preloadedReads?: PreloadedTurnReadsValue,
+		freshDispatch = false,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			const setup = yield* withSessionLock(
@@ -912,8 +913,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 							resources,
 							requestId: existingRequestId,
 							runId: state.activeRunId,
+							isFreshDispatch: false,
 						}
 					}
+					const isFreshDispatch =
+						freshDispatch &&
+						segment === 1 &&
+						(existingRequestId === undefined || existingRequestId === null) &&
+						details.open_model_request_id === null &&
+						!details.interrupted
 					const requestId = `${segmentKey(sessionId, turn, segment)}:req:${segment}`
 
 					yield* updateExtendedContext(sessionId, (cur) => ({
@@ -937,13 +945,21 @@ export const makeSessionRunner = Effect.gen(function* () {
 							model_request_start_id: requestId,
 						},
 					})
-					return { meta, ext, runtime, resources, requestId, runId: state.activeRunId }
+					return {
+						meta,
+						ext,
+						runtime,
+						resources,
+						requestId,
+						runId: state.activeRunId,
+						isFreshDispatch,
+					}
 				}),
 			)
 			if (setup === null) {
 				return
 			}
-			const { meta, ext, runtime, resources, requestId, runId } = setup
+			const { meta, ext, runtime, resources, requestId, runId, isFreshDispatch } = setup
 			const harness = Option.getOrUndefined(harnessOpt)
 			if (harness === undefined) {
 				yield* settleTurnFailure(
@@ -1001,6 +1017,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				last_context_turn: ext.last_context_turn ?? 0,
 				segment,
 				...(runtime === undefined ? {} : { runtime, published: ext.published ?? [] }),
+				...(isFreshDispatch ? { fresh_dispatch: true as const } : {}),
 			}
 
 			let effectivePreloaded = preloadedReads
@@ -1212,21 +1229,27 @@ export const makeSessionRunner = Effect.gen(function* () {
 			),
 		)
 
-	const saveTurnOutputs = (sessionId: SessionId, turn: number) =>
+	const saveTurnOutputs = (sessionId: SessionId, turn: number, repliesOnly?: true) =>
 		Effect.gen(function* () {
 			const saver = Option.getOrUndefined(outputsSaverOpt)
 			if (saver === undefined) {
 				return
 			}
 			const saveFiber = yield* forkBackground(
-				saver.save({ session_id: sessionId, turn }).pipe(
-					Effect.ignore,
-					Effect.ensuring(
-						Effect.sync(() => {
-							activeOutputSaves.delete(sessionId)
-						}),
+				saver
+					.save({
+						session_id: sessionId,
+						turn,
+						...(repliesOnly === true ? { replies_only: true as const } : {}),
+					})
+					.pipe(
+						Effect.ignore,
+						Effect.ensuring(
+							Effect.sync(() => {
+								activeOutputSaves.delete(sessionId)
+							}),
+						),
 					),
-				),
 				scope,
 			)
 			activeOutputSaves.set(sessionId, saveFiber)
@@ -1357,7 +1380,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (settled === null) {
 				return
 			}
-			yield* saveTurnOutputs(sessionId, turn)
+			yield* saveTurnOutputs(sessionId, turn, reply.replies_only)
 			yield* maybeDrainPendingQueue(sessionId, workspaceId, settled.stopReason)
 		})
 
@@ -1613,6 +1636,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		batch: ReadonlyArray<QueuedTurnMessage>,
 		existingRequestId?: string | null,
 		preloadedReads?: PreloadedTurnReadsValue,
+		freshDispatch = false,
 	): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			if (batch.length > 0) {
@@ -1627,6 +1651,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				batch,
 				existingRequestId,
 				preloadedReads,
+				freshDispatch,
 			).pipe(
 				Effect.ensuring(
 					Effect.sync(() => {
@@ -1780,7 +1805,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 					action.existingRequestId,
 				)
 			} else {
-				yield* forkTurnExecution(sessionId, action.turn, 1, action.batch)
+				yield* forkTurnExecution(
+					sessionId,
+					action.turn,
+					1,
+					action.batch,
+					undefined,
+					undefined,
+					true,
+				)
 			}
 			yield* retainInWorkerContext(
 				Effect.gen(function* () {
@@ -1860,6 +1893,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					started.batch,
 					undefined,
 					started.preloadedReads,
+					true,
 				)
 			}
 		})
@@ -2078,6 +2112,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				started.batch,
 				undefined,
 				started.preloadedReads,
+				true,
 			)
 			return { started: true, turn: started.turn }
 		})
@@ -2265,6 +2300,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					outcome.fork.batch,
 					undefined,
 					outcome.fork.preloadedReads,
+					true,
 				)
 			}
 			return outcome.result

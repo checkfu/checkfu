@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto"
-import { SessionId } from "@checkfu/domain/Session"
+import { Harness, SessionId, SessionResourceId } from "@checkfu/domain/Session"
+import type { SessionResource } from "@checkfu/domain/Session"
+import type { HarnessTurnOutcome } from "@checkfu/pi/session-protocol"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { DEFAULT_WORKSPACE_ID, WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
@@ -14,7 +16,10 @@ import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
 import { FileStore } from "../src/Files/FileStore.ts"
 import { makeFileStoreMemory } from "../src/Files/FileStoreMemory.ts"
+import { SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
+import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import type { TurnExecutorService } from "../src/Harness/TurnExecutor.ts"
+import { HarnessLimits } from "../src/HarnessCall.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
@@ -22,12 +27,14 @@ import { makeSessionObjectController } from "../src/Session/Session.do.ts"
 import type { SessionObjectController, SessionObjectShape } from "../src/Session/Session.do.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
+import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import {
 	SessionEventBus,
 	makeSessionEventBus,
 	makeSessionEventBusRemote,
 } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, makeSessionRunnerRemote } from "../src/Session/SessionRunner.ts"
+import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import type { TenantClientService, TenantStub } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
@@ -38,6 +45,7 @@ import {
 	makeWebhookEventsLive,
 } from "../src/Webhooks/WebhookEventsLive.ts"
 import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
+import { SessionWorkspaces } from "../src/Workspace/SessionWorkspaces.ts"
 import type { SessionWorkspacesService } from "../src/Workspace/SessionWorkspaces.ts"
 import {
 	AUTH_HEADERS,
@@ -116,14 +124,36 @@ const makeCountingTenants = (base: TenantClientService) => {
 	}
 }
 
-const makeFakeWorkspaces = (outputFile?: () => OutputSpec): SessionWorkspacesService => ({
+interface WorkspaceCounts {
+	prepare: number
+	checkpoint: number
+	listOutputs: number
+}
+
+const makeFakeWorkspaces = (
+	outputFile?: () => OutputSpec,
+	counts?: WorkspaceCounts,
+): SessionWorkspacesService => ({
 	prepareWorkspace: (_s, _t, _r, config) =>
-		Effect.succeed({ ok: true, environment_config: config, machine_credentials: [] }),
+		Effect.sync(() => {
+			if (counts !== undefined) {
+				counts.prepare += 1
+			}
+			return { ok: true, environment_config: config, machine_credentials: [] }
+		}),
 	storeRepositoryToken: () => Effect.void,
 	interruptWorkspace: () => Effect.void,
-	checkpointWorkspace: () => Effect.void,
+	checkpointWorkspace: () =>
+		Effect.sync(() => {
+			if (counts !== undefined) {
+				counts.checkpoint += 1
+			}
+		}),
 	listOutputs: () =>
 		Effect.sync(() => {
+			if (counts !== undefined) {
+				counts.listOutputs += 1
+			}
 			const f = outputFile?.() ?? null
 			if (f === null) {
 				return { ok: true as const, files: [], skipped: [] }
@@ -143,22 +173,34 @@ const makeFakeWorkspaces = (outputFile?: () => OutputSpec): SessionWorkspacesSer
 	discardWorkspace: () => Effect.void,
 })
 
-const makeFakeExecutor = (onRun: (turn: number) => Effect.Effect<string>): TurnExecutorService => ({
-	recoverTurn: () => Effect.succeed(null),
+const textOutcome = (text: string): HarnessTurnOutcome => ({
+	ok: true,
+	reply: {
+		thinking: null,
+		text,
+		input_tokens: 10,
+		output_tokens: 5,
+		stop_reason: { type: "end_turn" },
+	},
+})
+
+const makeFakeExecutor = (
+	onRun: (turn: number) => Effect.Effect<string | HarnessTurnOutcome>,
+	hooks?: {
+		readonly onRecover?: (segment: number | undefined) => HarnessTurnOutcome | null
+		readonly onRecoverCall?: () => void
+	},
+): TurnExecutorService => ({
+	recoverTurn: (_c, _op, _r, segment) =>
+		Effect.sync(() => {
+			hooks?.onRecoverCall?.()
+			return hooks?.onRecover?.(segment) ?? null
+		}),
 	runTurn: (_c, req) =>
-		Effect.map(onRun(req.turn), (text) => ({
-			ok: true as const,
-			reply: {
-				thinking: null,
-				text,
-				input_tokens: 10,
-				output_tokens: 5,
-				stop_reason: { type: "end_turn" as const },
-			},
-		})),
+		Effect.map(onRun(req.turn), (res) => (typeof res === "string" ? textOutcome(res) : res)),
 	abortTurn: () => Effect.void,
-	pauseUsage: () => Effect.die("unused"),
-	answerCall: () => Effect.succeed("gone" as const),
+	pauseUsage: () => Effect.succeed({ input_tokens: 2, output_tokens: 1 }),
+	answerCall: () => Effect.succeed("delivered" as const),
 	eraseConversation: () => Effect.void,
 })
 
@@ -177,17 +219,27 @@ const runDoFixture = async <E>(
 		tenantMem: ReturnType<typeof makeTenantClientMemory>
 		counted: ReturnType<typeof makeCountingTenants>
 		deliveryStore: WebhookDeliveryStore["Service"]
-		seed: (wsId: WorkspaceId, agentId: string, envId: string) => void
+		seed: (wsId: WorkspaceId, agentId: string, envId: string, repliesOnly?: boolean) => void
 		makeCtrl: (opts: {
-			onTurn?: (turn: number, c: SessionObjectController) => Effect.Effect<string>
+			onTurn?: (
+				turn: number,
+				c: SessionObjectController,
+			) => Effect.Effect<string | HarnessTurnOutcome>
 			outputFile?: () => OutputSpec
+			wsCounts?: WorkspaceCounts
+			onRecover?: (segment: number | undefined) => HarnessTurnOutcome | null
+			onRecoverCall?: () => void
+			db?: ReturnType<typeof makeTestDoSql>
 		}) => SessionObjectController
+		lastDb: () => ReturnType<typeof makeTestDoSql>
+		fileStore: FileStore["Service"]
 		open: (
 			c: SessionObjectController,
 			sid: SessionId,
 			wsId: WorkspaceId,
 			agentId: string,
 			envId: string,
+			resources?: ReadonlyArray<SessionResource>,
 		) => Effect.Effect<unknown>
 	}) => Effect.Effect<void, E>,
 ) => {
@@ -217,7 +269,7 @@ const runDoFixture = async <E>(
 					const webhookEvents = yield* WebhookEvents.pipe(Effect.provide(services))
 					const deliveryStore = yield* WebhookDeliveryStore.pipe(Effect.provide(services))
 
-					const seed = (wsId: WorkspaceId, agentId: string, envId: string) => {
+					const seed = (wsId: WorkspaceId, agentId: string, envId: string, repliesOnly = false) => {
 						const store = tenantMem.storeFor(wsId)
 						const dir = tenantMem.storeFor(DEFAULT_WORKSPACE_ID)
 						const ts = now()
@@ -227,7 +279,7 @@ const runDoFixture = async <E>(
 							version_id: `agtv_${agentId}_1`,
 							name: "Fold Agent",
 							harness: "pi",
-							replies_only: false,
+							replies_only: repliesOnly,
 							model_id: "gpt-4o-mini",
 							provider_credential_id: "",
 							model_effort: "",
@@ -257,11 +309,20 @@ const runDoFixture = async <E>(
 					}
 
 					const makeCtrl = (opts: {
-						onTurn?: (turn: number, c: SessionObjectController) => Effect.Effect<string>
+						onTurn?: (
+							turn: number,
+							c: SessionObjectController,
+						) => Effect.Effect<string | HarnessTurnOutcome>
 						outputFile?: () => OutputSpec
+						wsCounts?: WorkspaceCounts
+						onRecover?: (segment: number | undefined) => HarnessTurnOutcome | null
+						onRecoverCall?: () => void
+						db?: ReturnType<typeof makeTestDoSql>
 					}) => {
-						const db = makeTestDoSql()
-						dbs.push(db)
+						const db = opts.db ?? makeTestDoSql()
+						if (opts.db === undefined) {
+							dbs.push(db)
+						}
 						const holder: ControllerBox = {}
 						const ctrl = makeSessionObjectController({
 							sql: db.sql,
@@ -274,8 +335,13 @@ const runDoFixture = async <E>(
 								: {
 										fileStore,
 										webhookEvents,
-										workspaces: makeFakeWorkspaces(opts.outputFile),
-										turnExecutor: makeFakeExecutor((turn) => opts.onTurn!(turn, holder.current!)),
+										workspaces: makeFakeWorkspaces(opts.outputFile, opts.wsCounts),
+										turnExecutor: makeFakeExecutor((turn) => opts.onTurn!(turn, holder.current!), {
+											...(opts.onRecover === undefined ? {} : { onRecover: opts.onRecover }),
+											...(opts.onRecoverCall === undefined
+												? {}
+												: { onRecoverCall: opts.onRecoverCall }),
+										}),
 									}),
 						})
 						holder.current = ctrl
@@ -288,6 +354,7 @@ const runDoFixture = async <E>(
 						workspace_id: WorkspaceId,
 						agent_id: string,
 						environment_id: string,
+						resources: ReadonlyArray<SessionResource> = [],
 					) =>
 						c.runnerOpenSession({
 							session_id,
@@ -299,13 +366,22 @@ const runDoFixture = async <E>(
 							model: "openai/gpt-4o-mini",
 							title: "Fold",
 							metadata_json: "{}",
-							resources: [],
+							resources,
 							mcp_server_credentials: [],
 							machine_credentials: [],
 							vault_ids: [],
 						})
 
-					yield* body({ tenantMem, counted, deliveryStore, seed, makeCtrl, open })
+					yield* body({
+						tenantMem,
+						counted,
+						deliveryStore,
+						seed,
+						makeCtrl,
+						lastDb: () => dbs.at(-1)!,
+						fileStore,
+						open,
+					})
 				} finally {
 					yield* Scope.close(scope, Exit.void)
 				}
@@ -944,5 +1020,342 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 		} finally {
 			await base.closeAll()
 		}
+	})
+})
+
+const FAST_PATH_REPO: SessionResource = {
+	id: SessionResourceId.make("sesrsc_fp_repo"),
+	type: "github_repository",
+	url: "https://github.com/acme/api",
+	mount_path: "/workspace/api",
+	checkout: null,
+	access: "read_write",
+}
+
+describe("PR 12C replies_only, Turn 1 checkpoint, and fresh_dispatch fast paths", () => {
+	const sendTurn = (c: SessionObjectController, sid: SessionId, turn: number, text: string) =>
+		Effect.gen(function* () {
+			yield* c.runnerSendUserMessage({ session_id: sid, workspace_id: DEFAULT_WORKSPACE_ID, text })
+			expect((yield* c.runnerWaitForTurnSettlement(sid, turn, 5000)).settled).toBe(true)
+			return yield* waitOutputs(c, turn)
+		})
+
+	const directHarness = <A, E>(
+		tenants: TenantClientService,
+		fileStore: FileStore["Service"],
+		executor: TurnExecutorService,
+		wsCounts: WorkspaceCounts | undefined,
+		fn: (harness: Harness["Service"]) => Effect.Effect<A, E>,
+	) =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const scope = yield* Scope.Scope
+				const layer = SessionHarnessLive.pipe(
+					Layer.provide([
+						Layer.succeed(TenantClient, tenants),
+						Layer.succeed(SessionClient, makeSessionClientMemory().service),
+						Layer.succeed(FileStore, fileStore),
+						Layer.succeed(TurnExecutor, executor),
+						Layer.succeed(SessionWorkspaces, makeFakeWorkspaces(undefined, wsCounts)),
+					]),
+				)
+				const services = yield* Layer.buildWithScope(layer, scope)
+				return yield* fn(yield* Harness.pipe(Effect.provide(services)))
+			}),
+		)
+
+	it("skips env lookup, prepare, checkpoint, and listOutputs on replies_only with no repos while recording empty outputs", async () => {
+		const ws = DEFAULT_WORKSPACE_ID
+		const wsCounts: WorkspaceCounts = { prepare: 0, checkpoint: 0, listOutputs: 0 }
+		await runDoFixture(
+			() => 1_760_000_000_000,
+			() => true,
+			({ counted, fileStore, seed, makeCtrl, open }) =>
+				Effect.gen(function* () {
+					seed(ws, "agnt_ro", "env_ro", true)
+					const c1 = makeCtrl({ onTurn: (t) => Effect.succeed(`ro-${t}`), wsCounts })
+					const s1 = SessionId.make("sesn_ro_1")
+					yield* open(c1, s1, ws, "agnt_ro", "env_ro")
+					counted.reset()
+					wsCounts.prepare = wsCounts.checkpoint = wsCounts.listOutputs = 0
+
+					for (const t of [1, 2]) {
+						expect(yield* sendTurn(c1, s1, t, `t${t}`)).toMatchObject({
+							saved_json: "[]",
+							skipped_json: "[]",
+						})
+					}
+					expect(wsCounts).toEqual({ prepare: 0, checkpoint: 0, listOutputs: 0 })
+					expect([
+						counted.countOf("getEnvironmentV2"),
+						counted.countOf("lookupEnvironmentWorkspace"),
+					]).toEqual([0, 0])
+
+					const reply = yield* directHarness(
+						counted.service,
+						fileStore,
+						makeFakeExecutor(() => Effect.succeed("dir")),
+						wsCounts,
+						(harness) =>
+							harness.runTurn({
+								session_id: SessionId.make("sesn_ro_dir"),
+								agent_id: "agnt_ro",
+								agent_version: 1,
+								environment_id: "env_ro",
+								resources: [],
+								turn: 1,
+								input: ["dir"],
+								last_reply_turn: 0,
+								segment: 1,
+							}),
+					)
+					expect(reply.replies_only).toBe(true)
+					expect([
+						counted.countOf("getEnvironmentV2"),
+						wsCounts.prepare,
+						wsCounts.checkpoint,
+					]).toEqual([0, 0, 0])
+
+					const c2 = makeCtrl({ onTurn: () => Effect.succeed("repo"), wsCounts })
+					const s2 = SessionId.make("sesn_ro_repo")
+					yield* open(c2, s2, ws, "agnt_ro", "env_ro", [FAST_PATH_REPO])
+					wsCounts.prepare = wsCounts.checkpoint = 0
+					yield* sendTurn(c2, s2, 1, "repo")
+					expect([wsCounts.prepare, wsCounts.checkpoint]).toEqual([1, 1])
+				}),
+		)
+	})
+
+	it("skips checkpointWorkspace only on Turn 1 zero-tool with no repos, preserving Turn 2, tools, repos, and paused turns", async () => {
+		const ws = DEFAULT_WORKSPACE_ID
+		const wsCounts: WorkspaceCounts = { prepare: 0, checkpoint: 0, listOutputs: 0 }
+		let nextOutcome: HarnessTurnOutcome = textOutcome("ok")
+		let resumed = false
+		let recoverCalls = 0
+		await runDoFixture(
+			() => 1_760_100_000_000,
+			() => true,
+			({ seed, makeCtrl, open }) =>
+				Effect.gen(function* () {
+					seed(ws, "agnt_cp", "env_cp")
+					const mk = () =>
+						makeCtrl({
+							onTurn: () => Effect.sync(() => nextOutcome),
+							wsCounts,
+							onRecoverCall: () => void (recoverCalls += 1),
+							onRecover: (seg) =>
+								seg === 2 && !resumed ? ((resumed = true), textOutcome("resumed")) : null,
+						})
+					const c1 = mk()
+					const s1 = SessionId.make("sesn_cp_plain")
+					yield* open(c1, s1, ws, "agnt_cp", "env_cp")
+					wsCounts.checkpoint = 0
+					yield* sendTurn(c1, s1, 1, "t1")
+					expect(wsCounts.checkpoint).toBe(0)
+					yield* sendTurn(c1, s1, 2, "t2")
+					expect(wsCounts.checkpoint).toBe(1)
+
+					nextOutcome = {
+						ok: true,
+						reply: (textOutcome("tool") as Extract<HarnessTurnOutcome, { ok: true }>).reply,
+						tool_events: [{ type: "tool_use", tool_use_id: "tu_1", name: "read", input: {} }],
+					}
+					const c2 = mk()
+					const s2 = SessionId.make("sesn_cp_tool")
+					yield* open(c2, s2, ws, "agnt_cp", "env_cp")
+					wsCounts.checkpoint = 0
+					yield* sendTurn(c2, s2, 1, "tool")
+					expect(wsCounts.checkpoint).toBe(1)
+
+					nextOutcome = textOutcome("repo")
+					const c3 = mk()
+					const s3 = SessionId.make("sesn_cp_repo")
+					yield* open(c3, s3, ws, "agnt_cp", "env_cp", [FAST_PATH_REPO])
+					wsCounts.checkpoint = 0
+					yield* sendTurn(c3, s3, 1, "repo")
+					expect(wsCounts.checkpoint).toBe(1)
+
+					nextOutcome = {
+						ok: "paused",
+						calls: [
+							{
+								tool_use_id: "tu_p",
+								awaits: "confirmation",
+								name: "t",
+								mcp_server_name: "s",
+								input: {},
+							},
+						],
+					}
+					const c4 = mk()
+					const s4 = SessionId.make("sesn_cp_pause")
+					yield* open(c4, s4, ws, "agnt_cp", "env_cp")
+					wsCounts.checkpoint = 0
+					yield* c4.runnerSendUserMessage({ session_id: s4, workspace_id: ws, text: "pause" })
+					expect((yield* c4.runnerWaitForTurnSettlement(s4, 1, 5000)).settled).toBe(true)
+					expect(wsCounts.checkpoint).toBe(1)
+
+					wsCounts.checkpoint = recoverCalls = 0
+					yield* c4.runnerAnswerToolConfirmation({
+						session_id: s4,
+						workspace_id: ws,
+						tool_use_id: "tu_p",
+						allow: true,
+					})
+					expect((yield* c4.runnerWaitForTurnSettlement(s4, 1, 5000)).settled).toBe(true)
+					yield* waitOutputs(c4, 1)
+					expect([recoverCalls, wsCounts.checkpoint]).toEqual([1, 1])
+				}),
+		)
+	})
+
+	it("skips initial recoverTurn on fresh dispatches while preserving it on crash recovery, resumes, segment>1, and attempts=0", async () => {
+		let clockMs = 1_760_200_000_000
+		const ws = DEFAULT_WORKSPACE_ID
+		const entered = Latch.makeUnsafe(false)
+		const release = Latch.makeUnsafe(false)
+		let blockT1 = true
+		let recoverCalls = 0
+		let recoverReply: HarnessTurnOutcome | null = null
+		await runDoFixture(
+			() => clockMs,
+			() => true,
+			({ counted, fileStore, seed, makeCtrl, lastDb, open }) =>
+				Effect.gen(function* () {
+					seed(ws, "agnt_fd", "env_fd")
+					const mk = (db?: ReturnType<typeof makeTestDoSql>) =>
+						makeCtrl({
+							...(db === undefined ? {} : { db }),
+							onRecoverCall: () => void (recoverCalls += 1),
+							onRecover: () => recoverReply,
+							onTurn: (turn) =>
+								Effect.gen(function* () {
+									if (blockT1 && turn === 1) {
+										yield* entered.open
+										yield* release.await
+									}
+									return `ok-${turn}`
+								}),
+						})
+
+					const c1 = mk()
+					const s1 = SessionId.make("sesn_fd_1")
+					yield* open(c1, s1, ws, "agnt_fd", "env_fd")
+					recoverCalls = 0
+					yield* c1.runnerSendInitialMessages({
+						session_id: s1,
+						workspace_id: ws,
+						messages: [{ text: "m1" }],
+					})
+					yield* entered.await
+					yield* c1.runnerSendUserMessage({ session_id: s1, workspace_id: ws, text: "m2" })
+					yield* release.open
+					expect((yield* c1.runnerWaitForTurnSettlement(s1, 2, 5000)).settled).toBe(true)
+					yield* waitOutputs(c1, 2)
+					expect(recoverCalls).toBe(0)
+					blockT1 = false
+
+					for (const [id, openReq] of [
+						["sesn_fd_c1", "req_open"],
+						["sesn_fd_c2", null],
+					] as const) {
+						const ca = mk()
+						const db = lastDb()
+						const sid = SessionId.make(id)
+						yield* open(ca, sid, ws, "agnt_fd", "env_fd")
+						yield* ca.applyAction({ type: "start_turn", runId: `run_${id}` })
+						yield* ca.patchDetails({
+							open_model_request_id: openReq,
+							model_requests_started: openReq ? 1 : 0,
+						})
+						clockMs += RECOVERY_TICK_INTERVAL_MS * 2
+						const cb = mk(db)
+						recoverCalls = 0
+						recoverReply = textOutcome("recovered")
+						yield* Effect.promise(() => cb.fireAlarm(clockMs))
+						expect((yield* cb.runnerWaitForTurnSettlement(sid, 1, 5000)).settled).toBe(true)
+						yield* waitOutputs(cb, 1)
+						expect(recoverCalls).toBe(1)
+						recoverReply = null
+					}
+
+					const c3a = mk()
+					const db3 = lastDb()
+					const s3 = SessionId.make("sesn_fd_drain")
+					yield* open(c3a, s3, ws, "agnt_fd", "env_fd")
+					for (const [runId, inputId, text] of [
+						["r1", "e1", "t1"],
+						["r2", "e2", "t2"],
+					] as const) {
+						yield* c3a.submitUserInput({
+							runId,
+							expectedTenantId: ws,
+							inputId,
+							text,
+							images: [],
+							maxPending: 8,
+							eventPayload: { type: "user.message", content: [{ type: "text", text }] },
+						})
+					}
+					yield* c3a.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+					clockMs += RECOVERY_TICK_INTERVAL_MS * 2
+					const c3b = mk(db3)
+					recoverCalls = 0
+					yield* Effect.promise(() => c3b.fireAlarm(clockMs))
+					expect((yield* c3b.runnerWaitForTurnSettlement(s3, 2, 5000)).settled).toBe(true)
+					yield* waitOutputs(c3b, 2)
+					expect(recoverCalls).toBe(0)
+
+					yield* directHarness(
+						counted.service,
+						fileStore,
+						makeFakeExecutor(() => Effect.succeed("ok"), {
+							onRecoverCall: () => void (recoverCalls += 1),
+							onRecover: () => recoverReply,
+						}),
+						undefined,
+						(harness) =>
+							Effect.gen(function* () {
+								const base = {
+									agent_id: "agnt_fd",
+									agent_version: 1,
+									environment_id: "env_fd",
+									resources: [],
+									turn: 1,
+									last_reply_turn: 0,
+									fresh_dispatch: true as const,
+								}
+								recoverCalls = 0
+								yield* harness.runTurn({
+									...base,
+									session_id: SessionId.make("sesn_fd_s2"),
+									input: ["s2"],
+									segment: 2,
+								})
+								expect(recoverCalls).toBe(1)
+
+								recoverCalls = 0
+								recoverReply = textOutcome("a0")
+								const r0 = yield* harness
+									.runTurn({
+										...base,
+										session_id: SessionId.make("sesn_fd_a0"),
+										input: ["a0"],
+										segment: 1,
+									})
+									.pipe(
+										Effect.provideService(HarnessLimits, {
+											attempts: 0,
+											baseDelay: "1 millis",
+											interruptTimeout: "1 second",
+											settleMargin: "1 second",
+										}),
+									)
+								expect(r0.text).toBe("a0")
+								expect(recoverCalls).toBe(1)
+							}),
+					)
+				}),
+		)
 	})
 })

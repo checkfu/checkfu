@@ -640,8 +640,8 @@ export const makePiSession = (
 			() => {
 				rawCtx.abort("A turn did not stop when aborted")
 			},
-			async (turn, operationId) => {
-				const entered = await workspace.enter(turn)
+			async (turn, operationId, repliesOnly) => {
+				const entered = repliesOnly === true ? true : await workspace.enter(turn)
 				if (entered) {
 					writeAdmittedExecution({
 						turn,
