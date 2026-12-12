@@ -833,6 +833,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/budgets/{budget_id}/archive",
 						"/v1/budgets/{budget_id}/pause",
 						"/v1/budgets/{budget_id}/resume",
+						"/v1/catalog",
+						"/v1/catalog/{catalog_id}",
 						"/v1/environments",
 						"/v1/environments/{environment_id}",
 						"/v1/environments/{environment_id}/archive",
