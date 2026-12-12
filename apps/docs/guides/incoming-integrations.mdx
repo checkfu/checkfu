@@ -20,11 +20,11 @@ curl --fail-with-body "$CHECKFU_BASE_URL/v1/automation_runs/$RUN_ID" \
   -H "Authorization: Bearer $CHECKFU_API_KEY"
 ```
 
-Redelivery returns the same run and Session IDs. The Dashboard's Runs list groups runs by automation. The **On request** label includes manual starts and incoming deliveries. For Discord, check the reply to the original interaction.
+Redelivery returns the same run and Session IDs. The Dashboard's Runs list groups runs by automation. The **On request** label includes manual starts and incoming deliveries.
 
 ## Recover an uncertain creation
 
-If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Linear, Notion, and the providers that generate their own signing secrets use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.
+If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Linear, Notion, and the providers that generate their own signing secrets use the setup controls on their saved endpoints.
 
 If you need a fresh signing secret or choose to replace the endpoint, select **Allow replacement**, then **Create endpoint**. Revoke an earlier endpoint by selecting its specific row and confirming the revocation. Separate endpoints can share the same settings.
 
@@ -112,30 +112,6 @@ Choose **Shared token** when your sender authenticates requests with a token in 
 
 **Test a captured request** checks a header and token in your browser without creating an endpoint or firing an automation. API clients can use `verification.kind: "shared_token"` with `token_header` and `id_path` in `verification.options`, then save or rotate the token at the same `/signing_secret` endpoint.
 
-## Discord
-
-Create a Discord application and register a guild slash command named `checkfu`. Bind the automation with the application's public key and the allowed guild and channel IDs ([Discord application commands](https://docs.discord.com/developers/interactions/application-commands)):
-
-```sh
-curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "type":"discord",
-    "automation_id":"YOUR_AUTOMATION_ID",
-    "application_id":"YOUR_DISCORD_APPLICATION_ID",
-    "guild_id":"YOUR_DISCORD_SERVER_ID",
-    "channel_id":"YOUR_DISCORD_CHANNEL_ID",
-    "public_key":"YOUR_DISCORD_APPLICATION_PUBLIC_KEY"
-  }'
-```
-
-Set the Discord application's **Interactions Endpoint URL** to your Checkfu API URL plus the returned `path`. In the configured channel, run `/checkfu` to start the automation.
-
-A Discord binding uses the same delivery route and returns a Discord interaction response. The ping response is HTTP 200 with `{"type":1}`. A valid slash command in the configured channel returns HTTP 200 with the private deferred acknowledgement `{"type":5,"data":{"flags":64}}`. Checkfu uses that acknowledgement before starting the run and on retries of the same interaction. A refused interaction can return a private message with `type: 4`. These responses use Discord's interaction fields. Check the automation's Runs list for the run and Session IDs.
-
-Checkfu edits the deferred response when a workflow requests approval and again when the workflow or its first terminal agent turn finishes. Answer workflow requests in **Workflow approvals** in Checkfu. Continue any action requested by an agent in its session. Replies use Discord's short-lived interaction token. A longer-running automation can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
-
 ## Bind a catalog direct message to an agent
 
 Use a channel whose catalog definition supports signed direct-message bindings. The catalog defines how the channel authenticates a delivery, identifies the conversation, and sends replies. The following example uses Slack.
@@ -173,6 +149,26 @@ Messages in the configured conversation use one Session. Checkfu accepts unthrea
 For WhatsApp, use the business phone number ID as `identity_id` and the sender’s business-scoped user ID as `space`. Use a Vault credential that covers the business number’s Graph API URL and its `/messages` child. Include the Meta app secret as `signing_secret` and a separate `verification_token`. Enter that token and the returned callback URL in the WhatsApp app setup, then subscribe to `messages`.
 
 Checkfu verifies the business number with the Vault credential when you create the binding. A signed individual text message must match both the configured business number and recipient before it enters the Session. The reply uses the same signed conversation and the scoped Vault credential. WhatsApp accepts free-form replies in the customer-service window after an opted-in recipient messages the business. [Webhook setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint) · [Business-scoped IDs](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids) · [Customer-service window](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages#customer-service-windows)
+
+### Bind a Discord application
+
+Discord reaches an agent through interactions: slash commands and message components. Checkfu needs no Gateway connection.
+
+Add the application's bot token to a Vault as a static secret scoped to `https://discord.com/api/` and sent as the `Authorization` header with the value `Bot {token}`. Then send an authenticated `POST /v1/inbound_channels`:
+
+| Field                                             | Value                                                 |
+| :------------------------------------------------ | :---------------------------------------------------- |
+| `type`                                            | `discord`                                             |
+| `agent_id`, `environment_id`                      | The Checkfu agent and environment for the application |
+| `space`                                           | The application ID                                    |
+| `signing_secret`                                  | The application's public key, in hex                  |
+| `credential.vault_id`, `credential.credential_id` | The Vault and bot token credential IDs                |
+
+Checkfu reads the application with the bot token and refuses the binding unless its ID and public key match. Paste the returned `path`, appended to your Checkfu API URL, into the application's **Interactions Endpoint URL**. Register a command with one text option, such as `/ask`, and give it contexts `[0, 1]` to use it in servers and in direct messages with the bot. [Receiving and responding](https://docs.discord.com/developers/interactions/receiving-and-responding)
+
+Checkfu verifies each interaction's Ed25519 signature and refuses one whose timestamp is more than five minutes old. It answers Discord's PING itself. A command or component use gets a deferred response within Discord's three-second window. The command's first text option, or the component's custom ID or selected values, becomes the message. Each Discord channel or direct message is one conversation with its own Session.
+
+The reply edits the deferred response through the interaction token. That token lasts 15 minutes, so when a turn runs longer, or Discord refuses the token, Checkfu posts the reply to the same channel with the bot token instead. The bot must be able to send messages there. Replies longer than 2,000 characters are cut. Messages you send to a stored conversation with `POST /v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages` also go out with the bot token.
 
 ### Bind a checked SMS conversation
 
