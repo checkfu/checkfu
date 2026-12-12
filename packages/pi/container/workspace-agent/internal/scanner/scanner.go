@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/checkfu/checkfu/packages/workspace-agent/internal/safefs"
+	"github.com/checkfu/checkfu/packages/pi/container/workspace-agent/internal/safefs"
 )
 
 // IndexSchemaVersion is bumped whenever the on-disk index JSON layout changes incompatibly.

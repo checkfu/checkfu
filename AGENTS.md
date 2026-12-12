@@ -22,7 +22,7 @@ in this repository under `packages/pi` (`@checkfu/pi`).
 - `packages/domain` (`@checkfu/domain`): Pure domain types, schemas, IDs, constants, and validation helpers.
 - `packages/sdk` (`@checkfu/sdk`): `CheckfuApi` HTTP contract + Promise and optional Effect (`@checkfu/sdk/effect`) SDKs, local tools (`defineTool`, `runWithLocalTools`), and stream fold helpers.
 - `packages/authoring`: Markdown/YAML project parser and `checkfu-lock.json` codec.
-- `packages/workspace-agent`: Unprivileged Go workspace agent inside the sandbox container.
+- `packages/pi/container/workspace-agent`: Unprivileged Go workspace agent built into the sandbox image.
 - `apps/api`: Workers (`ApiWorker`, `TenantWorker`, `RepoWorker`, `SessionHostWorker`) and direct SQLite Durable Objects (`TenantDO`, `SessionDO`, `AutomationDO`, `AutomationRunDO`, `RepoLineageDO`, `PiSession`, `SessionWorkspace`, `Connection`, `SessionSandbox`, `CodemodeSandbox`, `WebhookFanout`, `WebhookDeliverer`).
 - `apps/cli`: `checkfu` CLI (`deploy`, `run`, `apply`, `doctor`, `runner`, and generated resource commands).
 - `apps/mcp`: Streamable HTTP MCP Worker (3-tool Code Mode + generated API tools).

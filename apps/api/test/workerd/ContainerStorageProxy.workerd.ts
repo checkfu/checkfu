@@ -110,7 +110,7 @@ describe("container outbound storage proxy under workerd", () => {
 		tempRoot = mkdtempSync(join("/tmp", "cf-csp-"))
 		binPath = join(tempRoot, "checkfu-workspace-agent")
 		const goPackageDir = fileURLToPath(
-			new URL("../../../../packages/workspace-agent", import.meta.url),
+			new URL("../../../../packages/pi/container/workspace-agent", import.meta.url),
 		)
 		const execFileAsync = promisify(execFile)
 		const [, worker] = await Promise.all([
