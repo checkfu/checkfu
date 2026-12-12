@@ -108,7 +108,8 @@ const sameBinding = (a: McpServerBinding, b: McpServerBinding) =>
 	a.name === b.name &&
 	a.url === b.url &&
 	a.vault_id === b.vault_id &&
-	a.credential_id === b.credential_id
+	a.credential_id === b.credential_id &&
+	a.catalog === b.catalog
 
 /** Synchronous string key-value storage interface backing session MCP state and caches. */
 export interface SessionKv {

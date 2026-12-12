@@ -696,7 +696,7 @@ describe("A session's MCP servers", () => {
 			vault_id: string | null
 		}>,
 		networking: EnvironmentNetworking | null = null,
-	) => ({ servers, networking })
+	) => ({ servers: servers.map((server) => ({ ...server, catalog: false })), networking })
 	const prepare = async (mcp: SessionMcp, brought: ReturnType<typeof turn>, number = 1) => {
 		expect(mcp.publish(number, brought)).toBe(true)
 		await mcp.discover(number)

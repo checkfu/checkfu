@@ -75,6 +75,7 @@ import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { readableMemoryStores } from "../SessionMemoryAccess.ts"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
+import { isCatalogMcpServer } from "../Connection/CatalogMcpServers.ts"
 import { configuredApiCustomProviders, supportedProvidersDescription } from "../Pi/PiCatalog.ts"
 import type {
 	HarnessActionAnswer,
@@ -1033,7 +1034,12 @@ export const SessionHarnessLive = boundedHarness(
 						toolServers.length === 0 || sessionView === null
 							? undefined
 							: {
-									servers: bindMcpServers(toolServers, sessionView.mcp_server_credentials),
+									servers: bindMcpServers(
+										toolServers,
+										sessionView.mcp_server_credentials,
+										(server) =>
+											configured.mcp_servers.includes(server) && isCatalogMcpServer(server),
+									),
 									networking: environmentNetworking,
 								}
 

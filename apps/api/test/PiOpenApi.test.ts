@@ -138,6 +138,7 @@ const session = (options: {
 				url: BASE,
 				credential_id: options.credential?.credential_id ?? null,
 				vault_id: options.credential?.vault_id ?? null,
+				catalog: false,
 			},
 		],
 		networking:
