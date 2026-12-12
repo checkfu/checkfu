@@ -466,6 +466,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const getMetaOrNull = (stub: ReturnType<typeof sessions.forSession>) =>
 		stub.getMeta().pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
+	const getSnapshotOrNull = (stub: ReturnType<typeof sessions.forSession>) =>
+		stub.getSnapshot().pipe(Effect.catchDefect(() => Effect.succeed(null)))
+
 	const publishSessionWebhook = (
 		workspaceId: string,
 		sessionId: string,
@@ -545,14 +548,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 	): Effect.Effect<SessionViewSnapshot | null> =>
 		Effect.gen(function* () {
 			const stub = sessions.forSession(sessionId)
-			const meta = yield* getMetaOrNull(stub)
-			if (meta === null) {
+			const snapshot = yield* getSnapshotOrNull(stub)
+			if (snapshot === null) {
 				return null
 			}
+			const { meta, state, details } = snapshot
 			if (workspaceId !== undefined && meta.tenantId !== workspaceId) {
 				return null
 			}
-			const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
 			if (details.deleted) {
 				return null
 			}
@@ -597,12 +600,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const holder: TurnFiberHolder = { fiber: undefined }
 			const attempt = Effect.gen(function* () {
 				const stub = sessions.forSession(sessionId)
-				const meta = yield* getMetaOrNull(stub)
-				if (meta === null) {
-					return
-				}
-				const details = yield* stub.getDetails()
-				if (details.deleted) {
+				const snapshot = yield* getSnapshotOrNull(stub)
+				if (snapshot === null || snapshot.details.deleted) {
 					return
 				}
 				yield* harness.interrupt({
@@ -646,11 +645,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null) {
 						return null
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+					const { state, details } = snapshot
 					if (
 						details.archived ||
 						details.deleted ||
@@ -762,11 +761,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null) {
 						return null
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+					const { meta, state, details } = snapshot
 					if (
 						details.archived ||
 						details.deleted ||
@@ -909,11 +908,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 					sessionId,
 					Effect.gen(function* () {
 						const stub = sessions.forSession(sessionId)
-						const currentMeta = yield* getMetaOrNull(stub)
-						if (currentMeta === null) {
+						const snapshot = yield* getSnapshotOrNull(stub)
+						if (snapshot === null) {
 							return { kind: "aborted" as const }
 						}
-						const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+						const { state, details } = snapshot
 						if (
 							details.archived ||
 							details.deleted ||
@@ -1076,11 +1075,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null) {
 						return null
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+					const { state, details } = snapshot
 					if (
 						details.archived ||
 						details.deleted ||
@@ -1220,11 +1219,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null) {
 						return null
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+					const { state, details } = snapshot
 					const abortedForBudget =
 						state.status === "idle" &&
 						state.lastStopReason === "budget_reached" &&
@@ -1319,11 +1318,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null) {
 						return null
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+					const { state, details } = snapshot
 					const abortedForBudget =
 						state.status === "idle" &&
 						state.lastStopReason === "budget_reached" &&
@@ -1567,11 +1566,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return null
 					}
 					const stub = sessions.forSession(sessionId)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null || meta.tenantId !== workspaceId) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null || snapshot.meta.tenantId !== workspaceId) {
 						return null
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+					const { state, details } = snapshot
 					if (
 						details.archived ||
 						details.deleted ||
@@ -1696,11 +1695,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return null
 					}
 					const stub = sessions.forSession(sessionId)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null) {
 						return null
 					}
-					const [beforeState, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+					const { state: beforeState, details } = snapshot
 					if (details.archived || details.deleted || beforeState.status !== "idle") {
 						return null
 					}
@@ -1858,11 +1857,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null || meta.tenantId !== input.workspace_id) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return null
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+					const { state, details } = snapshot
 					if (details.deleted || details.archived || state.status === "terminated") {
 						return null
 					}
@@ -1942,10 +1941,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null || meta.tenantId !== input.workspace_id) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
+					const { state, details } = snapshot
 					const runnerKey =
 						input.event_id === undefined ? undefined : `runner:evt:${input.event_id}`
 					if (runnerKey !== undefined && input.event_id !== undefined) {
@@ -1971,7 +1971,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 							}
 						}
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
 					if (details.deleted) {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
@@ -2100,10 +2099,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 			input.session_id,
 			Effect.gen(function* () {
 				const stub = sessions.forSession(input.session_id)
-				const meta = yield* getMetaOrNull(stub)
-				if (meta === null || meta.tenantId !== input.workspace_id) {
+				const snapshot = yield* getSnapshotOrNull(stub)
+				if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 					return { status: "not_found" as const }
 				}
+				const { state, details } = snapshot
 				const runnerKey = input.event_id === undefined ? undefined : `runner:evt:${input.event_id}`
 				if (runnerKey !== undefined && input.event_id !== undefined) {
 					const claim = yield* stub.claimIdempotency({
@@ -2118,7 +2118,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						}
 					}
 				}
-				const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
 				if (details.deleted) {
 					return { status: "not_found" as const }
 				}
@@ -2167,10 +2166,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null || meta.tenantId !== input.workspace_id) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return { result: { status: "not_found" as const }, after: null }
 					}
+					const { state, details } = snapshot
 					const runnerKey =
 						input.event_id === undefined ? undefined : `runner:evt:${input.event_id}`
 					if (runnerKey !== undefined && input.event_id !== undefined) {
@@ -2186,7 +2186,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 							}
 						}
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
 					if (details.deleted) {
 						return { result: { status: "not_found" as const }, after: null }
 					}
@@ -2352,10 +2351,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null || meta.tenantId !== input.workspace_id) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
+					const { state, details } = snapshot
 					const runnerKey =
 						input.event_id === undefined ? undefined : `runner:evt:${input.event_id}`
 					if (runnerKey !== undefined && input.event_id !== undefined) {
@@ -2374,7 +2374,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 							}
 						}
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
 					if (details.deleted) {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
@@ -2505,10 +2504,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				input.session_id,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(input.session_id)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null || meta.tenantId !== input.workspace_id) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null || snapshot.meta.tenantId !== input.workspace_id) {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
+					const { state, details } = snapshot
 					const runnerKey =
 						input.event_id === undefined ? undefined : `runner:evt:${input.event_id}`
 					if (runnerKey !== undefined && input.event_id !== undefined) {
@@ -2527,7 +2527,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 							}
 						}
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
 					if (details.deleted) {
 						return { result: { status: "not_found" as const }, fork: null }
 					}
@@ -2658,11 +2657,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 				sessionId,
 				Effect.gen(function* () {
 					const stub = sessions.forSession(sessionId)
-					const meta = yield* getMetaOrNull(stub)
-					if (meta === null || meta.tenantId !== workspaceId) {
+					const snapshot = yield* getSnapshotOrNull(stub)
+					if (snapshot === null || snapshot.meta.tenantId !== workspaceId) {
 						return { found: false as const }
 					}
-					const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+					const { state, details } = snapshot
 					if (details.deleted) {
 						return { found: false as const }
 					}
@@ -2812,14 +2811,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const forkSession: SessionRunnerService["forkSession"] = (input) =>
 		Effect.gen(function* () {
 			const sourceStub = sessions.forSession(input.source_session_id)
-			const sourceMeta = yield* getMetaOrNull(sourceStub)
-			if (sourceMeta === null || sourceMeta.tenantId !== input.workspace_id) {
+			const sourceSnapshot = yield* getSnapshotOrNull(sourceStub)
+			if (
+				sourceSnapshot === null ||
+				sourceSnapshot.meta.tenantId !== input.workspace_id ||
+				sourceSnapshot.details.deleted
+			) {
 				return null
 			}
-			const sourceDetails = yield* sourceStub.getDetails()
-			if (sourceDetails.deleted) {
-				return null
-			}
+			const { meta: sourceMeta, details: sourceDetails } = sourceSnapshot
 			const snapshot = yield* sourceStub.exportForkSnapshot(input.at_seq)
 			const forkRefName = `refs/heads/fork/${input.new_session_id}`
 			const repoClient = Option.getOrUndefined(repoClientOpt)
@@ -2892,7 +2892,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
 			const nowMs = yield* Clock.currentTimeMillis
-			const meta = yield* stub.getMeta()
+			const snapshot = yield* stub.getSnapshot()
+			if (snapshot === null) {
+				return yield* Effect.die(new Error("SessionDO has not been initialized"))
+			}
+			const { meta, state: currentState } = snapshot
 			const blocked = yield* isBlockedByWorkspaceBudget({
 				workspaceId: input.workspace_id,
 				agentId: meta.agentId,
@@ -2903,7 +2907,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				yield* stub.receiveTenantBudgetStop()
 				return { allowed: false as const, reason: "budget_reached" as const }
 			}
-			const currentState = yield* stub.getState()
 			const admission = checkSpendAdmission(currentState.spend)
 			if (!admission.ok) {
 				return { allowed: false as const, reason: admission.stopReason }

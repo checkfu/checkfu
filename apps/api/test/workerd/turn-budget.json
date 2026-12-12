@@ -4,9 +4,9 @@
 		"plain_turn": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 113,
+					"rowsRead": 112,
 					"rowsWritten": 57,
-					"statements": 117,
+					"statements": 114,
 					"kvReads": 0,
 					"kvWrites": 0
 				},
@@ -25,17 +25,18 @@
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 95,
+			"totalRpcCalls": 79,
 			"rpcByEdge": {
 				"ApiWorker->SessionDO.appendEvent": 6,
 				"ApiWorker->SessionDO.applyAction": 4,
 				"ApiWorker->SessionDO.beginModelRequest": 1,
 				"ApiWorker->SessionDO.claimIdempotency": 2,
-				"ApiWorker->SessionDO.getDetails": 16,
-				"ApiWorker->SessionDO.getMeta": 14,
+				"ApiWorker->SessionDO.getDetails": 5,
+				"ApiWorker->SessionDO.getMeta": 2,
 				"ApiWorker->SessionDO.getModelRequest": 1,
 				"ApiWorker->SessionDO.getSessionOutputs": 1,
-				"ApiWorker->SessionDO.getState": 13,
+				"ApiWorker->SessionDO.getSnapshot": 14,
+				"ApiWorker->SessionDO.getState": 1,
 				"ApiWorker->SessionDO.listEvents": 1,
 				"ApiWorker->SessionDO.patchDetails": 5,
 				"ApiWorker->SessionDO.settleModelRequest": 1,
@@ -68,9 +69,9 @@
 		"tool_call_turn": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 140,
-					"rowsWritten": 76,
-					"statements": 146,
+					"rowsRead": 123,
+					"rowsWritten": 69,
+					"statements": 127,
 					"kvReads": 0,
 					"kvWrites": 0
 				},
@@ -82,24 +83,25 @@
 					"kvWrites": 10
 				},
 				"TenantDO": {
-					"rowsRead": 15,
+					"rowsRead": 14,
 					"rowsWritten": 34,
 					"statements": 21,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 115,
+			"totalRpcCalls": 93,
 			"rpcByEdge": {
 				"ApiWorker->SessionDO.appendEvent": 8,
 				"ApiWorker->SessionDO.applyAction": 6,
 				"ApiWorker->SessionDO.beginModelRequest": 2,
 				"ApiWorker->SessionDO.claimIdempotency": 2,
-				"ApiWorker->SessionDO.getDetails": 16,
-				"ApiWorker->SessionDO.getMeta": 17,
+				"ApiWorker->SessionDO.getDetails": 5,
+				"ApiWorker->SessionDO.getMeta": 4,
 				"ApiWorker->SessionDO.getModelRequest": 2,
 				"ApiWorker->SessionDO.getSessionOutputs": 1,
-				"ApiWorker->SessionDO.getState": 15,
+				"ApiWorker->SessionDO.getSnapshot": 14,
+				"ApiWorker->SessionDO.getState": 2,
 				"ApiWorker->SessionDO.getToolConfirmation": 1,
 				"ApiWorker->SessionDO.listEvents": 1,
 				"ApiWorker->SessionDO.patchDetails": 5,
@@ -109,7 +111,7 @@
 				"ApiWorker->SessionHostWorker.prepareWorkspace": 1,
 				"ApiWorker->SessionHostWorker.recoverTurn": 1,
 				"ApiWorker->SessionHostWorker.runTurn": 1,
-				"ApiWorker->TenantDO.getAgentVersionV2": 5,
+				"ApiWorker->TenantDO.getAgentVersionV2": 6,
 				"ApiWorker->TenantDO.getEnvironmentV2": 1,
 				"ApiWorker->TenantDO.getMatchingActiveBudgetIds": 2,
 				"ApiWorker->TenantDO.isBlockedByWorkspaceBudget": 2,

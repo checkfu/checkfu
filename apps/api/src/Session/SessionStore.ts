@@ -13,6 +13,7 @@ import {
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
+import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
 	MAX_PARALLEL_CHILDREN,
@@ -156,6 +157,13 @@ export type OutboxFlushResult = SqlOutboxDrainResult
 export interface InitSessionResult {
 	readonly meta: SessionMeta
 	readonly state: SessionCoreState
+}
+
+/** Combined meta, reducer state, and runtime details read in a single SessionDO RPC. */
+export interface SessionSnapshot {
+	readonly meta: SessionMeta
+	readonly state: SessionCoreState
+	readonly details: SessionDetailsRecord
 }
 
 const SessionCoreStateSchema = Schema.Struct({
@@ -320,29 +328,40 @@ export const makeSessionStore = (
 		}
 	}
 
-	const getMeta = (): SessionMeta => {
+	const readMetaAndState = (): InitSessionResult | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, created_at, updated_at FROM session_meta WHERE id = 1",
+			"SELECT session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, state_json, created_at, updated_at FROM session_meta WHERE id = 1",
 		)
 		if (row === undefined) {
-			throw new Error("SessionDO has not been initialized")
+			return null
 		}
 		return {
-			sessionId: rowString(row, "session_id"),
-			tenantId: rowString(row, "tenant_id"),
-			agentId: rowString(row, "agent_id"),
-			agentVersion: rowNumber(row, "agent_version"),
-			environmentId: rowString(row, "environment_id"),
-			harness: rowString(row, "harness"),
-			model: rowString(row, "model"),
-			lineageId: rowString(row, "lineage_id"),
-			refName: rowString(row, "ref_name"),
-			harnessHomeRef: rowString(row, "harness_home_ref"),
-			parentSessionId: rowNullableString(row, "parent_session_id"),
-			createdAt: rowNumber(row, "created_at"),
-			updatedAt: rowNumber(row, "updated_at"),
+			meta: {
+				sessionId: rowString(row, "session_id"),
+				tenantId: rowString(row, "tenant_id"),
+				agentId: rowString(row, "agent_id"),
+				agentVersion: rowNumber(row, "agent_version"),
+				environmentId: rowString(row, "environment_id"),
+				harness: rowString(row, "harness"),
+				model: rowString(row, "model"),
+				lineageId: rowString(row, "lineage_id"),
+				refName: rowString(row, "ref_name"),
+				harnessHomeRef: rowString(row, "harness_home_ref"),
+				parentSessionId: rowNullableString(row, "parent_session_id"),
+				createdAt: rowNumber(row, "created_at"),
+				updatedAt: rowNumber(row, "updated_at"),
+			},
+			state: decodeSessionCoreState(rowString(row, "state_json")),
 		}
+	}
+
+	const getMeta = (): SessionMeta => {
+		const current = readMetaAndState()
+		if (current === null) {
+			throw new Error("SessionDO has not been initialized")
+		}
+		return current.meta
 	}
 
 	const getState = (): SessionCoreState => {
@@ -365,8 +384,11 @@ export const makeSessionStore = (
 	}
 
 	const applyAction = (action: SessionAction): SessionTransitionResult => {
-		const meta = getMeta()
-		const before = getState()
+		const current = readMetaAndState()
+		if (current === null) {
+			throw new Error("SessionDO has not been initialized")
+		}
+		const { meta, state: before } = current
 		const transition = reduceSession(before, action)
 		const ts = now()
 		sql.transaction(() => {
@@ -376,6 +398,7 @@ export const makeSessionStore = (
 				ts,
 			)
 			if (transition.state.status !== before.status || transition.state.turn !== before.turn) {
+				sql.exec("DELETE FROM tenant_outbox WHERE kind = 'status_sync'")
 				enqueueOutbox("status_sync", {
 					idempotencyKey: `${meta.sessionId}:${transition.state.turn}:${transition.state.status}`,
 					workspaceId: meta.tenantId,
@@ -853,6 +876,18 @@ export const makeSessionStore = (
 			return settled
 		})
 
+	const getSnapshot = (): SessionSnapshot | null => {
+		const current = readMetaAndState()
+		if (current === null) {
+			return null
+		}
+		return {
+			meta: current.meta,
+			state: current.state,
+			details: runtimeStore.getDetails(),
+		}
+	}
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			runtimeStore.eraseRuntimeTables()
@@ -874,6 +909,7 @@ export const makeSessionStore = (
 		initSession,
 		getMeta,
 		getState,
+		getSnapshot,
 		applyAction,
 		appendEvent,
 		listEvents,
