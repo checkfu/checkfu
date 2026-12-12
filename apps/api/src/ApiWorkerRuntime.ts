@@ -74,6 +74,7 @@ import { SessionDOLive } from "./Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
 import { SessionEventBusLive } from "./Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "./Session/SessionRunner.ts"
+import { SessionTurnRecoveryLive } from "./Session/SessionTurnRecovery.ts"
 import { TenantClientLive } from "./Tenant/TenantClient.ts"
 import {
 	TenantAuditStore,
@@ -173,6 +174,7 @@ const SessionClientRuntimeLive = SessionClientLive.pipe(
 	Layer.provide(
 		SessionDOLive.pipe(
 			Layer.provide(TenantClientLive),
+			Layer.provide(SessionTurnRecoveryLive),
 			Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 			Layer.provide(PlacedObjectHost),
 		),
@@ -211,6 +213,7 @@ const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
 		WebhookEventsRuntimeLive,
 		OutputsSaverRuntimeLive,
 		HarnessLive,
+		SessionTurnRecoveryLive,
 	]),
 )
 

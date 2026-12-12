@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
-import { MAX_PARALLEL_CHILDREN } from "../src/Session/SessionState.ts"
+import { MAX_PARALLEL_CHILDREN, RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import { MAX_INLINE_TOOL_RESULT_BYTES, makeSessionStore } from "../src/Session/SessionStore.ts"
+import { RECOVERY_JOB_KIND, syncTurnRecoveryAlarm } from "../src/Session/SessionTurnRecovery.ts"
+import { makeAlarmJobs } from "../src/Sqlite/AlarmJobs.ts"
 import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
 import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
@@ -293,6 +295,51 @@ describe("SessionDO SQLite store", () => {
 		} finally {
 			sessionDb.close()
 			tenantDb.close()
+		}
+	})
+
+	it("holds a recovery alarm only while a turn runs, and re-arms it from the time given", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeSessionStore(sql)
+			store.initSession({
+				sessionId: "sess_alarm",
+				tenantId: "t_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openrouter/test",
+			})
+			let platformAlarm: number | null = null
+			const alarms = makeAlarmJobs(sql, {
+				setAlarm: (atMs) => {
+					platformAlarm = atMs
+				},
+				deleteAlarm: () => {
+					platformAlarm = null
+				},
+			})
+			const dueAt = () => alarms.list().map((job) => [job.kind, job.dueAt])
+
+			await syncTurnRecoveryAlarm(alarms, store.getState().status, 1000)
+			expect(dueAt()).toEqual([])
+			expect(platformAlarm).toBeNull()
+
+			const started = store.applyAction({ type: "start_turn", runId: "run_1" })
+			await syncTurnRecoveryAlarm(alarms, started.state.status, 2000)
+			expect(dueAt()).toEqual([[RECOVERY_JOB_KIND, 2000 + RECOVERY_TICK_INTERVAL_MS]])
+
+			await syncTurnRecoveryAlarm(alarms, store.getState().status, 12_000)
+			expect(dueAt()).toEqual([[RECOVERY_JOB_KIND, 12_000 + RECOVERY_TICK_INTERVAL_MS]])
+			expect(platformAlarm).toBe(12_000 + RECOVERY_TICK_INTERVAL_MS)
+
+			const ended = store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			await syncTurnRecoveryAlarm(alarms, ended.state.status, 13_000)
+			expect(dueAt()).toEqual([])
+			expect(platformAlarm).toBeNull()
+		} finally {
+			close()
 		}
 	})
 })

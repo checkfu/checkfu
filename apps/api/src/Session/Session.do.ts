@@ -9,6 +9,7 @@ import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import { RECOVERY_TICK_INTERVAL_MS } from "./SessionState.ts"
 import type {
 	ContainerRebuildSeed,
 	JournalStepSummary,
@@ -38,8 +39,12 @@ import type {
 	SessionToolConfirmationRecord,
 	SessionUsageSummaryRecord,
 } from "./SessionStore.ts"
+import {
+	RECOVERY_JOB_KIND,
+	SessionTurnRecovery,
+	syncTurnRecoveryAlarm,
+} from "./SessionTurnRecovery.ts"
 
-const RECOVERY_JOB_KIND = "session_recovery_tick"
 const OUTBOX_FLUSH_JOB_ID = "session:tenant-outbox-flush"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
 const OUTBOX_INITIAL_DELAY_MS = 3000
@@ -66,6 +71,8 @@ export type SessionObjectShape = {
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
+	/** Called by the runner while it executes a turn, more often than the recovery interval. */
+	readonly keepTurnAlive: () => Effect.Effect<void>
 	readonly appendEvent: (input: {
 		readonly eventId: string
 		readonly turn: number
@@ -196,9 +203,10 @@ export const SessionDOLive = SessionDO.make(
 			const state = yield* Cloudflare.DurableObjectState
 			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
 			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
-			return { state, bucket, tenants }
+			const recovery = Option.getOrUndefined(yield* Effect.serviceOption(SessionTurnRecovery))
+			return { state, bucket, tenants, recovery }
 		}),
-		({ state, bucket, tenants }) =>
+		({ state, bucket, tenants, recovery }) =>
 			Effect.gen(function* () {
 				const runtime = yield* RuntimeContext
 				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
@@ -213,6 +221,13 @@ export const SessionDOLive = SessionDO.make(
 				let storeInstance: SessionStore | undefined
 				let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
 				let outboxAlarmArmed = false
+				// Unknown until this instance first syncs the recovery job with the stored status.
+				let recoveryArmed: boolean | undefined
+				// When the runner last reported. Kept in memory so a report writes no row.
+				let turnReportedAt: number | undefined
+				// Whether the recovery job is the only alarm job, so a report may move the alarm past
+				// its due time. Undefined until the next report reads it.
+				let recoveryOnlyJob: boolean | undefined
 
 				const store = () =>
 					(storeInstance ??= makeSessionStore(sql, {
@@ -239,6 +254,33 @@ export const SessionDOLive = SessionDO.make(
 						deleteAlarm: () => storage.deleteAlarm(),
 					}))
 
+				const syncRecoveryAlarm = async (status: SessionCoreState["status"], nowMs: number) => {
+					const running = status === "running"
+					if (recoveryArmed === running) {
+						return
+					}
+					await syncTurnRecoveryAlarm(alarms(), status, nowMs)
+					recoveryArmed = running
+					recoveryOnlyJob = undefined
+					turnReportedAt = running ? nowMs : undefined
+				}
+
+				const keepTurnAlive = async (nowMs: number) => {
+					if (recoveryArmed === false) {
+						return
+					}
+					if (recoveryArmed === undefined) {
+						// A new instance does not know what is scheduled: read it once.
+						await syncRecoveryAlarm(store().getState().status, nowMs)
+						return
+					}
+					turnReportedAt = nowMs
+					recoveryOnlyJob ??= alarms().list(2).length === 1
+					if (recoveryOnlyJob) {
+						await storage.setAlarm(nowMs + RECOVERY_TICK_INTERVAL_MS)
+					}
+				}
+
 				const scheduleOutboxFlush = async (nowMs: number, delayMs = OUTBOX_INITIAL_DELAY_MS) => {
 					if (outboxAlarmArmed && delayMs === OUTBOX_INITIAL_DELAY_MS) {
 						return
@@ -250,6 +292,7 @@ export const SessionDOLive = SessionDO.make(
 						policy: "retry",
 					})
 					outboxAlarmArmed = true
+					recoveryOnlyJob = false
 				}
 
 				const deliverOutboxItem = async (
@@ -326,12 +369,37 @@ export const SessionDOLive = SessionDO.make(
 						Effect.promise(async () => {
 							const currentAlarms = alarms()
 							await currentAlarms.runDue(nowMs, {
-								[RECOVERY_JOB_KIND]: async () => undefined,
+								[RECOVERY_JOB_KIND]: async () => {
+									const current = store()
+									if (recovery === undefined || current.getState().status !== "running") {
+										recoveryArmed = undefined
+										return
+									}
+									// The alarm also fires for other jobs: a runner that reported within the
+									// interval is alive, and the job moves to one interval after its report.
+									const alive =
+										turnReportedAt !== undefined &&
+										nowMs - turnReportedAt < RECOVERY_TICK_INTERVAL_MS
+									// Re-arm before recovering, so a recovery that dies with this object is retried.
+									await syncTurnRecoveryAlarm(
+										currentAlarms,
+										"running",
+										alive && turnReportedAt !== undefined ? turnReportedAt : nowMs,
+									)
+									recoveryArmed = true
+									if (alive) {
+										return
+									}
+									const meta = current.getMeta()
+									await runWith(recovery.recover(meta.sessionId, meta.tenantId))
+								},
 								[OUTBOX_JOB_KIND]: async () => {
 									outboxAlarmArmed = false
 									const report = await drainTenantOutbox(nowMs)
 									if (report.remaining > 0) {
 										await scheduleOutboxFlush(nowMs, OUTBOX_RETRY_DELAY_MS)
+									} else {
+										recoveryOnlyJob = undefined
 									}
 								},
 							})
@@ -349,11 +417,16 @@ export const SessionDOLive = SessionDO.make(
 							Effect.promise(async () => {
 								const currentStore = store()
 								const result = currentStore.applyAction(action)
+								await syncRecoveryAlarm(result.state.status, nowMs)
 								if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
 									await scheduleOutboxFlush(nowMs)
 								}
 								return result
 							}),
+						),
+					keepTurnAlive: () =>
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							Effect.promise(() => keepTurnAlive(nowMs)),
 						),
 					appendEvent: (input) => Effect.promise(() => store().appendEvent(input)),
 					listEvents: (options) => Effect.sync(() => store().listEvents(options)),
@@ -369,7 +442,13 @@ export const SessionDOLive = SessionDO.make(
 						Effect.sync(() => store().settleChild(childSessionId, status)),
 					listChildren: () => Effect.sync(() => store().listChildren()),
 					receiveTenantBudgetStop: () =>
-						Effect.sync(() => store().applyAction({ type: "tenant_budget_stop" })),
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							Effect.promise(async () => {
+								const result = store().applyAction({ type: "tenant_budget_stop" })
+								await syncRecoveryAlarm(result.state.status, nowMs)
+								return result
+							}),
+						),
 					getDetails: () => Effect.sync(() => store().getDetails()),
 					patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
 					putToolConfirmation: (input) => Effect.sync(() => store().putToolConfirmation(input)),
@@ -405,6 +484,7 @@ export const SessionDOLive = SessionDO.make(
 					erase: () =>
 						Effect.promise(async () => {
 							outboxAlarmArmed = false
+							recoveryArmed = undefined
 							store().eraseAll()
 							await storage.deleteAlarm()
 						}),

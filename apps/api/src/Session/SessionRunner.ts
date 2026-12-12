@@ -67,6 +67,7 @@ import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { SessionClient } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
 import { checkSpendAdmission } from "./SessionState.ts"
+import { SessionTurnRecovery } from "./SessionTurnRecovery.ts"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
 	EMPTY_MODEL_USAGE,
@@ -1462,6 +1463,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 		})
 
 	const WORKER_RECOVERY_REFRESH_MS = 25_000
+	// A third of the recovery interval, so two lost reports do not make a live turn look abandoned.
+	const TURN_KEEP_ALIVE_MS = 10_000
 
 	const forkTurnExecution = (
 		sessionId: SessionId,
@@ -1476,7 +1479,18 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}
 			const startedAt = yield* Clock.currentTimeMillis
 			const holder: TurnFiberHolder = { fiber: undefined }
-			const work = executeTurn(sessionId, turn, segment, batch, existingRequestId).pipe(
+			const keepAlive = sessions
+				.forSession(sessionId)
+				.keepTurnAlive()
+				.pipe(
+					Effect.catchDefect(() => Effect.void),
+					Effect.delay(TURN_KEEP_ALIVE_MS),
+					Effect.forever,
+				)
+			const work = Effect.raceFirst(
+				executeTurn(sessionId, turn, segment, batch, existingRequestId),
+				keepAlive,
+			).pipe(
 				Effect.ensuring(
 					Effect.sync(() => {
 						if (existingRequestId !== undefined && existingRequestId !== null) {
@@ -1545,17 +1559,23 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return messages
 		})
 
-	const ensureTurnActive: SessionRunnerService["ensureTurnActive"] = (sessionId, workspaceId) =>
+	// `unreported` is set by the Session object's alarm: the runner has not reported for a whole
+	// recovery interval, so a turn fiber this isolate still holds is as stale as a Worker's.
+	const reviveTurn = (
+		sessionId: SessionId,
+		workspaceId: WorkspaceId,
+		unreported: boolean,
+	): Effect.Effect<void> =>
 		Effect.gen(function* () {
 			if (Option.isNone(harnessOpt)) {
 				return
 			}
-			const inWorker = yield* isInsideWorkerRequest
+			const refreshStale = unreported || (yield* isInsideWorkerRequest)
 			const nowMs = yield* Clock.currentTimeMillis
 			const currentEntry = activeTurnEntries.get(sessionId)
 			if (
 				currentEntry !== undefined &&
-				(!inWorker || nowMs - currentEntry.startedAt < WORKER_RECOVERY_REFRESH_MS)
+				(!refreshStale || nowMs - currentEntry.startedAt < WORKER_RECOVERY_REFRESH_MS)
 			) {
 				return
 			}
@@ -1565,7 +1585,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const entryNow = activeTurnEntries.get(sessionId)
 					if (
 						entryNow !== undefined &&
-						(!inWorker || nowMs - entryNow.startedAt < WORKER_RECOVERY_REFRESH_MS)
+						(!refreshStale || nowMs - entryNow.startedAt < WORKER_RECOVERY_REFRESH_MS)
 					) {
 						return null
 					}
@@ -1680,6 +1700,16 @@ export const makeSessionRunner = Effect.gen(function* () {
 				)
 			}
 		})
+
+	const ensureTurnActive: SessionRunnerService["ensureTurnActive"] = (sessionId, workspaceId) =>
+		reviveTurn(sessionId, workspaceId, false)
+
+	const turnRecovery = yield* Effect.serviceOption(SessionTurnRecovery)
+	if (Option.isSome(turnRecovery)) {
+		turnRecovery.value.register((sessionId, workspaceId) =>
+			reviveTurn(SessionId.make(sessionId), WorkspaceId.make(workspaceId), true),
+		)
+	}
 
 	const maybeDrainPendingQueue = (
 		sessionId: SessionId,
