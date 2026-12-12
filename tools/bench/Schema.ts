@@ -36,6 +36,19 @@ const PromptCacheMetric = Schema.Struct({
 	compactions: NonNegativeInt,
 })
 
+export const CodebaseMetrics = Schema.Struct({
+	ts_source_lines: NonNegativeInt,
+	ts_test_lines: NonNegativeInt,
+	durable_object_classes: NonNegativeInt,
+	files_mentioning_harness: NonNegativeInt,
+	in_memory_store_doubles: NonNegativeInt,
+	openapi_json_copies: NonNegativeInt,
+	pi_own_test_lines: NonNegativeInt,
+	api_workerd_test_line_share: NonNegativeNumber,
+})
+
+export type CodebaseMetrics = typeof CodebaseMetrics.Type
+
 const LiveStageMetrics = Schema.Struct({
 	stage: Schema.String,
 	cold_do_activation_ms: Schema.NullOr(NonNegativeNumber),
@@ -61,6 +74,7 @@ export const BenchmarkBaseline = Schema.Struct({
 	stat_walk_50k: StatWalkMetric,
 	fan_in_50_sessions: FanInMetric,
 	prompt_cache: Schema.optionalKey(PromptCacheMetric),
+	codebase: Schema.optionalKey(CodebaseMetrics),
 	live_stage: Schema.NullOr(LiveStageMetrics),
 })
 

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
+import { checkCodebaseMetricsAgainstBaseline, collectCodebaseMetrics } from "./CodebaseMetrics.ts"
 import { benchmarkFanInSettlement, benchmarkStatWalk } from "./Run.ts"
 import { BenchmarkBaselineJson } from "./Schema.ts"
 
@@ -43,5 +44,37 @@ describe("Checkfu benchmark suite", () => {
 		expect(parsed.fan_in_50_sessions.sessions).toBe(50)
 		expect(parsed.prompt_cache).toBeDefined()
 		expect(parsed.prompt_cache?.min_cached_token_share).toBeGreaterThan(0.5)
+		expect(parsed.codebase).toBeDefined()
+		if (parsed.codebase !== undefined) {
+			const measured = collectCodebaseMetrics()
+			expect(checkCodebaseMetricsAgainstBaseline(measured, parsed.codebase)).toEqual([])
+		}
+	})
+
+	it("flags regressions in codebase baseline ratchets", () => {
+		const baseline = {
+			ts_source_lines: 200_000,
+			ts_test_lines: 200_000,
+			durable_object_classes: 18,
+			files_mentioning_harness: 140,
+			in_memory_store_doubles: 7,
+			openapi_json_copies: 3,
+			pi_own_test_lines: 800,
+			api_workerd_test_line_share: 0.32,
+		}
+		expect(checkCodebaseMetricsAgainstBaseline(baseline, baseline)).toEqual([])
+		const violations = checkCodebaseMetricsAgainstBaseline(
+			{
+				...baseline,
+				durable_object_classes: 19,
+				files_mentioning_harness: 141,
+				in_memory_store_doubles: 8,
+				openapi_json_copies: 4,
+				pi_own_test_lines: 700,
+				api_workerd_test_line_share: 0.25,
+			},
+			baseline,
+		)
+		expect(violations).toHaveLength(6)
 	})
 })

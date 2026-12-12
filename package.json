@@ -73,7 +73,9 @@
 		"release:publish-workspace": "bun tools/release/PublishWorkspace.ts",
 		"release:record-storage": "bun tools/release/RecordStorage.ts",
 		"verify": "bun tools/release/Verify.ts",
-		"bench": "bun tools/bench/Run.ts"
+		"bench": "bun tools/bench/Run.ts",
+		"bench:metrics:check": "bun tools/bench/CodebaseMetrics.ts --check",
+		"bench:metrics:write": "bun tools/bench/CodebaseMetrics.ts --write"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:",

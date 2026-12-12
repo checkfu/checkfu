@@ -61,5 +61,15 @@
 		"long_history_turns": 8,
 		"compactions": 1
 	},
+	"codebase": {
+		"ts_source_lines": 261292,
+		"ts_test_lines": 251161,
+		"durable_object_classes": 18,
+		"files_mentioning_harness": 142,
+		"in_memory_store_doubles": 7,
+		"openapi_json_copies": 3,
+		"pi_own_test_lines": 860,
+		"api_workerd_test_line_share": 0.3204
+	},
 	"live_stage": null
 }
