@@ -16,12 +16,14 @@ interface PiProviderOperationContext {
 	readonly managedProviderFetch?: ProviderRuntimeConfig["managedProviderFetch"]
 }
 
+/** Per-session provider factory exposing model construction, pricing evidence, and credential checks. */
 export interface PiSessionProviders {
 	readonly createModels: (operation?: PiProviderOperationContext) => MutableModels
 	readonly pricingFor: (model: Model<Api>) => ModelPriceEvidence
 	readonly checkCredentials: (provider: string) => ProviderCredentialCheck
 }
 
+/** Service resolving `PiSessionProviders` for a given Pi session context. */
 export interface PiProviderRuntimeService {
 	readonly forSession: (context: PiProviderSessionContext) => Effect.Effect<PiSessionProviders>
 }
@@ -37,6 +39,7 @@ const operationConfig = (config: ProviderRuntimeConfig, operation?: PiProviderOp
 			}
 }
 
+/** Builds a `PiProviderRuntimeService` backed by a fixed `ProviderRuntimeConfig`. */
 export const staticPiProviderRuntime = (
 	config: ProviderRuntimeConfig,
 ): PiProviderRuntimeService => ({

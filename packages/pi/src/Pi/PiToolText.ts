@@ -3,12 +3,14 @@ import type { ToolExecutionResult } from "@earendil-works/pi-durable"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
+/** Maximum UTF-8 bytes and line count allowed in model-facing tool text output. */
 export const MODEL_TEXT_LIMITS = { maxBytes: 50 * 1024, maxLines: 2000 } as const
 
 const NOTE_BYTES = 512
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 
+/** Returns true when a string parses as a non-null JSON object or array. */
 export const looksLikeJson = (text: string): boolean => {
 	const value = Option.getOrNull(decodeJson(text))
 	return typeof value === "object" && value !== null
@@ -50,10 +52,12 @@ const jsonNote = (
 	return `[${what} is ${size} ${unit} of JSON, more than the ${limit} ${unit} a tool result can show, so it is left out rather than cut. ${next}]`
 }
 
+/** Checks whether `text` stays within both the byte and line caps of `MODEL_TEXT_LIMITS`. */
 export const fitsModelText = (text: string): boolean =>
 	utf8ByteLength(text) <= MODEL_TEXT_LIMITS.maxBytes &&
 	lineCount(text) <= MODEL_TEXT_LIMITS.maxLines
 
+/** Truncates plain text or replaces oversized JSON with a pointer note so it fits `MODEL_TEXT_LIMITS`. */
 export const boundModelText = (text: string, what: string, saved?: string): string => {
 	const bytes = utf8ByteLength(text)
 	const lines = lineCount(text)
@@ -86,6 +90,7 @@ export const boundModelText = (text: string, what: string, saved?: string): stri
 
 type Output = NonNullable<ToolExecutionResult["output"]>
 
+/** Applies `boundModelText` to the text blocks of a tool output array while preserving images and prefaces. */
 export const boundModelOutput = (
 	output: Output,
 	what: string,

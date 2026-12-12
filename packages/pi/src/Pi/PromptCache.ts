@@ -15,6 +15,7 @@ const encoder = new TextEncoder()
  */
 export const PROMPT_CACHE_RETENTION: CacheRetention = "long"
 
+/** Computes a 64-bit FNV-1a hexadecimal digest of a serialized prompt prefix for cache comparison. */
 export const hashPromptPrefix = (text: string): string => {
 	let hash = FNV1A_64_OFFSET
 	for (const byte of encoder.encode(text)) {
@@ -64,6 +65,7 @@ export const serializeStablePromptPrefix = (messages: ReadonlyArray<Message>): s
 	return JSON.stringify(stableEntries)
 }
 
+/** Named system section key holding per-session dynamic context after the static prompt head. */
 export const DYNAMIC_SESSION_CONTEXT_SECTION = "session_context"
 
 /**

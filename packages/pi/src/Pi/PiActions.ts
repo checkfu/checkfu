@@ -67,8 +67,10 @@ const CustomToolResultSignal = defineSignal({
 
 const ANSWER = "answer"
 
+/** Task memo key recording a tool call parked for user confirmation or custom tool result. */
 export const ACTION_MEMO = "checkfu.action"
 
+/** Schema for the memo stored on a parked tool task awaiting confirmation or a result. */
 export const ActionMemo = Schema.Struct({
 	awaits: Schema.Literals(["confirmation", "result"]),
 	name: Schema.String,
@@ -79,18 +81,23 @@ export const ActionMemo = Schema.Struct({
 	authorization: Schema.optionalKey(ToolAuthorization),
 	input: Schema.JsonObject,
 })
+/** Decoded memo payload for a parked tool task awaiting confirmation or a result. */
 export type ActionMemo = typeof ActionMemo.Type
 const readMemo = Schema.decodeUnknownOption(ActionMemo)
+/** Extracts the optional `ToolAuthorization` metadata from a raw action memo value. */
 export const actionAuthorization = (value: unknown) =>
 	Option.getOrUndefined(readMemo(value))?.authorization
 
+/** Effective tool execution policy: run immediately or ask for approval. */
 export type Permission = "allow" | "ask"
 
+/** Resolved permission outcome paired with the policy source that produced it. */
 export interface PermissionDecision {
 	readonly permission: Permission
 	readonly source: PermissionSource
 }
 
+/** Evaluates the configured permission policy for a tool belonging to an MCP or OpenAPI toolset. */
 export const mcpPermission = (
 	tools: ReadonlyArray<AgentTool>,
 	server: string,
@@ -131,6 +138,7 @@ export const mcpPermission = (
 
 const publishable = Schema.is(ResourceId)
 
+/** Pre-execution gate verdict determining whether a tool runs, requests approval, or is refused. */
 export type GateDecision =
 	| { readonly kind: "run" }
 	| (ToolDisplay & {
@@ -141,6 +149,7 @@ export type GateDecision =
 	  })
 	| { readonly kind: "refuse"; readonly message: string }
 
+/** Decides whether a tool call should run, park for approval, or be refused before execution. */
 export const gateDecision = (
 	call: Pick<ToolHookCall, "name" | "parent">,
 	toolOf: (name: string) =>
@@ -204,6 +213,7 @@ const NOBODY_ANSWERS = UNATTENDED_RESULT_REFUSAL
 
 const TURN_FULL = `This turn has recorded ${MAX_TOOL_CALLS_PER_TURN} tool calls, its limit, so a call that waits for an answer cannot start in it. Finish the turn; the call can be made in the next one.`
 
+/** Pi Durable extension enforcing tool permissions, call limits, approval sleeps, and interruption notes. */
 export const actionsExtension = (
 	baseToolOf: Parameters<typeof gateDecision>[1],
 	calls: Pick<TurnCalls, "admit"> = turnCalls(),
@@ -323,11 +333,13 @@ export const actionsExtension = (
 		],
 	})
 
+/** Checks whether tool result details indicate the call paused for user confirmation or input. */
 export const waitedOnAnAnswer = (details: unknown): boolean =>
 	typeof details === "object" &&
 	details !== null &&
 	(details as { readonly checkfu_action?: unknown }).checkfu_action === true
 
+/** Pi Durable extension exposing session custom tools that sleep until an external result signal arrives. */
 export const customToolsExtension = (tools: ReadonlyArray<CustomTool>): Extension =>
 	defineExtension({
 		name: "checkfu.custom-tools",
@@ -364,6 +376,7 @@ export const customToolsExtension = (tools: ReadonlyArray<CustomTool>): Extensio
 		})),
 	})
 
+/** Pending tool confirmation or custom tool request correlated with its public `tool_use_id`. */
 export interface ParkedAction extends ActionMemo {
 	readonly tool_use_id: string
 	readonly subagent_id?: string
@@ -382,6 +395,7 @@ const childAtWork = async (pi: Harness, taskId: TaskId, memos: unknown): Promise
 	return input?.status === "placed"
 }
 
+/** Inspects the harness and returns all currently parked actions if no generation or tool is active. */
 export const parkedActions = async (
 	pi: Harness,
 	turn: number,
@@ -434,6 +448,7 @@ export const parkedActions = async (
 		: parked.toSorted((a, b) => a.tool_use_id.localeCompare(b.tool_use_id))
 }
 
+/** User confirmation decision or external custom tool result delivered to resume a parked task. */
 export type ActionAnswer =
 	| { readonly type: "confirmation"; readonly allow: boolean; readonly deny_message: string }
 	| {
@@ -443,6 +458,7 @@ export type ActionAnswer =
 			readonly is_error: boolean
 	  }
 
+/** Delivers a confirmation or custom tool result signal to the sleeping task matching `tool_use_id`. */
 export const deliverAnswer = async (
 	pi: Harness,
 	signal: <T>(

@@ -69,6 +69,7 @@ interface ConnectorDiscovery {
 	readonly error_type?: McpServerErrorType
 }
 
+/** Schema for the persisted turn-scoped MCP server list, networking rules, and admission timestamp. */
 export const McpTurnAdmission = Schema.Struct({
 	turn: Schema.Finite,
 	admittedAt: Schema.Finite,
@@ -78,6 +79,7 @@ const broughtJson = Schema.fromJsonString(McpTurnAdmission)
 const encodeBrought = Schema.encodeSync(broughtJson)
 const decodeBrought = Schema.decodeOption(broughtJson)
 const catalogKey = (server: string) => `mcp-catalog:${server}`
+/** Schema for a cached per-server MCP tool catalog or unavailability record in session KV. */
 export const McpCatalogEntry = Schema.Struct({
 	binding: McpServerBinding,
 	turn: Schema.Finite,
@@ -94,6 +96,7 @@ export const McpCatalogEntry = Schema.Struct({
 	]),
 })
 const MCP_ERRORS_KEY = "mcp-errors"
+/** Schema storing discovery errors recorded for a specific turn in session KV. */
 export const McpTurnErrors = Schema.Struct({ turn: Schema.Finite, errors: McpServerErrors })
 const turnErrorsJson = Schema.fromJsonString(McpTurnErrors)
 const encodeTurnErrors = Schema.encodeSync(turnErrorsJson)
@@ -107,6 +110,7 @@ const sameBinding = (a: McpServerBinding, b: McpServerBinding) =>
 	a.vault_id === b.vault_id &&
 	a.credential_id === b.credential_id
 
+/** Synchronous string key-value storage interface backing session MCP state and caches. */
 export interface SessionKv {
 	readonly get: (key: string) => string | undefined
 	readonly put: (key: string, value: string) => void
@@ -119,6 +123,7 @@ const INTERRUPTED: McpFailure = {
 	interrupted: true,
 }
 
+/** Credentialed Vault relay interface for MCP discovery, tool calls, and OpenAPI HTTP requests. */
 export interface SessionVaults {
 	readonly authorization?: (
 		vaultId: string,
@@ -200,6 +205,7 @@ const unreached = (): McpFailure => ({
 	message: "The MCP server's connection could not be reached.",
 })
 
+/** Adapts remote Vault RPC stubs and authorization checks into a `SessionVaults` implementation. */
 export const vaultsOver = (
 	remote: (vaultId: string) => VaultMcpRemote,
 	sessionKey: string,
@@ -348,6 +354,7 @@ export const vaultsOver = (
 	}
 }
 
+/** Creates a session-scoped MCP and OpenAPI tool coordinator handling discovery, caching, and dispatch. */
 export const makeSessionMcp = (options: {
 	readonly kv: SessionKv
 	readonly vaults: SessionVaults
@@ -886,6 +893,7 @@ export const makeSessionMcp = (options: {
 
 type SessionMcp = ReturnType<typeof makeSessionMcp>
 
+/** Factory binding `makeSessionMcp` to Durable Object KV storage and Vault relay callbacks. */
 export const durableSessionMcp =
 	(
 		storage: WorkerObjectState["storage"],

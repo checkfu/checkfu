@@ -48,15 +48,22 @@ export {
 	createNoRedirectProviderFetch,
 }
 
+/** Env var overriding the `openai` provider base URL during local development. */
 export const OPENAI_BASE_URL_ENV = "CHECKFU_OPENAI_BASE_URL"
+/** Env var overriding the `anthropic` provider base URL during local development. */
 export const ANTHROPIC_BASE_URL_ENV = "CHECKFU_ANTHROPIC_BASE_URL"
+/** Env var overriding the `openrouter` provider base URL during local development. */
 export const OPENROUTER_BASE_URL_ENV = "CHECKFU_OPENROUTER_BASE_URL"
+/** Env var overriding the `cloudflare-ai-gateway` provider base URL during local development. */
 export const CLOUDFLARE_AI_GATEWAY_BASE_URL_ENV = "CHECKFU_CLOUDFLARE_AI_GATEWAY_BASE_URL"
+/** Env var overriding the `cloudflare-workers-ai` provider base URL during local development. */
 export const CLOUDFLARE_WORKERS_AI_BASE_URL_ENV = "CHECKFU_CLOUDFLARE_WORKERS_AI_BASE_URL"
 
+/** Parses and validates a loopback HTTP base URL override for local development. */
 export const parseLoopbackBaseUrl = (raw: string): string =>
 	parseProviderLoopbackBaseUrl(raw, OPENAI_BASE_URL_ENV)
 
+/** Optional loopback base URL overrides keyed by built-in model provider ID. */
 export interface ProviderBaseUrlOverrides {
 	readonly openai?: string | null
 	readonly anthropic?: string | null
@@ -80,6 +87,7 @@ const optionalConfigString = (name: string): Config.Config<string | null> =>
 		),
 	)
 
+/** Loads and validates configured provider API keys and environment variables. */
 export const loadProviderApiKeys = (customProviders?: ReadonlyArray<ProviderSpec>) =>
 	Effect.gen(function* () {
 		const env = yield* loadProviderEnv(allProviders(customProviders))
@@ -104,6 +112,7 @@ export const loadProviderApiKeys = (customProviders?: ReadonlyArray<ProviderSpec
 		}
 	}).pipe(Effect.orDie)
 
+/** Conditionally attaches the Cloudflare `AI` binding when AI Gateway is configured. */
 export const piHarnessAiBindingProps = Effect.gen(function* () {
 	const alchemyContext = yield* Effect.serviceOption(AlchemyContext)
 	if (Option.isNone(alchemyContext) || alchemyContext.value.dev) {
@@ -124,6 +133,7 @@ const isAiBindingLike = (value: unknown): value is CloudflareAiBindingLike =>
 	"fetch" in value &&
 	typeof value.fetch === "function"
 
+/** Extracts a Cloudflare `AI` binding from a raw Worker environment object if present. */
 export const extractAiBinding = (workerEnv: unknown): CloudflareAiBindingLike | null => {
 	if (typeof workerEnv !== "object" || workerEnv === null || !("AI" in workerEnv)) {
 		return null
@@ -199,6 +209,7 @@ const localDev = <A, E>(read: Effect.Effect<A, E>, present: (value: A) => boolea
 		return yield* read
 	}).pipe(Effect.orDie)
 
+/** Loads local-dev loopback base URL overrides for built-in model providers. */
 export const providerBaseUrls = localDev(
 	readLoopbackOverrides,
 	(overrides) =>
@@ -210,6 +221,7 @@ export const providerBaseUrls = localDev(
 	EMPTY_BASE_URLS,
 )
 
+/** Loads a single local-dev loopback base URL override from the given env var. */
 export const localDevBaseUrl = (envName: string) =>
 	localDev(
 		Effect.map(optionalConfigString(envName), (raw) =>
@@ -219,12 +231,14 @@ export const localDevBaseUrl = (envName: string) =>
 		null,
 	)
 
+/** Normalized provider credentials input accepted by `toProviderRuntimeConfig`. */
 export interface ProviderApiKeysInput {
 	readonly env?: Readonly<Record<string, string | undefined>>
 	readonly openai?: Redacted.Redacted<string> | null
 	readonly anthropic?: Redacted.Redacted<string> | null
 }
 
+/** Converts API keys, base URL overrides, and bindings into a `ProviderRuntimeConfig`. */
 export const toProviderRuntimeConfig = (
 	apiKeys: ProviderApiKeysInput,
 	baseUrls?: ProviderBaseUrlOverrides,
@@ -263,6 +277,7 @@ export const toProviderRuntimeConfig = (
 	}
 }
 
+/** Creates a Pi `MutableModels` registry from deployment credentials and custom providers. */
 export const createPiModels = (
 	apiKeys: ProviderApiKeysInput,
 	baseUrls?: ProviderBaseUrlOverrides,

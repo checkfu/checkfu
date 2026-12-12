@@ -39,6 +39,7 @@ const ABORTED_ERROR: TurnFailed = {
 	terminal: false,
 }
 
+/** Checks whether a provider's raw stop reason represents a wire-format content refusal. */
 export const isProviderRefusalStopReason = (
 	api: Api,
 	_provider: string,
@@ -64,6 +65,7 @@ const refusalFallbackText = (message: AssistantMessage): string => {
 const normalizeRefusalAssistantMessage = (message: AssistantMessage): AssistantMessage =>
 	normalizeWireRefusalAssistantMessage(message, logRefusalFallback)
 
+/** Creates the standard Pi Durable extension registry with bounds, compaction, caching, refusal, and validation hooks. */
 export const createCheckfuRegistry = () => {
 	const shortCircuit = createCompactionShortCircuit()
 	const registry = createRegistry()
@@ -119,6 +121,7 @@ export const createCheckfuRegistry = () => {
 	return registry
 }
 
+/** Returns true when an assistant message contains non-empty text or a normalized refusal without error/abort. */
 export const hasAssistantReply = (message: AssistantMessage): boolean =>
 	message.stopReason !== "error" &&
 	message.stopReason !== "aborted" &&
@@ -139,6 +142,7 @@ const appendBounded = (target: BoundedParts, part: string, limit: number): void 
 	target.size += prefix.length
 }
 
+/** Translates a completed Pi `AssistantMessage` and usage into a bounded `HarnessTurnOutcome`. */
 export const mapAssistantMessageToOutcome = (
 	message: AssistantMessage,
 	modelUsage: ModelUsage,
@@ -237,6 +241,7 @@ export const mapAssistantMessageToOutcome = (
 	}
 }
 
+/** Maps an unanswered Pi turn reason and optional failed assistant message into a `TurnFailed` error. */
 export const mapUnansweredToError = (
 	reason: string | undefined,
 	failed?: AssistantMessage,

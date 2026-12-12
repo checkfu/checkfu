@@ -1,10 +1,13 @@
+/** Minimal synchronous SQLite execution interface accepting parameterized statements. */
 export interface SqlExecutor {
 	exec(query: string, ...bindings: ReadonlyArray<unknown>): Iterable<object>
 }
 
+/** DDL statement creating the SQLite table tracking cancelled operation IDs. */
 export const CANCELLED_OPS_TABLE =
 	"CREATE TABLE IF NOT EXISTS checkfu_cancelled_ops (operation_id TEXT PRIMARY KEY)"
 
+/** Durable SQLite-backed cancellation fence preventing cancelled operations from starting or resuming. */
 export class SqliteTurnFence {
 	readonly #sql: SqlExecutor
 	#created = false

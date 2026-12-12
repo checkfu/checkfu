@@ -8,13 +8,17 @@ import type { EntryRecord, Extension } from "@earendil-works/pi-durable"
 import { withProviderFailure } from "../Providers/ProviderFailures.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
 
+/** Error message attached when a model stream is aborted for repeating output across cycles. */
 export const STREAM_LOOP_ABORT_MESSAGE =
 	"Model stream was aborted after repeating itself across multiple cycles."
 
+/** Synthetic user continuation prompt emitted after an empty output-length stop. */
 export const LENGTH_CONTINUATION_PROMPT = "Continue from where you stopped and provide your answer."
 
+/** Maximum number of automatic continuation prompts allowed per turn on empty length stops. */
 export const MAX_LENGTH_CONTINUATIONS = 2
 
+/** Result of validating a model's stop state and tool calls before accepting an assistant message. */
 export type ModelStopValidationResult =
 	| { readonly ok: true }
 	| {
@@ -23,6 +27,7 @@ export type ModelStopValidationResult =
 			readonly message: string
 	  }
 
+/** Rejects empty non-length stops and truncated, unexecuted, or malformed tool calls on an assistant message. */
 export const validateModelStop = (message: AssistantMessage): ModelStopValidationResult => {
 	let hasText = false
 	let hasThinking = false
@@ -93,19 +98,23 @@ export const validateModelStop = (message: AssistantMessage): ModelStopValidatio
 	return { ok: true }
 }
 
+/** Kind of streaming delta fed into a `StreamLoopDetector`. */
 export type StreamDeltaKind = "text" | "thinking" | "tool_arguments"
 
+/** Sliding window, repeat threshold, and pattern length parameters for stream loop detection. */
 export interface StreamLoopDetectorOptions {
 	readonly windowChars?: number
 	readonly repeatThreshold?: number
 	readonly minPatternChars?: number
 }
 
+/** Result from pushing a delta into `StreamLoopDetector`, including the repeated sample when tripped. */
 export interface StreamLoopCheckResult {
 	readonly looped: boolean
 	readonly sample?: string
 }
 
+/** Stateful detector identifying repetitive degeneration loops in streamed text and thinking deltas. */
 export interface StreamLoopDetector {
 	readonly push: (kind: StreamDeltaKind, delta: string) => StreamLoopCheckResult
 	readonly reset: () => void
@@ -202,6 +211,7 @@ const detectLoopInBuffer = (
 	return { looped: false }
 }
 
+/** Creates a sliding-window `StreamLoopDetector` that monitors text and thinking streams while exempting tool arguments. */
 export const createStreamLoopDetector = (
 	options?: StreamLoopDetectorOptions,
 ): StreamLoopDetector => {

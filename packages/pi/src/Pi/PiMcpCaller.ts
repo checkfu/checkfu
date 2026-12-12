@@ -38,6 +38,7 @@ import type {
 	McpToolDescriptor,
 } from "./PiMcpTypes.ts"
 
+/** Target MCP server URL paired with its authorization and egress callback. */
 export interface McpPeer {
 	readonly url: string
 	readonly exit: McpExit
@@ -113,6 +114,7 @@ class McpClients extends Context.Service<
 	RcMap.RcMap<ClientKey, Lookup, Cause.ExceededCapacityError>
 >()("checkfu/McpClients") {}
 
+/** Creates a pooled MCP client caller supporting bounded concurrency, idle eviction, listing, and tool calls. */
 export const makeMcpCaller = (options: {
 	readonly capacity: number
 	readonly idleMs?: number
@@ -294,4 +296,5 @@ export const makeMcpCaller = (options: {
 	}
 }
 
+/** Pooled MCP client caller interface returned by `makeMcpCaller`. */
 export type McpCaller = ReturnType<typeof makeMcpCaller>

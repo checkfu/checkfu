@@ -38,7 +38,9 @@ export {
 	supportedProvidersDescription,
 } from "@checkfu/pi/providers"
 
+/** Environment variable flagging local-dev mode for loopback provider URLs. */
 export const LOCAL_DEV_SIGNAL_ENV = "CHECKFU_LOCAL_DEV"
+/** Sentinel value written to `LOCAL_DEV_SIGNAL_ENV` during local development. */
 export const LOCAL_DEV_SIGNAL_VALUE = "local-dev"
 
 const optionalConfigString = (name: string): Config.Config<string | null> =>
@@ -62,6 +64,7 @@ const optionalRawConfigString = (name: string): Config.Config<string | null> =>
 		),
 	)
 
+/** Parses and validates the configured `CHECKFU_PROVIDERS` custom provider manifest. */
 export const configuredCustomProviders = Effect.gen(function* () {
 	const raw = yield* optionalRawConfigString(CUSTOM_PROVIDERS_ENV)
 	if (raw === null) {
@@ -104,6 +107,7 @@ export const configuredCustomProviders = Effect.gen(function* () {
 	})
 }).pipe(Effect.orDie)
 
+/** Builds the stripped custom provider catalog env props attached to `ApiWorker`. */
 export const apiWorkerCustomProvidersProps = Effect.gen(function* () {
 	const alchemyContext = yield* Effect.serviceOption(AlchemyContext)
 	if (Option.isNone(alchemyContext)) {
@@ -126,6 +130,7 @@ export const apiWorkerCustomProvidersProps = Effect.gen(function* () {
 	return { env: customProviderCatalogEnv(providers) }
 }).pipe(Effect.orDie)
 
+/** Serializes custom providers into the `CHECKFU_CUSTOM_PROVIDER_CATALOG` env binding. */
 export const customProviderCatalogEnv = (providers: ReadonlyArray<ProviderSpec>) => {
 	if (providers.length === 0) {
 		return {}
@@ -159,6 +164,7 @@ export const configuredApiCustomProviders = Effect.gen(function* () {
 			})
 }).pipe(Effect.orDie)
 
+/** Env var holding the JSON list of provider IDs with configured deployment credentials. */
 export const CONFIGURED_PROVIDERS_ENV = "CHECKFU_CONFIGURED_PROVIDERS"
 const DEEPSEEK_API_KEY_ENV = "DEEPSEEK_API_KEY"
 
@@ -167,6 +173,7 @@ export const deploymentKeyedProviders = (
 	providers: ReadonlyArray<ProviderSpec>,
 ): ReadonlyArray<ProviderSpec> => providers.filter(({ source }) => source !== "catalog")
 
+/** Reads all required secret and config environment values for deployment-keyed providers. */
 export const loadProviderEnv = (
 	providers: ReadonlyArray<ProviderSpec>,
 ): Effect.Effect<Readonly<Record<string, string | undefined>>> =>
@@ -184,6 +191,7 @@ export const loadProviderEnv = (
 		return Object.fromEntries(entries)
 	}).pipe(Effect.orDie)
 
+/** Returns sorted provider IDs whose required credentials are satisfied by `env`. */
 export const configuredProviderIdsFromEnv = (
 	env: Readonly<Record<string, string | undefined>>,
 	customProviders: ReadonlyArray<ProviderSpec>,
@@ -205,6 +213,7 @@ const providersWithCredentials = (customProviders: ReadonlyArray<ProviderSpec>, 
 		return deepSeek === null ? ids : [...new Set([...ids, "deepseek"])].sort()
 	})
 
+/** Builds the `CHECKFU_CONFIGURED_PROVIDERS` env binding for `ApiWorker` during deploy. */
 export const apiWorkerConfiguredProvidersEnv = Effect.gen(function* () {
 	const alchemyContext = yield* Effect.serviceOption(AlchemyContext)
 	if (Option.isNone(alchemyContext)) {
@@ -228,6 +237,7 @@ const decodeProviderIds = Schema.decodeUnknownEffect(
 	Schema.fromJsonString(Schema.Array(Schema.String)),
 )
 
+/** Resolves the sorted list of model provider IDs configured on the current deployment. */
 export const configuredProviderIds = Effect.gen(function* () {
 	if (Option.isSome(yield* Effect.serviceOption(AlchemyContext))) {
 		// Alchemy captures configuration read during Worker initialization as bindings.

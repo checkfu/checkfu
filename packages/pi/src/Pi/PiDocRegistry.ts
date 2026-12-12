@@ -4,6 +4,7 @@ import { ModelUsage, NonNegativeInt } from "../Protocol/SessionFields.ts"
 import { defineDoc, defineDocFamily } from "@earendil-works/pi-durable"
 import * as Schema from "effect/Schema"
 
+/** Pairing of a Pi durable document token and its Effect schema for registry validation. */
 export interface CheckfuPiDocSpec {
 	readonly token: {
 		readonly definition: {
@@ -27,19 +28,25 @@ const UsageCounters = Schema.Struct({
 	cache_creation_5m_input_tokens: NonNegativeInt,
 	cache_creation_1h_input_tokens: NonNegativeInt,
 })
+/** Token usage counter totals tracked across an active turn. */
 export type UsageCounters = typeof UsageCounters.Type
 
+/** Schema for in-flight turn operation and cumulative token usage counters. */
 export const ActiveUsageState = Schema.Struct({
 	operation: Schema.NullOr(Schema.String),
 	turn: NonNegativeInt,
 	...UsageCounters.fields,
 })
+/** Decoded active usage state stored in the `ActiveUsage` document. */
 export type ActiveUsageState = typeof ActiveUsageState.Type
 
 const SETTLED_USAGE_DOC_VERSION = 1 as const
+/** Schema for settled turn model usage persisted per operation. */
 export const SettledUsageState = ModelUsage
+/** Decoded settled model usage stored in `SettledUsage` documents. */
 export type SettledUsageState = typeof SettledUsageState.Type
 
+/** Session-scoped Pi document tracking the currently active turn and its token counters. */
 export const ActiveUsage = defineDoc<ActiveUsageState>({
 	kind: "checkfu.active-usage",
 	version: ACTIVE_USAGE_DOC_VERSION,
@@ -57,6 +64,7 @@ export const ActiveUsage = defineDoc<ActiveUsageState>({
 	}),
 })
 
+/** Session-scoped Pi document family storing final settled usage keyed by operation ID. */
 export const SettledUsage = defineDocFamily<SettledUsageState, SettledUsageState>({
 	kind: "checkfu.settled-usage",
 	version: SETTLED_USAGE_DOC_VERSION,
@@ -74,6 +82,7 @@ const PausedUsageState = Schema.Struct({
 })
 type PausedUsageState = typeof PausedUsageState.Type
 
+/** Session-scoped Pi document family checkpointing partial usage and reported tool/MCP IDs across pauses. */
 export const PausedUsage = defineDocFamily<PausedUsageState, PausedUsageState>({
 	kind: "checkfu.paused-usage",
 	version: 1,
@@ -86,6 +95,7 @@ export const PausedUsage = defineDocFamily<PausedUsageState, PausedUsageState>({
 const OperationTurnState = Schema.Struct({ turn: NonNegativeInt })
 type OperationTurnState = typeof OperationTurnState.Type
 
+/** Session-scoped Pi document family mapping an operation ID to its turn number. */
 export const OperationTurn = defineDocFamily<OperationTurnState, number>({
 	kind: "checkfu.operation-turn",
 	version: 1,
@@ -98,6 +108,7 @@ export const OperationTurn = defineDocFamily<OperationTurnState, number>({
 const SystemContextState = Schema.Struct({ text: Schema.String, updated_at: NonNegativeInt })
 type SystemContextState = typeof SystemContextState.Type
 
+/** Session-scoped Pi document storing the dynamic system context block and update timestamp. */
 export const SessionSystemContext = defineDoc<SystemContextState>({
 	kind: "checkfu.session-system-context",
 	version: 1,
@@ -123,6 +134,7 @@ export const SubagentDoc = defineDoc<SubagentState>({
 	initial: (): SubagentState => ({ agent: "" }),
 })
 
+/** Frozen registry of all Checkfu custom Pi durable document definitions and schemas. */
 export const CHECKFU_PI_DOCS: ReadonlyArray<CheckfuPiDocSpec> = Object.freeze([
 	{ token: ActiveUsage, schema: ActiveUsageState },
 	{ token: SettledUsage, schema: SettledUsageState },

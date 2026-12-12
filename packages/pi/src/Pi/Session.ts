@@ -64,6 +64,7 @@ import { SqliteTurnFence } from "./TurnFence.ts"
 
 type RawDurableObjectState = WorkerObjectState
 
+/** Workspace host interface extended with script output file persistence for codemode runs. */
 export interface PiWorkspace extends HarnessWorkspace {
 	readonly writeScriptOutput: (
 		turn: number,
@@ -74,6 +75,7 @@ export interface PiWorkspace extends HarnessWorkspace {
 	) => Promise<string | undefined>
 }
 
+/** Session-scoped MCP and OpenAPI connector controller exposing discovery, extensions, and error tracking. */
 export interface PiConnectorSession {
 	readonly publish: (turn: number, mcp: McpTurn) => boolean
 	readonly discover: (turn: number, signal?: AbortSignal) => Promise<void>
@@ -85,6 +87,7 @@ export interface PiConnectorSession {
 
 type SessionMcp = PiConnectorSession
 
+/** Dependency configuration passed to `makePiSession` to construct a Pi-backed `HarnessSession`. */
 export interface PiSessionOptions {
 	readonly state: RawDurableObjectState
 	readonly providers: PiProviderRuntimeService
@@ -118,6 +121,7 @@ const isUnpricedReceipt = (pending: SettleUsageInput | undefined): boolean =>
 	pending?.usage_known === false && pending.cost.type === "unknown"
 const decodeUnattended = Schema.decodeUnknownOption(Unattended)
 
+/** Adapts a `PiHarness`, turn fence, workspace entry, and credential checker into a `PiDurableBackend`. */
 export const makePiHarnessBackend = (
 	harness: PiHarness,
 	fence: SqliteTurnFence,
@@ -196,6 +200,7 @@ export const makePiHarnessBackend = (
 	}
 }
 
+/** Validates turn number and harness target before delegating execution to `runPiDurableTurn`. */
 export const runPiSessionTurn = (
 	request: HarnessTurnRequest,
 	backend: PiDurableBackend,
@@ -210,6 +215,7 @@ export const runPiSessionTurn = (
 					failedHarnessTurn("harness_mismatch", "The Pi runtime accepts only Pi turns.", true),
 				)
 
+/** Constructs a full `HarnessSession` wiring Pi Durable, codemode, MCP, subagents, usage, and preview streams. */
 export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessSession> =>
 	Effect.gen(function* () {
 		const rawCtx = options.state

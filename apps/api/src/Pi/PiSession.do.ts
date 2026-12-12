@@ -141,6 +141,7 @@ const guardedSessionMcp =
 		})
 	}
 
+/** Constructs a `PiDurableBackend` wired with catalog provider credential checks. */
 export const makePiHarnessBackend = (
 	harness: PiHarness,
 	fence: SqliteTurnFence,
@@ -161,10 +162,12 @@ export const makePiHarnessBackend = (
 	)
 }
 
+/** Durable Object hosting a Pi Durable session runtime and its SQLite journal. */
 export class PiSession extends Cloudflare.DurableObject<PiSession, ErasableHarnessSession>()(
 	"PiSession",
 ) {}
 
+/** Live Durable Object handler wiring `PiSession` to workspace, MCP, codemode, and usage RPCs. */
 export const PiSessionLive = PiSession.make(
 	Effect.gen(function* () {
 		const { raw } = yield* Cloudflare.DurableObjectState

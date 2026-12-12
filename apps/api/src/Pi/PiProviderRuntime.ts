@@ -16,11 +16,13 @@ import {
 export { staticPiProviderRuntime } from "@checkfu/pi/provider-runtime"
 export type { PiProviderRuntimeService, PiSessionProviders } from "@checkfu/pi/provider-runtime"
 
+/** Effect service tag providing the Pi model provider runtime inside `PiSession`. */
 export class PiProviderRuntime extends Context.Service<
 	PiProviderRuntime,
 	PiProviderRuntimeService
 >()("@checkfu/api/PiProviderRuntime") {}
 
+/** Loads `ProviderRuntimeConfig` from Worker environment bindings and secrets. */
 export const loadEnvProviderConfig = Effect.gen(function* () {
 	const workerEnv = yield* Effect.serviceOption(Cloudflare.Workers.WorkerEnvironment)
 	const customProviders = yield* configuredCustomProviders
@@ -32,6 +34,8 @@ export const loadEnvProviderConfig = Effect.gen(function* () {
 	})
 })
 
+/** Loads a static `PiProviderRuntimeService` from Worker environment configuration. */
 export const loadEnvPiProviderRuntime = Effect.map(loadEnvProviderConfig, staticPiProviderRuntime)
 
+/** Live layer providing `PiProviderRuntime` from Worker environment configuration. */
 export const EnvPiProviderRuntimeLive = Layer.effect(PiProviderRuntime, loadEnvPiProviderRuntime)

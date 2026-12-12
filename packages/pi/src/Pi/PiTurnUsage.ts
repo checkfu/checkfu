@@ -164,6 +164,7 @@ const setActiveCounters = (
 	active.cache_creation_1h_input_tokens = total.cache_creation_1h_input_tokens
 }
 
+/** Outcome of attempting to start usage accounting for a turn operation. */
 export type BeginTurnUsageResult =
 	| { readonly status: "ready" }
 	| { readonly status: "waiting"; readonly operationId: string }
@@ -171,6 +172,7 @@ export type BeginTurnUsageResult =
 	| { readonly status: "conflict" }
 	| { readonly status: "stale" }
 
+/** Transitions `ActiveUsage` to `operation` for `turn`, or signals waiting, finalization, conflict, or staleness. */
 export const beginTurnUsage = (
 	pi: Harness,
 	operation: string,
@@ -220,6 +222,7 @@ export const beginTurnUsage = (
 		return { status: "ready" as const }
 	}, BACKGROUND_CONTEXT)
 
+/** Closes active turn usage into `SettledUsage` and returns the operation's final `ModelUsage` receipt. */
 export const settleTurnUsage = async (pi: Harness, operation: string): Promise<ModelUsage> => {
 	const closed = await pi.commit(async (tx) => {
 		const active = await tx.doc(ActiveUsage)
@@ -242,6 +245,7 @@ export const settleTurnUsage = async (pi: Harness, operation: string): Promise<M
 
 const pauseKey = (operation: string, segment: number) => `${operation}:segment:${segment}`
 
+/** Checkpoints cumulative turn usage and reported tool/MCP IDs when a turn pauses on a segment. */
 export const pauseTurnUsage = async (
 	pi: Harness,
 	operation: string,
@@ -292,11 +296,13 @@ export const pauseTurnUsage = async (
 	return recorded ?? { input_tokens: 0, output_tokens: 0 }
 }
 
+/** Tool use IDs and MCP error keys already reported at the end of a paused turn segment. */
 export interface Reported {
 	readonly tools: Array<string>
 	readonly mcpErrors: Array<string>
 }
 
+/** Reads the tool use IDs and MCP error keys acknowledged in the preceding paused segment. */
 export const lastReported = async (
 	pi: Harness,
 	operation: string,
@@ -313,6 +319,7 @@ export const lastReported = async (
 	return { tools: previous?.reportedTools ?? [], mcpErrors: previous?.reportedMcpErrors ?? [] }
 }
 
+/** Advances active usage watermarks from the previous paused segment or returns an existing segment receipt. */
 export const enterTurnUsageSegment = async (
 	pi: Harness,
 	operation: string,

@@ -13,9 +13,13 @@ import type { Extension, Registry } from "@earendil-works/pi-durable"
 import { truncateText } from "../Protocol/TextBounds.ts"
 import { isRefusalAssistantMessage } from "../Providers/Refusals.ts"
 
+/** Default maximum character length kept for a single transcript item during compaction. */
 export const COMPACTION_DEFAULT_MAX_ITEM_CHARS = 8000
+/** Minimum character floor when iteratively halving an overflowing compaction item. */
 export const COMPACTION_MIN_ITEM_CHARS = 512
+/** Default fraction of the model context window reserved for the kept recent transcript tail. */
 export const COMPACTION_DEFAULT_TAIL_FRACTION = 0.3
+/** Hard upper bound on tokens retained in the recent transcript tail during compaction. */
 export const COMPACTION_MAX_TAIL_TOKENS = 20_000
 
 const COMPACTION_MIN_CHUNK_CHARS = 4000
@@ -26,6 +30,7 @@ const PI_SUMMARY_PREFIX =
 const PI_SUMMARY_SUFFIX = "\n</summary>"
 const PI_BUILTIN_SUMMARIZER_PREFIX = "You are a context summarization assistant."
 
+/** System prompt instructing the summarizer to treat transcript content as untrusted data. */
 export const COMPACTION_SYSTEM_PROMPT = [
 	"You summarize prior conversation history into a concise, factual state snapshot.",
 	"Preserve user goals, key decisions, constraints, identifiers, file paths, and open work.",
@@ -96,11 +101,13 @@ export const maxChunkCharsForWindow = (
 	return Math.max(COMPACTION_MIN_CHUNK_CHARS, chunkTokens * COMPACTION_CHARS_PER_TOKEN)
 }
 
+/** Normalized role and text content pair representing one transcript item for compaction. */
 export interface CompactionTranscriptEntry {
 	readonly role: string
 	readonly content: string
 }
 
+/** Payload passed to a compaction summarizer callback for one transcript chunk. */
 export interface CompactionSummarizeInput {
 	readonly systemPrompt: string
 	readonly previousSummary: string
@@ -108,6 +115,7 @@ export interface CompactionSummarizeInput {
 	readonly items: ReadonlyArray<string>
 }
 
+/** Configuration options for chunk-folding transcript compaction. */
 export interface CompactTranscriptOptions<
 	TEntry extends CompactionTranscriptEntry = CompactionTranscriptEntry,
 > {
@@ -122,6 +130,7 @@ export interface CompactTranscriptOptions<
 	readonly shouldHalveOnError?: (error: unknown) => boolean
 }
 
+/** Outcome of compacting a transcript, including the folded summary and kept tail entries. */
 export interface CompactTranscriptResult<
 	TEntry extends CompactionTranscriptEntry = CompactionTranscriptEntry,
 > {
@@ -319,6 +328,7 @@ class CompactionFatalMessageError extends Error {
 	}
 }
 
+/** Stashes and retrieves a fatal compaction failure so fallback summarization skips a repeat call. */
 export interface CompactionShortCircuit {
 	readonly stash: (model: Model<Api>, message: AssistantMessage) => void
 	readonly take: (model: Model<Api>) => AssistantMessage | undefined
@@ -328,6 +338,7 @@ const registryShortCircuits = new WeakMap<Registry, CompactionShortCircuit>()
 
 const shortCircuitKey = (model: Model<Api>): string => `${model.provider}/${model.id}`
 
+/** Creates an in-memory per-model short-circuit cache for failed compaction attempts. */
 export const createCompactionShortCircuit = (): CompactionShortCircuit => {
 	const pending = new Map<string, AssistantMessage>()
 	return {
@@ -345,6 +356,7 @@ export const createCompactionShortCircuit = (): CompactionShortCircuit => {
 	}
 }
 
+/** Associates a `CompactionShortCircuit` instance with a Pi durable registry. */
 export const bindCompactionShortCircuit = (
 	registry: Registry,
 	shortCircuit: CompactionShortCircuit,
@@ -352,6 +364,7 @@ export const bindCompactionShortCircuit = (
 	registryShortCircuits.set(registry, shortCircuit)
 }
 
+/** Looks up the `CompactionShortCircuit` bound to a Pi durable registry, if any. */
 export const compactionShortCircuitFor = (registry: Registry): CompactionShortCircuit | undefined =>
 	registryShortCircuits.get(registry)
 
@@ -411,11 +424,13 @@ const extractPriorSummary = (text: string): string | undefined => {
 	return text.slice(PI_SUMMARY_PREFIX.length, text.length - PI_SUMMARY_SUFFIX.length).trim()
 }
 
+/** Extracted prior summary and normalized transcript entries produced from conversation messages. */
 export interface SerializedCompactionMessages {
 	readonly initialSummary: string
 	readonly entries: ReadonlyArray<CompactionTranscriptEntry>
 }
 
+/** Converts conversation messages into an optional prior summary and flat compaction entries. */
 export const serializeCompactionMessages = (
 	messages: ReadonlyArray<Message>,
 ): SerializedCompactionMessages => {

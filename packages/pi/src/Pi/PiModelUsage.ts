@@ -70,6 +70,7 @@ const failed = (
 
 // A terminal event is released only after its receipt is durable. Tool loops
 // cannot start another generation ahead of accounting for the previous one.
+/** Decorates a `MutableModels` registry to admit, price, and settle every model call before releasing terminal events. */
 export const recordModelRequests = (
 	models: MutableModels,
 	sessionId: string,

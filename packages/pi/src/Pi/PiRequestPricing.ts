@@ -16,6 +16,7 @@ const rate = (cost: Model<Api>["cost"]) => ({
 
 // Copy every rate before dispatch. Never retain a mutable catalog/model object
 // or recalculate an old request using the catalog available when it is read.
+/** Copies immutable per-million-token pricing rates and tiers for a model before request dispatch. */
 export const snapshotRequestPricing = (
 	model: Model<Api>,
 	evidence: ModelPriceEvidence,
@@ -64,6 +65,7 @@ const microUsd = (value: BigDecimal.BigDecimal): number | null => {
 	return BigDecimal.isGreaterThan(rounded, maxCost) ? null : BigDecimal.toNumberUnsafe(rounded)
 }
 
+/** Converts a provider-reported dollar cost into an integer micro-USD `ModelRequestCost`. */
 export const providerReportedCost = (reported: number): ModelRequestCost => {
 	const amount = validPrice(reported)
 		? microUsd(BigDecimal.multiply(BigDecimal.fromNumberUnsafe(reported), microPerDollar))
@@ -73,6 +75,7 @@ export const providerReportedCost = (reported: number): ModelRequestCost => {
 		: { type: "provider_reported", micro_usd: amount }
 }
 
+/** Calculates a request's settled cost in micro-USD from provider totals or a catalog pricing snapshot. */
 export const requestCost = (
 	pricing: ModelPricingSnapshot,
 	usage: Usage | null,
