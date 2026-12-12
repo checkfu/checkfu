@@ -17,8 +17,8 @@ import {
 	ResourceMetadata,
 	ReasoningEffort,
 } from "./AgentReads.ts"
-import { isOtherTool } from "../agent-draft.ts"
-import type { OtherTool } from "../agent-draft.ts"
+import { isOtherTool } from "../agent-tool-kinds.ts"
+import type { OtherTool } from "../agent-tool-kinds.ts"
 
 const isStoredOtherTool = (value: unknown): value is OtherTool =>
 	typeof value === "object" &&

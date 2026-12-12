@@ -109,7 +109,7 @@ const isTool = (value: unknown): value is AgentTool =>
 	typeof value === "object" && value !== null && "type" in value && typeof value.type === "string"
 // The API validates an agent's tools and the SDK types them. Reading them by kind only keeps a
 // kind the dashboard has no editor for readable, without shipping the SDK's tool schemas.
-export const ApiAgentTool = Schema.declare(isTool)
+const ApiAgentTool = Schema.declare(isTool)
 export const ReasoningEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"])
 export const ResourceMetadata = Schema.Record(Schema.String, Schema.String)
 export const Agent = Schema.Struct({

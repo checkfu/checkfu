@@ -14,6 +14,8 @@ import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { duplicateJsonMember } from "@checkfu/authoring/json-members"
 import { is, JsonObject } from "effect/Schema"
+import { isOtherTool } from "./agent-tool-kinds.ts"
+import type { OtherTool } from "./agent-tool-kinds.ts"
 
 export type Policy = "always_allow" | "always_ask" | "allow_read_only"
 
@@ -24,14 +26,6 @@ type StoredToolset = Extract<JsonAgent["tools"][number], { readonly type: "mcp_t
 type StoredCustomTool = Extract<JsonAgent["tools"][number], { readonly type: "custom" }>
 type OpenApiTool = Extract<AgentToolInput, { readonly type: "openapi_toolset" }>
 type BuiltinToolset = Extract<AgentToolInput, { readonly type: "agent_toolset" }>
-const EDITED_TOOL_TYPES = ["mcp_toolset", "custom", "openapi_toolset", "agent_toolset"] as const
-/** A tool kind the form has no editor for. It is kept exactly as saved. */
-export type OtherTool = Exclude<
-	AgentToolInput,
-	{ readonly type: (typeof EDITED_TOOL_TYPES)[number] }
->
-export const isOtherTool = (tool: { readonly type: string }): tool is OtherTool =>
-	!(EDITED_TOOL_TYPES as ReadonlyArray<string>).includes(tool.type)
 const otherToolKey = (tool: { readonly type: string }): string => tool.type
 
 const schemaText = (schema: unknown): string => JSON.stringify(schema, null, 2)

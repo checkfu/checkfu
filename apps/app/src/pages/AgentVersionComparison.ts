@@ -8,7 +8,6 @@ import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
-import { toolKey } from "../agent-draft.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import type { Agent } from "../effect-ui/AgentReads.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -46,6 +45,8 @@ type Setting = string | null | { readonly summary: string; readonly value: unkno
 const versionLabel = (id: string, version: number | undefined) =>
 	`${id} · ${version === undefined ? "current version" : `v${version}`}`
 
+const kindOf = (tool: { readonly type: string }): string => tool.type
+
 const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 	["Name", ({ name }) => name],
 	["Description", ({ description }) => description],
@@ -76,7 +77,7 @@ const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 							? "built-in tools"
 							: "name" in tool
 								? tool.name
-								: toolKey(tool),
+								: kindOf(tool),
 				)
 				.join(", "),
 			value: tools,
