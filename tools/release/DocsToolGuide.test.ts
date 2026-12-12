@@ -533,6 +533,7 @@ it("imports the Agent toolset shown in the Tools guide", async () => {
 							}),
 						},
 					}),
+					effect: "read",
 				},
 				expect.objectContaining({ name: "getCategory", method: "get", path: "/categories" }),
 			]),

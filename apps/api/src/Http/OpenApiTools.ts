@@ -206,13 +206,20 @@ const imported = (tool: ImportInput) =>
 						read.security,
 						base_url,
 					)
+		const { effectOf } = yield* Effect.promise(() => import("../OpenApi/OpenApiEffect.ts"))
 		return {
 			type: "openapi_toolset",
 			name: tool.name,
 			base_url,
 			source,
 			...(sign_in === undefined ? {} : { sign_in }),
-			operations: read.operations,
+			operations: read.operations.map((operation) => {
+				const flags = read.declared?.[operation.name]
+				return {
+					...operation,
+					effect: effectOf(operation.method, flags === undefined ? {} : { declared: flags }),
+				}
+			}),
 			...(tool.default_config === undefined ? {} : { default_config: tool.default_config }),
 			...(tool.configs === undefined ? {} : { configs: tool.configs }),
 		} satisfies OpenApiToolset
@@ -224,6 +231,7 @@ const supplied = (
 ) =>
 	Effect.gen(function* () {
 		yield* publicBaseUrl(tool.name, tool.base_url)
+		const { effectOf } = yield* Effect.promise(() => import("../OpenApi/OpenApiEffect.ts"))
 		const operations: Array<OpenApiOperation> = []
 		for (const operation of tool.operations) {
 			const typed: OpenApiOperation = { ...operation, input_schema: operation.input_schema ?? {} }
@@ -234,7 +242,11 @@ const supplied = (
 					`Operation "${operation.name}" of openapi_toolset "${tool.name}" cannot be called: ${problem}`,
 				)
 			}
-			operations.push({ ...typed, input_schema: inputEnvelope(typed) })
+			operations.push({
+				...typed,
+				input_schema: inputEnvelope(typed),
+				effect: effectOf(typed.method, typed),
+			})
 		}
 		const source =
 			stored?.base_url === tool.base_url &&

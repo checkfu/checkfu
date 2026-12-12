@@ -307,6 +307,11 @@
 										},
 										"output_schema": {
 											"type": "object"
+										},
+										"effect": {
+											"type": "string",
+											"enum": ["read", "write", "destructive"],
+											"description": "What a call does: read state, add or change it, or possibly remove or overwrite it. The HTTP method decides, and the document can only make it stricter. With no permission_policy a read runs without asking."
 										}
 									},
 									"required": ["name", "description", "method", "path", "parameters"],
@@ -668,7 +673,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation."
 							},
 							"configs": {
 								"type": "array",
@@ -804,7 +809,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation."
 							},
 							"configs": {
 								"type": "array",
@@ -940,7 +945,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
+								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation."
 							},
 							"configs": {
 								"type": "array",

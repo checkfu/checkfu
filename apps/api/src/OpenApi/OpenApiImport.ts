@@ -226,6 +226,7 @@ const selects = (selection: OpenApiSelection, name: string, tags: ReadonlyArray<
 	(selection.tags?.some((tag) => tags.includes(tag)) ?? false)
 
 const MAX_SECURITY_EXCERPT_LENGTH = 64 * 1024
+const MAX_DECLARED_FLAGS = 8
 
 // The parts of the document that describe sign-in, with the toolset's base_url as its one server.
 const securityExcerpt = (
@@ -608,6 +609,7 @@ export const importOpenApi = (
 		let used = 2
 		const operations: Array<OpenApiOperation> = []
 		const skipped: Array<OpenApiImported["skipped"][number]> = []
+		const declared: Record<string, Record<string, boolean>> = {}
 		const skip = (method: HttpMethod, path: string, reason: string) => {
 			if (skipped.length < MAX_SKIPPED) {
 				skipped.push({ method, path: truncate(path, 200), reason })
@@ -702,12 +704,22 @@ export const importOpenApi = (
 				return yield* tooLarge()
 			}
 			operations.push(compiled.operation)
+			const flags = Object.entries(operation)
+				.filter(
+					(entry): entry is [string, boolean] =>
+						entry[0].startsWith("x-") && entry[0].length <= 64 && typeof entry[1] === "boolean",
+				)
+				.slice(0, MAX_DECLARED_FLAGS)
+			if (flags.length > 0) {
+				declared[name] = Object.fromEntries(flags)
+			}
 		}
 
 		const security = base_url === undefined ? undefined : securityExcerpt(root, base_url)
 		return {
 			...(base_url === undefined ? {} : { base_url }),
 			...(security === undefined ? {} : { security }),
+			...(Object.keys(declared).length === 0 ? {} : { declared }),
 			operations,
 			skipped,
 		}

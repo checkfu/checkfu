@@ -441,6 +441,12 @@ export const OpenApiParameter = Schema.Struct({
 })
 export type OpenApiParameter = typeof OpenApiParameter.Type
 
+export const OpenApiEffect = Schema.Literals(["read", "write", "destructive"]).annotate({
+	description:
+		"What a call does: read state, add or change it, or possibly remove or overwrite it. The HTTP method decides, and the document can only make it stricter. With no permission_policy a read runs without asking.",
+})
+export type OpenApiEffect = typeof OpenApiEffect.Type
+
 export const OpenApiOperation = Schema.Struct({
 	name: OpenApiOperationName,
 	description: Schema.String.check(Schema.isMaxLength(MAX_OPENAPI_DESCRIPTION_LENGTH)),
@@ -458,6 +464,7 @@ export const OpenApiOperation = Schema.Struct({
 	),
 	input_schema: Schema.JsonObject,
 	output_schema: Schema.optionalKey(Schema.JsonObject),
+	effect: Schema.optionalKey(OpenApiEffect),
 }).annotate({
 	description:
 		"One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>.",
@@ -575,7 +582,7 @@ export const OpenApiToolset = Schema.Struct({
 	),
 	default_config: McpToolset.fields.default_config.annotate({
 		description:
-			"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
+			"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled by default. With no permission_policy, an operation whose effect is read runs without asking and every other operation requires confirmation.",
 	}),
 	configs: McpToolset.fields.configs,
 })

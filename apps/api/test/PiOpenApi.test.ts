@@ -1222,6 +1222,47 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		})
 	})
 
+	it("runs a read without asking by default and asks before everything else", () => {
+		const [base] = toolset().operations
+		const labelled = (name: string, effect?: "read" | "write" | "destructive") => ({
+			...base!,
+			name,
+			...(effect === undefined ? {} : { effect }),
+		})
+		const operations = [
+			labelled("getInvoice", "read"),
+			labelled("startExport", "write"),
+			labelled("purgeInvoices", "destructive"),
+			labelled("unlabelled"),
+		]
+		const decision = (tools: OpenApiToolset, name: string) => {
+			const current = session({ tools: [tools] })
+			current.mcp.extensions()
+			return gateDecision({ name: `mcp__billing__${name}` }, current.mcp.toolOf)
+		}
+		expect(decision(toolset({ operations }), "getInvoice")).toEqual({ kind: "run" })
+		for (const name of ["startExport", "purgeInvoices", "unlabelled"]) {
+			expect(decision(toolset({ operations }), name), name).toMatchObject({
+				kind: "ask",
+				permissionSource: "default",
+			})
+		}
+		const asking = { permission_policy: { type: "always_ask" } } as const
+		expect(decision(toolset({ operations, default_config: asking }), "getInvoice")).toMatchObject({
+			kind: "ask",
+		})
+		expect(
+			decision(toolset({ operations, configs: [{ name: "getInvoice", ...asking }] }), "getInvoice"),
+		).toMatchObject({ kind: "ask", permissionSource: "configured" })
+		const readOnly = { permission_policy: { type: "allow_read_only" } } as const
+		expect(
+			decision(toolset({ operations, default_config: readOnly }), "startExport"),
+		).toMatchObject({ kind: "ask", permissionSource: "method" })
+		expect(decision(toolset({ operations, default_config: readOnly }), "unlabelled")).toEqual({
+			kind: "run",
+		})
+	})
+
 	it("runs a GET operation and asks before a POST one under allow_read_only", () => {
 		const post = {
 			...toolset().operations[0]!,

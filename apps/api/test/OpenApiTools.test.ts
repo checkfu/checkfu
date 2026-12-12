@@ -197,6 +197,55 @@ paths:
 		expect(headers.get("accept")).toContain("application/yaml")
 	})
 
+	it("labels each operation's effect by method, and lets the document or caller only tighten it", async () => {
+		const responses = { "200": { description: "ok" } }
+		const document = {
+			openapi: "3.1.0",
+			info: { title: "Billing", version: "1" },
+			servers: [{ url: "https://billing.example.com/v1" }],
+			paths: {
+				"/invoices": {
+					get: { operationId: "listInvoices", responses },
+					post: { operationId: "createInvoice", "x-openai-isConsequential": false, responses },
+					delete: { operationId: "purgeInvoices", responses },
+				},
+				"/exports": {
+					get: { operationId: "startExport", "x-openai-isConsequential": true, responses },
+				},
+			},
+		}
+		const exit = await run([{ type: "openapi_toolset", name: "billing", document }])
+		if (!Exit.isSuccess(exit) || exit.value[0]?.type !== "openapi_toolset") {
+			return expect.unreachable(JSON.stringify(exit))
+		}
+		const [imported] = exit.value
+		expect(
+			Object.fromEntries(imported.operations.map(({ name, effect }) => [name, effect])),
+		).toEqual({
+			listInvoices: "read",
+			createInvoice: "write",
+			purgeInvoices: "destructive",
+			startExport: "write",
+		})
+		const relabelled = await run([
+			{
+				...imported,
+				operations: imported.operations.map(({ effect: _, ...operation }) =>
+					operation.name === "startExport" ? operation : { ...operation, effect: "read" as const },
+				),
+			},
+		])
+		const { source: _, ...resupplied } = imported
+		expect(Exit.isSuccess(relabelled) && relabelled.value).toEqual([
+			{
+				...resupplied,
+				operations: imported.operations.map((operation) =>
+					operation.name === "startExport" ? { ...operation, effect: "read" } : operation,
+				),
+			},
+		])
+	})
+
 	it("saves the reviewed operations even if the remote document changes before saving", async () => {
 		const input = {
 			type: "openapi_toolset",

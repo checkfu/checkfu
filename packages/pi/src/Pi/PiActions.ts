@@ -117,14 +117,22 @@ export const mcpPermission = (
 		return null
 	}
 	const policy = named?.permission_policy?.type ?? defaults?.permission_policy?.type
-	if (policy === "allow_read_only") {
-		if (toolset.type === "openapi_toolset") {
-			const method = toolset.operations.find((operation) => operation.name === tool.name)?.method
-			return {
-				permission: method === "get" || method === "head" ? "allow" : "ask",
-				source: "method",
-			}
+	if (
+		toolset.type === "openapi_toolset" &&
+		(policy === undefined || policy === "allow_read_only")
+	) {
+		const operation = toolset.operations.find((operation) => operation.name === tool.name)
+		const reads =
+			policy === undefined
+				? operation?.effect === "read"
+				: (operation?.method === "get" || operation?.method === "head") &&
+					(operation.effect ?? "read") === "read"
+		return {
+			permission: reads ? "allow" : "ask",
+			source: policy === undefined && !reads ? "default" : "method",
 		}
+	}
+	if (policy === "allow_read_only") {
 		return {
 			permission: tool.annotations?.readOnlyHint === true ? "allow" : "ask",
 			source: "annotation",
