@@ -671,6 +671,57 @@
 					}
 				}
 			},
+			"DELETE /v1/oauth_clients/{oauth_client_id}": {
+				"operationId": "oauth_clients.delete",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "oauth_client_id",
+						"required": true,
+						"schemaHash": "f1ec74e726f88e2c852ccb631cac120ae92bf409b513f22df2d9f1a570af5d88"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["id", "type"],
+						"requiredFields": ["id", "type"],
+						"schemaHash": "c1081912eb8267678c3833e7d6e27bc87d2d5b7c6f495ef1228745908f0e7873"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"DELETE /v1/provider_credentials/{credential_id}": {
 				"operationId": "provider_credentials.delete",
 				"parameters": [
@@ -4752,6 +4803,120 @@
 						"fields": ["id", "type"],
 						"requiredFields": ["id", "type"],
 						"schemaHash": "47247928abc8ca7b0e2481b2994fd99bec2984df947b9a925e96793ad1ee5d89"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/oauth_clients": {
+				"operationId": "oauth_clients.list",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "74eb13ad85dbf8d53fe579187c2182378542b1a7b4263439a16a072037785837"
+					},
+					{
+						"in": "query",
+						"name": "service",
+						"required": false,
+						"schemaHash": "315a93fa9a5316fbdcc167941ff2134823b87abc06266931d1186828eb454e02"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "5720f8a53416c7a3438cb2bdcb0609a1c88eb7116328cee829e25ed8420613f9"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/oauth_clients/{oauth_client_id}": {
+				"operationId": "oauth_clients.get",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "oauth_client_id",
+						"required": true,
+						"schemaHash": "f1ec74e726f88e2c852ccb631cac120ae92bf409b513f22df2d9f1a570af5d88"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "790d7b1f9901d7e321e147dbae1157d7d854491d6219f94df01a1d4e6e68e7c6"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11122,6 +11287,153 @@
 					}
 				}
 			},
+			"POST /v1/oauth_clients": {
+				"operationId": "oauth_clients.create",
+				"parameters": [
+					{
+						"in": "header",
+						"name": "idempotency-key",
+						"required": false,
+						"schemaHash": "f3f55644a1b740d58312d518c5505860871f5ac74401c55b509e480d9ac44f21"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": [
+						"client_id",
+						"client_secret",
+						"display_name",
+						"metadata",
+						"scopes",
+						"service",
+						"settings"
+					],
+					"requiredFields": ["client_id", "service"],
+					"schemaHash": "05315a6ed881a58cf42e1f0fd605da6f0683f016f44c3be6d0af2fa0caa0a2d9"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "790d7b1f9901d7e321e147dbae1157d7d854491d6219f94df01a1d4e6e68e7c6"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"POST /v1/oauth_clients/{oauth_client_id}": {
+				"operationId": "oauth_clients.update",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "oauth_client_id",
+						"required": true,
+						"schemaHash": "f1ec74e726f88e2c852ccb631cac120ae92bf409b513f22df2d9f1a570af5d88"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": [
+						"client_id",
+						"client_secret",
+						"display_name",
+						"metadata",
+						"scopes",
+						"settings"
+					],
+					"requiredFields": [],
+					"schemaHash": "f1abcae9b7c94c8565755d39bcafbee803aca25c639fa71e128693248370f723"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "790d7b1f9901d7e321e147dbae1157d7d854491d6219f94df01a1d4e6e68e7c6"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/provider_credentials": {
 				"operationId": "provider_credentials.create",
 				"parameters": [
@@ -14595,6 +14907,35 @@
 				"required": [],
 				"schemaHash": "c86bbcb92ebfc4f3f7c6b35102e8e2cd339187babd951cf72a62ce6b2ebdda2d"
 			},
+			"OAuthClient": {
+				"fields": [
+					"client_id",
+					"created_at",
+					"display_name",
+					"id",
+					"metadata",
+					"redirect_uri",
+					"scopes",
+					"service",
+					"settings",
+					"type",
+					"updated_at"
+				],
+				"required": [
+					"client_id",
+					"created_at",
+					"display_name",
+					"id",
+					"metadata",
+					"redirect_uri",
+					"scopes",
+					"service",
+					"settings",
+					"type",
+					"updated_at"
+				],
+				"schemaHash": "c2144e08d994ee4ef82bafe106b9c73f14465c030bb25ab01a91f688ce8400da"
+			},
 			"OAuthVaultCredential": {
 				"fields": [
 					"archived_at",
@@ -15619,6 +15960,12 @@
 					"NotFoundError",
 					"NotionWebhookEvents",
 					"NpmPackage",
+					"OAuthClient",
+					"OAuthClientDeleted",
+					"OAuthClientId",
+					"OAuthClientScopes",
+					"OAuthClientService",
+					"OAuthClientSettings",
 					"OpenApiBaseUrl",
 					"OpenApiDocumentSha256",
 					"OpenApiDocumentUrl",
@@ -16034,6 +16381,12 @@
 					"ModelRequestCost",
 					"ModelUsage",
 					"NormalizeApiUrlOptions",
+					"OAuthClient",
+					"OauthClientCreateParams",
+					"OAuthClientDeleted",
+					"OAuthClientId",
+					"OauthClientListParams",
+					"OauthClientUpdateParams",
 					"Op",
 					"OpenApiEffect",
 					"OpenApiMethod",
@@ -16256,6 +16609,7 @@
 					"CreateMcpEventSubscriptionBody",
 					"CreateMemoryBody",
 					"CreateMemoryStoreBody",
+					"CreateOAuthClientBody",
 					"CreateProviderCredentialBody",
 					"CreateSessionBody",
 					"CreateSessionResource",
@@ -16301,6 +16655,7 @@
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
 					"ListMemoryStoresResponse",
+					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
 					"ListSessionEventsResponse",
 					"ListSessionsResponse",
@@ -16373,6 +16728,7 @@
 					"UpdateInboundBindingBody",
 					"UpdateMemoryBody",
 					"UpdateMemoryStoreBody",
+					"UpdateOAuthClientBody",
 					"UpdateProviderCredentialBody",
 					"UpdateSessionBody",
 					"UpdateSessionResourceBody",
@@ -16439,6 +16795,7 @@
 					"CreateEnvironmentBody",
 					"CreateInboundChannel",
 					"CreateMcpEventSubscriptionBody",
+					"CreateOAuthClientBody",
 					"CreateProviderCredentialBody",
 					"CreateSessionBody",
 					"CreateSessionResource",
@@ -16476,6 +16833,7 @@
 					"ListCredentialsResponse",
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
+					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
 					"ListSessionEventsResponse",
 					"ListSessionsResponse",
@@ -16518,6 +16876,7 @@
 					"UpdateCredentialBody",
 					"UpdateEnvironmentBody",
 					"UpdateInboundBindingBody",
+					"UpdateOAuthClientBody",
 					"UpdateProviderCredentialBody",
 					"UpdateSessionBody",
 					"UpdateVaultBody",
@@ -16599,6 +16958,7 @@
 					"CreateMcpEventSubscriptionBody",
 					"CreateMemoryBody",
 					"CreateMemoryStoreBody",
+					"CreateOAuthClientBody",
 					"CreateProviderCredentialBody",
 					"CreateSessionBody",
 					"CreateSessionResource",
@@ -16644,6 +17004,7 @@
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
 					"ListMemoryStoresResponse",
+					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
 					"ListSessionEventsResponse",
 					"ListSessionsResponse",
@@ -16716,6 +17077,7 @@
 					"UpdateInboundBindingBody",
 					"UpdateMemoryBody",
 					"UpdateMemoryStoreBody",
+					"UpdateOAuthClientBody",
 					"UpdateProviderCredentialBody",
 					"UpdateSessionBody",
 					"UpdateSessionResourceBody",
@@ -16782,6 +17144,7 @@
 					"CreateEnvironmentBody",
 					"CreateInboundChannel",
 					"CreateMcpEventSubscriptionBody",
+					"CreateOAuthClientBody",
 					"CreateProviderCredentialBody",
 					"CreateSessionBody",
 					"CreateSessionResource",
@@ -16819,6 +17182,7 @@
 					"ListCredentialsResponse",
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
+					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
 					"ListSessionEventsResponse",
 					"ListSessionsResponse",
@@ -16861,6 +17225,7 @@
 					"UpdateCredentialBody",
 					"UpdateEnvironmentBody",
 					"UpdateInboundBindingBody",
+					"UpdateOAuthClientBody",
 					"UpdateProviderCredentialBody",
 					"UpdateSessionBody",
 					"UpdateVaultBody",
@@ -17353,6 +17718,12 @@
 					"NotFoundError",
 					"NotionWebhookEvents",
 					"NpmPackage",
+					"OAuthClient",
+					"OAuthClientDeleted",
+					"OAuthClientId",
+					"OAuthClientScopes",
+					"OAuthClientService",
+					"OAuthClientSettings",
 					"OpenApiBaseUrl",
 					"OpenApiDocumentSha256",
 					"OpenApiDocumentUrl",
@@ -17729,6 +18100,12 @@
 					"ModelRequestCost",
 					"ModelUsage",
 					"NormalizeApiUrlOptions",
+					"OAuthClient",
+					"OauthClientCreateParams",
+					"OAuthClientDeleted",
+					"OAuthClientId",
+					"OauthClientListParams",
+					"OauthClientUpdateParams",
 					"Op",
 					"OpenApiEffect",
 					"OpenApiMethod",
@@ -18474,6 +18851,12 @@
 					"NonNegativeInt",
 					"NotionWebhookEvents",
 					"NpmPackage",
+					"OAuthClient",
+					"OAuthClientDeleted",
+					"OAuthClientId",
+					"OAuthClientScopes",
+					"OAuthClientService",
+					"OAuthClientSettings",
 					"OpenApiBaseUrl",
 					"OpenApiDocumentSha256",
 					"OpenApiDocumentUrl",
@@ -18709,6 +19092,9 @@
 					"MemoryStoreSnapshot",
 					"ModelRequestCost",
 					"ModelUsage",
+					"OAuthClient",
+					"OAuthClientDeleted",
+					"OAuthClientId",
 					"OpenApiEffect",
 					"OpenApiMethod",
 					"OpenApiOperation",
@@ -19424,6 +19810,31 @@
 			"models.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/models/{model_id}",
+				"kind": "unary"
+			},
+			"oauthClients.create": {
+				"httpMethod": "POST",
+				"path": "/v1/oauth_clients",
+				"kind": "unary"
+			},
+			"oauthClients.delete": {
+				"httpMethod": "DELETE",
+				"path": "/v1/oauth_clients/{oauth_client_id}",
+				"kind": "unary"
+			},
+			"oauthClients.list": {
+				"httpMethod": "GET",
+				"path": "/v1/oauth_clients",
+				"kind": "paginated"
+			},
+			"oauthClients.retrieve": {
+				"httpMethod": "GET",
+				"path": "/v1/oauth_clients/{oauth_client_id}",
+				"kind": "unary"
+			},
+			"oauthClients.update": {
+				"httpMethod": "POST",
+				"path": "/v1/oauth_clients/{oauth_client_id}",
 				"kind": "unary"
 			},
 			"providerCredentials.create": {
@@ -22989,6 +23400,149 @@
 				}
 			]
 		},
+		"checkfu oauth-clients": {
+			"command": "checkfu oauth-clients",
+			"args": [],
+			"flags": []
+		},
+		"checkfu oauth-clients create": {
+			"command": "checkfu oauth-clients create",
+			"args": [],
+			"flags": [
+				{
+					"name": "client-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "display-name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "idempotency-key",
+					"aliases": [],
+					"required": false,
+					"type": "KEY"
+				},
+				{
+					"name": "metadata",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "scopes",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "service",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "settings",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				}
+			]
+		},
+		"checkfu oauth-clients delete": {
+			"command": "checkfu oauth-clients delete",
+			"args": [],
+			"flags": [
+				{
+					"name": "oauth-client-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu oauth-clients list": {
+			"command": "checkfu oauth-clients list",
+			"args": [],
+			"flags": [
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "service",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu oauth-clients retrieve": {
+			"command": "checkfu oauth-clients retrieve",
+			"args": [],
+			"flags": [
+				{
+					"name": "oauth-client-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu oauth-clients update": {
+			"command": "checkfu oauth-clients update",
+			"args": [],
+			"flags": [
+				{
+					"name": "client-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "display-name",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "metadata",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "oauth-client-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "scopes",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "settings",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				}
+			]
+		},
 		"checkfu provider-credentials": {
 			"command": "checkfu provider-credentials",
 			"args": [],
@@ -25497,6 +26051,27 @@
 			"models_listModels": {
 				"method": "GET",
 				"path": "/v1/models",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"oauthClients_deleteOAuthClient": {
+				"method": "DELETE",
+				"path": "/v1/oauth_clients/{oauth_client_id}",
+				"readOnly": false,
+				"idempotent": true,
+				"destructive": true
+			},
+			"oauthClients_getOAuthClient": {
+				"method": "GET",
+				"path": "/v1/oauth_clients/{oauth_client_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"oauthClients_listOAuthClients": {
+				"method": "GET",
+				"path": "/v1/oauth_clients",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false

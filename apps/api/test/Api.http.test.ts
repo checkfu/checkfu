@@ -875,6 +875,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/memory_stores/{memory_store_id}/memories/{memory_id}",
 						"/v1/models",
 						"/v1/models/{model_id}",
+						"/v1/oauth_clients",
+						"/v1/oauth_clients/{oauth_client_id}",
 						"/v1/provider_credentials",
 						"/v1/provider_credentials/{credential_id}",
 						"/v1/sessions",

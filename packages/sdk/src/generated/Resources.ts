@@ -983,6 +983,46 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"models", "get">,
 		EndpointJsonBody<"models", "get">
 	>
+	readonly "oauthClients.create": OperationShape<
+		EndpointParams<"oauth_clients", "create">,
+		EndpointQuery<"oauth_clients", "create">,
+		RequestBody<"oauth_clients", "create">,
+		EndpointSuccess<"oauth_clients", "create">,
+		EndpointJsonSuccess<"oauth_clients", "create">,
+		EndpointJsonBody<"oauth_clients", "create">
+	>
+	readonly "oauthClients.delete": OperationShape<
+		EndpointParams<"oauth_clients", "delete">,
+		EndpointQuery<"oauth_clients", "delete">,
+		RequestBody<"oauth_clients", "delete">,
+		EndpointSuccess<"oauth_clients", "delete">,
+		EndpointJsonSuccess<"oauth_clients", "delete">,
+		EndpointJsonBody<"oauth_clients", "delete">
+	>
+	readonly "oauthClients.list": OperationShape<
+		EndpointParams<"oauth_clients", "list">,
+		RelaxOptionalProps<EndpointQuery<"oauth_clients", "list">>,
+		RequestBody<"oauth_clients", "list">,
+		EndpointSuccess<"oauth_clients", "list">,
+		EndpointJsonSuccess<"oauth_clients", "list">,
+		EndpointJsonBody<"oauth_clients", "list">
+	>
+	readonly "oauthClients.retrieve": OperationShape<
+		EndpointParams<"oauth_clients", "get">,
+		EndpointQuery<"oauth_clients", "get">,
+		RequestBody<"oauth_clients", "get">,
+		EndpointSuccess<"oauth_clients", "get">,
+		EndpointJsonSuccess<"oauth_clients", "get">,
+		EndpointJsonBody<"oauth_clients", "get">
+	>
+	readonly "oauthClients.update": OperationShape<
+		EndpointParams<"oauth_clients", "update">,
+		EndpointQuery<"oauth_clients", "update">,
+		RequestBody<"oauth_clients", "update">,
+		EndpointSuccess<"oauth_clients", "update">,
+		EndpointJsonSuccess<"oauth_clients", "update">,
+		EndpointJsonBody<"oauth_clients", "update">
+	>
 	readonly "providerCredentials.create": OperationShape<
 		EndpointParams<"provider_credentials", "create">,
 		EndpointQuery<"provider_credentials", "create">,
@@ -6959,6 +6999,240 @@ export class EffectModelsResource {
 	}
 }
 
+export class EffectOauthClientsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Register your app's own OAuth client for a catalog service. Connect pages then offer end users sign-in with the service, and save the tokens in their vault. A workspace holds one OAuth client per service; a second is refused with 409. The client secret is never returned. */
+	create(
+		params: RequestBody<"oauth_clients", "create">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"oauth_clients", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"oauth_clients", "create">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"oauth_clients", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"oauth_clients", "create">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"oauth_clients", "create">
+		| WithResponse<EndpointSuccess<"oauth_clients", "create">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.oauthClients.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.oauth_clients.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: requestPayload("oauth_clients", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "oauth_clients", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Delete an OAuth client and erase its client secret. Connect pages stop offering sign-in with its service. The ID is never reused. Sending the delete again is safe. */
+	delete(
+		oauthClientId: PathParam<"oauth_clients", "delete", "oauth_client_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"oauth_clients", "delete">>, CheckfuSdkError>
+	delete(
+		oauthClientId: PathParam<"oauth_clients", "delete", "oauth_client_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"oauth_clients", "delete">, CheckfuSdkError>
+	delete(
+		oauthClientId: PathParam<"oauth_clients", "delete", "oauth_client_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"oauth_clients", "delete">
+		| WithResponse<EndpointSuccess<"oauth_clients", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("oauth_clients", "delete", { oauth_client_id: oauthClientId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("oauthClients.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.oauthClients.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.oauth_clients.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List OAuth clients, newest first. Deleted clients are left out. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"oauth_clients", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"oauth_clients", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"oauth_clients", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"oauth_clients", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"oauth_clients", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"oauth_clients", "list">
+		| WithResponse<EndpointSuccess<"oauth_clients", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("oauthClients.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.oauthClients.list", "idempotent", options, () =>
+					this.#runtime.raw.oauth_clients.list({
+						query: {
+							...(params?.["service"] === undefined ? {} : { service: params["service"] }),
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List OAuth clients, newest first. Deleted clients are left out. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"oauth_clients", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"oauth_clients", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List OAuth clients, newest first. Deleted clients are left out. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"oauth_clients", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"oauth_clients", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve an OAuth client by ID. Its client secret is never returned. */
+	retrieve(
+		oauthClientId: PathParam<"oauth_clients", "get", "oauth_client_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"oauth_clients", "get">>, CheckfuSdkError>
+	retrieve(
+		oauthClientId: PathParam<"oauth_clients", "get", "oauth_client_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"oauth_clients", "get">, CheckfuSdkError>
+	retrieve(
+		oauthClientId: PathParam<"oauth_clients", "get", "oauth_client_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"oauth_clients", "get"> | WithResponse<EndpointSuccess<"oauth_clients", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("oauth_clients", "get", { oauth_client_id: oauthClientId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("oauthClients.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.oauthClients.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.oauth_clients.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Change an OAuth client's ID, settings, scopes, name or metadata, or rotate its client secret. The service cannot change. New sign-ins use the change; credentials already saved keep refreshing with the client they were signed in with. */
+	update(
+		oauthClientId: PathParam<"oauth_clients", "update", "oauth_client_id">,
+		params: RequestBody<"oauth_clients", "update">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"oauth_clients", "update">>, CheckfuSdkError>
+	update(
+		oauthClientId: PathParam<"oauth_clients", "update", "oauth_client_id">,
+		params: RequestBody<"oauth_clients", "update">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"oauth_clients", "update">, CheckfuSdkError>
+	update(
+		oauthClientId: PathParam<"oauth_clients", "update", "oauth_client_id">,
+		params: RequestBody<"oauth_clients", "update">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"oauth_clients", "update">
+		| WithResponse<EndpointSuccess<"oauth_clients", "update">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("oauth_clients", "update", { oauth_client_id: oauthClientId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("oauthClients.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.oauthClients.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.oauth_clients.update({
+									params: pathParams,
+									payload: requestPayload("oauth_clients", "update", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "oauth_clients", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectProviderCredentialsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -10221,6 +10495,7 @@ export class EffectResources {
 	readonly inboundChannels: EffectInboundChannelsResource
 	readonly memoryStores: EffectMemoryStoresResource
 	readonly models: EffectModelsResource
+	readonly oauthClients: EffectOauthClientsResource
 	readonly providerCredentials: EffectProviderCredentialsResource
 	readonly sessions: EffectSessionsResource
 	readonly usage: EffectUsageResource
@@ -10244,6 +10519,7 @@ export class EffectResources {
 		this.inboundChannels = new EffectInboundChannelsResource(runtime)
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
 		this.models = new EffectModelsResource(runtime)
+		this.oauthClients = new EffectOauthClientsResource(runtime)
 		this.providerCredentials = new EffectProviderCredentialsResource(runtime)
 		this.sessions = new EffectSessionsResource(runtime)
 		this.usage = new EffectUsageResource(runtime)
@@ -12132,6 +12408,91 @@ export class ModelsResource {
 	}
 }
 
+export class OauthClientsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Register your app's own OAuth client for a catalog service. Connect pages then offer end users sign-in with the service, and save the tokens in their vault. A workspace holds one OAuth client per service; a second is refused with 409. The client secret is never returned. */
+	create(
+		params: RequestBody<"oauth_clients", "create">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"oauth_clients", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectOauthClientsResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Delete an OAuth client and erase its client secret. Connect pages stop offering sign-in with its service. The ID is never reused. Sending the delete again is safe. */
+	delete(
+		oauthClientId: PathParam<"oauth_clients", "delete", "oauth_client_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"oauth_clients", "delete">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectOauthClientsResource(effectRuntime).delete(oauthClientId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List OAuth clients, newest first. Deleted clients are left out. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"oauth_clients", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"oauth_clients", "list">>>,
+		ItemOf<EndpointJsonSuccess<"oauth_clients", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectOauthClientsResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Retrieve an OAuth client by ID. Its client secret is never returned. */
+	retrieve(
+		oauthClientId: PathParam<"oauth_clients", "get", "oauth_client_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"oauth_clients", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectOauthClientsResource(effectRuntime).retrieve(oauthClientId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Change an OAuth client's ID, settings, scopes, name or metadata, or rotate its client secret. The service cannot change. New sign-ins use the change; credentials already saved keep refreshing with the client they were signed in with. */
+	update(
+		oauthClientId: PathParam<"oauth_clients", "update", "oauth_client_id">,
+		params: RequestBody<"oauth_clients", "update">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"oauth_clients", "update">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectOauthClientsResource(effectRuntime).update(oauthClientId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
 export class ProviderCredentialsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -13294,6 +13655,7 @@ export class PromiseResources {
 	readonly inboundChannels: InboundChannelsResource
 	readonly memoryStores: MemoryStoresResource
 	readonly models: ModelsResource
+	readonly oauthClients: OauthClientsResource
 	readonly providerCredentials: ProviderCredentialsResource
 	readonly sessions: SessionsResource
 	readonly usage: UsageResource
@@ -13317,6 +13679,7 @@ export class PromiseResources {
 		this.inboundChannels = new InboundChannelsResource(runtime)
 		this.memoryStores = new MemoryStoresResource(runtime)
 		this.models = new ModelsResource(runtime)
+		this.oauthClients = new OauthClientsResource(runtime)
 		this.providerCredentials = new ProviderCredentialsResource(runtime)
 		this.sessions = new SessionsResource(runtime)
 		this.usage = new UsageResource(runtime)

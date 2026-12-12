@@ -6,6 +6,7 @@ import { TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
 import { CustodyCipherLive, vaultEncryptionEnv } from "../Connection/CustodyCipherLive.ts"
 import { mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
+import { OAUTH_CLIENT_REGISTRY } from "../Connection/OAuthClientRegistry.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { makeCloudflareDecisionGateway } from "../Judgment/CloudflareDecision.ts"
@@ -74,6 +75,22 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.orDie(providerCredentials().dispatchWorkflowModel(...args)),
 			cloudflareDecisionAvailable: () => decisionGateway.available,
 			dispatchCloudflareDecision: decisionGateway.dispatch,
+			listOAuthClients: (...args) =>
+				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).listOAuthClients(...args)),
+			getOAuthClient: (...args) =>
+				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).getOAuthClient(...args)),
+			createOAuthClient: (...args) =>
+				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).createOAuthClient(...args)),
+			updateOAuthClient: (...args) =>
+				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).updateOAuthClient(...args)),
+			deleteOAuthClient: (...args) =>
+				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).deleteOAuthClient(...args)),
+			oauthClientForService: (...args) =>
+				Effect.orDie(connection(OAUTH_CLIENT_REGISTRY).oauthClientForService(...args)),
+			beginConnectSignIn: (vaultId, attempt) =>
+				Effect.orDie(connection(vaultId).beginConnectSignIn(attempt)),
+			takeConnectSignIn: (vaultId, id, nonce) =>
+				Effect.orDie(connection(vaultId).takeConnectSignIn(id, nonce)),
 			startMcpAuthorization: (vaultId, request) =>
 				Effect.orDie(connection(vaultId).startMcpAuthorization(request)),
 			stageMcpAuthorization: (vaultId, ...args) =>

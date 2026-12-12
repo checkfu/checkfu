@@ -10,6 +10,9 @@ export interface ApiSignIn {
 	readonly name: string
 	readonly auth: CredentialAuth
 	readonly api: ApiAuthorization
+	readonly scopes: ReadonlyArray<string>
+	readonly separator: string
+	readonly lifetime: number | null
 }
 
 export const apiSignIn = (
@@ -25,7 +28,8 @@ export const apiSignIn = (
 			(candidate) =>
 				candidate.ready &&
 				candidate.send.headers === undefined &&
-				candidate.scopeSeparator === " " &&
+				(candidate.scopeSeparator === " " || candidate.scopeSeparator === ",") &&
+				candidate.refresh?.includeRedirectUri !== true &&
 				(candidate.refresh?.url === undefined || candidate.refresh.url === candidate.tokenUrl),
 		)
 		if (option === undefined || !option.ready) {
@@ -51,6 +55,9 @@ export const apiSignIn = (
 				scope: oauthScopes(option.scopes.join(" ")).join(" "),
 				params: option.authorizationParams,
 			},
+			scopes: option.scopes,
+			separator: option.scopeSeparator,
+			lifetime: option.refresh?.defaultLifetimeSeconds ?? null,
 		}
 	} catch {
 		return null

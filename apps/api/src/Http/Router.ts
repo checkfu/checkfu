@@ -59,6 +59,7 @@ import { CatalogLive } from "./CatalogHandlers.ts"
 import { ConnectPagesLive } from "./ConnectSessionsHandlers.ts"
 import { ModelsLive } from "./ModelsHandlers.ts"
 import { ProviderCredentialsLive } from "./ProviderCredentialsHandlers.ts"
+import { OAuthClientsLive } from "./OAuthClientsHandlers.ts"
 import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
 import { SessionsLive } from "./SessionsHandlers.ts"
 import { VaultsLive } from "./VaultsHandlers.ts"
@@ -116,6 +117,7 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	ModelsLive,
 	CatalogLive,
 	ProviderCredentialsLive,
+	OAuthClientsLive,
 	InboundBindingsLive,
 	InboundChannelsHandlersLive,
 	InboundDeliveriesLive,

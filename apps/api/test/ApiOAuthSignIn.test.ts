@@ -117,8 +117,13 @@ describe("API sign-in for a catalog service", () => {
 				scope: "",
 				params: {},
 			},
+			scopes: [],
+			separator: " ",
+			lifetime: null,
 		})
 		expect(apiSignIn("no-such-service", {})).toBeNull()
+		expect(apiSignIn("gitlab", {})).toBeNull()
+		expect(apiSignIn("slack", {})).toMatchObject({ separator: "," })
 	})
 
 	it("signs in with PKCE and state, stores the tokens and sends them to the API, then refreshes", async () => {

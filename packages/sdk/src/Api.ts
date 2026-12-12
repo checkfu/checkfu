@@ -117,6 +117,12 @@ import {
 	CredentialSecret,
 	CredentialSnapshot,
 	MachineCredentialEnv,
+	OAuthClient,
+	OAuthClientDeleted,
+	OAuthClientId,
+	OAuthClientScopes,
+	OAuthClientService,
+	OAuthClientSettings,
 	ProviderCredential,
 	ProviderCredentialDeleted,
 	ProviderCredentialId,
@@ -3828,6 +3834,178 @@ const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 	.middleware(Authentication)
 
 const NumericId = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))
+const OAuthClientParams = Schema.Struct({
+	oauth_client_id: OAuthClientId.annotate({ description: "OAuth client ID" }),
+})
+
+const OAuthClientIdInput = Schema.String.check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(1024),
+	Schema.isPattern(/^[!-~]+$/u),
+)
+
+/** Request body schema for registering the app's own OAuth client for a catalog service. */
+export const CreateOAuthClientBody = Schema.Struct({
+	service: OAuthClientService.annotate({
+		description: "Catalog entry ID of a service whose API accepts OAuth, such as github",
+	}),
+	client_id: OAuthClientIdInput.annotate({ description: "The client ID the service issued" }),
+	client_secret: Schema.optionalKey(
+		Schema.NullOr(CredentialSecret).annotate({
+			description:
+				"The client secret the service issued. Required unless the service takes public clients. Never returned.",
+			"x-forge-sensitive": true,
+		}),
+	),
+	settings: Schema.optionalKey(OAuthClientSettings),
+	scopes: Schema.optionalKey(Schema.NullOr(OAuthClientScopes)),
+	display_name: Schema.optionalKey(
+		Schema.NullOr(CredentialDisplayName).annotate({ description: "Human-readable name" }),
+	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the client." }),
+	),
+})
+/** Decoded request body type for registering an OAuth client. */
+export type CreateOAuthClientBody = typeof CreateOAuthClientBody.Type
+
+/** Request body schema for changing or rotating an OAuth client. */
+export const UpdateOAuthClientBody = Schema.Struct({
+	client_id: Schema.optionalKey(
+		OAuthClientIdInput.annotate({ description: "Replacement client ID" }),
+	),
+	client_secret: Schema.optionalKey(
+		Schema.NullOr(CredentialSecret).annotate({
+			description: "Replacement client secret. Never returned.",
+			"x-forge-sensitive": true,
+		}),
+	),
+	settings: Schema.optionalKey(OAuthClientSettings),
+	scopes: Schema.optionalKey(Schema.NullOr(OAuthClientScopes)),
+	display_name: Schema.optionalKey(
+		Schema.NullOr(CredentialDisplayName).annotate({ description: "Updated name" }),
+	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
+	),
+})
+/** Decoded request body type for updating an OAuth client. */
+export type UpdateOAuthClientBody = typeof UpdateOAuthClientBody.Type
+
+/** Paginated response schema for listing OAuth clients. */
+export const ListOAuthClientsResponse = listResponse(OAuthClient)
+/** Decoded paginated response type for listing OAuth clients. */
+export type ListOAuthClientsResponse = typeof ListOAuthClientsResponse.Type
+
+const OAuthClients = HttpApiGroup.make("oauth_clients")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/oauth_clients", {
+			headers: IdempotencyHeaders,
+			payload: CreateOAuthClientBody,
+			success: OAuthClient.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create an OAuth client")
+			.annotate(
+				OpenApi.Description,
+				"Register your app's own OAuth client for a catalog service. Connect pages then offer end users sign-in with the service, and save the tokens in their vault. A workspace holds one OAuth client per service; a second is refused with 409. The client secret is never returned.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "oauthClients",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "oauth_clients", endpoint: "create" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list", "/v1/oauth_clients", {
+			query: {
+				service: Schema.optionalKey(
+					OAuthClientService.annotate({ description: "Only the client for this service" }),
+				),
+				page: Schema.optionalKey(ResourceListCursor),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: ListOAuthClientsResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List OAuth clients")
+			.annotate(
+				OpenApi.Description,
+				"List OAuth clients, newest first. Deleted clients are left out.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "oauthClients",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "oauth_clients", endpoint: "list" },
+				"x-checkfu-mcp": { name: "oauthClients_listOAuthClients" },
+				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("get", "/v1/oauth_clients/:oauth_client_id", {
+			params: OAuthClientParams,
+			success: OAuthClient,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve an OAuth client")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve an OAuth client by ID. Its client secret is never returned.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "oauthClients",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "oauth_clients", endpoint: "get" },
+				"x-checkfu-mcp": { name: "oauthClients_getOAuthClient" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("update", "/v1/oauth_clients/:oauth_client_id", {
+			params: OAuthClientParams,
+			payload: UpdateOAuthClientBody,
+			success: OAuthClient,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Update an OAuth client")
+			.annotate(
+				OpenApi.Description,
+				"Change an OAuth client's ID, settings, scopes, name or metadata, or rotate its client secret. The service cannot change. New sign-ins use the change; credentials already saved keep refreshing with the client they were signed in with.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "oauthClients",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "oauth_clients", endpoint: "update" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete("delete", "/v1/oauth_clients/:oauth_client_id", {
+			params: OAuthClientParams,
+			success: OAuthClientDeleted,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Delete an OAuth client")
+			.annotate(
+				OpenApi.Description,
+				"Delete an OAuth client and erase its client secret. Connect pages stop offering sign-in with its service. The ID is never reused. Sending the delete again is safe.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "oauthClients",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "oauth_clients", endpoint: "delete" },
+				"x-checkfu-mcp": { name: "oauthClients_deleteOAuthClient" },
+			}),
+	)
+	.annotate(
+		OpenApi.Description,
+		"Register your app's own OAuth clients so end users can sign in to catalog services on connect pages",
+	)
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
 const InboundBindingParams = Schema.Struct({ binding_id: InboundBindingId })
 const InboundAccountId = Schema.String.check(
 	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
@@ -8545,6 +8723,7 @@ type CheckfuApiGroup =
 	| typeof Models
 	| typeof CatalogEntries
 	| typeof ProviderCredentials
+	| typeof OAuthClients
 	| typeof InboundBindings
 	| typeof InboundChannels
 	| typeof InboundDeliveries
@@ -8577,6 +8756,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Models,
 		CatalogEntries,
 		ProviderCredentials,
+		OAuthClients,
 		InboundBindings,
 		InboundChannels,
 		InboundDeliveries,

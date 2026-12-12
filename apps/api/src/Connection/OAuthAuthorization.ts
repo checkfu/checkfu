@@ -1,7 +1,14 @@
 import { mcpAuthorizationOptions } from "@checkfu/integrations/mcp-authorization"
 import * as Schema from "effect/Schema"
 import type { OAuthClientInformationMixed } from "@modelcontextprotocol/client"
-import { oauthEndpoint, oauthFetch, oauthScopes, refreshAt } from "./OAuthHttp.ts"
+import {
+	acceptJson,
+	issuerKey,
+	oauthEndpoint,
+	oauthFetch,
+	oauthScopes,
+	refreshAt,
+} from "./OAuthHttp.ts"
 import type { OAuthProfile, OAuthTokenPair } from "./OAuthGrantStore.ts"
 import type { ApiAuthorization } from "./OAuthCalls.ts"
 
@@ -25,11 +32,7 @@ export const oauthRedirect = async (
 	if (identifiesIssuer) {
 		return origin + "/connections/callback"
 	}
-	const bytes = new Uint8Array(
-		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(issuer)),
-	)
-	const key = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
-	return origin + "/connections/callback/" + key
+	return origin + "/connections/callback/" + (await issuerKey(issuer))
 }
 
 const clientInformation = (profile: OAuthProfile): OAuthClientInformationMixed => ({
@@ -315,7 +318,7 @@ export const exchangeOAuthCode = async (
 			options.signal.throwIfAborted()
 			dispatched = true
 			sentAt = options.now()
-			return send(input, init)
+			return send(input, acceptJson(init))
 		},
 	})
 	const granted = oauthScopes(tokens.scope ?? prepared.scope)

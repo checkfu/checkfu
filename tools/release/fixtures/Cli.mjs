@@ -403,6 +403,35 @@ assert.deepEqual(await run(["provider-credentials", "delete", ...providerKeyId])
 	type: "provider_credential_deleted",
 })
 
+const oauthClient = await run(
+	["oauth-clients", "create", "--service", "github", "--client-id", "Iv1.cli"],
+	{ client_secret: "private_oauth_client_secret_123", scopes: ["repo"] },
+)
+const oauthClientId = ["--oauth-client-id", oauthClient.id]
+assert.equal(oauthClient.type, "oauth_client")
+assert.equal(JSON.stringify(oauthClient).includes("private_oauth_client_secret_123"), false)
+assert.match(new URL(oauthClient.redirect_uri).pathname, /^\/connect\/callback\/[a-f0-9]{64}$/u)
+await fails(
+	["oauth-clients", "create", "--service", "github", "--client-id", "Iv1.again"],
+	5,
+	/409/,
+	{ client_secret: "private_oauth_client_secret_123" },
+)
+const rotatedClient = await run(
+	["oauth-clients", "update", ...oauthClientId, "--display-name", "CLI GitHub app"],
+	{ client_secret: "rotated_oauth_client_secret_456" },
+)
+assert.equal(JSON.stringify(rotatedClient).includes("rotated_oauth_client_secret_456"), false)
+assert.equal(
+	(await run(["oauth-clients", "retrieve", ...oauthClientId])).display_name,
+	"CLI GitHub app",
+)
+await listed(["oauth-clients", "list", "--service", "github"], oauthClient.id)
+assert.deepEqual(await run(["oauth-clients", "delete", ...oauthClientId]), {
+	id: oauthClient.id,
+	type: "oauth_client_deleted",
+})
+
 const session = await run(
 	[
 		"sessions",

@@ -37,6 +37,21 @@ export const oauthScopes = (value: string): ReadonlyArray<string> => {
 	return [...new Set(value.split(" ").filter(Boolean))]
 }
 
+/** The callback path segment that names one authorization server, so a response cannot be replayed from another. */
+export const issuerKey = async (issuer: string): Promise<string> => {
+	const bytes = new Uint8Array(
+		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(issuer)),
+	)
+	return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+}
+
+/** Asks a token endpoint for JSON, which some answer with a form-encoded body otherwise. */
+export const acceptJson = (init: RequestInit | undefined): RequestInit => {
+	const headers = new Headers(init?.headers)
+	headers.set("accept", "application/json")
+	return { ...init, headers }
+}
+
 const bounded = async (response: Response): Promise<Response> => {
 	if (response.redirected || (response.status >= 300 && response.status < 400)) {
 		void response.body?.cancel().catch(() => undefined)
@@ -168,7 +183,7 @@ export const refreshOAuthTokens = async (
 			sentAt = options.now()
 			const response = await bounded(
 				await options.fetch(input, {
-					...init,
+					...acceptJson(init),
 					redirect: "manual",
 					signal: AbortSignal.any([options.signal, AbortSignal.timeout(HTTP_TIMEOUT_MS)]),
 				}),

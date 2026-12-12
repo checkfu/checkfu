@@ -12,11 +12,13 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { packTar } from "modern-tar"
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
+import { OAuthClientRegistry } from "../../apps/api/src/Connection/OAuthClientRegistry.ts"
 import { ProviderCredentialRegistry } from "../../apps/api/src/Connection/ProviderCredentialRegistry.ts"
 import {
 	AutomationHttpNetwork,
 	makeAutomationHttp,
 } from "../../apps/api/src/Workflow/AutomationHttp.ts"
+import { makeOAuthClientTestStore } from "../../apps/api/test/helpers/OAuthClientTestStore.ts"
 import { makeProviderCredentialTestStore } from "../../apps/api/test/helpers/ProviderCredentialTestStore.ts"
 import {
 	JudgmentNetworkInTest,
@@ -1839,6 +1841,10 @@ it(
 					Effect.sync(makeProviderCredentialTestStore),
 					({ close }) => Effect.sync(close),
 				)
+				const oauthClients = yield* Effect.acquireRelease(
+					Effect.sync(() => makeOAuthClientTestStore()),
+					({ close }) => Effect.sync(close),
+				)
 				const workflowHttp = yield* makeAutomationHttp().pipe(
 					Effect.provideService(AutomationHttpNetwork, async (input, init) => {
 						const request = new Request(input, init)
@@ -1855,6 +1861,7 @@ it(
 				)
 				return yield* makeTestServer.pipe(
 					Effect.provideService(ProviderCredentialRegistry, registry),
+					Effect.provideService(OAuthClientRegistry, oauthClients.registry),
 					Effect.provideService(WorkflowHttpInTest, workflowHttp),
 				)
 			}).pipe(

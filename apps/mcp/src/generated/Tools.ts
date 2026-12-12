@@ -894,6 +894,37 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "oauthClients_deleteOAuthClient",
+		title: "Delete an OAuth client",
+		description:
+			"Delete an OAuth client and erase its client secret. Connect pages stop offering sign-in with its service. The ID is never reused. Sending the delete again is safe.",
+		method: "DELETE",
+		path: "/v1/oauth_clients/{oauth_client_id}",
+		readOnly: false,
+		idempotent: true,
+		destructive: true,
+	},
+	{
+		name: "oauthClients_getOAuthClient",
+		title: "Retrieve an OAuth client",
+		description: "Retrieve an OAuth client by ID. Its client secret is never returned.",
+		method: "GET",
+		path: "/v1/oauth_clients/{oauth_client_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "oauthClients_listOAuthClients",
+		title: "List OAuth clients",
+		description: "List OAuth clients, newest first. Deleted clients are left out.",
+		method: "GET",
+		path: "/v1/oauth_clients",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "providerCredentials_deleteProviderCredential",
 		title: "Delete a provider credential",
 		description:
