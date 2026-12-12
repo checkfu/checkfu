@@ -16,7 +16,10 @@ import * as Semaphore from "effect/Semaphore"
 import { canonicalSessionOf } from "../Harness/RuntimeConversation.ts"
 import { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
 import { toolLimitLog } from "../Harness/ToolLimit.ts"
-import { makeProviderUsageReceipts } from "../Harness/ProviderUsageReceipts.ts"
+import {
+	makeKeyedProviderUsageReceipts,
+	makeProviderUsageReceipts,
+} from "../Harness/ProviderUsageReceipts.ts"
 import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
 import type { PreviewPacket } from "../Harness/TurnPreviews.ts"
 import type {
@@ -108,6 +111,9 @@ const decodeAdmittedExecution = Schema.decodeUnknownSync(Schema.UndefinedOr(PiAd
 const AGENT_TOOLS = "agent-tools"
 const UNATTENDED = "unattended"
 const MODEL_RECEIPT = "pi-pending-model-receipt"
+const MODEL_RECEIPT_PREFIX = `${MODEL_RECEIPT}:`
+const isUnpricedReceipt = (pending: SettleUsageInput | undefined): boolean =>
+	pending?.usage_known === false && pending.cost.type === "unknown"
 const decodeUnattended = Schema.decodeUnknownOption(Unattended)
 
 export const makePiHarnessBackend = (
@@ -345,10 +351,31 @@ export const makePiSession = (options: PiSessionOptions): Effect.Effect<HarnessS
 			)
 		}
 
-		const modelUsage = makeProviderUsageReceipts(rawCtx.storage, MODEL_RECEIPT, options.usage)
+		const legacyModelUsage = makeProviderUsageReceipts(rawCtx.storage, MODEL_RECEIPT, options.usage)
+		const keyedModelUsage = makeKeyedProviderUsageReceipts(
+			rawCtx.storage,
+			MODEL_RECEIPT_PREFIX,
+			options.usage,
+		)
+		const modelUsage = {
+			...keyedModelUsage,
+			recover: async () => {
+				await legacyModelUsage.recover()
+				await keyedModelUsage.recover()
+			},
+		}
 		const hasUnpricedReceipt = () => {
-			const pending = rawCtx.storage.kv.get<SettleUsageInput>(MODEL_RECEIPT)
-			return pending?.usage_known === false && pending.cost.type === "unknown"
+			if (isUnpricedReceipt(rawCtx.storage.kv.get<SettleUsageInput>(MODEL_RECEIPT))) {
+				return true
+			}
+			for (const [, pending] of rawCtx.storage.kv.list<SettleUsageInput>({
+				prefix: MODEL_RECEIPT_PREFIX,
+			})) {
+				if (isUnpricedReceipt(pending)) {
+					return true
+				}
+			}
+			return false
 		}
 		const receiptRecovery = new ModelReceiptRecovery("checkfu-pi-receipt-recovery", async () => {
 			if (hasUnpricedReceipt()) {
