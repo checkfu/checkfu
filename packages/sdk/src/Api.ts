@@ -7417,6 +7417,70 @@ const ConnectSessions = HttpApiGroup.make("connect_sessions")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
+const connectHtml = (description: string) => ({
+	description,
+	content: { "text/html": { schema: { type: "string" } } },
+})
+const connectRefusals = {
+	401: connectHtml("The link is not valid."),
+	404: connectHtml("The link cannot connect that service."),
+	410: connectHtml("The link has expired, or its vault no longer accepts credentials."),
+}
+const connectParams = Schema.Struct({ token: Schema.String })
+
+const ConnectPages = HttpApiGroup.make("connect_pages").add(
+	HttpApiEndpoint.get("show", "/v1/connect/:token", {
+		params: connectParams,
+		query: {
+			service: Schema.optionalKey(
+				Schema.String.annotate({ description: "Catalog entry ID to show the form for" }),
+			),
+		},
+		success: Schema.String.pipe(HttpApiSchema.asText()),
+	})
+		.annotate(OpenApi.Summary, "Show a connect session's page")
+		.annotate(OpenApi.Override, {
+			"x-forge-skip": true,
+			description:
+				"The page an end user opens. The token in the path is the only authorization. It lists the services the link allows, or shows one service's form. The page has no scripts.",
+			responses: {
+				200: connectHtml("The list of services, or one service's form."),
+				...connectRefusals,
+			},
+		}),
+	HttpApiEndpoint.post("submit", "/v1/connect/:token", {
+		params: connectParams,
+		success: Schema.String.pipe(HttpApiSchema.asText()),
+	})
+		.annotate(OpenApi.Summary, "Submit a connect session's form")
+		.annotate(OpenApi.Override, {
+			"x-forge-skip": true,
+			description:
+				"Checks the submitted key with the service, then saves it into the link's vault. The token in the path is the only authorization.",
+			requestBody: {
+				required: true,
+				description: "The page's form, up to 16,384 bytes. Each setting is sent as setting.<id>.",
+				content: {
+					"application/x-www-form-urlencoded": {
+						schema: {
+							type: "object",
+							required: ["service", "credential", "token"],
+							additionalProperties: { type: "string" },
+						},
+					},
+				},
+			},
+			responses: {
+				200: connectHtml("The key was saved and the link has no return_url."),
+				303: { description: "The key was saved. Location is return_url with status and service." },
+				400: connectHtml("The service refused the key. The form is shown again."),
+				...connectRefusals,
+				413: connectHtml("The form exceeds 16,384 bytes."),
+				415: connectHtml("The body is not a URL-encoded form."),
+			},
+		}),
+)
+
 const Webhooks = HttpApiGroup.make("webhooks")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/webhooks", {
@@ -8268,6 +8332,7 @@ type CheckfuApiGroup =
 	| typeof Files
 	| typeof Vaults
 	| typeof ConnectSessions
+	| typeof ConnectPages
 	| typeof Webhooks
 	| typeof MemoryStores
 	| typeof Runner
@@ -8299,6 +8364,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Files,
 		Vaults,
 		ConnectSessions,
+		ConnectPages,
 		Webhooks,
 		MemoryStores,
 		Runner,

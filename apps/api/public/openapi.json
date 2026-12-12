@@ -116394,6 +116394,185 @@
 				"x-forge-skip": true
 			}
 		},
+		"/v1/connect/{token}": {
+			"get": {
+				"tags": ["connect_pages"],
+				"operationId": "connect_pages.show",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"schema": {
+							"type": "string"
+						},
+						"required": true
+					},
+					{
+						"name": "service",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"description": "Catalog entry ID to show the form for"
+						},
+						"required": false
+					}
+				],
+				"security": [],
+				"responses": {
+					"200": {
+						"description": "The list of services, or one service's form.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The link is not valid.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "The link cannot connect that service.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "The link has expired, or its vault no longer accepts credentials.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				},
+				"summary": "Show a connect session's page",
+				"x-forge-skip": true,
+				"description": "The page an end user opens. The token in the path is the only authorization. It lists the services the link allows, or shows one service's form. The page has no scripts."
+			},
+			"post": {
+				"tags": ["connect_pages"],
+				"operationId": "connect_pages.submit",
+				"parameters": [
+					{
+						"name": "token",
+						"in": "path",
+						"schema": {
+							"type": "string"
+						},
+						"required": true
+					}
+				],
+				"security": [],
+				"responses": {
+					"200": {
+						"description": "The key was saved and the link has no return_url.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"303": {
+						"description": "The key was saved. Location is return_url with status and service."
+					},
+					"400": {
+						"description": "The service refused the key. The form is shown again.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The link is not valid.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "The link cannot connect that service.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"410": {
+						"description": "The link has expired, or its vault no longer accepts credentials.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"413": {
+						"description": "The form exceeds 16,384 bytes.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					},
+					"415": {
+						"description": "The body is not a URL-encoded form.",
+						"content": {
+							"text/html": {
+								"schema": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				},
+				"summary": "Submit a connect session's form",
+				"x-forge-skip": true,
+				"description": "Checks the submitted key with the service, then saves it into the link's vault. The token in the path is the only authorization.",
+				"requestBody": {
+					"required": true,
+					"description": "The page's form, up to 16,384 bytes. Each setting is sent as setting.<id>.",
+					"content": {
+						"application/x-www-form-urlencoded": {
+							"schema": {
+								"type": "object",
+								"required": ["service", "credential", "token"],
+								"additionalProperties": {
+									"type": "string"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/v1/webhooks": {
 			"post": {
 				"tags": ["webhooks"],
@@ -143089,6 +143268,9 @@
 		},
 		{
 			"name": "connect_sessions"
+		},
+		{
+			"name": "connect_pages"
 		},
 		{
 			"name": "webhooks",

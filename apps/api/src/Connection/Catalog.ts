@@ -183,6 +183,11 @@ export const connectableService = (id: string) => {
 		: { id, name: summary.name, settings: api.settings.map(setting), credentials }
 }
 
+let connectable: ReadonlyArray<NonNullable<ReturnType<typeof connectableService>>> | undefined
+
+export const connectableServices = () =>
+	(connectable ??= curated.flatMap(({ id }) => connectableService(id) ?? []))
+
 const displayName = (name: string, account: string | null) => {
 	if (account === null) {
 		return name

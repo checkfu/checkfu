@@ -476,6 +476,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 	it("rejects missing and wrong credentials on every operation that uses the API key", async () => {
 		const noApiKeyOperations = [
 			"GET /health",
+			"GET /v1/connect/{token}",
+			"POST /v1/connect/{token}",
 			"GET /v1/incoming/{binding_id}",
 			"POST /v1/incoming/{binding_id}",
 			"POST /v1/incoming/{binding_id}/{kind}/{nonce}",
@@ -835,6 +837,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/budgets/{budget_id}/resume",
 						"/v1/catalog",
 						"/v1/catalog/{catalog_id}",
+						"/v1/connect/{token}",
 						"/v1/connect_sessions",
 						"/v1/environments",
 						"/v1/environments/{environment_id}",
@@ -1984,6 +1987,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						path: "/v1/incoming/inc_123456789012345678901234?fixture_token=callback-secret",
 					})
 					expect(challenge.status).toBe(503)
+					const connect = yield* dispatch({ method: "GET", path: "/v1/connect/cns_tok_a.b" })
+					expect(connect.status).toBe(401)
 					expect(spans.filter((span) => span.kind === "server")).toHaveLength(0)
 
 					const agentRes = yield* dispatch({

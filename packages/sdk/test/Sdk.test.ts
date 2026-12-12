@@ -2609,6 +2609,8 @@ describe("@checkfu/sdk", () => {
 				"artifacts.getFileContent",
 				"artifacts.uploadBlob",
 				"files.content",
+				"connect_pages.show",
+				"connect_pages.submit",
 				"connect_sessions.create",
 				"files.upload",
 				"inbound_deliveries.challenge",
