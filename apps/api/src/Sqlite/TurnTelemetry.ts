@@ -1,5 +1,6 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Config from "effect/Config"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import type { DurableObjectSqlLike, SqlRow } from "./SqlStorage.ts"
@@ -386,6 +387,12 @@ export const instrumentPiDurableObjectState = (
 	}
 }
 
+/** Optional caller identity attached to RPC telemetry edges when shared clients run inside a DO. */
+export const TurnTelemetryCaller = Context.Reference<string | undefined>(
+	"@checkfu/api/Sqlite/TurnTelemetryCaller",
+	{ defaultValue: () => undefined },
+)
+
 /** Record an object-to-object RPC invocation around an Effect when telemetry is active. */
 export const traceRpcEffect = <A, E, R>(
 	reporter: TurnTelemetryReporter | undefined,
@@ -396,7 +403,7 @@ export const traceRpcEffect = <A, E, R>(
 ): Effect.Effect<A, E, R> =>
 	reporter === undefined
 		? effect
-		: Effect.suspend(() => {
-				reporter.recordRpc(from, to, method)
+		: Effect.flatMap(TurnTelemetryCaller, (caller) => {
+				reporter.recordRpc(caller ?? from, to, method)
 				return effect
 			})

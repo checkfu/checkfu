@@ -398,7 +398,7 @@ describe("scripted recovery and spend invariants under workerd", () => {
 		)
 		expect(events.filter((event) => event.type === "session.error")).toHaveLength(0)
 		// The turn ran once: no recovery attached to it a second time.
-		expect(collector.snapshot().rpcByEdge["ApiWorker->SessionHostWorker.runTurn"]).toBe(1)
+		expect(collector.snapshot().rpcByEdge["SessionDO->SessionHostWorker.runTurn"]).toBe(1)
 		expect(fakeOpenAI.requests.filter((req) => req.lastUserText === prompt)).toHaveLength(1)
 	}, 180_000)
 })

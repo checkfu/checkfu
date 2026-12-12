@@ -1,9 +1,20 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Queue from "effect/Queue"
+import * as Scope from "effect/Scope"
+import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
+import { SessionClient } from "./SessionClient.ts"
+import type { SessionClientService } from "./SessionClient.ts"
 import type { SessionEventRow } from "./SessionStore.ts"
+
+/** Wire-safe chunk emitted by `SessionDO.subscribeEvents()` so RPC streams resolve immediately even on idle sessions. */
+export type SessionEventStreamChunk =
+	| { readonly _tag: "ready" }
+	| { readonly _tag: "event"; readonly row: SessionEventRow }
 
 /** Active subscription handle for streaming live events from a session. */
 export interface SessionEventSubscription {
@@ -78,3 +89,53 @@ export const makeSessionEventBus = (): SessionEventBusService => {
 
 /** Live `SessionEventBus` layer providing an in-process session event fanout bus. */
 export const SessionEventBusLive = Layer.sync(SessionEventBus, makeSessionEventBus)
+
+const isEventChunk = (
+	chunk: SessionEventStreamChunk,
+): chunk is Extract<SessionEventStreamChunk, { readonly _tag: "event" }> => chunk._tag === "event"
+
+/**
+ * Creates a remote `SessionEventBusService` backed by `SessionDO.subscribeEvents()`.
+ *
+ * `open(sessionId)` eagerly peels the initial `{ _tag: "ready" }` sentinel chunk before
+ * returning so the subscriber is guaranteed to be registered inside `SessionDO` before the
+ * caller reads `getLatestSeq()`, while avoiding `toRpcStream` deadlocks on idle sessions.
+ */
+export const makeSessionEventBusRemote = (
+	sessions: SessionClientService,
+): SessionEventBusService => {
+	const open = (sessionId: string): Effect.Effect<SessionEventSubscription> =>
+		Effect.suspend(() => {
+			const subScope = Scope.makeUnsafe()
+			const close = Scope.close(subScope, Exit.void)
+			const raw = sessions.forSession(sessionId).subscribeEvents(sessionId)
+			return Stream.peel(raw, Sink.head<SessionEventStreamChunk>()).pipe(
+				Effect.provideService(Scope.Scope, subScope),
+				Effect.onError((cause) => Scope.close(subScope, Exit.failCause(cause))),
+				Effect.map(([head, rest]) => {
+					const afterReady =
+						Option.isSome(head) && head.value._tag === "event"
+							? Stream.concat(Stream.succeed(head.value), rest)
+							: rest
+					const stream = afterReady.pipe(
+						Stream.filter(isEventChunk),
+						Stream.map((chunk) => chunk.row),
+						Stream.ensuring(close),
+					)
+					return { stream, close } satisfies SessionEventSubscription
+				}),
+			)
+		})
+
+	return {
+		publish: () => Effect.void,
+		open,
+		subscribe: (sessionId) => Stream.unwrap(Effect.map(open(sessionId), ({ stream }) => stream)),
+	}
+}
+
+/** Live `SessionEventBus` layer streaming live committed events directly from `SessionDO`. */
+export const SessionEventBusRemoteLive = Layer.effect(
+	SessionEventBus,
+	Effect.map(SessionClient, makeSessionEventBusRemote),
+)

@@ -12,11 +12,9 @@ import {
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
 import { SessionId as DomainSessionId } from "@checkfu/domain/Session"
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
@@ -48,7 +46,6 @@ import type { ApiWorker } from "./Api.ts"
 import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
-import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { AutomationDOLive, AutomationScheduleDriver } from "./Workflow/Automation.do.ts"
@@ -73,26 +70,16 @@ import { ArtifactObjectsLive, ArtifactStoreR2 } from "./Artifacts/ArtifactObject
 import { FileBytesLive } from "./Files/FileBytesLive.ts"
 import { FileObjectsLive, FileStoreR2 } from "./Files/FileObjects.do.ts"
 import { RepoClientLive } from "./Repo/RepoClient.ts"
-import {
-	SessionDOLive,
-	SessionDeletionDriver,
-	SessionRecoveryDriver,
-} from "./Session/Session.do.ts"
+import { SessionDOLive } from "./Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "./Session/SessionClient.ts"
-import { SessionEventBusLive } from "./Session/SessionEventBus.ts"
-import { SessionRunner, SessionRunnerLive } from "./Session/SessionRunner.ts"
-import type { SessionRunnerService } from "./Session/SessionRunner.ts"
+import { SessionEventBusRemoteLive } from "./Session/SessionEventBus.ts"
+import { SessionRunnerRemoteLive } from "./Session/SessionRunner.ts"
 import { TenantClient, TenantClientLive } from "./Tenant/TenantClient.ts"
-import { SessionWorkspaces } from "./Workspace/SessionWorkspaces.ts"
 import {
 	TenantAuditStore,
 	TenantListingStore,
 	TenantUsageStore,
 } from "./Tenant/TenantDataStores.ts"
-import {
-	getSettlementBudgetTargets,
-	recordSpendAgainstWorkspaceBudgets,
-} from "./Usage/UsageStore.ts"
 import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
@@ -178,30 +165,7 @@ const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
 
 const WorkflowCodeLive = AutomationCodeLive.pipe(Layer.provide(TenantClientLive))
 
-let recoveryRunner: SessionRunnerService | undefined
 let automationRunDriverExecutor: AutomationRunExecutorService | undefined
-
-const SessionRecoveryDriverLive = Layer.succeed(SessionRecoveryDriver, {
-	recoverSession: (sessionId, workspaceId) =>
-		Effect.suspend(() => {
-			if (recoveryRunner === undefined) {
-				return Effect.die(
-					new Error("SessionRunner is not initialized yet for alarm-driven session recovery."),
-				)
-			}
-			return recoveryRunner.recoverSessionFromAlarm(
-				DomainSessionId.make(sessionId),
-				WorkspaceId.make(workspaceId),
-			)
-		}),
-})
-
-const SessionDeletionDriverLive = Layer.effect(
-	SessionDeletionDriver,
-	Effect.map(SessionWorkspaces, (workspaces) => ({
-		discardWorkspace: (sessionId) => Effect.orDie(workspaces.discardWorkspace(sessionId)),
-	})),
-).pipe(Layer.provide(SessionWorkspacesLive))
 
 const AutomationRunDriverLive = Layer.succeed(AutomationRunDriver, {
 	resumeAfterWait: (input) =>
@@ -228,21 +192,6 @@ const AutomationScheduleDriverLive = Layer.succeed(AutomationScheduleDriver, {
 			return fireScheduleTick(automationRunDriverExecutor.startRun)(input)
 		}),
 })
-
-const SessionClientRuntimeLive = SessionClientLive.pipe(
-	Layer.provide(
-		SessionDOLive.pipe(
-			Layer.provide(TenantClientLive),
-			Layer.provide(RepoClientLive),
-			Layer.provide(SessionRecoveryDriverLive),
-			Layer.provide(SessionDeletionDriverLive),
-			Layer.provide(SessionEventBusLive),
-			Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
-			Layer.provide(PlacedObjectHost),
-		),
-	),
-)
-
 const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 	Layer.provide(
 		Layer.mergeAll(
@@ -252,33 +201,43 @@ const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 	),
 )
 
-const OutputsSaverRuntimeLive = OutputsSaverLive.pipe(
-	Layer.provide([
-		FileStoreLive,
-		TenantClientLive,
-		SessionClientRuntimeLive,
-		WebhookEventsRuntimeLive,
-	]),
+const TurnExecutorRuntimeLive = TurnExecutorLive.pipe(Layer.provide(MetricsLive))
+
+const SessionClientRuntimeLive = SessionClientLive.pipe(
+	Layer.provide(
+		SessionDOLive.pipe(
+			Layer.provide([
+				TenantClientLive,
+				RepoClientLive,
+				FileStoreLive,
+				WebhookEventsRuntimeLive,
+				AutomationClientRuntimeLive,
+				SessionWorkspacesLive,
+				TurnExecutorRuntimeLive,
+				ProviderCredentialRegistryLive,
+				MetricsLive,
+				Digest.layerWebCrypto,
+				SecureRandom.layerWebCrypto,
+				Cloudflare.R2.ReadWriteBucketBinding,
+				PlacedObjectHost,
+			]),
+		),
+	),
+)
+
+const SessionEventBusRuntimeLive = SessionEventBusRemoteLive.pipe(
+	Layer.provide(SessionClientRuntimeLive),
 )
 
 const HarnessLive = SessionHarnessLive.pipe(
-	Layer.provide([TurnExecutorLive, SessionWorkspacesLive]),
+	Layer.provide([TurnExecutorRuntimeLive, SessionWorkspacesLive]),
 	Layer.provide(TenantClientLive),
 	Layer.provide(SessionClientRuntimeLive),
 	Layer.provide(FileStoreLive),
 )
 
-const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
-	Layer.provide([
-		SessionClientRuntimeLive,
-		TenantClientLive,
-		RepoClientLive,
-		SessionEventBusLive,
-		UsageStoreLive,
-		WebhookEventsRuntimeLive,
-		OutputsSaverRuntimeLive,
-		HarnessLive,
-	]),
+const SessionRunnerRuntimeLive = SessionRunnerRemoteLive.pipe(
+	Layer.provide([SessionClientRuntimeLive, RepoClientLive]),
 )
 
 const SessionInputsRuntimeLive = SessionInputsLive.pipe(
@@ -338,7 +297,7 @@ const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(FileStoreLive))
 
 export const ApiWorkerLive = Layer.mergeAll(
 	RepoClientLive,
-	SessionEventBusLive,
+	SessionEventBusRuntimeLive,
 	AutomationClientRuntimeLive,
 	AutomationRunExecutorRuntimeLive,
 	ListingLive,
@@ -372,7 +331,6 @@ export const ApiWorkerLive = Layer.mergeAll(
 	AutomationToolRuntimeLive,
 	SystemOneJudgmentRuntimeLive,
 	SessionInputsRuntimeLive,
-	OutputsSaverRuntimeLive,
 	McpEventDiscoveryLive.pipe(Layer.provide(TenantClientLive)),
 	McpEventIngressLive.pipe(
 		Layer.provide(McpEventDiscoveryLive.pipe(Layer.provide(TenantClientLive))),
@@ -430,7 +388,6 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		return yield* Effect.die(new Error("ApiWorker requires an owning instance Scope."))
 	}
 	const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
-	recoveryRunner = yield* SessionRunner.pipe(Effect.provide(services))
 	automationRunDriverExecutor = yield* AutomationRunExecutor.pipe(Effect.provide(services))
 	const runtime = yield* Cloudflare.Worker
 	const handler = yield* makeApiHandler.pipe(
@@ -473,23 +430,20 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 			fromHarness(
 				Effect.gen(function* () {
 					yield* decodeUsagePricing(input.pricing_json)
-					const runner = yield* SessionRunner
 					const client = yield* SessionClient
-					const meta = yield* client.forSession(input.session_id).getMeta()
-					if (meta.tenantId === "") {
-						return { ok: false as const }
-					}
-					const outcome = yield* runner.beginModelUsage({
+					const outcome = yield* client.forSession(input.session_id).runnerBeginModelUsage({
 						session_id: DomainSessionId.make(input.session_id),
-						workspace_id: WorkspaceId.make(meta.tenantId),
 						request_id: input.request_id,
 						turn: input.turn,
 						provider: input.provider,
 						model: input.model,
 						pricing_json: input.pricing_json,
 					})
-					return outcome.allowed
-						? { ok: true as const }
+					if (outcome.allowed) {
+						return { ok: true as const }
+					}
+					return outcome.reason === "not_found"
+						? { ok: false as const }
 						: { ok: false as const, stop_reason: outcome.reason }
 				}).pipe(
 					Effect.provide(services),
@@ -500,54 +454,25 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		settleModelUsage: (input) =>
 			fromHarness(
 				Effect.gen(function* () {
-					const runner = yield* SessionRunner
 					const client = yield* SessionClient
-					const stub = client.forSession(input.session_id)
-					const meta = yield* stub.getMeta()
-					if (meta.tenantId === "") {
-						return { ok: false as const }
-					}
-					const workspaceId = WorkspaceId.make(meta.tenantId)
-					const agentId = meta.agentId === "" ? "unknown" : meta.agentId
-					const prev = yield* stub.getModelRequest(input.request_id)
 					const inputTokens =
 						input.input_tokens + input.cache_creation_input_tokens + input.cache_read_input_tokens
 					const outputTokens = input.output_tokens
 					const totalTokens = inputTokens + outputTokens
 					const priced = input.cost.type !== "unknown"
 					const costMicroUsd = input.cost.micro_usd ?? 0
-					const nowMs = yield* Clock.currentTimeMillis
-					const budgetTargets = input.usage_known
-						? yield* getSettlementBudgetTargets({
-								workspaceId,
-								agentId,
-								sessionId: input.session_id,
-							})
-						: []
-					yield* runner.settleModelUsage({
+					const outcome = yield* client.forSession(input.session_id).runnerSettleModelUsage({
 						session_id: DomainSessionId.make(input.session_id),
-						workspace_id: workspaceId,
-						agent_id: agentId,
 						request_id: input.request_id,
-						model: prev === null || prev.model === "" ? "unknown" : prev.model,
 						status: input.usage_known && !input.close_unadmitted ? "settled" : "failed",
 						input_tokens: inputTokens,
 						output_tokens: outputTokens,
 						total_tokens: totalTokens,
 						cost_micro_usd: costMicroUsd,
 						priced,
+						record_workspace_budgets: input.usage_known,
 					})
-					if (input.usage_known && budgetTargets.length > 0) {
-						yield* recordSpendAgainstWorkspaceBudgets({
-							requestId: input.request_id,
-							budgetTargets,
-							workspaceId,
-							totalTokens,
-							costMicroUsd,
-							nowMs,
-						})
-					}
-					return { ok: true as const }
+					return { ok: outcome.ok }
 				}).pipe(
 					Effect.provide(services),
 					Effect.provideService(RuntimeContext, runtime),

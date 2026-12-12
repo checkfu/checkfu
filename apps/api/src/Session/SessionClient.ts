@@ -3,10 +3,12 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
 import { placedStub, placement } from "../Placement.ts"
 import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
-import { SessionDO } from "./Session.do.ts"
-import type { SessionObjectShape } from "./Session.do.ts"
+import { SessionDO } from "./SessionDoDef.ts"
+import type { SessionObjectShape } from "./SessionDoDef.ts"
+import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
 import type { SessionStore } from "./SessionStore.ts"
 
 /** Typed RPC stub for interacting with a single `SessionDO` instance. */
@@ -63,6 +65,20 @@ const makeSessionClientLayer = <E, R>(
 					appendEvent: (input) => call("appendEvent", (s) => s.appendEvent(input)),
 					listEvents: (options) => call("listEvents", (s) => s.listEvents(options)),
 					getLatestSeq: () => call("getLatestSeq", (s) => s.getLatestSeq()),
+					subscribeEvents: (sid) =>
+						Stream.unwrap(
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionDO",
+								"subscribeEvents",
+								Effect.sync(() =>
+									stubs(sessionId)
+										.subscribeEvents(sid)
+										.pipe(Stream.provideService(RuntimeContext, runtime), Stream.orDie),
+								),
+							),
+						),
 					recordStep: (input) => call("recordStep", (s) => s.recordStep(input)),
 					rebuildSeedForContainer: (maxRecentSteps) =>
 						call("rebuildSeedForContainer", (s) => s.rebuildSeedForContainer(maxRecentSteps)),
@@ -106,6 +122,32 @@ const makeSessionClientLayer = <E, R>(
 					beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
 					driveDeletionCleanup: () => call("driveDeletionCleanup", (s) => s.driveDeletionCleanup()),
 					erase: () => call("erase", (s) => s.erase()),
+					runnerOpenSession: (input) =>
+						call("runnerOpenSession", (s) => s.runnerOpenSession(input)),
+					runnerSendInitialMessages: (input) =>
+						call("runnerSendInitialMessages", (s) => s.runnerSendInitialMessages(input)),
+					runnerSendUserMessage: (input) =>
+						call("runnerSendUserMessage", (s) => s.runnerSendUserMessage(input)),
+					runnerSendSystemMessage: (input) =>
+						call("runnerSendSystemMessage", (s) => s.runnerSendSystemMessage(input)),
+					runnerSendUserInterrupt: (input) =>
+						call("runnerSendUserInterrupt", (s) => s.runnerSendUserInterrupt(input)),
+					runnerAnswerToolConfirmation: (input) =>
+						call("runnerAnswerToolConfirmation", (s) => s.runnerAnswerToolConfirmation(input)),
+					runnerReturnCustomToolResult: (input) =>
+						call("runnerReturnCustomToolResult", (s) => s.runnerReturnCustomToolResult(input)),
+					runnerArchiveSession: (sid, workspaceId) =>
+						call("runnerArchiveSession", (s) => s.runnerArchiveSession(sid, workspaceId)),
+					runnerDeleteSession: (sid, workspaceId) =>
+						call("runnerDeleteSession", (s) => s.runnerDeleteSession(sid, workspaceId)),
+					runnerWaitForTurnSettlement: (sid, turn, timeoutMs) =>
+						call("runnerWaitForTurnSettlement", (s) =>
+							s.runnerWaitForTurnSettlement(sid, turn, timeoutMs),
+						),
+					runnerBeginModelUsage: (input) =>
+						call("runnerBeginModelUsage", (s) => s.runnerBeginModelUsage(input)),
+					runnerSettleModelUsage: (input) =>
+						call("runnerSettleModelUsage", (s) => s.runnerSettleModelUsage(input)),
 				}
 			}
 
@@ -136,6 +178,7 @@ export const makeSessionClientFromStores = (
 			appendEvent: (input) => Effect.promise(() => s().appendEvent(input)),
 			listEvents: (options) => Effect.sync(() => s().listEvents(options)),
 			getLatestSeq: () => Effect.sync(() => s().getLatestSeq()),
+			subscribeEvents: () => Stream.succeed<SessionEventStreamChunk>({ _tag: "ready" }),
 			recordStep: (input) => Effect.promise(() => s().recordStep(input)),
 			rebuildSeedForContainer: (maxRecentSteps) =>
 				Effect.sync(() => s().rebuildSeedForContainer(maxRecentSteps)),
@@ -185,6 +228,78 @@ export const makeSessionClientFromStores = (
 					return true
 				}),
 			erase: () => Effect.sync(() => s().eraseAll()),
+			runnerOpenSession: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerSendInitialMessages: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerSendUserMessage: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerSendSystemMessage: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerSendUserInterrupt: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerAnswerToolConfirmation: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerReturnCustomToolResult: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerArchiveSession: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerDeleteSession: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerWaitForTurnSettlement: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerBeginModelUsage: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
+			runnerSettleModelUsage: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not embed an in-DO SessionRunner; use makeSessionObjectController instead.",
+					),
+				),
 		}
 	},
 })

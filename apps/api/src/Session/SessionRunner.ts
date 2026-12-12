@@ -5,7 +5,6 @@ import {
 	hasAutomationSessionInputs,
 	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation"
-import type { McpServerCredential } from "@checkfu/domain/Mcp"
 import { ARCHIVED, LISTED } from "@checkfu/domain/Listing"
 import {
 	HARNESS_UNAVAILABLE,
@@ -24,7 +23,6 @@ import {
 import type {
 	HarnessReply,
 	HarnessTurnInput,
-	MachineCredential,
 	MessageImage,
 	SessionResource,
 	SessionRuntime,
@@ -44,7 +42,7 @@ import type { ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import type * as Duration from "effect/Duration"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
@@ -60,14 +58,20 @@ import {
 	retainInWorkerContext,
 } from "../CloudflareWaitUntil.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
+import type { RepoClientService } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { enforceRunawaySpendAbort, isBlockedByWorkspaceBudget } from "../Usage/UsageStore.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
-import { SessionRecoveryTickMs } from "./Session.do.ts"
 import { SessionClient } from "./SessionClient.ts"
+import type { SessionClientService } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
-import { checkSpendAdmission, isAutoDrainableStopReason } from "./SessionState.ts"
+import {
+	SessionRecoveryTickMs,
+	checkSpendAdmission,
+	isAutoDrainableStopReason,
+} from "./SessionState.ts"
+import type { OpenSessionInput } from "./SessionState.ts"
 import {
 	DEFAULT_EXTENDED_CONTEXT,
 	EMPTY_MODEL_USAGE,
@@ -79,7 +83,7 @@ import {
 	retainPublishedTurn,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
-import type { SessionEventRow } from "./SessionStore.ts"
+import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
 
 const MAX_PENDING_USER_MESSAGES = 8
 
@@ -152,43 +156,7 @@ const shouldDrainQueue = (stopReason: StopReason): boolean =>
 	stopReason.type === "retries_exhausted" ||
 	stopReason.type === "interrupted"
 
-/** Input payload required to initialize and open a new session. */
-export interface OpenSessionInput {
-	readonly session_id: SessionId
-	readonly workspace_id: WorkspaceId
-	readonly agent_id: string
-	readonly agent_version: number
-	readonly environment_id: string
-	readonly harness: string
-	readonly model: string
-	readonly title: string | null
-	readonly metadata_json: string
-	readonly overrides_json?: string
-	readonly resources: ReadonlyArray<SessionResource>
-	readonly mcp_server_credentials: ReadonlyArray<McpServerCredential>
-	readonly machine_credentials: ReadonlyArray<MachineCredential>
-	readonly vault_ids: ReadonlyArray<string>
-	readonly end_user?: string
-	readonly model_spend_limit_micro_usd?: number
-	readonly max_steps?: number
-	readonly reuse_key?: string | null
-	readonly lineage_id?: string
-	readonly ref_name?: string
-	readonly parent_session_id?: string | null
-	readonly automation_run?: SessionExtendedContext["automation_run"]
-	readonly unattended?: Unattended
-	readonly runtime?: SessionRuntime
-	readonly idempotency?: {
-		readonly key_hash: string
-		readonly fingerprint: string
-		readonly result_json?: string
-	}
-	readonly initial_message?: {
-		readonly text: string
-		readonly images?: ReadonlyArray<MessageImage>
-		readonly incoming_event?: unknown
-	}
-}
+export type { OpenSessionInput } from "./SessionState.ts"
 
 /** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
@@ -2834,27 +2802,29 @@ export const makeSessionRunner = Effect.gen(function* () {
 		timeout = "120 seconds",
 	) =>
 		Effect.gen(function* () {
-			const current = yield* readSnapshot(sessionId)
-			if (
-				current !== null &&
-				current.turn >= turn &&
-				(current.status === "idle" || current.status === "terminated")
-			) {
-				return { settled: true, snapshot: current }
-			}
-			const waitStream = bus.subscribe(sessionId).pipe(
-				Stream.filter(
-					(event) =>
-						event.turn >= turn &&
-						(event.type === "session.status_idle" || event.type === "session.status_terminated"),
-				),
-				Stream.take(1),
-				Stream.runCollect,
-				Effect.timeoutOption(timeout),
-			)
-			const arrived = yield* waitStream
-			const after = yield* readSnapshot(sessionId)
-			return { settled: Option.isSome(arrived), snapshot: after }
+			const sub = yield* bus.open(sessionId)
+			return yield* Effect.gen(function* () {
+				const current = yield* readSnapshot(sessionId)
+				if (
+					current !== null &&
+					current.turn >= turn &&
+					(current.status === "idle" || current.status === "terminated")
+				) {
+					return { settled: true, snapshot: current }
+				}
+				const arrived = yield* sub.stream.pipe(
+					Stream.filter(
+						(event) =>
+							event.turn >= turn &&
+							(event.type === "session.status_idle" || event.type === "session.status_terminated"),
+					),
+					Stream.take(1),
+					Stream.runCollect,
+					Effect.timeoutOption(timeout),
+				)
+				const after = yield* readSnapshot(sessionId)
+				return { settled: Option.isSome(arrived), snapshot: after }
+			}).pipe(Effect.ensuring(sub.close))
 		})
 
 	const beginModelUsage: SessionRunnerService["beginModelUsage"] = (input) =>
@@ -2967,3 +2937,159 @@ export const makeSessionRunner = Effect.gen(function* () {
 
 /** Live `SessionRunner` layer constructed from `makeSessionRunner`. */
 export const SessionRunnerLive = Layer.effect(SessionRunner, makeSessionRunner)
+
+const toRemoteViewSnapshot = (snapshot: SessionSnapshot | null) =>
+	snapshot === null || snapshot.details.deleted
+		? null
+		: buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details)
+
+/**
+ * Creates a thin `ApiWorker` `SessionRunnerService` facade that delegates per-session turns,
+ * actions, settlement waits, and usage accounting to single-hop `SessionDO.runner*` RPCs.
+ */
+export const makeSessionRunnerRemote = (
+	sessions: SessionClientService,
+	repos?: RepoClientService,
+): SessionRunnerService => {
+	const openSession: SessionRunnerService["openSession"] = (input) =>
+		Effect.map(sessions.forSession(input.session_id).runnerOpenSession(input), (snap) =>
+			buildSessionViewSnapshot(snap.meta, snap.state, snap.details),
+		)
+
+	const getSession: SessionRunnerService["getSession"] = (sessionId, workspaceId) =>
+		sessions
+			.forSession(sessionId)
+			.getSnapshot()
+			.pipe(
+				Effect.map((snapshot) => {
+					if (snapshot === null || snapshot.details.deleted) {
+						return null
+					}
+					if (workspaceId !== undefined && snapshot.meta.tenantId !== workspaceId) {
+						return null
+					}
+					return buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details)
+				}),
+				Effect.catchDefect(() => Effect.succeed(null)),
+			)
+
+	return {
+		openSession,
+		getSession,
+		appendAndPublish: (sessionId, input) => sessions.forSession(sessionId).appendEvent(input),
+		sendInitialMessages: (input) =>
+			sessions.forSession(input.session_id).runnerSendInitialMessages(input),
+		sendUserMessage: (input) => sessions.forSession(input.session_id).runnerSendUserMessage(input),
+		sendSystemMessage: (input) =>
+			sessions.forSession(input.session_id).runnerSendSystemMessage(input),
+		sendUserInterrupt: (input) =>
+			sessions.forSession(input.session_id).runnerSendUserInterrupt(input),
+		answerToolConfirmation: (input) =>
+			sessions.forSession(input.session_id).runnerAnswerToolConfirmation(input),
+		returnCustomToolResult: (input) =>
+			sessions.forSession(input.session_id).runnerReturnCustomToolResult(input),
+		archiveSession: (sessionId, workspaceId) =>
+			Effect.map(
+				sessions.forSession(sessionId).runnerArchiveSession(sessionId, workspaceId),
+				toRemoteViewSnapshot,
+			),
+		deleteSession: (sessionId, workspaceId) =>
+			sessions.forSession(sessionId).runnerDeleteSession(sessionId, workspaceId),
+		forkSession: (input) =>
+			Effect.gen(function* () {
+				const sourceStub = sessions.forSession(input.source_session_id)
+				const sourceSnapshot = yield* sourceStub
+					.getSnapshot()
+					.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				if (
+					sourceSnapshot === null ||
+					sourceSnapshot.meta.tenantId !== input.workspace_id ||
+					sourceSnapshot.details.deleted
+				) {
+					return null
+				}
+				const { meta: sourceMeta, details: sourceDetails } = sourceSnapshot
+				const snapshot = yield* sourceStub.exportForkSnapshot(input.at_seq)
+				const forkRefName = `refs/heads/fork/${input.new_session_id}`
+				if (repos !== undefined && snapshot.commitIdAtSeq !== null) {
+					yield* repos
+						.forLineage(snapshot.lineageId)
+						.forkRef({ sourceCommitId: snapshot.commitIdAtSeq, newRefName: forkRefName })
+						.pipe(Effect.ignore)
+				}
+				const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
+				const created = yield* openSession({
+					session_id: input.new_session_id,
+					workspace_id: input.workspace_id,
+					agent_id: sourceMeta.agentId,
+					agent_version: sourceMeta.agentVersion,
+					environment_id: sourceMeta.environmentId,
+					harness: sourceMeta.harness,
+					model: sourceMeta.model,
+					title: input.title === undefined ? sourceDetails.title : input.title,
+					metadata_json: input.metadata_json ?? sourceDetails.metadata_json,
+					overrides_json: sourceDetails.overrides_json,
+					resources: decodeSessionResourcesJson(sourceDetails.resources_json),
+					mcp_server_credentials: sourceExt.mcp_server_credentials,
+					machine_credentials: sourceExt.machine_credentials,
+					vault_ids: sourceExt.vault_ids,
+					...(sourceExt.end_user === undefined ? {} : { end_user: sourceExt.end_user }),
+					...(sourceExt.model_spend_limit_micro_usd === undefined
+						? {}
+						: { model_spend_limit_micro_usd: sourceExt.model_spend_limit_micro_usd }),
+					lineage_id: snapshot.lineageId,
+					ref_name: forkRefName,
+					parent_session_id: input.source_session_id,
+				})
+				yield* sessions
+					.forSession(input.new_session_id)
+					.importForkEvents(snapshot.events, snapshot.commitIdAtSeq)
+				return created
+			}),
+		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {
+			const timeoutMs = Math.max(0, Duration.toMillis(Duration.fromInputUnsafe(timeout)))
+			return Effect.map(
+				sessions.forSession(sessionId).runnerWaitForTurnSettlement(sessionId, turn, timeoutMs),
+				(outcome) => ({
+					settled: outcome.settled,
+					snapshot: toRemoteViewSnapshot(outcome.snapshot),
+				}),
+			)
+		},
+		getQueuedMessages: (sessionId) =>
+			sessions
+				.forSession(sessionId)
+				.listPendingInputs()
+				.pipe(
+					Effect.map((rows) => rows.map((row) => row.payload)),
+					Effect.catchDefect(() => Effect.succeed([])),
+				),
+		ensureTurnActive: () => Effect.void,
+		recoverSessionFromAlarm: () => Effect.void,
+		beginModelUsage: (input) =>
+			Effect.gen(function* () {
+				const res = yield* sessions.forSession(input.session_id).runnerBeginModelUsage(input)
+				if (res.allowed) {
+					return { allowed: true as const }
+				}
+				if (res.reason === "not_found") {
+					return yield* Effect.die(new Error("SessionDO has not been initialized"))
+				}
+				return { allowed: false as const, reason: res.reason }
+			}),
+		settleModelUsage: (input) =>
+			Effect.map(sessions.forSession(input.session_id).runnerSettleModelUsage(input), (res) => ({
+				abortRunaway: res.abortRunaway,
+			})),
+	} satisfies SessionRunnerService
+}
+
+/** Live `SessionRunner` layer routing commands to per-session runners hosted inside `SessionDO`. */
+export const SessionRunnerRemoteLive = Layer.effect(
+	SessionRunner,
+	Effect.gen(function* () {
+		const sessions = yield* SessionClient
+		const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
+		return makeSessionRunnerRemote(sessions, repos)
+	}),
+)
