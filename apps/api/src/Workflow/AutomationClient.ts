@@ -87,6 +87,7 @@ export const AutomationClientLive = Layer.effect(
 			return {
 				initRun: (input) => call((s) => s.initRun(input)),
 				getRun: () => call((s) => s.getRun()),
+				keepRunAlive: () => call((s) => s.keepRunAlive()),
 				recordStep: (input) => call((s) => s.recordStep(input)),
 				listSteps: (limit) => call((s) => s.listSteps(limit)),
 				openWait: (input) => call((s) => s.openWait(input)),
@@ -161,6 +162,7 @@ export const makeAutomationClientFromStores = (
 		return {
 			initRun: (input) => runSync(() => s().initRun(input)),
 			getRun: () => runSync(() => s().getRun()),
+			keepRunAlive: () => Effect.void,
 			recordStep: (input) => runSync(() => s().recordStep(input)),
 			listSteps: (limit) => runSync(() => s().listSteps(limit)),
 			openWait: (input) => runSync(() => s().openWait(input)),

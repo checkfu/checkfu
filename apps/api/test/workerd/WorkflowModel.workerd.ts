@@ -1,6 +1,7 @@
 import { once } from "node:events"
 import { createServer } from "node:http"
 import { text } from "node:stream/consumers"
+import { setTimeout as sleep } from "node:timers/promises"
 import { Checkfu } from "@checkfu/sdk"
 import { AutomationId } from "@checkfu/sdk/Schemas"
 import { Redacted, Schema } from "effect"
@@ -14,6 +15,8 @@ const modelInputOf = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonO
 const orderOrigin = "https://orders.example.com"
 const orders: Array<{ url: string; authorization: string | undefined }> = []
 const release = Promise.withResolvers<void>()
+// Two of these in one run outlast three 30 s recovery intervals; each is under the request limit.
+const SLOW_REPLY_MS = 50_000
 const proxy = createServer((request, response) => {
 	void (async () => {
 		const url = request.headers["x-fixture-provider-url"]
@@ -36,6 +39,9 @@ const proxy = createServer((request, response) => {
 		}
 		if (content.includes("wait for restart")) {
 			await release.promise
+		}
+		if (content.includes("take your time")) {
+			await sleep(SLOW_REPLY_MS)
 		}
 		const reply = content.includes("plain")
 			? "Verified report"
@@ -335,6 +341,58 @@ it(
 					{ node: "read", exit: "error", error: { type: "workflow_model_outcome_unconfirmed" } },
 				],
 			})
+		} finally {
+			await sdk.close()
+		}
+	},
+)
+
+it(
+	"finishes a run whose steps take longer than three recovery intervals",
+	{ timeout: 240_000, tags: ["acceptance"] },
+	async () => {
+		const workspace = await root.workspaces.create({ name: "Slow model requests" })
+		const sdk = root.withOptions({ workspace: workspace.id })
+		try {
+			const credential = await sdk.providerCredentials.create({
+				provider: "openrouter",
+				display_name: "Slow workflow fixture",
+				key: Redacted.make("workflow-provider-fixture"),
+			})
+			const slow = {
+				type: "model",
+				model: "openai/gpt-4o-mini",
+				provider_credential_id: credential.id,
+			} as const
+			const automation = await sdk.automations.create({
+				name: "Read two long reports",
+				start: "first",
+				nodes: {
+					first: {
+						...slow,
+						prompt: "Please take your time with the first plain report.",
+						then: { out: "second", error: null },
+					},
+					second: {
+						...slow,
+						prompt: "Please take your time with the second plain report.",
+						then: { out: "done", error: null },
+					},
+					done: { type: "end" },
+				},
+			})
+			const calls = modelRequests.length
+			const queued = await sdk.automations.run(automation.id)
+			// The first settled status a reader sees: a run failed part way through stops here.
+			expect(await outcome(sdk, queued.id, 3 * SLOW_REPLY_MS)).toMatchObject({
+				status: "succeeded",
+				steps: [
+					{ node: "first", exit: "out" },
+					{ node: "second", exit: "out" },
+					{ node: "done", type: "end" },
+				],
+			})
+			expect(modelRequests).toHaveLength(calls + 2)
 		} finally {
 			await sdk.close()
 		}

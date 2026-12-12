@@ -34,6 +34,8 @@ export type AutomationRunObjectShape = {
 		readonly graphJson: string
 	}) => Effect.Effect<AutomationRunMeta>
 	readonly getRun: () => Effect.Effect<AutomationRunMeta | null>
+	/** Called by the executor while it works on the run, more often than the recovery interval. */
+	readonly keepRunAlive: () => Effect.Effect<void>
 	readonly recordStep: (input: {
 		readonly nodeId: string
 		readonly status: "running" | "completed" | "failed"
@@ -135,6 +137,10 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					}),
 				),
 			getRun: () => Effect.sync(() => store().getRun()),
+			keepRunAlive: () =>
+				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					Effect.promise(() => syncRecoveryAlarm(nowMs)),
+				),
 			recordStep: (input) => Effect.sync(() => store().recordStep(input)),
 			listSteps: (limit) => Effect.sync(() => store().listSteps(limit)),
 			openWait: (input) =>
