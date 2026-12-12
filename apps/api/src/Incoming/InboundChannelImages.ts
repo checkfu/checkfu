@@ -1,12 +1,10 @@
-import { agentVersionLookupKey, AgentVersionByNumberView } from "@checkfu/domain/Agent"
-import { File, FileId } from "@checkfu/domain/File"
+import { FileId } from "@checkfu/domain/File"
 import type { MessageImage, SessionViewSnapshot } from "@checkfu/domain/Session"
 import { decodeSessionOverrides } from "@checkfu/domain/Session"
 import type { ChannelFile } from "@checkfu/integrations/channel-messages"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
-import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import { channelImageMediaType, MAX_CHANNEL_IMAGE_BYTES } from "../Connection/VaultChannelFile.ts"
@@ -17,6 +15,8 @@ import { idempotentId } from "../Http/HttpHelpers.ts"
 import { checkImageInputSupport } from "../Http/MessageImages.ts"
 import { ModelImageSupport } from "../Http/ModelImageSupport.ts"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import { tenantAgentVersionToSnapshot } from "../Tenant/TenantResourceHelpers.ts"
 import { catalogChannel } from "./CatalogChannels.ts"
 import { InboundChannelVault } from "./InboundChannelVault.ts"
 
@@ -54,21 +54,20 @@ interface ChannelImageScope {
 
 export const makeInboundChannelImages = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
-	const files = yield* File
+	const tenants = yield* TenantClient
 	const store = yield* makeStoreFile
 	const vault = yield* InboundChannelVault
-	const agentVersions = yield* AgentVersionByNumberView
 	const canReadImages = yield* ModelImageSupport
 	const customProviders = yield* configuredApiCustomProviders
 	const supported = Effect.fnUntraced(function* (session: SessionViewSnapshot) {
-		const agent = Option.getOrNull(
-			yield* agentVersions
-				.get(agentVersionLookupKey(session.agent_id, session.agent_version))
-				.pipe(Effect.orElseSucceed(Option.none)),
-		)
-		if (agent === null) {
+		const version = yield* tenants
+			.forTenant(session.workspace_id)
+			.getAgentVersionV2(session.agent_id, session.agent_version)
+			.pipe(Effect.orElseSucceed(() => null))
+		if (version === null) {
 			return null
 		}
+		const agent = tenantAgentVersionToSnapshot(version)
 		const modelId =
 			session.runtime?.model.id ??
 			decodeSessionOverrides(session.overrides)?.model?.id ??
@@ -102,15 +101,15 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 			])).slice(0, "file_".length + 32),
 		)
 		const image = { file_id: id, media_type: file.mediaType }
-		const old = yield* files.get(id)
-		if (old.status === "ready") {
+		const old = yield* tenants.forTenant(scope.workspaceId).getFile(id)
+		if (old !== null && old.status === "ready") {
 			return old.workspace_id === scope.workspaceId &&
 				old.content_type === file.mediaType &&
 				old.size === file.size
 				? image
 				: null
 		}
-		if (old.status === "deleted") {
+		if (old !== null && old.status === "deleted") {
 			return null
 		}
 		const downloaded = yield* vault.file(scope, source, file, `channel-file:${id}`)
@@ -144,5 +143,5 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 		}
 		return outcome.success._tag === "Busy" ? "retry" : null
 	})
-	return { prepare, files }
+	return { prepare }
 })

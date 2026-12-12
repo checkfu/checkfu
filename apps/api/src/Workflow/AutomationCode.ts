@@ -15,7 +15,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import type { AutomationScriptCall, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { RuntimeContext } from "alchemy/RuntimeContext"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
@@ -158,6 +158,7 @@ const makeScriptCalls = Effect.fnUntraced(function* (
 export const AutomationCodeLive = WorkflowCode.toLayer(
 	Effect.gen(function* () {
 		const where = yield* Effect.orDie(placement)
+		const runtime = yield* Cloudflare.Worker
 		const sandboxFor = placedStub(yield* codemodeSandboxes, where)
 		const harness = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
 		const toolAdapter = makeAutomationTool(
@@ -166,59 +167,66 @@ export const AutomationCodeLive = WorkflowCode.toLayer(
 			MAX_AUTOMATION_SCRIPT_TOOL_OUTPUT_BYTES,
 		)
 		return {
-			run: Effect.fn(function* ({ call_id, workspace_id, request }) {
-				const input = JSON.stringify(request.input)
-				const inputLimit =
-					request.large_outputs === true
-						? MAX_AUTOMATION_SCRIPT_INPUT_BYTES
-						: MAX_AUTOMATION_DECISION_INPUT_BYTES
-				if (utf8.encode(input).length > inputLimit) {
-					return yield* Effect.fail(refusal("code_input_too_large"))
-				}
-				const tools = Object.keys(request.tools ?? {})
-				const scope = yield* Scope.Scope
-				const calls =
-					tools.length === 0
-						? undefined
-						: yield* makeScriptCalls(toolAdapter, call_id, workspace_id, request, scope)
-				const outcome = yield* sandboxFor(call_id)
-					.executeWorkflow(
-						{
-							input,
-							script: request.script,
-							timeout: request.timeout,
-							...(request.large_outputs === true ? { large_outputs: true as const } : {}),
-							...(calls === undefined ? {} : { tools }),
-							...(request.state === undefined ? {} : { state: request.state }),
-						},
-						calls?.call,
-					)
-					.pipe(
-						Effect.mapError(() => refusal("code_unavailable", calls?.trace())),
-						Effect.timeoutOrElse({
-							duration: request.timeout * 1000,
-							orElse: () => Effect.fail(refusal(calls?.limit() ?? "code_timeout", calls?.trace())),
-						}),
-					)
-				const script_calls = calls?.trace() ?? []
-				const limit = calls?.limit()
-				if (limit !== undefined) {
-					return yield* Effect.fail(refusal(limit, script_calls))
-				}
-				if (
-					(calls !== undefined && outcome.script_tools_supported !== true) ||
-					(request.state !== undefined && outcome.automation_state_supported !== true)
-				) {
-					return yield* Effect.fail(refusal("code_unavailable", script_calls))
-				}
-				return "error" in outcome
-					? yield* Effect.fail(refusal(outcome.error, script_calls))
-					: {
-							output: outcome.output,
-							...(script_calls.length === 0 ? {} : { script_calls }),
-							...(outcome.state_writes === undefined ? {} : { state_writes: outcome.state_writes }),
-						}
-			}, Effect.scoped),
+			run: Effect.fn(
+				function* ({ call_id, workspace_id, request }) {
+					const input = JSON.stringify(request.input)
+					const inputLimit =
+						request.large_outputs === true
+							? MAX_AUTOMATION_SCRIPT_INPUT_BYTES
+							: MAX_AUTOMATION_DECISION_INPUT_BYTES
+					if (utf8.encode(input).length > inputLimit) {
+						return yield* Effect.fail(refusal("code_input_too_large"))
+					}
+					const tools = Object.keys(request.tools ?? {})
+					const scope = yield* Scope.Scope
+					const calls =
+						tools.length === 0
+							? undefined
+							: yield* makeScriptCalls(toolAdapter, call_id, workspace_id, request, scope)
+					const outcome = yield* sandboxFor(call_id)
+						.executeWorkflow(
+							{
+								input,
+								script: request.script,
+								timeout: request.timeout,
+								...(request.large_outputs === true ? { large_outputs: true as const } : {}),
+								...(calls === undefined ? {} : { tools }),
+								...(request.state === undefined ? {} : { state: request.state }),
+							},
+							calls?.call,
+						)
+						.pipe(
+							Effect.mapError(() => refusal("code_unavailable", calls?.trace())),
+							Effect.timeoutOrElse({
+								duration: request.timeout * 1000,
+								orElse: () =>
+									Effect.fail(refusal(calls?.limit() ?? "code_timeout", calls?.trace())),
+							}),
+						)
+					const script_calls = calls?.trace() ?? []
+					const limit = calls?.limit()
+					if (limit !== undefined) {
+						return yield* Effect.fail(refusal(limit, script_calls))
+					}
+					if (
+						(calls !== undefined && outcome.script_tools_supported !== true) ||
+						(request.state !== undefined && outcome.automation_state_supported !== true)
+					) {
+						return yield* Effect.fail(refusal("code_unavailable", script_calls))
+					}
+					return "error" in outcome
+						? yield* Effect.fail(refusal(outcome.error, script_calls))
+						: {
+								output: outcome.output,
+								...(script_calls.length === 0 ? {} : { script_calls }),
+								...(outcome.state_writes === undefined
+									? {}
+									: { state_writes: outcome.state_writes }),
+							}
+				},
+				Effect.scoped,
+				Effect.provideService(RuntimeContext, runtime),
+			),
 		}
 	}),
 )

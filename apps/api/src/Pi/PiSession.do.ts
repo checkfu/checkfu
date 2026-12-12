@@ -3,10 +3,10 @@ import type {
 	CloudflareAiBindingLike,
 	ProviderCredentialCheck,
 	ProviderSpec,
-} from "@checkfu/harnesses/providers"
+} from "@checkfu/pi/providers"
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
-import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/harnesses/pi"
-import { makePiHarnessBackend as makeBackend, makePiSession } from "@checkfu/harnesses/pi"
+import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/pi/pi"
+import { makePiHarnessBackend as makeBackend, makePiSession } from "@checkfu/pi/pi"
 import type { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -30,7 +30,7 @@ import { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime
 
 export { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime.ts"
 export type { PiProviderRuntimeService, PiSessionProviders } from "./PiProviderRuntime.ts"
-export { runPiSessionTurn } from "@checkfu/harnesses/pi"
+export { runPiSessionTurn } from "@checkfu/pi/pi"
 
 export const makePiHarnessBackend = (
 	harness: PiHarness,

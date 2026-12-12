@@ -5,9 +5,9 @@ import {
 	RETRY_EXIT_CODE,
 	USAGE_EXIT_CODE,
 } from "../src/Errors.ts"
-import { parseCustomProvidersManifest } from "@checkfu/harnesses/providers"
+import { parseCustomProvidersManifest } from "@checkfu/pi/providers"
 import { describe, expect, it } from "@effect/vitest"
-import { createHash, randomUUID } from "node:crypto"
+import { createHash } from "node:crypto"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -487,87 +487,6 @@ describe("checkfu deploy", () => {
 				expect(result.exitCode, result.errorMessage).toBe(0)
 				expect(revisions).toEqual([sourceRevision])
 			}
-		}),
-	)
-
-	it.live("uses a DeepSeek key and suggests the matching harness", () =>
-		Effect.gen(function* () {
-			const cli = yield* makeTestServer()
-			const files = virtualFiles(checkout)
-			const result = yield* cli.run(["deploy", "--yes"], {
-				checkout: { managed: true, readyWithin: "10 seconds" },
-				env: {
-					CHECKFU_CONFIG_DIR: "/config",
-					CHECKFU_API_KEY: TEST_API_KEY,
-					DEEPSEEK_API_KEY: "sk-deepseek-test",
-				},
-				files,
-				spawn: fakeAlchemy([]),
-			})
-			expect(result.exitCode, result.stderr).toBe(0)
-			expect(files[ENV_FILE]).toContain("DEEPSEEK_API_KEY=sk-deepseek-test")
-			expect(result.stderr).toContain(
-				"agents create --name Assistant --harness deepseek --model deepseek-flash",
-			)
-			expect(result.stderr).not.toContain("sk-deepseek-test")
-		}),
-	)
-
-	it.live("deploys with a custom harness and its own model credential", () =>
-		Effect.gen(function* () {
-			const cli = yield* makeTestServer()
-			const files = virtualFiles(checkout)
-			const token = randomUUID()
-			const env = {
-				CHECKFU_CONFIG_DIR: "/config",
-				CHECKFU_API_KEY: TEST_API_KEY,
-				CHECKFU_CUSTOM_HARNESS_URL: "https://harness.example.com/step",
-			}
-			const refused = yield* cli.run(["deploy", "--yes"], {
-				env,
-				files,
-				spawn: fakeAlchemy([]),
-			})
-			expect(refused.errorMessage).toContain(
-				"Set both CHECKFU_CUSTOM_HARNESS_URL and CHECKFU_CUSTOM_HARNESS_TOKEN",
-			)
-			const configured = yield* cli.run(["deploy", "--yes"], {
-				checkout: { managed: true, readyWithin: "10 seconds" },
-				env: { ...env, CHECKFU_CUSTOM_HARNESS_TOKEN: token },
-				files,
-				spawn: fakeAlchemy([]),
-			})
-			expect(configured.exitCode).toBe(0)
-			expect(configured.stderr).toContain(
-				"agents create --name Assistant --harness custom --model <model-id>",
-			)
-			expect((configured.stderr + configured.stdout).includes(token)).toBe(false)
-			expect(
-				(yield* readDotEnvValue(files[ENV_FILE] ?? "", "CHECKFU_CUSTOM_HARNESS_TOKEN")) === token,
-			).toBe(true)
-			expect(yield* readDotEnvValue(files[ENV_FILE] ?? "", "CHECKFU_CUSTOM_HARNESS_URL")).toBe(
-				env.CHECKFU_CUSTOM_HARNESS_URL,
-			)
-			const combinedFiles = virtualFiles(checkout)
-			const combined = yield* cli.run(["deploy", "--yes"], {
-				env: {
-					...env,
-					OPENAI_API_KEY: deployEnv.OPENAI_API_KEY,
-					CHECKFU_CUSTOM_HARNESS_TOKEN: token,
-				},
-				files: combinedFiles,
-				spawn: fakeAlchemy([]),
-			})
-			expect(combined.exitCode).toBe(0)
-			const settings = combinedFiles[ENV_FILE] ?? ""
-			expect(yield* readDotEnvValue(settings, "OPENAI_API_KEY")).toBe(deployEnv.OPENAI_API_KEY)
-			expect(yield* readDotEnvValue(settings, "CHECKFU_CUSTOM_HARNESS_URL")).toBe(
-				env.CHECKFU_CUSTOM_HARNESS_URL,
-			)
-			expect((yield* readDotEnvValue(settings, "CHECKFU_CUSTOM_HARNESS_TOKEN")) === token).toBe(
-				true,
-			)
-			expect((combined.stderr + combined.stdout).includes(token)).toBe(false)
 		}),
 	)
 

@@ -323,7 +323,7 @@ export const withRepositoryCredentials =
 		)
 	}
 
-export type RepositoryCloneDepth = number | "full"
+export type RepositoryCloneDepth = number | "full" | null
 
 export const CLONE = `set -e
 url=$1 dir=$2 kind=$3 ref=$4 depth=$5
@@ -367,7 +367,7 @@ fi
 mv -- "$next" "$dir"`
 
 const normalizeCloneDepth = (depth: RepositoryCloneDepth | undefined): string => {
-	if (depth === "full") {
+	if (depth === "full" || depth === null) {
 		return "full"
 	}
 	if (depth === undefined) {

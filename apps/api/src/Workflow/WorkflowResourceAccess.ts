@@ -1,15 +1,12 @@
-import { Agent, AgentId } from "@checkfu/domain/Agent"
-import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
 import { WorkflowResourceRefused } from "@checkfu/domain/Automation"
-import { File, FileId } from "@checkfu/domain/File"
-import { MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
-import { Session, SessionId } from "@checkfu/domain/Session"
 import type {
 	AutomationResourceAction,
 	AutomationResourceNode,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 
 type WorkflowResource = AutomationResourceNode | AutomationResourceAction
 
@@ -37,16 +34,15 @@ export const workflowResourceId = (node: WorkflowResource): string | null => {
 }
 
 export const makeWorkflowResourceAccess = Effect.gen(function* () {
-	const stores = yield* MemoryStore
-	const files = yield* File
-	const artifacts = yield* Artifact
-	const agents = yield* Agent
-	const sessions = yield* Session
+	const tenants = yield* TenantClient
+	const sessions = yield* SessionClient
 	return Effect.fnUntraced(function* (workspace: WorkspaceId, node: WorkflowResource) {
+		const tenant = tenants.forTenant(workspace)
 		switch (node.type) {
 			case "memory": {
-				const store = yield* stores.get(MemoryStoreId.make(node.memory_store_id))
+				const store = yield* tenant.getMemoryStoreV2(node.memory_store_id)
 				return (
+					store !== null &&
 					store.workspace_id === workspace &&
 					(store.status === "active" || (node.action === "read" && store.status === "archived"))
 				)
@@ -55,23 +51,32 @@ export const makeWorkflowResourceAccess = Effect.gen(function* () {
 				if (node.action === "write") {
 					return true
 				}
-				const file = yield* files.get(FileId.make(node.file_id))
-				return file.workspace_id === workspace && file.status === "ready" && !file.internal
+				const file = yield* tenant.getFile(node.file_id)
+				return (
+					file !== null &&
+					file.workspace_id === workspace &&
+					file.status === "ready" &&
+					!file.internal
+				)
 			}
 			case "artifact": {
-				const artifact = yield* artifacts.get(ArtifactId.make(node.artifact_id))
-				return artifact.workspace_id === workspace && artifact.status === "active"
+				const artifact = yield* tenant.getArtifactV2(node.artifact_id)
+				return (
+					artifact !== null && artifact.workspace_id === workspace && artifact.status === "active"
+				)
 			}
 			case "sessions": {
-				const agent = yield* agents.get(AgentId.make(node.agent_id))
-				return agent.workspace_id === workspace && agent.status === "active"
+				const agent = yield* tenant.getAgentV2(node.agent_id)
+				return agent !== null && agent.workspace_id === workspace && agent.status === "active"
 			}
 			case "message": {
-				const session = yield* sessions.get(SessionId.make(node.session_id))
-				return (
-					(session._tag === "Idle" || session._tag === "Running") &&
-					session.workspace_id === workspace
-				)
+				const stub = sessions.forSession(node.session_id)
+				const meta = yield* stub.getMeta().pipe(Effect.catchDefect(() => Effect.succeed(null)))
+				if (meta === null || meta.tenantId !== workspace) {
+					return false
+				}
+				const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+				return !details.deleted && !details.archived && state.status !== "terminated"
 			}
 		}
 	})

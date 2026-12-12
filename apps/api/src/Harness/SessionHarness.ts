@@ -9,16 +9,12 @@ import {
 	MCP_ADDRESS_REQUIRED,
 } from "../Connection/McpDestination.ts"
 import type { AgentHarness, AgentSubagents, WorkspaceId } from "@checkfu/sdk/Schemas"
-import { conversationName, turnOperationId } from "@checkfu/harnesses/session-protocol"
+import { conversationName, turnOperationId } from "@checkfu/pi/session-protocol"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { TurnExecutor } from "./TurnExecutor.ts"
 import type { RecoveredTurn, TurnControlRoute } from "./TurnExecutor.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
-import { resolveHarnessModel, supportsHarnessModel } from "@checkfu/harnesses/providers"
-import { AgentVersionByNumberView, agentVersionLookupKey } from "@checkfu/domain/Agent"
-import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
-import { Environment, EnvironmentId } from "@checkfu/domain/Environment"
-import { File, FileId } from "@checkfu/domain/File"
+import { resolveHarnessModel, supportsHarnessModel } from "@checkfu/pi/providers"
 import {
 	bindMcpServers,
 	builtinToolsOf,
@@ -30,17 +26,7 @@ import {
 	DEFAULT_TURN_TIMEOUT_MS,
 	TURN_TIMEOUT,
 	boundedHarness,
-	segmentKey,
-	Session,
-	sessionWasAdmitted,
-	SessionView,
-	PublishMcpToolResultDecision,
-	recordMcpServerErrors,
-	recordToolEvents,
-	validCommand,
-	RequestToolAction,
-	RequestToolActionDecision,
-	ToolConfirmation,
+	submittedSessionEventId,
 	toolConfirmationId,
 	decodeSessionOverrides,
 	sessionToolConfiguration,
@@ -75,27 +61,65 @@ import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
+import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Result from "effect/Result"
-import { MemoryStore } from "@checkfu/domain/Memory"
 import { readableMemoryStores } from "../SessionMemoryAccess.ts"
-import {
-	configuredApiCustomProviders,
-	resolveCatalogModel,
-	supportedProvidersDescription,
-} from "../Pi/PiCatalog.ts"
+import { configuredApiCustomProviders, supportedProvidersDescription } from "../Pi/PiCatalog.ts"
 import type {
 	HarnessActionAnswer,
 	HarnessParkedCall,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
 	McpServerError,
-} from "@checkfu/harnesses/session-protocol"
+} from "@checkfu/pi/session-protocol"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
 import { Metrics, toolFailuresOf } from "../Metrics.ts"
 import { FileStore } from "../Files/FileStore.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { SessionEventBus } from "../Session/SessionEventBus.ts"
+import { buildSessionViewSnapshot } from "../Session/SessionSnapshotCodec.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import {
+	parseTenantEnvironmentConfig,
+	tenantAgentVersionToSnapshot,
+} from "../Tenant/TenantResourceHelpers.ts"
+
+const DenyMessageSchema = Schema.Struct({
+	deny_message: Schema.String,
+})
+const decodeDenyMessageJson = Schema.decodeUnknownOption(Schema.fromJsonString(DenyMessageSchema))
+
+const parseDenyMessageJson = (raw: string | null): string | null => {
+	if (raw === null) {
+		return null
+	}
+	const decoded = decodeDenyMessageJson(raw)
+	return Option.isSome(decoded) ? decoded.value.deny_message : null
+}
+
+const ParsedCustomToolResultSchema = Schema.Struct({
+	text: Schema.optionalKey(Schema.String),
+	images: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				file_id: Schema.String,
+				media_type: Schema.Literals(["image/png", "image/jpeg", "image/gif", "image/webp"]),
+			}),
+		),
+	),
+	is_error: Schema.optionalKey(Schema.Boolean),
+})
+type ParsedCustomToolResultJson = typeof ParsedCustomToolResultSchema.Type
+
+const decodeCustomToolResultJson = Schema.decodeUnknownOption(
+	Schema.fromJsonString(ParsedCustomToolResultSchema),
+)
+
+const parseCustomToolResultJson = (raw: string): ParsedCustomToolResultJson =>
+	Option.getOrElse(decodeCustomToolResultJson(raw), () => ({}))
 import { readTurnImages, storedImages } from "./TurnImages.ts"
 import { subagentAgentOf } from "./Subagents.ts"
 import { turnText } from "../Http/MessageImages.ts"
@@ -143,7 +167,51 @@ const isNotRecorded = (
 export const recordSettledToolEvents = (
 	args: { readonly session_id: SessionId; readonly turn: number; readonly segment: number },
 	events: ReadonlyArray<ToolEvent>,
-) => retryRecording(recordToolEvents({ ...args, events }), args.session_id)
+) =>
+	Effect.gen(function* () {
+		const sessionClient = yield* SessionClient
+		const bus = Option.getOrUndefined(yield* Effect.serviceOption(SessionEventBus))
+		const stub = sessionClient.forSession(args.session_id)
+		for (const event of events) {
+			if (
+				event.type === "tool_result" &&
+				event.mcp !== true &&
+				typeof stub.getToolConfirmation === "function"
+			) {
+				const confirmation = yield* retryRecording(
+					stub.getToolConfirmation(toolConfirmationId(args.session_id, event.tool_use_id)),
+					args.session_id,
+				)
+				if (confirmation?.kind === "custom_tool") {
+					continue
+				}
+			}
+			const storedType =
+				event.type === "tool_use"
+					? event.mcp_server_name !== undefined
+						? "agent.mcp_tool_use"
+						: "agent.tool_use"
+					: event.mcp === true
+						? "agent.mcp_tool_result"
+						: "agent.tool_result"
+			const eventId = submittedSessionEventId(
+				args.session_id,
+				`tool:${args.turn}:${event.tool_use_id}:${storedType}`,
+			)
+			const row = yield* retryRecording(
+				stub.appendEvent({
+					eventId,
+					turn: args.turn,
+					type: storedType,
+					payload: { ...event, type: storedType },
+				}),
+				args.session_id,
+			)
+			if (bus !== undefined) {
+				yield* bus.publish(args.session_id, row)
+			}
+		}
+	})
 
 const isAgentEffort = Schema.is(AgentEffort)
 
@@ -283,22 +351,21 @@ const readableAttachments = Effect.fn(function* (resources: ReadonlyArray<Sessio
 	const artifacts = artifactsOf(resources)
 	const skills = skillsOf(resources)
 	const files = filesOf(resources)
-	const artifactOwners = yield* Artifact
-	const fileOwners = yield* File
+	const tenants = yield* TenantClient
 	const lookups = new Map<string, Effect.Effect<boolean>>()
 	for (const { artifact_id } of [...artifacts, ...skills]) {
 		lookups.set(
 			artifact_id,
 			Effect.map(
-				artifactOwners.get(ArtifactId.make(artifact_id)),
-				({ status }) => status === "active",
+				tenants.getArtifactById(artifact_id),
+				(art) => art !== null && art.status === "active",
 			),
 		)
 	}
 	for (const { file_id } of files) {
 		lookups.set(
 			file_id,
-			Effect.map(fileOwners.get(FileId.make(file_id)), ({ status }) => status === "ready"),
+			Effect.map(tenants.getFileById(file_id), (file) => file !== null && file.status === "ready"),
 		)
 	}
 	const available = new Set(
@@ -323,46 +390,47 @@ const readableAttachments = Effect.fn(function* (resources: ReadonlyArray<Sessio
 
 export const SessionHarnessLive = boundedHarness(
 	Effect.gen(function* () {
-		const agentVersionsByNumber = yield* AgentVersionByNumberView
-		const environments = yield* Environment
-		const memoryStores = yield* MemoryStore
-		const artifactOwners = yield* Artifact
-		const fileOwners = yield* File
+		const tenants = yield* TenantClient
+		const sessionClient = yield* SessionClient
+		const bus = Option.getOrUndefined(yield* Effect.serviceOption(SessionEventBus))
 		const fileStore = yield* FileStore
 		const executor = yield* TurnExecutor
 		const workspaces = yield* SessionWorkspaces
 		const allowLoopback = yield* allowLoopbackMcp
 		const customProviders = yield* configuredApiCustomProviders
-		const sessions = yield* Session
-		const sessionViews = yield* SessionView
-		const confirmations = yield* ToolConfirmation
-		const requestAction = yield* RequestToolActionDecision
-		const publishMcpResult = yield* PublishMcpToolResultDecision
 		const metrics = yield* Metrics
+
+		const readSessionSnapshot = (sessionId: SessionId) =>
+			Effect.gen(function* () {
+				const stub = sessionClient.forSession(sessionId)
+				const metaRes = yield* Effect.result(stub.getMeta())
+				if (metaRes._tag === "Failure") {
+					return null
+				}
+				const [state, details] = yield* Effect.all([stub.getState(), stub.getDetails()])
+				if (details.deleted) {
+					return null
+				}
+				return buildSessionViewSnapshot(metaRes.success, state, details)
+			}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
 		const pinnedVersion = Effect.fn("TurnExecutor.pinnedVersion")(function* (
 			agentId: string,
 			number: number,
 			route?: AgentHarness,
 		) {
-			const lookupTimeout = yield* AgentVersionLookupTimeout
-			const lookupKey = agentVersionLookupKey(agentId, number)
 			const missingVersion: TurnFailed = {
 				_tag: "TurnFailed",
 				error_type: "agent_version_not_found",
 				message: `Agent version ${agentId}@${number} was not found.`,
 				terminal: false,
 			}
-			const version = yield* agentVersionsByNumber
-				.waitFor(lookupKey, { version: number }, { timeout: lookupTimeout })
-				.pipe(
-					Effect.mapError(() => missingVersion),
-					Effect.catchDefect(() => Effect.fail(missingVersion)),
-				)
-			if (version === null) {
+			const workspaceId = yield* tenants.resolveAgentWorkspace(agentId)
+			const record = yield* tenants.forTenant(workspaceId).getAgentVersionV2(agentId, number)
+			if (record === null) {
 				return yield* Effect.fail(missingVersion)
 			}
-
+			const version = tenantAgentVersionToSnapshot(record)
 			const harness = route ?? version.harness
 			if (!isAgentHarness(harness)) {
 				return yield* Effect.fail<TurnFailed>({
@@ -417,27 +485,46 @@ export const SessionHarnessLive = boundedHarness(
 				readonly mcp_errors?: ReadonlyArray<McpServerError>
 			},
 		) =>
-			retryRecording(
-				recordMcpServerErrors({
-					session_id: args.session_id,
-					turn: args.turn,
-					errors: outcome.mcp_errors ?? [],
-				}),
-				args.session_id,
-			).pipe(
-				Effect.andThen(
-					recordSettledToolEvents(
-						{
-							session_id: args.session_id,
+			Effect.gen(function* () {
+				const stub = sessionClient.forSession(args.session_id)
+				for (const mcpError of outcome.mcp_errors ?? []) {
+					const row = yield* retryRecording(
+						stub.appendEvent({
+							eventId: submittedSessionEventId(
+								args.session_id,
+								`mcp-err:${args.turn}:${mcpError.mcp_server_name}:${mcpError.attempt}`,
+							),
 							turn: args.turn,
-							segment: args.segment,
-						},
-						outcome.tool_events ?? [],
-					),
-				),
-				Effect.provideService(Session, sessions),
-				Effect.provideService(ToolConfirmation, confirmations),
-				Effect.provideService(PublishMcpToolResultDecision, publishMcpResult),
+							type: "session.error",
+							payload: {
+								type: "session.error",
+								turn: args.turn,
+								error: {
+									type: mcpError.type,
+									message: mcpError.message,
+									retry_status: { type: "retrying" as const },
+									mcp_server_name: mcpError.mcp_server_name,
+								},
+							},
+						}),
+						args.session_id,
+					)
+					if (bus !== undefined) {
+						yield* bus.publish(args.session_id, row)
+					}
+				}
+				yield* recordSettledToolEvents(
+					{
+						session_id: args.session_id,
+						turn: args.turn,
+						segment: args.segment,
+					},
+					outcome.tool_events ?? [],
+				).pipe(
+					Effect.provideService(SessionClient, sessionClient),
+					bus === undefined ? (e) => e : Effect.provideService(SessionEventBus, bus),
+				)
+			}).pipe(
 				Effect.ensuring(
 					Effect.forEach(toolFailuresOf(outcome.tool_events ?? []), metrics.toolCallFailed, {
 						discard: true,
@@ -447,77 +534,99 @@ export const SessionHarnessLive = boundedHarness(
 
 		const waitOn = (args: TurnArgs, calls: ReadonlyArray<HarnessParkedCall>) =>
 			Effect.gen(function* () {
-				const segment = args.segment
-				const requestId = `${segmentKey(args.session_id, args.turn, segment)}:req:${segment}`
+				const stub = sessionClient.forSession(args.session_id)
 				const answers: Array<{
 					readonly tool_use_id: string
 					readonly answer: typeof HarnessActionAnswer.Type
 				}> = []
 				for (const call of calls) {
-					const confirmation_id = toolConfirmationId(args.session_id, call.tool_use_id)
-					const command = yield* validCommand(
-						RequestToolAction.makeEffect({
-							session_id: args.session_id,
-							confirmation_id,
-							turn: args.turn,
-							model_request_start_id: requestId,
-							tool_use_id: call.tool_use_id,
-							name: call.name,
-							input: call.input,
-							awaits: call.awaits,
-							mcp_server_name: call.mcp_server_name,
-							display: {
-								...(call.tool_title === undefined ? {} : { tool_title: call.tool_title }),
-								...(call.tool_annotations === undefined
-									? {}
-									: { tool_annotations: call.tool_annotations }),
-								...(call.permission_source === undefined
-									? {}
-									: { permission_source: call.permission_source }),
-							},
-							...(call.subagent_id === undefined ? {} : { subagent_id: call.subagent_id }),
-						}),
-					)
-					yield* retryRecording(
-						requestAction
-							.send(command, { commandId: `action:${args.session_id}:${call.tool_use_id}` })
-							.pipe(
-								Effect.catchTag(
-									["UnknownModelRequest", "SessionNotFound", "SessionNotRunning", "StaleTurn"],
-									() => Effect.void,
+					const confirmationId = toolConfirmationId(args.session_id, call.tool_use_id)
+					const kind =
+						call.awaits === "result" ? ("custom_tool" as const) : ("confirmation" as const)
+					const currentDetails = yield* retryRecording(stub.getDetails(), args.session_id)
+					if (!currentDetails.interrupted) {
+						yield* retryRecording(
+							stub.putToolConfirmation({
+								id: confirmationId,
+								turn: args.turn,
+								tool_use_id: call.tool_use_id,
+								tool_name: call.name,
+								server_name: call.mcp_server_name ?? null,
+								input_json: JSON.stringify(call.input),
+								kind,
+							}),
+							args.session_id,
+						)
+						const eventType =
+							kind === "custom_tool" ? "agent.custom_tool_use" : "agent.mcp_tool_use"
+						const row = yield* retryRecording(
+							stub.appendEvent({
+								eventId: submittedSessionEventId(
+									args.session_id,
+									`action:${args.turn}:${call.tool_use_id}`,
 								),
-							),
+								turn: args.turn,
+								type: eventType,
+								payload: {
+									type: eventType,
+									tool_use_id: call.tool_use_id,
+									name: call.name,
+									input: call.input,
+									...(kind === "confirmation" ? { evaluated_permission: "ask" as const } : {}),
+									...(call.mcp_server_name === undefined
+										? {}
+										: { mcp_server_name: call.mcp_server_name }),
+									...(call.tool_title === undefined ? {} : { tool_title: call.tool_title }),
+									...(call.tool_annotations === undefined
+										? {}
+										: { tool_annotations: call.tool_annotations }),
+									...(call.permission_source === undefined
+										? {}
+										: { permission_source: call.permission_source }),
+									...(call.subagent_id === undefined ? {} : { subagent_id: call.subagent_id }),
+								},
+							}),
+							args.session_id,
+						)
+						if (bus !== undefined) {
+							yield* bus.publish(args.session_id, row)
+						}
+					}
+					const state = yield* retryRecording(
+						stub.getToolConfirmation(confirmationId),
 						args.session_id,
 					)
-					const state = yield* confirmations.get(confirmation_id)
-					if (state.status === "allowed" || state.status === "denied") {
+					if (state !== null && (state.status === "approved" || state.status === "denied")) {
+						const denyMessage = parseDenyMessageJson(state.result_json)
 						answers.push({
 							tool_use_id: call.tool_use_id,
 							answer: {
 								type: "confirmation",
-								allow: state.status === "allowed",
-								deny_message: state.deny_message,
+								allow: state.status === "approved",
+								deny_message: denyMessage ?? "",
 							},
 						})
-					} else if (state.status === "returned") {
-						const attached = storedImages(state.result_images)
+					} else if (state !== null && state.status === "returned" && state.result_json !== null) {
+						const parsed = parseCustomToolResultJson(state.result_json)
+						const resultText = parsed.text ?? ""
+						const attached = parsed.images ?? storedImages(undefined)
 						const images =
 							attached.length === 0
 								? []
 								: yield* readTurnImages(
 										fileStore,
-										fileOwners,
+										tenants,
 										attached,
-										state.result_text,
+										resultText,
 										`The result of ${call.name}`,
 									)
 						answers.push({
 							tool_use_id: call.tool_use_id,
 							answer: {
 								type: "result",
-								text: state.result_text,
+								text: resultText,
 								...(images.length === 0 ? {} : { images }),
-								is_error: state.result_is_error,
+								is_error: parsed.is_error ?? false,
 							},
 						})
 					}
@@ -714,36 +823,11 @@ export const SessionHarnessLive = boundedHarness(
 					}
 					const { version, harness } = pinned.success
 					const repliesOnly = version.replies_only === true
-					const lookupTimeout = yield* AgentVersionLookupTimeout
-					const sessionView = !sessionWasAdmitted(yield* sessions.get(args.session_id))
-						? null
-						: yield* sessionViews
-								.waitFor(
-									Session.ref(args.session_id),
-									{ id: args.session_id },
-									{ timeout: lookupTimeout },
-								)
-								.pipe(
-									Effect.orElseSucceed(() => null),
-									Effect.filterOrFail(
-										(view) => view !== null,
-										(): TurnFailed => ({
-											_tag: "TurnFailed",
-											error_type: "session_not_ready",
-											message: `Session ${args.session_id} is not ready yet.`,
-											terminal: false,
-										}),
-									),
-								)
+					const sessionView = yield* readSessionSnapshot(args.session_id)
 					const overrides = decodeSessionOverrides(sessionView?.overrides)
 					const configured = sessionToolConfiguration(version, overrides)
 					const modelId = args.runtime?.model.id ?? overrides?.model?.id ?? version.model.id
-					const resolved = resolveHarnessModel(
-						harness,
-						modelId,
-						resolveCatalogModel(modelId, customProviders),
-						customProviders,
-					)
+					const resolved = resolveHarnessModel(harness, modelId, customProviders)
 					if (resolved === null || !supportsHarnessModel(harness, resolved, customProviders)) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
@@ -781,7 +865,7 @@ export const SessionHarnessLive = boundedHarness(
 							? []
 							: yield* readTurnImages(
 									fileStore,
-									fileOwners,
+									tenants,
 									args.images,
 									userText,
 									`Turn ${args.turn}'s input`,
@@ -789,8 +873,8 @@ export const SessionHarnessLive = boundedHarness(
 
 					const token = { turn: args.turn }
 					const repositories = repositoriesOf(args.resources)
-					const { config: environmentConfig } = yield* environments.get(
-						EnvironmentId.make(args.environment_id),
+					const environmentConfig = parseTenantEnvironmentConfig(
+						yield* tenants.getEnvironmentById(args.environment_id),
 					)
 					const prepared = yield* withRetry(
 						workspaces.prepareWorkspace(
@@ -830,11 +914,10 @@ export const SessionHarnessLive = boundedHarness(
 					const [stores, { artifacts, skills, files }] = yield* Effect.all(
 						[
 							readableMemoryStores(attachedStores).pipe(
-								Effect.provideService(MemoryStore, memoryStores),
+								Effect.provideService(TenantClient, tenants),
 							),
 							readableAttachments(args.resources).pipe(
-								Effect.provideService(Artifact, artifactOwners),
-								Effect.provideService(File, fileOwners),
+								Effect.provideService(TenantClient, tenants),
 							),
 						],
 						{ concurrency: 2 },
@@ -1044,10 +1127,7 @@ export const SessionHarnessLive = boundedHarness(
 									}
 									const pinned = yield* Effect.result(
 										Effect.gen(function* () {
-											const timeout = yield* AgentVersionLookupTimeout
-											const session = yield* sessionViews
-												.waitFor(Session.ref(args.session_id), { id: args.session_id }, { timeout })
-												.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+											const session = yield* readSessionSnapshot(args.session_id)
 											return session === null
 												? null
 												: yield* pinnedVersion(session.agent_id, session.agent_version)

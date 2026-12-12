@@ -271,7 +271,13 @@ const ANSI_ESCAPE_RE = new RegExp(
 
 export const stripAnsi = (text: string): string => text.replaceAll(ANSI_ESCAPE_RE, "")
 
-const WORKERS = ["ApiWorker", "PiHarnessWorker", "CodemodeSandboxWorker"] as const
+const WORKERS = [
+	"ApiWorker",
+	"PiHarnessWorker",
+	"CodemodeSandboxWorker",
+	"TenantWorker",
+	"RepoWorker",
+] as const
 
 export const boundEnv = (
 	stage: string,
@@ -594,7 +600,6 @@ const startAlchemyDevOnce = async (
 	let startupError: Error | null = null
 	const waitsForHarness = fixture === undefined || fixture.harness === true
 	let harnessReady = !waitsForHarness
-	let alternateReady = !waitsForHarness
 	let applied = options?.waitForApply !== true
 	let resolveReady!: (url: string) => void
 	let rejectReady!: (err: Error) => void
@@ -605,10 +610,7 @@ const startAlchemyDevOnce = async (
 
 	const inspectLine = (line: string) => {
 		const clean = stripAnsi(line)
-		if (
-			clean.includes("ERROR:") &&
-			(clean.includes("[PiHarnessWorker]") || clean.includes("[AlternateHarnessWorker]"))
-		) {
+		if (clean.includes("ERROR:") && clean.includes("[PiHarnessWorker]")) {
 			startupError = new Error(`Harness Worker failed during startup:\n${logs.join("")}`)
 			rejectReady(startupError)
 			return
@@ -626,13 +628,10 @@ const startAlchemyDevOnce = async (
 			harnessUrl = harness
 			harnessReady = true
 		}
-		if (clean.includes("[AlternateHarnessWorker] ready at ")) {
-			alternateReady = true
-		}
 		if (/\bDone: \d+ succeeded\b/u.test(clean)) {
 			applied = true
 		}
-		if (apiUrl !== null && harnessReady && alternateReady && applied && readyUrl === null) {
+		if (apiUrl !== null && harnessReady && applied && readyUrl === null) {
 			readyUrl = apiUrl
 			resolveReady(readyUrl)
 		}

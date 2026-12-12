@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest"
 import { isRepositoryBranch, isRepositoryMountPath, isRepositoryUrl } from "@checkfu/sdk/Repository"
 import * as Schema from "effect/Schema"
 import {
-	FileMount,
 	MAX_SESSION_ARTIFACTS,
 	MAX_SESSION_MEMORY_STORES,
 	MAX_SESSION_SKILLS,
@@ -19,7 +18,6 @@ import {
 	mountsOverlap,
 	skillMountPath,
 } from "../src/Session/SessionResource.ts"
-import { withAddedResource, withoutResource } from "../src/Session/SessionFiles.command.ts"
 
 const accepts = (schema: Schema.Top) => Schema.is(Schema.toType(schema))
 
@@ -271,23 +269,5 @@ describe("session resources", () => {
 		expect(valid([{ ...skill("ok"), description: "" }])).toBe(false)
 		expect(valid([{ ...skill("ok"), description: "x".repeat(1025) }])).toBe(false)
 		expect(valid([{ ...skill("ok"), mount_path: "/mnt/artifacts/ok" }])).toBe(false)
-	})
-
-	it("keeps the first of two added files that race for one mount path", () => {
-		const file = (id: string, mount_path: string) =>
-			Schema.decodeSync(FileMount)({
-				id,
-				type: "file",
-				file_id: "file_1",
-				size: 1,
-				sha256: "a",
-				mount_path,
-			})
-		const first = withAddedResource([], file("sesrsc_1", "/mnt/session/uploads/a.txt"))
-		expect(withAddedResource(first, file("sesrsc_2", "/mnt/session/uploads/a.txt"))).toBe(first)
-		expect(withAddedResource(first, file("sesrsc_1", "/mnt/session/uploads/b.txt"))).toBe(first)
-		const both = withAddedResource(first, file("sesrsc_2", "/mnt/session/uploads/b.txt"))
-		expect(both.map(({ id }) => id)).toEqual(["sesrsc_1", "sesrsc_2"])
-		expect(withoutResource(both, "sesrsc_1").map(({ id }) => id)).toEqual(["sesrsc_2"])
 	})
 })

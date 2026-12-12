@@ -6,13 +6,18 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
-import {
-	AGENT_UNIX_USER,
-	HARNESS_UNIX_USER,
-	cleanG2SkillDirectories,
-	materializeG2Skills,
-} from "./G2Bootstrap.ts"
-import type { G2NativeHarness, G2SkillSource } from "./G2Bootstrap.ts"
+import type { SessionArtifacts } from "./SessionArtifacts.ts"
+import type { SessionMemory } from "./SessionMemory.ts"
+
+const AGENT_UNIX_USER = "agent"
+const READ_CHUNK_BYTES = 256 * 1024
+const textDecoder = new TextDecoder()
+
+export interface MaterializedSkill {
+	readonly name: string
+	readonly content: string
+	readonly files?: ReadonlyArray<MaterializedFile>
+}
 
 const MOUNT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u
 const MAX_POSIX_SEGMENT_BYTES = 255
@@ -44,13 +49,180 @@ export interface MaterializedMemoryStore {
 }
 
 export interface SandboxMountPlanInput {
-	readonly harness?: G2NativeHarness
-	readonly skills?: ReadonlyArray<G2SkillSource>
+	readonly skills?: ReadonlyArray<MaterializedSkill>
 	readonly uploads?: ReadonlyArray<MaterializedFile>
 	readonly artifacts?: ReadonlyArray<MaterializedMountEntry>
 	readonly memoryStores?: ReadonlyArray<MaterializedMemoryStore>
 	readonly cleanMissing?: boolean
 }
+
+export const hasMaterializedMounts = (plan: SandboxMountPlanInput): boolean =>
+	(plan.skills?.length ?? 0) > 0 ||
+	(plan.uploads?.length ?? 0) > 0 ||
+	(plan.artifacts?.length ?? 0) > 0 ||
+	(plan.memoryStores?.length ?? 0) > 0
+
+const toMountRelativePath = (memoryPath: string): string =>
+	memoryPath.startsWith("/") ? memoryPath.slice(1) : memoryPath
+
+const toCanonicalMemoryPath = (relativePath: string): string =>
+	relativePath.startsWith("/") ? relativePath : `/${relativePath}`
+
+const readAllArtifactBytes = async (
+	artifacts: SessionArtifacts,
+	mountPath: string,
+	filePath: string,
+	size: number,
+): Promise<Uint8Array> => {
+	const result = new Uint8Array(size)
+	let offset = 0
+	while (offset < size) {
+		const length = Math.min(READ_CHUNK_BYTES, size - offset)
+		const chunk = await artifacts.read(mountPath, filePath, offset, length)
+		if (chunk === null) {
+			throw new Error(`Mounted file ${mountPath}/${filePath} is no longer available.`)
+		}
+		result.set(chunk, offset)
+		offset += chunk.byteLength
+		if (chunk.byteLength === 0) {
+			break
+		}
+	}
+	return result.subarray(0, offset)
+}
+
+export const loadSessionMountPlan = (
+	artifacts: SessionArtifacts,
+	memory: SessionMemory,
+): Effect.Effect<SandboxMountPlanInput, SandboxError> =>
+	Effect.tryPromise({
+		try: async () => {
+			const [artifactMounts, memoryMounts] = await Promise.all([
+				artifacts.mounts(),
+				memory.mounts(),
+			])
+			const skills: Array<MaterializedSkill> = []
+			const uploads: Array<MaterializedFile> = []
+			const artifactEntries: Array<MaterializedMountEntry> = []
+
+			for (const mountPath of artifactMounts) {
+				if (mountPath.startsWith(`${SKILL_MOUNT_ROOT}/`)) {
+					const name = mountPath.slice(SKILL_MOUNT_ROOT.length + 1)
+					const files = await artifacts.files(mountPath, null)
+					let skillContent = ""
+					const extra: Array<MaterializedFile> = []
+					for (const file of files) {
+						const bytes = await readAllArtifactBytes(artifacts, mountPath, file.path, file.size)
+						if (file.path === "SKILL.md") {
+							skillContent = textDecoder.decode(bytes)
+						} else {
+							extra.push({ relativePath: file.path, content: bytes })
+						}
+					}
+					if (skillContent !== "" || extra.length > 0) {
+						skills.push({
+							name,
+							content: skillContent,
+							...(extra.length > 0 ? { files: extra } : {}),
+						})
+					}
+					continue
+				}
+				if (mountPath === FILE_MOUNT_ROOT) {
+					const files = await artifacts.files(mountPath, null)
+					for (const file of files) {
+						const bytes = await readAllArtifactBytes(artifacts, mountPath, file.path, file.size)
+						uploads.push({ relativePath: file.path, content: bytes })
+					}
+					continue
+				}
+				if (mountPath.startsWith(`${ARTIFACT_MOUNT_ROOT}/`)) {
+					const name = mountPath.slice(ARTIFACT_MOUNT_ROOT.length + 1)
+					const files = await artifacts.files(mountPath, null)
+					const materialized: Array<MaterializedFile> = []
+					for (const file of files) {
+						const bytes = await readAllArtifactBytes(artifacts, mountPath, file.path, file.size)
+						materialized.push({ relativePath: file.path, content: bytes })
+					}
+					artifactEntries.push({ name, files: materialized })
+				}
+			}
+
+			const memoryStores: Array<MaterializedMemoryStore> = []
+			for (const store of memoryMounts) {
+				const listed = await memory.list(store.name)
+				const materialized: Array<{ readonly relativePath: string; readonly content: string }> = []
+				for (const file of listed) {
+					const entry = await memory.read(store.name, file.path)
+					if (entry !== null) {
+						materialized.push({
+							relativePath: toMountRelativePath(file.path),
+							content: entry.content,
+						})
+					}
+				}
+				memoryStores.push({
+					name: store.name,
+					access: store.access,
+					files: materialized,
+				})
+			}
+
+			return {
+				skills,
+				uploads,
+				artifacts: artifactEntries,
+				memoryStores,
+			} satisfies SandboxMountPlanInput
+		},
+		catch: (cause) =>
+			new SandboxError({
+				message: `Failed to load session mounts for sandbox materialization: ${String(cause)}`,
+			}),
+	})
+
+export const makeSessionMemoryWriteBack = (memory: SessionMemory): MemoryWriteBackPort => ({
+	write: (storeName, relativePath, content, expectedSha256) =>
+		Effect.tryPromise({
+			try: async () => {
+				const memoryPath = toCanonicalMemoryPath(relativePath)
+				if (expectedSha256 === null) {
+					const outcome = await memory.write(storeName, memoryPath, content, true)
+					if (!outcome.ok) {
+						throw new Error(outcome.message)
+					}
+					return
+				}
+				if (memory.replace === undefined) {
+					throw new Error(
+						`Baseline CAS replacement is unavailable for memory '${storeName}/${relativePath}'.`,
+					)
+				}
+				const outcome = await memory.replace(storeName, memoryPath, content, expectedSha256)
+				if (!outcome.ok) {
+					throw new Error(outcome.message)
+				}
+			},
+			catch: (cause) =>
+				new SandboxError({
+					message: `Failed to write memory '${storeName}/${relativePath}': ${String(cause)}`,
+				}),
+		}),
+	remove: (storeName, relativePath, expectedSha256) =>
+		Effect.tryPromise({
+			try: async () => {
+				const memoryPath = toCanonicalMemoryPath(relativePath)
+				const outcome = await memory.remove(storeName, memoryPath, expectedSha256)
+				if (!outcome.ok && outcome.code !== "ENOENT") {
+					throw new Error(outcome.message)
+				}
+			},
+			catch: (cause) =>
+				new SandboxError({
+					message: `Failed to remove memory '${storeName}/${relativePath}': ${String(cause)}`,
+				}),
+		}),
+})
 
 interface MemoryStoreBaseline {
 	readonly name: string
@@ -231,25 +403,19 @@ const setWritableDirectoryModes = (
 	sandbox: Sandbox,
 	root: string,
 	filePaths: ReadonlyArray<string>,
-	requireHarnessUser: boolean,
 ): Effect.Effect<void, SandboxError> =>
 	Effect.gen(function* () {
 		for (const dir of collectDirectoriesUnder(root, filePaths)) {
 			yield* sandbox.exec(["chmod", "0775", "--", dir])
 		}
-		if (requireHarnessUser) {
-			yield* sandbox.exec(["chown", "-R", `${HARNESS_UNIX_USER}:${AGENT_UNIX_USER}`, "--", root])
-		} else {
-			yield* sandbox.exec([
-				"sh",
-				"-c",
-				'if id -u "$1" >/dev/null 2>&1; then chown -R "$1:$2" -- "$3"; fi',
-				"sh",
-				HARNESS_UNIX_USER,
-				AGENT_UNIX_USER,
-				root,
-			])
-		}
+		yield* sandbox.exec([
+			"sh",
+			"-c",
+			'if id -u "$1" >/dev/null 2>&1; then chown -R "$1:$1" -- "$2"; fi',
+			"sh",
+			AGENT_UNIX_USER,
+			root,
+		])
 	})
 
 /**
@@ -289,15 +455,8 @@ export const materializeSandboxMounts = (
 				}
 			}
 			yield* lockReadOnlyTree(sandbox, SKILL_MOUNT_ROOT, skillFilePaths)
-			if (input.harness !== undefined) {
-				yield* materializeG2Skills(sandbox, input.harness, skills)
-			}
-			if (input.cleanMissing === true) {
-				yield* cleanG2SkillDirectories(sandbox, input.harness)
-			}
 		} else if (input.cleanMissing === true) {
 			yield* sandbox.exec(["rm", "-rf", "--", SKILL_MOUNT_ROOT])
-			yield* cleanG2SkillDirectories(sandbox)
 		}
 
 		const uploads = input.uploads ?? []
@@ -371,12 +530,7 @@ export const materializeSandboxMounts = (
 				if (store.access === "read_only") {
 					yield* lockReadOnlyTree(sandbox, storeRoot, storePaths)
 				} else {
-					yield* setWritableDirectoryModes(
-						sandbox,
-						storeRoot,
-						storePaths,
-						input.harness !== undefined,
-					)
+					yield* setWritableDirectoryModes(sandbox, storeRoot, storePaths)
 				}
 				baselines.push({ name: store.name, access: store.access, hashes })
 			}

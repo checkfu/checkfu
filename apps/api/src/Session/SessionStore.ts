@@ -10,7 +10,9 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
+import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
 import {
+	ACTIVE_HARNESSES,
 	CURRENT_STEP_SCHEMA_VERSION,
 	MAX_PARALLEL_CHILDREN,
 	buildContainerRebuildSeed,
@@ -26,10 +28,24 @@ import type {
 	SessionTransitionResult,
 } from "./SessionState.ts"
 
-export const MAX_INLINE_TOOL_RESULT_BYTES = 64 * 1024
+export * from "./SessionRuntimeStore.ts"
+
+export const MAX_INLINE_TOOL_RESULT_BYTES = 128 * 1024
 export const MAX_EVENT_PAGE_LIMIT = 200
 export const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
 export const MAX_OUTBOX_FLUSH_BATCH = 100
+
+const SpilloverMetaFieldsSchema = Schema.Struct({
+	tool_use_id: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+	is_error: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
+	truncated: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
+	subagent_id: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+	mcp_server_name: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+	name: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+	rejected: Schema.optionalKey(Schema.UndefinedOr(Schema.String)),
+	unconfirmed: Schema.optionalKey(Schema.UndefinedOr(Schema.Boolean)),
+})
+const decodeSpilloverMetaFields = Schema.decodeUnknownOption(SpilloverMetaFieldsSchema)
 
 export interface SessionSpilloverR2Port {
 	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
@@ -223,7 +239,7 @@ export const makeSessionStore = (
 	}): InitSessionResult => {
 		if (isParkedHarness(input.harness)) {
 			throw new Error(
-				`Harness "${input.harness}" is currently parked and unsupported in SessionDO. Active harnesses: pi, deepseek, opencode, claude-code, codex, custom.`,
+				`Harness "${input.harness}" is parked and unsupported in SessionDO. Active harnesses: ${ACTIVE_HARNESSES.join(", ")}.`,
 			)
 		}
 		const existing = sqlOne(sql, "SELECT session_id FROM session_meta WHERE id = 1")
@@ -365,7 +381,10 @@ export const makeSessionStore = (
 		if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
 			spilloverR2Key = `session-spillover/${meta.tenantId}/${meta.sessionId}/${input.eventId}.json`
 			await options.spillover.put(spilloverR2Key, rawBytes)
+			const decodedMeta = decodeSpilloverMetaFields(input.payload)
+			const metaFields = decodedMeta._tag === "Some" ? decodedMeta.value : {}
 			payloadJson = JSON.stringify({
+				...metaFields,
 				spilled: true,
 				spillover_r2_key: spilloverR2Key,
 				original_bytes: rawBytes.byteLength,
@@ -403,14 +422,31 @@ export const makeSessionStore = (
 		readonly afterSeq?: number
 		readonly limit?: number
 		readonly maxBytes?: number
+		readonly order?: "asc" | "desc"
+		readonly types?: ReadonlyArray<string>
 	}): SessionEventPage => {
-		const afterSeq = options?.afterSeq ?? 0
+		const order = options?.order ?? "asc"
 		const limit = Math.max(1, Math.min(MAX_EVENT_PAGE_LIMIT, Math.floor(options?.limit ?? 100)))
 		const maxBytes = options?.maxBytes ?? MAX_EVENT_PAGE_BYTES
+		const conditions: Array<string> = []
+		const params: Array<string | number | null> = []
+		if (options?.afterSeq !== undefined) {
+			conditions.push(order === "desc" ? "seq < ?" : "seq > ?")
+			params.push(options.afterSeq)
+		} else if (order === "asc") {
+			conditions.push("seq > ?")
+			params.push(0)
+		}
+		if (options?.types !== undefined && options.types.length > 0) {
+			conditions.push(`type IN (${options.types.map(() => "?").join(", ")})`)
+			params.push(...options.types)
+		}
+		const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
+		const dir = order === "desc" ? "DESC" : "ASC"
 		const rows = sqlAll(
 			sql,
-			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE seq > ? ORDER BY seq ASC LIMIT ?",
-			afterSeq,
+			`SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events ${where} ORDER BY seq ${dir} LIMIT ?`,
+			...params,
 			limit + 1,
 		).map(decodeEventRow)
 
@@ -433,6 +469,11 @@ export const makeSessionStore = (
 			nextAfterSeq: hasMore && last !== undefined ? last.seq : null,
 			hasMore,
 		}
+	}
+
+	const getLatestSeq = (): number => {
+		const row = sqlOne(sql, "SELECT COALESCE(MAX(seq), 0) AS latest FROM events")
+		return row === undefined ? 0 : rowNumber(row, "latest")
 	}
 
 	/**
@@ -742,8 +783,11 @@ export const makeSessionStore = (
 		}
 	}
 
+	const runtimeStore = makeSessionRuntimeStore(sql, now)
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
+			runtimeStore.eraseRuntimeTables()
 			sql.exec("DELETE FROM events")
 			sql.exec("DELETE FROM runs")
 			sql.exec("DELETE FROM steps")
@@ -756,6 +800,7 @@ export const makeSessionStore = (
 	}
 
 	return {
+		...runtimeStore,
 		migrationReport,
 		initSession,
 		getMeta,
@@ -763,6 +808,7 @@ export const makeSessionStore = (
 		applyAction,
 		appendEvent,
 		listEvents,
+		getLatestSeq,
 		recordStep,
 		listSteps,
 		rebuildSeedForContainer,

@@ -1,8 +1,5 @@
 import { dashboard } from "./apps/app/Website.ts"
-import { AlternateHarnessWorker } from "@checkfu/api/Harness/AlternateHarness"
-import AlternateHarnessWorkerLive from "@checkfu/api/Harness/AlternateHarnessWorker"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { providers as domainProviders } from "@alchemy.run/domain/Cloudflare"
 import { ApiWorker } from "./apps/api/src/Api.ts"
 import ApiWorkerLive from "./apps/api/src/ApiWorker.ts"
 import { COMPATIBILITY_DATE } from "./apps/api/src/Compatibility.ts"
@@ -64,13 +61,7 @@ export const publishDomainOnlyWhenRouted = <A, E, R>(effect: Effect.Effect<A, E,
 		)
 	})
 
-const requireShippedBaseline = Effect.flatMap(
-	Effect.promise(() => import("./apps/api/persisted/Lock.ts")),
-	(lock) => lock.requireShippedBaseline,
-)
-
 export const checkfuApiWorkers = [
-	AlternateHarnessWorkerLive,
 	SessionHostWorkerLive,
 	ContentWorkerLive,
 	ApiWorkerLive,
@@ -78,11 +69,11 @@ export const checkfuApiWorkers = [
 	RepoWorkerLive,
 ] as const
 
-export const checkfuStack = (baseline: Effect.Effect<void>) =>
+export const checkfuStack = (baseline: Effect.Effect<void> = Effect.void) =>
 	Alchemy.Stack(
 		"Checkfu",
 		{
-			providers: Layer.mergeAll(Cloudflare.providers(), domainProviders()),
+			providers: Cloudflare.providers(),
 			state: Layer.unwrap(
 				Effect.gen(function* () {
 					yield* forRetainedStage(baseline)
@@ -97,7 +88,6 @@ export const checkfuStack = (baseline: Effect.Effect<void>) =>
 			yield* TenantWorker
 			yield* RepoWorker
 			yield* SessionHostWorker
-			yield* AlternateHarnessWorker
 			const content = yield* ContentWorker
 			const publish = yield* publishDomain
 			if (publish !== undefined) {
@@ -134,4 +124,4 @@ export const checkfuStack = (baseline: Effect.Effect<void>) =>
 		),
 	)
 
-export default checkfuStack(requireShippedBaseline)
+export default checkfuStack()

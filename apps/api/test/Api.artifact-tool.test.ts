@@ -1,4 +1,4 @@
-import { File, FileId } from "@checkfu/domain/File"
+import { FileId } from "@checkfu/domain/File"
 import { SessionId } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import * as Digest from "effect/crypto/Digest"
@@ -8,6 +8,7 @@ import * as Schedule from "effect/Schedule"
 import { FileStore } from "../src/Files/FileStore.ts"
 import { sessionFileId } from "../src/Files/OutputsSaverLive.ts"
 import { SessionArtifactSaves, sessionArtifactId } from "../src/SessionArtifactSaves.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { artifactData } from "../src/Workspace/ArtifactDataTool.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -417,17 +418,22 @@ describe("An artifact the agent saves", () => {
 				const b = yield* seed("b.txt", "identical")
 				expect(a.file_id).not.toBe(b.file_id)
 
-				const owners = yield* File
+				const tenants = yield* TenantClient
 				const reads: Array<string> = []
 				let afterRead: ((file: string) => Effect.Effect<void>) | undefined
 				const instrumented = SessionArtifactSaves.pipe(
-					Effect.provideService(File, {
-						...owners,
-						get: (...args) => {
-							const [target] = args
-							const id = typeof target === "string" ? target : target.id
-							reads.push(id)
-							return owners.get(...args).pipe(Effect.tap(() => afterRead?.(id) ?? Effect.void))
+					Effect.provideService(TenantClient, {
+						...tenants,
+						forTenant: (workspaceId) => {
+							const inner = tenants.forTenant(workspaceId)
+							return {
+								...inner,
+								getFile: (id) =>
+									Effect.suspend(() => {
+										reads.push(id)
+										return inner.getFile(id).pipe(Effect.tap(() => afterRead?.(id) ?? Effect.void))
+									}),
+							}
 						},
 					}),
 				)

@@ -64,7 +64,7 @@ Base64 images are saved as Files when Checkfu receives them. Event history and r
 - At most 8 images per message or tool result. A message can be only images.
 - **Size limit: one message or tool result, its text and its images in base64 together, takes at most 1,500,000 bytes of JSON.** An image of about 1.1 MB is the largest that fits alone. A larger request returns `400`; Checkfu never shrinks or drops an image. The initial events of a Session count as one message. Messages queued behind a running turn are read together by the next turn, so a message that would take the queue past the limit returns `400`; wait for the turn to finish and send it then.
 - Base64 images also count against the request body limit (784 KiB for a batch of events). Upload larger images with `POST /v1/files` and send their `file_id`.
-- Pi, DeepSeek, OpenCode, Codex, Claude Code, Antigravity, and Grok Build accept images in user messages and custom tool results. Custom harnesses accept images when their endpoint negotiates protocol v2 with `image_models`. The Session's model must support images. Unsupported input returns `400` before Checkfu stores it.
+- Checkfu accepts images in user messages and custom tool results whenever the Session's model supports vision input. Unsupported input returns `400` before Checkfu stores it.
 
 A `system.message` affects turns that start after it in the event history. Each turn keeps its starting context through tool pauses and continuations. In a batch that starts a turn, send the system message before the user message to include its context in that turn.
 
@@ -155,22 +155,20 @@ When a turn cannot use an MCP server, Checkfu records a `session.error` with `re
 | `terminal`          | The Session ends. `session.status_terminated` follows.                                                 |
 | `retrying`          | The turn continues without that server's tools; Checkfu retries it on a later turn. Not a failed turn. |
 
-| `error.type`                      | Meaning                                                                                                                                                         |
-| :-------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model_request_failed_error`      | The model provider returned an error, or the request failed before an answer.                                                                                   |
-| `model_rate_limited_error`        | The provider limited the request rate (`429`).                                                                                                                  |
-| `model_overloaded_error`          | The provider was overloaded.                                                                                                                                    |
-| `model_authentication_error`      | The provider rejected the key (`401` or `403`).                                                                                                                 |
-| `billing_error`                   | The provider refused for billing or quota reasons.                                                                                                              |
-| `missing_api_key_error`           | No key is configured for the model's provider.                                                                                                                  |
-| `native_provider_unavailable`     | A native harness (such as `claude-code` or `codex`) has no usable credential for the model's provider. Names saved credentials when available in the workspace. |
-| `native_harness_unavailable`      | A native harness step failed (upstream provider error, relay error, or container runtime error). Includes the redacted root cause and `[operation_id: ...]`.    |
-| `model_request_timeout`           | The turn passed its deadline.                                                                                                                                   |
-| `prompt_too_long`                 | The conversation no longer fits the model's context window.                                                                                                     |
-| `repository_unavailable`          | A mounted repository could not be cloned.                                                                                                                       |
-| `mcp_connection_failed_error`     | An MCP server could not be reached or did not answer. Carries `mcp_server_name`.                                                                                |
-| `mcp_authentication_failed_error` | An MCP server's credential was refused, missing or locked. Carries `mcp_server_name`.                                                                           |
-| `tool_events_not_recorded`        | Checkfu could not record the turn's tool calls.                                                                                                                 |
+| `error.type`                      | Meaning                                                                               |
+| :-------------------------------- | :------------------------------------------------------------------------------------ |
+| `model_request_failed_error`      | The model provider returned an error, or the request failed before an answer.         |
+| `model_rate_limited_error`        | The provider limited the request rate (`429`).                                        |
+| `model_overloaded_error`          | The provider was overloaded.                                                          |
+| `model_authentication_error`      | The provider rejected the key (`401` or `403`).                                       |
+| `billing_error`                   | The provider refused for billing or quota reasons.                                    |
+| `missing_api_key_error`           | No key is configured for the model's provider.                                        |
+| `model_request_timeout`           | The turn passed its deadline.                                                         |
+| `prompt_too_long`                 | The conversation no longer fits the model's context window.                           |
+| `repository_unavailable`          | A mounted repository could not be cloned.                                             |
+| `mcp_connection_failed_error`     | An MCP server could not be reached or did not answer. Carries `mcp_server_name`.      |
+| `mcp_authentication_failed_error` | An MCP server's credential was refused, missing or locked. Carries `mcp_server_name`. |
+| `tool_events_not_recorded`        | Checkfu could not record the turn's tool calls.                                       |
 
 ### Session state after an error (`idle` vs `terminated`)
 

@@ -1,9 +1,9 @@
-import { toolResultFilePath } from "@checkfu/harnesses/workspace"
+import { toolResultFilePath } from "@checkfu/pi/workspace"
 import { isToolResultFileName } from "./ToolResultFileName.ts"
 import { SCRIPT_OUTPUT, WORKING_DIRECTORY } from "./WorkspacePolicy.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
-import type { PassthroughMount, Workspace } from "@cloudflare/computer"
+import type { Workspace } from "@cloudflare/computer"
 import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -28,7 +28,6 @@ import {
 	notAllowed,
 	pinnedAllowedHosts,
 } from "./MachineEgress.ts"
-import { bindAlternateRelay } from "../Harness/AlternateHarness.ts"
 import {
 	GITHUB_HOST,
 	cloneRepository,
@@ -67,26 +66,16 @@ import type {
 	WorkspaceEnvironment,
 	WorkspacePreparation,
 } from "./WorkspaceShapes.ts"
-import { runNativeWorkspaceOperation } from "./NativeWorkspace.ts"
-import type { NativeWorkspaceOperation, NativeWorkspaceOutcome } from "./NativeWorkspace.ts"
-import {
-	abortColocatedNativeStepInsideSandbox,
-	executeColocatedNativeStep,
-	hasMaterializedMounts,
-	loadSessionMountPlan,
-	makeSessionMemoryWriteBack,
-	reattachColocatedNativeStep,
-} from "./ColocatedNativeStep.ts"
 import {
 	decodePersistedMountState,
 	encodePersistedMountState,
+	hasMaterializedMounts,
+	loadSessionMountPlan,
+	makeSessionMemoryWriteBack,
 	materializeSandboxMounts,
 	syncMemoryMountsBack,
 } from "./MountMaterializer.ts"
 import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
-import { NATIVE_HARNESS_STATE_DIR } from "./G2Bootstrap.ts"
-import type { NativeStepRequest, NativeStepResult } from "@checkfu/harnesses/native-protocol"
-import { canonicalSessionOf } from "@checkfu/harnesses/session-protocol"
 import { purgeTables } from "./WorkspaceStorage.ts"
 import {
 	ARTIFACT_DATA_TOOL,
@@ -102,7 +91,7 @@ import {
 } from "./WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { ARTIFACT_DATA_RESULTS_PATH } from "./SessionArtifactTool.ts"
-import type { ToolResultFile } from "@checkfu/harnesses/workspace"
+import type { ToolResultFile } from "@checkfu/pi/workspace"
 import { callSignal, throwIfCallStopped, withCallSignal } from "./CallSignal.ts"
 
 const DISCARDED = "discarded"
@@ -123,10 +112,7 @@ const hasWritableMemory = (snapshot: SandboxMountSnapshot | undefined): boolean 
 	snapshot?.memoryStores.some((store) => store.access === "read_write") === true
 const ENVIRONMENT_CONFIG = "environment-config"
 const MACHINE_CREDENTIALS = "machine-credentials"
-const COLOCATED_CONTROL_TOKEN = "colocated-native-control-token"
-const ACTIVE_RELAY_CONVERSATION = "active-relay-conversation"
 const MOUNT_STATE = "mount-state"
-const COLOCATED_NATIVE_TASK_BASE = 200_000
 const SLEEP = "sleep"
 const MEMORY_ROOT = "/mnt/memory"
 const MEMORY_RECEIPTS = "memory-receipts"
@@ -142,24 +128,6 @@ export interface WorkspaceKvStore {
 	readonly get: <A>(key: string) => A | undefined
 	readonly put: (key: string, value: unknown) => void
 	readonly delete: (key: string) => boolean | void
-}
-
-export const readActiveRelayConversation = (sessionId: string, kv: WorkspaceKvStore): string => {
-	const stored = kv.get<string>(ACTIVE_RELAY_CONVERSATION)
-	return stored !== undefined && canonicalSessionOf(stored) === sessionId ? stored : sessionId
-}
-
-export const writeActiveRelayConversation = (
-	sessionId: string,
-	kv: WorkspaceKvStore,
-	conversation: string | undefined,
-): void => {
-	if (conversation === undefined || canonicalSessionOf(conversation) !== sessionId) {
-		return
-	}
-	if (kv.get<string>(ACTIVE_RELAY_CONVERSATION) !== conversation) {
-		kv.put(ACTIVE_RELAY_CONVERSATION, conversation)
-	}
 }
 
 export const readPersistedMountState = (kv: WorkspaceKvStore) =>
@@ -181,74 +149,7 @@ export const clearPersistedMountState = (kv: WorkspaceKvStore): void => {
 	kv.delete(MOUNT_STATE)
 }
 
-const memoryAccessDenied = (rel: string): Error =>
-	Object.assign(new Error(`Permission denied: ${MEMORY_ROOT}/${rel}`), { code: "EACCES" })
-
-const parseMemoryMountPath = (rel: string) => {
-	const normalized = rel.replace(/^\/+/u, "")
-	const slash = normalized.indexOf("/")
-	return {
-		normalized,
-		storeName: slash === -1 ? normalized : normalized.slice(0, slash),
-		isStoreRoot: slash === -1,
-	}
-}
-
-export const guardNativeMemoryMount = (
-	mount: PassthroughMount,
-	snapshot: () => SandboxMountSnapshot | undefined,
-): PassthroughMount => {
-	const isWritableStore = (storeName: string): boolean =>
-		storeName !== "" &&
-		snapshot()?.memoryStores.some(
-			(store) => store.name === storeName && store.access === "read_write",
-		) === true
-	const assertWritableFile = (rel: string): void => {
-		const { storeName, isStoreRoot } = parseMemoryMountPath(rel)
-		if (isStoreRoot || !isWritableStore(storeName)) {
-			throw memoryAccessDenied(rel)
-		}
-	}
-	return {
-		...mount,
-		writeFile: async (rel, body, options) => {
-			assertWritableFile(rel)
-			return mount.writeFile?.(rel, body, options)
-		},
-		mkdir: async (rel, options) => {
-			const { normalized, storeName, isStoreRoot } = parseMemoryMountPath(rel)
-			if (normalized === "" || !isWritableStore(storeName)) {
-				throw memoryAccessDenied(rel)
-			}
-			if (isStoreRoot) {
-				if (options.recursive === true) {
-					return
-				}
-				throw memoryAccessDenied(rel)
-			}
-			return mount.mkdir?.(rel, options)
-		},
-		rm: async (rel, options) => {
-			assertWritableFile(rel)
-			return mount.rm?.(rel, options)
-		},
-		rename: async (from, to, options) => {
-			assertWritableFile(from)
-			assertWritableFile(to)
-			return mount.rename?.(from, to, options)
-		},
-		chmod: async (rel, mode, options) => {
-			assertWritableFile(rel)
-			return mount.chmod?.(rel, mode, options)
-		},
-	}
-}
-
-type WorkspaceFenceResult =
-	| { readonly kind: "tool"; readonly value: WorkspaceToolResult }
-	| { readonly kind: "native-op"; readonly value: NativeWorkspaceOutcome }
-	| { readonly kind: "native-step"; readonly value: NativeStepResult | null }
-	| { readonly kind: "native-reattach"; readonly value: NativeStepResult | "missing" | null }
+type WorkspaceFenceResult = { readonly kind: "tool"; readonly value: WorkspaceToolResult }
 
 const failed = (text: string): WorkspaceToolResult => ({
 	content: [{ type: "text", text }],
@@ -306,24 +207,6 @@ export interface SessionWorkspaceShape {
 		token: TurnToken,
 		taskId: number,
 	) => Effect.Effect<WorkspaceToolResult>
-	readonly nativeWorkspace: (
-		op: NativeWorkspaceOperation,
-		token: TurnToken,
-		taskId: number,
-	) => Effect.Effect<NativeWorkspaceOutcome | null>
-	readonly runColocatedNativeStep: (
-		step: NativeStepRequest,
-		token: TurnToken,
-		receiptToken?: string,
-		conversation?: string,
-		stepId?: string,
-	) => Effect.Effect<NativeStepResult | null>
-	readonly reattachColocatedNativeStep: (
-		stepId: string,
-		token: TurnToken,
-		conversation?: string,
-	) => Effect.Effect<NativeStepResult | "missing" | null>
-	readonly abortColocatedNativeStep: (stepId: string, token: TurnToken) => Effect.Effect<void>
 	readonly stopTask: (token: TurnToken, taskId: WorkspaceTaskId) => Effect.Effect<void>
 	readonly listOutputs: (turn: number) => Effect.Effect<OutputsListing | null>
 	readonly readOutputs: (
@@ -379,7 +262,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			baseUrl: githubBaseUrl,
 			apiBaseUrl: githubApiBaseUrl,
 			api: bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker)),
-			relay: bindAlternateRelay,
 			connections: Connection,
 			cipher: CustodyCipher,
 			where: Effect.orDie(placement),
@@ -393,7 +275,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			baseUrl,
 			apiBaseUrl,
 			api,
-			relay,
 			connections,
 			cipher,
 			where,
@@ -467,15 +348,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				}
 				const allowedHosts = (): ReadonlyArray<string> | null =>
 					pinnedAllowedHosts(preparedEnvironment())
-				const colocatedControlToken = (): string => {
-					const existing = storage.kv.get<string>(COLOCATED_CONTROL_TOKEN)
-					if (existing !== undefined) {
-						return existing
-					}
-					const generated = crypto.randomUUID()
-					storage.kv.put(COLOCATED_CONTROL_TOKEN, generated)
-					return generated
-				}
 				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
 					storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
 				const refreshMachineCredentials = async (
@@ -510,20 +382,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					const local = new Workspace({ storage, mounts: mounts(PASSTHROUGH_WALK_LIMIT) })
 					const { fs } = local
 					let overMachine: Files | undefined
-					let overNativeMemory: Files | undefined
-					const makeSharedFiles = (includeNativeMemory: boolean): Files => {
+					const makeSharedFiles = (): Files => {
 						const over = new Workspace({
 							storage,
 							mounts: {
 								...mounts(PASSTHROUGH_WALK_LIMIT),
-								...(includeNativeMemory
-									? {
-											[MEMORY_ROOT]: guardNativeMemoryMount(
-												makeSandboxMount(MEMORY_ROOT, machine.inMachine),
-												() => readPersistedMountState(storage.kv).snapshot,
-											),
-										}
-									: {}),
 								[WORKING_DIRECTORY]: makeSandboxMount(WORKING_DIRECTORY, machine.inMachine),
 								[SESSION_OUTPUTS_PATH]: makeSandboxMount(SESSION_OUTPUTS_PATH, machine.inMachine),
 							},
@@ -548,8 +411,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							outputs: makeSessionOutputs(makeStoredOutputFiles(local)),
 							capture: (root: string) => makeStoredOutputFiles(local, root),
 						},
-						shared: (): Files => (overMachine ??= makeSharedFiles(false)),
-						sharedWithNativeMemory: (): Files => (overNativeMemory ??= makeSharedFiles(true)),
+						shared: (): Files => (overMachine ??= makeSharedFiles()),
 					}
 				}
 				let opened: ReturnType<typeof open> | undefined
@@ -595,7 +457,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						replace: (archive) => disk().replace(archive),
 					},
 					directory: WORKING_DIRECTORY,
-					extraDirectories: [SESSION_OUTPUTS_PATH, NATIVE_HARNESS_STATE_DIR],
+					extraDirectories: [SESSION_OUTPUTS_PATH],
 					stored: {
 						readdir: async (path) => (await workspace()).fs.readdir(path),
 						lstat: async (path) => (await workspace()).fs.lstat(path),
@@ -665,8 +527,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const workspaceFetch = createWorkspaceFetch({
 					sessionId,
 					egress,
-					relay,
-					defaultConversation: () => readActiveRelayConversation(sessionId, storage.kv),
 				})
 				const fence = makeTurnFence<WorkspaceFenceResult>({
 					get: () => storage.kv.get<FencedTurn>(NEWEST_TURN),
@@ -744,13 +604,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 				}
 				let preparing: Promise<unknown> = Promise.resolve()
-				let activeNativeStepCount = 0
 				const prepareMachineMounts = async (
 					signal?: AbortSignal,
 				): Promise<SandboxMountSnapshot | undefined> => {
-					if (activeNativeStepCount > 0) {
-						return undefined
-					}
 					const plan = await runPromise(
 						loadSessionMountPlan(artifacts, memory),
 						signal === undefined ? undefined : { signal },
@@ -780,12 +636,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					snapshot: SandboxMountSnapshot | undefined,
 					signal?: AbortSignal,
 				): Promise<void> => {
-					if (
-						activeNativeStepCount > 0 ||
-						snapshot === undefined ||
-						!hasWritableMemory(snapshot) ||
-						!machine.engaged()
-					) {
+					if (snapshot === undefined || !hasWritableMemory(snapshot) || !machine.engaged()) {
 						return
 					}
 					const report = await machine.inMachine(
@@ -840,10 +691,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (!inMachine) {
 						return onStored(() => work(files.local))
 					}
-					const useNativeMemory =
-						activeNativeStepCount > 0 &&
-						(readPersistedMountState(storage.kv).snapshot?.memoryStores.length ?? 0) > 0
-					return work(useNativeMemory ? files.sharedWithNativeMemory() : files.shared())
+					return work(files.shared())
 				}
 
 				const saveFiles = (
@@ -1093,212 +941,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							return ended?.kind === "tool"
 								? ended.value
 								: failed("This turn has ended; the workspace no longer accepts its calls.")
-						}),
-					nativeWorkspace: (
-						op: NativeWorkspaceOperation,
-						token: TurnToken,
-						taskId: number,
-					): Effect.Effect<NativeWorkspaceOutcome | null> =>
-						Effect.promise(async (interrupted) => {
-							if (storage.kv.get(DISCARDED) === true) {
-								return null
-							}
-							const execute = async (signal: AbortSignal) => {
-								await initializeWorkspace((await workspace()).fs)
-								return runNativeWorkspaceOperation(
-									op,
-									{
-										onActive: (work) => onActive((on) => work(on.fs)),
-										runCommand: async (argv, settings, cmdSignal) => {
-											let snapshot: SandboxMountSnapshot | undefined
-											try {
-												snapshot = await prepareMachineMounts(cmdSignal)
-												const result = await machine.command(argv, settings, cmdSignal)
-												await syncActiveMemoryMounts(snapshot, cmdSignal)
-												return result
-											} catch (error) {
-												if (snapshot !== undefined && !cmdSignal.aborted) {
-													await syncActiveMemoryMounts(snapshot).catch(() => undefined)
-												}
-												throw error
-											}
-										},
-										egress,
-									},
-									signal,
-								)
-							}
-							const ran = await fence.runTask(token, taskId, interrupted, (signal, turn) =>
-								withCallSignal(
-									signal,
-									async () => ({
-										kind: "native-op" as const,
-										value: await execute(signal),
-									}),
-									turn,
-								),
-							)
-							if (ran?.kind === "native-op") {
-								return ran.value
-							}
-							if (!interrupted.aborted && (op.op === "listSkills" || op.op === "getSkill")) {
-								return withCallSignal(interrupted, () => execute(interrupted))
-							}
-							return null
-						}),
-					runColocatedNativeStep: (
-						step: NativeStepRequest,
-						token: TurnToken,
-						receiptToken?: string,
-						conversation?: string,
-						stepId?: string,
-					): Effect.Effect<NativeStepResult | null> =>
-						Effect.promise(async (interrupted) => {
-							if (storage.kv.get(DISCARDED) === true) {
-								return null
-							}
-							writeActiveRelayConversation(sessionId, storage.kv, conversation)
-							const taskId: WorkspaceTaskId =
-								stepId === undefined
-									? COLOCATED_NATIVE_TASK_BASE + step.turn * 1000 + step.results.length + 1
-									: `native-step:${stepId}`
-							const ran = await fence.runTask(
-								token,
-								taskId,
-								interrupted,
-								(signal, turn) =>
-									withCallSignal(
-										signal,
-										async () => {
-											await initializeWorkspace((await workspace()).fs)
-											await machine.setUp(signal)
-											if (signal.aborted) {
-												return { kind: "native-step" as const, value: null }
-											}
-											activeNativeStepCount += 1
-											try {
-												const execution = await machine.inMachine(
-													(sandbox) =>
-														executeColocatedNativeStep({
-															sandbox,
-															step,
-															allowWebSearch: allowedHosts() === null,
-															artifacts,
-															memory,
-															controlToken: colocatedControlToken(),
-															env: sandboxEnvironment(),
-															onSnapshot: (snapshot) => {
-																writePersistedMountState(storage.kv, true, snapshot)
-															},
-															...(receiptToken === undefined ? {} : { receiptToken }),
-															...(stepId === undefined ? {} : { stepId }),
-														}),
-													signal,
-													{ internal: true },
-												)
-												writePersistedMountState(
-													storage.kv,
-													true,
-													execution.memorySync.nextSnapshot,
-												)
-												return { kind: "native-step" as const, value: execution.result }
-											} finally {
-												activeNativeStepCount -= 1
-											}
-										},
-										turn,
-									),
-								{ detachOnCallerAbort: true },
-							)
-							return ran?.kind === "native-step" ? ran.value : null
-						}),
-					reattachColocatedNativeStep: (
-						stepId: string,
-						token: TurnToken,
-						conversation?: string,
-					): Effect.Effect<NativeStepResult | "missing" | null> =>
-						Effect.promise(async (interrupted) => {
-							if (storage.kv.get(DISCARDED) === true) {
-								return null
-							}
-							writeActiveRelayConversation(sessionId, storage.kv, conversation)
-							const taskId: WorkspaceTaskId = `native-step:${stepId}`
-							const joined = await fence.joinTask(token, taskId, interrupted, {
-								detachOnCallerAbort: true,
-							})
-							if (joined.joined) {
-								if (joined.value?.kind === "native-step") {
-									return joined.value.value
-								}
-								if (joined.value?.kind === "native-reattach") {
-									return joined.value.value
-								}
-								return null
-							}
-							const ran = await fence.runTask(
-								token,
-								taskId,
-								interrupted,
-								(signal, turn) =>
-									withCallSignal(
-										signal,
-										async () => {
-											if (signal.aborted) {
-												return { kind: "native-reattach" as const, value: null }
-											}
-											activeNativeStepCount += 1
-											try {
-												const persisted = readPersistedMountState(storage.kv)
-												const probe = await machine.inRunningMachine(
-													(sandbox) =>
-														reattachColocatedNativeStep({
-															sandbox,
-															stepId,
-															memory,
-															controlToken: colocatedControlToken(),
-															...(persisted.snapshot === undefined
-																? {}
-																: { snapshot: persisted.snapshot }),
-															onSnapshot: (snapshot) => {
-																writePersistedMountState(
-																	storage.kv,
-																	persisted.materialized,
-																	snapshot,
-																)
-															},
-														}),
-													signal,
-												)
-												if (!probe.running || probe.value.status === "missing") {
-													return { kind: "native-reattach" as const, value: "missing" as const }
-												}
-												return { kind: "native-reattach" as const, value: probe.value.result }
-											} finally {
-												activeNativeStepCount -= 1
-											}
-										},
-										turn,
-									),
-								{ detachOnCallerAbort: true },
-							)
-							if (ran?.kind === "native-reattach") {
-								return ran.value
-							}
-							if (ran?.kind === "native-step") {
-								return ran.value
-							}
-							return null
-						}),
-					abortColocatedNativeStep: (stepId: string, token: TurnToken): Effect.Effect<void> =>
-						Effect.promise(async () => {
-							await fence.stopTask(token, `native-step:${stepId}`)
-							await machine
-								.inRunningMachine((sandbox) =>
-									abortColocatedNativeStepInsideSandbox(sandbox, colocatedControlToken(), {
-										stepId,
-									}),
-								)
-								.catch(() => undefined)
 						}),
 					writeScriptOutput: (
 						path: string,

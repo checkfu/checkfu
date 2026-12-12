@@ -1,115 +1,98 @@
-import { AgentId } from "@checkfu/domain/Agent"
-import {
-	Automation,
-	AutomationDependencyInUse,
-	MAX_LIVE_AUTOMATIONS,
-	AUTOMATION_CAPACITY,
-	decodeGraph,
-} from "@checkfu/domain/Automation"
-import type {
-	AutomationView,
-	AutomationReference,
-	AutomationCapacityId,
-} from "@checkfu/domain/Automation"
-import { EnvironmentId } from "@checkfu/domain/Environment"
+import type { AgentId } from "@checkfu/domain/Agent"
+import { MAX_LIVE_AUTOMATIONS, decodeGraph } from "@checkfu/domain/Automation"
+import type { EnvironmentId } from "@checkfu/domain/Environment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import { AutomationId, DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
-import * as Predicate from "effect/Predicate"
-import * as Schedule from "effect/Schedule"
-import * as Schema from "effect/Schema"
-import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
-import { present, reject } from "./HttpHelpers.ts"
-import type { makeLister } from "./Listing.ts"
+import * as Option from "effect/Option"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import type { TenantListingEntry } from "../Tenant/TenantStore.ts"
+import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { reject } from "./HttpHelpers.ts"
 
-const inventoryUnavailable = "The automation inventory is changing. Run apply again."
-
-type ArchiveResource =
+export type ArchiveResource =
 	| { readonly field: "agent_id"; readonly id: AgentId }
 	| { readonly field: "environment_id"; readonly id: EnvironmentId }
 
-const readAutomationSnapshot = (
-	views: Effect.Success<typeof AutomationView>,
-	id: string,
-	resource: ArchiveResource,
-	unavailableMessage = `Automation ${id} projection is not ready.`,
-) =>
-	Effect.gen(function* () {
-		const snapshot = yield* present(yield* views.get(Automation.ref(id)), 503, unavailableMessage)
-		const graph = yield* present(decodeGraph(snapshot.graph), 503, unavailableMessage)
-		const graph_uses_resource = Object.values(graph.nodes).some((step) => {
-			const node = step.type === "each" ? step.do : step
-			return resource.field === "agent_id"
-				? (node.type === "agent" && node.agent?.id === resource.id) ||
-						(node.type === "sessions" && node.agent_id === resource.id)
-				: node.type === "agent" && node.environment_id === resource.id
-		})
-		return {
-			id: snapshot.id,
-			revision: snapshot.revision,
-			agent_id: snapshot.agent_id === null ? null : AgentId.make(snapshot.agent_id),
-			environment_id:
-				snapshot.environment_id === null ? null : EnvironmentId.make(snapshot.environment_id),
-			graph_uses_resource,
-			archived_at: snapshot.archived_at,
-		}
+const graphReferencesResource = (graphJson: string, resource: ArchiveResource): boolean => {
+	const graph = Option.getOrNull(decodeGraph(graphJson))
+	if (graph === null) {
+		return false
+	}
+	return Object.values(graph.nodes).some((step) => {
+		const node = step.type === "each" ? step.do : step
+		return resource.field === "agent_id"
+			? (node.type === "agent" && node.agent?.id === resource.id) ||
+					(node.type === "sessions" && node.agent_id === resource.id)
+			: node.type === "agent" && node.environment_id === resource.id
 	})
+}
 
-export const withArchiveInventory = <A, E, R>(
-	list: Effect.Success<typeof makeLister>,
-	views: Effect.Success<typeof AutomationView>,
+export const checkAutomationArchiveConflict = (
+	tenants: TenantClientService,
 	resource: ArchiveResource,
-	send: (
-		inventory: ReadonlyArray<AutomationReference>,
-		capacityId: AutomationCapacityId,
-	) => Effect.Effect<A, E, R>,
 	workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
 ) =>
 	Effect.gen(function* () {
-		const scope = yield* AutomationCapacityScope
-		if (scope.capacityId !== undefined) {
-			const ids = yield* scope.archiveInventory
-			if (ids === null || ids.length > MAX_LIVE_AUTOMATIONS) {
-				return yield* reject(503, inventoryUnavailable)
+		const automationsOpt = yield* Effect.serviceOption(AutomationClient)
+		if (Option.isNone(automationsOpt)) {
+			return
+		}
+		const automations = automationsOpt.value
+		const tenant = tenants.forTenant(workspaceId)
+		const pageSize = Math.max(1, MAX_LIVE_AUTOMATIONS)
+		let after: TenantListingEntry | undefined
+
+		for (let page = 0; page < 50; page += 1) {
+			const rows = yield* tenant.pageListingRows(
+				{
+					kind: "automation",
+					workspace_id: workspaceId,
+					include_archived: false,
+					agent_id: null,
+					order: "asc",
+				},
+				after,
+				pageSize,
+			)
+			if (rows.length === 0) {
+				break
 			}
-			return {
-				capacityId: scope.capacityId,
-				inventory: yield* Effect.forEach(
-					ids,
-					(id) => readAutomationSnapshot(views, id, resource, inventoryUnavailable),
-					{ concurrency: 8 },
-				),
+			const conflicts = yield* Effect.forEach(
+				rows,
+				(row) =>
+					Effect.gen(function* () {
+						const stub = automations.forAutomation(row.id)
+						const config = yield* stub.getConfig()
+						if (config === null || config.status === "archived") {
+							return null
+						}
+						const details = yield* stub.getDetails()
+						if (details.archived_at !== null) {
+							return null
+						}
+						const topLevelMatch =
+							resource.field === "agent_id"
+								? details.agent_id === resource.id
+								: details.environment_id === resource.id
+						if (topLevelMatch || graphReferencesResource(config.graphJson, resource)) {
+							return row.id
+						}
+						return null
+					}),
+				{ concurrency: 8 },
+			)
+			const conflictId = conflicts.find((id): id is string => id !== null)
+			if (conflictId !== undefined) {
+				return yield* reject(409, `Automation ${conflictId} still references this resource.`, {
+					code: ERROR_CODES.automationDependencyInUse,
+					automation_id: AutomationId.make(conflictId),
+				})
 			}
+			if (rows.length < pageSize) {
+				break
+			}
+			after = rows.at(-1)
 		}
-		const page = yield* list(
-			"automation",
-			{ limit: MAX_LIVE_AUTOMATIONS, workspace_id: workspaceId },
-			(id) => readAutomationSnapshot(views, id, resource),
-		)
-		if (page.next_page !== null) {
-			return yield* reject(503, inventoryUnavailable)
-		}
-		return {
-			capacityId: workspaceId === DEFAULT_WORKSPACE_ID ? AUTOMATION_CAPACITY : workspaceId,
-			inventory: page.data,
-		}
-	}).pipe(
-		Effect.flatMap(({ capacityId, inventory }) =>
-			send(
-				inventory.map(({ archived_at: _archivedAt, ...entry }) => entry),
-				capacityId,
-			),
-		),
-		Effect.retry({
-			while: Predicate.isTagged("AutomationInventoryChanged"),
-			schedule: Schedule.spaced("200 millis"),
-			times: 4,
-		}),
-		Effect.catchIf(Schema.is(AutomationDependencyInUse), (error) =>
-			reject(409, `Automation ${error.automation_id} still references this resource.`, {
-				code: ERROR_CODES.automationDependencyInUse,
-				automation_id: error.automation_id,
-			}),
-		),
-	)
+	})

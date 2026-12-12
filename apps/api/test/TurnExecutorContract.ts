@@ -7,7 +7,7 @@ import * as Fiber from "effect/Fiber"
 import type * as Scope from "effect/Scope"
 import type { HarnessCallFailed } from "../src/HarnessCall.ts"
 import type { TurnExecutorService } from "../src/Harness/TurnExecutor.ts"
-import type { HarnessTurnOutcome, HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
+import type { HarnessTurnOutcome, HarnessTurnRequest } from "@checkfu/pi/session-protocol"
 
 class ContractBroken extends Data.TaggedError("ContractBroken")<{
 	readonly message: string

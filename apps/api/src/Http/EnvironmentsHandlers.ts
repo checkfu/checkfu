@@ -1,25 +1,16 @@
+import { EnvironmentId } from "@checkfu/domain/Environment"
+import { ARCHIVED, DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import {
-	ArchiveEnvironmentIfCurrent,
-	ArchiveEnvironmentIfCurrentDecision,
-	AutomationView,
-} from "@checkfu/domain/Automation"
+	StoredResourceMetadata,
+	encodeResourceMetadata,
+	resourceMetadataFields,
+} from "@checkfu/domain/ResourceMetadata"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
-import {
-	ArchiveEnvironment,
-	DeleteEnvironment,
-	Environment,
-	EnvironmentId,
-	EnvironmentNotFound,
-	EnvironmentArchivedError,
-	CreateEnvironment,
-	SetRunnerKey,
-	EnvironmentView,
-	EnvironmentVersionConflict,
-	UpdateEnvironment,
-} from "@checkfu/domain/Environment"
-import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
-import type { EnvironmentSnapshot } from "@checkfu/domain/Environment"
-import type { EnvironmentConfig, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { AutomationId, EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -27,28 +18,24 @@ import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
-import { CheckfuApi } from "./Api.ts"
-import { CurrentWorkspace } from "./WorkspaceContext.ts"
-import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
+import * as Schema from "effect/Schema"
 import { newRunnerKey, runnerKeyDigest } from "../RunnerKey.ts"
-import { applyMetadataPatch } from "./ResourceMetadata.ts"
-import { byResourceName, makeLister } from "./Listing.ts"
-import {
-	reusedKey,
-	archiveAndRead,
-	bestEffortAfterCommit,
-	commitForStream,
-	handled,
-	orCommitted,
-	readExisting,
-	recordedAt,
-	reject,
-	retryAfterCommit,
-} from "./HttpHelpers.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantEnvironmentRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
+import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
+import { CheckfuApi } from "./Api.ts"
+import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
+import { handled, recordedAt, reject, reusedKey } from "./HttpHelpers.ts"
+import { LIST_PAGE_BYTES, listPage, pageBytesWith } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
+import { applyMetadataPatch } from "./ResourceMetadata.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const SELF_HOSTED_NETWORKING =
 	"A self_hosted environment needs unrestricted networking: its runner reaches the network from your own infrastructure."
+
+const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString(EnvironmentConfig))
+const utf8 = new TextEncoder()
 
 const refuseUnsupportedConfig = (config: EnvironmentConfig) => {
 	const problem =
@@ -63,116 +50,90 @@ export const EnvironmentReadWaitTimeout = Context.Reference<Duration.Input>(
 	{ defaultValue: () => "5 seconds" },
 )
 
-const publicEnvironment = ({ metadata, ...environment }: EnvironmentSnapshot) => ({
-	...environment,
-	...resourceMetadataFields(metadata),
+const environmentListingRow = (
+	record: TenantEnvironmentRecord,
+	status: typeof LISTED | typeof ARCHIVED | typeof DELETED,
+	created: boolean,
+): TenantListingUpsertRow => ({
+	kind: "environment",
+	id: record.id,
+	workspace_id: record.workspace_id,
+	created_at:
+		status === ARCHIVED
+			? (record.archived_at ?? record.updated_at)
+			: created
+				? record.created_at
+				: record.updated_at,
+	agent_id: null,
+	status,
+	resource_created_at: created ? record.created_at : null,
+	resource_name_search: status === LISTED ? listingSearchKey(record.name) : null,
+	resource_name_version: status === LISTED ? record.version : null,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: null,
+	file_session_id: null,
+	deployment_id: null,
+	run_trigger: null,
+	run_has_error: null,
+	run_status: null,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
 })
+
+const environmentResource = (record: TenantEnvironmentRecord) => {
+	const config = Option.getOrNull(decodeEnvironmentConfig(record.config_json))
+	if (config === null) {
+		return reject(500, "Failed to decode environment configuration.")
+	}
+	return Effect.succeed({
+		id: EnvironmentId.make(record.id),
+		type: "environment" as const,
+		version: record.version,
+		name: record.name,
+		description: record.description,
+		config,
+		runner_key:
+			record.runner_key_digest === "" || record.runner_key_created_at === null
+				? null
+				: { created_at: recordedAt(record.runner_key_created_at) },
+		...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
+		created_at: recordedAt(record.created_at),
+		updated_at: recordedAt(record.updated_at),
+		archived_at: record.archived_at === null ? null : recordedAt(record.archived_at),
+	})
+}
 
 export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments", (handlers) =>
 	Effect.gen(function* () {
-		const environments = yield* Environment
-		const environmentViews = yield* EnvironmentView
+		const tenants = yield* TenantClient
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const list = yield* makeLister
-		const automationViews = yield* AutomationView
-		const guardedArchive = yield* ArchiveEnvironmentIfCurrentDecision
+		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
-		const retrieve = (id: EnvironmentId, workspaceId: WorkspaceId) => {
-			const ref = Environment.ref(id)
-			return readExisting({
-				missingFirst: true,
-				current: environmentViews.get(ref),
-				missing: Effect.flatMap(environments.get(id), (committed) =>
-					committed.status === "" ||
-					committed.status === "deleted" ||
-					committed.workspace_id !== workspaceId
-						? reject(404, `Environment ${id} not found.`)
-						: Effect.void,
-				),
-				projected: Effect.flatMap(EnvironmentReadWaitTimeout, (timeout) =>
-					environmentViews.waitFor(ref, { version: { gte: 1 } }, { timeout }),
-				),
-			})
-		}
-
-		const committed = (id: EnvironmentId, workspaceId: WorkspaceId) =>
+		const publishEvent = (input: {
+			readonly event_type: WebhookPublicationEventType
+			readonly resource_id: string
+			readonly workspace_id: WorkspaceId
+			readonly occurred_at: number
+		}) =>
 			Effect.gen(function* () {
-				const state = yield* environments.get(id)
-				if (
-					state.status === "" ||
-					state.status === "deleted" ||
-					state.workspace_id !== workspaceId
-				) {
-					return yield* reject(404, `Environment ${id} not found.`)
+				if (webhookEvents === undefined) {
+					return
 				}
-				if (state.created_at === 0 || state.config === null) {
-					return yield* retryAfterCommit(`Environment ${id} is not readable yet.`)
-				}
-				return {
-					id,
-					type: "environment" as const,
-					version: state.version,
-					name: state.name,
-					description: state.description,
-					config: state.config,
-					runner_key:
-						state.runner_key_created_at === null
-							? null
-							: { created_at: recordedAt(state.runner_key_created_at) },
-					metadata: state.metadata,
-					created_at: recordedAt(state.created_at),
-					updated_at: recordedAt(state.updated_at),
-					archived_at: state.archived_at === null ? null : recordedAt(state.archived_at),
-				} satisfies EnvironmentSnapshot
+				const suffix = yield* random.uuidV4()
+				yield* webhookEvents
+					.publish({
+						event_id: `evt_environment_${input.resource_id}_${suffix.slice(0, 8)}`,
+						event_type: input.event_type,
+						resource_type: "environment",
+						resource_id: input.resource_id,
+						workspace_id: input.workspace_id,
+						occurred_at: input.occurred_at,
+					})
+					.pipe(Effect.ignore)
 			})
-
-		const readCommitted = (id: EnvironmentId, workspaceId: WorkspaceId) =>
-			Effect.asSome(committed(id, workspaceId))
-
-		const archiveCommit = Effect.fnUntraced(function* (
-			id: EnvironmentId,
-			workspaceId: WorkspaceId,
-			version?: number,
-		) {
-			const head = yield* environments.get(id)
-			if (head.status === "" || head.status === "deleted" || head.workspace_id !== workspaceId) {
-				return yield* new EnvironmentNotFound({ environment_id: id })
-			}
-			if (version === undefined) {
-				return yield* environments.send(new ArchiveEnvironment({ environment_id: id }))
-			}
-			const { withArchiveInventory } = yield* Effect.promise(() => import("./ArchiveInventory.ts"))
-			const receipt = yield* withArchiveInventory(
-				list,
-				automationViews,
-				{ field: "environment_id", id },
-				(inventory, capacityId) =>
-					guardedArchive.send(
-						new ArchiveEnvironmentIfCurrent({
-							environment_id: id,
-							expected_version: version,
-							inventory,
-							capacity_id: capacityId,
-						}),
-					),
-				workspaceId,
-			)
-			return commitForStream(receipt.commits, `Environment/${id}`)
-		})
-
-		const archive = (id: EnvironmentId, workspaceId: WorkspaceId, version?: number) =>
-			archiveAndRead(
-				id,
-				"Environment",
-				archiveCommit(id, workspaceId, version),
-				(commit) =>
-					environmentViews.get(
-						Environment.ref(id),
-						commit === undefined ? {} : { atLeast: commit },
-					),
-				committed(id, workspaceId),
-			).pipe(Effect.map(publicEnvironment), handled)
 
 		return handlers
 			.handle("create", ({ payload, headers }) =>
@@ -186,220 +147,343 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const metadataFields = resourceMetadataFields(metadata)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "environment",
-
 						key: idempotencyKey,
 						scope: workspaceCreationScope(workspaceId),
 						body: { name: payload.name, description, config, ...metadataFields },
 					})
 					const id = EnvironmentId.make(identity.id)
-					const sendOptions = identity.options
-					const receipt = yield* environments
-						.send(
-							new CreateEnvironment({
-								environment_id: id,
-								workspace_id: workspaceId,
+					const tenant = tenants.forTenant(workspaceId)
+					const created = yield* tenant.createEnvironmentV2({
+						id,
+						workspace_id: workspaceId,
+						name: payload.name,
+						description,
+						config_json: JSON.stringify(config),
+						metadata_json: metadata,
+						...(identity.options === undefined
+							? {}
+							: {
+									idempotency_key_hash: identity.id,
+									idempotency_fingerprint: identity.options.commandId,
+								}),
+					})
+					if (created.status === "conflict" || created.status === "already_exists") {
+						return yield* reusedKey
+					}
+					yield* tenants.directory.registerEnvironmentDirectory(created.environment.id, workspaceId)
+					if (created.status === "created") {
+						yield* tenant.recordListingRows(
+							[environmentListingRow(created.environment, LISTED, true)],
+							[],
+						)
+						yield* publishEvent({
+							event_type: "environment.created",
+							resource_id: created.environment.id,
+							workspace_id: workspaceId,
+							occurred_at: created.environment.created_at,
+						})
+						return yield* environmentResource(created.environment)
+					}
+					const reused = created.environment
+					if (reused.status === "deleted") {
+						if (idempotencyKey !== undefined) {
+							const createdAt = recordedAt(reused.created_at)
+							return {
+								id,
+								type: "environment" as const,
+								version: 1,
 								name: payload.name,
 								description,
 								config,
-								metadata,
-							}),
-							sendOptions,
-						)
-						.pipe(Effect.catchTag("EnvironmentAlreadyExists", () => reusedKey))
-					const result = yield* environmentViews
-						.get(Environment.ref(id), { atLeast: receipt })
-						.pipe(orCommitted(readCommitted(id, workspaceId)))
-					const head = Option.getOrNull(result)
-					if (head !== null) {
-						if (head.version === receipt.reply.version && head.archived_at === null) {
-							return publicEnvironment(head)
-						}
-						return {
-							id,
-							type: "environment" as const,
-							version: receipt.reply.version,
-							name: payload.name,
-							description,
-							config,
-							runner_key: null,
-							...metadataFields,
-							created_at: head.created_at,
-							updated_at: head.created_at,
-							archived_at: null,
-						}
-					}
-					const latest = yield* environments.get(id)
-					if (latest.status === "deleted") {
-						if (idempotencyKey !== undefined) {
-							const page = yield* environmentViews
-								.list(Environment.ref(id), { take: 1, order: "asc" })
-								.pipe(orCommitted(retryAfterCommit(`Environment ${id} is not readable yet.`)))
-							const created = page.entries[0]
-							if (created !== undefined && created.event._tag === "environment.created") {
-								return created.state !== null
-									? publicEnvironment(created.state)
-									: {
-											id,
-											type: "environment" as const,
-											version: receipt.reply.version,
-											name: payload.name,
-											description,
-											config,
-											runner_key: null,
-											...metadataFields,
-											created_at: created.envelope.at,
-											updated_at: created.envelope.at,
-											archived_at: null,
-										}
+								runner_key: null,
+								...metadataFields,
+								created_at: createdAt,
+								updated_at: createdAt,
+								archived_at: null,
 							}
-							return yield* reject(500, "Failed to load created environment.")
 						}
 						return yield* reject(404, `Environment ${id} was deleted after creation committed.`)
 					}
-					return yield* reject(500, "Failed to load created environment.")
+					if (reused.version === 1 && reused.archived_at === null) {
+						return yield* environmentResource(reused)
+					}
+					const createdAt = recordedAt(reused.created_at)
+					return {
+						id,
+						type: "environment" as const,
+						version: 1,
+						name: payload.name,
+						description,
+						config,
+						runner_key: null,
+						...metadataFields,
+						created_at: createdAt,
+						updated_at: createdAt,
+						archived_at: null,
+					}
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					return yield* list(
-						"environment",
-						{ ...byResourceName(query), workspace_id: workspaceId },
-						(id) =>
-							retrieve(EnvironmentId.make(id), workspaceId).pipe(Effect.map(publicEnvironment)),
-					)
+					const tenant = tenants.forTenant(workspaceId)
+					const name = query.name?.trim() ?? ""
+					const listOptions = {
+						workspace_id: workspaceId,
+						include_archived: query.include_archived ?? false,
+						...(name === "" ? {} : { name_contains: name }),
+						order: query.order ?? ("desc" as const),
+						...(query.page === undefined ? {} : { cursor: query.page }),
+						limit: query.limit ?? 50,
+					}
+					const page = yield* tenant.listEnvironmentsV2(listOptions)
+					const rendered = yield* Effect.forEach(page.data, environmentResource)
+					let bytes = 0
+					let fitCount = rendered.length
+					for (const [index, resource] of rendered.entries()) {
+						const size = utf8.encode(JSON.stringify(resource)).length
+						const next = pageBytesWith(bytes, index, size)
+						if (index > 0 && next > LIST_PAGE_BYTES) {
+							fitCount = index
+							break
+						}
+						bytes = next
+					}
+					if (fitCount < rendered.length) {
+						const capped = yield* tenant.listEnvironmentsV2({ ...listOptions, limit: fitCount })
+						const cappedRendered = yield* Effect.forEach(capped.data, environmentResource)
+						return listPage(cappedRendered, capped.next_cursor)
+					}
+					return listPage(rendered, page.next_cursor)
 				}).pipe(handled),
 			)
 			.handle("get", ({ params }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					return yield* retrieve(params.environment_id, workspaceId).pipe(
-						Effect.map(publicEnvironment),
-					)
+					const id = params.environment_id
+					const record = yield* tenants.forTenant(workspaceId).getEnvironmentV2(id)
+					if (
+						record === null ||
+						record.status === "deleted" ||
+						record.workspace_id !== workspaceId
+					) {
+						return yield* reject(404, `Environment ${id} not found.`)
+					}
+					return yield* environmentResource(record)
 				}).pipe(handled),
 			)
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
+					const tenant = tenants.forTenant(workspaceId)
 					const { version, config: input, metadata: patch, ...changes } = payload
+					const head = yield* tenant.getEnvironmentV2(id)
+					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
+						return yield* reject(404, "Environment does not exist.")
+					}
+					if (head.status !== "active") {
+						return yield* reject(409, "Environment is archived and cannot be modified.")
+					}
+					if (version !== undefined && head.version !== version) {
+						return yield* reject(409, "Environment version does not match.")
+					}
+					const headConfig = Option.getOrNull(decodeEnvironmentConfig(head.config_json))
 					let config =
 						input?.networking === undefined ? undefined : materializeEnvironmentConfig(input)
 					let metadata: string | undefined
 					let expected = version ?? null
-					const head = yield* environments.get(id)
-					if (
-						head.status === "" ||
-						head.status === "deleted" ||
-						head.workspace_id !== workspaceId
-					) {
-						return yield* new EnvironmentNotFound({ environment_id: id })
-					}
 					if (patch !== undefined || (input !== undefined && config === undefined)) {
-						if (head.status !== "active") {
-							return yield* new EnvironmentArchivedError({ environment_id: id })
-						}
-						if (version !== undefined && head.version !== version) {
-							return yield* new EnvironmentVersionConflict({
-								environment_id: id,
-								expected_version: version,
-								current_version: head.version,
-							})
-						}
 						expected = head.version
-						if (input !== undefined && config === undefined && head.config !== null) {
+						if (input !== undefined && config === undefined && headConfig !== null) {
 							config = {
-								...head.config,
+								...headConfig,
 								type: input.type,
 								...(input.packages === undefined ? {} : { packages: input.packages }),
 								...(input.setup === undefined ? {} : { setup: input.setup }),
 							}
 						}
 						if (patch !== undefined) {
-							metadata = yield* applyMetadataPatch(head.metadata, patch, { deleteEmpty: true })
+							metadata = yield* applyMetadataPatch(
+								StoredResourceMetadata.make(head.metadata_json),
+								patch,
+								{ deleteEmpty: true },
+							)
 						}
 					}
 					if (config !== undefined) {
 						yield* refuseUnsupportedConfig(config)
 					}
-					const receipt = yield* environments.send(
-						new UpdateEnvironment({
-							environment_id: id,
-							expected_version: expected,
-							changes: {
-								...changes,
-								...(metadata === undefined ? {} : { metadata }),
-								...(config === undefined ? {} : { config }),
-							},
-						}),
+					const updated = yield* tenant.updateEnvironmentV2({
+						id,
+						expected_version: expected,
+						...(changes.name === undefined ? {} : { name: changes.name }),
+						...(changes.description === undefined ? {} : { description: changes.description }),
+						...(config === undefined
+							? {}
+							: {
+									config_json: JSON.stringify(config),
+									config_type: config.type,
+									...(headConfig === null ? {} : { current_config_type: headConfig.type }),
+								}),
+						...(metadata === undefined ? {} : { metadata_json: metadata }),
+					})
+					if (updated.status === "not_found") {
+						return yield* reject(404, "Environment does not exist.")
+					}
+					if (updated.status === "archived") {
+						return yield* reject(409, "Environment is archived and cannot be modified.")
+					}
+					if (updated.status === "version_conflict") {
+						return yield* reject(409, "Environment version does not match.")
+					}
+					if (updated.status === "type_change") {
+						return yield* reject(
+							400,
+							"An environment's type cannot change after it is created; create a new environment instead.",
+						)
+					}
+					if (updated.status === "runner_key_needs_self_hosted") {
+						return yield* reject(400, "Only a self_hosted environment has a runner key.")
+					}
+					if (updated.status !== "ok") {
+						return yield* reject(500, "Failed to update environment.")
+					}
+					yield* tenant.recordListingRows(
+						[environmentListingRow(updated.environment, LISTED, false)],
+						[],
 					)
-					const result = yield* environmentViews
-						.get(Environment.ref(id), { atLeast: receipt })
-						.pipe(orCommitted(readCommitted(id, workspaceId)))
-					const updatedHead = Option.getOrNull(result)
-					if (updatedHead === null) {
-						const latest = yield* environments.get(id)
-						return latest.status === "deleted"
-							? yield* reject(404, `Environment ${id} was deleted after the update committed.`)
-							: yield* reject(500, "Failed to load updated environment.")
-					}
-					if (updatedHead.version === receipt.reply.version && updatedHead.archived_at === null) {
-						return publicEnvironment(updatedHead)
-					}
-					return publicEnvironment(yield* committed(id, workspaceId))
+					yield* publishEvent({
+						event_type: "environment.updated",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: updated.environment.updated_at,
+					})
+					return yield* environmentResource(updated.environment)
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
-					const head = yield* environments.get(id)
-					if (
-						head.status === "" ||
-						head.status === "deleted" ||
-						head.workspace_id !== workspaceId
-					) {
-						return yield* new EnvironmentNotFound({ environment_id: id })
+					const tenant = tenants.forTenant(workspaceId)
+					const head = yield* tenant.getEnvironmentV2(id)
+					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
+						return yield* reject(404, "Environment does not exist.")
 					}
-					const receipt = yield* environments.send(new DeleteEnvironment({ environment_id: id }))
-					yield* environmentViews
-						.get(Environment.ref(id), { atLeast: receipt })
-						.pipe(bestEffortAfterCommit)
+					const deleted = yield* tenant.deleteEnvironmentV2(id)
+					if (deleted === null) {
+						return yield* reject(404, "Environment does not exist.")
+					}
+					yield* tenant.recordListingRows([environmentListingRow(deleted, DELETED, false)], [])
+					yield* publishEvent({
+						event_type: "environment.deleted",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: deleted.updated_at,
+					})
 					return { id, type: "environment_deleted" as const }
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params, query }) =>
-				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
-					archive(params.environment_id, workspaceId, query.version),
-				),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const id = params.environment_id
+					const version = query.version
+					const tenant = tenants.forTenant(workspaceId)
+					const head = yield* tenant.getEnvironmentV2(id)
+					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
+						return yield* reject(404, "Environment does not exist.")
+					}
+					if (head.status === "archived") {
+						return yield* environmentResource(head)
+					}
+					if (version !== undefined && head.version !== version) {
+						return yield* reject(409, "Environment version does not match.")
+					}
+					if (version !== undefined) {
+						yield* checkAutomationArchiveConflict(
+							tenants,
+							{ field: "environment_id", id },
+							workspaceId,
+						)
+					}
+					const archived = yield* tenant.archiveEnvironmentV2({
+						id,
+						expected_version: version ?? null,
+					})
+					if (archived.status === "not_found") {
+						return yield* reject(404, "Environment does not exist.")
+					}
+					if (archived.status === "version_conflict") {
+						return yield* reject(409, "Environment version does not match.")
+					}
+					if (archived.status === "in_use") {
+						return yield* reject(
+							409,
+							`Automation ${archived.automation_id} still references this resource.`,
+							{
+								code: ERROR_CODES.automationDependencyInUse,
+								automation_id: AutomationId.make(archived.automation_id),
+							},
+						)
+					}
+					if (archived.status !== "ok") {
+						return yield* reject(500, "Failed to archive environment.")
+					}
+					yield* tenant.recordListingRows(
+						[environmentListingRow(archived.environment, ARCHIVED, false)],
+						[],
+					)
+					yield* publishEvent({
+						event_type: "environment.archived",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: archived.environment.archived_at ?? archived.environment.updated_at,
+					})
+					return yield* environmentResource(archived.environment)
+				}).pipe(handled),
 			)
 			.handle("createRunnerKey", ({ params }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
-					const head = yield* environments.get(id)
-					if (
-						head.status === "" ||
-						head.status === "deleted" ||
-						head.workspace_id !== workspaceId
-					) {
-						return yield* new EnvironmentNotFound({ environment_id: id })
+					const tenant = tenants.forTenant(workspaceId)
+					const head = yield* tenant.getEnvironmentV2(id)
+					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
+						return yield* reject(404, "Environment does not exist.")
+					}
+					const config = Option.getOrNull(decodeEnvironmentConfig(head.config_json))
+					if (config === null || config.type !== "self_hosted") {
+						return yield* reject(400, "Only a self_hosted environment has a runner key.")
+					}
+					if (head.status !== "active") {
+						return yield* reject(409, "Environment is archived and cannot be modified.")
 					}
 					const key = yield* newRunnerKey(random)
-					const receipt = yield* environments.send(
-						new SetRunnerKey({ environment_id: id, digest: yield* runnerKeyDigest(digest, key) }),
-					)
-					if (receipt.reply.created_at === null) {
+					const keyDigest = yield* runnerKeyDigest(digest, key)
+					const updated = yield* tenant.setEnvironmentRunnerKey({
+						id,
+						digest: keyDigest,
+						is_self_hosted: true,
+					})
+					if (updated.status === "not_found") {
+						return yield* reject(404, "Environment does not exist.")
+					}
+					if (updated.status === "archived") {
+						return yield* reject(409, "Environment is archived and cannot be modified.")
+					}
+					if (updated.status === "runner_key_needs_self_hosted") {
+						return yield* reject(400, "Only a self_hosted environment has a runner key.")
+					}
+					if (updated.status !== "ok" || updated.environment.runner_key_created_at === null) {
 						return yield* reject(500, "Failed to record the runner key.")
 					}
-					yield* environmentViews
-						.get(Environment.ref(id), { atLeast: receipt })
-						.pipe(bestEffortAfterCommit)
 					return {
 						type: "runner_key" as const,
 						environment_id: id,
 						key,
-						created_at: recordedAt(receipt.reply.created_at),
+						created_at: recordedAt(updated.environment.runner_key_created_at),
 					}
 				}).pipe(handled),
 			)
@@ -407,24 +491,40 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.environment_id
-					const current = yield* environments.get(id)
+					const tenant = tenants.forTenant(workspaceId)
+					const current = yield* tenant.getEnvironmentV2(id)
 					if (
-						current.status === "" ||
+						current === null ||
 						current.status === "deleted" ||
 						current.workspace_id !== workspaceId
 					) {
-						return yield* new EnvironmentNotFound({ environment_id: id })
+						return yield* reject(404, "Environment does not exist.")
 					}
-					const receipt = yield* environments.send(
-						new SetRunnerKey({ environment_id: id, digest: "" }),
-					)
-					const result = yield* environmentViews
-						.get(Environment.ref(id), { atLeast: receipt })
-						.pipe(orCommitted(readCommitted(id, workspaceId)))
-					const head = Option.getOrNull(result)
-					return publicEnvironment(
-						head !== null && head.runner_key === null ? head : yield* committed(id, workspaceId),
-					)
+					const config = Option.getOrNull(decodeEnvironmentConfig(current.config_json))
+					if (config === null || config.type !== "self_hosted") {
+						return yield* reject(400, "Only a self_hosted environment has a runner key.")
+					}
+					if (current.runner_key_digest === "") {
+						return yield* environmentResource(current)
+					}
+					const updated = yield* tenant.setEnvironmentRunnerKey({
+						id,
+						digest: "",
+						is_self_hosted: true,
+					})
+					if (updated.status === "not_found") {
+						return yield* reject(404, "Environment does not exist.")
+					}
+					if (updated.status === "archived") {
+						return yield* reject(409, "Environment is archived and cannot be modified.")
+					}
+					if (updated.status === "runner_key_needs_self_hosted") {
+						return yield* reject(400, "Only a self_hosted environment has a runner key.")
+					}
+					if (updated.status !== "ok") {
+						return yield* reject(500, "Failed to revoke the runner key.")
+					}
+					return yield* environmentResource(updated.environment)
 				}).pipe(handled),
 			)
 	}),

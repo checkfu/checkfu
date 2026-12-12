@@ -1,163 +1,32 @@
-import { createHash, randomUUID } from "node:crypto"
-import { readFileSync, readdirSync } from "node:fs"
-import { DatabaseSync } from "node:sqlite"
-import type * as Cloudflare from "@alchemy.run/cloudflare"
-import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
 import {
-	ALCHEMY_DEFAULT_TABLE,
-	applyAlchemyFormat,
-	inlineSqlParams,
-	migrationError,
-} from "@alchemy.run/sql/Migrations"
-import type { MigrationRecord } from "@alchemy.run/sql/Migrations"
-import { ARCHIVED, DELETED, LISTED, ListingStore, listingSearchKey } from "@checkfu/domain/Listing"
+	ARCHIVED,
+	DELETED,
+	LISTED,
+	ListingStore,
+	listingSearchKey,
+	makeListingStoreMemory,
+} from "@checkfu/domain/Listing"
 import type { ListingFilter } from "@checkfu/domain/Listing"
-import * as PgClient from "@effect/sql-pg/PgClient"
-import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
+import { AgentId, ResourceListCursor } from "@checkfu/sdk/Schemas"
+import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import * as Context from "effect/Context"
-import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
-import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
-import * as SqlClient from "effect/sql/SqlClient"
-import { AgentId, ResourceListCursor } from "@checkfu/sdk/Schemas"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { TenantListingStore } from "../src/Tenant/TenantDataStores.ts"
 import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
-import { POSTGRES_LISTING_SCHEMA } from "../src/PostgresListingSchema.ts"
-import { SqlListingStore, listingPage, makeSqlListingStore } from "../src/SqlListingStore.ts"
-import { startDisposablePostgres, startPostgres } from "./helpers/DockerPostgres.ts"
-import type { Postgres } from "./helpers/DockerPostgres.ts"
-
-const migrations = new URL("../migrations/", import.meta.url)
-const initialMigration = "0001_listing.sql"
-const migration = (file: string) => readFileSync(new URL(file, migrations), "utf8")
-const migrationFiles = readdirSync(migrations)
-	.filter((file) => file.endsWith(".sql"))
-	.sort()
-const migrationDdl = (files: ReadonlyArray<string>) => files.map(migration).join("\n")
-const actionMigration = "0006_session_requires_action.sql"
-const resourceNameMigration = "0007_resource_name_search.sql"
-const fileSessionMigration = "0008_file_session_id.sql"
-const sqliteDdl = migrationDdl(migrationFiles)
-const isRunStatusMigration = (name: string) => name.endsWith("_automation_run_status.sql")
-const listingMigrations = migrationFiles.map((name): MigrationRecord => {
-	const sql = migration(name)
-	return {
-		name,
-		hash: createHash("sha256").update(sql).digest("hex"),
-		createdAtMillis: undefined,
-		sql,
-		statements: [sql],
-	}
-})
-
-const applyListingMigrations = (sqlite: DatabaseSync, records: ReadonlyArray<MigrationRecord>) =>
-	applyAlchemyFormat({
-		table: ALCHEMY_DEFAULT_TABLE,
-		records,
-		executor: {
-			dialect: "sqlite",
-			query: (sql, params) =>
-				Effect.try({
-					try: () => sqlite.prepare(inlineSqlParams(sql, params ?? [], "sqlite")).all(),
-					catch: migrationError("Read the SQLite migration history"),
-				}),
-			batch: (statements) =>
-				Effect.try({
-					try: () => sqlite.exec(statements.join(";\n")),
-					catch: migrationError("Apply the SQLite migration batch"),
-				}),
-		},
-	})
-
-type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
-
-const sqliteDatabase = (sqlite: DatabaseSync): D1Database => {
-	const statement = (query: string, values: ReadonlyArray<unknown>) => ({
-		bind: (...next: ReadonlyArray<unknown>) => {
-			if (next.length > 100) {
-				throw new Error("D1 supports up to 100 bound parameters per statement.")
-			}
-			return statement(query, next)
-		},
-		all: () =>
-			Promise.resolve({
-				success: true,
-				meta: {},
-				results: sqlite.prepare(query).all(...(values as Array<never>)),
-			}),
-		raw: () => {
-			const prepared = sqlite.prepare(query)
-			prepared.setReturnArrays(true)
-			return Promise.resolve(prepared.all(...(values as Array<never>)))
-		},
-	})
-	return { prepare: (query: string) => statement(query, []) } as unknown as D1Database
-}
-
-const freshSqlite = () => {
-	const sqlite = new DatabaseSync(":memory:")
-	sqlite.exec(sqliteDdl)
-	return sqlite
-}
-
-const d1 = (sqlite: DatabaseSync) => SQL.D1Layer(Effect.succeed(sqliteDatabase(sqlite)))
-
-let postgres: Postgres | undefined
-
-beforeAll(async () => {
-	postgres = await startPostgres()
-}, 180_000)
-
-afterAll(async () => {
-	await postgres?.stop()
-}, 60_000)
-
-const pg = (url: string, schema?: string) => {
-	const configuredOptions = new URL(url).searchParams.getAll("options").at(-1) ?? ""
-	return PgClient.layer({
-		url: Redacted.make(url),
-		...(schema === undefined
-			? {}
-			: { startupOptions: `${configuredOptions} -c search_path=${schema}`.trim() }),
-	})
-}
-
-const migratePostgres = (sql: SqlClient.SqlClient) =>
-	Effect.forEach(POSTGRES_LISTING_SCHEMA, (statement) => sql.unsafe(statement), { discard: true })
-
-const postgresFixture = Effect.fn(function* (url: string) {
-	const admin = Context.get(yield* Layer.build(pg(url)), SqlClient.SqlClient)
-	const schema = "checkfu_listing_" + randomUUID().replaceAll("-", "")
-	yield* Effect.acquireRelease(admin`CREATE SCHEMA ${admin(schema)}`, () =>
-		admin`DROP SCHEMA ${admin(schema)} CASCADE`.pipe(Effect.orDie),
-	)
-	const db = yield* Layer.build(pg(url, schema))
-	const sql = Context.get(db, SqlClient.SqlClient)
-	const rows = yield* sql<{ schema: string }>`SELECT current_schema() AS schema`
-	if (rows[0]?.schema !== schema) {
-		return yield* Effect.die(new Error("Test connection did not enter its own listing schema."))
-	}
-	yield* migratePostgres(sql)
-	const listing = yield* makeSqlListingStore.pipe(Effect.provide(db))
-	return { listing, schema, sql }
-})
 
 const stores = {
-	memory: ListingStore.memory,
-	d1: Layer.unwrap(Effect.sync(() => SqlListingStore.pipe(Layer.provide(d1(freshSqlite()))))),
-	postgres: Layer.effect(
-		ListingStore,
-		Effect.suspend(() => {
-			if (postgres === undefined) {
-				return Effect.die(new Error("Postgres did not start."))
-			}
-			return postgresFixture(postgres.url).pipe(Effect.map(({ listing }) => listing))
-		}),
-	).pipe(Layer.orDie),
+	memory: Layer.unwrap(Effect.sync(() => makeListingStoreMemory().layer)),
+	tenant: Layer.unwrap(
+		Effect.acquireRelease(
+			Effect.sync(() => makeTenantClientMemory()),
+			(client) => Effect.sync(() => client.close()),
+		).pipe(Effect.map((client) => TenantListingStore.pipe(Layer.provide(client.layer)))),
+	),
 }
 
 const filter = (overrides: Partial<ListingFilter> = {}): ListingFilter => ({
@@ -180,122 +49,6 @@ const row = (
 	status: typeof LISTED | typeof ARCHIVED | typeof DELETED = LISTED,
 	agent_id: string | null = null,
 ) => ({ kind, id, created_at, agent_id, status })
-
-it.effect.skipIf(Boolean(process.env["CHECKFU_POSTGRES_URL"]))(
-	"isolates listing fixtures and physical connections in the same Postgres database",
-	() =>
-		Effect.gen(function* () {
-			const disposable = yield* Effect.acquireRelease(
-				Effect.promise(startDisposablePostgres),
-				({ stop }) => Effect.promise(stop),
-			)
-			const admin = Context.get(yield* Layer.build(pg(disposable.url)), SqlClient.SqlClient)
-			yield* migratePostgres(admin)
-			yield* admin`INSERT INTO listing VALUES ('session', 'sentinel', 1, null, 0)`
-			const indexDefinition = yield* admin`SELECT pg_get_indexdef('listing_live'::regclass)`
-			const configured = new URL(disposable.url)
-			configured.searchParams.append("options", "-c lock_timeout=3500")
-			configured.searchParams.append("options", "-c lock_timeout=7500 -c search_path=public")
-			const fixtureSchemas = yield* Effect.scoped(
-				Effect.gen(function* () {
-					const a = yield* postgresFixture(configured.href)
-					const b = yield* postgresFixture(disposable.url)
-					expect(a.schema).not.toBe(b.schema)
-					expect(yield* a.sql`SHOW lock_timeout`).toEqual([{ lock_timeout: "7500ms" }])
-					yield* a.listing.record([row("session", "a", 1)])
-					yield* b.listing.record([row("session", "b", 1)])
-					expect(ids(yield* a.listing.page(filter(), first))).toEqual(["a"])
-					expect(ids(yield* b.listing.page(filter(), first))).toEqual(["b"])
-					const acquired = yield* Deferred.make<void>()
-					const release = yield* Deferred.make<void>()
-					const describeConnection = a.sql<{ pid: number; schema: string; id: string }>`
-					SELECT pg_backend_pid() AS pid, current_schema() AS schema, id FROM listing
-				`
-					const [left, right] = yield* Effect.all(
-						[
-							a.sql.withTransaction(
-								Effect.gen(function* () {
-									const entries = yield* describeConnection
-									yield* Deferred.succeed(acquired, undefined)
-									yield* Deferred.await(release)
-									return entries
-								}),
-							),
-							Effect.gen(function* () {
-								yield* Deferred.await(acquired)
-								return yield* a.sql.withTransaction(describeConnection)
-							}).pipe(Effect.ensuring(Deferred.succeed(release, undefined))),
-						],
-						{ concurrency: 2 },
-					)
-					expect(left).toEqual([{ pid: expect.any(Number), schema: a.schema, id: "a" }])
-					expect(right).toEqual([{ pid: expect.any(Number), schema: a.schema, id: "a" }])
-					expect(left[0]?.pid).not.toBe(right[0]?.pid)
-					return [a.schema, b.schema]
-				}),
-			)
-			expect(yield* admin`SELECT id FROM listing`).toEqual([{ id: "sentinel" }])
-			expect(indexDefinition).toEqual([
-				{ pg_get_indexdef: expect.stringContaining("CREATE INDEX listing_live") },
-			])
-			expect(yield* admin`SELECT pg_get_indexdef('listing_live'::regclass)`).toEqual(
-				indexDefinition,
-			)
-			for (const schema of fixtureSchemas) {
-				expect(yield* admin`SELECT nspname FROM pg_namespace WHERE nspname = ${schema}`).toEqual([])
-			}
-			yield* admin`CREATE ROLE listing_reader LOGIN`
-			const limited = new URL(disposable.url)
-			limited.username = "listing_reader"
-			const missingPrivilege = yield* Effect.exit(
-				postgresFixture(limited.toString()).pipe(Effect.scoped),
-			)
-			expect(Exit.isFailure(missingPrivilege)).toBe(true)
-			yield* admin`
-				CREATE FUNCTION reject_test_listing_migration() RETURNS event_trigger AS $body$
-				BEGIN
-					IF current_schema() LIKE 'checkfu_listing_%' THEN
-						RAISE EXCEPTION 'test migration rejected';
-					END IF;
-				END;
-				$body$ LANGUAGE plpgsql
-			`
-			yield* admin`
-				CREATE EVENT TRIGGER reject_test_listing_migration ON ddl_command_start
-				WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION reject_test_listing_migration()
-			`
-			const failedMigration = yield* Effect.exit(
-				postgresFixture(disposable.url).pipe(Effect.scoped),
-			)
-			expect(Exit.isFailure(failedMigration)).toBe(true)
-			expect(
-				yield* admin`SELECT nspname FROM pg_namespace WHERE nspname LIKE 'checkfu_listing_%'`,
-			).toEqual([])
-			expect(yield* admin`SELECT id FROM listing`).toEqual([{ id: "sentinel" }])
-		}).pipe(Effect.provide(RuntimeContext.phantom)),
-	60_000,
-)
-
-it.effect("keeps current rows when installing the Postgres listing schema again", () =>
-	Effect.gen(function* () {
-		if (postgres === undefined) {
-			return yield* Effect.die(new Error("Postgres did not start."))
-		}
-		const { listing, sql } = yield* postgresFixture(postgres.url)
-		yield* listing.record([
-			{
-				...row("session", "listed", 10, LISTED, "reporter"),
-				session_agent_version: 2,
-				memory_store_ids: ["notes"],
-				session_status: { value: "idle", requires_action: false, seq: 1 },
-			},
-		])
-		yield* migratePostgres(sql)
-		expect(
-			(yield* listing.page(filter({ agent_version: 2, memory_store_id: "notes" }), first)).entries,
-		).toEqual([{ id: "listed", created_at: 10 }])
-	}).pipe(Effect.provide(RuntimeContext.phantom)),
-)
 
 describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 	const provided = <A, E>(effect: Effect.Effect<A, E, ListingStore | RuntimeContext>) =>
@@ -809,6 +562,7 @@ describe("list cursors", () => {
 				expect(seen).toEqual(["a%2F", "a:b", "agent.v2", "x y", "\u00fc", "\uE000", "\u{10000}"])
 			}).pipe(Effect.provide([store, RuntimeContext.phantom])),
 	)
+
 	it.effect.each(Object.entries(stores))(
 		"qualifies host-supplied resource IDs at the storage boundary (%s)",
 		([backend, store]) =>
@@ -849,17 +603,12 @@ describe("list cursors", () => {
 				})
 
 				const nul = yield* Effect.exit(listing.record([row("agent", embeddedNul, 8)]))
-				// PostgreSQL's text encoding rejects NUL. The SQLite adapter here is
-				// a native SQLite fixture behind the D1 interface, as used above.
-				if (backend === "postgres") {
-					expect(Exit.isFailure(nul)).toBe(true)
-				} else {
-					expect(Exit.isSuccess(nul)).toBe(true)
-					expect(yield* listing.get("agent", embeddedNul)).toEqual({
-						id: embeddedNul,
-						created_at: 8,
-					})
-				}
+				expect(Exit.isSuccess(nul)).toBe(true)
+				expect(yield* listing.get("agent", embeddedNul)).toEqual({
+					id: embeddedNul,
+					created_at: 8,
+				})
+
 				yield* listing.record([row("agent", unpaired, 9)])
 				const returned = yield* listing.get("agent", unpaired)
 				if (backend === "memory") {
@@ -890,246 +639,6 @@ describe("list cursors", () => {
 				}
 			}).pipe(Effect.provide([store, RuntimeContext.phantom])),
 	)
-})
-
-describe("D1 listing queries", () => {
-	it.effect("upgrades retained rows and replays searchable Agent, File and Session fields", () => {
-		const sqlite = new DatabaseSync(":memory:")
-		sqlite.exec(migration(initialMigration))
-		sqlite.exec(
-			`INSERT INTO listing (kind, id, created_at, agent_id, status) VALUES
-				('session', 'retained', 10, 'reporter', 1),
-				('file', 'retained-file', 20, NULL, 0),
-				('file', 'deleted-file', 30, NULL, 2)`,
-		)
-		sqlite.exec(
-			migrationDdl(
-				migrationFiles.filter(
-					(file) =>
-						file !== initialMigration && file !== actionMigration && file !== resourceNameMigration,
-				),
-			),
-		)
-		sqlite.exec(`INSERT INTO listing (kind, id, created_at, agent_id, status, session_status, session_status_seq)
-			VALUES ('session', 'held', 15, 'reporter', 0, 'idle', 6)`)
-		sqlite.exec(migration(actionMigration))
-		sqlite.exec(
-			"INSERT INTO listing (kind, id, created_at, agent_id, status) VALUES ('agent', 'retained-agent', 9, NULL, 1)",
-		)
-		sqlite.exec(migration(resourceNameMigration))
-		return Effect.gen(function* () {
-			const listing = yield* ListingStore
-			const kept = filter({ include_archived: true })
-			expect(ids(yield* listing.page(kept, first))).toEqual(["retained", "held"])
-			const waiting = filter({ requires_action: true })
-			expect(ids(yield* listing.page(waiting, first))).toEqual([])
-			const title_contains = listingSearchKey("Retained title")
-			const files = filter({ kind: "file" })
-			const search = { ...files, filename_contains: listingSearchKey("retained %_!") }
-			const agents = filter({ kind: "agent", include_archived: true })
-			const agentSearch = { ...agents, name_contains: listingSearchKey("Renamed agent") }
-			expect(ids(yield* listing.page(agents, first))).toEqual(["retained-agent"])
-			expect(ids(yield* listing.page(agentSearch, first))).toEqual([])
-			expect(ids(yield* listing.page(files, first))).toEqual(["retained-file"])
-			expect(ids(yield* listing.page(search, first))).toEqual([])
-			expect(ids(yield* listing.page({ ...kept, title_contains }, first))).toEqual([])
-			yield* listing.record([
-				{
-					...row("agent", "retained-agent", 9),
-					resource_created_at: 9,
-					resource_name: { search: listingSearchKey("Original agent"), version: 1 },
-				},
-				{
-					...row("agent", "retained-agent", 19),
-					resource_name: { search: listingSearchKey("Renamed agent"), version: 2 },
-				},
-				{
-					...row("session", "retained", 10, LISTED, "reporter"),
-					session_agent_version: 2,
-					session_title_search: listingSearchKey("Retained title"),
-					memory_store_ids: ["notes"],
-					session_status: { value: "idle", requires_action: false, seq: 1 },
-				},
-				{
-					...row("session", "held", 15),
-					session_status: { value: "idle", requires_action: true, seq: 6 },
-				},
-				{
-					...row("file", "retained-file", 20),
-					file_name_search: listingSearchKey("Retained %_!.csv"),
-				},
-				{
-					...row("file", "deleted-file", 30),
-					file_name_search: listingSearchKey("Retained %_!.csv"),
-				},
-			])
-			expect((yield* listing.page(agentSearch, first)).entries).toEqual([
-				{ id: "retained-agent", created_at: 9 },
-			])
-			expect(ids(yield* listing.page({ ...agentSearch, include_archived: false }, first))).toEqual(
-				[],
-			)
-			expect(
-				(yield* listing.page(
-					{ ...kept, memory_store_id: "notes", agent_version: 2, title_contains },
-					first,
-				)).entries,
-			).toEqual([{ id: "retained", created_at: 10 }])
-			expect(ids(yield* listing.page(filter({ memory_store_id: "notes" }), first))).toEqual([])
-			expect(ids(yield* listing.page(waiting, first))).toEqual(["held"])
-			expect((yield* listing.page(search, first)).entries).toEqual([
-				{ id: "retained-file", created_at: 20 },
-			])
-		}).pipe(
-			Effect.provide([SqlListingStore.pipe(Layer.provide(d1(sqlite))), RuntimeContext.phantom]),
-		)
-	})
-
-	it.effect("adds Workflow run status after the released catalog migration", () => {
-		const sqlite = new DatabaseSync(":memory:")
-		return Effect.gen(function* () {
-			// Establish the released history with the exact migration runner used by D1.
-			yield* applyListingMigrations(
-				sqlite,
-				listingMigrations.filter(({ name }) => name < "0009_"),
-			)
-			sqlite.exec(
-				`INSERT INTO listing (kind, id, created_at, status, deployment_id, run_has_error, session_status, session_requires_action)
-				 VALUES ('deployment_run', 'old-run', 10, 0, 'daily', 1, NULL, NULL),
-					('file', 'old-file', 20, 0, NULL, NULL, NULL, NULL),
-					('session', 'old-session', 30, 0, NULL, NULL, 'idle', 1)`,
-			)
-			sqlite.exec(
-				`INSERT INTO listing (kind, id, created_at, status, resource_name_search, resource_name_version)
-				 VALUES ('agent', 'old-agent', 8, 0, 'previous catalog name', 1)`,
-			)
-			sqlite.exec("UPDATE listing SET file_session_id = 'old-session' WHERE id = 'old-file'")
-			yield* applyListingMigrations(sqlite, listingMigrations)
-			yield* applyListingMigrations(sqlite, listingMigrations)
-			const listing = yield* ListingStore
-			const waitingSessions = filter({ kind: "session", requires_action: true })
-			expect(ids(yield* listing.page(waitingSessions, first))).toEqual(["old-session"])
-			const agents = filter({ kind: "agent", name_contains: listingSearchKey("catalog name") })
-			expect(ids(yield* listing.page(agents, first))).toEqual(["old-agent"])
-			const runs = filter({ kind: "deployment_run", deployment_id: "daily" })
-			expect(ids(yield* listing.page({ ...runs, run_status: "failed" }, first))).toEqual([
-				"old-run",
-			])
-			yield* listing.record([
-				{
-					kind: "deployment_run",
-					id: "waiting-run",
-					created_at: 30,
-					agent_id: null,
-					status: LISTED,
-					deployment_id: "daily",
-					run_status: "waiting",
-				},
-				{ ...row("file", "old-file", 20), file_name_search: listingSearchKey("Old report.csv") },
-			])
-			expect(ids(yield* listing.page({ ...runs, run_status: "waiting" }, first))).toEqual([
-				"waiting-run",
-			])
-			const files = filter({
-				kind: "file",
-				session_id: "old-session",
-				filename_contains: listingSearchKey("old report"),
-			})
-			expect(ids(yield* listing.page(files, first))).toEqual(["old-file"])
-		}).pipe(
-			Effect.provide([SqlListingStore.pipe(Layer.provide(d1(sqlite))), RuntimeContext.phantom]),
-		)
-	})
-
-	it.effect.each([
-		{ name: "0005_automation_run_status.sql", next: actionMigration },
-		{ name: "0007_automation_run_status.sql", next: resourceNameMigration },
-		{ name: "0008_automation_run_status.sql", next: fileSessionMigration },
-	])("carries forward a preview with $name after applying the catalog history", ({ name, next }) =>
-		Effect.gen(function* () {
-			const sqlite = new DatabaseSync(":memory:")
-			const bridge = listingMigrations
-				.map((record) => (isRunStatusMigration(record.name) ? { ...record, name } : record))
-				.toSorted((left, right) => left.name.localeCompare(right.name))
-			yield* applyListingMigrations(
-				sqlite,
-				bridge.filter((record) => record.name < next),
-			)
-			sqlite.exec(`INSERT INTO listing (kind, id, created_at, status, run_status)
-				VALUES ('deployment_run', 'preview-run', 10, 0, 'waiting')`)
-			// A preview can first apply the newer main files in its existing migration order.
-			yield* applyListingMigrations(sqlite, bridge)
-			yield* applyListingMigrations(sqlite, listingMigrations)
-			yield* applyListingMigrations(sqlite, listingMigrations)
-			expect(
-				sqlite.prepare("SELECT run_status FROM listing WHERE id = 'preview-run'").get(),
-			).toEqual({
-				run_status: "waiting",
-			})
-			expect(
-				sqlite
-					.prepare(
-						`SELECT name FROM "${ALCHEMY_DEFAULT_TABLE}" WHERE name LIKE '%automation_run_status.sql'`,
-					)
-					.all(),
-			).toEqual(
-				listingMigrations
-					.filter((record) => isRunStatusMigration(record.name))
-					.map((record) => ({ name: record.name })),
-			)
-		}),
-	)
-
-	it.effect("seek through the partial index that holds only the rows the page may return", () => {
-		const sqlite = freshSqlite()
-		return Effect.gen(function* () {
-			const sql = yield* SqlClient.SqlClient
-			const plan = (
-				order: "asc" | "desc",
-				archived: boolean,
-				byAgent: boolean,
-				after: boolean,
-				waiting = false,
-			) => {
-				const [query, params] = listingPage(
-					sql,
-					filter({
-						order,
-						include_archived: archived,
-						agent_id: byAgent ? "a1" : null,
-						...(waiting ? { requires_action: true } : {}),
-					}),
-					after ? { created_at: 1, id: "s1" } : undefined,
-					2,
-				).compile()
-				return sqlite
-					.prepare(`EXPLAIN QUERY PLAN ${query}`)
-					.all(...(params as Array<never>))
-					.map((step) => String(step["detail"]))
-					.join(" | ")
-			}
-			for (const order of ["asc", "desc"] as const) {
-				for (const after of [false, true]) {
-					const waiting = plan(order, false, false, after, true)
-					expect(waiting).toContain("INDEX listing_sessions_by_requires_action")
-					expect(waiting).not.toContain("TEMP B-TREE")
-					for (const [archived, prefix] of [
-						[false, "listing_live"],
-						[true, "listing_kept"],
-					] as const) {
-						expect(plan(order, archived, true, after)).toMatch(
-							new RegExp(`USING (COVERING )?INDEX ${prefix}_by_agent \\(`),
-						)
-						expect(plan(order, archived, false, after)).toMatch(
-							new RegExp(`USING (COVERING )?INDEX ${prefix} \\(`),
-						)
-						expect(plan(order, archived, true, after)).not.toContain("TEMP B-TREE")
-						expect(plan(order, archived, false, after)).not.toContain("TEMP B-TREE")
-					}
-				}
-			}
-		}).pipe(Effect.provide([d1(sqlite), RuntimeContext.phantom]))
-	})
 })
 
 describe("TenantDO SQLite listing, usage, and audit storage (zero D1)", () => {

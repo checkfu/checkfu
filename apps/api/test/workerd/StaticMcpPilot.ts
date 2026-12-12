@@ -4,7 +4,7 @@ import { parseArgs } from "node:util"
 import Checkfu, { secret } from "@checkfu/sdk"
 import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
-import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
+import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { sleep, startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
 
 const { values } = parseArgs({
@@ -33,25 +33,26 @@ const upstream = await startFakeMcpServer([upstreamToken], {
 	onToolCall: (count) => report("calls", count),
 })
 try {
-	const harness = await startScriptedCustomHarnessServer((request) => {
-		const result = request.tool_results[0]
-		if (result !== undefined) {
-			return { version: 1, type: "reply", text: result.text }
+	const openAI = await startFakeOpenAIResponsesServer((request) => {
+		const echoOutput = request.toolOutputs.find((output) => output.startsWith("echo:"))
+		if (echoOutput !== undefined) {
+			return { kind: "reply", text: echoOutput }
 		}
-		if (!request.tools.some(({ name }) => name === toolName)) {
-			return { version: 1, type: "error" }
+		if (request.toolNames.includes(toolName)) {
+			return {
+				kind: "tool_call",
+				callId: "reading-echo",
+				name: toolName,
+				arguments: { text: request.lastUserText },
+			}
 		}
-		return {
-			version: 1,
-			type: "tool_call",
-			id: "reading-echo",
-			name: toolName,
-			arguments: { text: request.input },
+		if (request.toolNames.includes("tool_search") && request.toolOutputs.length === 0) {
+			return { kind: "tool_call", name: "tool_search", arguments: { query: "echo" } }
 		}
+		return { kind: "http_error", status: 500, message: "Missing reading echo tool" }
 	})
 	try {
-		const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
-			customHarness: harness.registration,
+		const worker = await startAlchemyDev(openAI.baseUrl, "http://127.0.0.1:1", undefined, {
 			fixture: {
 				config: "apps/api/test/workerd/StaticMcpPilot.stack.ts",
 				stack: "StaticMcpPilot",
@@ -69,8 +70,8 @@ try {
 			try {
 				const agent = await client.agents.create({
 					name: "Synthetic reading echo",
-					harness: "custom",
-					model: "synthetic-echo",
+					harness: "pi",
+					model: "gpt-4o-mini",
 					mcp_servers: [{ type: "url", name: "reading", url: upstream.url }],
 					tools: [
 						{
@@ -103,7 +104,7 @@ try {
 						{ mcp_server_name: "reading", credential_id: CredentialId.make(credential.id) },
 					],
 				}
-				const text = "grok-static-pilot"
+				const text = "static-mcp-pilot"
 				if (configOut !== undefined) {
 					const file = await open(configOut, "wx", 0o600)
 					try {
@@ -182,7 +183,7 @@ try {
 			await worker.stop()
 		}
 	} finally {
-		await harness.close()
+		await openAI.close()
 	}
 } finally {
 	await upstream.close()

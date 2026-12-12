@@ -4,8 +4,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { configuredCustomProviders } from "./PiCatalog.ts"
-import { staticPiProviderRuntime } from "@checkfu/harnesses/provider-runtime"
-import type { PiProviderRuntimeService } from "@checkfu/harnesses/provider-runtime"
+import { staticPiProviderRuntime } from "@checkfu/pi/provider-runtime"
+import type { PiProviderRuntimeService } from "@checkfu/pi/provider-runtime"
 import {
 	extractAiBinding,
 	loadProviderApiKeys,
@@ -13,11 +13,8 @@ import {
 	toProviderRuntimeConfig,
 } from "./PiModels.ts"
 
-export { staticPiProviderRuntime } from "@checkfu/harnesses/provider-runtime"
-export type {
-	PiProviderRuntimeService,
-	PiSessionProviders,
-} from "@checkfu/harnesses/provider-runtime"
+export { staticPiProviderRuntime } from "@checkfu/pi/provider-runtime"
+export type { PiProviderRuntimeService, PiSessionProviders } from "@checkfu/pi/provider-runtime"
 
 export class PiProviderRuntime extends Context.Service<
 	PiProviderRuntime,

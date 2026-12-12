@@ -17,10 +17,9 @@
 		"effect": "catalog:"
 	},
 	"devDependencies": {
-		"@alchemy.run/domain": "catalog:",
 		"@checkfu/api": "workspace:*",
 		"@checkfu/domain": "workspace:*",
-		"@checkfu/harnesses": "catalog:",
+		"@checkfu/pi": "workspace:*",
 		"@effect/vitest": "catalog:",
 		"@modelcontextprotocol/client": "catalog:",
 		"alchemy": "catalog:",

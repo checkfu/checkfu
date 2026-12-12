@@ -1,0 +1,110 @@
+---
+title: "Build an autonomous bot app"
+sidebarTitle: "Build a bot app"
+description: "Assemble a personal assistant or autonomous bot with durable chat, persistent memory, connected apps, approvals, scheduled routines, and spend caps in an afternoon."
+---
+
+Checkfu gives you the durable backend primitives for an autonomous assistant or bot product so your team only writes the UI and domain-specific tools.
+
+## What Checkfu handles for your bot
+
+| Primitive                      | How your app uses it                                                                                                                                                            |
+| :----------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Durable Sessions**           | One `Session` per user thread or task. Live SSE streaming with monotonic `seq` reconnection, zero-copy `fork`, and hard `model_spend_limit_micro_usd` caps.                     |
+| **Persistent Memory**          | Mount one or more `Memory Store`s at `/mnt/memory/<name>` (`read_write` for user preferences and long-term notes, `read_only` for org handbooks).                               |
+| **On-Demand Computer**         | Fast file tools run in the Durable Object; `bash`, Python, Node, and git run in an unprivileged Linux container that boots on demand and sleeps when idle.                      |
+| **Connected Apps & Approvals** | Store OAuth tokens and API keys in isolated `Vault` Durable Objects. Require human approval on mutating MCP or OpenAPI calls—the session pauses at `$0` compute until approved. |
+| **App-Handled Custom Tools**   | Define client-side or backend-only tools with `defineTool` and `runWithLocalTools`.                                                                                             |
+| **Scheduled & Event Routines** | Run `Automations` on cron schedules or incoming webhooks (GitHub, Slack, Linear, Stripe, custom) to wake your bot proactively.                                                  |
+| **Shareable Artifacts**        | Let the bot save reports, charts, or interactive HTML dashboards with `save_artifact` and serve them on signed links.                                                           |
+
+## 1. Create the bot's Agent, Environment, and Memory Store
+
+```ts
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu({
+	baseURL: process.env.CHECKFU_BASE_URL,
+	apiKey: process.env.CHECKFU_API_KEY,
+})
+
+const env = await client.environments.create({
+	name: "assistant-env",
+	config: { type: "cloud", networking: { type: "unrestricted" } },
+})
+
+const memory = await client.memoryStores.create({
+	name: "user-memory",
+	description: "Preferences, goals, and ongoing projects for this user.",
+})
+
+const agent = await client.agents.create({
+	name: "Personal Assistant",
+	model: "anthropic/claude-sonnet-5-5",
+	system: [
+		"You are a proactive personal assistant.",
+		"Store durable user preferences in /mnt/memory/user-memory/preferences.md.",
+		"Save polished reports and interactive dashboards with save_artifact.",
+	].join("\n"),
+	tools: [
+		{
+			type: "custom",
+			name: "notify_user",
+			description: "Send a push or chat notification back to the user's device.",
+			input_schema: {
+				type: "object",
+				properties: { message: { type: "string" } },
+				required: ["message"],
+			},
+		},
+	],
+})
+```
+
+## 2. Open a Session with mounted memory and a spend limit
+
+```ts
+const session = await client.sessions.create({
+	agent: agent.id,
+	environment_id: env.id,
+	model_spend_limit_micro_usd: 2_000_000, // $2.00 hard spend limit
+	resources: [{ type: "memory_store", memory_store_id: memory.id, access: "read_write" }],
+})
+```
+
+## 3. Stream messages and handle approvals / custom tools
+
+```ts
+await client.sessions.events.send(session.id, {
+	events: [
+		{
+			type: "user.message",
+			content: [
+				{
+					type: "text",
+					text: "Remember I prefer concise bullet points, then summarize my open tasks.",
+				},
+			],
+		},
+	],
+})
+
+for await (const event of await client.sessions.events.stream(session.id)) {
+	if (event.type === "agent.message") {
+		renderAssistantText(event.content.map((block) => block.text).join(""))
+	}
+	if (event.type === "session.status_idle" && event.stop_reason.type === "requires_action") {
+		// Surface approval buttons in your UI or execute app-side custom tools, then send answers
+		// and resume the stream with { after: event.seq }.
+		break
+	}
+	if (event.type === "session.status_idle" || event.type === "session.status_terminated") {
+		break
+	}
+}
+```
+
+## 4. Add scheduled routines and instant forks
+
+- **Morning briefing:** Create an [Automation](/concepts/automations) with a cron trigger that opens or resumes a Session with the same `memory_store` mounted and posts the result via [Webhook](/concepts/webhooks).
+- **What-if exploration:** Call `POST /v1/sessions/{session_id}/fork` at any `at_seq` to branch a conversation and its `/workspace` snapshot instantly with zero byte copies.

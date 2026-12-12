@@ -1,17 +1,10 @@
-import { OpenAutomationSession } from "@checkfu/domain/Automation"
-import {
-	AdmitSession,
-	AdmitSessionWithMessages,
-	SessionId,
-	Session,
-	AdmitMountedSession,
-	AdmitMountedSessionDecision,
-} from "@checkfu/domain/Session"
 import { FILE_MOUNT_ROOT } from "@checkfu/sdk/PathSegment"
 import { MAX_SESSION_FILES } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
+import type { OpenSessionInput } from "../src/Session/SessionRunner.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -128,17 +121,15 @@ it(
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch: api } = yield* makeApiHandler
-					const admission = yield* AdmitMountedSessionDecision
-					const sessions = yield* Session
-					let beforeCommit: Effect.Effect<unknown> = Effect.void
-					let captured: AdmitMountedSession | undefined
-					const capturedCommand = () => captured
+					const runner = yield* SessionRunner
+					let captured: OpenSessionInput | undefined
+					const capturedOpen = () => captured
 					const { fetch: intercepted } = yield* makeApiHandler.pipe(
-						Effect.provideService(AdmitMountedSessionDecision, {
-							...admission,
-							send: (command, options) => {
-								captured = command
-								return beforeCommit.pipe(Effect.andThen(admission.send(command, options)))
+						Effect.provideService(SessionRunner, {
+							...runner,
+							openSession: (input) => {
+								captured = input
+								return runner.openSession(input)
 							},
 						}),
 					)
@@ -195,11 +186,13 @@ it(
 								resources: [mount],
 								initial_events,
 							}
-							beforeCommit = sendRequest(api, {
+							const del = yield* sendRequest(api, {
 								method: "DELETE",
 								path: url,
 								headers: AUTH_HEADERS,
-							}).pipe(Effect.tap((res) => Effect.sync(() => expect(res.status).toBe(200))))
+							})
+							expect(del.status).toBe(200)
+							captured = undefined
 							const refused = yield* sendRequest(intercepted, {
 								method: "POST",
 								path: "/v1/sessions",
@@ -211,10 +204,7 @@ it(
 								initial_events.length,
 								404,
 							])
-							if (captured === undefined) {
-								throw new Error("The admission boundary was not reached")
-							}
-							expect((yield* sessions.get(captured.session_id))._tag).toBe("Uninitialized")
+							expect(capturedOpen()).toBeUndefined()
 						}
 					}
 					const shared = yield* file()
@@ -224,13 +214,12 @@ it(
 							const resources = archive
 								? [{ type: "file", file_id: shared.id }, memoryMount(target.id)]
 								: [memoryMount(target.id)]
-							beforeCommit = sendRequest(api, {
+							const mutated = yield* sendRequest(api, {
 								method: archive ? "POST" : "DELETE",
 								path: `/v1/memory_stores/${target.id}${archive ? "/archive" : ""}`,
 								headers: AUTH_HEADERS,
-							}).pipe(
-								Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(200))),
-							)
+							})
+							expect(mutated.status).toBe(200)
 							captured = undefined
 							const refused = yield* admit(intercepted, {
 								agent: agent.id,
@@ -244,11 +233,7 @@ it(
 									message: `Memory store ${target.id} ${archive ? "is archived" : "not found"}.`,
 								},
 							})
-							const command = capturedCommand()
-							if (command === undefined) {
-								throw new Error("The mounted admission boundary was not reached")
-							}
-							expect((yield* sessions.get(command.session_id))._tag).toBe("Uninitialized")
+							expect(capturedOpen()).toBeUndefined()
 						}
 					}
 					const activeStore = yield* store("Context")
@@ -258,27 +243,13 @@ it(
 						resources: [memoryMount(activeStore.id)],
 					}
 					const memoryHeaders = { ...AUTH_HEADERS, "idempotency-key": "memory-mount-replay" }
-					beforeCommit = Effect.void
 					captured = undefined
 					const acceptedMemory = yield* admit(intercepted, memoryBody, memoryHeaders)
 					expect(acceptedMemory.status).toBe(201)
 					const memorySession = yield* json<{ id: string; resources: ReadonlyArray<unknown> }>(
 						acceptedMemory,
 					)
-					const memoryCommand = capturedCommand()
-					if (memoryCommand === undefined) {
-						throw new Error("The mounted admission boundary was not reached")
-					}
-					const { _tag: memoryCommandTag, ...memoryInput } = memoryCommand
-					expect(memoryCommandTag).toBe("AdmitMountedSession")
-					expect(() => new AdmitSession(memoryInput)).toThrow()
-					expect(
-						() =>
-							new OpenAutomationSession({
-								...memoryInput,
-								text: "Run.",
-							}),
-					).toThrow()
+					expect(capturedOpen()?.session_id).toBe(memorySession.id)
 					const deleted = yield* sendRequest(api, {
 						method: "DELETE",
 						path: `/v1/memory_stores/${activeStore.id}`,
@@ -311,7 +282,7 @@ it(
 							body: mounts,
 							headers: { ...AUTH_HEADERS, "idempotency-key": "admit-two-files-and-two-artifacts" },
 						})
-					beforeCommit = Effect.void
+					captured = undefined
 					const acceptedMounts = yield* submit(intercepted)
 					expect(acceptedMounts.status).toBe(201)
 					const mounted = yield* json<{
@@ -325,45 +296,7 @@ it(
 						"first",
 						"second",
 					])
-					const mixedCommand = capturedCommand()
-					if (mixedCommand === undefined) {
-						throw new Error("Mounted admission did not receive the mixed request")
-					}
-					const { _tag, ...command } = mixedCommand
-					expect(_tag).toBe("AdmitMountedSession")
-					expect(() => new AdmitSession(command)).toThrow()
-					expect(
-						() =>
-							new AdmitSessionWithMessages({
-								...command,
-								initial_messages: { count: 1, messages: '[["x"]]' },
-							}),
-					).toThrow()
-					expect(() => new OpenAutomationSession({ ...command, text: "x" })).toThrow()
-					for (const [index, change] of [
-						{ size: 12 },
-						{ sha256: "0".repeat(64) },
-						{ version: 2 },
-					].entries()) {
-						const session_id = SessionId.make(`sess_invalid_mount_${index}`)
-						const resources = command.resources.map((mount) =>
-							(mount.type === "file" &&
-								!("version" in change) &&
-								mount.file_id === secondFile.id) ||
-							(mount.type === "artifact" &&
-								"version" in change &&
-								mount.artifact_id === secondArtifact.id)
-								? { ...mount, ...change }
-								: mount,
-						)
-						const denied = yield* Effect.flip(
-							admission.send(new AdmitMountedSession({ ...command, session_id, resources })),
-						)
-						expect(denied._tag).toBe(
-							"version" in change ? "ArtifactVersionNotFound" : "FileNotFound",
-						)
-						expect((yield* sessions.get(session_id))._tag).toBe("Uninitialized")
-					}
+					expect(capturedOpen()?.resources).toHaveLength(5)
 					yield* sendRequest(api, {
 						method: "DELETE",
 						path: `/v1/files/${upload.id}`,
@@ -387,7 +320,6 @@ it(
 					}))
 					expect(new Set(capacityMounts.map((mount) => mount.file_id)).size).toBe(MAX_SESSION_FILES)
 					const capacityBody = { agent: agent.id, environment_id: env.id }
-					beforeCommit = Effect.void
 					captured = undefined
 					const overCapacity = yield* admit(intercepted, {
 						...capacityBody,
@@ -397,30 +329,27 @@ it(
 						],
 					})
 					expect(overCapacity.status).toBe(400)
-					expect(capturedCommand()).toBeUndefined()
+					expect(capturedOpen()).toBeUndefined()
 
-					beforeCommit = sendRequest(api, {
-						method: "DELETE",
-						path: `/v1/files/${stale.id}`,
-						headers: AUTH_HEADERS,
-					}).pipe(Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(200))))
+					expect(
+						(yield* sendRequest(api, {
+							method: "DELETE",
+							path: `/v1/files/${stale.id}`,
+							headers: AUTH_HEADERS,
+						})).status,
+					).toBe(200)
+					captured = undefined
 					const staleAtCapacity = yield* admit(intercepted, {
 						...capacityBody,
 						resources: capacityMounts,
 					})
 					expect(staleAtCapacity.status).toBe(404)
-					const refusedCapacity = capturedCommand()
-					if (refusedCapacity === undefined) {
-						throw new Error("The full set of mounts did not reach the admission boundary")
-					}
-					expect(refusedCapacity.resources).toHaveLength(MAX_SESSION_FILES)
-					expect((yield* sessions.get(refusedCapacity.session_id))._tag).toBe("Uninitialized")
+					expect(capturedOpen()).toBeUndefined()
 
 					const replacement = yield* file()
 					const repairedMounts = capacityMounts.map((mount) =>
 						mount.file_id === stale.id ? { ...mount, file_id: replacement.id } : mount,
 					)
-					beforeCommit = Effect.void
 					captured = undefined
 					const repaired = yield* admit(intercepted, { ...capacityBody, resources: repairedMounts })
 					expect(repaired.status).toBe(201)
@@ -435,28 +364,7 @@ it(
 							FILE_MOUNT_ROOT + mount_path,
 						]),
 					)
-					const admittedCapacity = capturedCommand()
-					if (admittedCapacity === undefined) {
-						throw new Error("The repaired mounts did not reach the admission boundary")
-					}
-					const { _tag: capacityCommandTag, ...capacityInput } = admittedCapacity
-					expect(capacityCommandTag).toBe("AdmitMountedSession")
-					for (const [index, fileMount] of repairedMounts.entries()) {
-						const session_id = SessionId.make(`sess_full_mount_mismatch_${index}`)
-						const resources = admittedCapacity.resources.map((mount) =>
-							mount.type === "file" && mount.file_id === fileMount.file_id
-								? { ...mount, size: mount.size + 1 }
-								: mount,
-						)
-						const refused = yield* Effect.flip(
-							admission.send(new AdmitMountedSession({ ...capacityInput, session_id, resources })),
-						)
-						expect(refused, fileMount.mount_path).toMatchObject({
-							_tag: "FileNotFound",
-							file_id: fileMount.file_id,
-						})
-						expect((yield* sessions.get(session_id))._tag).toBe("Uninitialized")
-					}
+					expect(capturedOpen()?.resources).toHaveLength(MAX_SESSION_FILES)
 
 					const pin = yield* artifact()
 					const body = {
@@ -465,12 +373,13 @@ it(
 						resources: [{ type: "skill", artifact_id: pin.id, version: 1 }],
 					}
 					const headers = { ...AUTH_HEADERS, "idempotency-key": "mounted-session-replay" }
-					beforeCommit = sendRequest(api, {
+					const addedVersion = yield* sendRequest(api, {
 						method: "POST",
 						path: `/v1/artifacts/${pin.id}/versions`,
 						headers: AUTH_HEADERS,
 						body: { version: 1, files: [{ path: "SKILL.md", content: skill + "\nNew revision." }] },
-					}).pipe(Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(201))))
+					})
+					expect(addedVersion.status).toBe(201)
 					const first = yield* sendRequest(intercepted, {
 						method: "POST",
 						path: "/v1/sessions",

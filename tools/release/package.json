@@ -10,8 +10,8 @@
 	},
 	"devDependencies": {
 		"@checkfu/cli": "workspace:*",
-		"@checkfu/harnesses": "catalog:",
 		"@checkfu/mcp": "workspace:*",
+		"@checkfu/pi": "workspace:*",
 		"@checkfu/sdk": "workspace:*",
 		"@types/node": "catalog:",
 		"effect": "catalog:",

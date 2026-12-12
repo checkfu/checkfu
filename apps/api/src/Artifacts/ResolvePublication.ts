@@ -1,11 +1,13 @@
-import { Artifact, ArtifactId } from "@checkfu/domain/Artifact"
-import type { ArtifactState } from "@checkfu/domain/Artifact"
+import { ArtifactId } from "@checkfu/domain/Artifact"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { ArtifactPublicationVisibility } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
 import type { ArtifactVersionNotReady, ResolvedPublication } from "../Api.ts"
 import { parsePublicationAddress } from "../Content/ArtifactLink.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantArtifactRecord } from "../Tenant/TenantStore.ts"
 import { ArtifactManifestAt } from "./ResolveArtifactVersion.ts"
 
 const utf8 = new TextEncoder()
@@ -15,14 +17,23 @@ export const PublicationVisibilityEnabled = Context.Reference<boolean>(
 	{ defaultValue: () => true },
 )
 
+export const decodePublicationVisibility = (
+	visibility: TenantArtifactRecord["publication_visibility"],
+): ArtifactPublicationVisibility => (visibility === "workspace" ? "private" : "public")
+
+export const encodePublicationVisibility = (
+	visibility: ArtifactPublicationVisibility,
+): TenantArtifactRecord["publication_visibility"] =>
+	visibility === "private" ? "workspace" : "public"
+
 export interface PublishedArtifact {
 	readonly id: ArtifactId
-	readonly state: ArtifactState
+	readonly state: TenantArtifactRecord
 	readonly version: number
 }
 
 export const PublishedAt = Effect.gen(function* () {
-	const artifacts = yield* Artifact
+	const tenants = yield* TenantClient
 	return (address: string): Effect.Effect<PublishedArtifact | null> =>
 		Effect.gen(function* () {
 			const parsed = parsePublicationAddress(address)
@@ -30,9 +41,12 @@ export const PublishedAt = Effect.gen(function* () {
 				return null
 			}
 			const id = ArtifactId.make(parsed.artifactId)
-			const state = yield* Effect.orDie(artifacts.get(id))
+			const state = yield* tenants.getArtifactById(id)
+			if (state === null || state.status !== "active" || state.publication_token === "") {
+				return null
+			}
 			const held = utf8.encode(state.publication_token)
-			if (state.publication_token === "" || !Mac.timingSafeEqual(held, utf8.encode(parsed.token))) {
+			if (!Mac.timingSafeEqual(held, utf8.encode(parsed.token))) {
 				return null
 			}
 			return {
@@ -45,8 +59,11 @@ export const PublishedAt = Effect.gen(function* () {
 
 export const publicationVisibility = Effect.map(PublicationVisibilityEnabled, (enabled) => ({
 	ownsVisibility: enabled,
-	read: (_id: ArtifactId, state: ArtifactState) =>
-		Effect.succeed(state.publication_visibility ?? ("public" as const)),
+	read: (
+		_id: ArtifactId,
+		state: TenantArtifactRecord,
+	): Effect.Effect<ArtifactPublicationVisibility> =>
+		Effect.succeed(decodePublicationVisibility(state.publication_visibility)),
 }))
 
 export const PublicationResolver = Effect.gen(function* () {

@@ -1,11 +1,8 @@
-import * as Domain from "@alchemy.run/domain"
-import {
-	ErrorMessage,
-	ErrorType,
-	NonNegativeInt,
-	ProviderCredentialId,
-	WorkspaceId,
-} from "@checkfu/sdk/Schemas"
+import { ErrorMessage, ErrorType, NonNegativeInt, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
+import type * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 
 const ModelRequest = Schema.Struct({
@@ -34,10 +31,23 @@ export const WorkflowModelUsage = Schema.Struct({
 	output_tokens: Schema.optionalKey(NonNegativeInt),
 })
 
-export class WorkflowModel extends Domain.ExternalSystem("WorkflowModel", {
-	complete: {
-		args: { workspace_id: WorkspaceId, request: ModelRequest },
-		success: { output: Schema.Json, ...WorkflowModelUsage.fields },
-		error: [WorkflowModelRefused],
-	},
-}) {}
+export interface WorkflowModelService {
+	readonly complete: (args: {
+		readonly workspace_id: WorkspaceId
+		readonly request: WorkflowModelRequest
+	}) => Effect.Effect<
+		{
+			readonly output: Schema.Json
+			readonly input_tokens?: number
+			readonly output_tokens?: number
+		},
+		WorkflowModelRefused
+	>
+}
+
+export class WorkflowModel extends Context.Service<WorkflowModel, WorkflowModelService>()(
+	"@checkfu/domain/WorkflowModel",
+) {
+	static readonly toLayer = <E, R>(impl: Effect.Effect<WorkflowModelService, E, R>) =>
+		Layer.effect(WorkflowModel, impl)
+}

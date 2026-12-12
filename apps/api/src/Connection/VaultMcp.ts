@@ -1,19 +1,19 @@
 import type * as Schema from "effect/Schema"
-import type { McpCaller } from "@checkfu/harnesses/mcp-client"
+import type { McpCaller } from "@checkfu/pi/mcp-client"
 import {
 	MAX_MCP_RESPONSE_BYTES,
 	MCP_CREDENTIAL_EMPTY,
 	MCP_CREDENTIAL_ENDED,
 	mcpCallScope,
 	unconfirmedMcp,
-} from "@checkfu/harnesses/mcp"
+} from "@checkfu/pi/mcp"
 import type {
 	McpCallOutcome,
 	McpCallScope,
 	McpExit,
 	McpListOutcome,
 	McpToolDescriptor,
-} from "@checkfu/harnesses/mcp"
+} from "@checkfu/pi/mcp"
 import {
 	credentialBinding,
 	matchesBinding,
@@ -45,7 +45,7 @@ export const makeVaultMcp = (
 ) => {
 	let caller: McpCaller | undefined
 	const loaded = async (): Promise<McpCaller> => {
-		const { makeMcpCaller } = await import("@checkfu/harnesses/mcp-client")
+		const { makeMcpCaller } = await import("@checkfu/pi/mcp-client")
 		caller ??= makeMcpCaller({
 			capacity: MAX_VAULT_MCP_CLIENTS,
 			idleMs: VAULT_MCP_IDLE_MS,

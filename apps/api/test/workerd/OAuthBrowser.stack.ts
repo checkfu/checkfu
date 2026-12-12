@@ -1,20 +1,22 @@
 import OAuthPiHarnessWorkerLive from "./OAuthPiHarnessWorker.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { providers as domainProviders } from "@alchemy.run/domain/Cloudflare"
 import * as Alchemy from "alchemy"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
-import * as Layer from "effect/Layer"
 import { fileURLToPath } from "node:url"
-import { checkfuApiWorkers, publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
+import { publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
 import { ApiWorker } from "../../src/Api.ts"
+import ApiWorkerLive from "../../src/ApiWorker.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
+import ContentWorkerLive from "../../src/Content/ContentWorker.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
+import RepoWorkerLive from "../../src/Repo/RepoWorker.ts"
+import TenantWorkerLive from "../../src/Tenant/TenantWorker.ts"
 
 export default Alchemy.Stack(
 	"OAuthBrowser",
 	{
-		providers: Layer.mergeAll(Cloudflare.providers(), domainProviders()),
+		providers: Cloudflare.providers(),
 		state: Alchemy.localState(),
 	},
 	Effect.gen(function* () {
@@ -54,11 +56,11 @@ export default Alchemy.Stack(
 		return { url: gateway.url }
 	}).pipe(
 		Effect.provide([
-			checkfuApiWorkers[0],
 			OAuthPiHarnessWorkerLive,
-			checkfuApiWorkers[2],
-			checkfuApiWorkers[3],
-			checkfuApiWorkers[4],
+			ContentWorkerLive,
+			ApiWorkerLive,
+			TenantWorkerLive,
+			RepoWorkerLive,
 		]),
 		publishDomainOnlyWhenRouted,
 		(stack) => Effect.andThen(customDomains, stack),

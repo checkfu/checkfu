@@ -117,12 +117,12 @@ it.skipIf(!required && !chrome)(
 								() =>
 									evaluate<boolean>(`(() => {
 							const harness = document.querySelector('#agent-harness');
-							if (!harness || ![...harness.options].some(option => option.value === 'deepseek')) return false;
-							harness.value = 'deepseek';
+							if (!harness || ![...harness.options].some(option => option.value === 'pi')) return false;
+							harness.value = 'pi';
 							harness.dispatchEvent(new Event('change', { bubbles: true }));
 							return true;
 						})()`),
-								"the DeepSeek harness option",
+								"the Pi harness option",
 							)
 							await fill("#agent-model", "openrouter/")
 							await until(
@@ -163,9 +163,9 @@ it.skipIf(!required && !chrome)(
 								signal,
 							)
 							const session = await owner.sessions.retrieve(sessionId)
-							expect(session.agent).toMatchObject({ version: 1, harness: "deepseek" })
+							expect(session.agent).toMatchObject({ version: 1, harness: "pi" })
 							expect(await owner.agents.retrieve(session.agent.id)).toMatchObject({
-								harness: "deepseek",
+								harness: "pi",
 								model: { id: model },
 							})
 							expect(provider.calls).toHaveLength(2)

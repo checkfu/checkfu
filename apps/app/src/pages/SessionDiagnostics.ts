@@ -274,11 +274,7 @@ const RuntimeSettings = Html.component({
 										id: h.id("model"),
 										label: "Model",
 										description:
-											model.harness === "custom"
-												? usesSavedCredential
-													? "Choose or enter a Checkfu-managed model ID."
-													: "Enter your harness model ID or choose a Checkfu-managed model."
-												: "Choose a suggestion or enter a model ID configured for this deployment.",
+											"Choose a suggestion or enter a model ID configured for this deployment.",
 									},
 									(attrs) => [
 										Input(h, { style: ui.code })

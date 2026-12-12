@@ -1,6 +1,5 @@
 import * as Workers from "@alchemy.run/cloudflare/Workers"
-import { DEFAULT_AGENT_HARNESS } from "@checkfu/sdk/AgentInput"
-import { OpenApiImportError } from "@checkfu/harnesses/openapi"
+import { OpenApiImportError } from "@checkfu/pi/openapi"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -13,7 +12,6 @@ import { CloudflareDecisionGateway } from "../Judgment/CloudflareDecisionGateway
 import { SkillReader } from "../Skills/SkillReader.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import { RunnerWork } from "../SelfHosted/RunnerWork.ts"
-import { AlternateHarnessWorker } from "./AlternateHarness.ts"
 import { SessionHostWorker } from "./SessionHost.ts"
 
 export const CloudflareDecisionGatewayLive = Layer.effect(
@@ -165,8 +163,7 @@ export const PreviewSourceLive = Layer.effect(
 	SessionPreviewSource,
 	Effect.gen(function* () {
 		const pi = yield* Workers.bindWorker(SessionHostWorker)
-		const alternate = yield* Workers.bindWorker(Workers.Worker.ref(AlternateHarnessWorker))
-		return (id, harness) => (harness === DEFAULT_AGENT_HARNESS ? pi : alternate).watchPreviews(id)
+		return (id) => pi.watchPreviews(id)
 	}),
 )
 

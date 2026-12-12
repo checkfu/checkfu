@@ -1,23 +1,28 @@
 import { WorkflowResources } from "@checkfu/domain/Automation"
 import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
-import { DeleteMemory, MemoryStoreId, DeleteMemoryDecision, MemoryId } from "@checkfu/domain/Memory"
-import { Session, SessionId, messageContent, SendUserMessage } from "@checkfu/domain/Session"
+import { MemoryId, MemoryStoreId } from "@checkfu/domain/Memory"
+import { SessionId } from "@checkfu/domain/Session"
 import { MemoryPath } from "@checkfu/sdk/MemoryPath"
 import type { AutomationResourceNode } from "@checkfu/sdk/Schemas"
-import { ContentSha256, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/sdk/Schemas"
+import {
+	ContentSha256,
+	MAX_MEMORIES_PER_STORE,
+	MAX_MEMORY_CONTENT_BYTES,
+} from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { MemoryEntries } from "../MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { makeWorkflowArtifacts } from "./WorkflowArtifacts.ts"
-import { makeWorkflowSessions } from "./WorkflowSessions.ts"
 import { makeWorkflowFiles } from "./WorkflowFiles.ts"
 import {
 	makeWorkflowResourceAccess,
 	refuseWorkflowResource as refuse,
 	workflowResourceUnavailable,
 } from "./WorkflowResourceAccess.ts"
+import { makeWorkflowSessions } from "./WorkflowSessions.ts"
 
 const hashInvalid = refuse(
 	"workflow_memory_hash_invalid",
@@ -57,13 +62,12 @@ export const checkWorkflowMemory = (
 
 export const AutomationResourcesLive = WorkflowResources.toLayer(
 	Effect.gen(function* () {
+		const tenants = yield* TenantClient
+		const sessionRunner = yield* SessionRunner
 		const canUse = yield* makeWorkflowResourceAccess
 		const files = yield* makeWorkflowFiles
 		const artifacts = yield* makeWorkflowArtifacts
-		const sessions = yield* Session
 		const listSessions = yield* makeWorkflowSessions
-		const memory = yield* MemoryEntries
-		const removeMemory = yield* DeleteMemoryDecision
 		const digest = yield* Digest.Digest
 		return {
 			execute: Effect.fn(function* ({ workspace_id, run_id, step, request, position }) {
@@ -81,29 +85,28 @@ export const AutomationResourcesLive = WorkflowResources.toLayer(
 				}
 				if (request.type === "message") {
 					const session_id = SessionId.make(request.session_id)
-					yield* sessions
-						.send(new SendUserMessage({ session_id, content: messageContent(request.text) }), {
-							commandId: `workflow-message/${run_id}/${step}`,
-						})
-						.pipe(
-							Effect.catchTag("CommandIdReused", Effect.die),
-							Effect.mapError(() =>
-								refuse("workflow_message_rejected", "The Session could not accept the message."),
-							),
+					const sent = yield* sessionRunner.sendUserMessage({
+						session_id,
+						workspace_id,
+						text: request.text,
+						event_id: `workflow-message/${run_id}/${step}`,
+					})
+					if (sent.status !== "ok") {
+						return yield* Effect.fail(
+							refuse("workflow_message_rejected", "The Session could not accept the message."),
 						)
+					}
 					return { exit: "out", output: { session_id } }
 				}
 				if (request.type !== "memory") {
 					return yield* Effect.fail(workflowResourceUnavailable)
 				}
 				yield* checkWorkflowMemory(request)
+				const tenant = tenants.forTenant(workspace_id)
 				const { path } = request
 				const storeId = MemoryStoreId.make(request.memory_store_id)
-				const memoryId = MemoryId.make(yield* memoryIdOf(digest, storeId, path))
 				if (request.action === "read") {
-					const entry = yield* memory
-						.read(storeId, memoryId)
-						.pipe(Effect.mapError(() => memoryFailed))
+					const entry = yield* tenant.getMemoryByPathV2(storeId, path)
 					return entry === null
 						? missing
 						: {
@@ -112,40 +115,44 @@ export const AutomationResourcesLive = WorkflowResources.toLayer(
 							}
 				}
 				if (request.action === "delete") {
-					return yield* removeMemory
-						.send(
-							new DeleteMemory({
-								memory_id: memoryId,
-								memory_store_id: storeId,
-								expected_content_sha256: request.expected_content_sha256,
-								session_id: null,
-							}),
-						)
-						.pipe(
-							Effect.as<WorkflowResourceResult>({ exit: "out", output: null }),
-							Effect.catchTags({
-								MemoryNotFound: () => Effect.succeed(conflict),
-								MemoryPreconditionFailed: () => Effect.succeed(conflict),
-							}),
-							Effect.mapError(() => memoryFailed),
-						)
+					const deleted = yield* tenant.deleteMemoryV2({
+						memory_store_id: storeId,
+						path,
+						expected_content_sha256: request.expected_content_sha256,
+					})
+					if (deleted.status === "deleted") {
+						return { exit: "out", output: null }
+					}
+					if (deleted.status === "not_found" || deleted.status === "precondition_failed") {
+						return conflict
+					}
+					return yield* Effect.fail(memoryFailed)
 				}
+				const memoryId = MemoryId.make(yield* memoryIdOf(digest, storeId, path))
 				const { content, precondition } = request
 				const measured = yield* measureContent(digest, content)
-				return yield* memory
-					.write({ storeId, memoryId, path, content, precondition, ...measured, sessionId: null })
-					.pipe(
-						Effect.as<WorkflowResourceResult>({
-							exit: "out",
-							output: { path, sha256: measured.content_sha256 },
-						}),
-						Effect.catchTags({
-							MemoryAlreadyExists: () => Effect.succeed(conflict),
-							MemoryNotFound: () => Effect.succeed(conflict),
-							MemoryPreconditionFailed: () => Effect.succeed(conflict),
-						}),
-						Effect.mapError(() => memoryFailed),
-					)
+				const written = yield* tenant.writeMemoryV2({
+					id: memoryId,
+					workspace_id,
+					memory_store_id: storeId,
+					path,
+					content,
+					content_sha256: measured.content_sha256,
+					content_size_bytes: measured.content_size_bytes,
+					precondition: precondition.type === "absent" ? { type: "if_not_exists" } : precondition,
+					max_memories: MAX_MEMORIES_PER_STORE,
+					session_id: null,
+				})
+				if (written.status === "written") {
+					return {
+						exit: "out",
+						output: { path, sha256: measured.content_sha256 },
+					}
+				}
+				if (written.status === "precondition_failed" || written.status === "path_conflict") {
+					return conflict
+				}
+				return yield* Effect.fail(memoryFailed)
 			}),
 		}
 	}),

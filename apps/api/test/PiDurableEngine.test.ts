@@ -1,8 +1,8 @@
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "@checkfu/domain/Mcp"
-import { AgentId, AgentVersionId, CreateAgent, CreateAgentDecision } from "@checkfu/domain/Agent"
+import { AgentId, AgentVersionId, NO_AGENT_SUBAGENTS } from "@checkfu/domain/Agent"
 import { Harness, clampHarnessReply, SessionId } from "@checkfu/domain/Session"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
-import { MAX_THINKING_TEXT_LENGTH } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, MAX_THINKING_TEXT_LENGTH } from "@checkfu/sdk/Schemas"
 import type { AssistantMessage } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "@effect/vitest"
 import { AlchemyContext } from "alchemy/AlchemyContext"
@@ -15,13 +15,13 @@ import * as Exit from "effect/Exit"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { SessionHostCalls } from "../src/Harness/SessionHostCalls.ts"
-import { mapAssistantMessageToOutcome } from "@checkfu/harnesses/testing/pi"
+import { mapAssistantMessageToOutcome } from "@checkfu/pi/testing/pi"
 import {
 	CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES,
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
 	parseCustomProvidersManifest,
 	serializeCustomProviderCatalog,
-} from "@checkfu/harnesses/providers"
+} from "@checkfu/pi/providers"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	CUSTOM_PROVIDERS_ENV,
@@ -46,6 +46,7 @@ import {
 	providerBaseUrls,
 } from "../src/Pi/PiModels.ts"
 import { makePiHarnessBackend } from "../src/Pi/PiSession.do.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
@@ -124,20 +125,29 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 					})
 					expect(geminiRes.status).toBe(400)
 					const geminiAgent = { id: AgentId.make("agent_unsupported_model") }
-					const createUnsupported = yield* CreateAgentDecision
-					yield* createUnsupported.send(
-						new CreateAgent({
-							harness: "pi",
-							mcp_servers: NO_MCP_SERVERS,
-							tools: NO_AGENT_TOOLS,
-							agent_id: geminiAgent.id,
-							version_id: AgentVersionId.make("aver_unsupported_model"),
-							name: "Unsupported Provider Agent",
-							model: { id: "gemini-2.5-flash" },
-							system: null,
-							description: null,
-						}),
-					)
+					const tenants = yield* TenantClient
+					yield* tenants.forTenant(DEFAULT_WORKSPACE_ID).createAgentV2({
+						id: geminiAgent.id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						version_id: AgentVersionId.make("aver_unsupported_model"),
+						name: "Unsupported Provider Agent",
+						harness: "pi",
+						replies_only: false,
+						model_id: "gemini-2.5-flash",
+						provider_credential_id: "",
+						model_effort: "",
+						has_system: false,
+						system: "",
+						has_description: false,
+						description: "",
+						mcp_servers: NO_MCP_SERVERS,
+						tools: NO_AGENT_TOOLS,
+						skills: "[]",
+						skill_history: "[]",
+						subagents: NO_AGENT_SUBAGENTS,
+						metadata_json: "{}",
+					})
+					yield* tenants.directory.registerAgentDirectory(geminiAgent.id, DEFAULT_WORKSPACE_ID)
 
 					const envRes = yield* sendRequest(apiFetch, {
 						method: "POST",

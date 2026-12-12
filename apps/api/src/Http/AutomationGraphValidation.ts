@@ -2,16 +2,8 @@ import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { AutomationPolling } from "@checkfu/sdk/AutomationPolling"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { pollRequest, pollSetups } from "@checkfu/integrations/polling"
-import {
-	criteriaArtifactRead,
-	decodeGraph,
-	encodeGraph,
-	graphProblems,
-	hasWorkflowTemplateReference,
-	isWorkflowResource,
-	isDefaultGraph,
-} from "@checkfu/domain/Automation"
-import type { Automation, AutomationGraph } from "@checkfu/domain/Automation"
+import { decodeGraph, encodeGraph, graphProblems, isDefaultGraph } from "@checkfu/domain/Automation"
+import type { AutomationGraph } from "@checkfu/domain/Automation"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import type { UpdateAutomationBody } from "./Api.ts"
@@ -22,8 +14,6 @@ import {
 } from "../Judgment/CloudflareDecisionGateway.ts"
 import { optionalSecret } from "../Secrets.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
-import type { makeWorkflowResourceAccess } from "../Workflow/WorkflowResourceAccess.ts"
-import { workflowResourceId } from "../Workflow/WorkflowResourceAccess.ts"
 import type {
 	WorkspaceCredential,
 	WorkspaceCredentialCheck,
@@ -238,52 +228,3 @@ export const storedGraph = (graph: AutomationGraph) => {
 			})
 		: Effect.succeed({ graph: text })
 }
-
-export const workflowResourceValidation = (
-	canUse: Effect.Success<typeof makeWorkflowResourceAccess>,
-	automations: Effect.Success<typeof Automation>,
-) =>
-	Effect.fnUntraced(function* (graph: AutomationGraph, workspace: WorkspaceId) {
-		for (const [id, node] of Object.entries(graph.nodes)) {
-			const candidate = node.type === "each" ? node.do : node
-			const source = node.type === "agent" ? node.criteria?.source : undefined
-			const action = source === undefined ? candidate : criteriaArtifactRead(source)
-			const branches =
-				node.type === "parallel"
-					? Object.entries(node.branches).flatMap(([name, branch]) =>
-							"start" in branch ? [] : [[`${id}.${name}`, branch.automation_id] as const],
-						)
-					: node.type === "each" && action.type === "run"
-						? [[id, action.automation_id] as const]
-						: []
-			for (const [step, childId] of branches) {
-				const child = yield* automations.get(childId)
-				if (
-					child.workspace_id !== workspace ||
-					child.status === "" ||
-					child.status === "archived"
-				) {
-					return yield* reject(
-						400,
-						`${step}: choose an available child Automation in this workspace.`,
-						{
-							code: ERROR_CODES.automationGraphUnusable,
-						},
-					)
-				}
-			}
-			if (!isWorkflowResource(action)) {
-				continue
-			}
-			const resource = workflowResourceId(action)
-			if (
-				resource !== null &&
-				!hasWorkflowTemplateReference(resource) &&
-				!(yield* canUse(workspace, action))
-			) {
-				return yield* reject(400, `${id}: choose an available resource in this workspace.`, {
-					code: ERROR_CODES.automationGraphUnusable,
-				})
-			}
-		}
-	})

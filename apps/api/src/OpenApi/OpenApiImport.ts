@@ -23,12 +23,8 @@ import {
 	isSchemaObject,
 	openApiBasePath,
 	publicDocumentHost,
-} from "@checkfu/harnesses/openapi"
-import type {
-	OpenApiImported,
-	OpenApiImportOptions,
-	OpenApiLimits,
-} from "@checkfu/harnesses/openapi"
+} from "@checkfu/pi/openapi"
+import type { OpenApiImported, OpenApiImportOptions, OpenApiLimits } from "@checkfu/pi/openapi"
 
 type HttpMethod = (typeof HTTP_METHODS)[number]
 type ParameterStyle = OpenApiParameter["style"]

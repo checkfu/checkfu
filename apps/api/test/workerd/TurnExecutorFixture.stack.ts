@@ -1,17 +1,19 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { providers as domainProviders } from "@alchemy.run/domain/Cloudflare"
 import * as Alchemy from "alchemy"
 import * as Effect from "effect/Effect"
-import * as Layer from "effect/Layer"
-import { checkfuApiWorkers, publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
+import { publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
+import ContentWorkerLive from "../../src/Content/ContentWorker.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
+import SessionHostWorkerLive from "../../src/Harness/SessionHostWorker.ts"
+import RepoWorkerLive from "../../src/Repo/RepoWorker.ts"
+import TenantWorkerLive from "../../src/Tenant/TenantWorker.ts"
 import TurnExecutorApiWorker from "./TurnExecutorApiWorker.ts"
 import TurnExecutorTestWorkerLive, { TurnExecutorTestWorker } from "./TurnExecutorFixture.ts"
 
 export default Alchemy.Stack(
 	"TurnExecutorFixture",
 	{
-		providers: Layer.mergeAll(Cloudflare.providers(), domainProviders()),
+		providers: Cloudflare.providers(),
 		state: Alchemy.localState(),
 	},
 	Effect.gen(function* () {
@@ -24,10 +26,10 @@ export default Alchemy.Stack(
 	}).pipe(
 		Effect.provide([
 			TurnExecutorTestWorkerLive,
-			checkfuApiWorkers[0],
-			checkfuApiWorkers[1],
-			checkfuApiWorkers[2],
-			checkfuApiWorkers[4],
+			SessionHostWorkerLive,
+			ContentWorkerLive,
+			TenantWorkerLive,
+			RepoWorkerLive,
 			TurnExecutorApiWorker,
 		]),
 		publishDomainOnlyWhenRouted,

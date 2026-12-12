@@ -1,1 +1,7 @@
-export { AppendAuditRecord, AuditChain, AuditRecordId } from "./Audit/AuditChain.aggregate.ts"
+export {
+	AuditAction,
+	AuditHash,
+	AuditRecordId,
+	AuditResourceId,
+	OptionalAuditField,
+} from "./Audit/AuditTypes.ts"

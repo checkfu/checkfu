@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import type { ApiAnswer } from "@checkfu/harnesses/openapi"
+import type { ApiAnswer } from "@checkfu/pi/openapi"
 import { channelResourceRequests } from "@checkfu/integrations/channel-messages"
 import type { ChannelDelivery, ChannelMessage } from "@checkfu/integrations/channel-messages"
 import { defineService } from "@checkfu/integrations/validate"

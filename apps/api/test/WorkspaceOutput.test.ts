@@ -21,7 +21,7 @@ import {
 	createPiTestRegistry,
 	createInMemoryPiDurableBackend,
 	runPiDurableTurn,
-} from "@checkfu/harnesses/testing/pi"
+} from "@checkfu/pi/testing/pi"
 
 const unused = () => Promise.reject(new Error("not used by read"))
 

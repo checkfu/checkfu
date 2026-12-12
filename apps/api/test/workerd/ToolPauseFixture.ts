@@ -1,5 +1,6 @@
+import type * as Schema from "effect/Schema"
+import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startAlchemyDev, stripAnsi } from "./WorkerdStack.ts"
 
 export const toolPauseExample = {
@@ -13,33 +14,55 @@ export const toolPauseExample = {
 	call: { id: "catalog-request", name: "read_catalog", arguments: { title: "River Maps" } },
 }
 
+export interface RecordedPauseCall {
+	readonly step: number
+	readonly input: string
+	readonly tool_results: ReadonlyArray<{
+		readonly id: string
+		readonly name: string
+		readonly arguments: Schema.JsonObject
+		readonly text: string
+		readonly is_error: boolean
+	}>
+}
+
 export const startToolPauseFixture = async (signal: AbortSignal) => {
 	const { setup, setupReply, preamble, result, reply, unavailable, call } = toolPauseExample
 	const requestTool = Promise.withResolvers<void>()
 	const finishReply = Promise.withResolvers<void>()
-	const harness = await startScriptedCustomHarnessServer(({ input, step, tool_results }) => {
+	const calls: Array<RecordedPauseCall> = []
+	const openAI = await startFakeOpenAIResponsesServer((request) => {
+		const input = request.lastUserText
+		const toolOutput = request.toolOutputs[0]
+		const step = toolOutput === undefined ? 1 : 2
+		calls.push({
+			step,
+			input,
+			tool_results:
+				toolOutput === undefined ? [] : [{ ...call, text: toolOutput, is_error: false }],
+		})
 		if (input === setup) {
-			return { version: 1, type: "reply", text: setupReply }
+			return { kind: "reply", text: setupReply }
 		}
 		if (input === unavailable) {
-			return { version: 1, type: "error" }
+			return { kind: "http_error", status: 500, message: "Unavailable" }
+		}
+		if (step === 1) {
+			return {
+				kind: "tool_call",
+				callId: call.id,
+				name: call.name,
+				arguments: call.arguments,
+				preamble: { text: preamble, release: requestTool.promise },
+			}
+		}
+		if (toolOutput !== result) {
+			return { kind: "http_error", status: 500, message: "Unexpected tool result" }
 		}
 		return {
-			frames: (async function* () {
-				if (step === 1) {
-					yield { version: 1, type: "text_delta", text: preamble } as const
-					await requestTool.promise
-					yield { version: 1, type: "tool_call", ...call } as const
-					return
-				}
-				if (tool_results[0]?.text !== result) {
-					yield { version: 1, type: "error" } as const
-					return
-				}
-				yield { version: 1, type: "text_delta", text: reply } as const
-				await finishReply.promise
-				yield { version: 1, type: "reply", text: reply } as const
-			})(),
+			kind: "reply",
+			text: reply,
+			holdAfter: { splitAt: reply.length, release: finishReply.promise },
 		}
 	})
 	let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
@@ -49,13 +72,12 @@ export const startToolPauseFixture = async (signal: AbortSignal) => {
 		try {
 			await worker?.stop()
 		} finally {
-			await harness.close()
+			await openAI.close()
 		}
 	}
 	try {
 		const unusedProvider = "http://127.0.0.1:1"
-		worker = await startAlchemyDev(unusedProvider, unusedProvider, undefined, {
-			customHarness: harness.registration,
+		worker = await startAlchemyDev(openAI.baseUrl, unusedProvider, undefined, {
 			oauthProviderUrl: unusedProvider,
 			signal,
 			fixture: {
@@ -73,8 +95,8 @@ export const startToolPauseFixture = async (signal: AbortSignal) => {
 		})
 		const agent = await helpers.createResource("/v1/agents", {
 			name: "Reading list helper",
-			harness: "custom",
-			model: "reading-list-v1",
+			harness: "pi",
+			model: "gpt-4o-mini",
 			tools: [
 				{
 					type: "custom",
@@ -91,7 +113,7 @@ export const startToolPauseFixture = async (signal: AbortSignal) => {
 				stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1],
 			agentId: agent.id,
 			environmentId: environment.id,
-			calls: harness.calls,
+			calls,
 			requestTool: requestTool.resolve,
 			finishReply: finishReply.resolve,
 			close,

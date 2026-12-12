@@ -3,7 +3,7 @@ import {
 	CLOUDFLARE_ACCOUNT_ID_ENV,
 	CLOUDFLARE_AI_API_KEY_ENV,
 	CLOUDFLARE_GATEWAY_ID_ENV,
-} from "@checkfu/harnesses/providers"
+} from "@checkfu/pi/providers"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"

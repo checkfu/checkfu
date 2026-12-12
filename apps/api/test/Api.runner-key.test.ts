@@ -1,10 +1,11 @@
-import { Environment, EnvironmentId, EnvironmentView } from "@checkfu/domain/Environment"
+import { EnvironmentId } from "@checkfu/domain/Environment"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { RunnerKeyVerifier } from "../src/RunnerKey.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -95,11 +96,18 @@ describe("Runner keys", () => {
 					expect(yield* verify(a, first.body.key.slice(0, -1))).toBe(false)
 					expect(yield* verify(a, "")).toBe(false)
 
+					const tenants = yield* TenantClient
+					const firstStored = yield* tenants.getEnvironmentById(a)
+					expect(firstStored?.runner_key_digest).toMatch(/^[0-9a-f]{64}$/)
+
 					const second = yield* call("POST", `/v1/environments/${a}/runner_key`)
 					expect(second.status).toBe(201)
 					expect(second.body.key).not.toBe(first.body.key)
 					expect(yield* verify(a, first.body.key)).toBe(false)
 					expect(yield* verify(a, second.body.key)).toBe(true)
+					const secondStored = yield* tenants.getEnvironmentById(a)
+					expect(secondStored?.runner_key_digest).toMatch(/^[0-9a-f]{64}$/)
+					expect(secondStored?.runner_key_digest).not.toBe(firstStored?.runner_key_digest)
 					seen(yield* call("GET", "/v1/environments"))
 
 					const revoked = seen(yield* call("DELETE", `/v1/environments/${a}/runner_key`))
@@ -108,16 +116,13 @@ describe("Runner keys", () => {
 					expect(yield* verify(a, second.body.key)).toBe(false)
 					const again = seen(yield* call("DELETE", `/v1/environments/${a}/runner_key`))
 					expect(again.status).toBe(200)
+					const revokedStored = yield* tenants.getEnvironmentById(a)
+					expect(revokedStored?.runner_key_digest).toBe("")
 
-					const views = yield* EnvironmentView
-					const history = yield* views.list(Environment.ref(a), { take: 50, order: "asc" })
-					expect(history.entries.map((entry) => entry.event._tag)).toContain(
-						"environment.runner_key_set",
-					)
 					const written = [
 						transcript.join("\n"),
 						JSON.stringify(logs),
-						JSON.stringify(history.entries),
+						JSON.stringify([firstStored, secondStored, revokedStored]),
 					].join("\n")
 					for (const key of [first.body.key, second.body.key]) {
 						expect(written).not.toContain(key)

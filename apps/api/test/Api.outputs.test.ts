@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto"
-import { File } from "@checkfu/domain/File"
-import { SessionOutputs } from "@checkfu/domain/Outputs"
 import { SessionId } from "@checkfu/domain/Session"
 import { describe, expect, it } from "@effect/vitest"
 import type * as Duration from "effect/Duration"
@@ -13,6 +11,8 @@ import * as TestClock from "effect/testing/TestClock"
 import { FileStoreError } from "../src/Files/FileStore.ts"
 import { OutputsSaveTimeout, makeOutputsSaver } from "../src/Files/OutputsSaverLive.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { MAX_OUTPUT_FILES, MAX_OUTPUT_FILE_BYTES } from "../src/Workspace/SessionOutputs.ts"
 import {
 	AUTH_HEADERS,
@@ -440,24 +440,33 @@ describe("A session's outputs", () => {
 					const args = { session_id: SessionId.make(session.id), turn: 1 }
 					const files = workspaceFiles(session.id)
 					files.set(`${OUTPUTS}/note.txt`, "before retry")
-					const store = yield* SessionOutputs
-					const recorded: Array<object> = []
+					const sessions = yield* SessionClient
+					const recorded: Array<{
+						readonly turn: number
+						readonly saved_json: string
+						readonly skipped_json: string
+					}> = []
 					let permanentlyUnavailable = false
 					const saver = yield* makeOutputsSaver.pipe(
 						Effect.provide(executorLayer),
-						Effect.provideService(SessionOutputs, {
-							...store,
-							send: (command, options) =>
-								Effect.suspend(() => {
-									recorded.push(command)
-									if (recorded.length === 1 || permanentlyUnavailable) {
-										files.set(`${OUTPUTS}/note.txt`, "after retry")
-										return Effect.die(
-											new Error("The outputs record store is temporarily unavailable"),
-										)
-									}
-									return store.send(command, options)
-								}),
+						Effect.provideService(SessionClient, {
+							forSession: (sessionId) => {
+								const inner = sessions.forSession(sessionId)
+								return {
+									...inner,
+									putSessionOutputs: (input) =>
+										Effect.suspend(() => {
+											recorded.push(input)
+											if (recorded.length === 1 || permanentlyUnavailable) {
+												files.set(`${OUTPUTS}/note.txt`, "after retry")
+												return Effect.die(
+													new Error("The outputs record store is temporarily unavailable"),
+												)
+											}
+											return inner.putSessionOutputs(input)
+										}),
+								}
+							},
 						}),
 					)
 					yield* saver.save(args)
@@ -474,11 +483,9 @@ describe("A session's outputs", () => {
 
 					permanentlyUnavailable = true
 					expect(Exit.isFailure(yield* Effect.exit(saver.save({ ...args, turn: 2 })))).toBe(true)
-					expect(recorded.slice(2)).toMatchObject([
-						{ _tag: "RecordSessionOutputs" },
-						{ _tag: "RecordSessionOutputs" },
-					])
-					expect((yield* store.get(args.session_id)).turn).toBe(1)
+					expect(recorded.slice(2)).toMatchObject([{ turn: 2 }, { turn: 2 }])
+					expect(yield* sessions.forSession(args.session_id).getSessionOutputs(1)).not.toBeNull()
+					expect(yield* sessions.forSession(args.session_id).getSessionOutputs(2)).toBeNull()
 				}),
 		))
 
@@ -506,16 +513,16 @@ describe("A session's outputs", () => {
 					const bodyReads = outputReads.length
 					const writes = fileStore.writes()
 
-					const owners = yield* File
+					const tenants = yield* TenantClient
 					let active = 0
 					let peak = 0
 					let entered = 0
 					let stall = false
 					const delayed = yield* makeOutputsSaver.pipe(
 						Effect.provide(executorLayer),
-						Effect.provideService(File, {
-							...owners,
-							get: (id) =>
+						Effect.provideService(TenantClient, {
+							...tenants,
+							getFileById: (id) =>
 								Effect.acquireUseRelease(
 									Effect.sync(() => {
 										entered += 1
@@ -525,7 +532,7 @@ describe("A session's outputs", () => {
 									() =>
 										Effect.andThen(
 											stall ? Effect.never : Effect.sleep("2 seconds"),
-											owners.get(id),
+											tenants.getFileById(id),
 										),
 									() =>
 										Effect.sync(() => {

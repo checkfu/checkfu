@@ -1,13 +1,6 @@
-import * as SubscriptionRef from "effect/SubscriptionRef"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import {
-	SelectSessionRuntime,
 	sessionModelSpendLimitOf,
-	Session,
-	sessionWasAdmitted,
-	SessionView,
-	createdSessionSnapshot,
-	ArchiveSession,
 	SessionId,
 	sessionEventId,
 	modelEventId,
@@ -19,46 +12,25 @@ import {
 	MAX_MESSAGE_TEXT_LENGTH,
 	ResourceId,
 	decodeToolUseIds,
-	toolConfirmationId,
 	decodeSessionOverrides,
 	encodeSessionOverrides,
 	sessionToolConfiguration,
 	FileMount,
 	SessionResources,
-	SendUserMessage,
 	UserMessageBlocks,
 	UserMessageContent,
-	AdmitSession,
-	AdmitSessionWithMessages,
-	repositoryTokensOf,
-	AdmitMountedSession,
-	AdmitMountedSessionDecision,
-	SessionToolsBusy,
-	UpdateSession,
-	SessionTerminated,
-	AddSessionFile,
-	RemoveSessionResource,
-	AddSessionFileDecision,
-	DeleteSession,
 	encodeInitialMessages,
 	initialMessagesBytes,
-	recordInitialMessages,
-	ClaimIdempotencyKey,
-	SendSystemMessageDecision,
-	encodeSystemMessage,
-	SendSystemMessage,
-	SendUserInterrupt,
-	TurnInput,
-	SessionTurnCompletion,
-	sessionTurnKey,
-	AdmitSessionWithMessagesDecision,
-	AdmitSessionDecision,
-	ConfirmTool,
-	ConfirmToolDecision,
-	encodeToolResult,
-	ReturnCustomToolResult,
 	ToolResultContent,
-	ReturnCustomToolResultDecision,
+	decodeMachineCredentials,
+} from "@checkfu/domain/Session"
+import type {
+	MessageImage,
+	MessageImages,
+	RepositoryToken,
+	SessionResourceId,
+	SessionRuntime,
+	SessionViewSnapshot,
 } from "@checkfu/domain/Session"
 import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
@@ -69,13 +41,21 @@ import {
 	resolveHarnessModel,
 	supportsHarnessModel,
 	MAX_MODEL_ID_LENGTH,
-} from "@checkfu/harnesses/providers"
-import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
-import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
-import { conversationName, subagentCredentialConflict } from "@checkfu/harnesses/session-protocol"
+} from "@checkfu/pi/providers"
+import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
+import { conversationName, subagentCredentialConflict } from "@checkfu/pi/session-protocol"
 import { subagentAgentOf } from "../Harness/Subagents.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
-import { AgentEffort, DEFAULT_WORKSPACE_ID, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import {
+	AgentEffort,
+	DEFAULT_WORKSPACE_ID,
+	MAX_AGENT_SYSTEM_LENGTH,
+	ModelUsage,
+	ProviderCredentialId,
+	TextBlock as TextBlockSchema,
+	ToolRejection,
+} from "@checkfu/sdk/Schemas"
 import type {
 	AgentHarness,
 	SessionAgentOverrides,
@@ -84,33 +64,17 @@ import type {
 	TextBlock,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
-import type * as Domain from "@alchemy.run/domain"
-import * as Model from "@alchemy.run/domain/Model"
-import {
-	Agent,
-	AgentId,
-	AgentVersionByNumberView,
-	agentVersionLookupKey,
-	agentVersionSnapshotFromState,
-} from "@checkfu/domain/Agent"
+import { AgentId } from "@checkfu/domain/Agent"
 import type { AgentVersionSnapshot } from "@checkfu/domain/Agent"
-import { CreateEnvironment, Environment, EnvironmentId } from "@checkfu/domain/Environment"
+import { EnvironmentId } from "@checkfu/domain/Environment"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import { mintSessionToken } from "../Session/SessionToken.ts"
 import type { SessionTokenScope } from "../Session/SessionToken.ts"
-import { makeCloseAndArchiveSessionAutomations } from "@checkfu/domain/Automation"
 import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	DEFAULT_MODEL_USAGE_PAGE_SIZE,
 } from "@checkfu/sdk/Limits"
-import type {
-	MessageImage,
-	MessageImages,
-	RepositoryToken,
-	SessionResourceId,
-	SessionViewSnapshot,
-} from "@checkfu/domain/Session"
 import { makeStoreFile } from "../Files/StoreFile.ts"
 import {
 	checkImageBytes,
@@ -129,7 +93,6 @@ import * as DateTime from "effect/DateTime"
 import * as Cache from "effect/Cache"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
-import * as Exit from "effect/Exit"
 import * as Sse from "effect/encoding/Sse"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
@@ -139,18 +102,12 @@ import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
-import * as Unify from "effect/Unify"
-import { File, FileId } from "@checkfu/domain/File"
-import {
-	MAX_OUTPUT_FILES,
-	decodeSavedOutputs,
-	decodeSkippedOutputs,
-	SessionOutputs,
-	SessionOutputHistory,
-} from "@checkfu/domain/Outputs"
-import { SessionUsage, ModelRequest, ModelUsageHistory } from "@checkfu/domain/Usage"
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import type { FileId } from "@checkfu/domain/File"
+import { MAX_OUTPUT_FILES, decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs"
 import { modelUsageResource, sessionUsageResource } from "./ModelUsageResources.ts"
 import {
+	LISTED,
 	LIST_PAGE_MAX,
 	containsListingTime,
 	listingCursor,
@@ -158,7 +115,12 @@ import {
 	listingSearchKey,
 } from "@checkfu/domain/Listing"
 import type { ListingOrder } from "@checkfu/domain/Listing"
-import { NO_MCP_SERVER_CREDENTIALS, harnessTools, openApiServers } from "@checkfu/domain/Mcp"
+import {
+	NO_MCP_SERVER_CREDENTIALS,
+	decodeMcpServerCredentials,
+	harnessTools,
+	openApiServers,
+} from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
 import type { AgentToolInput } from "@checkfu/sdk/Api"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
@@ -171,39 +133,27 @@ import {
 } from "./AgentToolInputs.ts"
 import { fileResource } from "./FileResources.ts"
 import { makeSessionInputs, repositoryName, withAgentSkills } from "./SessionInputs.ts"
-import { AgentVersionWaitTimeout } from "./AgentsHandlers.ts"
 import {
 	CheckfuApi,
 	CursorFromString,
+	SendSessionEventReceipt,
 	SessionEvent,
 	SessionEventTypes,
+	SessionResource as SessionResourceSchema,
 	apiError,
 	statusOf,
 } from "./Api.ts"
-import type {
-	ClientEventId,
-	CreateSessionResource,
-	SendSessionEventReceipt,
-	SessionResourceItem,
-} from "./Api.ts"
+import type { ClientEventId, CreateSessionResource, SessionResourceItem } from "./Api.ts"
 import {
 	reusedKey,
-	verifyIdempotencyClaim,
-	archiveAndRead,
-	bestEffortAfterCommit,
-	commitForStream,
 	currentRequestId,
 	errorResponse,
 	handled,
 	idempotentCommandId,
 	idempotentId,
-	orCommitted,
-	retryAfterCommit,
 	RetryHint,
 	present,
 	randomId,
-	readExisting,
-	recordedAt,
 	reject,
 	settled,
 	sha256Json,
@@ -217,8 +167,23 @@ import {
 	SessionPreviewSource,
 	keepSessionPreviews,
 } from "./SessionPreviewSource.ts"
-import { ViewEventsOverObjectSockets, objectSocketChanges } from "./ObjectSocketEvents.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { SessionEventBus } from "../Session/SessionEventBus.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
+import {
+	decodeSessionExtendedContext,
+	decodeSessionResourcesJson,
+	decodeSessionRuntimeJson,
+} from "../Session/SessionSnapshotCodec.ts"
+import type { SessionEventRow } from "../Session/SessionStore.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
+import {
+	tenantAgentHeadToVersionSnapshot,
+	tenantAgentVersionToSnapshot,
+} from "../Tenant/TenantResourceHelpers.ts"
+import { AutomationClient } from "../Workflow/AutomationClient.ts"
 
 export const SSE_CATCHUP_PAGE_SIZE = 100
 export const DEFAULT_SSE_KEEPALIVE_INTERVAL: Duration.Input = "15 seconds"
@@ -244,8 +209,6 @@ export const SessionReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/SessionReadWaitTimeout",
 	{ defaultValue: () => "5 seconds" },
 )
-
-const notReadable = (id: string) => retryAfterCommit(`Session ${id} is not readable yet.`)
 
 const deleteUnfinished = (id: string, step: string) =>
 	Effect.flatMap(RetryHint, (hint) => {
@@ -438,6 +401,119 @@ const serverUrls = ({
 const sessionOverridesOf = (overrides: SessionAgentOverrides | undefined) =>
 	overrides === undefined ? {} : { overrides }
 
+const decodeJsonObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+const parseJsonObj = (raw: string): Schema.JsonObject =>
+	Option.getOrElse(decodeJsonObject(raw), (): Schema.JsonObject => ({}))
+
+const decodeTextBlocks = Schema.decodeUnknownOption(Schema.Array(TextBlockSchema))
+const isToolRejection = Schema.is(ToolRejection)
+const decodeModelUsage = Schema.decodeUnknownOption(ModelUsage)
+const isMessageImage = (value: unknown): value is MessageImage =>
+	typeof value === "object" &&
+	value !== null &&
+	"file_id" in value &&
+	typeof value.file_id === "string" &&
+	"media_type" in value &&
+	(value.media_type === "image/png" ||
+		value.media_type === "image/jpeg" ||
+		value.media_type === "image/gif" ||
+		value.media_type === "image/webp")
+
+const extractTextBlocks = (value: unknown): ReadonlyArray<TextBlock> =>
+	Option.getOrElse(decodeTextBlocks(value), (): ReadonlyArray<TextBlock> => [])
+
+const extractMessageImages = (value: unknown): MessageImages | undefined => {
+	if (!Array.isArray(value)) {
+		return undefined
+	}
+	const filtered = value.filter(isMessageImage)
+	return filtered.length === 0 ? undefined : filtered
+}
+
+const extractModelUsage = (value: unknown): ModelUsage =>
+	Option.getOrElse(decodeModelUsage(value), (): ModelUsage => ({
+		input_tokens: 0,
+		output_tokens: 0,
+	}))
+
+const extractStopReasonType = (value: unknown): string =>
+	typeof value === "object" && value !== null && "type" in value && typeof value.type === "string"
+		? value.type
+		: "end_turn"
+
+const sendReceiptJson = Schema.fromJsonString(Schema.toCodecJson(SendSessionEventReceipt))
+const encodeSendReceipt = Schema.encodeSync(sendReceiptJson)
+const decodeSendReceiptOption = Schema.decodeUnknownOption(sendReceiptJson)
+
+const decodeSendReceipt = (raw: string): SendSessionEventReceipt | null => {
+	if (raw === "{}" || raw === "") {
+		return null
+	}
+	return Option.getOrNull(decodeSendReceiptOption(raw))
+}
+
+const sessionCreateReceiptJson = Schema.fromJsonString(Schema.toCodecJson(SessionResourceSchema))
+const encodeSessionCreateReceipt = Schema.encodeSync(sessionCreateReceiptJson)
+const decodeSessionCreateReceiptOption = Schema.decodeUnknownOption(sessionCreateReceiptJson)
+
+const decodeSessionCreateReceipt = (raw: string) => {
+	if (raw === "{}" || raw === "") {
+		return null
+	}
+	return Option.getOrNull(decodeSessionCreateReceiptOption(raw))
+}
+
+const normalizeIdleStopType = (
+	value: unknown,
+):
+	| "end_turn"
+	| "interrupted"
+	| "retries_exhausted"
+	| "budget_reached"
+	| "budget_unavailable"
+	| "refusal" => {
+	switch (value) {
+		case "interrupted":
+		case "retries_exhausted":
+		case "budget_reached":
+		case "budget_unavailable":
+		case "refusal":
+			return value
+		default:
+			return "end_turn"
+	}
+}
+
+const makeListingRow = (
+	kind: string,
+	id: string,
+	workspace_id: string,
+	created_at: number,
+	status: number,
+	extra?: Partial<TenantListingUpsertRow>,
+): TenantListingUpsertRow => ({
+	kind,
+	id,
+	workspace_id,
+	created_at,
+	agent_id: extra?.agent_id ?? null,
+	status,
+	resource_created_at: extra?.resource_created_at ?? null,
+	resource_name_search: extra?.resource_name_search ?? null,
+	resource_name_version: extra?.resource_name_version ?? null,
+	session_agent_version: extra?.session_agent_version ?? null,
+	session_title_search: extra?.session_title_search ?? null,
+	file_name_search: extra?.file_name_search ?? null,
+	file_session_id: extra?.file_session_id ?? null,
+	deployment_id: extra?.deployment_id ?? null,
+	run_trigger: extra?.run_trigger ?? null,
+	run_has_error: extra?.run_has_error ?? null,
+	run_status: extra?.run_status ?? null,
+	session_status: extra?.session_status ?? null,
+	session_status_seq: extra?.session_status_seq ?? null,
+	session_requires_action: extra?.session_requires_action ?? null,
+})
+
 const serializeSession = (
 	{
 		workspace_id: _workspaceId,
@@ -461,29 +537,35 @@ const serializeSession = (
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
 const decodeFileMount = Schema.decodeUnknownEffect(FileMount)
 
-export type DomainSessionEvent = Domain.View.EventOf<typeof SessionView>
-
-const eventTypeFilters = {
-	"system.message": { _tag: "system.message" },
-	"user.message": { _tag: "user.message" },
-	"user.interrupt": { _tag: "user.interrupt" },
-	"user.tool_confirmation": { _tag: "user.tool_confirmation" },
-	"user.custom_tool_result": { _tag: "user.custom_tool_result" },
-	"session.status_running": { _tag: "session.status_running" },
-	"span.model_request_start": { _tag: "span.model_request_start" },
-	"agent.tool_use": { _tag: "agent.tool_use" },
-	"agent.tool_result": { _tag: "agent.tool_result" },
-	"agent.mcp_tool_use": { _tag: "agent.mcp_tool_use" },
-	"agent.mcp_tool_result": { _tag: "agent.mcp_tool_result" },
-	"agent.custom_tool_use": { _tag: "agent.custom_tool_use" },
-	"agent.thinking": { _tag: "agent.thinking" },
-	"agent.message": { _tag: "agent.message" },
-	"span.model_request_end": { _tag: "span.model_request_end" },
-	"session.status_idle": { _tag: "session.status_idle" },
-	"session.error": { _tag: "session.error" },
-	"session.status_terminated": { _tag: "session.status_terminated" },
-	"session.archived": { _tag: "session.archived" },
-} as const satisfies { readonly [Type in SessionEventType]: { readonly _tag: Type } }
+export type DomainSessionEvent = {
+	readonly _tag: SessionEventType
+	readonly content?: unknown
+	readonly images?: unknown
+	readonly processed_at?: unknown
+	readonly preview_origin?: unknown
+	readonly truncated?: unknown
+	readonly event_ids?: unknown
+	readonly usage?: unknown
+	readonly stop_reason?: unknown
+	readonly turn?: unknown
+	readonly interrupted_by_user?: unknown
+	readonly model_request_start_id?: unknown
+	readonly model_usage?: unknown
+	readonly is_error?: unknown
+	readonly tool_use_id?: unknown
+	readonly custom_tool_use_id?: unknown
+	readonly subagent_id?: unknown
+	readonly rejected?: unknown
+	readonly unconfirmed?: unknown
+	readonly mcp_server_name?: unknown
+	readonly name?: unknown
+	readonly input?: unknown
+	readonly evaluated_permission?: unknown
+	readonly display?: unknown
+	readonly result?: unknown
+	readonly deny_message?: unknown
+	readonly error?: unknown
+}
 
 const epochMillisOr = (value: DateTime.Utc | undefined, fallback: number) =>
 	value === undefined ? fallback : DateTime.toEpochMillis(value)
@@ -530,18 +612,24 @@ export const serializeSessionEvent = (
 	const { id, commandId, seq, at } = envelope
 	const { _tag: type, ...fields } = event
 	const input = type.startsWith("user.") || type === "system.message"
-	const preview =
-		event._tag === "agent.message" || event._tag === "agent.thinking"
-			? event.preview_origin
+	const previewRaw =
+		(type === "agent.message" || type === "agent.thinking") &&
+		typeof event.preview_origin === "object" &&
+		event.preview_origin !== null &&
+		"turn" in event.preview_origin &&
+		typeof event.preview_origin.turn === "number" &&
+		"started_at" in event.preview_origin &&
+		typeof event.preview_origin.started_at === "number"
+			? { turn: event.preview_origin.turn, started_at: event.preview_origin.started_at }
 			: undefined
 	const eventId =
-		preview !== undefined && (type === "agent.message" || type === "agent.thinking")
-			? modelEventId(id, preview.turn, preview.started_at, type)
+		previewRaw !== undefined && (type === "agent.message" || type === "agent.thinking")
+			? modelEventId(id, previewRaw.turn, previewRaw.started_at, type)
 			: input && (commandId.startsWith("evt:") || commandId.startsWith("evt_"))
 				? submittedSessionEventId(id, commandId)
 				: sessionEventId(id, seq)
 	const processedAt =
-		event._tag === "user.message" || event._tag === "user.interrupt" ? (completedAt ?? null) : at
+		type === "user.message" || type === "user.interrupt" ? (completedAt ?? null) : at
 	const base = { id: eventId, seq, created_at: at, processed_at: processedAt }
 
 	switch (type) {
@@ -549,11 +637,21 @@ export const serializeSessionEvent = (
 			return {
 				...base,
 				type,
-				content: event.content,
-				processed_at: event.processed_at,
+				content: extractTextBlocks(event.content),
+				processed_at:
+					DateTime.isDateTime(event.processed_at) && DateTime.isUtc(event.processed_at)
+						? event.processed_at
+						: at,
 			}
 		case "user.message":
-			return { ...base, type, content: messageBlocks(event.content, event.images) }
+			return {
+				...base,
+				type,
+				content: messageBlocks(
+					extractTextBlocks(event.content),
+					extractMessageImages(event.images),
+				),
+			}
 		case "user.interrupt":
 		case "agent.thinking":
 			return { ...base, type }
@@ -561,18 +659,21 @@ export const serializeSessionEvent = (
 			return {
 				...base,
 				type,
-				content: event.content,
+				content: extractTextBlocks(event.content),
 				...(event.truncated === true ? { truncated: true as const } : {}),
 			}
 		case "session.status_idle": {
-			const unanswered = decodeToolUseIds(event.event_ids).map((call) => toolUseEventId(id, call))
-			const usage = event.usage ?? { input_tokens: 0, output_tokens: 0 }
-			return event.stop_reason.type === "requires_action"
+			const rawEventIds = typeof event.event_ids === "string" ? event.event_ids : ""
+			const unanswered = decodeToolUseIds(rawEventIds).map((call) => toolUseEventId(id, call))
+			const usage = extractModelUsage(event.usage)
+			const stopReasonType = extractStopReasonType(event.stop_reason)
+			const turn = typeof event.turn === "number" ? event.turn : 1
+			return stopReasonType === "requires_action"
 				? {
 						...base,
 						type,
 						stop_reason: { type: "requires_action", event_ids: unanswered },
-						turn: event.turn,
+						turn,
 						stop_details: null,
 						usage,
 					}
@@ -580,16 +681,20 @@ export const serializeSessionEvent = (
 						...base,
 						type,
 						stop_reason: {
-							type: event.interrupted_by_user === true ? "end_turn" : event.stop_reason.type,
+							type:
+								event.interrupted_by_user === true
+									? "end_turn"
+									: normalizeIdleStopType(stopReasonType),
 						},
-						turn: event.turn,
+						turn,
 						stop_details: null,
 						...(unanswered.length === 0 ? {} : { cancelled_event_ids: unanswered }),
 						usage,
 					}
 		}
 		case "session.status_terminated": {
-			const unanswered = decodeToolUseIds(event.event_ids).map((call) => toolUseEventId(id, call))
+			const rawEventIds = typeof event.event_ids === "string" ? event.event_ids : ""
+			const unanswered = decodeToolUseIds(rawEventIds).map((call) => toolUseEventId(id, call))
 			return {
 				...base,
 				type,
@@ -602,50 +707,350 @@ export const serializeSessionEvent = (
 			return {
 				...base,
 				type,
-				model_request_start_id: event.model_request_start_id,
-				model_usage: event.model_usage,
-				is_error: event.is_error,
+				model_request_start_id:
+					typeof event.model_request_start_id === "string" ? event.model_request_start_id : "",
+				model_usage: extractModelUsage(event.model_usage),
+				is_error: event.is_error === true,
 				...(startEventId === undefined ? {} : { start_event_id: startEventId }),
 			}
 		case "agent.mcp_tool_result": {
-			const useId = toolUseEventId(id, event.tool_use_id)
+			const useId = toolUseEventId(
+				id,
+				typeof event.tool_use_id === "string" ? event.tool_use_id : "",
+			)
+			const textContent = extractTextBlocks(event.content)
 			return {
 				...base,
 				type,
 				tool_use_id: useId,
 				mcp_tool_use_id: useId,
-				content: event.content,
-				is_error: event.is_error,
+				content: textContent,
+				is_error: event.is_error === true,
 				...(event.truncated === true ? { truncated: true as const } : {}),
-				...(event.rejected === undefined ? {} : { rejected: event.rejected }),
+				...(isToolRejection(event.rejected) ? { rejected: event.rejected } : {}),
 				...(event.unconfirmed === true ? { unconfirmed: true as const } : {}),
-				...(event.subagent_id === undefined
-					? {}
-					: { subagent_id: toolUseEventId(id, event.subagent_id) }),
+				...(typeof event.subagent_id === "string"
+					? { subagent_id: toolUseEventId(id, event.subagent_id) }
+					: {}),
 			}
 		}
 		default: {
-			const payload = { ...base, type, ...fields }
-			if ("tool_use_id" in payload) {
-				payload.tool_use_id = toolUseEventId(id, payload.tool_use_id)
-				if (
-					type === "agent.tool_use" ||
+			const toolUseId =
+				typeof fields.tool_use_id === "string" ? toolUseEventId(id, fields.tool_use_id) : undefined
+			const normalizedId =
+				toolUseId !== undefined &&
+				(type === "agent.tool_use" ||
 					type === "agent.mcp_tool_use" ||
-					type === "agent.custom_tool_use"
-				) {
-					payload.id = payload.tool_use_id
-				}
-			}
-			if ("subagent_id" in payload && payload.subagent_id !== undefined) {
-				payload.subagent_id = toolUseEventId(id, payload.subagent_id)
-			}
-			if ("custom_tool_use_id" in payload) {
-				payload.custom_tool_use_id = toolUseEventId(id, payload.custom_tool_use_id)
+					type === "agent.custom_tool_use")
+					? toolUseId
+					: base.id
+			const subagentId =
+				typeof fields.subagent_id === "string" ? toolUseEventId(id, fields.subagent_id) : undefined
+			const customToolUseId =
+				typeof fields.custom_tool_use_id === "string"
+					? toolUseEventId(id, fields.custom_tool_use_id)
+					: undefined
+			const payload = {
+				...base,
+				id: normalizedId,
+				type,
+				...fields,
+				...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
+				...(subagentId === undefined ? {} : { subagent_id: subagentId }),
+				...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),
 			}
 			if (isSessionEvent(payload)) {
 				return payload
 			}
 			throw new Error(`Invalid payload for session event ${type}.`)
+		}
+	}
+}
+
+const isSessionEventType = Schema.is(SessionEventTypes.value)
+
+const serializeStoredEventRow = (
+	sessionId: SessionId,
+	row: SessionEventRow,
+	completedAt?: DateTime.Utc | null,
+	startEventId?: string,
+): SessionEvent => {
+	const parsed = parseJsonObj(row.payloadJson)
+	const at = DateTime.makeUnsafe(row.createdAt)
+	const base = {
+		id: row.eventId,
+		seq: row.seq,
+		created_at: at,
+		processed_at: at,
+	}
+	const type: SessionEventType = isSessionEventType(row.type) ? row.type : "session.error"
+	if (
+		parsed.spilled === true &&
+		(type === "agent.tool_result" || type === "agent.mcp_tool_result")
+	) {
+		const rawUseId = typeof parsed.tool_use_id === "string" ? parsed.tool_use_id : ""
+		const useId = rawUseId.startsWith("sevt_") ? rawUseId : toolUseEventId(sessionId, rawUseId)
+		const previewText = typeof parsed.preview === "string" ? parsed.preview : ""
+		const common = {
+			...base,
+			tool_use_id: useId,
+			content: [{ type: "text" as const, text: previewText }],
+			is_error: parsed.is_error === true,
+			truncated: true as const,
+			...(isToolRejection(parsed.rejected) ? { rejected: parsed.rejected } : {}),
+			...(parsed.unconfirmed === true ? { unconfirmed: true as const } : {}),
+			...(typeof parsed.subagent_id === "string"
+				? { subagent_id: toolUseEventId(sessionId, parsed.subagent_id) }
+				: {}),
+		}
+		return type === "agent.mcp_tool_result"
+			? { ...common, type, mcp_tool_use_id: useId }
+			: { ...common, type }
+	}
+	switch (type) {
+		case "system.message":
+			return {
+				...base,
+				type,
+				content: extractTextBlocks(parsed.content),
+			}
+		case "user.message":
+			return {
+				...base,
+				type,
+				content: messageBlocks(
+					extractTextBlocks(parsed.content),
+					extractMessageImages(parsed.images),
+				),
+				processed_at: completedAt ?? null,
+			}
+		case "user.interrupt":
+			return { ...base, type, processed_at: completedAt ?? null }
+		case "user.tool_confirmation": {
+			const rawToolUseId = typeof parsed.tool_use_id === "string" ? parsed.tool_use_id : ""
+			const normalizedToolUseId = rawToolUseId.startsWith("sevt_")
+				? rawToolUseId
+				: toolUseEventId(sessionId, rawToolUseId)
+			return {
+				...base,
+				type,
+				tool_use_id: normalizedToolUseId,
+				result: parsed.result === "deny" ? ("deny" as const) : ("allow" as const),
+				...(typeof parsed.deny_message === "string" && parsed.deny_message !== ""
+					? { deny_message: parsed.deny_message }
+					: {}),
+			}
+		}
+		case "user.custom_tool_result": {
+			const rawToolUseId =
+				typeof parsed.custom_tool_use_id === "string" ? parsed.custom_tool_use_id : ""
+			const normalizedToolUseId = rawToolUseId.startsWith("sevt_")
+				? rawToolUseId
+				: toolUseEventId(sessionId, rawToolUseId)
+			const content = Option.getOrElse(
+				Schema.decodeUnknownOption(ToolResultContent)(parsed.content),
+				(): ToolResultContent => [],
+			)
+			return {
+				...base,
+				type,
+				custom_tool_use_id: normalizedToolUseId,
+				content,
+				...(parsed.is_error === true ? { is_error: true as const } : {}),
+			}
+		}
+		case "agent.thinking":
+			return { ...base, type }
+		case "agent.message":
+			return {
+				...base,
+				type,
+				content: extractTextBlocks(parsed.content),
+				...(parsed.truncated === true ? { truncated: true as const } : {}),
+			}
+		case "session.status_running":
+			return {
+				...base,
+				type,
+				turn: typeof parsed.turn === "number" ? parsed.turn : Math.max(1, row.turn),
+			}
+		case "span.model_request_start":
+			return {
+				...base,
+				type,
+				model_request_start_id:
+					typeof parsed.model_request_start_id === "string"
+						? parsed.model_request_start_id
+						: row.eventId,
+			}
+		case "span.model_request_end":
+			return {
+				...base,
+				type,
+				model_request_start_id:
+					typeof parsed.model_request_start_id === "string" ? parsed.model_request_start_id : "",
+				model_usage: extractModelUsage(parsed.model_usage),
+				is_error: parsed.is_error === true,
+				...(startEventId === undefined ? {} : { start_event_id: startEventId }),
+			}
+		case "session.status_idle": {
+			const stopType = extractStopReasonType(parsed.stop_reason)
+			const usage = extractModelUsage(parsed.usage)
+			const rawIds = Array.isArray(parsed.event_ids)
+				? parsed.event_ids.filter((item): item is string => typeof item === "string")
+				: typeof parsed.event_ids === "string"
+					? decodeToolUseIds(parsed.event_ids)
+					: []
+			const eventIds = rawIds.map((call) =>
+				call.startsWith("sevt_") ? call : toolUseEventId(sessionId, call),
+			)
+			const turn = typeof parsed.turn === "number" ? parsed.turn : Math.max(1, row.turn)
+			if (stopType === "requires_action") {
+				return {
+					...base,
+					type,
+					stop_reason: { type: "requires_action", event_ids: eventIds },
+					turn,
+					stop_details: null,
+					usage,
+				}
+			}
+			return {
+				...base,
+				type,
+				stop_reason: {
+					type: parsed.interrupted_by_user === true ? "end_turn" : normalizeIdleStopType(stopType),
+				},
+				turn,
+				stop_details: null,
+				...(eventIds.length === 0 ? {} : { cancelled_event_ids: eventIds }),
+				usage,
+			}
+		}
+		case "session.status_terminated": {
+			const rawIds = Array.isArray(parsed.event_ids)
+				? parsed.event_ids.filter((item): item is string => typeof item === "string")
+				: typeof parsed.event_ids === "string"
+					? decodeToolUseIds(parsed.event_ids)
+					: []
+			const eventIds = rawIds.map((call) =>
+				call.startsWith("sevt_") ? call : toolUseEventId(sessionId, call),
+			)
+			return {
+				...base,
+				type,
+				...(eventIds.length === 0 ? {} : { cancelled_event_ids: eventIds }),
+			}
+		}
+		case "session.archived":
+			return { ...base, type }
+		case "session.error": {
+			const errVal = parsed.error
+			const errorType =
+				typeof errVal === "object" &&
+				errVal !== null &&
+				"type" in errVal &&
+				typeof errVal.type === "string"
+					? errVal.type
+					: "unknown_error"
+			const errorMessage =
+				typeof errVal === "object" &&
+				errVal !== null &&
+				"message" in errVal &&
+				typeof errVal.message === "string"
+					? errVal.message
+					: "Session error"
+			const rawRetryStatus =
+				typeof errVal === "object" &&
+				errVal !== null &&
+				"retry_status" in errVal &&
+				typeof errVal.retry_status === "object" &&
+				errVal.retry_status !== null &&
+				"type" in errVal.retry_status &&
+				typeof errVal.retry_status.type === "string"
+					? errVal.retry_status.type
+					: undefined
+			const retryStatus =
+				rawRetryStatus === "retrying"
+					? ({ type: "retrying" } as const)
+					: rawRetryStatus === "exhausted"
+						? ({ type: "exhausted" } as const)
+						: ({ type: "terminal" } as const)
+			const mcpServerName =
+				typeof errVal === "object" &&
+				errVal !== null &&
+				"mcp_server_name" in errVal &&
+				typeof errVal.mcp_server_name === "string"
+					? errVal.mcp_server_name
+					: undefined
+			return {
+				...base,
+				type,
+				error: {
+					type: errorType,
+					message: errorMessage,
+					retry_status: retryStatus,
+					...(mcpServerName === undefined ? {} : { mcp_server_name: mcpServerName }),
+				},
+			}
+		}
+		default: {
+			const event: DomainSessionEvent = {
+				_tag: type,
+				...(parsed.content === undefined ? {} : { content: parsed.content }),
+				...(parsed.images === undefined ? {} : { images: parsed.images }),
+				...(parsed.processed_at === undefined ? {} : { processed_at: parsed.processed_at }),
+				...(parsed.preview_origin === undefined ? {} : { preview_origin: parsed.preview_origin }),
+				...(parsed.truncated === undefined ? {} : { truncated: parsed.truncated }),
+				...(parsed.event_ids === undefined ? {} : { event_ids: parsed.event_ids }),
+				...(parsed.usage === undefined ? {} : { usage: parsed.usage }),
+				...(parsed.stop_reason === undefined ? {} : { stop_reason: parsed.stop_reason }),
+				...(parsed.turn === undefined ? {} : { turn: parsed.turn }),
+				...(parsed.interrupted_by_user === undefined
+					? {}
+					: { interrupted_by_user: parsed.interrupted_by_user }),
+				...(parsed.model_request_start_id === undefined
+					? {}
+					: { model_request_start_id: parsed.model_request_start_id }),
+				...(parsed.model_usage === undefined ? {} : { model_usage: parsed.model_usage }),
+				...(parsed.is_error === undefined ? {} : { is_error: parsed.is_error }),
+				...(parsed.tool_use_id === undefined ? {} : { tool_use_id: parsed.tool_use_id }),
+				...(parsed.custom_tool_use_id === undefined
+					? {}
+					: { custom_tool_use_id: parsed.custom_tool_use_id }),
+				...(parsed.subagent_id === undefined ? {} : { subagent_id: parsed.subagent_id }),
+				...(parsed.rejected === undefined ? {} : { rejected: parsed.rejected }),
+				...(parsed.unconfirmed === undefined ? {} : { unconfirmed: parsed.unconfirmed }),
+				...(parsed.mcp_server_name === undefined
+					? {}
+					: { mcp_server_name: parsed.mcp_server_name }),
+				...(parsed.name === undefined ? {} : { name: parsed.name }),
+				...(parsed.input === undefined ? {} : { input: parsed.input }),
+				...(parsed.evaluated_permission === undefined
+					? {}
+					: { evaluated_permission: parsed.evaluated_permission }),
+				...(parsed.permission_source === undefined
+					? {}
+					: { permission_source: parsed.permission_source }),
+				...(parsed.tool_title === undefined ? {} : { tool_title: parsed.tool_title }),
+				...(parsed.tool_annotations === undefined
+					? {}
+					: { tool_annotations: parsed.tool_annotations }),
+				...(parsed.display === undefined ? {} : { display: parsed.display }),
+				...(parsed.result === undefined ? {} : { result: parsed.result }),
+				...(parsed.deny_message === undefined ? {} : { deny_message: parsed.deny_message }),
+				...(parsed.error === undefined ? {} : { error: parsed.error }),
+			}
+			const entry: SessionEventEntry = {
+				envelope: {
+					id: sessionId,
+					commandId: row.eventId,
+					seq: row.seq,
+					at,
+				},
+				event,
+			}
+			return serializeSessionEvent(entry, undefined, startEventId)
 		}
 	}
 }
@@ -697,92 +1102,23 @@ export const SessionTokenSigningSecret = Context.Reference<string>(
 
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
 	Effect.gen(function* () {
-		const agents = yield* Agent
-		const environments = yield* Environment
+		const tenants = yield* TenantClient
+		const sessions = yield* SessionClient
+		const runner = yield* SessionRunner
+		const eventBus = yield* SessionEventBus
+		const automationsOpt = yield* Effect.serviceOption(AutomationClient)
 		const sessionTokenSecret = yield* SessionTokenSigningSecret
-		const agentVersionsByNumber = yield* AgentVersionByNumberView
 		const customProviders = yield* configuredApiCustomProviders
-		const hasCustomHarness = yield* customHarnessEnabled
-		const admitSession = yield* AdmitSessionDecision
-		const admitMounted = yield* AdmitMountedSessionDecision
-		const admitWithMessages = yield* AdmitSessionWithMessagesDecision
-		const confirmTool = yield* ConfirmToolDecision
-		const returnCustomToolResult = yield* ReturnCustomToolResultDecision
-		const sendSystem = yield* SendSystemMessageDecision
-		const addSessionFile = yield* AddSessionFileDecision
-		const sessions = yield* Session
-		const closeAndArchiveSessionAutomations = yield* makeCloseAndArchiveSessionAutomations
-		const sessionViews = yield* SessionView
-		const turnInputs = yield* TurnInput
-		const files = yield* File
-		const outputs = yield* SessionOutputs
-		const outputHistory = yield* SessionOutputHistory
-		const usage = yield* SessionUsage
-		const usageRequests = yield* ModelRequest
-		const usageHistory = yield* ModelUsageHistory
 		const harness = yield* Harness
 		const workspaces = yield* Effect.serviceOption(SessionWorkspaces)
-		const completions = yield* SessionTurnCompletion
-		const publishedEvents = (capacity: number, live: boolean) =>
-			Effect.map(
-				Cache.makeWith((key: ReturnType<typeof sessionTurnKey>) => completions.get(key), {
-					capacity,
-					timeToLive: (exit) =>
-						Exit.isSuccess(exit) && (!live || Option.getOrNull(exit.value) !== null)
-							? Duration.infinity
-							: Duration.zero,
-				}),
-				(cache) => (entry: SessionEventEntry) => {
-					const event = entry.event
-					if (event._tag === "span.model_request_end") {
-						const id = SessionId.make(entry.envelope.id)
-						return sessionViews
-							.list(Session.ref(id), {
-								after: entry.envelope.seq,
-								order: "desc",
-								take: 1,
-								where: {
-									_tag: "span.model_request_start",
-									model_request_start_id: event.model_request_start_id,
-								},
-							})
-							.pipe(
-								Effect.map(({ entries: [start] }) =>
-									serializeSessionEvent(
-										entry,
-										undefined,
-										start === undefined ? undefined : sessionEventId(id, start.envelope.seq),
-									),
-								),
-							)
-					}
-					const turn =
-						event._tag === "user.message" || event._tag === "user.interrupt"
-							? event.turn
-							: undefined
-					return turn === null || turn === undefined
-						? Effect.succeed(serializeSessionEvent(entry))
-						: Effect.map(Cache.get(cache, sessionTurnKey(entry.envelope.id, turn)), (finished) =>
-								serializeSessionEvent(entry, Option.getOrNull(finished)),
-							)
-				},
-			)
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
-		const intake = { digest, files, storeFile: yield* makeStoreFile }
+		const intake = { digest, tenants, storeFile: yield* makeStoreFile }
 		const sseKeepaliveInterval = yield* SseKeepaliveInterval
 		const sseMaxConnectionDuration = yield* SseMaxConnectionDuration
 		const list = yield* makeLister
-		const overObjectSockets = yield* ViewEventsOverObjectSockets
 		const watchPreviews = yield* SessionPreviewSource
-		const connectSessionView = overObjectSockets
-			? (yield* Model.Internals).views.get(SessionView.viewName)?.connect
-			: undefined
-		if (overObjectSockets && connectSessionView === undefined) {
-			return yield* Effect.die(new Error("SessionView is not pushed over object sockets."))
-		}
-		const { credentialsFor, mcpCredentialsFor, pinnedSkills, requestedResource } =
-			yield* makeSessionInputs
+		const { credentialsFor, mcpCredentialsFor, requestedResource } = yield* makeSessionInputs
 		const documentFetch = yield* OpenApiDocumentFetch
 
 		const declareSessionTools = (
@@ -792,7 +1128,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			},
 			current: SessionAgentOverrides | undefined,
 			agent: AgentVersionSnapshot,
-			harness: AgentHarness,
+			selectedHarness: AgentHarness,
 			modelId: string,
 		) =>
 			Effect.gen(function* () {
@@ -818,7 +1154,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				if (tools === undefined || asked.tools === undefined) {
 					yield* toolsetsNameServers(effective, names)
 				}
-				yield* validateManagedModelTool(harness, { id: modelId }, effective)
+				yield* validateManagedModelTool(selectedHarness, { id: modelId }, effective)
 				yield* validateBuiltinToolset(agent.replies_only, effective)
 				return {
 					...(servers === undefined ? {} : { mcp_servers: servers }),
@@ -826,73 +1162,52 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}
 			})
 
-		const waitForPinnedAgentVersion = (agentId: string, version: number, timeout: Duration.Input) =>
+		const resolvePinnedAgent = (
+			agentId: string,
+			version: number,
+			workspaceId?: WorkspaceId,
+		): Effect.Effect<AgentVersionSnapshot, ReturnType<typeof apiError>> =>
 			Effect.gen(function* () {
-				const lookupKey = agentVersionLookupKey(agentId, version)
-				const found = yield* agentVersionsByNumber.get(lookupKey)
-				if (Option.isSome(found) && found.value !== null) {
-					return found.value
+				const resolvedWorkspace = workspaceId ?? (yield* CurrentWorkspace)
+				const tenant = tenants.forTenant(resolvedWorkspace)
+				const versionRow = yield* tenant.getAgentVersionV2(agentId, version)
+				if (versionRow !== null) {
+					return tenantAgentVersionToSnapshot(versionRow)
 				}
-				const typedAgentId = AgentId.make(agentId)
-				const head = yield* agents.get(typedAgentId)
-				const committed =
-					head.version === version ? agentVersionSnapshotFromState(typedAgentId, head) : null
-				if (committed !== null) {
-					return committed
+				const head = yield* tenant.getAgentV2(agentId)
+				if (head !== null && head.version === version) {
+					return tenantAgentHeadToVersionSnapshot(head)
 				}
-				const pinned = yield* agentVersionsByNumber.waitFor(lookupKey, { version }, { timeout })
-				return pinned === null
-					? yield* reject(503, `Agent ${agentId} version ${version} projection is not ready.`)
-					: pinned
-			})
-
-		const requireAdmitted = (id: SessionId) =>
-			Effect.gen(function* () {
-				const workspaceId = yield* CurrentWorkspace
-				const committed = yield* sessions.get(id)
-				if (!sessionWasAdmitted(committed) || committed.workspace_id !== workspaceId) {
-					return yield* reject(404, `Session ${id} not found.`)
-				}
-				return committed
+				return yield* reject(404, `Agent ${agentId} version ${version} not found.`)
 			})
 
 		const existing = (id: SessionId) =>
 			Effect.gen(function* () {
 				const workspaceId = yield* CurrentWorkspace
-				const ref = Session.ref(id)
-				const snapshot = yield* readExisting({
-					current: sessionViews.get(ref),
-					missing: Effect.flatMap(sessions.get(id), (committed) =>
-						!sessionWasAdmitted(committed) || committed.workspace_id !== workspaceId
-							? reject(404, `Session ${id} not found.`)
-							: Effect.void,
-					),
-					projected: Effect.flatMap(SessionReadWaitTimeout, (timeout) =>
-						sessionViews.waitFor(ref, { id }, { timeout }),
-					),
-				})
-				if (snapshot.workspace_id !== workspaceId) {
+				const snapshot = yield* runner.getSession(id, workspaceId)
+				if (snapshot === null || snapshot.workspace_id !== workspaceId) {
 					return yield* reject(404, `Session ${id} not found.`)
+				}
+				if (snapshot.status === "running") {
+					yield* runner.ensureTurnActive(id, workspaceId)
 				}
 				return snapshot
 			})
 
-		const resolvePinnedAgent = (agentId: string, version: number) =>
-			Effect.gen(function* () {
-				const timeout = Duration.min(
-					Duration.fromInputUnsafe(yield* SessionReadWaitTimeout),
-					Duration.fromInputUnsafe(yield* AgentVersionWaitTimeout),
-				)
-				return yield* waitForPinnedAgentVersion(agentId, version, timeout)
-			})
-
-		const requireImageInput = (harness: string, modelId: string, source: ImageInputSource) =>
-			requireHarnessImageInput(harness, modelId, source, customProviders)
+		const requireImageInput = (
+			selectedHarness: string,
+			modelId: string,
+			source: ImageInputSource,
+		) => requireHarnessImageInput(selectedHarness, modelId, source, customProviders)
 
 		const requireSessionImageInput = (id: SessionId, source: ImageInputSource) =>
 			Effect.gen(function* () {
 				const session = yield* existing(id)
-				const pinned = yield* resolvePinnedAgent(session.agent_id, session.agent_version)
+				const pinned = yield* resolvePinnedAgent(
+					session.agent_id,
+					session.agent_version,
+					session.workspace_id,
+				)
 				const modelId =
 					session.runtime?.model.id ??
 					decodeSessionOverrides(session.overrides)?.model?.id ??
@@ -907,32 +1222,32 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				readonly images?: MessageImages
 				readonly commandId: string
 			}>,
+			workspaceId: WorkspaceId,
 		) {
 			const session = yield* existing(id)
 			const running = session.status === "running"
-			const state = running
-				? Option.getOrNull(yield* Effect.orDie(turnInputs.get(Session.ref(id))))
-				: null
-			// Exact retries still pass through Alchemy's command receipt check. Their
-			// queued bytes are already in this same snapshot.
-			const queued = new Set(state?.unsent_command_ids)
+			const pendingQueue = running ? runner.getQueuedMessages(id) : []
+			const queuedEventIds = new Set(pendingQueue.map((m) => m.event_id))
 			const joining = running
-				? messages.filter(({ commandId }) => !queued.has(commandId))
+				? messages.filter(
+						({ commandId }) => !queuedEventIds.has(submittedSessionEventId(id, commandId)),
+					)
 				: messages.slice(1)
 			const images = [
-				...(state?.unsent_images ?? []),
+				...pendingQueue.flatMap((m) => m.images),
 				...joining.flatMap((message) => message.images ?? []),
 			]
 			if (joining.length === 0 || images.length === 0) {
 				return
 			}
+			const tenant = tenants.forTenant(workspaceId)
 			const sizes = yield* Effect.forEach(images, ({ file_id }) =>
-				Effect.map(files.get(FileId.make(file_id)), (file) =>
-					file.status === "ready" ? file.size : 0,
+				Effect.map(tenant.getFile(file_id), (file) =>
+					file !== null && file.status === "ready" ? file.size : 0,
 				),
 			)
 			const text = [
-				...(state?.unsent ?? []),
+				...pendingQueue.map((m) => m.text),
 				...joining.map((message) => message.content.map((block) => block.text).join("\n")),
 			]
 			const refused = queuedImagesTooLarge(text, sizes)
@@ -957,54 +1272,49 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		})
 
 		const checkRuntime = (
-			harness: AgentHarness,
+			selectedHarness: AgentHarness,
 			modelId: string,
 			agent: AgentVersionSnapshot,
 			workspaceId: WorkspaceId,
 			tools: ReadonlyArray<AgentTool> = agent.tools,
 		) =>
 			Effect.gen(function* () {
-				if (harness === "custom" && !hasCustomHarness) {
-					return yield* reject(400, "The custom harness is not configured for this deployment.")
-				}
-				const resolved = resolveHarnessModel(
-					harness,
-					modelId,
-					resolveCatalogModel(modelId, customProviders),
-					customProviders,
-				)
+				const resolved = resolveHarnessModel(selectedHarness, modelId, customProviders)
 				if (
 					modelId.length > MAX_MODEL_ID_LENGTH ||
 					resolved === null ||
-					!supportsHarnessModel(harness, resolved, customProviders)
+					!supportsHarnessModel(selectedHarness, resolved, customProviders)
 				) {
-					return yield* reject(400, `Harness "${harness}" does not support model "${modelId}".`)
+					return yield* reject(
+						400,
+						`Harness "${selectedHarness}" does not support model "${modelId}".`,
+					)
 				}
 				const declared = harnessTools(tools)
-				const conflict = managedModelToolConflict(harness, modelId, declared)
-				if (conflict !== null) {
+				const conflict = managedModelToolConflict(selectedHarness, modelId, declared.length > 0)
+				if (conflict !== undefined) {
 					return yield* reject(400, conflict)
 				}
 				const credentialId = agent.model.provider_credential_id
-				if (harness === "pi" && agent.subagents !== null) {
+				if (selectedHarness === "pi" && agent.subagents !== null) {
 					const listed = yield* Effect.forEach(
 						agent.subagents.agents ?? [],
-						(entry) => resolvePinnedAgent(entry.agent_id, entry.version ?? 0),
+						(entry) => resolvePinnedAgent(entry.agent_id, entry.version ?? 0, workspaceId),
 						{ concurrency: 8 },
 					)
 					const roster = listed.flatMap((version) => {
 						const subagent = subagentAgentOf(version, customProviders)
 						return subagent === null ? [] : [subagent]
 					})
-					const conflict = subagentCredentialConflict(
+					const subagentConflict = subagentCredentialConflict(
 						{
 							provider: resolved.provider,
 							...(credentialId === "" ? {} : { modelCredentialId: credentialId }),
 						},
 						{ maxConcurrent: agent.subagents.max_concurrent, agents: roster },
 					)
-					if (conflict !== undefined) {
-						return yield* reject(400, conflict)
+					if (subagentConflict !== undefined) {
+						return yield* reject(400, subagentConflict)
 					}
 				}
 				if (credentialId !== "") {
@@ -1019,7 +1329,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (
 						credential === null ||
 						credential.provider !==
-							harnessModelProvider(harness, resolved.provider, resolved.modelId, customProviders)
+							harnessModelProvider(
+								selectedHarness,
+								resolved.provider,
+								resolved.modelId,
+								customProviders,
+							)
 					) {
 						return yield* reject(
 							400,
@@ -1049,22 +1364,26 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return undefined
 				}
 				if (session.status === "terminated") {
-					return yield* new SessionTerminated({ session_id: session.id })
+					return yield* reject(409, `Session ${session.id} is terminated.`)
 				}
 				if (session.status === "running") {
-					return yield* new SessionToolsBusy({ session_id: session.id })
+					return yield* reject(409, `Session ${session.id} cannot change tools while running.`)
 				}
-				const agent = yield* resolvePinnedAgent(session.agent_id, session.agent_version)
+				const agent = yield* resolvePinnedAgent(
+					session.agent_id,
+					session.agent_version,
+					session.workspace_id,
+				)
 				const before = decodeSessionOverrides(session.overrides)
-				const harness = session.runtime?.harness ?? agent.harness
-				if (!isAgentHarness(harness)) {
+				const selectedHarness = session.runtime?.harness ?? agent.harness
+				if (!isAgentHarness(selectedHarness)) {
 					return yield* reject(400, `Agent ${session.agent_id} has no available harness.`)
 				}
 				const configured = yield* declareSessionTools(
 					asked,
 					before,
 					agent,
-					harness,
+					selectedHarness,
 					session.runtime?.model.id ?? before?.model?.id ?? agent.model.id,
 				)
 				const { mcp_servers: _servers, tools: _tools, ...kept } = before ?? {}
@@ -1098,10 +1417,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return { overrides: overrides ?? null, mcp_server_credentials }
 			})
 
-		const retrieve = (id: SessionId, resolve: typeof resolvePinnedAgent = resolvePinnedAgent) =>
+		const retrieve = (id: SessionId, resolve = resolvePinnedAgent) =>
 			Effect.gen(function* () {
 				const snapshot = yield* existing(id)
-				const agent = yield* resolve(snapshot.agent_id, snapshot.agent_version)
+				const agent = yield* resolve(
+					snapshot.agent_id,
+					snapshot.agent_version,
+					snapshot.workspace_id,
+				)
 				return serializeSession(snapshot, agent)
 			})
 
@@ -1146,22 +1469,61 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					body: { name: "default" },
 				})
 				const defaultId = EnvironmentId.make(identity.id)
-				const current = yield* environments.get(defaultId)
-				if (current.status === "" || current.status === "deleted") {
-					yield* environments
-						.send(
-							new CreateEnvironment({
-								environment_id: defaultId,
-								workspace_id: workspaceId,
-								name: "default",
-								description: "Auto-provisioned default environment",
-								config: materializeEnvironmentConfig(undefined),
-								metadata: encodeResourceMetadata(environmentMetadata(undefined)),
-							}),
+				const tenant = tenants.forTenant(workspaceId)
+				const current = yield* tenant.getEnvironmentV2(defaultId)
+				if (current === null || current.status === "deleted") {
+					const config = materializeEnvironmentConfig(undefined)
+					const created = yield* tenant.createEnvironmentV2({
+						id: defaultId,
+						workspace_id: workspaceId,
+						name: "default",
+						description: "Auto-provisioned default environment",
+						config_json: JSON.stringify(config),
+						metadata_json: encodeResourceMetadata(environmentMetadata(undefined)),
+					})
+					if (created.status === "created") {
+						yield* tenants.directory.registerEnvironmentDirectory(defaultId, workspaceId)
+						yield* tenant.recordListingRows(
+							[
+								makeListingRow(
+									"environment",
+									defaultId,
+									workspaceId,
+									created.environment.created_at,
+									LISTED,
+								),
+							],
+							[],
 						)
-						.pipe(Effect.catchTag("EnvironmentAlreadyExists", () => Effect.void))
+					}
 				}
 				return defaultId
+			})
+
+		const hydrateStartEventId = (sessionId: SessionId, row: SessionEventRow) =>
+			Effect.gen(function* () {
+				if (row.type !== "span.model_request_end") {
+					return undefined
+				}
+				const parsed = parseJsonObj(row.payloadJson)
+				const startId =
+					typeof parsed.model_request_start_id === "string"
+						? parsed.model_request_start_id
+						: undefined
+				if (startId === undefined || startId === "") {
+					return undefined
+				}
+				const startPage = yield* sessions.forSession(sessionId).listEvents({
+					afterSeq: row.seq,
+					order: "desc",
+					limit: 20,
+					types: ["span.model_request_start"],
+				})
+				const match = startPage.data.find((candidate) => {
+					const c = parseJsonObj(candidate.payloadJson)
+					return c.model_request_start_id === startId
+				})
+				return match === undefined ? undefined : match.eventId
 			})
 
 		return handlers
@@ -1183,12 +1545,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									onNone: () => reject(404, `Environment ${payload.environment_id} not found.`),
 									onSome: Effect.succeed,
 								})
-					const missing = {
-						AgentNotFound: () => reject(404, `Agent ${agentId} not found.`),
-						AgentVersionNotFound: ({ version }: { readonly version: number }) =>
-							reject(404, `Agent ${agentId} has no version ${version}.`),
-						EnvironmentNotFound: () => reject(404, `Environment ${environmentId} not found.`),
-					}
 					const agentVersion = typeof agent === "string" ? null : (agent.version ?? null)
 					const askedOverrides = typeof agent === "string" ? undefined : agent.overrides
 					const overrideModel =
@@ -1225,7 +1581,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							),
 						),
 					)
-					const initialMessage = messages[0]
 					const initialPlan =
 						messages.length <= 1
 							? undefined
@@ -1243,120 +1598,187 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)
 					}
 					const asked = (payload.resources ?? []).map(askedResource)
+					const bodyForFingerprint = {
+						agent_id: agentId,
+						agent_version: agentVersion,
+						environment_id: environmentId,
+						title,
+						...(chosenText === undefined ? {} : { overrides: chosenText }),
+						...(askedTools === undefined ? {} : { tool_overrides: askedTools }),
+						...sessionModelSpendLimitOf(payload),
+						initial_events: messages,
+						...(imageCount === 0
+							? {}
+							: {
+									initial_images: (payload.initial_events ?? []).map(({ content }) =>
+										content.filter((block) => block.type === "image"),
+									),
+								}),
+						...((payload.vault_ids?.length ?? 0) === 0 ? {} : { vault_ids: payload.vault_ids }),
+						...((payload.mcp_server_credentials?.length ?? 0) === 0
+							? {}
+							: { mcp_server_credentials: payload.mcp_server_credentials }),
+						...(payload.machine_credentials === undefined
+							? {}
+							: { machine_credentials: payload.machine_credentials }),
+						...(asked.length === 0 ? {} : { resources: asked }),
+						...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
+					}
 					const identity = yield* createIdentity(digest, random, {
 						resource: "session",
-
 						key: idempotencyKey,
 						scope: workspaceCreationScope(workspaceId),
-						body: {
-							agent_id: agentId,
-							agent_version: agentVersion,
-							environment_id: environmentId,
-							title,
-							...(chosenText === undefined ? {} : { overrides: chosenText }),
-							...(askedTools === undefined ? {} : { tool_overrides: askedTools }),
-							...sessionModelSpendLimitOf(payload),
-							initial_events: messages,
-							...(imageCount === 0
-								? {}
-								: {
-										initial_images: (payload.initial_events ?? []).map(({ content }) =>
-											content.filter((block) => block.type === "image"),
-										),
-									}),
-							vault_ids: payload.vault_ids,
-							mcp_server_credentials: payload.mcp_server_credentials,
-							...(payload.machine_credentials === undefined
-								? {}
-								: { machine_credentials: payload.machine_credentials }),
-							...(asked.length === 0 ? {} : { resources: asked }),
-							...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
-						},
+						body: bodyForFingerprint,
 					})
 					const id = SessionId.make(identity.id)
-					const sendOptions = identity.options
-					const unverified = reject(
-						503,
-						`The creation receipt for session ${id} is unavailable. Retry the request.`,
-					)
-					let replay = false
-					if (sendOptions !== undefined) {
-						const committed = yield* sessions.get(id).pipe(Effect.catchDefect(() => unverified))
-						if (committed._tag === "AdmissionFenced") {
-							return yield* reusedKey
-						}
-						if (sessionWasAdmitted(committed) && committed.workspace_id !== workspaceId) {
-							return yield* reusedKey
-						}
-						replay = sessionWasAdmitted(committed)
-					}
-					const given = replay
-						? {
-								agent_version: agentVersion,
-								agent: undefined,
-								text: NO_MCP_SERVER_CREDENTIALS,
-								machine: undefined,
-								skills: yield* pinnedSkills(agentId, agentVersion),
-								overrides: undefined,
+					const bodyFingerprint = yield* sha256Json(digest, bodyForFingerprint)
+
+					if (idempotencyKey !== undefined) {
+						const existingSnap = yield* runner.getSession(id, workspaceId)
+						if (existingSnap !== null) {
+							const claim = yield* sessions.forSession(id).claimIdempotency({
+								key_hash: `create:${idempotencyKey}`,
+								fingerprint: bodyFingerprint,
+								result_json: "{}",
+							})
+							if (claim.status === "conflict") {
+								return yield* reusedKey
 							}
-						: yield* credentialsFor(
-								agentId,
-								agentVersion,
-								environmentId,
-								payload,
+							const retryUnstored = yield* Effect.forEach(
+								payload.resources ?? [],
+								(resource, index) =>
+									Effect.gen(function* () {
+										if (
+											resource.type !== "github_repository" ||
+											resource.authorization_token === undefined
+										) {
+											return []
+										}
+										const stored = existingSnap.resources[index]
+										if (stored?.type !== "github_repository" || stored.requires_token !== true) {
+											return []
+										}
+										return yield* harness
+											.storeRepositoryToken({
+												session_id: id,
+												resource_id: stored.id,
+												authorization_token: Redacted.make(resource.authorization_token),
+												replace: false,
+											})
+											.pipe(
+												Effect.as([]),
+												Effect.catchTag("HarnessUnavailable", () => Effect.succeed([stored.id])),
+											)
+									}),
+							)
+							if (retryUnstored.flat().length > 0) {
+								return yield* reject(
+									503,
+									`The tokens for resources ${retryUnstored.flat().join(", ")} of session ${id} could not be stored. Send each again with POST /v1/sessions/${id}/resources/{resource_id}.`,
+								)
+							}
+							if (claim.status === "reused" && claim.result_json !== "{}") {
+								const cached = decodeSessionCreateReceipt(claim.result_json)
+								if (cached !== null) {
+									return cached
+								}
+							}
+							if (messages.length > 0) {
+								let retryImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
+								if (imageCount > 0) {
+									retryImages = yield* Effect.forEach(splits, ({ pending }, index) =>
+										storeImages(intake, pending, [id, "initial", index], workspaceId),
+									)
+								}
+								yield* runner.sendInitialMessages({
+									session_id: id,
+									workspace_id: workspaceId,
+									messages: messages.map((blocks, idx) => {
+										const imgs = retryImages[idx] ?? []
+										return {
+											text: blocks.map((b) => b.text).join("\n"),
+											blocks,
+											...(imgs.length > 0 ? { images: imgs } : {}),
+										}
+									}),
+								})
+							}
+							const pinned = yield* resolvePinnedAgent(
+								existingSnap.agent_id,
+								existingSnap.agent_version,
 								workspaceId,
-								askedTools === undefined
-									? undefined
-									: (version, resolvedAgent) =>
-											Effect.gen(function* () {
-												const pinned =
-													resolvedAgent ?? (yield* resolvePinnedAgent(agentId, version))
-												if (!isAgentHarness(pinned.harness)) {
-													return yield* reject(400, `Agent ${agentId} has no available harness.`)
-												}
-												return yield* declareSessionTools(
-													askedTools,
-													undefined,
-													pinned,
-													pinned.harness,
-													overrideModel?.id ?? pinned.model.id,
-												)
-											}),
-							).pipe(Effect.catchTags(missing))
+							)
+							const creationReceipt = {
+								...serializeSession(existingSnap, pinned),
+								status: messages.length === 0 ? ("idle" as const) : ("running" as const),
+								requires_action: false,
+								turn: messages.length === 0 ? 0 : 1,
+								usage: { input_tokens: 0, output_tokens: 0 },
+								updated_at: existingSnap.created_at,
+								archived_at: null,
+							}
+							yield* sessions.forSession(id).claimIdempotency({
+								key_hash: `create:${idempotencyKey}`,
+								fingerprint: bodyFingerprint,
+								result_json: encodeSessionCreateReceipt(creationReceipt),
+							})
+							return creationReceipt
+						}
+					}
+
+					const given = yield* credentialsFor(
+						agentId,
+						agentVersion,
+						environmentId,
+						payload,
+						workspaceId,
+						askedTools === undefined
+							? undefined
+							: (version, resolvedAgent) =>
+									Effect.gen(function* () {
+										const pinned =
+											resolvedAgent ?? (yield* resolvePinnedAgent(agentId, version, workspaceId))
+										if (!isAgentHarness(pinned.harness)) {
+											return yield* reject(400, `Agent ${agentId} has no available harness.`)
+										}
+										return yield* declareSessionTools(
+											askedTools,
+											undefined,
+											pinned,
+											pinned.harness,
+											overrideModel?.id ?? pinned.model.id,
+										)
+									}),
+					)
 					const overrides =
 						askedTools === undefined
 							? chosenText
-							: replay
-								? chosenText
-								: encodeSessionOverrides({ ...chosen, ...given.overrides })
-					if (!replay && askedTools !== undefined && overrides === undefined) {
+							: encodeSessionOverrides({ ...chosen, ...given.overrides })
+					if (askedTools !== undefined && overrides === undefined) {
 						return yield* reject(400, "The session's overrides could not be stored.")
 					}
 					const mounting = withAgentSkills(payload.resources ?? [], given.skills)
-					const givenVersion = given.agent_version
-					if (!replay && overrideModel !== undefined && givenVersion !== null) {
-						const pinned = given.agent ?? (yield* resolvePinnedAgent(agentId, givenVersion))
-						if (!isAgentHarness(pinned.harness)) {
+					const pinnedReady =
+						given.agent ?? (yield* resolvePinnedAgent(agentId, given.agent_version, workspaceId))
+					if (overrideModel !== undefined) {
+						if (!isAgentHarness(pinnedReady.harness)) {
 							return yield* reject(400, `Agent ${agentId} has no available harness.`)
 						}
 						yield* checkRuntime(
-							pinned.harness,
+							pinnedReady.harness,
 							overrideModel.id,
-							pinned,
+							pinnedReady,
 							workspaceId,
-							sessionToolConfiguration(pinned, given.overrides).tools,
+							sessionToolConfiguration(pinnedReady, given.overrides).tools,
 						)
 					}
 					let initialImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
 					if (imageCount > 0) {
-						if (!replay && givenVersion !== null) {
-							const pinned = given.agent ?? (yield* resolvePinnedAgent(agentId, givenVersion))
-							yield* requireImageInput(
-								pinned.harness,
-								overrideModel?.id ?? pinned.model.id,
-								"user_message",
-							)
-						}
+						yield* requireImageInput(
+							pinnedReady.harness,
+							overrideModel?.id ?? pinnedReady.model.id,
+							"user_message",
+						)
 						yield* checkImageBytes(
 							"initial_events",
 							messages.flatMap((blocks) => blocks.map((block) => block.text)).join("\n"),
@@ -1366,108 +1788,63 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							storeImages(intake, pending, [id, "initial", index], workspaceId),
 						)
 					}
-					const plan =
-						imageCount === 0
-							? initialPlan
-							: {
-									count: messages.length,
-									messages: encodeInitialMessages(
-										messages,
-										initialImages.map((images) => (images.length === 0 ? undefined : images)),
-									),
-								}
-					const resources = replay
-						? []
-						: yield* decodeResources(
-								yield* Effect.forEach(
-									yield* Effect.forEach(mounting, (resource) =>
-										requestedResource(resource, workspaceId),
-									),
-									(resource, index) =>
-										Effect.map(
-											idempotencyKey === undefined
-												? randomId(random, "sesrsc")
-												: idempotentId(digest, "sesrsc", [
-														"create",
-														"session",
-														"resource",
-														...(workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]),
-														idempotencyKey,
-														index,
-													]),
-											(resourceId) => ({ id: resourceId, ...resource }),
-										),
+					const resources = yield* decodeResources(
+						yield* Effect.forEach(
+							yield* Effect.forEach(mounting, (resource) =>
+								requestedResource(resource, workspaceId),
+							),
+							(resource, index) =>
+								Effect.map(
+									idempotencyKey === undefined
+										? randomId(random, "sesrsc")
+										: idempotentId(digest, "sesrsc", [
+												"create",
+												"session",
+												"resource",
+												...(workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]),
+												idempotencyKey,
+												index,
+											]),
+									(resourceId) => ({ id: resourceId, ...resource }),
 								),
-							).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
-					const admission = {
+						),
+					).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
+
+					const spendLimit = sessionModelSpendLimitOf(payload)
+					const firstMessage = messages[0]
+
+					const opened = yield* runner.openSession({
 						session_id: id,
 						workspace_id: workspaceId,
 						agent_id: agentId,
 						agent_version: given.agent_version,
-						mcp_server_credentials: given.text,
-						...(given.machine === undefined ? {} : { machine_credentials: given.machine }),
 						environment_id: environmentId,
+						harness: pinnedReady.harness,
+						model: overrideModel?.id ?? pinnedReady.model.id,
 						title,
-						...sessionModelSpendLimitOf(payload),
+						metadata_json:
+							payload.metadata === undefined ? "{}" : encodeResourceMetadata(payload.metadata),
+						...(overrides === undefined ? {} : { overrides_json: overrides }),
 						resources,
-						...repositoryTokensOf(resources),
+						mcp_server_credentials: decodeMcpServerCredentials(
+							given.text || NO_MCP_SERVER_CREDENTIALS,
+						),
+						machine_credentials:
+							given.machine === undefined ? [] : decodeMachineCredentials(given.machine),
 						vault_ids: [...new Set(payload.vault_ids)],
-						...(payload.metadata === undefined
+						...(spendLimit.model_spend_limit_micro_usd === undefined
 							? {}
-							: { metadata: encodeResourceMetadata(payload.metadata) }),
-					}
-					const refused = {
-						SessionAlreadyExists: () => reusedKey,
-						FileNotFound: ({ file_id }: { file_id: string }) =>
-							reject(404, `File ${file_id} not found.`),
-						ArtifactNotFound: ({ artifact_id }: { artifact_id: string }) =>
-							reject(404, `Artifact ${artifact_id} not found.`),
-						ArtifactVersionNotFound: ({
-							artifact_id,
-							version,
-						}: {
-							artifact_id: string
-							version: number
-						}) => reject(404, `Artifact ${artifact_id} has no version ${version}.`),
-						MemoryStoreNotFound: ({ memory_store_id }: { memory_store_id: string }) =>
-							reject(404, `Memory store ${memory_store_id} not found.`),
-						MemoryStoreArchived: ({ memory_store_id }: { memory_store_id: string }) =>
-							reject(409, `Memory store ${memory_store_id} is archived.`),
-						...missing,
-					}
-					// The host looks up the original command receipt before deciding against the current state.
-					const send =
-						initialMessage !== undefined ||
-						askedTools !== undefined ||
-						overrides !== undefined ||
-						mounting.some((resource) => resource.type !== "github_repository")
-							? admitMounted.send(
-									new AdmitMountedSession({
-										...admission,
-										...(overrides === undefined ? {} : { overrides }),
-										initial:
-											plan !== undefined
-												? { type: "queue", plan }
-												: initialMessage === undefined
-													? { type: "idle" }
-													: { type: "start", content: initialMessage },
-									}),
-									sendOptions,
-								)
-							: plan !== undefined
-								? admitWithMessages.send(
-										new AdmitSessionWithMessages({ ...admission, initial_messages: plan }),
-										sendOptions,
-									)
-								: admitSession.send(new AdmitSession(admission), sendOptions)
-					const receipt = yield* Unify.unify(send).pipe(
-						Effect.catchTags(refused),
-						Effect.catchDefect((cause) => (replay ? unverified : Effect.die(cause))),
-					)
-					const created = receipt.events.find((event) => event._tag === "session.created")
-					if (created?._tag !== "session.created") {
-						return yield* unverified
-					}
+							: { model_spend_limit_micro_usd: spendLimit.model_spend_limit_micro_usd }),
+						...(idempotencyKey === undefined
+							? {}
+							: {
+									idempotency: {
+										key_hash: `create:${idempotencyKey}`,
+										fingerprint: bodyFingerprint,
+									},
+								}),
+					})
+
 					const unstored = yield* Effect.forEach(payload.resources ?? [], (resource, index) =>
 						Effect.gen(function* () {
 							if (
@@ -1476,9 +1853,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							) {
 								return []
 							}
-							const stored = created.resources[index]
+							const stored = resources[index]
 							if (stored?.type !== "github_repository" || stored.requires_token !== true) {
-								return yield* unverified
+								return []
 							}
 							return yield* harness
 								.storeRepositoryToken({
@@ -1499,102 +1876,39 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							`The tokens for resources ${unstored.flat().join(", ")} of session ${id} could not be stored. Send each again with POST /v1/sessions/${id}/resources/{resource_id}.`,
 						)
 					}
-					const pinnedReady =
-						given.agent !== undefined && created.agent_version === given.agent.version
-							? given.agent
-							: yield* waitForPinnedAgentVersion(
-									created.agent_id,
-									created.agent_version,
-									yield* AgentVersionWaitTimeout,
-								).pipe(orCommitted(notReadable(id)))
-					const finished =
-						created.initial_messages === undefined
-							? undefined
-							: (yield* recordInitialMessages(sessions, id, created.initial_messages.messages)).at(
-									-1,
-								)
-					const ref = Session.ref(id)
-					const createdResponse = (snapshot: SessionViewSnapshot) => ({
-						...serializeSession(snapshot, pinnedReady),
-						status: initialMessage === undefined ? ("idle" as const) : ("running" as const),
-						requires_action: false,
-						turn: initialMessage === undefined ? 0 : 1,
-						usage: { input_tokens: 0, output_tokens: 0 },
-						updated_at: snapshot.created_at,
-						archived_at: null,
-					})
-					const committedCreated = (archivedDuringSeeding: boolean) =>
-						Effect.gen(function* () {
-							const state = yield* sessions.get(id)
-							if (!sessionWasAdmitted(state)) {
-								return yield* reject(404, `Session ${id} not found.`)
-							}
-							if (state.created_at === 0) {
-								return yield* notReadable(id)
-							}
-							const base = createdSessionSnapshot(id, created, recordedAt(state.created_at))
-							if (archivedDuringSeeding) {
-								if (state._tag !== "Terminated" || state.archived_at === null) {
-									return yield* notReadable(id)
+
+					if (firstMessage !== undefined) {
+						yield* runner.sendInitialMessages({
+							session_id: id,
+							workspace_id: workspaceId,
+							messages: messages.map((blocks, idx) => {
+								const imgs = initialImages[idx] ?? []
+								return {
+									text: blocks.map((b) => b.text).join("\n"),
+									blocks,
+									...(imgs.length > 0 ? { images: imgs } : {}),
 								}
-								return serializeSession(
-									{
-										...base,
-										status: "terminated",
-										turn: 0,
-										updated_at: recordedAt(state.updated_at),
-										archived_at: recordedAt(state.archived_at),
-									},
-									pinnedReady,
-								)
-							}
-							return createdResponse(base)
+							}),
 						})
-					if (
-						created.initial_messages !== undefined &&
-						finished?.events.some(
-							(event) => event._tag === "session.status_running" && event.turn === 1,
-						) !== true
-					) {
-						return yield* sessionViews
-							.waitFor(
-								ref,
-								{ status: "terminated", turn: 0, archived_at: { not: null } },
-								{ timeout: yield* SessionReadWaitTimeout },
-							)
-							.pipe(
-								Effect.flatMap((archived) =>
-									archived === null
-										? committedCreated(true)
-										: Effect.succeed(serializeSession(archived, pinnedReady)),
-								),
-								orCommitted(committedCreated(true)),
-							)
 					}
-					const sessionCommit = commitForStream(
-						finished?.commits ?? receipt.commits,
-						`Session/${id}`,
-					)
-					const sessionTimeout = yield* SessionReadWaitTimeout
-					return yield* sessionViews
-						.get(
-							ref,
-							sessionCommit === undefined
-								? {}
-								: { atLeast: sessionCommit, timeout: sessionTimeout },
-						)
-						.pipe(
-							Effect.flatMap((result) =>
-								Option.match(result, {
-									onNone: () => committedCreated(false),
-									onSome: (snapshot) =>
-										snapshot === null
-											? committedCreated(false)
-											: Effect.succeed(createdResponse(snapshot)),
-								}),
-							),
-							orCommitted(committedCreated(false)),
-						)
+
+					const creationReceipt = {
+						...serializeSession(opened, pinnedReady),
+						status: firstMessage === undefined ? ("idle" as const) : ("running" as const),
+						requires_action: false,
+						turn: firstMessage === undefined ? 0 : 1,
+						usage: { input_tokens: 0, output_tokens: 0 },
+						updated_at: opened.created_at,
+						archived_at: null,
+					}
+					if (idempotencyKey !== undefined) {
+						yield* sessions.forSession(id).claimIdempotency({
+							key_hash: `create:${idempotencyKey}`,
+							fingerprint: bodyFingerprint,
+							result_json: encodeSessionCreateReceipt(creationReceipt),
+						})
+					}
+					return creationReceipt
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
@@ -1652,14 +1966,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							resolvePinnedAgent(
 								key.slice(key.indexOf(":") + 1),
 								Number(key.slice(0, key.indexOf(":"))),
+								workspaceId,
 							),
 					})
-					const readPage = (order: ListingOrder, page?: string, limit?: number) =>
+					const readPage = (pageOrder: ListingOrder, page?: string, limit?: number) =>
 						list.scan(
 							"session",
 							{
 								...filters,
-								order,
+								order: pageOrder,
 								...(page === undefined ? {} : { page }),
 								...(limit === undefined ? {} : { limit }),
 							},
@@ -1682,7 +1997,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						sessionPagePosition(previous ? data.at(-1) : data[0]) ?? lastScanned ?? cursor ?? null
 					let opposite: string | null = null
 					if (cursor !== undefined && oppositeEdge !== null) {
-						// The current filters may exclude the row that originally produced the cursor.
 						const { page: probe } = yield* readPage(
 							previous ? order : reverseOrder,
 							oppositeEdge,
@@ -1704,52 +2018,131 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
+					if (current.status === "terminated") {
+						return yield* reject(409, `Session ${sessionId} is terminated.`)
+					}
 					const metadata =
 						payload.metadata === undefined
 							? undefined
 							: yield* applyMetadataPatch(current.metadata, payload.metadata)
 					const configuration = yield* reconfigure(current, payload)
-					const receipt = yield* sessions.send(
-						new UpdateSession({
-							session_id: sessionId,
-							changes: {
-								...(payload.title === undefined ? {} : { title: payload.title }),
-								...(metadata === undefined || metadata === current.metadata ? {} : { metadata }),
-								...(configuration === undefined ? {} : { configuration }),
-								...(payload.model_spend_limit_micro_usd === undefined
-									? {}
-									: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
-							},
-						}),
+					const stub = sessions.forSession(sessionId)
+					const details = yield* stub.getDetails()
+					const ext = decodeSessionExtendedContext(details.system_context_json)
+					const nextExt = {
+						...ext,
+						...(configuration === undefined
+							? {}
+							: {
+									mcp_server_credentials: decodeMcpServerCredentials(
+										configuration.mcp_server_credentials,
+									),
+								}),
+						...(payload.model_spend_limit_micro_usd === undefined
+							? {}
+							: {
+									model_spend_limit_micro_usd:
+										payload.model_spend_limit_micro_usd === null
+											? undefined
+											: payload.model_spend_limit_micro_usd,
+								}),
+					}
+					yield* stub.patchDetails({
+						...(payload.title === undefined ? {} : { title: payload.title }),
+						...(metadata === undefined || metadata === current.metadata
+							? {}
+							: { metadata_json: metadata }),
+						...(configuration === undefined
+							? {}
+							: { overrides_json: configuration.overrides ?? "{}" }),
+						...(payload.model_spend_limit_micro_usd === undefined
+							? {}
+							: {
+									model_spend_limit_json:
+										payload.model_spend_limit_micro_usd === null
+											? null
+											: JSON.stringify({ micro_usd: payload.model_spend_limit_micro_usd }),
+								}),
+						system_context_json: JSON.stringify(nextExt),
+					})
+					if (payload.model_spend_limit_micro_usd !== undefined) {
+						yield* stub.applyAction({
+							type: "set_spend_limit",
+							limitMicroUsd:
+								payload.model_spend_limit_micro_usd === null
+									? undefined
+									: payload.model_spend_limit_micro_usd,
+						})
+					}
+					if (payload.title !== undefined) {
+						const nowMs = yield* Clock.currentTimeMillis
+						yield* tenants
+							.forTenant(current.workspace_id)
+							.recordListingRows(
+								[
+									makeListingRow(
+										"session",
+										sessionId,
+										current.workspace_id,
+										DateTime.toEpochMillis(current.created_at),
+										LISTED,
+										{
+											agent_id: current.agent_id,
+											session_agent_version: current.agent_version,
+											session_title_search: listingSearchKey(payload.title ?? ""),
+											session_status: current.status,
+											session_status_seq: nowMs,
+											session_requires_action: current.requires_action ? 1 : 0,
+										},
+									),
+								],
+								[],
+							)
+							.pipe(Effect.ignore)
+					}
+					const updated = yield* existing(sessionId)
+					const agent = yield* resolvePinnedAgent(
+						updated.agent_id,
+						updated.agent_version,
+						updated.workspace_id,
 					)
-					const updated = yield* sessionViews
-						.get(Session.ref(sessionId), { atLeast: receipt })
-						.pipe(orCommitted(notReadable(sessionId)))
-					const snapshot = yield* present(updated, 500, "Failed to load updated session.")
-					const agent = yield* resolvePinnedAgent(snapshot.agent_id, snapshot.agent_version).pipe(
-						orCommitted(notReadable(sessionId)),
-					)
-					return serializeSession(snapshot, agent)
+					return serializeSession(updated, agent)
 				}).pipe(handled),
 			)
 			.handle("selectRuntime", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const model = normalizeAgentModel(payload.model)
-					const { harness } = payload
+					const { harness: selectedHarness } = payload
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
-					const agent = yield* resolvePinnedAgent(current.agent_id, current.agent_version)
-					if (agent.subagents !== null && harness !== "pi") {
+					if (current.status === "terminated") {
+						return yield* reject(409, `Session ${sessionId} is terminated.`)
+					}
+					if (current.status === "running") {
+						return yield* reject(409, `Session ${sessionId} cannot change runtime while running.`)
+					}
+					const agent = yield* resolvePinnedAgent(
+						current.agent_id,
+						current.agent_version,
+						workspaceId,
+					)
+					if (agent.subagents !== null && selectedHarness !== "pi") {
 						return yield* reject(409, "This Session uses subagents, which require the Pi harness.")
 					}
 					yield* checkRuntime(
-						harness,
+						selectedHarness,
 						model.id,
 						agent,
 						workspaceId,
 						sessionToolConfiguration(agent, decodeSessionOverrides(current.overrides)).tools,
 					)
+					if (
+						current.runtime?.harness === selectedHarness &&
+						current.runtime.model.id === model.id
+					) {
+						return serializeSession(current, agent)
+					}
 					if (Option.isSome(workspaces) && current.turn > 0) {
 						yield* workspaces.value.checkpointWorkspace(sessionId, { turn: current.turn }).pipe(
 							Effect.timeoutOption("6 seconds"),
@@ -1763,190 +2156,253 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							Effect.ignore,
 						)
 					}
-					const receipt = yield* sessions.send(
-						new SelectSessionRuntime({
-							session_id: sessionId,
-							harness,
-							model,
-						}),
-					)
-					const selected = yield* sessionViews.get(Session.ref(sessionId), { atLeast: receipt })
-					const snapshot = Option.getOrNull(selected)
-					if (snapshot === null) {
-						return yield* reject(503, `Session ${sessionId} is not ready yet.`)
+					const nextRuntime: SessionRuntime = {
+						harness: selectedHarness,
+						model,
+						generation: (current.runtime?.generation ?? 0) + 1,
 					}
-					return serializeSession(snapshot, agent)
+					yield* sessions.forSession(sessionId).patchDetails({
+						runtime_json: JSON.stringify(nextRuntime),
+					})
+					const updated = yield* existing(sessionId)
+					return serializeSession(updated, agent)
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params }) =>
 				Effect.gen(function* () {
-					yield* requireAdmitted(params.session_id)
-					const result = yield* archiveAndRead(
-						params.session_id,
-						"Session",
-						sessions.send(new ArchiveSession({ session_id: params.session_id })),
-						(receipt) => sessionViews.get(Session.ref(params.session_id), { atLeast: receipt }),
-						notReadable(params.session_id),
-					)
-					const agent = yield* resolvePinnedAgent(result.agent_id, result.agent_version).pipe(
-						orCommitted(notReadable(params.session_id)),
+					const workspaceId = yield* CurrentWorkspace
+					const result = yield* runner.archiveSession(params.session_id, workspaceId)
+					if (result === null) {
+						return yield* reject(404, `Session ${params.session_id} not found.`)
+					}
+					const agent = yield* resolvePinnedAgent(
+						result.agent_id,
+						result.agent_version,
+						workspaceId,
 					)
 					return serializeSession(result, agent)
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
-					yield* requireAdmitted(id)
-					const archived = yield* sessions.send(new ArchiveSession({ session_id: id }))
-					const view = Option.getOrNull(
-						yield* sessionViews
-							.get(Session.ref(id), { atLeast: archived })
-							.pipe(orCommitted(Effect.succeedNone)),
-					)
-					if (view === null) {
-						return yield* deleteUnfinished(id, "its runtime could not be read")
+					const current = yield* existing(id)
+					const archived = yield* runner.archiveSession(id, workspaceId)
+					if (archived === null) {
+						return yield* reject(404, `Session ${id} not found.`)
 					}
-					const {
-						entries: [termination],
-					} = yield* sessionViews.list(Session.ref(id), {
-						take: 1,
-						order: "desc",
-						where: { _tag: "session.status_terminated" },
-					})
-					const stopped = termination?.event
-					if (stopped?._tag === "session.status_terminated" && stopped.running_turn !== null) {
+					const archivedDetails = yield* sessions.forSession(id).getDetails()
+					const archivedExt = decodeSessionExtendedContext(archivedDetails.system_context_json)
+					if (archivedExt.unstopped_turn !== undefined) {
 						yield* harness
 							.interrupt({
 								session_id: id,
-								turn: stopped.running_turn,
-								...(stopped.runtime === undefined ? {} : { runtime: stopped.runtime }),
+								turn: archivedExt.unstopped_turn,
+								...(current.runtime === undefined ? {} : { runtime: current.runtime }),
 							})
 							.pipe(
 								Effect.catchTag("HarnessUnavailable", () =>
 									deleteUnfinished(id, "its running turn could not be stopped"),
 								),
 							)
+						const { unstopped_turn: _cleared, ...restExt } = archivedExt
+						yield* sessions.forSession(id).patchDetails({
+							system_context_json: JSON.stringify(restExt),
+						})
 					}
 					yield* harness
-						.eraseSession({ session_id: id, generation: view.runtime?.generation ?? 0 })
+						.eraseSession({ session_id: id, generation: current.runtime?.generation ?? 0 })
 						.pipe(
 							Effect.catchTag("HarnessUnavailable", () =>
 								deleteUnfinished(id, "its runtime could not be erased"),
 							),
 						)
-					yield* closeAndArchiveSessionAutomations(id)
-					const receipt = yield* Effect.orDie(
-						sessions.rewrite(id, new DeleteSession(), { rewriteId: "session-delete" }),
-					)
-					yield* sessions.rewritten(receipt).pipe(bestEffortAfterCommit)
+					const automations = Option.getOrUndefined(automationsOpt)
+					if (automations !== undefined) {
+						const bound = yield* tenants
+							.forTenant(workspaceId)
+							.pageListingRows(
+								{
+									kind: "automation",
+									workspace_id: workspaceId,
+									agent_id: null,
+									order: "asc",
+									include_archived: false,
+								},
+								undefined,
+								200,
+							)
+							.pipe(Effect.catchDefect(() => Effect.succeed([])))
+						for (const row of bound) {
+							const details = yield* automations
+								.forAutomation(row.id)
+								.getDetails()
+								.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+							if (
+								details !== null &&
+								details.parent_session_id === id &&
+								details.archived_at === null
+							) {
+								const nowMs = yield* Clock.currentTimeMillis
+								const cfg = yield* automations
+									.forAutomation(row.id)
+									.getConfig()
+									.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+								yield* automations
+									.forAutomation(row.id)
+									.patchDetails({ archived_at: nowMs })
+									.pipe(Effect.ignore)
+								if (cfg !== null) {
+									yield* automations
+										.forAutomation(row.id)
+										.upsertConfig({
+											automationId: cfg.automationId,
+											tenantId: cfg.tenantId,
+											name: cfg.name,
+											status: "archived",
+											graphJson: cfg.graphJson,
+											maxConcurrency: cfg.maxConcurrency,
+											reuseKey: cfg.reuseKey,
+											scheduleCron: cfg.scheduleCron,
+										})
+										.pipe(Effect.ignore)
+								}
+							}
+						}
+					}
+					yield* runner.deleteSession(id, workspaceId)
 					return { id, type: "session_deleted" as const }
 				}).pipe(handled),
 			)
 			.handle("getOutputs", ({ params }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const sessionId = params.session_id
-					yield* requireAdmitted(sessionId)
-					const record = yield* outputs.get(sessionId)
-					const saved = yield* Effect.forEach(
-						decodeSavedOutputs(record.files),
-						({ file_id }) =>
-							Effect.map(files.get(file_id), (state) =>
-								state.status === "ready" && state.origin_session_id === sessionId
-									? [fileResource(file_id, state)]
-									: [],
-							),
-						{ concurrency: 8 },
-					)
+					yield* existing(sessionId)
+					const latestPage = yield* sessions
+						.forSession(sessionId)
+						.listSessionOutputs({ order: "desc", limit: 20 })
+					const record = latestPage.data[0]
+					if (record === undefined) {
+						return {
+							type: "session_outputs" as const,
+							session_id: sessionId,
+							turn: 0,
+							status: "none" as const,
+							reason: null,
+							files: [],
+							skipped: [],
+							recorded_at: null,
+						}
+					}
+					const rawSkipped = decodeSkippedOutputs(record.skipped_json)
+					const sentinel = rawSkipped.find((entry) => entry.path === "*")
+					const isSkippedTurn = sentinel !== undefined
+					const filesRecord = isSkippedTurn
+						? latestPage.data
+								.slice(1)
+								.find((row) => !decodeSkippedOutputs(row.skipped_json).some((e) => e.path === "*"))
+						: record
+					const tenant = tenants.forTenant(workspaceId)
+					const saved =
+						filesRecord === undefined
+							? []
+							: yield* Effect.forEach(
+									decodeSavedOutputs(filesRecord.saved_json),
+									({ file_id }) =>
+										Effect.map(tenant.getFile(file_id), (state) =>
+											state !== null &&
+											state.status === "ready" &&
+											state.origin_session_id === sessionId
+												? [fileResource(file_id, state)]
+												: [],
+										),
+									{ concurrency: 8 },
+								)
+					const skipped = rawSkipped.filter((entry) => entry.path !== "*")
 					return {
 						type: "session_outputs" as const,
 						session_id: sessionId,
 						turn: record.turn,
-						status:
-							record.outcome === "saved"
-								? ("saved" as const)
-								: record.outcome === "skipped"
-									? ("skipped" as const)
-									: ("none" as const),
-						reason: record.reason === "" ? null : record.reason,
+						status: isSkippedTurn ? ("skipped" as const) : ("saved" as const),
+						reason: isSkippedTurn ? sentinel.reason : null,
 						files: saved.flat(),
-						skipped: decodeSkippedOutputs(record.skipped),
-						recorded_at: record.turn === 0 ? null : DateTime.makeUnsafe(record.recorded_at),
+						skipped,
+						recorded_at: record.turn === 0 ? null : DateTime.makeUnsafe(record.saved_at),
 					}
 				}).pipe(handled),
 			)
 			.handle("getUsage", ({ params }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
-					return sessionUsageResource(params.session_id, yield* usage.get(params.session_id))
+					const summary = yield* sessions.forSession(params.session_id).getUsageSummary()
+					return sessionUsageResource(params.session_id, summary)
 				}).pipe(handled),
 			)
 			.handle("listUsageRequests", ({ params, query }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
-					const page = yield* usageHistory.list(SessionUsage.ref(params.session_id), {
+					const page = yield* sessions.forSession(params.session_id).listModelRequests({
 						...(query.page === undefined ? {} : { after: Number(query.page) }),
-						take: query.limit ?? DEFAULT_MODEL_USAGE_PAGE_SIZE,
+						limit: query.limit ?? DEFAULT_MODEL_USAGE_PAGE_SIZE,
 						order: query.order ?? "asc",
 					})
-					const { data, lastHandled, firstOmitted } = yield* hydratePage(
-						page.entries,
-						({ event }) =>
-							Effect.map(usageRequests.get(event.request_id), (state) =>
-								modelUsageResource(params.session_id, event.request_id, state),
-							),
-					)
-					return listPage(
-						data,
-						firstOmitted === undefined ? page.cursor : (lastHandled?.envelope.seq ?? page.cursor),
-					)
+					const data = page.data.map((item) => modelUsageResource(params.session_id, item))
+					return listPage(data, page.next_cursor)
 				}).pipe(handled),
 			)
 			.handle("listOutputHistory", ({ params, query }) =>
 				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
 					const sessionId = params.session_id
 					yield* existing(sessionId)
-					const page = yield* outputHistory.list(SessionOutputs.ref(sessionId), {
-						...(query.page === undefined ? {} : { after: Number(query.page) }),
-						take: query.limit ?? MAX_OUTPUT_HISTORY_PAGE_SIZE,
+					const page = yield* sessions.forSession(sessionId).listSessionOutputs({
+						...(query.page === undefined ? {} : { after_turn: Number(query.page) }),
+						limit: query.limit ?? MAX_OUTPUT_HISTORY_PAGE_SIZE,
 						order: query.order ?? "asc",
 					})
+					const tenant = tenants.forTenant(workspaceId)
 					const savedFiles = yield* Cache.make({
 						capacity: MAX_OUTPUT_HISTORY_PAGE_SIZE * MAX_OUTPUT_FILES,
 						lookup: (fileId: FileId) =>
-							Effect.map(files.get(fileId), (state) =>
-								state.status === "ready" && state.origin_session_id === sessionId
+							Effect.map(tenant.getFile(fileId), (state) =>
+								state !== null && state.status === "ready" && state.origin_session_id === sessionId
 									? [fileResource(fileId, state)]
 									: [],
 							),
 					})
-					const { data, lastHandled, firstOmitted } = yield* hydratePage(
-						page.entries,
-						({ event, envelope }) =>
-							Effect.gen(function* () {
-								const captured = event._tag === "session_outputs.saved"
-								const saved = captured
-									? yield* Effect.forEach(
-											decodeSavedOutputs(event.files),
-											({ file_id }) => Cache.get(savedFiles, file_id),
-											{ concurrency: 8 },
-										)
-									: []
-								return {
-									type: "session_output_capture" as const,
-									session_id: sessionId,
-									turn: event.turn,
-									status: captured ? ("saved" as const) : ("skipped" as const),
-									reason: captured ? null : event.reason,
-									files: saved.flat(),
-									skipped: captured ? decodeSkippedOutputs(event.skipped) : [],
-									recorded_at: envelope.at,
-								}
-							}),
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(page.data, (record) =>
+						Effect.gen(function* () {
+							const rawSkipped = decodeSkippedOutputs(record.skipped_json)
+							const sentinel = rawSkipped.find((entry) => entry.path === "*")
+							const isSkippedTurn = sentinel !== undefined
+							const savedEntries = decodeSavedOutputs(record.saved_json)
+							const saved = yield* Effect.forEach(
+								savedEntries,
+								({ file_id }) => Cache.get(savedFiles, file_id),
+								{ concurrency: 8 },
+							)
+							const flatSaved = saved.flat()
+							return {
+								type: "session_output_capture" as const,
+								session_id: sessionId,
+								turn: record.turn,
+								status: isSkippedTurn ? ("skipped" as const) : ("saved" as const),
+								reason: isSkippedTurn ? sentinel.reason : null,
+								files: flatSaved,
+								skipped: rawSkipped.filter((entry) => entry.path !== "*"),
+								recorded_at: DateTime.makeUnsafe(record.saved_at),
+							}
+						}),
 					)
 					return listPage(
 						data,
-						firstOmitted === undefined ? page.cursor : (lastHandled?.envelope.seq ?? page.cursor),
+						firstOmitted === undefined
+							? page.next_cursor
+							: lastHandled !== undefined
+								? String(lastHandled.turn)
+								: page.next_cursor,
 					)
 				}).pipe(handled),
 			)
@@ -1989,27 +2445,27 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						id: yield* randomId(random, "sesrsc"),
 						...(yield* requestedResource(payload, session.workspace_id)),
 					}).pipe(Effect.orDie)
-					yield* decodeResources([...session.resources, resource]).pipe(
+					const nextResources = yield* decodeResources([...session.resources, resource]).pipe(
 						Effect.catchTag("SchemaError", (error) => reject(400, error.message)),
 					)
-					const receipt = yield* addSessionFile
-						.send(new AddSessionFile({ session_id: sessionId, resource }))
-						.pipe(
-							Effect.catchTags({
-								SessionNotFound: () => reject(404, `Session ${sessionId} not found.`),
-								SessionTerminated: () => reject(409, `Session ${sessionId} is terminated.`),
-								FileNotFound: ({ file_id }) => reject(404, `File ${file_id} not found.`),
-							}),
-						)
-					const ref = Session.ref(sessionId)
-					const commit = receipt.commits.find(({ stream }) => stream === `Session/${sessionId}`)
-					const updated = yield* sessionViews
-						.get(ref, commit === undefined ? {} : { atLeast: commit })
-						.pipe(orCommitted(notReadable(sessionId)))
-					const snapshot = yield* present(updated, 500, "Failed to load updated session.")
+					const stub = sessions.forSession(sessionId)
+					const details = yield* stub.getDetails()
+					const ext = decodeSessionExtendedContext(details.system_context_json)
+					const nowMs = yield* Clock.currentTimeMillis
+					yield* stub.patchDetails({
+						resources_json: JSON.stringify(nextResources),
+						system_context_json: JSON.stringify({
+							...ext,
+							resources_added_at: {
+								...(ext.resources_added_at ?? {}),
+								[resource.id]: nowMs,
+							},
+						}),
+					})
+					const updated = yield* existing(sessionId)
 					const [item] = serializeResources(
-						snapshot.resources.filter(({ id }) => id === resource.id),
-						snapshot,
+						updated.resources.filter(({ id }) => id === resource.id),
+						updated,
 					)
 					return yield* present(
 						Option.fromNullishOr(item),
@@ -2030,12 +2486,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (session.status === "terminated") {
 						return yield* reject(409, `Session ${session.id} is terminated.`)
 					}
-					const receipt = yield* sessions.send(
-						new RemoveSessionResource({ session_id: session.id, resource_id: resource.id }),
+					const stub = sessions.forSession(session.id)
+					const details = yield* stub.getDetails()
+					const kept = decodeSessionResourcesJson(details.resources_json).filter(
+						(r) => r.id !== resource.id,
 					)
-					yield* sessionViews
-						.get(Session.ref(session.id), { atLeast: receipt })
-						.pipe(orCommitted(notReadable(session.id)))
+					yield* stub.patchDetails({ resources_json: JSON.stringify(kept) })
 					return { id: resource.id, type: "session_resource_deleted" as const }
 				}).pipe(handled),
 			)
@@ -2057,10 +2513,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						Redacted.make(payload.authorization_token),
 						true,
 					)
-					if ((yield* sessions.get(session.id))._tag === "Terminated") {
+					const after = yield* existing(session.id)
+					if (after.status === "terminated") {
 						return yield* reject(409, `Session ${session.id} is terminated.`)
 					}
-					const [item] = serializeResources([resource], session)
+					const [item] = serializeResources([resource], after)
 					return yield* present(Option.fromNullishOr(item), 404, "Resource not found.")
 				}).pipe(handled),
 			)
@@ -2068,13 +2525,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
-					const committedSession = yield* sessions.get(id)
-					if (
-						sessionWasAdmitted(committedSession) &&
-						committedSession.workspace_id !== workspaceId
-					) {
-						return yield* reject(404, `Session ${id} not found.`)
-					}
+					yield* existing(id)
 					const idempotencyKey = headers["idempotency-key"]
 					const seenEventIds = new Set<string>()
 					const prepared: Array<
@@ -2139,9 +2590,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								[id, commandId],
 								workspaceId,
 							)
-							const text = split.text
 							const content = yield* Schema.decodeEffect(ToolResultContent)([
-								...text,
+								...split.text,
 								...images.map((image) => ({ type: "image" as const, ...image })),
 							]).pipe(
 								Effect.catch(() =>
@@ -2198,197 +2648,217 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					yield* checkQueuedImages(
 						id,
 						prepared.flatMap((item) => (item.type === "user.message" ? [item] : [])),
+						workspaceId,
 					)
 
+					const stub = sessions.forSession(id)
 					if (idempotencyKey !== undefined) {
 						const fingerprint = yield* eventBatchFingerprint(digest, prepared)
-						const claim = yield* sessions.send(
-							new ClaimIdempotencyKey({ session_id: id, fingerprint }),
-							{ commandId: yield* idempotentCommandId(digest, "batch", [id, idempotencyKey]) },
-						)
-						yield* verifyIdempotencyClaim(claim.events, "idempotency_key.claimed", fingerprint)
+						const batchKeyHash = yield* idempotentCommandId(digest, "batch", [id, idempotencyKey])
+						const claim = yield* stub.claimIdempotency({
+							key_hash: batchKeyHash,
+							fingerprint,
+							result_json: "{}",
+						})
+						if (claim.status === "conflict") {
+							return yield* reusedKey
+						}
 					}
 
 					const accepted: Array<SendSessionEventReceipt> = []
 					for (const [index, item] of prepared.entries()) {
-						const sendOptions = { commandId: item.commandId }
 						const eventId = submittedSessionEventId(id, item.commandId)
 						const eventConflict =
 							item.eventId === undefined && idempotencyKey !== undefined ? reusedKey : reusedEventId
-						const claimed =
-							item.eventId === undefined && idempotencyKey === undefined
-								? Effect.void
-								: Effect.gen(function* () {
-										const fingerprint = yield* eventBatchFingerprint(digest, [item])
-										const claim = yield* sessions
-											.send(new ClaimIdempotencyKey({ session_id: id, fingerprint }), sendOptions)
-											.pipe(Effect.catchTag("CommandIdReused", () => eventConflict))
-										yield* verifyIdempotencyClaim(
-											claim.events,
-											"idempotency_key.claimed",
-											fingerprint,
-											eventConflict,
-										)
+
+						const dispatchEvent = Effect.fnUntraced(function* (): Effect.fn.Return<
+							SendSessionEventReceipt,
+							ReturnType<typeof apiError>
+						> {
+							let claimedFingerprint: string | undefined
+							if (item.eventId !== undefined || idempotencyKey !== undefined) {
+								const fingerprint = yield* eventBatchFingerprint(digest, [item])
+								const claim = yield* stub.claimIdempotency({
+									key_hash: item.commandId,
+									fingerprint,
+									result_json: "{}",
+								})
+								if (claim.status === "conflict") {
+									return yield* eventConflict
+								}
+								if (claim.status === "reused" && claim.result_json !== "{}") {
+									const cached = decodeSendReceipt(claim.result_json)
+									if (cached !== null) {
+										return cached
+									}
+								}
+								claimedFingerprint = fingerprint
+							}
+
+							const persistReceipt = (receipt: SendSessionEventReceipt) =>
+								claimedFingerprint === undefined
+									? Effect.succeed(receipt)
+									: stub
+											.claimIdempotency({
+												key_hash: item.commandId,
+												fingerprint: claimedFingerprint,
+												result_json: encodeSendReceipt(receipt),
+											})
+											.pipe(Effect.as(receipt))
+
+							if (item.type === "system.message") {
+								const res = yield* runner.sendSystemMessage({
+									session_id: id,
+									workspace_id: workspaceId,
+									text: item.content.map((b) => b.text).join("\n"),
+									blocks: item.content,
+									event_id: eventId,
+								})
+								if (res.status === "not_found") {
+									return yield* reject(404, `Session ${id} not found.`)
+								}
+								if (res.status === "terminated") {
+									return yield* reject(409, `Session ${id} is terminated.`)
+								}
+								if (res.status === "awaiting_action") {
+									return yield* reject(409, `Session ${id} is awaiting an action.`, {
+										code: ERROR_CODES.sessionAwaitingAction,
 									})
-						const outcome =
-							item.type === "system.message"
-								? yield* settled(
-										claimed.pipe(
-											Effect.andThen(
-												sendSystem.send(
-													new SendSystemMessage({
-														session_id: id,
-														content_json: encodeSystemMessage(item.content),
-													}),
-													sendOptions,
-												),
-											),
-											Effect.flatMap((receipt) => {
-												const recorded = receipt.events.find(
-													(event) => event._tag === "system.message",
-												)
-												return recorded === undefined
-													? eventConflict
-													: Effect.succeed({
-															type: "system.message" as const,
-															id: eventId,
-															content: recorded.content,
-															processed_at: recorded.processed_at,
-														})
-											}),
-										),
+								}
+								if (res.status === "context_full") {
+									return yield* reject(
+										400,
+										`Session ${id} system context exceeds ${MAX_AGENT_SYSTEM_LENGTH} characters.`,
 									)
-								: item.type === "user.tool_confirmation"
-									? yield* settled(
-											claimed.pipe(
-												Effect.andThen(
-													confirmTool.send(
-														new ConfirmTool({
-															session_id: id,
-															confirmation_id: toolConfirmationId(id, item.tool_use_id),
-															tool_use_id: item.tool_use_id,
-															result: item.result,
-															deny_message: item.deny_message,
-														}),
-														sendOptions,
-													),
-												),
-												Effect.map((receipt) => ({
-													type: "user.tool_confirmation" as const,
-													id: eventId,
-													processed_at:
-														receipt.events.find((event) => event._tag === "user.tool_confirmation")
-															?.processed_at ?? null,
-													tool_use_id: toolUseEventId(id, item.tool_use_id),
-													result: item.result,
-													...(item.deny_message === "" ? {} : { deny_message: item.deny_message }),
-												})),
-											),
-										)
-									: item.type === "user.custom_tool_result"
-										? yield* settled(
-												claimed.pipe(
-													Effect.andThen(
-														returnCustomToolResult.send(
-															new ReturnCustomToolResult({
-																session_id: id,
-																confirmation_id: toolConfirmationId(id, item.custom_tool_use_id),
-																custom_tool_use_id: item.custom_tool_use_id,
-																content_json: encodeToolResult(item.content),
-																is_error: item.is_error,
-															}),
-															sendOptions,
-														),
-													),
-													Effect.flatMap((receipt) => {
-														const committed = receipt.events.find(
-															(event) => event._tag === "user.custom_tool_result",
-														)
-														if (committed === undefined) {
-															return eventConflict
-														}
-														return Effect.succeed({
-															type: "user.custom_tool_result" as const,
-															id: eventId,
-															processed_at: committed.processed_at,
-															custom_tool_use_id: toolUseEventId(id, committed.custom_tool_use_id),
-															content: committed.content,
-															...(committed.is_error ? { is_error: true } : {}),
-														})
-													}),
-												),
-											)
-										: item.type === "user.interrupt"
-											? yield* settled(
-													sessions
-														.send(new SendUserInterrupt({ session_id: id }), sendOptions)
-														.pipe(
-															Effect.catchTag("CommandIdReused", () => eventConflict),
-															Effect.flatMap((receipt) =>
-																receipt.events.some((event) => event._tag === "user.interrupt")
-																	? Effect.succeed({
-																			type: "user.interrupt" as const,
-																			id: eventId,
-																			processed_at: null,
-																		})
-																	: eventConflict,
-															),
-														),
-												)
-											: yield* settled(
-													sessions
-														.send(
-															new SendUserMessage({
-																session_id: id,
-																content: item.content,
-																...(item.images === undefined ? {} : { images: item.images }),
-															}),
-															sendOptions,
-														)
-														.pipe(
-															Effect.catchTag("CommandIdReused", () => eventConflict),
-															Effect.flatMap((receipt) => {
-																const committed = receipt.events.find(
-																	(event) => event._tag === "user.message",
-																)
-																const committedImages = committed?.images ?? []
-																const requestedImages = item.images ?? []
-																if (
-																	committed?._tag !== "user.message" ||
-																	committed.content.length !== item.content.length ||
-																	committed.content.some(
-																		({ text }, index) => text !== item.content[index]?.text,
-																	) ||
-																	committedImages.length !== requestedImages.length ||
-																	committedImages.some(({ file_id, media_type }, index) => {
-																		const requested = requestedImages[index]
-																		return (
-																			requested?.file_id !== file_id ||
-																			requested.media_type !== media_type
-																		)
-																	})
-																) {
-																	return eventConflict
-																}
-																if (receipt.reply === undefined) {
-																	return Effect.die(
-																		new Error("SendUserMessage receipt is missing reply."),
-																	)
-																}
-																const queued = !receipt.events.some(
-																	(event) => event._tag === "session.status_running",
-																)
-																return Effect.succeed({
-																	type: "user.message" as const,
-																	id: eventId,
-																	processed_at: null,
-																	turn: receipt.reply.turn,
-																	queued,
-																	content: messageBlocks(committed.content, committed.images),
-																})
-															}),
-														),
-												)
+								}
+								return yield* persistReceipt({
+									type: "system.message" as const,
+									id: eventId,
+									content: item.content,
+									processed_at: DateTime.makeUnsafe(res.event.createdAt),
+								})
+							}
+
+							if (item.type === "user.tool_confirmation") {
+								const res = yield* runner.answerToolConfirmation({
+									session_id: id,
+									workspace_id: workspaceId,
+									tool_use_id: item.tool_use_id,
+									allow: item.result === "allow",
+									deny_message: item.deny_message === "" ? null : item.deny_message,
+									event_id: eventId,
+								})
+								if (res.status === "not_found") {
+									return yield* reject(404, `Session ${id} not found.`)
+								}
+								if (res.status === "terminated") {
+									return yield* reject(409, `Session ${id} is terminated.`)
+								}
+								if (res.status === "not_pending") {
+									return yield* reject(409, `Tool confirmation ${item.tool_use_id} is not pending.`)
+								}
+								return yield* persistReceipt({
+									type: "user.tool_confirmation" as const,
+									id: eventId,
+									processed_at: DateTime.makeUnsafe(res.event.createdAt),
+									tool_use_id: toolUseEventId(id, item.tool_use_id),
+									result: item.result,
+									...(item.deny_message === "" ? {} : { deny_message: item.deny_message }),
+								})
+							}
+
+							if (item.type === "user.custom_tool_result") {
+								const textBlocks = item.content.filter((b): b is TextBlock => b.type === "text")
+								const imgBlocks = item.content.flatMap((b) =>
+									b.type === "image" ? [{ file_id: b.file_id, media_type: b.media_type }] : [],
+								)
+								const res = yield* runner.returnCustomToolResult({
+									session_id: id,
+									workspace_id: workspaceId,
+									tool_use_id: item.custom_tool_use_id,
+									text: textBlocks.map((b) => b.text).join("\n"),
+									content: item.content,
+									...(imgBlocks.length > 0 ? { images: imgBlocks } : {}),
+									is_error: item.is_error,
+									event_id: eventId,
+								})
+								if (res.status === "not_found") {
+									return yield* reject(404, `Session ${id} not found.`)
+								}
+								if (res.status === "terminated") {
+									return yield* reject(409, `Session ${id} is terminated.`)
+								}
+								if (res.status === "not_pending") {
+									return yield* reject(
+										409,
+										`Custom tool call ${item.custom_tool_use_id} is not pending.`,
+									)
+								}
+								return yield* persistReceipt({
+									type: "user.custom_tool_result" as const,
+									id: eventId,
+									processed_at: DateTime.makeUnsafe(res.event.createdAt),
+									custom_tool_use_id: toolUseEventId(id, item.custom_tool_use_id),
+									content: item.content,
+									...(item.is_error ? { is_error: true } : {}),
+								})
+							}
+
+							if (item.type === "user.interrupt") {
+								const res = yield* runner.sendUserInterrupt({
+									session_id: id,
+									workspace_id: workspaceId,
+									event_id: eventId,
+								})
+								if (res.status === "not_found") {
+									return yield* reject(404, `Session ${id} not found.`)
+								}
+								if (res.status === "terminated") {
+									return yield* reject(409, `Session ${id} is terminated.`)
+								}
+								if (res.status === "not_running") {
+									return yield* reject(409, `Session ${id} is not running.`)
+								}
+								return yield* persistReceipt({
+									type: "user.interrupt" as const,
+									id: eventId,
+									processed_at: null,
+								})
+							}
+
+							const res = yield* runner.sendUserMessage({
+								session_id: id,
+								workspace_id: workspaceId,
+								text: item.content.map((b) => b.text).join("\n"),
+								blocks: item.content,
+								...(item.images === undefined ? {} : { images: item.images }),
+								event_id: eventId,
+							})
+							if (res.status === "not_found") {
+								return yield* reject(404, `Session ${id} not found.`)
+							}
+							if (res.status === "terminated") {
+								return yield* reject(409, `Session ${id} is terminated.`)
+							}
+							if (res.status === "queue_full") {
+								if (res.awaiting_action === true) {
+									return yield* reject(409, `Session ${id} is awaiting an action.`, {
+										code: ERROR_CODES.sessionAwaitingAction,
+									})
+								}
+								return yield* reject(429, `Session ${id} has too many queued messages.`)
+							}
+							return yield* persistReceipt({
+								type: "user.message" as const,
+								id: eventId,
+								processed_at: null,
+								turn: res.turn,
+								queued: !res.started,
+								content: messageBlocks(item.content, item.images),
+							})
+						})
+
+						const outcome = yield* settled(dispatchEvent())
 						if (outcome._tag === "Failure") {
 							const { confirmed, error } = outcome.failure
 							yield* recordCommandRejection(error)
@@ -2432,42 +2902,52 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const afterInclusive = epochMillisOr(gte, -Infinity)
 					const beforeExclusive = epochMillisOr(lt, Infinity)
 					const beforeInclusive = epochMillisOr(lte, Infinity)
-					const page = yield* sessionViews.list(Session.ref(params.session_id), {
-						...(after === undefined ? {} : { after }),
-						take: query.limit ?? 50,
+					const details = yield* sessions.forSession(params.session_id).getDetails()
+					const turnCompletedAt =
+						decodeSessionExtendedContext(details.system_context_json).turn_completed_at ?? {}
+					const page = yield* sessions.forSession(params.session_id).listEvents({
+						...(after === undefined ? {} : { afterSeq: after }),
+						limit: query.limit ?? 50,
 						order: query.order ?? "asc",
-						...(types.length === 0
-							? {}
-							: { where: { OR: types.map((type) => eventTypeFilters[type]) } }),
+						...(types.length === 0 ? {} : { types }),
 					})
-					const publishedEvent = yield* publishedEvents(page.entries.length, false)
-					const readEvent = hasBounds
-						? (entry: SessionEventEntry) =>
-								publishedEvent(entry).pipe(
-									Effect.map((event) => {
-										if (event.processed_at === null) {
-											return null
-										}
-										const processed = DateTime.toEpochMillis(event.processed_at)
-										return processed > afterExclusive &&
-											processed >= afterInclusive &&
-											processed < beforeExclusive &&
-											processed <= beforeInclusive
-											? event
-											: null
-									}),
-								)
-						: publishedEvent
+					const readEvent = (row: SessionEventRow) =>
+						Effect.gen(function* () {
+							const startEventId = yield* hydrateStartEventId(params.session_id, row)
+							const completedMs =
+								row.type === "user.message" || row.type === "user.interrupt"
+									? turnCompletedAt[String(row.turn)]
+									: undefined
+							const completedAt =
+								completedMs === undefined ? null : DateTime.makeUnsafe(completedMs)
+							const serialized = serializeStoredEventRow(
+								params.session_id,
+								row,
+								completedAt,
+								startEventId,
+							)
+							if (!hasBounds) {
+								return serialized
+							}
+							if (serialized.processed_at === null) {
+								return null
+							}
+							const processed = DateTime.toEpochMillis(serialized.processed_at)
+							return processed > afterExclusive &&
+								processed >= afterInclusive &&
+								processed < beforeExclusive &&
+								processed <= beforeInclusive
+								? serialized
+								: null
+						})
 					const { data, lastHandled, firstOmitted } = yield* hydratePage(
-						page.entries,
+						page.data,
 						readEvent,
 						historyDataBytes,
 					)
-					// The sequence bound is exclusive in both orders.
-					return listPage(
-						data,
-						firstOmitted === undefined ? page.cursor : (lastHandled?.envelope.seq ?? page.cursor),
-					)
+					const nextCursor =
+						firstOmitted === undefined ? page.nextAfterSeq : (lastHandled?.seq ?? page.nextAfterSeq)
+					return listPage(data, nextCursor)
 				}).pipe(handled),
 			)
 			.handle("createToken", ({ params, payload }) =>
@@ -2505,13 +2985,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("createRun", ({ params, payload, headers }) =>
 				Effect.gen(function* () {
-					yield* existing(params.session_id)
+					const workspaceId = yield* CurrentWorkspace
+					const session = yield* existing(params.session_id)
 					const idempotencyKey = headers["idempotency-key"]
-					const beforePage = yield* sessionViews.list(Session.ref(params.session_id), {
-						take: 1,
-						order: "desc",
-					})
-					const baselineSeq = beforePage.entries[0]?.envelope.seq ?? 0
+					const baselineSeq = yield* sessions.forSession(params.session_id).getLatestSeq()
 					const sendContent = yield* messageContent(
 						[{ type: "text", text: payload.prompt }],
 						false,
@@ -2524,14 +3001,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						idempotencyKey === undefined
 							? yield* randomId(random, "run")
 							: yield* idempotentCommandId(digest, "run", [params.session_id, idempotencyKey])
-					yield* sessions.send(
-						new SendUserMessage({
-							session_id: params.session_id,
-							content: sendContent,
-						}),
-						{ commandId },
-					)
 					const eventId = submittedSessionEventId(params.session_id, commandId)
+					const sent = yield* runner.sendUserMessage({
+						session_id: params.session_id,
+						workspace_id: workspaceId,
+						text: payload.prompt,
+						blocks: sendContent,
+						event_id: eventId,
+					})
+					if (sent.status === "not_found") {
+						return yield* reject(404, `Session ${params.session_id} not found.`)
+					}
+					if (sent.status === "terminated") {
+						return yield* reject(409, `Session ${params.session_id} is terminated.`)
+					}
+					if (sent.status === "queue_full") {
+						if (sent.awaiting_action === true) {
+							return yield* reject(409, `Session ${params.session_id} is awaiting an action.`, {
+								code: ERROR_CODES.sessionAwaitingAction,
+							})
+						}
+						return yield* reject(429, `Session ${params.session_id} has too many queued messages.`)
+					}
 					if (payload.wait !== true) {
 						return {
 							type: "session_run" as const,
@@ -2542,30 +3033,34 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							event_id: eventId,
 						}
 					}
-					const deadlineMs = (yield* Clock.currentTimeMillis) + (payload.timeout_ms ?? 30_000)
+					const targetTurn = Math.max(sent.turn, session.turn + 1)
+					const timeoutMs = payload.timeout_ms ?? 30_000
+					yield* runner.waitForTurnSettlement(
+						params.session_id,
+						targetTurn,
+						Duration.millis(timeoutMs),
+					)
+					const page = yield* sessions.forSession(params.session_id).listEvents({
+						afterSeq: baselineSeq,
+						limit: 200,
+						order: "asc",
+					})
 					let assistantText: string | null = null
 					let stopReason: string | null = null
 					let settledStatus: "running" | "idle" | "paused" | "terminated" = "running"
-					while ((yield* Clock.currentTimeMillis) < deadlineMs) {
-						const page = yield* sessionViews.list(Session.ref(params.session_id), {
-							after: baselineSeq,
-							take: 200,
-							order: "asc",
-						})
-						for (const entry of page.entries) {
-							if (entry.event._tag === "agent.message") {
-								assistantText = entry.event.content.map((block) => block.text).join("")
-							} else if (entry.event._tag === "session.status_idle") {
-								stopReason = entry.event.stop_reason.type
-								settledStatus = stopReason === "requires_action" ? "paused" : "idle"
-							} else if (entry.event._tag === "session.status_terminated") {
-								settledStatus = "terminated"
-							}
+					for (const row of page.data) {
+						const parsed = parseJsonObj(row.payloadJson)
+						if (row.type === "agent.message" && Array.isArray(parsed.content)) {
+							assistantText = extractTextBlocks(parsed.content)
+								.map((block) => block.text)
+								.join("")
+						} else if (row.type === "session.status_idle") {
+							const rawStop = extractStopReasonType(parsed.stop_reason)
+							stopReason = rawStop
+							settledStatus = rawStop === "requires_action" ? "paused" : "idle"
+						} else if (row.type === "session.status_terminated") {
+							settledStatus = "terminated"
 						}
-						if (settledStatus !== "running") {
-							break
-						}
-						yield* Effect.sleep("50 millis")
 					}
 					return {
 						type: "session_run" as const,
@@ -2582,8 +3077,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const workspaceId = yield* CurrentWorkspace
 					const source = yield* existing(params.session_id)
 					const idempotencyKey = headers["idempotency-key"]
-					const agentId = AgentId.make(source.agent_id)
-					const environmentId = EnvironmentId.make(source.environment_id)
 					const title = payload.title === undefined ? source.title : payload.title
 					const baseMetadata = resourceMetadataFields(source.metadata).metadata
 					const forkedMetadata = encodeResourceMetadata({
@@ -2602,134 +3095,84 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						},
 					})
 					const newId = SessionId.make(identity.id)
-					const forkAdmission = {
-						session_id: newId,
+					const forked = yield* runner.forkSession({
+						source_session_id: source.id,
+						new_session_id: newId,
 						workspace_id: workspaceId,
-						agent_id: agentId,
-						agent_version: source.agent_version,
-						environment_id: environmentId,
+						...(payload.at_seq === undefined ? {} : { at_seq: payload.at_seq }),
 						title,
-						vault_ids: source.vault_ids,
-						mcp_server_credentials: JSON.stringify(source.mcp_server_credentials),
-						...(source.machine_credentials.length === 0
-							? {}
-							: { machine_credentials: JSON.stringify(source.machine_credentials) }),
-						resources: source.resources,
-						...repositoryTokensOf(source.resources),
-						metadata: forkedMetadata,
-						...(typeof source.model_spend_limit_micro_usd === "number"
-							? { model_spend_limit_micro_usd: source.model_spend_limit_micro_usd }
-							: {}),
+						metadata_json: forkedMetadata,
+					})
+					if (forked === null) {
+						return yield* reject(404, `Session ${source.id} not found.`)
 					}
-					const needsMounted =
-						source.overrides !== undefined ||
-						source.resources.some((resource) => resource.type !== "github_repository")
-					const receipt = yield* needsMounted
-						? admitMounted.send(
-								new AdmitMountedSession({
-									...forkAdmission,
-									...(source.overrides === undefined ? {} : { overrides: source.overrides }),
-									initial: { type: "idle" },
-								}),
-								identity.options,
-							)
-						: admitSession.send(new AdmitSession(forkAdmission), identity.options)
-					const commit = commitForStream(receipt.commits, `Session/${newId}`)
-					const agent = yield* resolvePinnedAgent(agentId, source.agent_version)
-					const projected = yield* sessionViews.get(
-						Session.ref(newId),
-						commit === undefined ? {} : { atLeast: commit },
+					const agent = yield* resolvePinnedAgent(
+						forked.agent_id,
+						forked.agent_version,
+						workspaceId,
 					)
-					if (Option.isSome(projected) && projected.value !== null) {
-						return serializeSession(projected.value, agent)
-					}
-					return serializeSession(yield* existing(newId), agent)
+					return serializeSession(forked, agent)
 				}).pipe(handled),
 			)
 			.handleRaw("streamEvents", ({ params, query, request }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.session_id
-					const ref = Session.ref(id)
-					const projected = yield* sessionViews.snapshot(ref)
-					if (projected.state !== null && projected.state.workspace_id !== workspaceId) {
-						return yield* reject(404, `Session ${id} not found.`)
-					}
-					const head =
-						projected.state !== null
-							? projected
-							: yield* Effect.andThen(existing(id), sessionViews.snapshot(ref))
+					const headState = yield* existing(id)
+					const liveSub = yield* eventBus.open(id)
+					const headCursor = yield* sessions.forSession(id).getLatestSeq()
 					const header = request.headers["last-event-id"]
 					const rawCursor = header !== undefined && header.length > 0 ? header : query.after
 					const after =
 						rawCursor === undefined
 							? undefined
 							: yield* decodeCursor(rawCursor).pipe(
-									Effect.catch(() => reject(400, "Cursor must be a non-negative integer.")),
-								)
-					const from = after ?? 0
-					if (head.state !== null && head.state.archived_at !== null && head.cursor <= from) {
-						return HttpServerResponse.empty({ status: 204 })
-					}
-					let cursor = Math.min(from, head.cursor)
-					const pagesAfterCursor = (until: "empty" | "last page") =>
-						Stream.suspend(() =>
-							Stream.paginate(cursor, (seq: number) =>
-								Effect.map(
-									sessionViews.list(ref, {
-										after: seq,
-										take: SSE_CATCHUP_PAGE_SIZE,
-										order: "asc",
-									}),
-									(page) =>
-										[
-											page.entries,
-											until === "empty"
-												? Option.map(
-														Option.fromUndefinedOr(page.entries.at(-1)),
-														(last) => last.envelope.seq,
-													)
-												: Option.fromNullOr(page.cursor),
-										] as const,
-								),
-							),
-						).pipe(Stream.tap((entry) => Effect.sync(() => (cursor = entry.envelope.seq))))
-					const deltaTypes = query["event_deltas[]"] ?? []
-					let caughtUp = false
-					const previewOrder = sessionPreviewOrder(id, deltaTypes)
-					const previewSeed =
-						deltaTypes.length > 0 && cursor > 0 && cursor === from
-							? Stream.fromEffect(
-									sessionViews.list(ref, {
-										after: from + 1,
-										take: 1,
-										order: "desc",
-									}),
-								).pipe(
-									Stream.catchCause(() => Stream.empty),
-									Stream.flatMap(({ entries: [entry] }) =>
-										entry === undefined
-											? Stream.empty
-											: Stream.succeed({ type: "seed", entry } as const),
-									),
-								)
-							: Stream.empty
-					const pinned = head.state
-					const pinnedPreviews =
-						pinned === null
-							? Stream.empty
-							: Stream.unwrap(
-									resolvePinnedAgent(pinned.agent_id, pinned.agent_version).pipe(
-										Effect.map(({ harness }) =>
-											isAgentHarness(harness)
-												? keepSessionPreviews(() => watchPreviews(id, harness))
-												: Stream.empty,
+									Effect.catch(() =>
+										Effect.andThen(
+											liveSub.close,
+											reject(400, "Cursor must be a non-negative integer."),
 										),
 									),
 								)
-					const preview = yield* SubscriptionRef.make(pinned?.runtime)
+					const from = after ?? 0
+					if (
+						(headState.archived_at !== null || headState.status === "terminated") &&
+						headCursor <= from
+					) {
+						yield* liveSub.close
+						return HttpServerResponse.empty({ status: 204 })
+					}
+					let cursor = Math.min(from, headCursor)
+					const pagesAfterCursor = () =>
+						Stream.suspend(() =>
+							Stream.paginate(cursor, (seq: number) =>
+								Effect.map(
+									sessions.forSession(id).listEvents({
+										afterSeq: seq,
+										limit: SSE_CATCHUP_PAGE_SIZE,
+										order: "asc",
+									}),
+									(page) => [page.data, Option.fromNullOr(page.nextAfterSeq)] as const,
+								),
+							),
+						).pipe(Stream.tap((row) => Effect.sync(() => (cursor = Math.max(cursor, row.seq)))))
+					const deltaTypes = query["event_deltas[]"] ?? []
+					let caughtUp = false
+					const previewOrder = sessionPreviewOrder(id, deltaTypes)
+					const pinnedPreviews = Stream.unwrap(
+						resolvePinnedAgent(headState.agent_id, headState.agent_version, workspaceId).pipe(
+							Effect.map(({ harness: agentHarness }) =>
+								isAgentHarness(agentHarness)
+									? keepSessionPreviews(() => watchPreviews(id, agentHarness))
+									: Stream.empty,
+							),
+						),
+					)
+					const preview = yield* SubscriptionRef.make(headState.runtime)
 					const previews = SubscriptionRef.changes(preview).pipe(
-						Stream.changesWith((from, to) => from?.generation === to?.generation),
+						Stream.changesWith(
+							(fromRuntime, toRuntime) => fromRuntime?.generation === toRuntime?.generation,
+						),
 						Stream.switchMap((runtime) => {
 							const source =
 								runtime === undefined
@@ -2742,21 +3185,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						Stream.filter(() => caughtUp),
 						Stream.map((packet) => ({ type: "preview", packet }) as const),
 					)
-					const catchUp = cursor < head.cursor ? pagesAfterCursor("empty") : Stream.empty
-					const live =
-						connectSessionView === undefined
-							? Stream.suspend(() => sessionViews.events(ref, { after: cursor }))
-							: Stream.suspend(() => {
-									cursor = Math.max(cursor, from)
-									return objectSocketChanges(connectSessionView, id).pipe(
-										Stream.buffer({ capacity: 1, strategy: "sliding" }),
-										Stream.takeWhile((latest) => !(latest.archived && latest.seq <= cursor)),
-										Stream.flatMap((latest) =>
-											latest.seq > cursor ? pagesAfterCursor("last page") : Stream.empty,
-										),
-									)
-								})
-					const publishedEvent = yield* publishedEvents(SSE_CATCHUP_PAGE_SIZE, true)
+					const catchUp = cursor < headCursor ? pagesAfterCursor() : Stream.empty
+					const live = liveSub.stream.pipe(
+						Stream.filter((row) => row.seq > cursor),
+						Stream.tap((row) => Effect.sync(() => (cursor = Math.max(cursor, row.seq)))),
+					)
 					const frames = Stream.concat(
 						catchUp.pipe(
 							Stream.onEnd(
@@ -2767,34 +3200,59 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						),
 						live,
 					).pipe(
-						Stream.takeUntil((entry) => entry.event._tag === "session.archived"),
-						Stream.filter((entry) => entry.envelope.seq > from),
-						Stream.tap(({ event, envelope }) =>
-							deltaTypes.length > 0 &&
-							envelope.seq > head.cursor &&
-							event._tag === "session.status_running"
-								? SubscriptionRef.set(preview, event.runtime)
-								: Effect.void,
-						),
-						Stream.mapEffect((entry) =>
-							Effect.map(
-								publishedEvent(entry),
-								(payload) => ({ type: "committed", entry, payload }) as const,
-							),
+						Stream.ensuring(liveSub.close),
+						Stream.takeUntil((row) => row.type === "session.archived"),
+						Stream.filter((row) => row.seq > from),
+						Stream.mapEffect((row) =>
+							Effect.gen(function* () {
+								const startEventId = yield* hydrateStartEventId(id, row)
+								let completedAt: DateTime.Utc | null = null
+								if (row.type === "user.message" || row.type === "user.interrupt") {
+									const details = yield* sessions
+										.forSession(id)
+										.getDetails()
+										.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+									const completedMs =
+										details === null
+											? undefined
+											: decodeSessionExtendedContext(details.system_context_json)
+													.turn_completed_at?.[String(row.turn)]
+									if (completedMs !== undefined) {
+										completedAt = DateTime.makeUnsafe(completedMs)
+									}
+								}
+								const payload = serializeStoredEventRow(id, row, completedAt, startEventId)
+								const snap =
+									deltaTypes.length > 0 ? yield* runner.getSession(id, workspaceId) : null
+								if (
+									deltaTypes.length > 0 &&
+									row.seq > headCursor &&
+									row.type === "session.status_running"
+								) {
+									const parsedRow = parseJsonObj(row.payloadJson)
+									const eventRuntime =
+										parsedRow.runtime === undefined
+											? snap?.runtime
+											: (decodeSessionRuntimeJson(JSON.stringify(parsedRow.runtime)) ??
+												snap?.runtime)
+									yield* SubscriptionRef.set(preview, eventRuntime)
+								}
+								return { type: "committed" as const, row, payload, snap }
+							}),
 						),
 						Stream.interruptWhen(Effect.sleep(sseMaxConnectionDuration)),
 					)
 					const ordered = (
 						deltaTypes.length === 0
 							? frames
-							: Stream.merge(frames, Stream.merge(previews, previewSeed), { haltStrategy: "left" })
+							: Stream.merge(frames, previews, { haltStrategy: "left" })
 					).pipe(
 						Stream.map((frame) => {
 							const ready =
 								frame.type === "preview"
 									? previewOrder.preview(frame.packet)
 									: deltaTypes.length > 0
-										? previewOrder.advance(frame.entry.envelope.seq, frame.entry.state)
+										? previewOrder.advance(frame.row.seq, frame.snap)
 										: []
 							const deltas = ready.map((event) =>
 								Sse.encoder.write({

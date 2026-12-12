@@ -1,26 +1,16 @@
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "@effect/vitest"
-import { WaitTimeout } from "@alchemy.run/domain"
-import * as Model from "@alchemy.run/domain/Model"
 import * as Cause from "effect/Cause"
 import * as Deferred from "effect/Deferred"
 import * as Fiber from "effect/Fiber"
 import { MemoryAccess } from "../src/MemoryAccess.ts"
 import { readableMemoryStores, SessionMemoryAccess } from "../src/SessionMemoryAccess.ts"
-import {
-	Memory,
-	MemoryStore,
-	MemoryStoreId,
-	MAX_MEMORY_CONTENT_BYTES,
-	MemoryStoreView,
-	MemoryView,
-	MemoryIndex,
-} from "@checkfu/domain/Memory"
+import { MemoryStoreId, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory"
 import { MAX_SESSION_MEMORY_STORES, SessionResourceId } from "@checkfu/domain/Session"
 import type { MemoryStoreResource } from "@checkfu/domain/Session"
 import * as Effect from "effect/Effect"
-import * as Stream from "effect/Stream"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
 	extractSystemText,
@@ -76,9 +66,7 @@ const request = (
 
 const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>)
 
-const withApi = async (
-	run: (apiFetch: ApiFetch) => Effect.Effect<void, never, Effect.Services<typeof MemoryStore>>,
-) => {
+const withApi = async (run: (apiFetch: ApiFetch) => Effect.Effect<void, never, TenantClient>) => {
 	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "ok", 1, 1),
 	)
@@ -101,7 +89,7 @@ describe("Memory stores", () => {
 				const live = yield* json<StoreBody>(
 					yield* request(apiFetch, "POST", "/v1/memory_stores", { name: "Ready" }),
 				)
-				const owner = yield* MemoryStore
+				const tenants = yield* TenantClient
 				const mounted = (id: string, name: string): MemoryStoreResource => ({
 					id: SessionResourceId.make(`sesrsc_${name}`),
 					type: "memory_store",
@@ -115,10 +103,12 @@ describe("Memory stores", () => {
 				const ready = mounted(live.id, "ready")
 				const failed = mounted("memstore_unavailable", "unavailable")
 				const found = yield* readableMemoryStores([failed, ready]).pipe(
-					Effect.provideService(MemoryStore, {
-						...owner,
-						get: (id) =>
-							id === failed.memory_store_id ? Effect.die("owner unavailable") : owner.get(id),
+					Effect.provideService(TenantClient, {
+						...tenants,
+						getMemoryStoreById: (id) =>
+							id === failed.memory_store_id
+								? Effect.die("owner unavailable")
+								: tenants.getMemoryStoreById(id),
 					}),
 				)
 				expect(found).toEqual([ready])
@@ -413,27 +403,14 @@ describe("Memory stores", () => {
 			}),
 		))
 
-	it("answers memory store writes from committed state when the view times out", async () => {
+	it("answers memory store writes directly from committed SQLite state", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const views = yield* MemoryStoreView
-					const lagging = {
-						...views,
-						get: (
-							ref: Parameters<typeof views.get>[0],
-							options?: Parameters<typeof views.get>[1],
-						) =>
-							options?.atLeast === undefined
-								? views.get(ref, options)
-								: Effect.fail(new WaitTimeout({ view: "MemoryStoreView", key: ref.id })),
-					} as unknown as typeof views
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(MemoryStoreView, lagging),
-					)
+					const { fetch: apiFetch } = yield* makeApiHandler
 					const created = yield* request(apiFetch, "POST", "/v1/memory_stores", {
 						name: "Notes",
 						description: "Shared notes",
@@ -463,33 +440,14 @@ describe("Memory stores", () => {
 		}
 	})
 
-	it("answers with the current memory when a later write lands before the read", async () => {
+	it("returns each committed memory write immediately and reflects later writes on read", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const views = yield* MemoryView
-					let other: (() => Effect.Effect<unknown>) | undefined
-					const racing = {
-						...views,
-						get: (
-							ref: Parameters<typeof views.get>[0],
-							options?: Parameters<typeof views.get>[1],
-						) =>
-							Effect.gen(function* () {
-								const before = other
-								if (before !== undefined && options?.atLeast !== undefined) {
-									other = undefined
-									yield* before()
-								}
-								return yield* views.get(ref, options)
-							}),
-					} as unknown as typeof views
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(MemoryView, racing),
-					)
+					const { fetch: apiFetch } = yield* makeApiHandler
 					const store = yield* json<StoreBody>(
 						yield* request(apiFetch, "POST", "/v1/memory_stores", { name: "Notes" }),
 					)
@@ -500,10 +458,12 @@ describe("Memory stores", () => {
 						}),
 					)
 					const path = `/v1/memory_stores/${store.id}/memories/${created.id}`
-					other = () => request(apiFetch, "POST", path, { content: "Writer B." })
-					const answer = yield* request(apiFetch, "POST", path, { content: "Writer A." })
-					expect(answer.status).toBe(200)
-					expect(yield* json(answer)).toMatchObject({ content: "Writer B.", version: 3 })
+					const answerA = yield* request(apiFetch, "POST", path, { content: "Writer A." })
+					expect(answerA.status).toBe(200)
+					expect(yield* json(answerA)).toMatchObject({ content: "Writer A.", version: 2 })
+					const answerB = yield* request(apiFetch, "POST", path, { content: "Writer B." })
+					expect(answerB.status).toBe(200)
+					expect(yield* json(answerB)).toMatchObject({ content: "Writer B.", version: 3 })
 					const now = yield* json<MemoryBody>(yield* request(apiFetch, "GET", path))
 					expect([now.content, now.version]).toEqual(["Writer B.", 3])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
@@ -513,33 +473,14 @@ describe("Memory stores", () => {
 		}
 	})
 
-	it("answers 404 when a delete lands before the read after a write", async () => {
+	it("answers 404 after a memory is deleted", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const views = yield* MemoryView
-					let other: (() => Effect.Effect<unknown>) | undefined
-					const racing = {
-						...views,
-						get: (
-							ref: Parameters<typeof views.get>[0],
-							options?: Parameters<typeof views.get>[1],
-						) =>
-							Effect.gen(function* () {
-								const before = other
-								if (before !== undefined && options?.atLeast !== undefined) {
-									other = undefined
-									yield* before()
-								}
-								return yield* views.get(ref, options)
-							}),
-					} as unknown as typeof views
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(MemoryView, racing),
-					)
+					const { fetch: apiFetch } = yield* makeApiHandler
 					const store = yield* json<StoreBody>(
 						yield* request(apiFetch, "POST", "/v1/memory_stores", { name: "Notes" }),
 					)
@@ -550,9 +491,10 @@ describe("Memory stores", () => {
 						}),
 					)
 					const path = `/v1/memory_stores/${store.id}/memories/${created.id}`
-					other = () => request(apiFetch, "DELETE", path)
-					const answer = yield* request(apiFetch, "POST", path, { content: "Writer A." })
-					expect(answer.status).toBe(404)
+					expect((yield* request(apiFetch, "DELETE", path)).status).toBe(200)
+					expect((yield* request(apiFetch, "POST", path, { content: "Writer A." })).status).toBe(
+						404,
+					)
 					expect((yield* request(apiFetch, "GET", path)).status).toBe(404)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
@@ -561,7 +503,7 @@ describe("Memory stores", () => {
 		}
 	})
 
-	it("distinguishes a busy mounted memory from absence in reads, stats and listings", async () => {
+	it("reads, stats, ranges and lists mounted memories with single owner reads and tight buffers", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -593,69 +535,48 @@ describe("Memory stores", () => {
 						path: "/large.md",
 						content: large,
 					})
-					let lag = true
 					const contentBytes: Array<number> = []
 					const encoder = new TextEncoder()
 					let ownerReads = 0
-					const memories = yield* Memory
-					const views = yield* MemoryView
-					const index = yield* MemoryIndex
+					const tenants = yield* TenantClient
 					const access = yield* SessionMemoryAccess.pipe(
-						Effect.provideService(Memory, {
-							...memories,
-							get: (id) =>
-								Effect.suspend(() => {
-									ownerReads++
-									return memories.get(id)
-								}),
-						}),
-						Effect.provideService(MemoryView, {
-							...views,
-							waitFor: (ref, where, options) =>
-								lag
-									? Effect.fail(new WaitTimeout({ view: "MemoryView", key: ref.id }))
-									: views.waitFor(ref, where, options).pipe(
-											Effect.tap((snapshot) =>
-												Effect.sync(() => {
-													if (snapshot !== null) {
-														contentBytes.push(encoder.encode(snapshot.content).length)
-													}
-												}),
-											),
-										),
-						}),
-						Effect.provideService(MemoryIndex, {
-							...index,
-							waitFor: (ref, where, options) =>
-								lag
-									? Effect.fail(new WaitTimeout({ view: "MemoryIndex", key: ref.id }))
-									: index.waitFor(ref, where, options),
+						Effect.provideService(TenantClient, {
+							...tenants,
+							forTenant: (workspaceId) => {
+								const inner = tenants.forTenant(workspaceId)
+								return {
+									...inner,
+									getMemoryV2: (storeId, memoryId) =>
+										Effect.suspend(() => {
+											ownerReads++
+											return inner.getMemoryV2(storeId, memoryId).pipe(
+												Effect.tap((record) =>
+													Effect.sync(() => {
+														if (record !== null && record.status === "present") {
+															contentBytes.push(encoder.encode(record.content).length)
+														}
+													}),
+												),
+											)
+										}),
+								}
+							},
 						}),
 					)
 					const [mount] = yield* access.memoryMounts(session.id)
 					if (mount === undefined) {
 						throw new Error("Expected an attached store")
 					}
-					expect(yield* access.memoryList(session.id, mount.name, [])).toBe("busy")
-					expect(yield* access.memoryRead(session.id, mount.name, "/report.md")).toBe("busy")
-					expect(yield* access.memoryStat(session.id, mount.name, "/report.md")).toBe("busy")
+					const lastByte = { offset: MAX_MEMORY_CONTENT_BYTES - 1, length: 1 }
 					expect(yield* access.memoryRead(session.id, mount.name, "/missing")).toBeNull()
 					expect(yield* access.memoryStat(session.id, mount.name, "/missing")).toBeNull()
-					const lastByte = { offset: MAX_MEMORY_CONTENT_BYTES - 1, length: 1 }
-					expect(
-						yield* access.memoryReadRange(session.id, mount.name, "/large.md", {
-							offset: MAX_MEMORY_CONTENT_BYTES + 1,
-							length: 1,
-						}),
-					).toBe("busy")
 					expect(
 						yield* access.memoryReadRange(session.id, mount.name, "/missing", lastByte),
 					).toBeNull()
 					expect(contentBytes).toEqual([])
-					lag = false
 					expect(yield* access.memoryList(session.id, mount.name, [])).toMatchObject([
-						{ path: "/report.md", size: 3 },
 						{ path: "/large.md", size: MAX_MEMORY_CONTENT_BYTES },
+						{ path: "/report.md", size: 3 },
 					])
 					const verified = [
 						{ file: "/report.md", content: "雪", size: 3 },
@@ -697,7 +618,7 @@ describe("Memory stores", () => {
 		}
 	})
 
-	it("waits for distinct Memory receipts in one bounded index read", async () => {
+	it("returns distinct updated memories immediately in currentIndex", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -727,53 +648,8 @@ describe("Memory stores", () => {
 						stream: `Memory/${id}`,
 						version,
 					}))
-					const internals = yield* Model.Internals
-					const name = MemoryIndex.viewName
-					const projection = internals.views.get(name)
-					if (projection === undefined) {
-						throw new Error("Expected the hosted Memory index.")
-					}
-					const started = yield* Deferred.make<void>()
-					const release = yield* Deferred.make<void>()
-					let snapshots = 0
-					const access = yield* MemoryAccess.pipe(
-						Effect.provideService(Model.Internals, {
-							...internals,
-							views: new Map(internals.views).set(name, {
-								...projection,
-								changes: (key) =>
-									Stream.make(false, true).pipe(
-										Stream.mapEffect((ready) =>
-											Effect.gen(function* () {
-												if (ready) {
-													yield* Deferred.succeed(started, undefined)
-													yield* Deferred.await(release)
-												}
-												const snapshot = yield* projection.read(key)
-												snapshots += 1
-												return ready
-													? snapshot
-													: {
-															...snapshot,
-															checkpoints: {
-																...snapshot.checkpoints,
-																[`Memory/${update.id}`]: update.version - 1,
-															},
-														}
-											}),
-										),
-									),
-							}),
-						}),
-					)
-					const listing = yield* Effect.forkScoped(
-						access.currentIndex(MemoryStoreId.make(store.id), after),
-					)
-					yield* Deferred.await(started)
-					expect(snapshots).toBe(1)
-					yield* Deferred.succeed(release, undefined)
-					const result = yield* Fiber.join(listing)
-					expect(snapshots).toBe(2)
+					const access = yield* MemoryAccess
+					const result = yield* access.currentIndex(MemoryStoreId.make(store.id), after)
 					expect(result.entries).toMatchObject([
 						{ path: "/first", content_size_bytes: 8 },
 						{ path: "/second", content_size_bytes: 7 },
@@ -785,28 +661,14 @@ describe("Memory stores", () => {
 		}
 	})
 
-	it("answers with the written memory while the store's listing catches up", async () => {
+	it("answers with the written memory immediately without waiting for a separate listing", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const index = yield* MemoryIndex
-					let lagging = false
-					const slow = {
-						...index,
-						get: (
-							ref: Parameters<typeof index.get>[0],
-							options?: Parameters<typeof index.get>[1],
-						) =>
-							lagging && options?.atLeast !== undefined
-								? Effect.fail({ _tag: "ConsistencyTimeout" })
-								: index.get(ref, options),
-					} as unknown as typeof index
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(MemoryIndex, slow),
-					)
+					const { fetch: apiFetch } = yield* makeApiHandler
 					const store = yield* json<StoreBody>(
 						yield* request(apiFetch, "POST", "/v1/memory_stores", { name: "Notes" }),
 					)
@@ -817,7 +679,6 @@ describe("Memory stores", () => {
 						}),
 					)
 					const path = `/v1/memory_stores/${store.id}/memories/${created.id}`
-					lagging = true
 					const answer = yield* request(apiFetch, "POST", path, { content: "Two." })
 					expect(answer.status).toBe(200)
 					expect(yield* json(answer)).toMatchObject({ content: "Two.", version: 2 })
@@ -1113,21 +974,20 @@ describe("Memory stores in a session", () => {
 						(yield* request(apiFetch, "DELETE", `/v1/memory_stores/${deleted.id}`)).status,
 					).toBe(200)
 
-					const owner = yield* MemoryStore
+					const tenants = yield* TenantClient
 					const reads: Array<string> = []
-					const withOwner = (get: (id: MemoryStoreId) => ReturnType<typeof owner.get>) =>
+					const withOwner = (get: (id: string) => ReturnType<typeof tenants.getMemoryStoreById>) =>
 						SessionMemoryAccess.pipe(
-							Effect.provideService(MemoryStore, {
-								...owner,
-								get: (target) =>
+							Effect.provideService(TenantClient, {
+								...tenants,
+								getMemoryStoreById: (id) =>
 									Effect.suspend(() => {
-										const id = typeof target === "string" ? target : target.id
 										reads.push(id)
 										return get(id)
 									}),
 							}),
 						)
-					const normal = yield* withOwner((id) => owner.get(id))
+					const normal = yield* withOwner((id) => tenants.getMemoryStoreById(id))
 					expect(yield* normal.memoryMounts(empty.id)).toEqual([])
 					expect(reads).toEqual([])
 					expect(yield* normal.memoryMounts(single.id)).toEqual([
@@ -1137,7 +997,7 @@ describe("Memory stores in a session", () => {
 
 					const failure = new Error("Memory Store owner unavailable.")
 					const unavailable = yield* withOwner((id) =>
-						id === archived.id ? Effect.die(failure) : owner.get(id),
+						id === archived.id ? Effect.die(failure) : tenants.getMemoryStoreById(id),
 					)
 					const outcome = yield* Effect.exit(unavailable.memoryMounts(full.id))
 					expect(outcome._tag === "Failure" && Cause.squash(outcome.cause)).toBe(failure)
@@ -1168,7 +1028,7 @@ describe("Memory stores in a session", () => {
 								yield* Deferred.succeed(allStarted, undefined)
 							}
 							return yield* Deferred.await(gate.release).pipe(
-								Effect.andThen(owner.get(id)),
+								Effect.andThen(tenants.getMemoryStoreById(id)),
 								Effect.tap(() => {
 									completed.push(id)
 									return Deferred.succeed(gate.finished, undefined)

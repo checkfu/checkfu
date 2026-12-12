@@ -6,18 +6,10 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import { text } from "node:stream/consumers"
 import { pipeline } from "node:stream/promises"
-import { setTimeout as delay } from "node:timers/promises"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
-import {
-	adaptAnthropicToolCall,
-	adaptOpenAIToolCall,
-	readVendorRequest,
-	vendorToolAnswer,
-} from "./HarnessProductMessages.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { TEST_CUSTOM_API_KEY, startAlchemyDev, stripAnsi, userMessage } from "./WorkerdStack.ts"
 
@@ -27,9 +19,6 @@ const startProviderWorker = (
 	harnesses?: {
 		readonly custodyUrl: string
 		readonly fallbackMessagesUrl: string
-		readonly customHarness: Awaited<
-			ReturnType<typeof startScriptedCustomHarnessServer>
-		>["registration"]
 	},
 ) =>
 	startAlchemyDev(baseUrl, baseUrl, undefined, {
@@ -41,7 +30,6 @@ const startProviderWorker = (
 					anthropicBaseUrl: harnesses.fallbackMessagesUrl,
 					openRouterBaseUrl: harnesses.fallbackMessagesUrl,
 					compatibleGatewayBaseUrl: harnesses.fallbackMessagesUrl,
-					customHarness: harnesses.customHarness,
 				}),
 		...(signal === undefined ? {} : { signal }),
 		fixture: {
@@ -137,34 +125,11 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 	}
 }
 
-const deepSeekWireModel = "deepseek/deepseek-v4.1-flash"
-const openRouterModel = `openrouter/${deepSeekWireModel}`
-const reportedDeepSeekCost = 15
+const openRouterModel = "openrouter/openai/gpt-4o-mini"
+const anthropicWireModel = "claude-sonnet-4-6"
+const anthropicModel = `anthropic/${anthropicWireModel}`
 const credentialHarnesses = {
 	pi: { provider: "openai", model: "gpt-4o-mini", endpoint: openAIEndpoint },
-	codex: { provider: "openai", model: "gpt-5.4", endpoint: openAIEndpoint },
-	custom: { provider: "openai", model: "checkfu/openai/gpt-4o-mini", endpoint: openAIEndpoint },
-	opencode: {
-		provider: "anthropic",
-		model: "anthropic/claude-sonnet-5-5",
-		endpoint: anthropicEndpoint,
-	},
-	"claude-code": {
-		provider: "anthropic",
-		model: "anthropic/claude-sonnet-4-6",
-		endpoint: anthropicEndpoint,
-	},
-	deepseek: {
-		provider: "openrouter",
-		model: openRouterModel,
-		endpoint: openRouterMessagesEndpoint,
-	},
-	antigravity: { provider: "openrouter", model: openRouterModel, endpoint: openRouterChatEndpoint },
-	"grok-build": {
-		provider: "openrouter",
-		model: openRouterModel,
-		endpoint: openRouterChatEndpoint,
-	},
 } satisfies Record<
 	AgentHarness,
 	{
@@ -191,9 +156,6 @@ const saveProviderCredential = async (
 }
 
 const credentialReply = "The saved credential was used."
-const customModelTool = "checkfu_generate_text"
-const customModelCall = "saved-key"
-const budgetFollowUpModelCall = "budget-follow-up-model"
 const budgetWritePrompt = (harness: AgentHarness) => `Write the budget report for ${harness}.`
 const budgetContinuePrompt = (harness: AgentHarness) =>
 	`Continue after raising the budget for ${harness}.`
@@ -207,10 +169,7 @@ const budgetWrite = {
 }
 const includesBudgetWrite = (contains: (prompt: string) => boolean) =>
 	AGENT_HARNESSES.some(
-		(harness) =>
-			harness !== "custom" &&
-			contains(budgetWritePrompt(harness)) &&
-			!contains(budgetContinuePrompt(harness)),
+		(harness) => contains(budgetWritePrompt(harness)) && !contains(budgetContinuePrompt(harness)),
 	)
 const configuredGatewayPrompt = (harness: AgentHarness) =>
 	`Confirm the configured gateway route for ${harness}.`
@@ -377,7 +336,6 @@ describe("Agent model credentials through public clients", () => {
 	let provider: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>> | undefined
 	let messages: Awaited<ReturnType<typeof startScriptedMessagesServer>> | undefined
 	let custody: Awaited<ReturnType<typeof startCustodyProxy>> | undefined
-	let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>> | undefined
 	let worker: Awaited<ReturnType<typeof startProviderWorker>> | undefined
 	let environmentId: string | undefined
 
@@ -388,137 +346,40 @@ describe("Agent model credentials through public clients", () => {
 				includesBudgetWrite((prompt) => request.userTexts.includes(prompt)) &&
 				!JSON.stringify(request.body.input).includes(budgetWrite.id)
 			) {
-				const codex = request.model === "gpt-5.4"
-				const adapted = adaptOpenAIToolCall(
-					request,
-					budgetWrite.tool,
-					budgetWrite.input,
-					codex,
-					codex,
-				)
-				if (adapted === undefined) {
+				if (!request.toolNames.includes(budgetWrite.tool)) {
 					throw new Error("The model was not offered the workspace write tool.")
 				}
 				return {
 					kind: "tool_call",
-					name: adapted.tool,
+					name: budgetWrite.tool,
 					callId: budgetWrite.id,
-					arguments: adapted.input,
+					arguments: budgetWrite.input,
 				}
 			}
 			return { kind: "reply", text: `Echo: ${request.lastUserText}` }
 		})
 		messages = await startScriptedMessagesServer(({ model, path, body }) => {
 			if (
-				model === deepSeekWireModel &&
-				path === "/api/v1/messages" &&
+				model === anthropicWireModel &&
+				path === "/v1/messages" &&
 				body.includes(unpricedPrompt) &&
 				!body.includes(resumeAfterUnpricedPrompt)
 			) {
 				return { text: credentialReply, usageFrames: { start: {}, delta: {} } }
 			}
-			const usage =
-				model === deepSeekWireModel && path?.endsWith("/messages") === true
-					? {
-							usageFrames: {
-								start: {
-									input_tokens: 19,
-									output_tokens: 0,
-									cache_read_input_tokens: 0,
-									cache_creation_input_tokens: 0,
-								},
-								delta: {
-									input_tokens: 19,
-									output_tokens: 7,
-									cost: reportedDeepSeekCost / 1_000_000,
-								},
-							},
-						}
-					: {}
-			if (path?.endsWith("/chat/completions")) {
-				const request = readVendorRequest(body)
-				if (
-					request !== undefined &&
-					includesBudgetWrite((prompt) => request.prompt.task === prompt) &&
-					request.prompt.completed_tool_calls.length === 0 &&
-					!request.liveById.has(budgetWrite.id)
-				) {
-					return vendorToolAnswer(request, budgetWrite)
-				}
-			} else if (
+			if (
+				path?.endsWith("/messages") === true &&
 				includesBudgetWrite((prompt) => body.includes(prompt)) &&
 				!body.includes(budgetWrite.id)
 			) {
-				const native = model === credentialHarnesses["claude-code"].model.slice("anthropic/".length)
-				const adapted = adaptAnthropicToolCall(body, budgetWrite.tool, budgetWrite.input, native)
-				if (adapted === undefined) {
-					throw new Error("The model was not offered the workspace write tool.")
-				}
-				return { ...budgetWrite, ...usage, tool: adapted.tool, input: adapted.input }
+				return { ...budgetWrite }
 			}
-			return {
-				text: credentialReply,
-				...usage,
-				...(body.includes(configuredGatewayPrompt("antigravity"))
-					? { waitForChatUsage: delay(3000) }
-					: {}),
-			}
+			return { text: credentialReply }
 		})
 		custody = await startCustodyProxy(provider.baseUrl, messages.baseUrl)
-		custom = await startScriptedCustomHarnessServer((request) => {
-			if (!request.tools.some(({ name }) => name === customModelTool)) {
-				return { version: 1, type: "error" }
-			}
-			const result = request.tool_results.find(({ id }) => id === customModelCall)
-			if (
-				request.input === budgetWritePrompt("custom") &&
-				result !== undefined &&
-				!result.is_error
-			) {
-				const written = request.tool_results.find(({ id }) => id === budgetWrite.id)
-				if (written === undefined) {
-					return {
-						version: 1,
-						type: "tool_call",
-						id: budgetWrite.id,
-						name: budgetWrite.tool,
-						arguments: budgetWrite.input,
-					}
-				}
-				if (written.is_error) {
-					return { version: 1, type: "error" }
-				}
-				if (request.tool_results.some(({ id }) => id === budgetFollowUpModelCall)) {
-					return {
-						version: 1,
-						type: "reply",
-						text: "The custom harness received the final tool result.",
-					}
-				}
-				return {
-					version: 1,
-					type: "tool_call",
-					id: budgetFollowUpModelCall,
-					name: customModelTool,
-					arguments: { prompt: "Confirm the file was saved." },
-				}
-			}
-			return result === undefined
-				? {
-						version: 1,
-						type: "tool_call",
-						id: customModelCall,
-						name: customModelTool,
-						arguments: { prompt: request.input },
-					}
-				: result.is_error
-					? { version: 1, type: "error" }
-					: { version: 1, type: "reply", text: result.text }
-		})
 		worker = await startProviderWorker(provider.baseUrl, undefined, {
 			custodyUrl: custody.url,
 			fallbackMessagesUrl: messages.baseUrl,
-			customHarness: custom.registration,
 		})
 		const baseUrl = worker.baseUrl
 		const api = piSessionHelpers({
@@ -537,7 +398,6 @@ describe("Agent model credentials through public clients", () => {
 		} finally {
 			await Promise.all([
 				custody?.close(),
-				custom?.close(),
 				provider?.close(),
 				messages?.close(),
 				installed?.close(),
@@ -545,21 +405,12 @@ describe("Agent model credentials through public clients", () => {
 		}
 	}, 30_000)
 
-	it.for([
-		{ harness: "codex", model: "openrouter/openai/gpt-5.4", endpoint: openRouterResponsesEndpoint },
-		{
-			harness: "claude-code",
-			model: "openrouter/anthropic/claude-sonnet-4.6",
-			endpoint: openRouterMessagesEndpoint,
-		},
-		{ harness: "antigravity", model: openRouterModel, endpoint: openRouterChatEndpoint },
-		{ harness: "grok-build", model: openRouterModel, endpoint: openRouterChatEndpoint },
-	] as const)(
+	it.for([{ harness: "pi", model: openRouterModel, endpoint: openRouterChatEndpoint }] as const)(
 		"reports one rejected provider credential without retrying the $harness request",
 		{ timeout: 150_000, tags: ["acceptance"] },
-		async ({ harness, model, endpoint }, { task, signal, onTestFinished }) => {
+		async ({ harness, model, endpoint }, { signal, onTestFinished }) => {
 			if (!worker || !environmentId || !custody || !installed) {
-				throw new Error("The native provider credential fixture did not start.")
+				throw new Error("The provider credential fixture did not start.")
 			}
 			const baseUrl = worker.baseUrl
 			const api = piSessionHelpers({
@@ -584,8 +435,7 @@ describe("Agent model credentials through public clients", () => {
 			const clients = await installed.connect(baseUrl, agent.id, environmentId, signal)
 			const session = await clients.sdk.create([])
 			const prompt = `Try the rejected credential for ${harness}.`
-			const writer = harness === "codex" || harness === "grok-build" ? clients.yaml : clients.cli
-			await writer.send(session.id, prompt)
+			await clients.cli.send(session.id, prompt)
 			await api.waitForSession(
 				session.id,
 				(state) => state.status === "idle" && state.turn === 1,
@@ -864,9 +714,6 @@ describe("Agent model credentials through public clients", () => {
 								provider: providerId,
 								status: "settled",
 								turn,
-								...(harness === "deepseek"
-									? { cost: { type: "provider_reported", micro_usd: reportedDeepSeekCost } }
-									: {}),
 							},
 						],
 					})
@@ -892,19 +739,6 @@ describe("Agent model credentials through public clients", () => {
 			)
 			await expect.poll(spent, { timeout: 30_000 }).toBeGreaterThanOrEqual(cap)
 			expectDispatch(1, writePrompt)
-			if (harness === "custom") {
-				const completed = custom?.calls
-					.filter(({ input }) => input === writePrompt)
-					.map(({ tool_results }) => tool_results.map(({ id, is_error }) => [id, is_error]))
-				const managed = [[customModelCall, false]]
-				const written = [...managed, [budgetWrite.id, false]]
-				expect(completed).toEqual([
-					[],
-					managed,
-					written,
-					[...written, [budgetFollowUpModelCall, true]],
-				])
-			}
 			const output = await api.outputsAt(session.id, 4)
 			expect(output.turn).toBe(4)
 			expect(output.files.map(({ origin }) => origin.path)).toEqual([budgetFile])
@@ -957,9 +791,8 @@ describe("Agent model credentials through public clients", () => {
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const { provider: providerId, model, endpoint } = credentialHarnesses.deepseek
 			const { id: credentialId, path: credentialPath } = await saveProviderCredential(api, {
-				provider: providerId,
+				provider: "anthropic",
 				display_name: "Unpriced request fixture",
 				key: "unpriced-fixture",
 			})
@@ -968,8 +801,8 @@ describe("Agent model credentials through public clients", () => {
 			})
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list cost check",
-				harness: "deepseek",
-				model: { id: model, provider_credential_id: credentialId },
+				harness: "pi",
+				model: { id: anthropicModel, provider_credential_id: credentialId },
 			})
 			const limit = 1_000_000
 			const session = await api.createResource("/v1/sessions", {
@@ -995,10 +828,10 @@ describe("Agent model credentials through public clients", () => {
 				const routedRequests = routed.slice(before.routed)
 				const messageRequests = upstream.slice(before.messages)
 				expect(routedRequests.map(({ url }) => url?.split("?")[0])).toEqual(
-					prompts.map(() => endpoint),
+					prompts.map(() => anthropicEndpoint),
 				)
 				expect(messageRequests.map(({ model }) => model)).toEqual(
-					prompts.map(() => deepSeekWireModel),
+					prompts.map(() => anthropicWireModel),
 				)
 				for (const [index, prompt] of prompts.entries()) {
 					expect(routedRequests[index]?.body).toContain(prompt)
@@ -1065,7 +898,6 @@ describe("Agent model credentials through public clients", () => {
 						{
 							turn: 3,
 							status: "settled",
-							cost: { type: "provider_reported", micro_usd: reportedDeepSeekCost },
 						},
 					],
 				},
@@ -1075,20 +907,8 @@ describe("Agent model credentials through public clients", () => {
 	)
 
 	const responses = { model: "custom-local/openai/gpt-5.4", path: "/v1/responses" }
-	const messagesRoute = {
-		model: "fixture-messages/anthropic/claude-sonnet-4.6",
-		path: "/v1/messages",
-	}
-	const chat = { model: "fixture-completions/openai/gpt-4o-mini", path: "/api/v1/chat/completions" }
 	const configuredGatewayHarnesses = {
 		pi: responses,
-		codex: responses,
-		"claude-code": messagesRoute,
-		opencode: messagesRoute,
-		antigravity: chat,
-		"grok-build": chat,
-		deepseek: { ...messagesRoute, model: "fixture-messages/deepseek/deepseek-v4.1-flash" },
-		custom: { ...chat, model: `checkfu/${chat.model}` },
 	} satisfies Record<AgentHarness, { model: string; path: string }>
 
 	it.for(AGENT_HARNESSES.map((harness) => ({ harness, ...configuredGatewayHarnesses[harness] })))(
@@ -1174,28 +994,10 @@ describe("Agent model credentials through public clients", () => {
 		},
 	)
 
-	it.for([
-		{ harness: "pi", model: openRouterModel, endpoint: openRouterChatEndpoint },
-		{ harness: "codex", model: "openrouter/openai/gpt-5.4", endpoint: openRouterResponsesEndpoint },
-		{
-			harness: "claude-code",
-			model: "openrouter/anthropic/claude-sonnet-4.6",
-			endpoint: openRouterMessagesEndpoint,
-		},
-		{
-			harness: "opencode",
-			model: "openrouter/anthropic/claude-sonnet-4.6",
-			endpoint: openRouterMessagesEndpoint,
-		},
-		{
-			harness: "custom",
-			model: "checkfu/openrouter/openai/gpt-4o-mini",
-			endpoint: openRouterChatEndpoint,
-		},
-	] as const)(
+	it.for([{ harness: "pi", model: openRouterModel, endpoint: openRouterChatEndpoint }] as const)(
 		"sends a saved OpenRouter credential over the native provider protocol for $harness",
 		{ timeout: 150_000, tags: ["acceptance"] },
-		async ({ harness, model, endpoint }, { task, onTestFinished }) => {
+		async ({ harness, model, endpoint }, { onTestFinished }) => {
 			if (worker === undefined || custody === undefined || environmentId === undefined) {
 				throw new Error("The OpenRouter compatibility fixture did not start.")
 			}
@@ -1225,9 +1027,7 @@ describe("Agent model credentials through public clients", () => {
 			})
 			const prompt = `Confirm ${harness}'s saved gateway route.`
 			const prior = custody.calls.length
-			expect(await api.replyAfterTurn(session.id, prompt, 1)).toBe(
-				harness === "codex" ? `Echo: ${prompt}` : credentialReply,
-			)
+			expect(await api.replyAfterTurn(session.id, prompt, 1)).toBe(credentialReply)
 			expect(
 				custody.calls.slice(prior).map(({ url, authorization, apiKey, body }) => ({
 					url: url?.split("?")[0],
@@ -1257,19 +1057,19 @@ describe("Agent model credentials through public clients", () => {
 			configuration: credentialHarnesses[harness],
 		})),
 		{
-			harness: "deepseek" as const,
-			clause: "deepseek-direct",
+			harness: "pi" as const,
+			clause: "pi-anthropic",
 			configuration: {
-				provider: "deepseek" as const,
-				model: "deepseek-flash",
-				endpoint: deepSeekEndpoint,
+				provider: "anthropic" as const,
+				model: anthropicModel,
+				endpoint: anthropicEndpoint,
 			},
 		},
 	])(
 		"uses a saved model credential and refuses its revoked key using $clause",
 		{ timeout: 150_000, tags: ["acceptance"] },
-		async ({ harness, clause, configuration }, { task, signal }) => {
-			if (!worker || !environmentId || !custody || !provider || !messages || !custom) {
+		async ({ harness, clause, configuration }, { signal }) => {
+			if (!worker || !environmentId || !custody || !provider || !messages) {
 				throw new Error("The harness model credential fixture did not start")
 			}
 			const baseUrl = worker.baseUrl
@@ -1278,14 +1078,14 @@ describe("Agent model credentials through public clients", () => {
 				agentId: () => "",
 				environmentId: () => "",
 			})
-			const key = `harness-vault-test-${harness}`
+			const key = `harness-vault-test-${clause}`
 			const { id, path: credentialPath } = await saveProviderCredential(api, {
 				provider: configuration.provider,
 				key,
 				display_name: "Harness credential",
 			})
 			const model = { id: configuration.model, provider_credential_id: id }
-			const agent = await api.createResource("/v1/agents", { name: harness, harness, model })
+			const agent = await api.createResource("/v1/agents", { name: clause, harness, model })
 			const session = await api.createResource("/v1/sessions", {
 				agent: agent.id,
 				environment_id: environmentId,
@@ -1304,7 +1104,7 @@ describe("Agent model credentials through public clients", () => {
 				calls.length,
 			]
 			const firstPrompt = `Read the selected credential's note for ${clause}.`
-			const secondPrompt = "Check the same note after selecting Codex."
+			const secondPrompt = "Check the same note after switching model."
 			const send = async (prompt: string, turn: number) => {
 				const posted = await api.apiJson(`${path}/events`, {
 					method: "POST",
@@ -1327,32 +1127,34 @@ describe("Agent model credentials through public clients", () => {
 			expect(await api.replyAfterTurn(session.id, firstPrompt, 1)).toBe(
 				configuration.provider === "openai" ? `Echo: ${firstPrompt}` : credentialReply,
 			)
-			const completed = harness === "pi" ? 2 : 1
-			if (harness === "pi") {
-				const select = (harness: AgentHarness, model: string) =>
-					api.apiJson(`${path}/runtime`, { method: "POST", body: { harness, model } })
-				expect((await select("claude-code", credentialHarnesses["claude-code"].model)).status).toBe(
-					400,
-				)
-				expect(await select("codex", credentialHarnesses.codex.model)).toMatchObject({
+			const switchesModel = configuration.provider === "openai"
+			const completed = switchesModel ? 2 : 1
+			if (switchesModel) {
+				const select = (selectedHarness: AgentHarness, selectedModel: string) =>
+					api.apiJson(`${path}/runtime`, {
+						method: "POST",
+						body: { harness: selectedHarness, model: selectedModel },
+					})
+				expect((await select("pi", anthropicModel)).status).toBe(400)
+				expect(await select("pi", "gpt-4o")).toMatchObject({
 					status: 200,
 					body: {
 						id: session.id,
 						agent: { id: agent.id, harness, model },
-						runtime: { harness: "codex", model: { id: credentialHarnesses.codex.model } },
+						runtime: { harness: "pi", model: { id: "gpt-4o" } },
 					},
 				})
 				expect(await api.replyAfterTurn(session.id, secondPrompt, 2)).toBe(`Echo: ${secondPrompt}`)
 			}
 			const dispatched = calls.slice(callsBefore)
-			const prompts = harness === "pi" ? [firstPrompt, secondPrompt] : [firstPrompt]
+			const prompts = switchesModel ? [firstPrompt, secondPrompt] : [firstPrompt]
 			expect(
 				dispatched.map(({ url, authorization, apiKey, body }, index) => {
 					const prompt = prompts[index]
 					return {
 						url: url?.split("?")[0],
 						isSelectedKey:
-							configuration.provider === "anthropic" || configuration.provider === "deepseek"
+							configuration.provider === "anthropic"
 								? apiKey === key && authorization === undefined
 								: authorization === `Bearer ${key}` && apiKey === undefined,
 						hasPrompt: prompt !== undefined && body.includes(prompt),
@@ -1390,12 +1192,6 @@ describe("Agent model credentials through public clients", () => {
 			const successfulCalls = calls.length
 			const successfulResponses = responses.length
 			const successfulMessages = messageCalls.length
-			const customSteps = custom.calls.length
-			if (harness === "custom") {
-				const steps = custom.calls.filter(({ input }) => input === firstPrompt)
-				expect(steps).toHaveLength(2)
-				expect(JSON.stringify(steps)).not.toContain(key)
-			}
 			expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
 			await send("Check the note once more.", completed + 1)
 			await expect
@@ -1410,7 +1206,6 @@ describe("Agent model credentials through public clients", () => {
 			expect(calls).toHaveLength(successfulCalls)
 			expect(responses).toHaveLength(successfulResponses)
 			expect(messageCalls).toHaveLength(successfulMessages)
-			expect(custom.calls).toHaveLength(customSteps)
 		},
 	)
 

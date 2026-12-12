@@ -1,14 +1,11 @@
-import * as Domain from "@alchemy.run/domain"
-import {
-	AutomationResourceNode,
-	ErrorMessage,
-	ErrorType,
-	ResourceId,
-	WorkspaceId,
-} from "@checkfu/sdk/Schemas"
+import { ErrorMessage, ErrorType } from "@checkfu/sdk/Schemas"
+import type { AutomationResourceNode, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
+import type * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { AutomationSessionPosition } from "./AutomationSessionCursors.aggregate.ts"
-import { AutomationId } from "./Automation.id.ts"
+import { AutomationSessionPosition } from "./AutomationTypes.ts"
+import type { AutomationId } from "./Automation.id.ts"
 
 export const WorkflowResourceResult = Schema.Struct({
 	exit: Schema.Literals(["out", "missing", "conflict", "none"]),
@@ -24,17 +21,21 @@ export const WorkflowResourceRefused = Schema.TaggedStruct("WorkflowResourceRefu
 })
 export type WorkflowResourceRefused = typeof WorkflowResourceRefused.Type
 
-export class WorkflowResources extends Domain.ExternalSystem("WorkflowResources", {
-	execute: {
-		args: {
-			workspace_id: WorkspaceId,
-			automation_id: AutomationId,
-			run_id: ResourceId,
-			step: Schema.String,
-			request: AutomationResourceNode,
-			position: Schema.optionalKey(AutomationSessionPosition),
-		},
-		success: WorkflowResourceResult.fields,
-		error: [WorkflowResourceRefused],
-	},
-}) {}
+export interface WorkflowResourcesService {
+	readonly execute: (args: {
+		readonly workspace_id: WorkspaceId
+		readonly automation_id: AutomationId
+		readonly run_id: string
+		readonly step: string
+		readonly request: AutomationResourceNode
+		readonly position?: AutomationSessionPosition
+	}) => Effect.Effect<WorkflowResourceResult, WorkflowResourceRefused>
+}
+
+export class WorkflowResources extends Context.Service<
+	WorkflowResources,
+	WorkflowResourcesService
+>()("@checkfu/domain/WorkflowResources") {
+	static readonly toLayer = <E, R>(impl: Effect.Effect<WorkflowResourcesService, E, R>) =>
+		Layer.effect(WorkflowResources, impl)
+}

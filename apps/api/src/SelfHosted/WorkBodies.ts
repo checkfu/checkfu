@@ -1,4 +1,4 @@
-import { DeleteFile, File, FileId } from "@checkfu/domain/File"
+import { FileId } from "@checkfu/domain/File"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -8,13 +8,14 @@ import type { FileStoreError } from "../Files/FileStore.ts"
 import { makeStoreFile } from "../Files/StoreFile.ts"
 import type { StoreFileOutcome } from "../Files/StoreFile.ts"
 import { idempotentId, randomId } from "../Http/HttpHelpers.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 
 export const WORK_BODY_SECONDS = 60 * 60
 
 const fileIdOf = (id: string) => FileId.make(id.slice(0, "file_".length + 32))
 
 export const makeWorkBodies = Effect.gen(function* () {
-	const files = yield* File
+	const tenants = yield* TenantClient
 	const store = yield* FileStore
 	const storeFile = yield* makeStoreFile
 	const digest = yield* Digest.Digest
@@ -37,8 +38,8 @@ export const makeWorkBodies = Effect.gen(function* () {
 		})
 
 	const held = (id: string) =>
-		Effect.map(files.get(FileId.make(id)), (state) =>
-			state.status === "ready" && state.internal ? state : null,
+		Effect.map(tenants.getFileById(id), (state) =>
+			state !== null && state.status === "ready" && state.internal ? state : null,
 		)
 
 	const open = (id: string) =>
@@ -53,12 +54,11 @@ export const makeWorkBodies = Effect.gen(function* () {
 
 	const drop = (id: string) =>
 		Effect.gen(function* () {
-			if ((yield* held(id)) === null) {
+			const state = yield* held(id)
+			if (state === null) {
 				return
 			}
-			yield* files
-				.send(new DeleteFile({ file_id: FileId.make(id) }))
-				.pipe(Effect.catchTag("FileNotFound", () => Effect.void))
+			yield* tenants.forTenant(state.workspace_id).deleteFile(id)
 			yield* store.purge(id)
 		})
 

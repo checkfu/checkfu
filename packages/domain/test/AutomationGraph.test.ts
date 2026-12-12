@@ -1,17 +1,10 @@
 import { describe, expect, it } from "@effect/vitest"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type { AutomationGraph, AutomationQuestion, AutomationRunStep } from "@checkfu/sdk/Schemas"
-import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import { DEFAULT_WORKSPACE_ID, MAX_AUTOMATION_DECISION_INPUT_BYTES } from "@checkfu/sdk/Schemas"
-import { AutomationId } from "../src/Automation/Automation.id.ts"
-import type { AutomationSnapshot } from "../src/Automation/AutomationView.view.ts"
+import { MAX_AUTOMATION_DECISION_INPUT_BYTES } from "@checkfu/sdk/Schemas"
 import type { AutomationEffects } from "../src/Automation/Graph.ts"
-import { evaluateAutomationRun } from "../src/Automation/AutomationRunExecution.ts"
-import { AutomationFired } from "../src/Automation/RunAutomation.command.ts"
-import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
-import { SessionId } from "../src/Session/Session.id.ts"
 import {
 	DEFAULT_GRAPH,
 	conditionHolds,
@@ -1053,75 +1046,6 @@ describe("automation graph", () => {
 			error_type: "prompt_too_long",
 		})
 	})
-
-	it.effect("decodes the delivery only when the selected graph path needs it", () =>
-		Effect.gen(function* () {
-			const automation = AutomationId.make("auto_graph_input")
-			const at = DateTime.makeUnsafe(0)
-			const state: AutomationSnapshot = {
-				id: automation,
-				type: "automation",
-				workspace_id: DEFAULT_WORKSPACE_ID,
-				name: "Review",
-				description: null,
-				metadata: EMPTY_RESOURCE_METADATA,
-				agent_id: "agent_fixture",
-				agent_version: 1,
-				environment_id: "env_fixture",
-				text: "Review the issue.",
-				schedule: null,
-				status: "active",
-				pause_reason: null,
-				runs: 1,
-				activation: 0,
-				revision: 1,
-				upcoming: [],
-				last_run_at: at,
-				created_at: at,
-				updated_at: at,
-				archived_at: null,
-				started_count: 0,
-				skipped_count: 0,
-			}
-			let reads = 0
-			const firing = new AutomationFired({
-				run: 1,
-				session_id: SessionId.make("sess_auto_graph_input_1"),
-				trigger: "manual",
-				scheduled_at: null,
-			})
-			const encodedBody = JSON.stringify(issue.body)
-			const event = Object.assign(firing, {
-				delivery: {
-					source: "github",
-					get body() {
-						reads += 1
-						return encodedBody
-					},
-				},
-			})
-			const run = { source: { id: automation }, state, event }
-			expect((yield* evaluateAutomationRun(run, answering([0.93]))).kind).toBe("agent")
-			expect(reads).toBe(0)
-
-			const graph = encodeGraph(gated)
-			if (graph === undefined) {
-				return yield* Effect.die(new Error("The graph fixture could not be encoded."))
-			}
-			const prompted: Array<string> = []
-			const routed = yield* evaluateAutomationRun(
-				{ ...run, state: { ...state, graph } },
-				({ state }) =>
-					Effect.sync(() => {
-						prompted.push(state)
-						return { probabilities: [0.93] }
-					}),
-			)
-			expect(routed.steps.map(({ exit }) => exit)).toEqual(["case_1", "yes", null])
-			expect(prompted).toEqual(["Crash on launch"])
-			expect(reads).toBe(1)
-		}),
-	)
 
 	it("reads the default graph as the automation's agent alone", () => {
 		expect(graphProblems(DEFAULT_GRAPH)).toEqual([])

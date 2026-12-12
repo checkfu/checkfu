@@ -7,6 +7,7 @@ import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { makeAutomationRunStore } from "./AutomationStore.ts"
 import type {
+	AutomationRunDetailsRecord,
 	AutomationRunMeta,
 	AutomationRunStore,
 	RunStepRecord,
@@ -60,6 +61,10 @@ export type AutomationRunObjectShape = {
 		outputsJson: string,
 		error?: string | null,
 	) => Effect.Effect<void>
+	readonly getDetails: () => Effect.Effect<AutomationRunDetailsRecord>
+	readonly patchDetails: (
+		patch: Partial<AutomationRunDetailsRecord>,
+	) => Effect.Effect<AutomationRunDetailsRecord>
 	readonly erase: () => Effect.Effect<void>
 }
 
@@ -165,6 +170,8 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					store().finishRun(status, outputsJson, error)
 					await alarms().cancel(RUN_RECOVERY_JOB_ID)
 				}),
+			getDetails: () => Effect.sync(() => store().getDetails()),
+			patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
 			erase: () =>
 				Effect.promise(async () => {
 					store().eraseAll()

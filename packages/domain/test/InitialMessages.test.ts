@@ -1,7 +1,6 @@
 import { MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
 import { expect, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
-import { SessionCreated } from "../src/Session/CreateSession.command.ts"
 import {
 	InitialMessages,
 	decodeInitialMessageImages,
@@ -44,23 +43,6 @@ it("validates the text, count and UTF-8 bytes of queued messages", () => {
 	const oversized = batch([...wide, `${last}a`])
 	expect(initialMessagesBytes(oversized.messages)).toBe(MAX_SESSION_INITIAL_MESSAGES_BYTES + 1)
 	expect(validBatch(oversized)).toBe(false)
-})
-
-it("decodes Session creation events with and without queued messages", () => {
-	const decode = Schema.decodeUnknownSync(SessionCreated)
-	const created = {
-		_tag: "session.created",
-		agent_id: "agent_saved",
-		agent_version: 1,
-		environment_id: "env_saved",
-		title: null,
-		resources: [],
-		vault_ids: [],
-		metadata: "{}",
-	}
-	const pending = batch(["first", "second"])
-	expect(decode(created).initial_messages).toBeUndefined()
-	expect(decode({ ...created, initial_messages: pending }).initial_messages).toEqual(pending)
 })
 
 it("keeps each queued message's images beside its text", () => {

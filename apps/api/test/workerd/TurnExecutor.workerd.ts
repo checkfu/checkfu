@@ -1,14 +1,9 @@
 import { ModelUsage } from "@checkfu/sdk/Schemas"
-import { CustomHarnessRequest } from "@checkfu/sdk/CustomHarness"
-import type { CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { once } from "node:events"
-import { createServer } from "node:http"
-import { text as requestText } from "node:stream/consumers"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { HarnessCallFailed } from "../../src/HarnessCall.ts"
-import { HarnessTurnOutcome } from "@checkfu/harnesses/session-protocol"
+import { HarnessTurnOutcome } from "@checkfu/pi/session-protocol"
 import {
 	seenInMessages,
 	turnExecutorLifecycleContract,
@@ -17,14 +12,8 @@ import {
 } from "../TurnExecutorContract.ts"
 import type { TurnExecutorService } from "../../src/Harness/TurnExecutor.ts"
 import type { ExecutorFactory, ModelMove, ModelScript, Seen } from "../TurnExecutorContract.ts"
-import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
-import {
-	aliasOf,
-	modelToolName,
-	readVendorRequest,
-	vendorToolAnswer,
-} from "./HarnessProductMessages.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import type { TurnProbe } from "./TurnExecutorFixture.ts"
 import { apiAt, startAlchemyDev } from "./WorkerdStack.ts"
@@ -35,27 +24,14 @@ const fixture = {
 	worker: "TurnExecutorTestWorker",
 }
 
-const customModel = {
-	harness: "custom",
-	provider: "custom",
-	modelId: "fixture-custom-model",
-} as const
-const codexModel = { harness: "codex", provider: "openai", modelId: "gpt-5.4" } as const
-const claudeModel = {
-	harness: "claude-code",
+const piOpenAIModel = { harness: "pi", provider: "openai", modelId: "gpt-4o-mini" } as const
+const piAnthropicModel = {
+	harness: "pi",
 	provider: "anthropic",
 	modelId: "claude-sonnet-4-6",
 } as const
 
-const models = [
-	{ harness: "deepseek", provider: "deepseek", modelId: "deepseek-flash" },
-	{ harness: "opencode", provider: "anthropic", modelId: "claude-sonnet-5-5" },
-	codexModel,
-	claudeModel,
-	{ harness: "antigravity", provider: "openrouter", modelId: "deepseek/deepseek-v4.1-flash" },
-	{ harness: "grok-build", provider: "openrouter", modelId: "deepseek/deepseek-v4.1-flash" },
-	customModel,
-] satisfies ReadonlyArray<ExecutorFactory["model"]>
+const models = [piOpenAIModel, piAnthropicModel] satisfies ReadonlyArray<ExecutorFactory["model"]>
 
 interface ObservedScript {
 	readonly answer: ModelScript
@@ -86,28 +62,24 @@ const answer = (model: string, seen: Seen) => {
 
 const openAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
 	const seen = seenInMessages(request.messages.map(({ role, text }) => ({ role, content: text })))
-	// The App Server prepends its workspace context as a user message.
-	const first = seen.dialogue[0]
-	const hasEnvironmentContext =
-		first?.role === "user" &&
-		first.text.startsWith("<environment_context>") &&
-		first.text.trimEnd().endsWith("</environment_context>")
-	const dialogue = hasEnvironmentContext ? seen.dialogue.slice(1) : seen.dialogue
 	const move = answer(request.model ?? "", {
 		...seen,
-		dialogue,
-		toolResult: codexToolOutputs(request).at(-1) ?? null,
+		toolResult: request.toolOutputs.at(-1) ?? null,
 	})
 	if ("held" in move) {
 		void request.waitAborted.then(move.held)
 		return { kind: "hold" }
 	}
 	if ("call" in move) {
-		const name = request.toolNames.find((tool) => aliasOf(tool) === move.call.name)
-		if (name === undefined) {
-			throw new Error(`Codex did not advertise ${move.call.name}.`)
+		if (!request.toolNames.includes(move.call.name)) {
+			throw new Error(`Pi did not advertise ${move.call.name}.`)
 		}
-		return { kind: "tool_call", name, callId: move.call.id, arguments: move.call.input }
+		return {
+			kind: "tool_call",
+			name: move.call.name,
+			callId: move.call.id,
+			arguments: move.call.input,
+		}
 	}
 	return { kind: "reply", text: move.reply }
 }
@@ -120,7 +92,7 @@ const messagesFor = Schema.decodeUnknownSync(
 	),
 )
 
-const nativeBlocks = Schema.decodeUnknownOption(
+const contentBlocks = Schema.decodeUnknownOption(
 	Schema.Array(
 		Schema.Struct({
 			type: Schema.String,
@@ -129,8 +101,8 @@ const nativeBlocks = Schema.decodeUnknownOption(
 	),
 )
 const textBlocks = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ text: Schema.String })))
-const nativeResult = (content: unknown): string | null => {
-	const parts = nativeBlocks(content)
+const toolResultText = (content: unknown): string | null => {
+	const parts = contentBlocks(content)
 	const tool =
 		parts._tag === "Some" ? parts.value.find(({ type }) => type === "tool_result") : undefined
 	if (typeof tool?.content === "string") {
@@ -140,166 +112,32 @@ const nativeResult = (content: unknown): string | null => {
 	return text._tag === "Some" ? text.value.map((part) => part.text).join("\n") : null
 }
 
-const stripReminders = (text: string) => {
-	const cleaned = text
-		.replaceAll(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/gu, "")
-		.replaceAll(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>\s*/gu, "")
-		.replaceAll(/<user_info>[\s\S]*?<\/user_info>\s*/gu, "")
-		.replaceAll(/<agent_transcripts>[\s\S]*?<\/agent_transcripts>\s*/gu, "")
-		.replaceAll(/<rules>[\s\S]*?<\/rules>\s*/gu, "")
-		.replaceAll(/<agent_skills>[\s\S]*?<\/agent_skills>\s*/gu, "")
-		.replaceAll(/<mcp_server_catalog>[\s\S]*?<\/mcp_server_catalog>\s*/gu, "")
-		.trim()
-	const extracted =
-		/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/u.exec(cleaned) ??
-		/<user_query>\s*([\s\S]*?)\s*<\/user_query>/u.exec(cleaned)
-	return (extracted?.[1] ?? cleaned).trim()
-}
-
 const messages = () =>
-	startScriptedMessagesServer(({ body, model, path }) => {
-		if (path?.endsWith("/chat/completions")) {
-			const request = readVendorRequest(body)
-			if (request !== undefined) {
-				const { task, history, completed_tool_calls } = request.prompt
-				const move = answer(model, {
-					prompt: task,
-					dialogue: history,
-					toolResult:
-						completed_tool_calls.at(-1)?.result ?? [...request.liveById.values()].at(-1) ?? null,
-				})
-				if ("held" in move) {
-					return move
-				}
-				if ("call" in move) {
-					return vendorToolAnswer(request, {
-						tool: move.call.name,
-						id: move.call.id,
-						input: move.call.input,
-					})
-				}
-				return { text: move.reply }
-			}
-			const { messages } = messagesFor(body)
-			const seen = seenInMessages(messages)
-			const move = answer(model, {
-				prompt: stripReminders(seen.prompt),
-				dialogue: seen.dialogue
-					.map((entry) => ({ ...entry, text: stripReminders(entry.text) }))
-					.filter((entry) => entry.text !== ""),
-				toolResult: null,
-			})
-			if ("held" in move) {
-				return move
-			}
-			if ("call" in move) {
-				return { tool: move.call.name, id: move.call.id, input: move.call.input }
-			}
-			return { text: move.reply }
-		}
+	startScriptedMessagesServer(({ body, model }) => {
 		const { messages } = messagesFor(body)
 		const seen = seenInMessages(messages)
-		const claude = model === claudeModel.modelId
-		// Native runtimes (Claude SDK and DeepSeek SDK) attach <system-reminder> blocks to user messages.
-		const prompt = stripReminders(seen.prompt)
-		const dialogue = seen.dialogue
-			.map((entry) => ({ ...entry, text: stripReminders(entry.text) }))
-			.filter((entry) => entry.text !== "")
 		const move = answer(model, {
 			...seen,
-			prompt,
-			dialogue,
-			toolResult: nativeResult(messages.at(-1)?.content),
+			toolResult: toolResultText(messages.at(-1)?.content),
 		})
 		if ("held" in move) {
 			return move
 		}
 		if ("call" in move) {
-			if (claude) {
-				const tool = modelToolName(body, move.call.name, true)
-				if (tool === undefined) {
-					throw new Error(`Claude Code did not advertise ${move.call.name}.`)
-				}
-				return { tool, id: `toolu_${move.call.id}`, input: move.call.input }
-			}
 			return { tool: move.call.name, id: move.call.id, input: move.call.input }
 		}
 		return { text: move.reply }
 	})
 
-const decodeStep = Schema.decodeUnknownSync(Schema.fromJsonString(CustomHarnessRequest), {
-	onExcessProperty: "error",
-})
-
-const customSteps = async () => {
-	const token = "fixture-turn-executor-auth"
-	const server = createServer((request, response) => {
-		void (async () => {
-			if (
-				request.method !== "POST" ||
-				request.url !== "/step" ||
-				request.headers.authorization !== `Bearer ${token}`
-			) {
-				response.writeHead(401).end()
-				return
-			}
-			const step = decodeStep(await requestText(request))
-			const move = answer(step.model, {
-				prompt: step.input,
-				dialogue: step.history.flatMap(({ user, assistant }) => [
-					{ role: "user", text: user },
-					{ role: "assistant", text: assistant },
-				]),
-				toolResult: step.tool_results.at(-1)?.text ?? null,
-			})
-			if ("held" in move) {
-				response.once("close", move.held)
-				return
-			}
-			const result: CustomHarnessResponse =
-				"call" in move
-					? {
-							version: 1,
-							type: "tool_call",
-							id: move.call.id,
-							name: move.call.name,
-							arguments: move.call.input,
-						}
-					: { version: 1, type: "reply", text: move.reply }
-			response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result))
-		})().catch(() => response.writeHead(400).end())
-	})
-	server.listen(0, "127.0.0.1")
-	await once(server, "listening")
-	const address = server.address()
-	if (address === null || typeof address === "string") {
-		throw new Error("The scripted custom harness has no address.")
-	}
-	return {
-		registration: { url: `http://127.0.0.1:${address.port}/step`, token },
-		close: () => {
-			server.closeAllConnections()
-			return new Promise<void>((resolve) => {
-				server.close(() => resolve())
-			})
-		},
-	}
-}
-
 let provider: Awaited<ReturnType<typeof messages>>
 let openAI: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
-let custom: Awaited<ReturnType<typeof customSteps>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 
 beforeAll(async () => {
 	provider = await messages()
 	openAI = await startFakeOpenAIResponsesServer(openAIAnswer)
-	custom = await customSteps()
 	worker = await startAlchemyDev(openAI.baseUrl, "http://127.0.0.1:1", undefined, {
 		anthropicBaseUrl: provider.baseUrl,
-		deepSeekBaseUrl: provider.baseUrl,
-		openRouterBaseUrl: provider.baseUrl,
-		customHarness: custom.registration,
 		fixture,
 	})
 }, 480_000)
@@ -308,7 +146,7 @@ afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
-		await Promise.all([provider?.close(), openAI?.close(), custom?.close()])
+		await Promise.all([provider?.close(), openAI?.close()])
 	}
 }, 60_000)
 
@@ -340,7 +178,7 @@ const decodeRecovery = Schema.decodeUnknownSync(
 			Failure,
 			Pause.mapFields((fields) => ({
 				...fields,
-				runtime: Schema.optionalKey(Schema.Literals(["pi", "alternate"])),
+				runtime: Schema.optionalKey(Schema.Literal("pi")),
 			})),
 		]),
 	),
@@ -382,25 +220,15 @@ const executor: TurnExecutorService = {
 		execute({ kind: "answer", conversation, toolUseId, answer, harness }, decodeDelivery),
 }
 
-const scriptedMessagesUsage = { input: 19, output: 7 }
-
-const usageByHarness = new Map([
-	["custom", { input: 0, output: 0 }],
-	["codex", { input: 12, output: 6 }],
+const usageByProvider = new Map([
+	["openai", { input: 12, output: 6 }],
+	["anthropic", { input: 19, output: 7 }],
 ])
 
 const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
 	model,
 	providerStartTimeout: "30 seconds",
-	parkedUsage: (requests) =>
-		model.harness === "grok-build"
-			? {
-					// Discovery can take multiple model requests. The provider emits these
-					// token counts for every observed request in the parked segment.
-					input: requests * scriptedMessagesUsage.input,
-					output: requests * scriptedMessagesUsage.output,
-				}
-			: (usageByHarness.get(model.harness) ?? scriptedMessagesUsage),
+	parkedUsage: () => usageByProvider.get(model.provider) ?? { input: 12, output: 6 },
 	make: (answer) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
@@ -418,13 +246,18 @@ const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
 })
 
 for (const model of models) {
-	describe(`${model.harness} turn executor in Workerd`, () => {
+	describe(`${model.harness} (${model.provider}) turn executor in Workerd`, () => {
 		for (const check of [...turnExecutorLifecycleContract, ...turnExecutorParkedToolContract]) {
-			it(check.name, { tags: ["acceptance"], timeout: 60_000 }, ({ task }) => {
-				return Effect.runPromise(
-					Effect.scoped(check.check(backend(model), `sess_contract-${model.harness}-${check.id}`)),
-				)
-			})
+			it(check.name, { tags: ["acceptance"], timeout: 60_000 }, () =>
+				Effect.runPromise(
+					Effect.scoped(
+						check.check(
+							backend(model),
+							`sess_contract-${model.harness}-${model.provider}-${check.id}`,
+						),
+					),
+				),
+			)
 		}
 	})
 }
@@ -436,10 +269,10 @@ it(
 		Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
-					const { executor, modelCalls } = yield* backend(customModel).make(({ prompt }) => ({
+					const { executor, modelCalls } = yield* backend(piOpenAIModel).make(({ prompt }) => ({
 						reply: prompt,
 					}))
-					const operation = turnOf(customModel, 1, "available reply")
+					const operation = turnOf(piOpenAIModel, 1, "available reply")
 					const before = "sess_contract-before-submission"
 					const after = "sess_contract-after-completion"
 					const interrupted = { ok: false, error: { _tag: "TurnInterrupted" } }

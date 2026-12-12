@@ -44,16 +44,6 @@ runs:
             pin: manifest.workspaces.catalog["@alchemy.run/cloudflare"],
             sha256: "1734f89f9eb9b4d51a53d968e6c2244c78ae30a729ea3cd66a812db1a278e45a",
           },
-          {
-            dependency: "@alchemy.run/domain",
-            pin: manifest.workspaces.catalog["@alchemy.run/domain"],
-            sha256: "4e3dbd90924ac1994e8bcffba727dd88e8df68a6f109d8baf3abaa9abf7d2199",
-          },
-          {
-            dependency: "@checkfu/harnesses",
-            pin: "0.0.52",
-            sha256: "18be205b376b820db5d4600c3f26c99d66157badc6286e362f0fb477a7cfbb6c",
-          },
         ].map(({ dependency, pin, sha256 }) => ({
           id: `${dependency}@${pin}`,
           file: `${encode(dependency)}@${encode(pin)}.patch`,

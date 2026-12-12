@@ -1,8 +1,20 @@
-import type { FileState, FileId } from "@checkfu/domain/File"
+import type { FileId } from "@checkfu/domain/File"
 import { SessionId } from "@checkfu/domain/Session"
 import * as DateTime from "effect/DateTime"
 
-export const fileResource = (id: FileId, state: FileState) => ({
+export interface FileResourceState {
+	readonly filename: string
+	readonly content_type: string
+	readonly size: number
+	readonly sha256: string
+	readonly origin_session_id: string
+	readonly origin_turn: number
+	readonly origin_path: string
+	readonly created_at: number
+	readonly expires_in_seconds: number
+}
+
+export const fileResource = (id: FileId, state: FileResourceState) => ({
 	id,
 	type: "file" as const,
 	filename: state.filename,

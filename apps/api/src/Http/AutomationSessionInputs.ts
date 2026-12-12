@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 import * as Schema from "effect/Schema"
-import type { UpdateAutomationBody } from "./Api.ts"
+import type { HandlerError, UpdateAutomationBody } from "./Api.ts"
 import { reject } from "./HttpHelpers.ts"
 
 export const agentOf = (
@@ -106,7 +106,9 @@ export const sessionInputsOfSnapshot = (text: string | undefined): AutomationSes
 				() => new Error("The automation's stored session inputs cannot be read."),
 			)
 
-export const storedSessionInputs = (inputs: AutomationSessionInputs) => {
+export const storedSessionInputs = (
+	inputs: AutomationSessionInputs,
+): Effect.Effect<{ readonly session_inputs?: string }, HandlerError> => {
 	if (isDefaultSessionInputs(inputs)) {
 		return Effect.succeed({})
 	}

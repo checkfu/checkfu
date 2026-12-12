@@ -12,8 +12,8 @@ import {
 	serializeCustomProviderCatalog,
 	shouldBindCloudflareAiGateway,
 	validateCustomProviderCredentials,
-} from "@checkfu/harnesses/providers"
-import type { ProviderSpec } from "@checkfu/harnesses/providers"
+} from "@checkfu/pi/providers"
+import type { ProviderSpec } from "@checkfu/pi/providers"
 import { packEnvValue } from "alchemy/RuntimeContext"
 import { createHash } from "node:crypto"
 import * as Command from "effect/cli/Command"
@@ -92,7 +92,6 @@ const API_KEY_ENV = "CHECKFU_API_KEY"
 
 export interface ModelProvider {
 	readonly id?: string
-	readonly harness?: "deepseek" | "custom"
 	readonly name: string
 	readonly env: string
 	readonly model?: string
@@ -130,11 +129,7 @@ export const MODEL_PROVIDERS: ReadonlyArray<ModelProvider> = [
 	singleKeyProvider("anthropic"),
 	singleKeyProvider("openai"),
 	singleKeyProvider("openrouter"),
-	{ name: "DeepSeek", env: "DEEPSEEK_API_KEY", model: "deepseek-flash", harness: "deepseek" },
 ]
-
-const CUSTOM_HARNESS_URL_ENV = "CHECKFU_CUSTOM_HARNESS_URL"
-const CUSTOM_HARNESS_TOKEN_ENV = "CHECKFU_CUSTOM_HARNESS_TOKEN"
 
 export interface Checkout {
 	readonly root: string
@@ -783,27 +778,6 @@ const prepareEnvFile = (envFile: string, retry: string, managed = false) =>
 			}
 		}
 
-		const customHarnessUrl = yield* syncEnvEntry(contents, CUSTOM_HARNESS_URL_ENV, {
-			preferEnvironment: managed,
-		})
-		const customHarnessToken = yield* syncEnvEntry(
-			customHarnessUrl.contents,
-			CUSTOM_HARNESS_TOKEN_ENV,
-			{
-				secret: true,
-				preferEnvironment: managed,
-			},
-		)
-		contents = customHarnessToken.contents
-		if ((customHarnessUrl.value.length === 0) !== (customHarnessToken.value.length === 0)) {
-			return yield* configError(
-				`Set both ${CUSTOM_HARNESS_URL_ENV} and ${CUSTOM_HARNESS_TOKEN_ENV} to use a custom harness.`,
-			)
-		}
-		if (customHarnessUrl.value.length > 0) {
-			provider ??= { name: "Custom harness", env: CUSTOM_HARNESS_TOKEN_ENV, harness: "custom" }
-		}
-
 		if (customCredentialFailures.length > 0) {
 			return yield* configError(
 				`${customCredentialFailures.join(" ")} Export the missing variable(s) or add them to .env and run \`${retry}\` again.`,
@@ -1228,7 +1202,7 @@ const deploy = (input: DeployInput) =>
 					: [
 							"Next, create an agent, an environment, and a session, then connect to it:",
 							"",
-							`  ${COMMAND} agents create --name Assistant${provider.harness === undefined ? "" : ` --harness ${provider.harness}`} --model ${starterModel}`,
+							`  ${COMMAND} agents create --name Assistant --model ${starterModel}`,
 							`  ${COMMAND} environments create --name default`,
 							`  ${COMMAND} sessions create --agent <agent-id> --environment-id <environment-id>`,
 							`  ${COMMAND} sessions connect <session-id>`,

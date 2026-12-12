@@ -1,12 +1,12 @@
-import {
-	AutomationDraft,
-	AutomationId,
-	AutomationSamplePin,
-	AutomationState,
-	CommitAutomationState,
-} from "@checkfu/domain/Automation"
-import { Harness, Session, SessionId as DomainSessionId } from "@checkfu/domain/Session"
+import { AutomationId } from "@checkfu/domain/Automation"
+import { Harness } from "@checkfu/domain/Session"
+import { SessionClient } from "../src/Session/SessionClient.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import {
+	commitAutomationUserState,
+	readAutomationUserState,
+} from "../src/Workflow/AutomationRunExecutor.ts"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { AgentId, SessionId, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -576,14 +576,10 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						(savedWorkflow.body as { readonly id: string }).id,
 					)
 					const statePath = `/v1/automations/${automation_id}/state`
-					const states = yield* AutomationState
-					yield* states.send(
-						new CommitAutomationState({
-							automation_id,
-							expected_revision: 0,
-							values: '{"n":42}',
-						}),
-					)
+					const automations = yield* AutomationClient
+					const autoStub = automations.forAutomation(automation_id)
+					const committed = yield* commitAutomationUserState(autoStub, 0, { n: 42 })
+					expect(committed).toEqual({ ok: true, revision: 1 })
 					expect(yield* call("GET", statePath, undefined, wsAHeaders)).toMatchObject({
 						status: 200,
 						body: { values: { n: 42 } },
@@ -621,7 +617,6 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					).toBe(404)
 
 					const draftPath = `/v1/automations/${automation_id}/draft`
-					const drafts = yield* AutomationDraft
 					const privateDraft = {
 						name: "Unpublished workspace workflow",
 						start: "done",
@@ -652,21 +647,15 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						status: "completed",
 					})
 
-					expect(yield* states.get(automation_id)).toMatchObject({ sealed: true, values: "{}" })
-					const pins = yield* AutomationSamplePin
-					expect(yield* pins.get(automation_id)).toEqual({ status: "sealed", revision: 2 })
-					expect(yield* drafts.get(automation_id)).toEqual({ status: "sealed", revision: 2 })
+					expect(yield* autoStub.getConfig()).toBeNull()
+					expect(yield* readAutomationUserState(autoStub)).toEqual({ revision: 0, values: {} })
+					expect(yield* autoStub.getSamplePin()).toBeNull()
+					expect(yield* autoStub.getDraft()).toBeNull()
 					expect((yield* call("GET", draftPath, undefined, wsAHeaders)).status).toBe(404)
-					const lateCommit = yield* states
-						.send(
-							new CommitAutomationState({
-								automation_id,
-								expected_revision: 1,
-								values: '{"n":99}',
-							}),
-						)
-						.pipe(Effect.flip)
-					expect(lateCommit._tag).toBe("AutomationStateConflict")
+					expect(yield* commitAutomationUserState(autoStub, 1, { n: 99 })).toEqual({
+						ok: false,
+						reason: "conflict",
+					})
 
 					// Erased workspace returns 404 on retrieval
 					const erasedWsGet = yield* call("GET", `/v1/workspaces/${wsA}`)
@@ -712,7 +701,7 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
 					const call = callApi(apiFetch)
-					const sessions = yield* Session
+					const sessions = yield* SessionClient
 
 					const wsRes = yield* call("POST", "/v1/workspaces", { name: "Runtime Erase" })
 					expect(wsRes.status).toBe(201)
@@ -744,7 +733,7 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					const switched = yield* call(
 						"POST",
 						`/v1/sessions/${sessionOne}/runtime`,
-						{ harness: "opencode", model: "claude-sonnet-4-6" },
+						{ harness: "pi", model: "claude-sonnet-4-6" },
 						wsHeaders,
 					)
 					expect(switched.status, JSON.stringify(switched.body)).toBe(200)
@@ -762,8 +751,8 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						status: "blocked",
 					})
 					expect(erasedCalls).toEqual([{ session_id: sessionOne, generation: 1 }])
-					const stateWhileBlocked = yield* sessions.get(DomainSessionId.make(sessionOne))
-					expect(stateWhileBlocked._tag).toBe("Terminated")
+					const stateWhileBlocked = yield* sessions.forSession(sessionOne).getState()
+					expect(stateWhileBlocked.status).toBe("terminated")
 
 					// Retry succeeds and erases generation 1 + deletes session history.
 					const jobId = (blockedJob.body as { readonly id: string }).id
@@ -782,8 +771,12 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						{ session_id: sessionOne, generation: 1 },
 						{ session_id: sessionOne, generation: 1 },
 					])
-					const stateAfterRetry = yield* sessions.get(DomainSessionId.make(sessionOne))
-					expect(stateAfterRetry._tag).toBe("Deleted")
+					expect(
+						yield* sessions
+							.forSession(sessionOne)
+							.getMeta()
+							.pipe(Effect.catchDefect(() => Effect.succeed(null))),
+					).toBeNull()
 
 					// Workspace-scoped erasure also calls harness.eraseSession and deletes session history for remaining sessions.
 					const sessionTwo = yield* createSession()
@@ -799,7 +792,12 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						status: "completed",
 					})
 					expect(erasedCalls).toContainEqual({ session_id: sessionTwo, generation: 0 })
-					expect((yield* sessions.get(DomainSessionId.make(sessionTwo)))._tag).toBe("Deleted")
+					expect(
+						yield* sessions
+							.forSession(sessionTwo)
+							.getMeta()
+							.pipe(Effect.catchDefect(() => Effect.succeed(null))),
+					).toBeNull()
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

@@ -15,7 +15,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { operationProblem } from "../OpenApi/OpenApiEnvelope.ts"
 import type { OpenApiPreview } from "../OpenApi/Preview.ts"
-import { publicDocumentHost } from "@checkfu/harnesses/openapi"
+import { publicDocumentHost } from "@checkfu/pi/openapi"
 import { reject } from "./HttpHelpers.ts"
 import { CustomToolFaults, OpenApiImporter } from "./ToolSchemas.ts"
 

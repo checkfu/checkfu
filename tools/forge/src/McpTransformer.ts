@@ -325,13 +325,18 @@ const projectOperation = (
 		parameter.in === "header" && parameter.name.toLowerCase() === IDEMPOTENCY_HEADER
 	for (const parameter of parameters) {
 		const type = parameter.schema["type"]
+		const constValue = parameter.schema["const"]
 		const itemType = recordAt(parameter.schema, "items")?.["type"]
-		const scalar = typeof type === "string" && SCALAR_TYPES.has(type)
+		const scalar =
+			(typeof type === "string" && SCALAR_TYPES.has(type)) ||
+			typeof constValue === "string" ||
+			typeof constValue === "number" ||
+			typeof constValue === "boolean"
 		const scalarArray =
 			type === "array" && typeof itemType === "string" && SCALAR_TYPES.has(itemType)
 		const forwarded =
 			parameter.in === "path"
-				? type === "string"
+				? type === "string" || typeof constValue === "string"
 				: parameter.in === "query"
 					? scalar || scalarArray
 					: idempotencyParameter(parameter)

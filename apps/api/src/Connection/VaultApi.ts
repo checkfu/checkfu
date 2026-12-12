@@ -6,8 +6,8 @@ import {
 	openApiAnswerOf,
 	requestOf,
 	uncertainApiAnswer,
-} from "@checkfu/harnesses/openapi"
-import type { ApiAnswer, ApiRequest } from "@checkfu/harnesses/openapi"
+} from "@checkfu/pi/openapi"
+import type { ApiAnswer, ApiRequest } from "@checkfu/pi/openapi"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { SecretCustody } from "./SecretCustody.ts"

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto"
-import * as InMemory from "@alchemy.run/domain/InMemory"
 import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "vitest"
+import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
@@ -66,75 +66,90 @@ const withFiles = <A>(
 		) => Effect.Effect<Response>
 	}) => Effect.Effect<A>,
 	beforePut: (reservation: number) => Effect.Effect<void> = () => Effect.void,
-	platform?: ReturnType<typeof InMemory.make>,
+	now?: () => number,
 ) => {
-	const { layer, closeAll, fileStore } = makePiDurableTestLayer(
-		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
-		platform === undefined ? {} : { platform: platform.layer },
+	const { layer, closeAll, fileStore } = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "ok", 1, 1),
 	)
+	const withClock = <B, E, R>(effect: Effect.Effect<B, E, R>): Effect.Effect<B, E, R> =>
+		now === undefined
+			? effect
+			: Effect.clockWith((clock) =>
+					Effect.provideService(effect, Clock.Clock, {
+						currentTimeMillisUnsafe: now,
+						currentTimeMillis: Effect.sync(now),
+						currentTimeNanosUnsafe: () => BigInt(now()) * 1_000_000n,
+						currentTimeNanos: Effect.sync(() => BigInt(now()) * 1_000_000n),
+						monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+						monotonicTimeNanos: clock.monotonicTimeNanos,
+						sleep: (duration) => clock.sleep(duration),
+					}),
+				)
 	return Effect.runPromise(
-		Effect.gen(function* () {
-			const storage = yield* FileStore
-			const transfers: Array<{ readonly range: ByteRange | undefined; size: number }> = []
-			const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-				Effect.provideService(FileStore, {
-					...storage,
-					put: (id, reservation, body, size) =>
-						Effect.andThen(beforePut(reservation), storage.put(id, reservation, body, size)),
-					content: (id, range) =>
-						Effect.gen(function* () {
-							const transfer = { range, size: 0 }
-							transfers.push(transfer)
-							const body = yield* storage.content(id, range)
-							return (
-								body?.pipe(
-									Stream.tap((chunk) =>
-										Effect.sync(() => {
-											transfer.size += chunk.byteLength
-										}),
+		withClock(
+			Effect.gen(function* () {
+				const storage = yield* FileStore
+				const transfers: Array<{ readonly range: ByteRange | undefined; size: number }> = []
+				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+					Effect.provideService(FileStore, {
+						...storage,
+						put: (id, reservation, body, size) =>
+							Effect.andThen(beforePut(reservation), storage.put(id, reservation, body, size)),
+						content: (id, range) =>
+							Effect.gen(function* () {
+								const transfer = { range, size: 0 }
+								transfers.push(transfer)
+								const body = yield* storage.content(id, range)
+								return (
+									body?.pipe(
+										Stream.tap((chunk) =>
+											Effect.sync(() => {
+												transfer.size += chunk.byteLength
+											}),
+										),
+									) ?? null
+								)
+							}),
+					}),
+				)
+				return yield* run({
+					store: fileStore,
+					transfers,
+					call: (method, path, headers) =>
+						sendRequest(apiFetch, { method, path, headers: { ...AUTH_HEADERS, ...headers } }),
+					upload: (query, body, headers) => {
+						const isFormData = Object.prototype.toString.call(body) === "[object FormData]"
+						const requestHeaders = new Headers({
+							...AUTH_HEADERS,
+							...(isFormData ? {} : { "content-type": "application/octet-stream" }),
+							...headers,
+						})
+						const isBytes = ArrayBuffer.isView(body)
+						if (isBytes && !requestHeaders.has("content-length")) {
+							requestHeaders.set("content-length", String(body.byteLength))
+						}
+						const options = {
+							method: "POST",
+							headers: requestHeaders,
+							body: isBytes ? new Blob([new Uint8Array(body)]) : body,
+							duplex: "half",
+						}
+						return Effect.map(
+							apiFetch.pipe(
+								Effect.provideService(
+									HttpServerRequest.HttpServerRequest,
+									HttpServerRequest.fromWeb(
+										new Request(`http://localhost/v1/files?${query}`, options),
 									),
-								) ?? null
-							)
-						}),
-				}),
-			)
-			return yield* run({
-				store: fileStore,
-				transfers,
-				call: (method, path, headers) =>
-					sendRequest(apiFetch, { method, path, headers: { ...AUTH_HEADERS, ...headers } }),
-				upload: (query, body, headers) => {
-					const isFormData = Object.prototype.toString.call(body) === "[object FormData]"
-					const requestHeaders = new Headers({
-						...AUTH_HEADERS,
-						...(isFormData ? {} : { "content-type": "application/octet-stream" }),
-						...headers,
-					})
-					const isBytes = ArrayBuffer.isView(body)
-					if (isBytes && !requestHeaders.has("content-length")) {
-						requestHeaders.set("content-length", String(body.byteLength))
-					}
-					const options = {
-						method: "POST",
-						headers: requestHeaders,
-						body: isBytes ? new Blob([new Uint8Array(body)]) : body,
-						duplex: "half",
-					}
-					return Effect.map(
-						apiFetch.pipe(
-							Effect.provideService(
-								HttpServerRequest.HttpServerRequest,
-								HttpServerRequest.fromWeb(
-									new Request(`http://localhost/v1/files?${query}`, options),
 								),
+								Effect.provideService(RuntimeContext, TEST_RUNTIME),
 							),
-							Effect.provideService(RuntimeContext, TEST_RUNTIME),
-						),
-						HttpServerResponse.toWeb,
-					)
-				},
-			})
-		}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll))),
+							HttpServerResponse.toWeb,
+						)
+					},
+				})
+			}).pipe(Effect.scoped, Effect.provide(layer), Effect.ensuring(Effect.promise(closeAll))),
+		),
 	)
 }
 
@@ -323,7 +338,6 @@ describe("Files API", () => {
 
 	it("deletes a file and erases its bytes when its lifetime ends", () => {
 		let now = Date.parse("2026-01-05T12:00:00.000Z")
-		const platform = InMemory.make({ now: () => now })
 		return withFiles(
 			({ call, upload, store }) =>
 				Effect.gen(function* () {
@@ -346,14 +360,11 @@ describe("Files API", () => {
 					expect((yield* call("DELETE", `/v1/files/${deletedFirst.id}`)).status).toBe(200)
 					const kept = yield* json<FileBody>(yield* upload("filename=c.txt", bytesOf(8, 5)))
 					expect(kept.expires_at).toBeNull()
-					yield* platform.control.drain
 
 					now += 3_600_000 - 1
-					yield* platform.control.drain
 					expect((yield* call("GET", `/v1/files/${expiring.id}`)).status).toBe(200)
 
 					now += 1
-					yield* platform.control.drain
 					expect((yield* call("GET", `/v1/files/${expiring.id}`)).status).toBe(404)
 					expect((yield* call("GET", `/v1/files/${expiring.id}/content`)).status).toBe(404)
 					expect((yield* call("GET", `/v1/files/${deletedFirst.id}`)).status).toBe(404)
@@ -362,10 +373,9 @@ describe("Files API", () => {
 					expect(
 						(yield* json<{ data: ReadonlyArray<FileBody> }>(yield* call("GET", "/v1/files"))).data,
 					).toEqual([kept])
-					expect(platform.control.failures).toEqual([])
 				}),
 			undefined,
-			platform,
+			() => now,
 		)
 	})
 

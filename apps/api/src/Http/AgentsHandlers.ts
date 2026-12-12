@@ -1,66 +1,48 @@
-import { AgentEffort, ProviderCredentialId } from "@checkfu/sdk/Schemas"
-import type { AgentHarness, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
 import {
-	ProviderCredentialRegistry,
-	formatSavedProviderCredentials,
-	listWorkspaceProviderCredentials,
-} from "../Connection/ProviderCredentialRegistry.ts"
+	AgentId,
+	AgentVersionId,
+	MAX_AGENT_SKILLS_TEXT_LENGTH,
+	MAX_AGENT_SUBAGENTS_TEXT_LENGTH,
+	NO_AGENT_SUBAGENTS,
+	decodeAgentSkills,
+	decodeAgentSubagents,
+	encodeAgentSkills,
+	encodeAgentSubagents,
+} from "@checkfu/domain/Agent"
+import type {
+	AgentModel,
+	AgentSkills,
+	AgentSubagents,
+	StoredAgentSkill,
+} from "@checkfu/domain/Agent"
+import { ArtifactId } from "@checkfu/domain/Artifact"
+import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
+import { decodeAgentTools, decodeMcpServers, harnessTools } from "@checkfu/domain/Mcp"
+import type { AgentTool } from "@checkfu/domain/Mcp"
 import {
+	EMPTY_RESOURCE_METADATA,
+	StoredResourceMetadata,
+	encodeResourceMetadata,
+	resourceMetadataFields,
+} from "@checkfu/domain/ResourceMetadata"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
+import {
+	MAX_MODEL_ID_LENGTH,
 	harnessModelProvider,
 	resolveHarnessModel,
 	supportsHarnessModel,
-	MAX_MODEL_ID_LENGTH,
-} from "@checkfu/harnesses/providers"
-import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
-import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import {
-	ArchiveAgentIfCurrent,
-	ArchiveAgentIfCurrentDecision,
-	AutomationView,
-} from "@checkfu/domain/Automation"
+} from "@checkfu/pi/providers"
+import { subagentCredentialConflict } from "@checkfu/pi/session-protocol"
+import type { SubagentAgent } from "@checkfu/pi/session-protocol"
 import {
 	isAgentHarness,
 	normalizeAgentCreateBody,
 	normalizeAgentModel,
 } from "@checkfu/sdk/AgentInput"
-import {
-	Agent,
-	AgentId,
-	ArchiveAgent,
-	AgentVersionByNumberView,
-	agentVersionLookupKey,
-	AgentVersionId,
-	AgentView,
-	CreateAgent,
-	CreateAgentDecision,
-	AgentArchivedError,
-	AgentNotFound,
-	AgentVersionConflict,
-	UpdateAgent,
-	UpdateAgentDecision,
-	MAX_AGENT_SKILLS_TEXT_LENGTH,
-	decodeAgentSkills,
-	encodeAgentSkills,
-	MAX_AGENT_SUBAGENTS_TEXT_LENGTH,
-	NO_AGENT_SUBAGENTS,
-	decodeAgentSubagents,
-	encodeAgentSubagents,
-} from "@checkfu/domain/Agent"
-import { resourceMetadataFields, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
-import type {
-	AgentSnapshot,
-	AgentModel,
-	AgentSkills,
-	StoredAgentSkill,
-	AgentSubagents,
-} from "@checkfu/domain/Agent"
-import { decodeAgentTools, decodeMcpServers, harnessTools } from "@checkfu/domain/Mcp"
-import type { AgentTool } from "@checkfu/domain/Mcp"
-import { subagentCredentialConflict } from "@checkfu/harnesses/session-protocol"
-import type { SubagentAgent } from "@checkfu/harnesses/session-protocol"
-import { MAX_SUBAGENT_NAME_LENGTH, subagentAgentOf } from "../Harness/Subagents.ts"
-import { ArtifactId } from "@checkfu/domain/Artifact"
-import { makeArtifactInputs } from "./ArtifactInputs.ts"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { AgentEffort, AutomationId, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, AgentModelWithCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -69,16 +51,23 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import * as Struct from "effect/Struct"
+import {
+	ProviderCredentialRegistry,
+	formatSavedProviderCredentials,
+	listWorkspaceProviderCredentials,
+} from "../Connection/ProviderCredentialRegistry.ts"
+import { MAX_SUBAGENT_NAME_LENGTH, subagentAgentOf } from "../Harness/Subagents.ts"
 import {
 	configuredApiCustomProviders,
 	configuredProviderIds,
 	resolveCatalogModel,
 } from "../Pi/PiCatalog.ts"
-import { CheckfuApi } from "./Api.ts"
-import { CurrentWorkspace } from "./WorkspaceContext.ts"
-import { applyMetadataPatch } from "./ResourceMetadata.ts"
-import { byResourceName, hydratePage, listPage, makeLister } from "./Listing.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type {
+	TenantAgentRecord,
+	TenantAgentVersionRecord,
+	TenantListingUpsertRow,
+} from "../Tenant/TenantStore.ts"
 import {
 	declaredMcpServers,
 	declaredTools,
@@ -86,21 +75,19 @@ import {
 	validateBuiltinToolset,
 	validateManagedModelTool,
 } from "./AgentToolInputs.ts"
+import { CheckfuApi } from "./Api.ts"
+import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
+import { makeArtifactInputs } from "./ArtifactInputs.ts"
+import { handled, idempotentId, randomId, recordedAt, reject, reusedKey } from "./HttpHelpers.ts"
+import { LIST_PAGE_BYTES, hydratePage, listPage, pageBytesWith } from "./Listing.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
-import {
-	reusedKey,
-	archiveAndRead,
-	commitForStream,
-	handled,
-	idempotentId,
-	orCommitted,
-	recordedAt,
-	retryAfterCommit,
-	randomId,
-	readExisting,
-	reject,
-} from "./HttpHelpers.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
+import { applyMetadataPatch } from "./ResourceMetadata.ts"
+import { CurrentWorkspace } from "./WorkspaceContext.ts"
+
+const NO_AGENT_SKILLS = "[]"
+const NO_SKILL_HISTORY = "[]"
+const utf8 = new TextEncoder()
 
 export const AgentVersionWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/AgentVersionWaitTimeout",
@@ -144,24 +131,124 @@ const publicModel = ({
 	...(isAgentEffort(effort) ? { effort } : {}),
 })
 
-const publicAgent = ({ metadata, current_version_id: _versionId, ...agent }: AgentSnapshot) => ({
-	...agent,
-	model: publicModel(agent.model),
-	...resourceMetadataFields(metadata),
+const appendSkillHistory = (
+	history: string,
+	previous: string,
+	version: number,
+	next: string,
+): string => {
+	if (next === previous) {
+		return history
+	}
+	let entries: Array<unknown> = []
+	try {
+		const parsed: unknown = JSON.parse(history)
+		if (Array.isArray(parsed)) {
+			entries = parsed
+		}
+	} catch {
+		entries = []
+	}
+	let nextSkills: ReadonlyArray<unknown> = []
+	try {
+		const parsed: unknown = JSON.parse(next)
+		if (Array.isArray(parsed)) {
+			nextSkills = parsed
+		}
+	} catch {
+		nextSkills = []
+	}
+	return JSON.stringify([...entries, { version, skills: nextSkills }])
+}
+
+const agentListingRow = (
+	record: TenantAgentRecord,
+	status: typeof LISTED | typeof ARCHIVED,
+	created: boolean,
+): TenantListingUpsertRow => ({
+	kind: "agent",
+	id: record.id,
+	workspace_id: record.workspace_id,
+	created_at:
+		status === ARCHIVED
+			? (record.archived_at ?? record.updated_at)
+			: created
+				? record.created_at
+				: record.updated_at,
+	agent_id: null,
+	status,
+	resource_created_at: created ? record.created_at : null,
+	resource_name_search: status === LISTED ? listingSearchKey(record.name) : null,
+	resource_name_version: status === LISTED ? record.version : null,
+	session_agent_version: null,
+	session_title_search: null,
+	file_name_search: null,
+	file_session_id: null,
+	deployment_id: null,
+	run_trigger: null,
+	run_has_error: null,
+	run_status: null,
+	session_status: null,
+	session_status_seq: null,
+	session_requires_action: null,
+})
+
+const agentResource = (record: TenantAgentRecord) => ({
+	id: AgentId.make(record.id),
+	type: "agent" as const,
+	version: record.version,
+	name: record.name,
+	harness: record.harness,
+	replies_only: record.replies_only,
+	model: publicModel({
+		id: record.model_id,
+		provider_credential_id: record.provider_credential_id,
+		effort: record.model_effort,
+	}),
+	system: record.has_system ? record.system : null,
+	description: record.has_description ? record.description : null,
+	mcp_servers: decodeMcpServers(record.mcp_servers),
+	tools: decodeAgentTools(record.tools),
+	skills: decodeAgentSkills(record.skills),
+	subagents: decodeAgentSubagents(record.subagents),
+	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
+	created_at: recordedAt(record.created_at),
+	updated_at: recordedAt(record.updated_at),
+	archived_at: record.archived_at === null ? null : recordedAt(record.archived_at),
+})
+
+const agentVersionResource = (head: TenantAgentRecord, snapshot: TenantAgentVersionRecord) => ({
+	id: AgentId.make(head.id),
+	type: "agent" as const,
+	version: snapshot.version,
+	name: snapshot.name,
+	harness: snapshot.harness,
+	replies_only: snapshot.replies_only,
+	model: publicModel({
+		id: snapshot.model_id,
+		provider_credential_id: snapshot.provider_credential_id,
+		effort: snapshot.model_effort,
+	}),
+	system: snapshot.has_system ? snapshot.system : null,
+	description: snapshot.has_description ? snapshot.description : null,
+	mcp_servers: decodeMcpServers(snapshot.mcp_servers),
+	tools: decodeAgentTools(snapshot.tools),
+	skills: decodeAgentSkills(snapshot.skills),
+	subagents: decodeAgentSubagents(snapshot.subagents),
+	...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
+	created_at: recordedAt(head.created_at),
+	updated_at: recordedAt(snapshot.created_at),
+	archived_at: head.archived_at === null ? null : recordedAt(head.archived_at),
 })
 
 export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) =>
 	Effect.gen(function* () {
-		const agents = yield* Agent
-		const createAgent = yield* CreateAgentDecision
-		const updateAgent = yield* UpdateAgentDecision
-		const agentViews = yield* AgentView
-		const agentVersionsByNumber = yield* AgentVersionByNumberView
+		const tenants = yield* TenantClient
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		const customProviders = yield* configuredApiCustomProviders
 		const configuredProviders = new Set(yield* configuredProviderIds)
-		const hasCustomHarness = yield* customHarnessEnabled
 		const providedIsSupportedModel = yield* IsSupportedAgentModel
 		const isSupportedModel =
 			providedIsSupportedModel === defaultIsSupportedModel
@@ -176,8 +263,31 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			importedTools(tools, servers, stored).pipe(
 				Effect.provideService(OpenApiDocumentFetch, documentFetch),
 			)
-		const list = yield* makeLister
 		const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
+
+		const publishEvent = (input: {
+			readonly event_type: WebhookPublicationEventType
+			readonly resource_id: string
+			readonly workspace_id: WorkspaceId
+			readonly occurred_at: number
+		}) =>
+			Effect.gen(function* () {
+				if (webhookEvents === undefined) {
+					return
+				}
+				const suffix = yield* random.uuidV4()
+				yield* webhookEvents
+					.publish({
+						event_id: `evt_agent_${input.resource_id}_${suffix.slice(0, 8)}`,
+						event_type: input.event_type,
+						resource_type: "agent",
+						resource_id: input.resource_id,
+						workspace_id: input.workspace_id,
+						occurred_at: input.occurred_at,
+					})
+					.pipe(Effect.ignore)
+			})
+
 		const declaredSkills = Effect.fnUntraced(function* (
 			skills: AgentSkills,
 			workspaceId: WorkspaceId,
@@ -224,35 +334,42 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			return text
 		})
+
 		const listedVersion = Effect.fnUntraced(function* (
 			entry: NonNullable<AgentSubagents["agents"]>[number],
 			workspaceId: WorkspaceId,
 		) {
+			const tenant = tenants.forTenant(workspaceId)
 			const agentId = AgentId.make(entry.agent_id)
-			const head = yield* agents.get(agentId)
-			if (head.status !== "active" || head.workspace_id !== workspaceId) {
+			const head = yield* tenant.getAgentV2(agentId)
+			if (head === null || head.status !== "active" || head.workspace_id !== workspaceId) {
 				return yield* reject(400, `Subagent ${entry.agent_id} is not an active agent.`)
 			}
 			const version = entry.version ?? head.version
 			if (version > head.version) {
 				return yield* reject(400, `Subagent ${entry.agent_id} has no version ${version}.`)
 			}
-			const key = agentVersionLookupKey(agentId, version)
-			const snapshot =
-				Option.getOrNull(yield* agentVersionsByNumber.get(key)) ??
-				(yield* agentVersionsByNumber.waitFor(
-					key,
-					{ version },
-					{ timeout: yield* AgentVersionWaitTimeout },
-				))
+			const snapshot = yield* tenant.getAgentVersionV2(agentId, version)
 			if (snapshot === null) {
-				return yield* reject(
-					503,
-					`Agent ${entry.agent_id} version ${version} projection is not ready.`,
-				)
+				return yield* reject(400, `Subagent ${entry.agent_id} has no version ${version}.`)
 			}
-			return snapshot
+			return {
+				version: snapshot.version,
+				name: snapshot.name,
+				harness: snapshot.harness,
+				replies_only: snapshot.replies_only,
+				model: {
+					id: snapshot.model_id,
+					provider_credential_id: snapshot.provider_credential_id,
+					effort: snapshot.model_effort,
+				},
+				system: snapshot.has_system ? snapshot.system : null,
+				description: snapshot.has_description ? snapshot.description : null,
+				mcp_servers: decodeMcpServers(snapshot.mcp_servers),
+				tools: decodeAgentTools(snapshot.tools),
+			}
 		})
+
 		const declaredSubagents = Effect.fnUntraced(function* (
 			subagents: AgentSubagents | null,
 			coordinator: {
@@ -307,12 +424,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				roster.push(agent)
 				pinned.push({ agent_id: entry.agent_id, version: listed.version })
 			}
-			const target = resolveHarnessModel(
-				"pi",
-				coordinator.model.id,
-				resolveCatalogModel(coordinator.model.id, customProviders),
-				customProviders,
-			)
+			const target = resolveHarnessModel("pi", coordinator.model.id, customProviders)
 			const credentialId = coordinator.model.provider_credential_id ?? undefined
 			const conflict =
 				target === null
@@ -339,77 +451,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			}
 			return text
 		})
-		const automationViews = yield* AutomationView
-		const guardedArchive = yield* ArchiveAgentIfCurrentDecision
-
-		const retrieve = (id: AgentId, workspaceId: WorkspaceId) => {
-			const ref = Agent.ref(id)
-			return readExisting({
-				missingFirst: true,
-				current: agentViews.get(ref),
-				missing: Effect.flatMap(agents.get(id), (committed) =>
-					committed.status === "" || committed.workspace_id !== workspaceId
-						? reject(404, `Agent ${id} not found.`)
-						: Effect.void,
-				),
-				projected: Effect.flatMap(AgentVersionWaitTimeout, (timeout) =>
-					agentViews.waitFor(ref, { version: { gte: 1 } }, { timeout }),
-				),
-			})
-		}
-
-		const readVersion = (head: AgentSnapshot, version: number) =>
-			Effect.gen(function* () {
-				const id = head.id
-				const key = agentVersionLookupKey(id, version)
-				const existing = Option.getOrNull(yield* agentVersionsByNumber.get(key))
-				const snapshot =
-					existing ??
-					(yield* agentVersionsByNumber.waitFor(
-						key,
-						{ version },
-						{
-							timeout: yield* AgentVersionWaitTimeout,
-						},
-					))
-				if (snapshot === null) {
-					return yield* reject(503, `Agent ${id} version ${version} projection is not ready.`)
-				}
-				return {
-					...Struct.omit(head, ["current_version_id", "metadata", "replies_only"]),
-					version,
-					name: snapshot.name,
-					harness: snapshot.harness,
-					...(snapshot.replies_only === undefined ? {} : { replies_only: snapshot.replies_only }),
-					model: publicModel(snapshot.model),
-					system: snapshot.system,
-					description: snapshot.description,
-					mcp_servers: snapshot.mcp_servers,
-					tools: snapshot.tools,
-					skills: snapshot.skills,
-					subagents: snapshot.subagents,
-					...resourceMetadataFields(snapshot.metadata),
-					updated_at: snapshot.created_at,
-				}
-			})
-
-		const retrieveVersion = (id: AgentId, version: number, workspaceId: WorkspaceId) =>
-			Effect.gen(function* () {
-				const head = yield* retrieve(id, workspaceId)
-				const committed = yield* agents.get(id)
-				if (version > committed.version) {
-					return yield* reject(404, `Agent ${id} version ${version} not found.`)
-				}
-				return yield* readVersion(head, version)
-			})
 
 		const providerForModel = (candidateHarness: AgentHarness, modelId: string) => {
-			const target = resolveHarnessModel(
-				candidateHarness,
-				modelId,
-				resolveCatalogModel(modelId, customProviders),
-				customProviders,
-			)
+			const target = resolveHarnessModel(candidateHarness, modelId, customProviders)
 			return target === null
 				? undefined
 				: harnessModelProvider(candidateHarness, target.provider, target.modelId, customProviders)
@@ -425,23 +469,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			},
 		) =>
 			Effect.gen(function* () {
-				const target = resolveHarnessModel(
-					harness,
-					model.id,
-					resolveCatalogModel(model.id, customProviders),
-					customProviders,
-				)
-				if (harness === "custom" && !hasCustomHarness) {
-					return yield* reject(400, "The custom harness is not configured for this deployment.")
-				}
-				const supportsModel =
-					harness === "deepseek" || harness === "custom"
-						? target !== null
-						: isSupportedModel(model.id)
+				const target = resolveHarnessModel(harness, model.id, customProviders)
+				const supportsModel = isSupportedModel(model.id)
 				if (model.id.length > MAX_MODEL_ID_LENGTH || !supportsModel) {
 					return yield* unsupportedModel(model, options?.emptyCreate === true)
 				}
-				if (!supportsHarnessModel(harness, target, customProviders)) {
+				if (target !== null && !supportsHarnessModel(harness, target, customProviders)) {
 					return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
 				}
 				const provider =
@@ -489,148 +522,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return model
 			})
 
-		const committed = (id: AgentId, workspaceId: WorkspaceId) =>
-			Effect.gen(function* () {
-				const state = yield* agents.get(id)
-				if (state.status === "" || state.workspace_id !== workspaceId) {
-					return yield* reject(404, `Agent ${id} not found.`)
-				}
-				if (state.created_at === 0) {
-					return yield* retryAfterCommit(`Agent ${id} is not readable yet.`)
-				}
-				return publicAgent({
-					id,
-					type: "agent",
-					version: state.version,
-					current_version_id: AgentVersionId.make(state.current_version_id),
-					name: state.name,
-					harness: state.harness,
-					...(state.replies_only === undefined ? {} : { replies_only: state.replies_only }),
-					model: {
-						id: state.model_id,
-						provider_credential_id: state.provider_credential_id,
-						effort: state.model_effort,
-					},
-					system: state.has_system ? state.system : null,
-					description: state.has_description ? state.description : null,
-					mcp_servers: decodeMcpServers(state.mcp_servers),
-					tools: decodeAgentTools(state.tools),
-					skills: decodeAgentSkills(state.skills),
-					subagents: decodeAgentSubagents(state.subagents),
-					metadata: state.metadata,
-					created_at: recordedAt(state.created_at),
-					updated_at: recordedAt(state.updated_at),
-					archived_at: state.archived_at === null ? null : recordedAt(state.archived_at),
-				})
-			})
-
-		const loadCommittedAgentVersion = (
-			id: AgentId,
-			version: number,
-			agentCommit: { readonly stream: string; readonly version: number } | undefined,
-			missingMessage: string,
-			workspaceId: WorkspaceId,
-		) =>
-			Effect.gen(function* () {
-				const waitTimeout = yield* AgentVersionWaitTimeout
-				const headResult = yield* agentViews.get(
-					Agent.ref(id),
-					agentCommit === undefined ? {} : { atLeast: agentCommit },
-				)
-				let head = Option.getOrNull(headResult)
-				if (head === null && agentCommit === undefined) {
-					const waitedHead = yield* agentViews.waitFor(
-						Agent.ref(id),
-						{ version: { gte: version } },
-						{ timeout: waitTimeout },
-					)
-					head = waitedHead
-				}
-				const lookupKey = agentVersionLookupKey(id, version)
-				const versionResult = yield* agentVersionsByNumber.get(
-					lookupKey,
-					agentCommit === undefined ? {} : { atLeast: agentCommit, timeout: waitTimeout },
-				)
-				let minted = Option.getOrNull(versionResult)
-				if (minted === null && agentCommit === undefined) {
-					const waitedVersion = yield* agentVersionsByNumber.waitFor(
-						lookupKey,
-						{ version },
-						{ timeout: waitTimeout },
-					)
-					minted = waitedVersion
-				}
-				if (head === null || minted === null) {
-					return yield* reject(500, missingMessage)
-				}
-				return {
-					id,
-					type: "agent" as const,
-					version: minted.version,
-					name: minted.name,
-					harness: minted.harness,
-					...(minted.replies_only === undefined ? {} : { replies_only: minted.replies_only }),
-					model: publicModel(minted.model),
-					system: minted.system,
-					description: minted.description,
-					mcp_servers: minted.mcp_servers,
-					tools: minted.tools,
-					skills: minted.skills,
-					subagents: minted.subagents,
-					...resourceMetadataFields(minted.metadata),
-					created_at: head.created_at,
-					updated_at: minted.created_at,
-					archived_at: null,
-				}
-			}).pipe(orCommitted(committed(id, workspaceId)))
-
-		const archiveCommit = Effect.fnUntraced(function* (
-			id: AgentId,
-			workspaceId: WorkspaceId,
-			version?: number,
-		) {
-			const head = yield* agents.get(id)
-			if (head.status === "" || head.workspace_id !== workspaceId) {
-				return yield* new AgentNotFound({ agent_id: id })
-			}
-			if (version === undefined) {
-				return yield* agents.send(new ArchiveAgent({ agent_id: id }))
-			}
-			const { withArchiveInventory } = yield* Effect.promise(() => import("./ArchiveInventory.ts"))
-			const receipt = yield* withArchiveInventory(
-				list,
-				automationViews,
-				{ field: "agent_id", id },
-				(inventory, capacityId) =>
-					guardedArchive.send(
-						new ArchiveAgentIfCurrent({
-							agent_id: id,
-							expected_version: version,
-							inventory,
-							capacity_id: capacityId,
-						}),
-					),
-				workspaceId,
-			)
-			return commitForStream(receipt.commits, `Agent/${id}`)
-		})
-
-		const archive = (id: AgentId, workspaceId: WorkspaceId, version?: number) =>
-			archiveAndRead(
-				id,
-				"Agent",
-				archiveCommit(id, workspaceId, version),
-				(commit) =>
-					agentViews
-						.get(Agent.ref(id), commit === undefined ? {} : { atLeast: commit })
-						.pipe(Effect.map(Option.map((agent) => (agent === null ? null : publicAgent(agent))))),
-				committed(id, workspaceId),
-			).pipe(handled)
-
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
+					const tenant = tenants.forTenant(workspaceId)
 					const idempotencyKey = headers["idempotency-key"]
 					const {
 						name,
@@ -650,7 +546,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const workspaceScope = workspaceCreationScope(workspaceId)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "agent",
-
 						key: idempotencyKey,
 						scope: workspaceScope,
 						body: {
@@ -679,12 +574,12 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 									idempotencyKey,
 								]),
 					)
-					const existing = idempotencyKey === undefined ? undefined : yield* agents.get(id)
+					const existing = idempotencyKey === undefined ? null : yield* tenant.getAgentV2(id)
 					let resolvedModel = model
 					let toolsText: string
 					let skillsText: string
 					let subagentsText: string
-					if (existing !== undefined && existing.status !== "") {
+					if (existing !== null) {
 						toolsText = existing.tools
 						skillsText = existing.skills
 						subagentsText = existing.subagents
@@ -711,80 +606,148 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							workspaceId,
 						)
 					}
-					const sendOptions = identity.options
-					const receipt = yield* createAgent
-						.send(
-							new CreateAgent({
-								agent_id: id,
-								workspace_id: workspaceId,
-								version_id: versionId,
-								name,
-								harness,
-								...(repliesOnly === true ? { replies_only: true } : {}),
-								model: storedModel(resolvedModel),
-								system,
-								description,
-								mcp_servers: mcpServers.text,
-								tools: toolsText,
-								skills: skillsText,
-								subagents: subagentsText,
-								...(metadata === undefined ? {} : { metadata: encodeResourceMetadata(metadata) }),
-							}),
-							sendOptions,
-						)
-						.pipe(Effect.catchTag("AgentAlreadyExists", () => reusedKey))
-					return yield* loadCommittedAgentVersion(
+					const nextModel = storedModel(resolvedModel)
+					const metadataJson =
+						metadata === undefined ? EMPTY_RESOURCE_METADATA : encodeResourceMetadata(metadata)
+					const created = yield* tenant.createAgentV2({
 						id,
-						receipt.reply.version,
-						commitForStream(receipt.commits, `Agent/${id}`),
-						"Failed to load created agent.",
-						workspaceId,
-					)
+						workspace_id: workspaceId,
+						version_id: versionId,
+						name,
+						harness,
+						replies_only: repliesOnly === true,
+						model_id: nextModel.id,
+						provider_credential_id: nextModel.provider_credential_id,
+						model_effort: nextModel.effort,
+						has_system: system !== null,
+						system: system ?? "",
+						has_description: description !== null,
+						description: description ?? "",
+						mcp_servers: mcpServers.text,
+						tools: toolsText,
+						skills: skillsText,
+						skill_history: appendSkillHistory(NO_SKILL_HISTORY, NO_AGENT_SKILLS, 1, skillsText),
+						subagents: subagentsText,
+						metadata_json: metadataJson,
+						...(identity.options === undefined
+							? {}
+							: {
+									idempotency_key_hash: identity.id,
+									idempotency_fingerprint: identity.options.commandId,
+								}),
+					})
+					if (created.status === "conflict" || created.status === "already_exists") {
+						return yield* reusedKey
+					}
+					yield* tenants.directory.registerAgentDirectory(created.agent.id, workspaceId)
+					if (created.status === "created") {
+						yield* tenant.recordListingRows([agentListingRow(created.agent, LISTED, true)], [])
+						yield* publishEvent({
+							event_type: "agent.created",
+							resource_id: created.agent.id,
+							workspace_id: workspaceId,
+							occurred_at: created.agent.created_at,
+						})
+						return agentResource(created.agent)
+					}
+					const v1 = yield* tenant.getAgentVersionV2(created.agent.id, 1)
+					return v1 === null
+						? agentResource(created.agent)
+						: { ...agentVersionResource(created.agent, v1), archived_at: null }
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					return yield* list(
-						"agent",
-						{ ...byResourceName(query), workspace_id: workspaceId },
-						(id) => retrieve(AgentId.make(id), workspaceId).pipe(Effect.map(publicAgent)),
-					)
+					const tenant = tenants.forTenant(workspaceId)
+					const name = query.name?.trim() ?? ""
+					const listOptions = {
+						workspace_id: workspaceId,
+						include_archived: query.include_archived ?? false,
+						...(name === "" ? {} : { name_contains: name }),
+						order: query.order ?? ("desc" as const),
+						...(query.page === undefined ? {} : { cursor: query.page }),
+						limit: query.limit ?? 50,
+					}
+					const page = yield* tenant.listAgentsV2(listOptions)
+					const rendered = page.data.map(agentResource)
+					let bytes = 0
+					let fitCount = rendered.length
+					for (const [index, resource] of rendered.entries()) {
+						const size = utf8.encode(JSON.stringify(resource)).length
+						const next = pageBytesWith(bytes, index, size)
+						if (index > 0 && next > LIST_PAGE_BYTES) {
+							fitCount = index
+							break
+						}
+						bytes = next
+					}
+					if (fitCount < rendered.length) {
+						const capped = yield* tenant.listAgentsV2({ ...listOptions, limit: fitCount })
+						return listPage(capped.data.map(agentResource), capped.next_cursor)
+					}
+					return listPage(rendered, page.next_cursor)
 				}).pipe(handled),
 			)
 			.handle("get", ({ params, query }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					return yield* query.version === undefined
-						? retrieve(params.agent_id, workspaceId).pipe(Effect.map(publicAgent))
-						: retrieveVersion(params.agent_id, query.version, workspaceId)
+					const id = params.agent_id
+					const tenant = tenants.forTenant(workspaceId)
+					const head = yield* tenant.getAgentV2(id)
+					if (head === null || head.workspace_id !== workspaceId) {
+						return yield* reject(404, `Agent ${id} not found.`)
+					}
+					if (query.version === undefined) {
+						return agentResource(head)
+					}
+					if (query.version > head.version) {
+						return yield* reject(404, `Agent ${id} version ${query.version} not found.`)
+					}
+					const snapshot = yield* tenant.getAgentVersionV2(id, query.version)
+					if (snapshot === null) {
+						return yield* reject(404, `Agent ${id} version ${query.version} not found.`)
+					}
+					return agentVersionResource(head, snapshot)
 				}).pipe(handled),
 			)
 			.handle("listVersions", ({ params, query }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.agent_id
-					const head = yield* retrieve(id, workspaceId)
-					const committed = yield* agents.get(id)
+					const tenant = tenants.forTenant(workspaceId)
+					const head = yield* tenant.getAgentV2(id)
+					if (head === null || head.workspace_id !== workspaceId) {
+						return yield* reject(404, `Agent ${id} not found.`)
+					}
 					const start =
 						query.page === undefined
-							? committed.version
+							? head.version
 							: Number(query.page.slice(query.page.lastIndexOf(":") + 1))
 					if (
 						query.page !== undefined &&
 						(!Number.isSafeInteger(start) ||
 							start < 1 ||
-							start > committed.version ||
+							start > head.version ||
 							versionPage(id, start) !== query.page)
 					) {
 						return yield* reject(400, "Invalid agent version page.")
 					}
-					const size = Math.min(start, query.limit ?? 50)
-					const { data, firstOmitted } = yield* hydratePage(
-						Array.from({ length: size }, (_, index) => start - index),
-						(version) => readVersion(head, version),
+					const page = yield* tenant.listAgentVersionsV2({
+						agent_id: id,
+						order: "desc",
+						after_version: start + 1,
+						limit: query.limit ?? 50,
+					})
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(page.data, (snapshot) =>
+						Effect.succeed(agentVersionResource(head, snapshot)),
 					)
-					const next = firstOmitted ?? start - size
+					const next =
+						firstOmitted !== undefined
+							? firstOmitted.version
+							: page.next_cursor !== null && lastHandled !== undefined
+								? lastHandled.version - 1
+								: 0
 					return listPage(data, next > 0 ? versionPage(id, next) : null)
 				}).pipe(handled),
 			)
@@ -792,6 +755,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
 					const id = params.agent_id
+					const tenant = tenants.forTenant(workspaceId)
 					const {
 						version,
 						model: modelInput,
@@ -802,19 +766,15 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						metadata: metadataPatch,
 						...named
 					} = payload
-					const head = yield* agents.get(id)
-					if (head.status === "" || head.workspace_id !== workspaceId) {
-						return yield* new AgentNotFound({ agent_id: id })
+					const head = yield* tenant.getAgentV2(id)
+					if (head === null || head.workspace_id !== workspaceId) {
+						return yield* reject(404, "Agent does not exist.")
 					}
 					if (head.status !== "active") {
-						return yield* new AgentArchivedError({ agent_id: id })
+						return yield* reject(409, "Agent is archived and cannot be modified.")
 					}
 					if (version !== undefined && head.version !== version) {
-						return yield* new AgentVersionConflict({
-							agent_id: id,
-							expected_version: version,
-							current_version: head.version,
-						})
+						return yield* reject(409, "Agent version does not match.")
 					}
 					const declared = servers === undefined ? undefined : yield* declaredMcpServers(servers)
 					const serverNames = (declared?.servers ?? decodeMcpServers(head.mcp_servers)).map(
@@ -876,64 +836,159 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								)
 					yield* validateManagedModelTool(harness, resolvedModel, tools?.tools ?? savedTools)
 					yield* validateBuiltinToolset(repliesOnly, tools?.tools ?? savedTools)
-					const configuration = {
-						name: named.name ?? head.name,
-						harness,
-						...(repliesOnly === undefined ? {} : { replies_only: repliesOnly }),
-						model: storedModel(resolvedModel),
-						system:
-							named.system === undefined ? (head.has_system ? head.system : null) : named.system,
-						description:
-							named.description === undefined
-								? head.has_description
-									? head.description
-									: null
-								: named.description,
-						mcp_servers: declared?.text ?? head.mcp_servers,
-						tools: tools?.text ?? head.tools,
-						skills:
-							skillsInput === undefined
-								? head.skills
-								: yield* declaredSkills(skillsInput, workspaceId),
-						subagents:
-							subagentsInput === undefined &&
-							named.harness === undefined &&
-							named.replies_only === undefined &&
-							modelInput === undefined
-								? head.subagents
-								: yield* declaredSubagents(
-										subagentsInput === undefined
-											? decodeAgentSubagents(head.subagents)
-											: subagentsInput,
-										{ harness, repliesOnly, model: resolvedModel },
-										workspaceId,
-									),
-						metadata:
-							metadataPatch === undefined
-								? head.metadata
-								: yield* applyMetadataPatch(head.metadata, metadataPatch),
+					const nextName = named.name ?? head.name
+					const nextModel = storedModel(resolvedModel)
+					const nextSystem =
+						named.system === undefined ? (head.has_system ? head.system : null) : named.system
+					const nextDescription =
+						named.description === undefined
+							? head.has_description
+								? head.description
+								: null
+							: named.description
+					const nextMcpServers = declared?.text ?? head.mcp_servers
+					const nextTools = tools?.text ?? head.tools
+					const nextSkills =
+						skillsInput === undefined
+							? head.skills
+							: yield* declaredSkills(skillsInput, workspaceId)
+					const nextSubagents =
+						subagentsInput === undefined &&
+						named.harness === undefined &&
+						named.replies_only === undefined &&
+						modelInput === undefined
+							? head.subagents
+							: yield* declaredSubagents(
+									subagentsInput === undefined
+										? decodeAgentSubagents(head.subagents)
+										: subagentsInput,
+									{ harness, repliesOnly, model: resolvedModel },
+									workspaceId,
+								)
+					const nextMetadataJson =
+						metadataPatch === undefined
+							? head.metadata_json
+							: yield* applyMetadataPatch(
+									StoredResourceMetadata.make(head.metadata_json),
+									metadataPatch,
+								)
+					const unchanged =
+						nextName === head.name &&
+						harness === head.harness &&
+						repliesOnly === head.replies_only &&
+						nextModel.id === head.model_id &&
+						nextModel.provider_credential_id === head.provider_credential_id &&
+						nextModel.effort === head.model_effort &&
+						nextSystem === (head.has_system ? head.system : null) &&
+						nextDescription === (head.has_description ? head.description : null) &&
+						nextMcpServers === head.mcp_servers &&
+						nextTools === head.tools &&
+						nextSkills === head.skills &&
+						nextSubagents === head.subagents &&
+						nextMetadataJson === head.metadata_json
+					if (unchanged) {
+						return agentResource(head)
 					}
-					const receipt = yield* updateAgent.send(
-						new UpdateAgent({
-							agent_id: id,
-							expected_version: head.version,
-							next_version_id: AgentVersionId.make(yield* randomId(random, "aver")),
-							configuration,
-						}),
-					)
-					return yield* loadCommittedAgentVersion(
+					const nextVersion = head.version + 1
+					const updated = yield* tenant.updateAgentV2({
 						id,
-						receipt.reply.version,
-						commitForStream(receipt.commits, `Agent/${id}`),
-						"Failed to load updated agent.",
-						workspaceId,
-					)
+						expected_version: head.version,
+						version_id: AgentVersionId.make(yield* randomId(random, "aver")),
+						name: nextName,
+						harness,
+						replies_only: repliesOnly,
+						model_id: nextModel.id,
+						provider_credential_id: nextModel.provider_credential_id,
+						model_effort: nextModel.effort,
+						has_system: nextSystem !== null,
+						system: nextSystem ?? "",
+						has_description: nextDescription !== null,
+						description: nextDescription ?? "",
+						mcp_servers: nextMcpServers,
+						tools: nextTools,
+						skills: nextSkills,
+						skill_history: appendSkillHistory(
+							head.skill_history,
+							head.skills,
+							nextVersion,
+							nextSkills,
+						),
+						subagents: nextSubagents,
+						metadata_json: nextMetadataJson,
+					})
+					if (updated.status === "not_found") {
+						return yield* reject(404, "Agent does not exist.")
+					}
+					if (updated.status === "archived") {
+						return yield* reject(409, "Agent is archived and cannot be modified.")
+					}
+					if (updated.status === "version_conflict") {
+						return yield* reject(409, "Agent version does not match.")
+					}
+					if (updated.status !== "ok") {
+						return yield* reject(500, "Failed to update agent.")
+					}
+					yield* tenant.recordListingRows([agentListingRow(updated.agent, LISTED, false)], [])
+					yield* publishEvent({
+						event_type: "agent.updated",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: updated.agent.updated_at,
+					})
+					return agentResource(updated.agent)
 				}).pipe(handled),
 			)
 			.handle("archive", ({ params, query }) =>
-				Effect.flatMap(CurrentWorkspace, (workspaceId) =>
-					archive(params.agent_id, workspaceId, query.version),
-				),
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const id = params.agent_id
+					const version = query.version
+					const tenant = tenants.forTenant(workspaceId)
+					const head = yield* tenant.getAgentV2(id)
+					if (head === null || head.workspace_id !== workspaceId) {
+						return yield* reject(404, "Agent does not exist.")
+					}
+					if (head.status === "archived") {
+						return agentResource(head)
+					}
+					if (version !== undefined && head.version !== version) {
+						return yield* reject(409, "Agent version does not match.")
+					}
+					if (version !== undefined) {
+						yield* checkAutomationArchiveConflict(tenants, { field: "agent_id", id }, workspaceId)
+					}
+					const archived = yield* tenant.archiveAgentV2({
+						id,
+						expected_version: version ?? null,
+					})
+					if (archived.status === "not_found") {
+						return yield* reject(404, "Agent does not exist.")
+					}
+					if (archived.status === "version_conflict") {
+						return yield* reject(409, "Agent version does not match.")
+					}
+					if (archived.status === "in_use") {
+						return yield* reject(
+							409,
+							`Automation ${archived.automation_id} still references this resource.`,
+							{
+								code: ERROR_CODES.automationDependencyInUse,
+								automation_id: AutomationId.make(archived.automation_id),
+							},
+						)
+					}
+					if (archived.status !== "ok") {
+						return yield* reject(500, "Failed to archive agent.")
+					}
+					yield* tenant.recordListingRows([agentListingRow(archived.agent, ARCHIVED, false)], [])
+					yield* publishEvent({
+						event_type: "agent.archived",
+						resource_id: id,
+						workspace_id: workspaceId,
+						occurred_at: archived.agent.archived_at ?? archived.agent.updated_at,
+					})
+					return agentResource(archived.agent)
+				}).pipe(handled),
 			)
 	}),
 )

@@ -1,79 +1,106 @@
-import type {
-	AutomationId,
-	AutomationSnapshot,
-	AutomationVersionSnapshot,
-	AutomationRunFailed,
-	AutomationRunStarted,
-	AutomationRunCancelled,
-	AutomationRunCompleted,
-	AutomationRunSkipped,
-	AutomationFired,
-} from "@checkfu/domain/Automation"
 import {
+	AutomationId,
+	UPCOMING_FIRINGS,
 	automationRunId,
+	automationWaitDeadline,
 	decodeAutomationPolling,
-	decodeRunSteps,
-	triggerContext,
 	decodePlatformAutomationConfig,
 	firingsAhead,
 	publicSchedule,
-	decodeAutomationBranchRecovery,
+	triggerContext,
+	upcomingOccurrences,
 } from "@checkfu/domain/Automation"
+import { resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { InboundBindingType } from "@checkfu/sdk/InboundSources"
+import { SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
-import type { Automation as AutomationResource, AutomationRun, AutomationVersion } from "./Api.ts"
 import { Inbound } from "../Incoming/Inbound.ts"
-import { retryAfterCommit } from "./HttpHelpers.ts"
-import { sessionInputsOfSnapshot } from "./AutomationSessionInputs.ts"
+import {
+	parseAutomationScheduleJson,
+	parseRunOutcome,
+	parseRunPosition,
+	parseRunProgress,
+	parseRunTrigger,
+	toDomainTrigger,
+} from "../Workflow/AutomationRunExecutor.ts"
+import type { AutomationInternalStats } from "../Workflow/AutomationRunExecutor.ts"
+import type {
+	AutomationConfigRecord,
+	AutomationDetailsRecord,
+	AutomationRunDetailsRecord,
+	AutomationRunMeta,
+	AutomationVersionRecord,
+} from "../Workflow/AutomationStore.ts"
+import type {
+	Automation as AutomationResource,
+	AutomationRun,
+	AutomationRunFirstTurn,
+	AutomationRunQueued,
+	AutomationVersion,
+} from "./Api.ts"
 import { graphOfSnapshot } from "./AutomationGraphValidation.ts"
-
-export const notReadable = (id: AutomationId) =>
-	retryAfterCommit(`Automation ${id} is not readable yet.`)
+import { sessionInputsOfSnapshot } from "./AutomationSessionInputs.ts"
 
 type IncomingTriggers = NonNullable<AutomationResource["triggers"]>["incoming"]
 
+export interface AutomationRecordData {
+	readonly config: AutomationConfigRecord
+	readonly details: AutomationDetailsRecord
+	readonly stats: AutomationInternalStats
+}
+
 export const agentResource = (id: string | null, version: number | null) =>
-	id === null || version === null ? null : { id, version }
+	id === null || id === "" || version === null || version <= 0 ? null : { id, version }
 
 const automationResource = (
-	snapshot: AutomationSnapshot,
+	{ config, details, stats }: AutomationRecordData,
 	now: number,
 	incoming: IncomingTriggers = [],
 ): AutomationResource => {
-	const {
-		workspace_id: _workspaceId,
-		agent_id,
-		agent_version,
-		text,
-		runs,
-		activation: _activation,
-		delivery_erasure_revision: _deliveryErasureRevision,
-		replaced_firing: _replacedFiring,
-		last_scheduled_run_at: _lastScheduledRunAt,
-		upcoming,
-		session_inputs,
-		metadata,
-		graph,
-		platform_triggers,
-		polling,
-		polling_started_at: _pollingStartedAt,
-		schedule: domainSchedule,
-		...rest
-	} = snapshot
+	const domainSchedule = parseAutomationScheduleJson(details.schedule_json)
 	const schedule = publicSchedule(domainSchedule)
-	const poll = decodeAutomationPolling(polling)
-	const platform = decodePlatformAutomationConfig(platform_triggers)
+	const poll = decodeAutomationPolling(details.polling_json ?? undefined)
+	const platform = decodePlatformAutomationConfig(details.platform_config_json ?? undefined)
+	const upcoming =
+		domainSchedule?.type === "cron"
+			? upcomingOccurrences(
+					domainSchedule.expression,
+					domainSchedule.timezone,
+					now,
+					UPCOMING_FIRINGS,
+				)
+			: domainSchedule?.type === "once" && domainSchedule.at > now
+				? [domainSchedule.at]
+				: []
+	const sessionInputsText =
+		details.session_inputs_json === "" || details.session_inputs_json === "{}"
+			? undefined
+			: details.session_inputs_json
+	const text = details.text === "" ? null : details.text
 	return {
-		...rest,
+		id: AutomationId.make(config.automationId),
+		type: "automation",
+		...(details.parent_session_id === null
+			? {}
+			: { creator_session_id: SessionId.make(details.parent_session_id) }),
+		name: config.name,
+		description: details.description,
+		environment_id: details.environment_id === "" ? null : details.environment_id,
 		schedule,
-		...resourceMetadataFields(metadata),
-		...sessionInputsOfSnapshot(session_inputs),
-		...graphOfSnapshot(graph),
-		...(platform_triggers === undefined ? {} : { platform_triggers: platform }),
+		status: config.status,
+		pause_reason: config.status === "paused" ? details.pause_reason : null,
+		revision: details.revision,
+		last_run_at: stats.last_run_at === null ? null : DateTime.makeUnsafe(stats.last_run_at),
+		created_at: DateTime.makeUnsafe(config.createdAt),
+		updated_at: DateTime.makeUnsafe(config.updatedAt),
+		archived_at: details.archived_at === null ? null : DateTime.makeUnsafe(details.archived_at),
+		...resourceMetadataFields(details.metadata_json),
+		...sessionInputsOfSnapshot(sessionInputsText),
+		...graphOfSnapshot(config.graphJson === "" ? undefined : config.graphJson),
+		...(details.platform_config_json === null ? {} : { platform_triggers: platform }),
 		...(poll === undefined ? {} : { polling: poll }),
 		triggers: {
 			manual: true,
@@ -82,194 +109,214 @@ const automationResource = (
 			polling: poll !== undefined,
 			incoming,
 		},
-		agent: agentResource(agent_id, agent_version),
+		agent: agentResource(details.agent_id || null, details.agent_version || null),
 		initial_events:
 			text === null ? null : [{ type: "user.message", content: [{ type: "text", text }] }],
-		run_count: runs,
+		run_count: details.runs_count,
+		started_count: stats.started_count,
+		skipped_count: stats.skipped_count,
+		...(stats.workflow_usage === undefined ? {} : { workflow_usage: stats.workflow_usage }),
 		upcoming_runs_at:
-			snapshot.status === "active"
+			config.status === "active"
 				? firingsAhead(upcoming, now).map((at) => DateTime.makeUnsafe(at))
 				: [],
 	}
 }
 
 export const automationVersionResource = (
-	snapshot: AutomationVersionSnapshot,
+	automation_id: AutomationId,
+	record: AutomationVersionRecord,
 ): AutomationVersion => {
-	const poll = decodeAutomationPolling(snapshot.polling)
+	const poll = decodeAutomationPolling(record.polling_json ?? undefined)
+	const sessionInputsText =
+		record.session_inputs_json === "" || record.session_inputs_json === "{}"
+			? undefined
+			: record.session_inputs_json
+	const text = record.text === "" ? null : record.text
 	return {
 		type: "automation_version",
-		automation_id: snapshot.automation_id,
-		revision: snapshot.revision,
-		created_at: snapshot.created_at,
-		name: snapshot.name,
-		description: snapshot.description,
-		agent: agentResource(snapshot.agent_id, snapshot.agent_version),
-		environment_id: snapshot.environment_id,
+		automation_id,
+		revision: record.version,
+		created_at: DateTime.makeUnsafe(record.created_at),
+		name: record.name,
+		description: record.description,
+		agent: agentResource(record.agent_id || null, record.agent_version || null),
+		environment_id: record.environment_id === "" ? null : record.environment_id,
 		initial_events:
-			snapshot.text === null
-				? null
-				: [{ type: "user.message", content: [{ type: "text", text: snapshot.text }] }],
-		schedule: publicSchedule(snapshot.schedule),
-		...sessionInputsOfSnapshot(snapshot.session_inputs),
-		...graphOfSnapshot(snapshot.graph),
-		...(snapshot.platform_triggers === undefined
+			text === null ? null : [{ type: "user.message", content: [{ type: "text", text }] }],
+		schedule: publicSchedule(parseAutomationScheduleJson(record.schedule_json)),
+		...sessionInputsOfSnapshot(sessionInputsText),
+		...graphOfSnapshot(record.graph_json === "" ? undefined : record.graph_json),
+		...(record.platform_config_json === null
 			? {}
-			: { platform_triggers: decodePlatformAutomationConfig(snapshot.platform_triggers) }),
+			: { platform_triggers: decodePlatformAutomationConfig(record.platform_config_json) }),
 		...(poll === undefined ? {} : { polling: poll }),
 	}
 }
 
-export const runTriggerOf = ({
-	trigger,
-	scheduled_at,
-}: Pick<AutomationFired, "trigger" | "scheduled_at">): AutomationRun["trigger"] =>
-	scheduled_at === null
-		? { type: trigger === "schedule" ? "manual" : trigger }
-		: { type: "schedule", scheduled_at: DateTime.makeUnsafe(scheduled_at) }
+export const queuedRun = (
+	id: AutomationId,
+	run: number,
+	session_id: string,
+): AutomationRunQueued => ({
+	type: "automation_run",
+	id: automationRunId(id, run),
+	automation_id: id,
+	run,
+	status: "queued",
+	trigger: { type: "manual" },
+	session_id: SessionId.make(session_id),
+})
 
 const isInboundBindingType = Schema.is(InboundBindingType)
-const incomingOf = (fired: AutomationFired | undefined): Pick<AutomationRun, "incoming"> => {
-	if (fired?.trigger !== "manual" || fired.delivery_erased === true || fired.replay !== undefined) {
-		return {}
-	}
-	const source = fired.delivery?.source ?? fired.incoming_event?.source
-	const event = fired.delivery?.event ?? fired.incoming_event?.event
-	return source !== undefined && isInboundBindingType(source)
-		? { incoming: { source, ...(event === undefined ? {} : { event }) } }
-		: {}
-}
 
-export type RunFiring = Pick<
-	AutomationRun,
-	"automation_name" | "automation_revision" | "incoming" | "created_at" | "recovered_from"
->
-const summarizeRecovery = (
-	id: AutomationId,
-	recovery: NonNullable<AutomationFired["recovery"]>,
+export const retainedRunDelivery = (
+	meta: AutomationRunMeta,
+	details: AutomationRunDetailsRecord,
 ) => {
-	const branch = decodeAutomationBranchRecovery(recovery.branch)
-	return {
-		run_id: automationRunId(id, recovery.from),
-		run: recovery.from,
-		node: recovery.node,
-		position: recovery.position,
-		...(branch === undefined ? {} : { branch }),
-	}
-}
-
-export const summarizeFiring = (
-	id: AutomationId,
-	event: AutomationFired,
-	created_at: DateTime.Utc,
-	snapshot: Pick<AutomationSnapshot, "name" | "revision"> | null,
-): RunFiring => ({
-	created_at,
-	...(snapshot === null
-		? {}
-		: {
-				automation_name: snapshot.name,
-				automation_revision: event.recovery?.revision ?? snapshot.revision,
-			}),
-	...(event.recovery === undefined
-		? {}
-		: { recovered_from: summarizeRecovery(id, event.recovery) }),
-	...incomingOf(event),
-})
-
-export const queuedRun = (id: AutomationId, fired: AutomationFired) => ({
-	type: "automation_run" as const,
-	id: automationRunId(id, fired.run),
-	automation_id: id,
-	run: fired.run,
-	status: "queued" as const,
-	trigger: { type: "manual" as const },
-	session_id: fired.session_id,
-})
-
-export const runLineage = (
-	id: AutomationId,
-	replayedRun: number | undefined,
-	parent: AutomationFired["parent"],
-) => ({
-	...(replayedRun === undefined ? {} : { rerun_of: automationRunId(id, replayedRun) }),
-	...(parent === undefined ? {} : { parent_run_id: parent.run_id }),
-})
-
-type AutomationRunEvent =
-	| AutomationRunStarted
-	| AutomationRunFailed
-	| AutomationRunSkipped
-	| AutomationRunCompleted
-	| AutomationRunCancelled
-
-export const withTerminalAgent = (
-	steps: AutomationRun["steps"],
-	event: AutomationRunEvent,
-): AutomationRun["steps"] => {
-	const terminal = steps.at(-1)
-	if (
-		event._tag !== "automation.run_started" ||
-		terminal?.type !== "agent" ||
-		terminal.exit !== null
-	) {
-		return steps
-	}
-	return [
-		...steps.slice(0, -1),
-		{
-			...terminal,
-			session_id: event.session_id,
-			agent: { id: event.agent_id, version: event.agent_version },
-		},
-	]
-}
-
-export const automationRunResource = (
-	automation_id: AutomationId,
-	entry: {
-		readonly event: AutomationRunEvent
-		readonly envelope: { readonly at: DateTime.Utc }
-	},
-): AutomationRun => ({
-	type: "automation_run" as const,
-	id: automationRunId(automation_id, entry.event.run),
-	automation_id,
-	run: entry.event.run,
-	status:
-		entry.event._tag === "automation.run_started"
-			? ("started" as const)
-			: entry.event._tag === "automation.run_skipped"
-				? ("skipped" as const)
-				: entry.event._tag === "automation.run_cancelled"
-					? ("cancelled" as const)
-					: entry.event._tag === "automation.run_completed"
-						? ("succeeded" as const)
-						: ("failed" as const),
-	steps: withTerminalAgent(decodeRunSteps(entry.event.steps), entry.event),
-	...runLineage(automation_id, entry.event.rerun_of, entry.event.parent),
-	...(entry.event._tag === "automation.run_completed" && entry.event.result !== undefined
-		? { result: entry.event.result }
-		: {}),
-	trigger: runTriggerOf(entry.event),
-	agent: agentResource(entry.event.agent_id, entry.event.agent_version),
-	session_id: entry.event._tag === "automation.run_started" ? entry.event.session_id : null,
-	error: entry.event._tag === "automation.run_failed" ? entry.event.error : null,
-	created_at: entry.envelope.at,
-})
-
-export const retainedDelivery = (fired: AutomationFired) => {
-	if (fired.delivery_erased === true) {
+	if (details.delivery_erased) {
 		return undefined
 	}
-	if (fired.delivery !== undefined) {
-		const { body, event } = triggerContext(fired)
-		return { body, source: fired.delivery.source, event }
+	const trigger = parseRunTrigger(meta.triggerJson)
+	if (trigger?.delivery === undefined) {
+		return undefined
 	}
-	const incoming = fired.incoming_event
-	return incoming === undefined
-		? undefined
-		: { body: incoming, source: incoming.source, event: incoming.event }
+	const { body, event } = triggerContext({
+		trigger: toDomainTrigger(trigger.trigger_type),
+		scheduled_at: trigger.scheduled_at,
+		delivery: trigger.delivery,
+	})
+	return { body, source: trigger.delivery.source, event }
+}
+
+export const presentAutomationRun = (
+	meta: AutomationRunMeta,
+	details: AutomationRunDetailsRecord,
+	options?: {
+		readonly firstTurn?: AutomationRunFirstTurn
+		readonly branchWaits?: NonNullable<AutomationRun["branch_waits"]>
+	},
+): AutomationRun => {
+	const trigger = parseRunTrigger(meta.triggerJson)
+	const outcome = parseRunOutcome(meta.outputsJson)
+	const position = parseRunPosition(details.position_json)
+	const progress = parseRunProgress(details.progress_json)
+	const automationId = AutomationId.make(meta.automationId)
+	const runNumber = trigger?.run ?? 1
+	const isTerminal =
+		meta.status === "completed" || meta.status === "failed" || meta.status === "cancelled"
+	const activeWait =
+		!isTerminal && !details.cancel_requested ? (position.active_wait ?? null) : null
+	const branchWaits = options?.branchWaits ?? []
+
+	const status: AutomationRun["status"] = isTerminal
+		? (outcome?.public_status ??
+			(meta.status === "completed"
+				? "succeeded"
+				: meta.status === "cancelled"
+					? "cancelled"
+					: "failed"))
+		: activeWait !== null || branchWaits.length > 0
+			? "waiting"
+			: position.public_status === "queued"
+				? "queued"
+				: "running"
+
+	const agent =
+		outcome?.agent ?? agentResource(trigger?.agent_id ?? null, trigger?.agent_version ?? null)
+	const sessionId =
+		status === "started" ? (outcome?.session_id ?? trigger?.session_id ?? null) : null
+
+	let steps = progress.steps
+	if (activeWait !== null) {
+		const graph = graphOfSnapshot(meta.graphJson === "" ? undefined : meta.graphJson)
+		steps = [
+			...steps,
+			{
+				node: activeWait.node,
+				...(activeWait.visit === undefined ? {} : { visit: activeWait.visit }),
+				type:
+					graph.nodes[activeWait.node]?.type ??
+					(activeWait.kind === "approval" ? ("approve" as const) : ("wait" as const)),
+				exit: null,
+			},
+		]
+	} else if (status === "started" && sessionId !== null && agent !== null) {
+		const terminal = steps.at(-1)
+		if (terminal?.type === "agent" && terminal.exit === null) {
+			steps = [
+				...steps.slice(0, -1),
+				{
+					...terminal,
+					session_id: sessionId,
+					agent,
+				},
+			]
+		}
+	}
+
+	const domainTrigger = toDomainTrigger(trigger?.trigger_type ?? details.trigger_type)
+	const publicTrigger: AutomationRun["trigger"] =
+		trigger?.scheduled_at !== undefined && trigger.scheduled_at !== null
+			? { type: "schedule", scheduled_at: DateTime.makeUnsafe(trigger.scheduled_at) }
+			: { type: domainTrigger === "schedule" ? "manual" : domainTrigger }
+
+	const deliverySource = trigger?.delivery?.source
+	const deliveryEvent = trigger?.delivery?.event
+	const incoming: AutomationRun["incoming"] =
+		domainTrigger === "manual" &&
+		!details.delivery_erased &&
+		trigger?.rerun_of === undefined &&
+		deliverySource !== undefined &&
+		isInboundBindingType(deliverySource)
+			? { source: deliverySource, ...(deliveryEvent === undefined ? {} : { event: deliveryEvent }) }
+			: undefined
+
+	const error: AutomationRun["error"] =
+		status === "failed"
+			? (outcome?.error ??
+				(meta.error === null ? null : { type: "workflow_error", message: meta.error }))
+			: null
+
+	return {
+		id: meta.runId,
+		type: "automation_run",
+		automation_id: automationId,
+		...(trigger?.automation_name !== undefined && trigger.automation_name !== ""
+			? { automation_name: trigger.automation_name }
+			: {}),
+		automation_revision: details.automation_version,
+		...(trigger?.recovery === undefined ? {} : { recovered_from: trigger.recovery }),
+		run: runNumber,
+		status,
+		steps,
+		...(trigger?.rerun_of === undefined
+			? {}
+			: { rerun_of: automationRunId(automationId, trigger.rerun_of) }),
+		...(trigger?.parent_run_id === undefined ? {} : { parent_run_id: trigger.parent_run_id }),
+		...(status === "succeeded" && outcome?.result !== undefined ? { result: outcome.result } : {}),
+		trigger: publicTrigger,
+		...(incoming === undefined ? {} : { incoming }),
+		agent,
+		session_id: sessionId,
+		error,
+		...(options?.firstTurn === undefined ? {} : { first_turn: options.firstTurn }),
+		...(branchWaits.length === 0 ? {} : { branch_waits: branchWaits }),
+		...(activeWait === null
+			? {}
+			: {
+					wait: {
+						node: activeWait.node,
+						...(activeWait.visit === undefined ? {} : { visit: activeWait.visit }),
+						kind: activeWait.kind,
+						message: activeWait.message,
+						expires_at: DateTime.makeUnsafe(
+							automationWaitDeadline(activeWait.deadline_at, position.execution_deadline),
+						),
+					},
+				}),
+		created_at: DateTime.makeUnsafe(meta.createdAt),
+	}
 }
 
 export function* runNumbers(
@@ -293,26 +340,18 @@ export const RUN_HISTORY_MAX_BATCHES = 4
 
 export type ActiveRunStatus = "queued" | "running" | "waiting"
 
-export const runEvent = {
-	started: { _tag: "automation.run_started" },
-	failed: { _tag: "automation.run_failed" },
-	skipped: { _tag: "automation.run_skipped" },
-	succeeded: { _tag: "automation.run_completed" },
-	cancelled: { _tag: "automation.run_cancelled" },
-} as const
+export const present = (data: AutomationRecordData) =>
+	Effect.map(Clock.currentTimeMillis, (now) => automationResource(data, now))
 
-export const present = (snapshot: AutomationSnapshot) =>
-	Effect.map(Clock.currentTimeMillis, (now) => automationResource(snapshot, now))
-
-export const presentWithIncoming = Effect.fnUntraced(function* (snapshot: AutomationSnapshot) {
+export const presentWithIncoming = Effect.fnUntraced(function* (data: AutomationRecordData) {
 	const inbound = yield* Inbound
 	const incoming: Array<IncomingTriggers[number]> = []
 	if (inbound !== null) {
 		let cursor: string | undefined
 		for (;;) {
-			const page = yield* inbound.list(cursor, snapshot.workspace_id)
+			const page = yield* inbound.list(cursor, WorkspaceId.make(data.config.tenantId))
 			for (const { automation_id, id, type, event } of page.data) {
-				if (automation_id === snapshot.id) {
+				if (automation_id === data.config.automationId) {
 					incoming.push({ id, type, ...(event === undefined ? {} : { event }) })
 				}
 			}
@@ -322,5 +361,5 @@ export const presentWithIncoming = Effect.fnUntraced(function* (snapshot: Automa
 			cursor = page.next_page
 		}
 	}
-	return automationResource(snapshot, yield* Clock.currentTimeMillis, incoming)
+	return automationResource(data, yield* Clock.currentTimeMillis, incoming)
 })

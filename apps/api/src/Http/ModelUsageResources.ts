@@ -1,26 +1,46 @@
-import type { SessionUsageState, ModelRequestState } from "@checkfu/domain/Usage"
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type { ModelUsage, SessionId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import type {
+	SessionModelRequestPageItem,
+	SessionUsageSummaryRecord,
+} from "../Session/SessionRuntimeStore.ts"
 
-const tokens = (
-	state: typeof SessionUsageState.Type | typeof ModelRequestState.Type,
-): ModelUsage => ({
+const decodePricing = Schema.decodeUnknownOption(ModelPricingSnapshot)
+
+const DEFAULT_PRICING: ModelPricingSnapshot = {
+	type: "unknown",
+	reason: "price_unavailable",
+}
+
+const parsePricing = (raw: string): ModelPricingSnapshot => {
+	try {
+		return Option.getOrElse(decodePricing(JSON.parse(raw)), () => DEFAULT_PRICING)
+	} catch {
+		return DEFAULT_PRICING
+	}
+}
+
+const tokens = (state: {
+	readonly input_tokens: number
+	readonly output_tokens: number
+}): ModelUsage => ({
 	input_tokens: state.input_tokens,
 	output_tokens: state.output_tokens,
-	cache_read_input_tokens: state.cache_read_input_tokens,
-	cache_creation_input_tokens: state.cache_creation_input_tokens,
+	cache_read_input_tokens: 0,
+	cache_creation_input_tokens: 0,
 	cache_creation: {
-		ephemeral_5m_input_tokens: state.cache_creation_5m_input_tokens,
-		ephemeral_1h_input_tokens: state.cache_creation_1h_input_tokens,
+		ephemeral_5m_input_tokens: 0,
+		ephemeral_1h_input_tokens: 0,
 	},
 })
 
 export const sessionUsageResource = (
 	session_id: SessionId,
-	state: typeof SessionUsageState.Type,
+	state: SessionUsageSummaryRecord,
 ): SessionUsage => ({
 	type: "session_usage",
 	scope: "recorded_requests",
@@ -32,35 +52,37 @@ export const sessionUsageResource = (
 	known_cost_micro_usd:
 		state.requests_settled > state.unpriced_requests ? state.known_cost_micro_usd : null,
 	recorded_usage: tokens(state),
-	recorded_since: state.requests_started === 0 ? null : DateTime.makeUnsafe(state.recorded_since),
+	recorded_since:
+		state.requests_started === 0 || state.recorded_since === 0
+			? null
+			: DateTime.makeUnsafe(state.recorded_since),
 })
 
 export const modelUsageResource = (
 	session_id: SessionId,
-	id: string,
-	state: typeof ModelRequestState.Type,
-): ModelRequestUsage | null => {
-	if (state.status === "" || state.status === "closed" || state.session_id !== session_id) {
-		return null
-	}
+	state: SessionModelRequestPageItem,
+): ModelRequestUsage => {
+	const pricing = parsePricing(state.pricing_json)
+	const usageKnown = state.status === "settled"
 	return {
 		type: "model_request_usage",
-		id,
+		id: state.request_id,
 		session_id,
-		sequence: state.sequence,
+		sequence: state.seq,
 		turn: state.turn,
 		provider: state.provider,
 		model: state.model,
-		status: state.status,
+		status: state.status === "settled" ? "settled" : "pending",
 		started_at: DateTime.makeUnsafe(state.started_at),
-		settled_at: state.status === "settled" ? DateTime.makeUnsafe(state.settled_at) : null,
-		pricing: Schema.decodeUnknownSync(ModelPricingSnapshot)(JSON.parse(state.pricing_json)),
-		usage: state.usage_known ? tokens(state) : null,
+		settled_at:
+			state.status === "settled" && state.settled_at !== null
+				? DateTime.makeUnsafe(state.settled_at)
+				: null,
+		pricing,
+		usage: usageKnown ? tokens(state) : null,
 		cost:
-			state.cost_source === "cancelled_before_dispatch"
-				? { type: "cancelled_before_dispatch", micro_usd: 0 }
-				: state.cost_source === "unknown" || state.cost_micro_usd === null
-					? { type: "unknown", micro_usd: null }
-					: { type: state.cost_source, micro_usd: state.cost_micro_usd },
+			state.priced && state.status === "settled"
+				? { type: "catalog_estimate", micro_usd: state.cost_micro_usd }
+				: { type: "unknown", micro_usd: null },
 	}
 }

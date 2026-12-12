@@ -1,4 +1,4 @@
-import type { HarnessSession } from "@checkfu/harnesses"
+import type { HarnessSession } from "@checkfu/pi"
 import * as Effect from "effect/Effect"
 
 export type ErasableHarnessSession = HarnessSession & {

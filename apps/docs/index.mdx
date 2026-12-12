@@ -1,9 +1,9 @@
 ---
 title: "Introduction"
-description: "Open-source managed agents for any harness. Runs in your own Cloudflare account."
+description: "Open-source managed agent and autonomous bot core. Built on Cloudflare Workers, SQLite Durable Objects, and Pi Durable."
 ---
 
-Checkfu runs AI agents for you. Each agent works in its own sandbox, with files and a shell that persist between messages. It is [open source](https://github.com/checkfu/checkfu) and runs in your own Cloudflare account.
+Checkfu is the open-source backend for autonomous bots and managed agents. Each Session gets a durable Pi conversation, a persistent repo-backed workspace and on-demand Linux shell, versioned cross-session memory, isolated Vault credentials, scheduled automations, shareable artifacts, and hard spend caps—all running in your own Cloudflare account.
 
 ```sh
 npm install -g checkfu
@@ -12,34 +12,37 @@ checkfu deploy
 
 ## Resources
 
-| Resource                                | Endpoint            | What it is                                                                                               |
-| :-------------------------------------- | :------------------ | :------------------------------------------------------------------------------------------------------- |
-| [Agent](/concepts/agents)               | `/v1/agents`        | Model, system prompt, and tools. Every edit saves a new version.                                         |
-| [Environment](/concepts/environments)   | `/v1/environments`  | Where Sessions run, and what network they can reach.                                                     |
-| [Session](/concepts/sessions)           | `/v1/sessions`      | One running conversation with its own files and shell.                                                   |
-| [Memory store](/concepts/memory-stores) | `/v1/memory_stores` | Text files that outlive a Session.                                                                       |
-| [File](/concepts/files)                 | `/v1/files`         | Immutable bytes you upload or a Session saves.                                                           |
-| [Artifact](/concepts/artifacts)         | `/v1/artifacts`     | Versioned file sets you can mount, share, or publish as a site.                                          |
-| [Vault](/concepts/vaults)               | `/v1/vaults`        | Credentials for MCP servers, OpenAPI toolsets, and workspace requests.                                   |
-| [Automation](/concepts/automations)     | `/v1/automations`   | Runs workflows on a schedule, on demand, or from [incoming integrations](/guides/incoming-integrations). |
-| [Webhook](/concepts/webhooks)           | `/v1/webhooks`      | Signed event notifications to your endpoint.                                                             |
+| Resource                                | Endpoint            | What it is                                                                                              |
+| :-------------------------------------- | :------------------ | :------------------------------------------------------------------------------------------------------ |
+| [Agent](/concepts/agents)               | `/v1/agents`        | Model, system prompt, skills, subagents, and tools. Every edit saves a new version.                     |
+| [Environment](/concepts/environments)   | `/v1/environments`  | Where Sessions run, and what network they can reach.                                                    |
+| [Session](/concepts/sessions)           | `/v1/sessions`      | One durable conversation with its own files, on-demand Linux shell, instant forks, and spend cap.       |
+| [Memory store](/concepts/memory-stores) | `/v1/memory_stores` | Versioned text files that outlive a Session.                                                            |
+| [File](/concepts/files)                 | `/v1/files`         | Immutable bytes you upload or a Session saves.                                                          |
+| [Artifact](/concepts/artifacts)         | `/v1/artifacts`     | Versioned file sets with structured document collections you can mount, share, or publish as a site.    |
+| [Vault](/concepts/vaults)               | `/v1/vaults`        | Isolated credentials and OAuth grants for MCP servers, OpenAPI toolsets, and workspace requests.        |
+| [Automation](/concepts/automations)     | `/v1/automations`   | Runs routines on a schedule, on demand, or from [incoming integrations](/guides/incoming-integrations). |
+| [Webhook](/concepts/webhooks)           | `/v1/webhooks`      | Signed event notifications to your endpoint.                                                            |
 
 ## Interfaces
 
-All of them call the same HTTP API.
+All of them call the same OpenAPI 3.1 HTTP API.
 
 | Interface                                   | Purpose                                                                                              |
 | :------------------------------------------ | :--------------------------------------------------------------------------------------------------- |
-| [CLI](/reference/cli)                       | Deploy, manage resources, and chat with `checkfu sessions connect`.                                  |
-| [TypeScript SDK](/reference/typescript-sdk) | Call the API from your app with Promise or Effect clients.                                           |
+| [CLI](/reference/cli)                       | Deploy, run prompts (`checkfu run`), manage resources, and chat with `checkfu sessions connect`.     |
+| [TypeScript SDK](/reference/typescript-sdk) | Call the API from your app with Promise or optional Effect clients, local tools, and stream helpers. |
 | [HTTP API](/reference/http-api)             | Use REST and server-sent events under `/v1/*`.                                                       |
-| [MCP server](/reference/mcp)                | Give an MCP client the same operations as tools.                                                     |
-| [Dashboard](/dashboard)                     | Edit resources and watch Sessions live in the browser.                                               |
+| [MCP server](/reference/mcp)                | Give an MCP client 3-tool Code Mode and resource operations over Streamable HTTP.                    |
+| [Dashboard](/dashboard)                     | Edit resources, approve tool calls, and watch Sessions live in the browser.                          |
 | [Agents as code](/guides/agents-as-code)    | Keep Agents, Environments, Automations, Memory Stores, and Vaults as files and `checkfu apply` them. |
 
-<CardGroup cols={2}>
+<CardGroup cols={3}>
 	<Card title="Quickstart" icon="rocket" href="/quickstart">
 		Deploy and talk to your first agent.
+	</Card>
+	<Card title="Build a bot app" icon="bot" href="/guides/build-a-bot-app">
+		Wire durable chat, memory, tools, and routines in an afternoon.
 	</Card>
 	<Card title="Add an agent to your app" icon="code" href="/guides/add-an-agent-to-your-app">
 		Run Sessions from your backend and stream them to users.

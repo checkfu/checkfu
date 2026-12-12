@@ -3,8 +3,6 @@ import { Checkfu } from "@checkfu/sdk"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"
 import type { AgentHarness, AutomationGraph } from "@checkfu/sdk/Schemas"
-import * as Data from "effect/Data"
-import * as Predicate from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import type * as Schema from "effect/Schema"
 import { afterAll, beforeAll, expect, it } from "vitest"
@@ -12,20 +10,9 @@ import {
 	SESSION_AUTOMATION_MCP_NAME,
 	SESSION_AUTOMATION_MCP_URL,
 } from "../../src/Workflow/SessionAutomationConnector.ts"
-import { recordExpectedAutomationHarnessFailure } from "./AutomationHarnessEvidence.ts"
-import { codexToolOutputs, startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
-import { productModels } from "./HarnessProductJourney.ts"
-import {
-	aliasOf,
-	decodeProductResults,
-	isToolResult,
-	modelToolName,
-	readVendorRequest,
-	vendorToolAnswer,
-} from "./HarnessProductMessages.ts"
-import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
-import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
+import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import { productModels } from "./HarnessProductProviders.ts"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "./WorkerdStack.ts"
 
 const createTool = `mcp__${SESSION_AUTOMATION_MCP_NAME}__create_follow_up`
@@ -43,14 +30,6 @@ const ci = {
 }
 
 const planFor = (text: string) => [...plans].find(([prompt]) => text.includes(prompt))?.[1]
-const followUpToolName = (name: string): boolean => {
-	const alias = aliasOf(name)
-	return (
-		name === createTool ||
-		(alias?.startsWith(`mcp__${SESSION_AUTOMATION_MCP_NAME}__create_`) === true &&
-			createTool.startsWith(alias))
-	)
-}
 
 const modelProviders = async () => {
 	const openAI = await startFakeOpenAIResponsesServer((request) => {
@@ -58,94 +37,29 @@ const modelProviders = async () => {
 		if (plan === undefined) {
 			return { kind: "reply", text: "Received the follow-up." }
 		}
-		const codex = request.model === productModels.codex
-		const outputs = codex ? codexToolOutputs(request) : request.toolOutputs
-		if (outputs.some((output) => output.includes("auto_"))) {
+		if (request.toolOutputs.some((output) => output.includes("auto_"))) {
 			return { kind: "reply", text: confirmation }
 		}
-		const name = request.toolNames.find(followUpToolName)
-		if (name !== undefined) {
-			return { kind: "tool_call", name, arguments: plan, callId: toolCallId }
+		if (request.toolNames.includes(createTool)) {
+			return { kind: "tool_call", name: createTool, arguments: plan, callId: toolCallId }
 		}
-		if (!codex && request.toolNames.includes("tool_search") && outputs.length === 0) {
+		if (request.toolNames.includes("tool_search") && request.toolOutputs.length === 0) {
 			return { kind: "tool_call", name: "tool_search", arguments: { query: "create follow up" } }
 		}
 		return { kind: "reply", text: "The follow-up tool is unavailable." }
 	})
-	const provider = await startScriptedMessagesServer(({ body, model, path }) => {
-		if (path?.endsWith("/chat/completions")) {
-			const request = readVendorRequest(body)
-			if (request === undefined) {
-				return { text: "Received the follow-up." }
-			}
-			const plan = planFor(request.prompt.task)
-			if (plan === undefined) {
-				return { text: "Received the follow-up." }
-			}
-			if (
-				request.prompt.completed_tool_calls.some(
-					({ result, is_error }) => !is_error && result.includes("auto_"),
-				) ||
-				[...request.liveById.values()].some((result) => result.includes("auto_"))
-			) {
-				return { text: confirmation }
-			}
-			return vendorToolAnswer(request, { tool: createTool, id: toolCallId, input: plan })
-		}
-		const plan = planFor(body)
-		if (plan === undefined) {
-			return { text: "Received the follow-up." }
-		}
-		const { messages } = decodeProductResults(body)
-		const results = messages.flatMap(({ content }) =>
-			typeof content === "string" ? [] : content.filter(isToolResult),
-		)
-		if (results.some(({ tool_use_id }) => tool_use_id === toolCallId)) {
-			return { text: confirmation }
-		}
-		const name = modelToolName(
-			body,
-			createTool,
-			model === productModels["claude-code"].split("/")[1],
-		)
-		return name === undefined
-			? { text: "The follow-up tool is unavailable." }
-			: { tool: name, id: toolCallId, input: plan }
-	})
-	const custom = await startScriptedCustomHarnessServer((request) => {
-		const plan = planFor(request.input)
-		if (plan === undefined) {
-			return { version: 1, type: "reply", text: "Received the follow-up." }
-		}
-		return request.tool_results.some(({ id }) => id === toolCallId)
-			? { version: 1, type: "reply", text: confirmation }
-			: { version: 1, type: "tool_call", id: toolCallId, name: createTool, arguments: plan }
-	})
-	return { openAI, provider, custom }
+	return { openAI }
 }
 
 let providers: Awaited<ReturnType<typeof modelProviders>> | undefined
 let upstream: Awaited<ReturnType<typeof startFakeMcpServer>> | undefined
 let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 let api: Checkfu
-class FollowUpFirstTurnExhausted extends Data.TaggedError("FollowUpFirstTurnExhausted")<{
-	readonly message: string
-	readonly reason: string
-	readonly cause: unknown
-}> {}
-const isNativeReplyFailure = (error: unknown) =>
-	Predicate.isTagged("FollowUpFirstTurnExhausted")(error) &&
-	"reason" in error &&
-	error.reason === "native_harness_unavailable"
 
 beforeAll(async () => {
 	providers = await modelProviders()
 	upstream = await startFakeMcpServer([token], { listWorkflowRuns: () => [ci] })
 	worker = await startAlchemyDev(providers.openAI.baseUrl, upstream.url, undefined, {
-		anthropicBaseUrl: providers.provider.baseUrl,
-		deepSeekBaseUrl: providers.provider.baseUrl,
-		openRouterBaseUrl: providers.provider.baseUrl,
-		customHarness: providers.custom.registration,
 		oauthProviderUrl: upstream.url,
 		waitForApply: true,
 		startupTimeoutMs: 900_000,
@@ -167,12 +81,7 @@ afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
-		await Promise.all([
-			providers?.openAI.close(),
-			providers?.provider.close(),
-			providers?.custom.close(),
-			upstream?.close(),
-		])
+		await Promise.all([providers?.openAI.close(), upstream?.close()])
 	}
 }, 120_000)
 
@@ -279,18 +188,6 @@ const followUpJourney = async (harness: AgentHarness) => {
 	} catch (error) {
 		const { status, turn } = await api.sessions.retrieve(session.id)
 		const events = (await api.sessions.events.list(session.id, { limit: 100 })).data
-		const idle = events.find((event) => event.type === "session.status_idle" && event.turn === 1)
-		if (idle?.type === "session.status_idle" && idle.stop_reason.type === "retries_exhausted") {
-			const failure = events.findLast(
-				(event) => event.type === "session.error" && event.seq < idle.seq,
-			)
-			const reason = failure?.type === "session.error" ? failure.error.type : "unknown"
-			throw new FollowUpFirstTurnExhausted({
-				message: `The first turn exhausted its retries before creating a follow-up (${reason}).`,
-				reason,
-				cause: error,
-			})
-		}
 		const requests = providers?.openAI.requests
 			.filter(({ userTexts }) => userTexts.some((text) => text.includes(prompt)))
 			.map(({ model, toolNames }) => ({ model, toolNames }))
@@ -332,23 +229,17 @@ const followUpJourney = async (harness: AgentHarness) => {
 	}
 	expectStatus(await run(), "skipped")
 	ci.conclusion = "failure"
-	const red = harness === "pi" ? undefined : await run()
-	// A scheduled check and a manual check can read the same state before either commits.
-	if (red === undefined || red.error?.type === "code_state_conflict") {
-		await expect
-			.poll(
-				async () => {
-					const { data } = await api.automations.runs.list(saved.id)
-					return data.some(
-						({ status, trigger }) => status === "succeeded" && trigger.type === "schedule",
-					)
-				},
-				{ timeout: 360_000, interval: 1000 },
-			)
-			.toBe(true)
-	} else {
-		expectStatus(red, "succeeded")
-	}
+	await expect
+		.poll(
+			async () => {
+				const { data } = await api.automations.runs.list(saved.id)
+				return data.some(
+					({ status, trigger }) => status === "succeeded" && trigger.type === "schedule",
+				)
+			},
+			{ timeout: 360_000, interval: 1000 },
+		)
+		.toBe(true)
 	expectStatus(await run(), "skipped")
 	const events = await api.sessions.events.list(session.id, { limit: 100 })
 	expect(
@@ -385,21 +276,7 @@ const journeyOptions = { timeout: 700_000, tags: ["acceptance"] }
 it.for(AGENT_HARNESSES)(
 	"creates a scoped scheduled follow-up and delivers one message on %s",
 	journeyOptions,
-	async (harness, context) => {
-		try {
-			await followUpJourney(harness)
-		} catch (error) {
-			if (
-				harness === "grok-build" &&
-				isNativeReplyFailure(error) &&
-				(await recordExpectedAutomationHarnessFailure(
-					context,
-					"Grok Build exhausted first-turn retries before calling the connector (native_harness_unavailable).",
-				))
-			) {
-				return
-			}
-			throw error
-		}
+	async (harness) => {
+		await followUpJourney(harness)
 	},
 )

@@ -18,14 +18,12 @@
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:",
-		"@alchemy.run/domain": "catalog:",
 		"@checkfu/authoring": "workspace:*",
 		"@checkfu/domain": "workspace:*",
-		"@checkfu/harnesses": "catalog:",
 		"@checkfu/integrations": "catalog:",
+		"@checkfu/pi": "workspace:*",
 		"@checkfu/sdk": "workspace:*",
 		"@cloudflare/computer": "catalog:",
-		"@distilled.cloud/cloudflare": "catalog:",
 		"@earendil-works/pi-ai": "catalog:",
 		"@earendil-works/pi-codemode": "catalog:",
 		"@modelcontextprotocol/client": "catalog:",
@@ -40,12 +38,10 @@
 		"zod": "catalog:"
 	},
 	"devDependencies": {
-		"@alchemy.run/sql": "catalog:",
 		"@earendil-works/chord": "catalog:",
 		"@earendil-works/pi-durable": "catalog:",
 		"@earendil-works/pi-schema": "catalog:",
 		"@effect/platform-bun": "catalog:",
-		"@effect/sql-pg": "catalog:",
 		"@effect/vitest": "catalog:",
 		"@emulators/core": "catalog:",
 		"@emulators/github": "catalog:",

@@ -382,7 +382,8 @@ const prepareSource = async (
 			}
 			await extract(archive, temporary)
 			const files = await fingerprint(temporary)
-			const baseline = files["apps/api/test/persisted/Persisted.lock.json"]
+			const baseline =
+				files["apps/api/test/persisted/Persisted.lock.json"] ?? files["checkfu.deployment.json"]
 			if (release !== undefined && `sha256:${baseline}` !== release.storage_lock_digest) {
 				throw new Error("The release storage lock failed its integrity check.")
 			}

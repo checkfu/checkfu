@@ -33,7 +33,6 @@ const workerdGroups = {
 	"workflow-tools": workerd("acceptance", ["WorkflowTools"]),
 	machines: workerd("acceptance", ["PiSessionMachines", "PiModelReceiptRecovery"]),
 	"self-hosted": workerd("acceptance", ["SelfHostedRunner"]),
-	harnesses: workerd("acceptance", ["Harnesses"]),
 	"harness-automations": workerd("acceptance", [
 		"HarnessAutomations",
 		"SessionAutomationFollowUps",
@@ -46,8 +45,6 @@ const workerdGroups = {
 	]),
 	"harness-connections": workerd("acceptance", ["HarnessOpenApi"]),
 	"tool-contract": workerd("acceptance", ["ToolContract"]),
-	"tool-contract-native-a": workerd("acceptance", ["ToolContractNativeA"]),
-	"tool-contract-native-b": workerd("acceptance", ["ToolContractNativeB"]),
 	"provider-turns": workerd("acceptance", [
 		"ProviderCredentials",
 		"TurnExecutor",

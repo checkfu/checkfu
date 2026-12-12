@@ -1,8 +1,6 @@
 import {
 	boundToolEvents,
-	toolCallCommandId,
 	toolRecordsOf,
-	toolResultCommandId,
 	turnCalls,
 	MAX_TOOL_CALLS_PER_TURN,
 	toolUseId,
@@ -12,6 +10,9 @@ import { emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import type { SessionFoldEvent } from "@checkfu/sdk"
 import fc from "fast-check"
 import { describe, expect, it } from "vitest"
+
+const toolCallCommandId = (id: string): string => `tool:call:${id}`
+const toolResultCommandId = (id: string): string => `tool:result:${id}`
 
 type Kind = "plain" | "ask" | "custom"
 interface Made {

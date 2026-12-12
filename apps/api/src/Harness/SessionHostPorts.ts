@@ -1,18 +1,5 @@
-import type {
-	AlternateSessionOptions,
-	HarnessWorkspace,
-	HarnessWorkspaceNative,
-} from "@checkfu/harnesses"
-import type { durableSessionMcp } from "@checkfu/harnesses/mcp"
+import type { durableSessionMcp } from "@checkfu/pi/mcp"
 import type { WorkspaceRuntimeLoader } from "@cloudflare/computer"
-import * as Effect from "effect/Effect"
-import type {
-	NativeWorkspaceOperation,
-	NativeWorkspaceOutcome,
-} from "../Workspace/NativeWorkspace.ts"
-import { WORKING_DIRECTORY } from "../Workspace/WorkspacePolicy.ts"
-import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
-import type { SessionHostShape } from "./SessionHost.ts"
 import { makeMcpNetwork } from "../Connection/McpDestination.ts"
 import {
 	isSessionAutomationAddress,
@@ -21,7 +8,6 @@ import {
 } from "../Workflow/SessionAutomationConnector.ts"
 import type { SessionAutomationMcpReply } from "../Workflow/SessionAutomationConnector.ts"
 
-type Run = typeof Effect.runPromise
 type McpOptions = Parameters<typeof durableSessionMcp>
 
 type SessionAutomationMcp = (
@@ -76,161 +62,6 @@ export const workspaceScriptLoader = (env: unknown): WorkspaceRuntimeLoader => {
 	throw new Error("The Code Mode Worker Loader is unavailable.")
 }
 
-const NATIVE_WORKSPACE_TASK_BASE = 100_000
-
-const unexpectedNativeWorkspaceOutcome = (): never => {
-	throw new Error("Unexpected native workspace operation response.")
-}
-
-const createNativeWorkspacePort = (
-	session: string,
-	activeTurn: () => number,
-	host: Pick<SessionHostShape, "runNativeWorkspaceOperation" | "stopHarnessWorkspaceTask">,
-	run: Run,
-): HarnessWorkspaceNative => {
-	let nextTaskId = NATIVE_WORKSPACE_TASK_BASE
-	const invokeOptional = async (
-		op: NativeWorkspaceOperation,
-		signal?: AbortSignal,
-	): Promise<NativeWorkspaceOutcome | null> => {
-		const turn = activeTurn()
-		nextTaskId += 1
-		const taskId = nextTaskId
-		return run(
-			host
-				.runNativeWorkspaceOperation(session, op, { turn }, taskId)
-				.pipe(
-					Effect.onInterrupt(() =>
-						Effect.ignore(host.stopHarnessWorkspaceTask(session, { turn }, taskId)),
-					),
-				),
-			{ signal },
-		)
-	}
-	const invoke = async (
-		op: NativeWorkspaceOperation,
-		signal?: AbortSignal,
-	): Promise<NativeWorkspaceOutcome> => {
-		const outcome = await invokeOptional(op, signal)
-		if (outcome === null) {
-			throw new Error("This turn has ended; the workspace no longer accepts its calls.")
-		}
-		return outcome
-	}
-
-	return {
-		cwd: WORKING_DIRECTORY,
-		fs: {
-			root: WORKING_DIRECTORY,
-			stat: async (path, signal) => {
-				const res = await invoke({ op: "stat", path }, signal)
-				return res.op === "stat" ? res.stat : unexpectedNativeWorkspaceOutcome()
-			},
-			lstat: async (path, signal) => {
-				const res = await invoke({ op: "lstat", path }, signal)
-				return res.op === "lstat" ? res.stat : unexpectedNativeWorkspaceOutcome()
-			},
-			readBytes: async (path, signal) => {
-				const res = await invoke({ op: "readBytes", path }, signal)
-				return res.op === "readBytes" ? res.bytes : unexpectedNativeWorkspaceOutcome()
-			},
-			writeBytes: async (path, content, signal) => {
-				const res = await invoke({ op: "writeBytes", path, content }, signal)
-				if (res.op !== "writeBytes") {
-					unexpectedNativeWorkspaceOutcome()
-				}
-			},
-			deleteFile: async (path, signal) => {
-				const res = await invoke({ op: "deleteFile", path }, signal)
-				if (res.op !== "deleteFile") {
-					unexpectedNativeWorkspaceOutcome()
-				}
-			},
-			listDir: async (path, signal) => {
-				const res = await invoke({ op: "listDir", path }, signal)
-				return res.op === "listDir" ? res.entries : unexpectedNativeWorkspaceOutcome()
-			},
-		},
-		shell: {
-			defaultTimeoutMs: 120_000,
-			maxTimeoutMs: 600_000,
-			exec: async (request) => {
-				const res = await invoke(
-					{
-						op: "shellExec",
-						command: request.command,
-						cwd: request.cwd,
-						timeoutMs: request.timeoutMs,
-						...(request.env === undefined ? {} : { env: request.env }),
-						...(request.stdin === undefined ? {} : { stdin: request.stdin }),
-					},
-					request.signal,
-				)
-				return res.op === "shellExec" ? res.result : unexpectedNativeWorkspaceOutcome()
-			},
-		},
-		skills: {
-			list: async (signal) => {
-				const res = await invokeOptional({ op: "listSkills" }, signal)
-				if (res === null) {
-					return []
-				}
-				return res.op === "listSkills" ? res.skills : unexpectedNativeWorkspaceOutcome()
-			},
-			get: async (name, signal) => {
-				const res = await invokeOptional({ op: "getSkill", name }, signal)
-				if (res === null) {
-					return undefined
-				}
-				return res.op === "getSkill" ? res.skill : unexpectedNativeWorkspaceOutcome()
-			},
-		},
-		web: {
-			fetch: async ({ url }, signal) => {
-				const res = await invoke({ op: "webFetch", url }, signal)
-				return res.op === "webFetch" ? res.response : unexpectedNativeWorkspaceOutcome()
-			},
-		},
-	}
-}
-
-export const workspaceOver =
-	(
-		host: Pick<
-			SessionHostShape,
-			| "enterHarnessWorkspace"
-			| "runHarnessWorkspaceTool"
-			| "runNativeWorkspaceOperation"
-			| "stopHarnessWorkspaceTask"
-			| "saveToolResultFiles"
-		>,
-		run: Run,
-	): ((session: string) => HarnessWorkspace) =>
-	(session) => {
-		let currentTurn = 1
-		return {
-			declarations: workspaceToolDeclarations,
-			enter: (turn) => {
-				currentTurn = turn
-				return run(host.enterHarnessWorkspace(session, { turn }))
-			},
-			call: (turn, call, taskId, signal) =>
-				run(
-					host
-						.runHarnessWorkspaceTool(session, call, { turn }, taskId)
-						.pipe(
-							Effect.onInterrupt(() =>
-								Effect.ignore(host.stopHarnessWorkspaceTask(session, { turn }, taskId)),
-							),
-						),
-					{ signal },
-				),
-			saveToolResultFiles: (turn, files, taskId, signal) =>
-				run(host.saveToolResultFiles(session, files, { turn }, taskId), { signal }),
-			native: createNativeWorkspacePort(session, () => currentTurn, host, run),
-		}
-	}
-
 export const guardedSessionMcp =
 	(
 		storage: McpOptions[0],
@@ -240,7 +71,7 @@ export const guardedSessionMcp =
 		followUps: SessionAutomationMcp,
 	): ReturnType<typeof durableSessionMcp> =>
 	async (session, admittedTurn, agentTools) => {
-		const { makeSessionMcp, vaultsOver } = await import("@checkfu/harnesses/mcp")
+		const { makeSessionMcp, vaultsOver } = await import("@checkfu/pi/mcp")
 		return makeSessionMcp({
 			kv: {
 				get: (key) => storage.kv.get(key),
@@ -257,28 +88,3 @@ export const guardedSessionMcp =
 			),
 		})
 	}
-
-export const mcpOver = (
-	storage: McpOptions[0],
-	host: Pick<
-		SessionHostShape,
-		"toolAuthorization" | "mcpList" | "mcpCall" | "mcpCancel" | "apiCall"
-	>,
-	credentialAccess: McpOptions[2],
-	run: Run,
-	allowLoopback: boolean,
-	followUps: SessionAutomationMcp,
-): NonNullable<AlternateSessionOptions["createMcp"]> =>
-	guardedSessionMcp(
-		storage,
-		(vault) => ({
-			toolAuthorization: (credential) => run(host.toolAuthorization(vault, credential)),
-			mcpList: (...args) => run(host.mcpList(vault, ...args)),
-			mcpCall: (...args) => run(host.mcpCall(vault, ...args)),
-			mcpCancel: (...args) => run(host.mcpCancel(vault, ...args)),
-			apiCall: (...args) => run(host.apiCall(vault, ...args)),
-		}),
-		credentialAccess,
-		allowLoopback,
-		followUps,
-	)

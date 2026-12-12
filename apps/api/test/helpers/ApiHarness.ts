@@ -2,9 +2,8 @@ import { readFileSync } from "node:fs"
 import { makeArtifactDatabaseMemory } from "../../src/ArtifactData/ArtifactDatabaseMemory.ts"
 import { makeDataThrottleMemory } from "../../src/ArtifactData/DataThrottle.ts"
 import { ArtifactBytesLive } from "../../src/Artifacts/ArtifactBytesLive.ts"
-import * as Domain from "@alchemy.run/domain"
-import { CUSTOM_PROVIDERS_ENV, parseCustomProvidersManifest } from "@checkfu/harnesses/providers"
-import { customToolFaults } from "@checkfu/harnesses/openapi"
+import { CUSTOM_PROVIDERS_ENV, parseCustomProvidersManifest } from "@checkfu/pi/providers"
+import { customToolFaults } from "@checkfu/pi/openapi"
 import {
 	AbortGrace,
 	abortPiDurableTurn,
@@ -18,18 +17,12 @@ import {
 	pausePiDurableTurn,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
-} from "@checkfu/harnesses/testing/pi"
-import { makeSessionMcp } from "@checkfu/harnesses/mcp"
-import { decodeAgentTools } from "@checkfu/harnesses/session-protocol"
-import type { HarnessTurnRequest } from "@checkfu/harnesses/session-protocol"
+} from "@checkfu/pi/testing/pi"
+import { makeSessionMcp } from "@checkfu/pi/mcp"
+import { decodeAgentTools } from "@checkfu/pi/session-protocol"
+import type { HarnessTurnRequest } from "@checkfu/pi/session-protocol"
 import type { TurnFailed } from "@checkfu/domain/Session"
-import {
-	Session,
-	OutputsSaver,
-	OutputsUnsaved,
-	ToolConfirmation,
-	FILE_MOUNT_ROOT,
-} from "@checkfu/domain/Session"
+import { OutputsSaver, OutputsUnsaved, FILE_MOUNT_ROOT } from "@checkfu/domain/Session"
 import type { Api, AssistantMessage, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import type { JsonObject, Registry } from "@earendil-works/pi-durable"
 import { expect } from "@effect/vitest"
@@ -37,6 +30,9 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "../../src/Judgment/SystemOne.ts"
 import { WorkflowHttp, SessionInputsUnresolved } from "@checkfu/domain/Automation"
 import { AutomationHttpNetwork, makeAutomationHttp } from "../../src/Workflow/AutomationHttp.ts"
+import { makeAutomationClientMemory } from "../../src/Workflow/AutomationClientMemory.ts"
+import { AutomationResourcesLive } from "../../src/Workflow/AutomationResources.ts"
+import { AutomationRunExecutorLive } from "../../src/Workflow/AutomationRunExecutor.ts"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Deferred from "effect/Deferred"
@@ -51,12 +47,10 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Schedule from "effect/Schedule"
-import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { WebhookEvents } from "@checkfu/domain/Webhook"
+import { WebhookEvents, WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
-import { ArtifactBytesKept } from "@checkfu/domain/Artifact"
-import { FileBytesKept } from "@checkfu/domain/File"
-import { ListingStore, makeListingStoreMemory } from "@checkfu/domain/Listing"
+import { ListingStore } from "@checkfu/domain/Listing"
+import type { ListingChange } from "@checkfu/domain/Listing"
 import type { CheckfuHttpApiClient } from "@checkfu/sdk/Api"
 import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
 import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
@@ -77,6 +71,12 @@ import { makeArtifactStoreMemory } from "../../src/Artifacts/ArtifactStoreMemory
 import { FileBytesLive } from "../../src/Files/FileBytesLive.ts"
 import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
 import { ArtifactLinksTest } from "../../src/Content/ArtifactLinks.ts"
+import { makeRepoClientMemory } from "../../src/Repo/RepoClientMemory.ts"
+import { SessionClient } from "../../src/Session/SessionClient.ts"
+import type { SessionClientService } from "../../src/Session/SessionClient.ts"
+import { makeSessionClientMemory } from "../../src/Session/SessionClientMemory.ts"
+import { SessionEventBusLive } from "../../src/Session/SessionEventBus.ts"
+import { SessionRunnerLive } from "../../src/Session/SessionRunner.ts"
 import type { WebhookHttpSender } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
 import { makeWebhooksTestSupport } from "./WebhookTestLayer.ts"
 import {
@@ -85,6 +85,7 @@ import {
 } from "../../src/Webhooks/WebhookEventsLive.ts"
 import { makeAuditStoreMemory } from "../../src/Audit/AuditStore.ts"
 import { makeTenantClientMemory } from "../../src/Tenant/TenantClientMemory.ts"
+import { TenantListingStore } from "../../src/Tenant/TenantDataStores.ts"
 import { makeUsageStoreMemory } from "../../src/Usage/UsageStore.ts"
 import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
@@ -115,7 +116,7 @@ import type { EnvironmentSetup } from "@checkfu/sdk/Schemas"
 import { allowedHostsOf } from "../../src/Workspace/MachineEgress.ts"
 import { readSkill } from "../../src/Skills/ReadSkill.ts"
 import { SkillReader } from "../../src/Skills/SkillReader.ts"
-import type { InMemoryPiDurableBackend } from "@checkfu/harnesses/testing/pi"
+import type { InMemoryPiDurableBackend } from "@checkfu/pi/testing/pi"
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env"
 import { makeVaultsTestLayer } from "./VaultsHarness.ts"
 import type { VaultsTestLive } from "./VaultsHarness.ts"
@@ -150,7 +151,7 @@ export {
 	extractSystemText,
 	makeAssistantReply,
 	makeScriptedPiModels,
-} from "@checkfu/harnesses/testing/pi"
+} from "@checkfu/pi/testing/pi"
 
 interface ActionDeliveryHooks {
 	beforeRead?: Effect.Effect<void>
@@ -235,20 +236,63 @@ export const checkfuWithHarness = <E, R>(
 	executor: Layer.Layer<TurnExecutor | SessionWorkspaces, E, R>,
 	harness = SessionHarnessLive,
 ) => {
-	const hosted = Checkfu.layer(
-		CheckfuHandlersLive.pipe(
-			Layer.provide(ArtifactBytesKept),
-			Layer.provide(FileBytesKept),
-			Layer.provide(OutputsUnsaved),
-			Layer.provide(SessionInputsUnresolved),
-			Layer.provide(ListingStore.memory),
-			Layer.provide(harness),
-		),
-	).pipe(Layer.provide(executor))
-	return Layer.mergeAll(
-		hosted,
-		SessionHarnessLive.pipe(Layer.provide(executor), Layer.provide(hosted)),
+	const tenantClient = makeTenantClientMemory()
+	const repoClient = makeRepoClientMemory()
+	const sessionClient = makeSessionClientMemory()
+	const automationClient = makeAutomationClientMemory()
+	const fileStore = makeFileStoreMemory()
+	const artifactStore = makeArtifactStoreMemory()
+	const artifactDatabase = makeArtifactDatabaseMemory()
+	const usageStore = makeUsageStoreMemory()
+	const auditStore = makeAuditStoreMemory()
+	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
+	const harnessLayer = harness.pipe(
+		Layer.provide([executor, tenantClient.layer, sessionClient.layer, fileStore.layer]),
 	)
+	const sessionRunnerLayer = SessionRunnerLive.pipe(
+		Layer.provide([
+			sessionClient.layer,
+			tenantClient.layer,
+			repoClient.layer,
+			SessionEventBusLive,
+			usageStore.layer,
+			WebhookEventsNoop,
+			OutputsUnsaved,
+			harnessLayer,
+		]),
+	)
+	const automationRunExecutorLayer = AutomationRunExecutorLive.pipe(
+		Layer.provide([
+			automationClient.layer,
+			tenantClient.layer,
+			sessionClient.layer,
+			sessionRunnerLayer,
+			SessionInputsUnresolved,
+			SecureRandom.layerWebCrypto,
+		]),
+	)
+	return Layer.mergeAll(
+		tenantClient.layer,
+		repoClient.layer,
+		sessionClient.layer,
+		SessionEventBusLive,
+		sessionRunnerLayer,
+		automationClient.layer,
+		automationRunExecutorLayer,
+		listingStore,
+		usageStore.layer,
+		auditStore.layer,
+		fileStore.layer,
+		artifactStore.layer,
+		artifactDatabase.layer,
+		ArtifactBytesLive.pipe(Layer.provide([artifactStore.layer, artifactDatabase.layer])),
+		FileBytesLive.pipe(Layer.provide(fileStore.layer)),
+		OutputsUnsaved,
+		SessionInputsUnresolved,
+		WebhookEventsNoop,
+		harnessLayer,
+		executor,
+	).pipe(Layer.provideMerge(Digest.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
 }
 
 const memoryRel = (path: string) => path.slice("/mnt/memory/".length)
@@ -281,11 +325,10 @@ export const makePiDurableTestLayer = (
 			OPENAI_API_KEY: "sk-openai-test",
 			ANTHROPIC_API_KEY: "sk-anthropic-test",
 		},
-		platform = Domain.InMemory,
 		registry,
 		executionEnv,
 		vaults,
-		harnessSessions = (sessions) => sessions,
+		wrapSessionClient,
 		artifactDatabase = makeArtifactDatabaseMemory(),
 		dataThrottleNow,
 		beforePrepare,
@@ -300,13 +343,12 @@ export const makePiDurableTestLayer = (
 		automationHttpNetwork = fetch,
 	}: {
 		readonly env?: Record<string, string>
-		readonly platform?: typeof Domain.InMemory
 		readonly registry?: () => Registry
 		readonly executionEnv?: ExecutionEnv
 		readonly vaults?: typeof VaultsTestLive
 		readonly artifactDatabase?: ReturnType<typeof makeArtifactDatabaseMemory>
 		readonly dataThrottleNow?: Effect.Effect<number>
-		readonly harnessSessions?: (sessions: Session["Service"]) => Session["Service"]
+		readonly wrapSessionClient?: (client: SessionClientService) => SessionClientService
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
 		readonly abortGrace?: Duration.Input
 		readonly interruptTimeout?: Duration.Input
@@ -902,11 +944,13 @@ export const makePiDurableTestLayer = (
 	const artifactStore = makeArtifactStoreMemory()
 	const fileStore = makeFileStoreMemory()
 	const dataThrottle = makeDataThrottleMemory(dataThrottleNow)
-	const listingMemory = makeListingStoreMemory()
-	const listingStore = listingMemory.layer
 	const tenantClient = makeTenantClientMemory()
+	const repoClient = makeRepoClientMemory()
+	const sessionClientMem = makeSessionClientMemory()
+	const automationClient = makeAutomationClientMemory()
 	const usageStore = makeUsageStoreMemory()
 	const auditStore = makeAuditStoreMemory()
+	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
 	const webhookSupport = makeWebhooksTestSupport(tenantClient.layer, {
 		...(webhookSender === undefined ? {} : { sender: webhookSender }),
 		...(webhookAutoDrain === undefined ? {} : { autoDrain: webhookAutoDrain }),
@@ -935,54 +979,97 @@ export const makePiDurableTestLayer = (
 						...(events.publishCustom === undefined ? {} : { publishCustom: events.publishCustom }),
 					})),
 				).pipe(Layer.provide(webhookEvents))
-	const HarnessLive = SessionHarnessLive.pipe(
-		Layer.provide(
-			Layer.effect(
-				ToolConfirmation,
-				Effect.map(ToolConfirmation, (confirmations) => ({
-					...confirmations,
-					get: (id) =>
+	const wrappedSessionService: SessionClientService = (() => {
+		const baseService: SessionClientService = {
+			forSession: (sessionId) => {
+				const inner = sessionClientMem.service.forSession(sessionId)
+				return {
+					...inner,
+					getToolConfirmation: (id) =>
 						Effect.suspend(() =>
-							Effect.andThen(actionDelivery.beforeRead ?? Effect.void, confirmations.get(id)),
+							Effect.andThen(
+								actionDelivery.beforeRead ?? Effect.void,
+								inner.getToolConfirmation(id),
+							),
 						),
-				})),
-			),
-		),
-		Layer.provide(
-			Layer.effect(
-				Session,
-				Effect.gen(function* () {
-					return harnessSessions(yield* Session)
-				}),
-			),
-		),
+				}
+			},
+		}
+		return wrapSessionClient === undefined ? baseService : wrapSessionClient(baseService)
+	})()
+	const sessionClientLayer = Layer.succeed(SessionClient, wrappedSessionService)
+	const skillReaderLayer = Layer.succeed(SkillReader, {
+		read: (markdown) => Effect.promise(() => readSkill(markdown)),
+	})
+	const OutputsSaverLayer = OutputsSaverRecorded.pipe(
+		Layer.provide([
+			fileStore.layer,
+			tenantClient.layer,
+			sessionClientLayer,
+			WebhookEventsRuntimeLive,
+		]),
 	)
-	const CheckfuLive = Checkfu.layer(
-		CheckfuHandlersLive.pipe(
-			Layer.provide(listingStore),
-			Layer.provide(HarnessLive),
-			Layer.provide(
-				ArtifactBytesLive.pipe(
-					Layer.provide(artifactStore.layer),
-					Layer.provide(artifactDatabase.layer),
-				),
-			),
-			Layer.provide(FileBytesLive.pipe(Layer.provide(fileStore.layer))),
-			Layer.provide(OutputsSaverRecorded.pipe(Layer.provide(fileStore.layer))),
-			Layer.provide(SessionInputsLive),
-			Layer.provide(SystemOneJudgmentLive),
-			Layer.provide(WorkflowHttp.toLayer(makeAutomationHttp())),
-			Layer.provide(WebhookEventsRuntimeLive),
-		),
-	).pipe(Layer.provide([executorLayer, tenantClient.layer]))
-	const PiProviderLive = SessionHarnessLive.pipe(
-		Layer.provide(executorLayer),
-		Layer.provide(CheckfuLive),
+	const HarnessLive = SessionHarnessLive.pipe(
+		Layer.provide([executorLayer, tenantClient.layer, sessionClientLayer, fileStore.layer]),
+	)
+	const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
+		Layer.provide([
+			sessionClientLayer,
+			tenantClient.layer,
+			repoClient.layer,
+			SessionEventBusLive,
+			usageStore.layer,
+			WebhookEventsRuntimeLive,
+			OutputsSaverLayer,
+			HarnessLive,
+		]),
+	)
+	const SessionInputsRuntimeLive = SessionInputsLive.pipe(
+		Layer.provide([
+			tenantClient.layer,
+			sessionClientLayer,
+			skillReaderLayer,
+			fileStore.layer,
+			artifactStore.layer,
+		]),
+	)
+	const WorkflowHttpRuntimeLive = WorkflowHttp.toLayer(makeAutomationHttp()).pipe(
 		Layer.provide(tenantClient.layer),
 	)
+	const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
+		Layer.provide([
+			tenantClient.layer,
+			sessionClientLayer,
+			SessionRunnerRuntimeLive,
+			fileStore.layer,
+			artifactStore.layer,
+			listingStore,
+			ArtifactLinksTest,
+		]),
+	)
+	const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
+		Layer.provide([
+			automationClient.layer,
+			tenantClient.layer,
+			sessionClientLayer,
+			SessionRunnerRuntimeLive,
+			SessionInputsRuntimeLive,
+			SystemOneJudgmentLive,
+			WorkflowHttpRuntimeLive,
+			AutomationResourcesRuntimeLive,
+			SecureRandom.layerWebCrypto,
+		]),
+	)
+	const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(
+		Layer.provide([artifactStore.layer, artifactDatabase.layer]),
+	)
+	const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(fileStore.layer))
 
 	const closeAll = async () => {
 		tenantClient.close()
+		sessionClientMem.close()
+		automationClient.close()
+		repoClient.close()
 		const pending = [...objects.values()]
 		objects.clear()
 		const results = await Promise.allSettled(
@@ -1005,25 +1092,36 @@ export const makePiDurableTestLayer = (
 	const OpenApiImporterLive = Layer.succeed(OpenApiImporter, importOpenApi)
 	const base = Layer.mergeAll(
 		listingStore,
-		tenantClient.layer,
+		repoClient.layer,
+		SessionEventBusLive,
+		automationClient.layer,
+		AutomationRunExecutorRuntimeLive,
 		usageStore.layer,
 		auditStore.layer,
 		webhookSupport.layer,
 		WebhookEventsRuntimeLive,
-		CheckfuLive,
-		PiProviderLive,
+		OutputsSaverLayer,
+		SessionInputsRuntimeLive,
+		SystemOneJudgmentLive,
+		WorkflowHttpRuntimeLive,
+		AutomationResourcesRuntimeLive,
+		ArtifactBytesRuntimeLive,
+		FileBytesRuntimeLive,
+		HarnessLive,
 		CustomToolFaultsLive,
 		Layer.effect(ModelImageSupport, makePiModelImageSupport),
 		OpenApiImporterLive,
 		ArtifactLinksTest,
 	).pipe(
+		Layer.provideMerge(SessionRunnerRuntimeLive),
+		Layer.provideMerge(sessionClientLayer),
+		Layer.provideMerge(executorLayer),
+		Layer.provideMerge(tenantClient.layer),
 		Layer.provideMerge(artifactStore.layer),
 		Layer.provideMerge(fileStore.layer),
 		Layer.provideMerge(artifactDatabase.layer),
 		Layer.provideMerge(dataThrottle.layer),
-		Layer.provideMerge(
-			Layer.succeed(SkillReader, { read: (markdown) => Effect.promise(() => readSkill(markdown)) }),
-		),
+		Layer.provideMerge(skillReaderLayer),
 		Layer.provideMerge(
 			Layer.succeed(HarnessLimits, {
 				attempts: 2,
@@ -1032,7 +1130,6 @@ export const makePiDurableTestLayer = (
 				settleMargin: "50 millis",
 			}),
 		),
-		Layer.provide(platform),
 		Layer.provide(Layer.effectDiscard(Effect.addFinalizer(() => Effect.promise(closeAll)))),
 		Layer.provideMerge(vaultsLayer),
 		Layer.provideMerge(Digest.layerWebCrypto),
@@ -1043,6 +1140,11 @@ export const makePiDurableTestLayer = (
 		Layer.provideMerge(TestRuntimeContext),
 	)
 	const layer = memoryCallsLive.pipe(Layer.provideMerge(base))
+
+	const recordListing = (changes: ReadonlyArray<ListingChange>) =>
+		Effect.flatMap(ListingStore, (store) => store.record(changes)).pipe(
+			Effect.provide(listingStore),
+		)
 
 	const restartPi = async (sessionId: string) => {
 		const serving = await objects.get(sessionId)
@@ -1075,9 +1177,12 @@ export const makePiDurableTestLayer = (
 		dataThrottle,
 		webhookDeliveries: webhookSupport.deliveries,
 		tenantClient,
+		sessionClient: sessionClientMem,
+		automationClient,
+		repoClient,
 		usageStore,
 		auditStore,
-		recordListing: listingMemory.record,
+		recordListing,
 		discardedWorkspaces,
 		workspaceFiles,
 		workspaceBinaryFiles,

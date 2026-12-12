@@ -2,7 +2,7 @@ import { describe, it } from "@effect/vitest"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { CUSTOM_PROVIDERS_ENV } from "@checkfu/harnesses/providers"
+import { CUSTOM_PROVIDERS_ENV } from "@checkfu/pi/providers"
 import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import { makeAssistantReply, makePiDurableTestLayer, TEST_API_KEY } from "./helpers/ApiHarness.ts"
 import {

@@ -19,6 +19,9 @@
 		"packages/domain": {
 			"entry": ["vitest.mutation.config.ts", "src/**/*.ts"]
 		},
+		"packages/pi": {
+			"entry": ["src/**/*.ts"]
+		},
 		"packages/downstream-surface": {
 			"entry": ["src/surface.ts"]
 		}

@@ -1,43 +1,14 @@
 import { WORKSPACE_PROMPT } from "../src/Workspace/WorkspacePolicy.ts"
-import * as v8 from "node:v8"
-import { Artifact, ArtifactBytesKept } from "@checkfu/domain/Artifact"
-import { File, FileBytesKept } from "@checkfu/domain/File"
+import { Harness, SessionId } from "@checkfu/domain/Session"
+import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi/providers"
 import {
-	OutputsUnsaved,
-	Session,
-	SessionId,
-	Harness,
-	SessionResources,
-	messageContent,
-	AdmitSessionWithMessages,
-	AdmitMountedSession,
-	AdmitMountedSessionDecision,
-	encodeInitialMessages,
-	RecordInitialMessages,
-	RecordInitialMessagesLive,
-	TurnInput,
-	AdmitSessionWithMessagesDecision,
-} from "@checkfu/domain/Session"
-import { SessionInputsUnresolved } from "@checkfu/domain/Automation"
-import * as Domain from "@alchemy.run/domain"
-import * as DurableObjects from "@alchemy.run/domain/DurableObjects"
-import { MAX_MODEL_ID_LENGTH } from "@checkfu/harnesses/providers"
-import {
-	Agent,
 	AgentId,
-	AgentVersionByNumberView,
-	agentVersionLookupKey,
 	AgentVersionId,
-	AgentView,
-	CreateAgent,
-	CreateAgentDecision,
-	UpdateAgent,
-	UpdateAgentDecision,
 	MAX_AGENT_DESCRIPTION_LENGTH,
 	MAX_AGENT_NAME_LENGTH,
 	MAX_AGENT_SYSTEM_LENGTH,
+	NO_AGENT_SUBAGENTS,
 } from "@checkfu/domain/Agent"
-import { Agents } from "@checkfu/domain/Agents.model"
 import {
 	NO_AGENT_TOOLS,
 	NO_MCP_SERVERS,
@@ -45,6 +16,7 @@ import {
 	MAX_MCP_SERVERS_TEXT_LENGTH,
 } from "@checkfu/domain/Mcp"
 import {
+	DEFAULT_WORKSPACE_ID,
 	MAX_CUSTOM_TOOLS,
 	MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH,
 	MAX_MCP_SERVERS,
@@ -52,54 +24,33 @@ import {
 	MAX_MCP_SERVER_URL_LENGTH,
 } from "@checkfu/sdk/Schemas"
 import {
-	CreateEnvironment,
-	DeleteEnvironment,
-	Environment,
 	EnvironmentId,
-	EnvironmentView,
-	UpdateEnvironment,
 	MAX_ENVIRONMENT_DESCRIPTION_LENGTH,
 	MAX_ENVIRONMENT_NAME_LENGTH,
 } from "@checkfu/domain/Environment"
-import { Environments } from "@checkfu/domain/Environments.model"
-import { CreateMemoryStore, MemoryStore, MemoryStoreId } from "@checkfu/domain/Memory"
 import { MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
 import { describe, expect, it } from "@effect/vitest"
-import { RuntimeContext } from "alchemy/RuntimeContext"
-import type { BaseRuntimeContext } from "alchemy/RuntimeContext"
-import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
-import * as Clock from "effect/Clock"
 import * as ConfigProvider from "effect/ConfigProvider"
-import * as Digest from "effect/crypto/Digest"
-import * as SecureRandom from "effect/crypto/SecureRandom"
-import * as Duration from "effect/Duration"
-import * as Effect from "effect/Effect"
 import * as Deferred from "effect/Deferred"
+import type * as Duration from "effect/Duration"
+import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as HttpApiClient from "effect/http-api/HttpApiClient"
 import * as Layer from "effect/Layer"
-import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import * as Scope from "effect/Scope"
-import * as Semaphore from "effect/Semaphore"
-import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
-import { ListingStore } from "@checkfu/domain/Listing"
-import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import { makeWebhooksTestSupport } from "./helpers/WebhookTestLayer.ts"
-import { makeWorkspacesTestSupport } from "../src/Workspaces/WorkspaceTestLayer.ts"
 import { AgentResource, CheckfuApi, ListAgentVersionsResponse } from "../src/Http/Api.ts"
-import {
-	AgentVersionWaitTimeout,
-	IsSupportedAgentModel,
-	makeApiHandler,
-} from "../src/Http/Router.ts"
+import { IsSupportedAgentModel, makeApiHandler } from "../src/Http/Router.ts"
 import { MAX_AGENT_BODY_BYTES, MAX_REQUEST_BODY_BYTES } from "../src/Http/HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage } from "../src/Http/Listing.ts"
-import { AgentVersionLookupTimeout, SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
+import { AgentVersionLookupTimeout } from "../src/Harness/SessionHarness.ts"
 import { makeTurnExecutorLayer } from "./helpers/TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits } from "../src/HarnessCall.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { TenantStub } from "../src/Tenant/TenantClient.ts"
 import {
 	AUTH_HEADERS,
+	checkfuWithHarness,
 	extractLastUserText,
 	makeApiTestClient,
 	makeApiTestHttpClient,
@@ -113,28 +64,46 @@ import {
 	TEST_API_KEY,
 	TestRuntimeContext,
 } from "./helpers/ApiHarness.ts"
-
-import { makeArtifactStoreMemory } from "../src/Artifacts/ArtifactStoreMemory.ts"
-import { makeArtifactDatabaseMemory } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
-import { makeFileStoreMemory } from "../src/Files/FileStoreMemory.ts"
 import { ArtifactLinksTest } from "../src/Content/ArtifactLinks.ts"
 import {
 	createInMemoryPiDurableBackend,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
-} from "@checkfu/harnesses/testing/pi"
+} from "@checkfu/pi/testing/pi"
 import { VaultsTestLive } from "./helpers/VaultsHarness.ts"
 import {
 	fullAsciiInitialMessages,
 	mixedInitialMessagesAt,
 } from "./helpers/SessionInitialMessages.ts"
 
-class SessionAdmissionStorage extends Domain.Model("SessionAdmissionStorage", {
-	aggregates: [Agent, Environment, Session, File, Artifact, MemoryStore],
-	decisions: [CreateAgentDecision, AdmitSessionWithMessagesDecision, AdmitMountedSessionDecision],
-	views: [TurnInput],
-	policies: [RecordInitialMessages],
-}) {}
+const makeDirectDoLayer = (
+	executorLayer: ReturnType<typeof makeTurnExecutorLayer>,
+	limits: {
+		readonly attempts: number
+		readonly baseDelay: Duration.Input
+		readonly interruptTimeout: Duration.Input
+		readonly settleMargin: Duration.Input
+	},
+) => {
+	const core = checkfuWithHarness(executorLayer)
+	const webhooks = makeWebhooksTestSupport(core)
+	return webhooks.layer.pipe(
+		Layer.provideMerge(core),
+		Layer.provideMerge(Layer.succeed(HarnessLimits, limits)),
+		Layer.provideMerge(ArtifactLinksTest),
+		Layer.provideMerge(VaultsTestLive),
+		Layer.provideMerge(TestRuntimeContext),
+		Layer.provideMerge(
+			ConfigProvider.layer(
+				ConfigProvider.fromUnknown({
+					CHECKFU_API_KEY: TEST_API_KEY,
+					OPENAI_API_KEY: "sk-openai-test",
+					ANTHROPIC_API_KEY: "sk-anthropic-test",
+				}),
+			),
+		),
+	)
+}
 
 describe("Agent and environment lifecycle, versioning, and projection consistency", () => {
 	it("searches the whole resource catalog by the current name before pagination", async () => {
@@ -211,89 +180,6 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							firstMatch.id,
 						])
 					}
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
-
-	it("rejects a managed model when Agent tools use its reserved name", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(
-			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
-			{
-				env: {
-					CHECKFU_API_KEY: TEST_API_KEY,
-					CHECKFU_CUSTOM_HARNESS_ENABLED: "1",
-					OPENAI_API_KEY: "sk-openai-test",
-				},
-			},
-		)
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const { fetch } = yield* makeApiHandler
-					const post = (path: string, body: Schema.JsonObject) =>
-						sendRequest(fetch, { method: "POST", path, headers: AUTH_HEADERS, body })
-					const tools = [
-						{
-							type: "custom",
-							name: "checkfu_generate_text",
-							description: "Ask this application's author for prepared text.",
-							input_schema: { type: "object", properties: {} },
-						},
-					]
-					const managed = "checkfu/openai/gpt-4o-mini"
-					const config = { name: "Text intake", harness: "custom", tools }
-					const expectReservation = (response: Response) =>
-						Effect.gen(function* () {
-							expect(response.status).toBe(400)
-							expect(yield* Effect.promise(() => response.json())).toMatchObject({
-								error: { message: expect.stringContaining('"checkfu_generate_text" is reserved') },
-							})
-						})
-
-					yield* expectReservation(yield* post("/v1/agents", { ...config, model: managed }))
-					const external = yield* post("/v1/agents", { ...config, model: "external-text" })
-					expect(external.status).toBe(201)
-					const { id: agent } = yield* Effect.promise(
-						() => external.json() as Promise<{ id: string }>,
-					)
-					const agentPath = `/v1/agents/${agent}`
-					yield* expectReservation(yield* post(agentPath, { model: managed }))
-
-					const env = yield* post("/v1/environments", { name: "Text intake" })
-					expect(env.status).toBe(201)
-					const { id: environment_id } = yield* Effect.promise(
-						() => env.json() as Promise<{ id: string }>,
-					)
-					const created = yield* post("/v1/sessions", { agent, environment_id })
-					expect(created.status).toBe(201)
-					const { id: session } = yield* Effect.promise(
-						() => created.json() as Promise<{ id: string }>,
-					)
-					const sessionPath = `/v1/sessions/${session}`
-
-					const changed = yield* post(agentPath, { model: managed, tools: [] })
-					expect(changed.status).toBe(200)
-					expect(yield* Effect.promise(() => changed.json())).toMatchObject({
-						version: 2,
-						model: { id: managed },
-					})
-					yield* expectReservation(yield* post(agentPath, { tools }))
-					yield* expectReservation(
-						yield* post(`${sessionPath}/runtime`, { harness: "custom", model: managed }),
-					)
-					const pinned = yield* sendRequest(fetch, {
-						method: "GET",
-						path: sessionPath,
-						headers: AUTH_HEADERS,
-					})
-					const saved = yield* Effect.promise(() => pinned.json())
-					expect(saved).toMatchObject({
-						agent: { version: 1, model: { id: "external-text" } },
-					})
-					expect(saved).not.toHaveProperty("runtime")
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -737,23 +623,33 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
-					const createAgent = yield* CreateAgentDecision
+					const tenants = yield* TenantClient
+					const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
 
 					const customAgentId = AgentId.make("agent_custom_001")
 					const customVersionId = AgentVersionId.make("aver_custom_001")
-					yield* createAgent.send(
-						new CreateAgent({
-							harness: "pi",
-							mcp_servers: NO_MCP_SERVERS,
-							tools: NO_AGENT_TOOLS,
-							agent_id: customAgentId,
-							version_id: customVersionId,
-							name: "Custom Version Agent",
-							model: { id: "anthropic/claude-sonnet-4-5" },
-							system: "Custom system prompt.",
-							description: null,
-						}),
-					)
+					yield* tenant.createAgentV2({
+						id: customAgentId,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						version_id: customVersionId,
+						name: "Custom Version Agent",
+						harness: "pi",
+						replies_only: false,
+						model_id: "anthropic/claude-sonnet-4-5",
+						provider_credential_id: "",
+						model_effort: "",
+						has_system: true,
+						system: "Custom system prompt.",
+						has_description: false,
+						description: "",
+						mcp_servers: NO_MCP_SERVERS,
+						tools: NO_AGENT_TOOLS,
+						skills: "[]",
+						skill_history: "[]",
+						subagents: NO_AGENT_SUBAGENTS,
+						metadata_json: "{}",
+					})
+					yield* tenants.directory.registerAgentDirectory(customAgentId, DEFAULT_WORKSPACE_ID)
 
 					const envRes = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -814,7 +710,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
-	it("uses committed resource states to admit a session while the head views lag", async () => {
+	it("uses committed agent and environment states immediately when admitting a session", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 0, 0),
 		)
@@ -832,27 +728,8 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const envResponse = yield* write("POST", "/v1/environments", { name: "Env" })
 					const env = (yield* Effect.promise(() => envResponse.json())) as { id: string }
 
-					const agents = yield* AgentView
-					const environments = yield* EnvironmentView
-					const initialAgent = yield* agents.get(Agent.ref(AgentId.make(agent.id)))
-					const initialEnvironment = yield* environments.get(
-						Environment.ref(EnvironmentId.make(env.id)),
-					)
-					const lagging = yield* makeApiHandler.pipe(
-						Effect.provideService(AgentView, {
-							...agents,
-							get: () => Effect.succeed(initialAgent),
-						}),
-						Effect.provideService(EnvironmentView, {
-							...environments,
-							get: (ref, options) =>
-								ref.id === env.id
-									? Effect.succeed(initialEnvironment)
-									: environments.get(ref, options),
-						}),
-					)
 					const create = (environmentId: string) =>
-						sendRequest(lagging.fetch, {
+						sendRequest(fetch, {
 							method: "POST",
 							path: "/v1/sessions",
 							headers: AUTH_HEADERS,
@@ -1174,18 +1051,31 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const views = yield* AgentVersionByNumberView
-					const reads: Array<string> = []
-					const observed: typeof views = {
-						...views,
-						get: (key, options) =>
-							Effect.sync(() => reads.push(String(key))).pipe(
-								Effect.andThen(views.get(key, options)),
-							),
+					const tenants = yield* TenantClient
+					const versionListCalls: Array<{
+						readonly agent_id: string
+						readonly after_version?: number
+					}> = []
+					const observedTenants: typeof tenants = {
+						...tenants,
+						forTenant: (tenantId) => {
+							const stub = tenants.forTenant(tenantId)
+							return {
+								...stub,
+								listAgentVersionsV2: (options) =>
+									Effect.sync(() => {
+										versionListCalls.push({
+											agent_id: options.agent_id,
+											...(options.after_version === undefined
+												? {}
+												: { after_version: options.after_version }),
+										})
+									}).pipe(Effect.andThen(stub.listAgentVersionsV2(options))),
+							}
+						},
 					}
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(AgentVersionByNumberView, observed),
-						Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"),
+						Effect.provideService(TenantClient, observedTenants),
 					)
 					const decodeAgent = Schema.decodeUnknownEffect(Schema.toCodecJson(AgentResource))
 					const decodeHistory = Schema.decodeUnknownEffect(
@@ -1198,7 +1088,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							method: "POST",
 							path: "/v1/agents",
 							headers: AUTH_HEADERS,
-							body: { name, model: "fixture-model", system: "Version 1" },
+							body: { name, model: "gpt-4o-mini", system: "Version 1" },
 						})
 					const created = yield* create("Historian")
 					expect(created.status).toBe(201)
@@ -1258,7 +1148,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					}
 					const control = yield* readPage(2)
 					expect(control.data.map(({ version }) => version)).toEqual([40, 39])
-					reads.length = 0
+					versionListCalls.length = 0
 					const first = yield* readPage(50)
 					const firstVersions = Array.from(
 						{ length: head - boundaryVersion + 1 },
@@ -1269,8 +1159,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(first.next_page).toBe(
 						`page_${encodeURIComponent(agent.id)}:${boundaryVersion - 1}`,
 					)
-					expect(reads).toContain(agentVersionLookupKey(agent.id, boundaryVersion - 1))
-					expect(reads.length).toBeLessThanOrEqual(firstVersions.length + 11)
+					expect(versionListCalls).toEqual([{ agent_id: agent.id, after_version: head + 1 }])
 					const advanced = yield* update("A new head after the first page")
 					expect(advanced.status).toBe(200)
 					expect(yield* Effect.promise(() => advanced.json())).toMatchObject({ version: head + 1 })
@@ -1289,10 +1178,10 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const foreign = yield* Effect.promise(() => other.json()).pipe(
 						Effect.flatMap(decodeAgent),
 					)
-					reads.length = 0
+					versionListCalls.length = 0
 					expect((yield* history(50, "not-a-cursor")).status).toBe(400)
 					expect((yield* history(50, `page_${encodeURIComponent(foreign.id)}:1`)).status).toBe(400)
-					expect(reads).toEqual([])
+					expect(versionListCalls).toEqual([])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -1311,190 +1200,80 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}),
 	)
 
-	it("returns the created agent from committed state when the view lags behind a create", async () => {
+	it("persists agent and environment mutations with immediate read-after-write and version guards", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
 		)
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const views = yield* AgentView
-					const lagging: typeof views = {
-						...views,
-						get: (ref, options) =>
-							options?.atLeast === undefined
-								? views.get(ref, options)
-								: Effect.fail(
-										new Domain.ConsistencyTimeout({
-											view: "AgentView",
-											key: ref.id,
-											stream: options.atLeast.stream,
-											version: options.atLeast.version,
-										}),
-									),
-					}
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(AgentView, lagging),
-					)
-					const created = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: "/v1/agents",
-						headers: AUTH_HEADERS,
-						body: { name: "Lagging Agent", model: "gpt-4o-mini" },
-					})
-					expect(created.status).toBe(201)
-					const body = (yield* Effect.promise(() => created.json())) as {
-						id: string
-						created_at: string
-						updated_at: string
-					}
-					expect(body).toMatchObject({
-						type: "agent",
-						name: "Lagging Agent",
-						version: 1,
-						archived_at: null,
-					})
-					expect(body.updated_at).toBe(body.created_at)
-
-					yield* views.waitFor(
-						Agent.ref(AgentId.make(body.id)),
-						{ version: 1 },
-						{ timeout: "2 seconds" },
-					)
-					const fetched = yield* sendRequest(apiFetch, {
-						method: "GET",
-						path: `/v1/agents/${body.id}`,
-						headers: AUTH_HEADERS,
-					})
-					expect(fetched.status).toBe(200)
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
-
-	it("returns the created agent from committed state when the read after a create fails outright", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "unused", 1, 1),
-		)
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const views = yield* AgentView
-					const broken: typeof views = {
-						...views,
-						get: (ref, options) =>
-							options?.atLeast === undefined
-								? views.get(ref, options)
-								: Effect.die(new Error("view object unavailable")),
-					}
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(AgentView, broken),
-					)
-					const created = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: "/v1/agents",
-						headers: AUTH_HEADERS,
-						body: { name: "Unreadable Agent", model: "gpt-4o-mini" },
-					})
-					expect(created.status).toBe(201)
-					const body = (yield* Effect.promise(() => created.json())) as { id: string }
-					expect(body).toMatchObject({ type: "agent", name: "Unreadable Agent", version: 1 })
-					expect(body.id).toMatch(/^agent_/)
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
-
-	it("checks agent and environment update versions against committed state even when views lag", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "unused", 1, 1),
-		)
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const realAgentViews = yield* AgentView
-					const realEnvViews = yield* EnvironmentView
-					const agents = yield* Agent
-					const environments = yield* Environment
-
-					const laggingAgentViews: typeof realAgentViews = {
-						...realAgentViews,
-						get: (ref, options) =>
-							options?.atLeast === undefined
-								? Effect.succeedNone
-								: Effect.fail(
-										new Domain.ConsistencyTimeout({
-											view: "AgentView",
-											key: ref.id,
-											stream: options.atLeast.stream,
-											version: options.atLeast.version,
-										}),
-									),
-					}
-					let envGetCalls = 0
-					const laggingEnvViews: typeof realEnvViews = {
-						...realEnvViews,
-						get: (ref, options) => {
-							if (options?.atLeast !== undefined) {
-								return Effect.fail(
-									new Domain.ConsistencyTimeout({
-										view: "EnvironmentView",
-										key: ref.id,
-										stream: options.atLeast.stream,
-										version: options.atLeast.version,
-									}),
-								)
-							}
-							envGetCalls += 1
-							return envGetCalls === 1 ? Effect.succeedNone : realEnvViews.get(ref)
-						},
-					}
-
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(AgentView, laggingAgentViews),
-						Effect.provideService(EnvironmentView, laggingEnvViews),
-					)
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const tenants = yield* TenantClient
+					const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
 
 					const createdAgent = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/agents",
 						headers: AUTH_HEADERS,
 						body: {
-							name: "Lagging Agent",
+							name: "Direct DO Agent",
 							model: "gpt-4o-mini",
 							system: "Keep this system prompt",
+							replies_only: true,
 						},
 					})
 					expect(createdAgent.status).toBe(201)
-					const { id: agentId } = (yield* Effect.promise(() => createdAgent.json())) as {
+					const agentBody = (yield* Effect.promise(() => createdAgent.json())) as {
 						id: string
+						created_at: string
+						updated_at: string
 					}
+					expect(agentBody).toMatchObject({
+						type: "agent",
+						name: "Direct DO Agent",
+						version: 1,
+						replies_only: true,
+						archived_at: null,
+					})
+					expect(agentBody.updated_at).toBe(agentBody.created_at)
+
+					const noOpRes = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/agents/${agentBody.id}`,
+						headers: AUTH_HEADERS,
+						body: { version: 1, name: "Direct DO Agent" },
+					})
+					expect(noOpRes.status).toBe(200)
+					expect(yield* Effect.promise(() => noOpRes.json())).toMatchObject({
+						id: agentBody.id,
+						version: 1,
+						name: "Direct DO Agent",
+					})
 
 					const updatedAgent = yield* sendRequest(apiFetch, {
 						method: "POST",
-						path: `/v1/agents/${agentId}`,
+						path: `/v1/agents/${agentBody.id}`,
 						headers: AUTH_HEADERS,
-						body: { version: 1, name: "Renamed While Lagging" },
+						body: { version: 1, name: "Renamed Direct Agent" },
 					})
 					expect(updatedAgent.status).toBe(200)
 					expect(yield* Effect.promise(() => updatedAgent.json())).toMatchObject({
 						version: 2,
-						name: "Renamed While Lagging",
+						name: "Renamed Direct Agent",
+						replies_only: true,
 						system: "Keep this system prompt",
 					})
-					const agentState = yield* agents.get(AgentId.make(agentId))
-					expect(agentState.version).toBe(2)
-					expect(agentState.name).toBe("Renamed While Lagging")
-					expect(agentState.model_id).toBe("gpt-4o-mini")
-					expect(agentState.system).toBe("Keep this system prompt")
+					const agentState = yield* tenant.getAgentV2(agentBody.id)
+					expect(agentState).toMatchObject({
+						version: 2,
+						name: "Renamed Direct Agent",
+						model_id: "gpt-4o-mini",
+						system: "Keep this system prompt",
+					})
 
 					const staleAgent = yield* sendRequest(apiFetch, {
 						method: "POST",
-						path: `/v1/agents/${agentId}`,
+						path: `/v1/agents/${agentBody.id}`,
 						headers: AUTH_HEADERS,
 						body: { version: 1, name: "Stale" },
 					})
@@ -1505,7 +1284,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						path: "/v1/environments",
 						headers: AUTH_HEADERS,
 						body: {
-							name: "Lagging Env",
+							name: "Direct DO Env",
 							description: "Preserve description",
 						},
 					})
@@ -1524,207 +1303,38 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						name: "Renamed Env",
 						description: "Preserve description",
 					})
-					const envState = yield* environments.get(EnvironmentId.make(envId))
-					expect(envState.version).toBe(2)
-					expect(envState.name).toBe("Renamed Env")
-					const projectedEnv = yield* realEnvViews.waitFor(
-						Environment.ref(EnvironmentId.make(envId)),
-						{ version: 2 },
-						{ timeout: "2 seconds" },
-					)
-					expect(projectedEnv?.description).toBe("Preserve description")
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
-
-	it("reports 404 instead of 500 when an environment is deleted right after an update commits", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const environments = yield* Environment
-					const realEnvViews = yield* EnvironmentView
-
-					let deleteOnNextAtLeast = false
-					const racingEnvViews = {
-						...realEnvViews,
-						get: (
-							ref: Parameters<typeof realEnvViews.get>[0],
-							options?: Parameters<typeof realEnvViews.get>[1],
-						) =>
-							Effect.gen(function* () {
-								if (deleteOnNextAtLeast && options?.atLeast !== undefined) {
-									deleteOnNextAtLeast = false
-									const delReceipt = yield* environments.send(
-										new DeleteEnvironment({ environment_id: ref.id }),
-									)
-									return yield* realEnvViews.get(ref, { atLeast: delReceipt })
-								}
-								return yield* realEnvViews.get(ref, options)
-							}),
-					} as unknown as typeof realEnvViews
-
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(EnvironmentView, racingEnvViews),
-					)
-					const createRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: "/v1/environments",
-						headers: AUTH_HEADERS,
-						body: { name: "Ephemeral Env" },
-					})
-					expect(createRes.status).toBe(201)
-					const env = (yield* Effect.promise(() => createRes.json())) as { id: string }
-
-					deleteOnNextAtLeast = true
-					const updateRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: `/v1/environments/${env.id}`,
-						headers: AUTH_HEADERS,
-						body: { version: 1, name: "Updated Before Delete" },
-					})
-					expect(updateRes.status).toBe(404)
-					expect(yield* Effect.promise(() => updateRes.json())).toEqual({
-						type: "error",
-						error: {
-							type: "not_found_error",
-							message: `Environment ${env.id} was deleted after the update committed.`,
-						},
-						request_id: updateRes.headers.get("request-id"),
-					})
-					const finalState = yield* environments.get(EnvironmentId.make(env.id))
-					expect(finalState.status).toBe("deleted")
-					expect(finalState.version).toBe(2)
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
-
-	it("returns the exact agent version committed by an update even when a newer version lands before reading AgentView", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const updateAgent = yield* UpdateAgentDecision
-					const realAgentViews = yield* AgentView
-
-					let raceVersion3OnNextAtLeast = false
-					const racingAgentViews = {
-						...realAgentViews,
-						get: (
-							ref: Parameters<typeof realAgentViews.get>[0],
-							options?: Parameters<typeof realAgentViews.get>[1],
-						) =>
-							Effect.gen(function* () {
-								if (raceVersion3OnNextAtLeast && options?.atLeast !== undefined) {
-									raceVersion3OnNextAtLeast = false
-									const v3Receipt = yield* updateAgent.send(
-										new UpdateAgent({
-											agent_id: ref.id,
-											expected_version: 2,
-											next_version_id: AgentVersionId.make("aver_writer_b_v3"),
-											configuration: {
-												harness: "pi",
-												replies_only: false,
-												metadata: "{}",
-												mcp_servers: NO_MCP_SERVERS,
-												tools: NO_AGENT_TOOLS,
-												name: "Writer B v3",
-												model: { id: "gpt-4o" },
-												system: "System B",
-												description: "Desc B",
-											},
-										}),
-									)
-									const v3Commit = v3Receipt.commits.find(
-										(commit) => commit.stream === `Agent/${ref.id}`,
-									)
-									return yield* realAgentViews.get(
-										ref,
-										v3Commit === undefined ? {} : { atLeast: v3Commit },
-									)
-								}
-								return yield* realAgentViews.get(ref, options)
-							}),
-					} as unknown as typeof realAgentViews
-
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(AgentView, racingAgentViews),
-					)
-					const createRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: "/v1/agents",
-						headers: AUTH_HEADERS,
-						body: {
-							name: "Original v1",
-							model: "gpt-4o-mini",
-							system: "System 1",
-							replies_only: true,
-						},
-					})
-					expect(createRes.status).toBe(201)
-					const created = (yield* Effect.promise(() => createRes.json())) as {
-						id: string
-						created_at: string
-					}
-
-					expect(created).toMatchObject({ replies_only: true })
-
-					raceVersion3OnNextAtLeast = true
-					const updateRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: `/v1/agents/${created.id}`,
-						headers: AUTH_HEADERS,
-						body: {
-							version: 1,
-							name: "Writer A v2",
-							model: "gpt-4o-mini",
-							system: "System A",
-							description: "Desc A",
-						},
-					})
-					expect(updateRes.status).toBe(200)
-					const updated = (yield* Effect.promise(() => updateRes.json())) as {
-						id: string
-						version: number
-						name: string
-						model: { id: string }
-						system: string | null
-						description: string | null
-						created_at: string
-					}
-					expect(updated).toMatchObject({
-						id: created.id,
+					const envState = yield* tenant.getEnvironmentV2(envId)
+					expect(envState).toMatchObject({
 						version: 2,
-						name: "Writer A v2",
-						replies_only: true,
-						model: { id: "gpt-4o-mini" },
-						system: "System A",
-						description: "Desc A",
-						created_at: created.created_at,
+						name: "Renamed Env",
+						description: "Preserve description",
 					})
 
-					const headRes = yield* sendRequest(apiFetch, {
-						method: "GET",
-						path: `/v1/agents/${created.id}`,
+					const delRes = yield* sendRequest(apiFetch, {
+						method: "DELETE",
+						path: `/v1/environments/${envId}`,
 						headers: AUTH_HEADERS,
 					})
-					expect(headRes.status).toBe(200)
-					expect(yield* Effect.promise(() => headRes.json())).toMatchObject({
-						version: 3,
-						name: "Writer B v3",
-						replies_only: false,
-						model: { id: "gpt-4o" },
+					expect(delRes.status).toBe(200)
+					expect(yield* Effect.promise(() => delRes.json())).toEqual({
+						id: envId,
+						type: "environment_deleted",
 					})
+
+					const getAfterDelete = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/environments/${envId}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(getAfterDelete.status).toBe(404)
+
+					const updateAfterDelete = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/environments/${envId}`,
+						headers: AUTH_HEADERS,
+						body: { version: 2, name: "Too Late" },
+					})
+					expect(updateAfterDelete.status).toBe(404)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -1791,281 +1401,6 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							type: "invalid_request_error",
 						},
 					})
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
-
-	it("returns the current environment when a newer update lands before reading EnvironmentView", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const environments = yield* Environment
-					const realEnvViews = yield* EnvironmentView
-
-					let raceVersion3OnNextAtLeast = false
-					const racingEnvViews = {
-						...realEnvViews,
-						get: (
-							ref: Parameters<typeof realEnvViews.get>[0],
-							options?: Parameters<typeof realEnvViews.get>[1],
-						) =>
-							Effect.gen(function* () {
-								if (raceVersion3OnNextAtLeast && options?.atLeast !== undefined) {
-									raceVersion3OnNextAtLeast = false
-									const v3Receipt = yield* environments.send(
-										new UpdateEnvironment({
-											environment_id: ref.id,
-											expected_version: 2,
-											changes: {
-												name: "Writer B Env v3",
-												description: "Desc B",
-												config: { type: "cloud", networking: { type: "unrestricted" } },
-											},
-										}),
-									)
-									return yield* realEnvViews.get(ref, { atLeast: v3Receipt })
-								}
-								return yield* realEnvViews.get(ref, options)
-							}),
-					} as unknown as typeof realEnvViews
-
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(EnvironmentView, racingEnvViews),
-					)
-					const createRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: "/v1/environments",
-						headers: AUTH_HEADERS,
-						body: { name: "Original Env v1", description: "Desc 1" },
-					})
-					expect(createRes.status).toBe(201)
-					const created = (yield* Effect.promise(() => createRes.json())) as {
-						id: string
-						created_at: string
-					}
-
-					raceVersion3OnNextAtLeast = true
-					const updateRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: `/v1/environments/${created.id}`,
-						headers: AUTH_HEADERS,
-						body: {
-							version: 1,
-							name: "Writer A Env v2",
-							description: "Desc A",
-							config: { type: "cloud", networking: { type: "unrestricted" } },
-						},
-					})
-					expect(updateRes.status).toBe(200)
-					expect(yield* Effect.promise(() => updateRes.json())).toMatchObject({
-						id: created.id,
-						type: "environment",
-						version: 3,
-						name: "Writer B Env v3",
-					})
-
-					const headRes = yield* sendRequest(apiFetch, {
-						method: "GET",
-						path: `/v1/environments/${created.id}`,
-						headers: AUTH_HEADERS,
-					})
-					expect(headRes.status).toBe(200)
-					expect(yield* Effect.promise(() => headRes.json())).toMatchObject({
-						version: 3,
-						name: "Writer B Env v3",
-						description: "Desc B",
-					})
-				}).pipe(Effect.scoped, Effect.provide(layer)),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
-
-	it("reads a no-op agent update's version at the agent's own commit, so a lagging AgentVersionByNumberView cannot fail it", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const realVersionsByNumber = yield* AgentVersionByNumberView
-					let lagging = false
-					let stalled = false
-					const stalledTimeouts: Array<unknown> = []
-					let waitCalls = 0
-					const checkpoints: Array<unknown> = []
-					const laggingVersionsByNumber = {
-						...realVersionsByNumber,
-						get: (
-							key: Parameters<typeof realVersionsByNumber.get>[0],
-							options?: Parameters<typeof realVersionsByNumber.get>[1],
-						) => {
-							if (lagging) {
-								checkpoints.push(options?.atLeast)
-								if (options?.atLeast === undefined) {
-									return Effect.succeedNone
-								}
-								if (stalled) {
-									stalledTimeouts.push(options.timeout)
-									return Effect.sleep(options.timeout ?? "10 seconds").pipe(
-										Effect.andThen(
-											Effect.fail(
-												new Domain.ConsistencyTimeout({
-													view: "AgentVersionByNumberView",
-													key: String(key),
-													...options.atLeast,
-												}),
-											),
-										),
-									)
-								}
-							}
-							return realVersionsByNumber.get(key, options)
-						},
-						waitFor: (
-							key: Parameters<typeof realVersionsByNumber.waitFor>[0],
-							filter: Parameters<typeof realVersionsByNumber.waitFor>[1],
-							options: Parameters<typeof realVersionsByNumber.waitFor>[2],
-						) => {
-							waitCalls += 1
-							if (lagging) {
-								return Effect.fail(
-									new Domain.WaitTimeout({ view: "AgentVersionByNumberView", key: String(key) }),
-								)
-							}
-							return realVersionsByNumber.waitFor(key, filter, options)
-						},
-					} as unknown as typeof realVersionsByNumber
-
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(AgentVersionByNumberView, laggingVersionsByNumber),
-					)
-					const createRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: "/v1/agents",
-						headers: AUTH_HEADERS,
-						body: { name: "No-op Agent", model: "gpt-4o-mini", system: "Keep steady." },
-					})
-					expect(createRes.status).toBe(201)
-					const created = (yield* Effect.promise(() => createRes.json())) as { id: string }
-
-					lagging = true
-					const noOpRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: `/v1/agents/${created.id}`,
-						headers: AUTH_HEADERS,
-						body: { version: 1, name: "No-op Agent" },
-					})
-					expect(noOpRes.status).toBe(200)
-					expect(yield* Effect.promise(() => noOpRes.json())).toMatchObject({
-						id: created.id,
-						version: 1,
-						name: "No-op Agent",
-					})
-					expect(waitCalls).toBe(0)
-					expect(checkpoints).toEqual([expect.objectContaining({ stream: `Agent/${created.id}` })])
-
-					stalled = true
-					const stalledRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: `/v1/agents/${created.id}`,
-						headers: AUTH_HEADERS,
-						body: { version: 1, name: "No-op Agent" },
-					})
-					expect(stalledRes.status).toBe(200)
-					expect(stalledTimeouts).toEqual(["50 millis"])
-					expect(yield* Effect.promise(() => stalledRes.json())).toMatchObject({
-						id: created.id,
-						type: "agent",
-						version: 1,
-						name: "No-op Agent",
-					})
-				}).pipe(
-					Effect.scoped,
-					Effect.provide(
-						Layer.succeed(AgentVersionWaitTimeout, "50 millis").pipe(Layer.provideMerge(layer)),
-					),
-				),
-			)
-		} finally {
-			await closeAll()
-		}
-	})
-
-	it("preserves read-after-delete consistency when EnvironmentView lags behind DELETE", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
-		)
-		try {
-			await Effect.runPromise(
-				Effect.gen(function* () {
-					const realEnvViews = yield* EnvironmentView
-					let staleSnapshot: Option.Option<unknown> = Option.none()
-					let simulateLag = false
-
-					const laggingEnvViews = {
-						...realEnvViews,
-						get: (
-							ref: Parameters<typeof realEnvViews.get>[0],
-							options?: Parameters<typeof realEnvViews.get>[1],
-						) => {
-							if (simulateLag) {
-								if (options?.atLeast !== undefined) {
-									return Effect.fail(
-										new Domain.ConsistencyTimeout({
-											view: "EnvironmentView",
-											key: ref.id,
-											stream: `Environment/${ref.id}`,
-											version: 2,
-										}),
-									)
-								}
-								return Effect.succeed(staleSnapshot)
-							}
-							return realEnvViews.get(ref, options)
-						},
-					} as unknown as typeof realEnvViews
-
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(EnvironmentView, laggingEnvViews),
-					)
-					const createRes = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: "/v1/environments",
-						headers: AUTH_HEADERS,
-						body: { name: "Ephemeral Env" },
-					})
-					expect(createRes.status).toBe(201)
-					const created = (yield* Effect.promise(() => createRes.json())) as { id: string }
-
-					staleSnapshot = yield* realEnvViews.get(Environment.ref(EnvironmentId.make(created.id)))
-					expect(Option.isSome(staleSnapshot)).toBe(true)
-
-					simulateLag = true
-					const delRes = yield* sendRequest(apiFetch, {
-						method: "DELETE",
-						path: `/v1/environments/${created.id}`,
-						headers: AUTH_HEADERS,
-					})
-					expect(delRes.status).toBe(200)
-					expect(yield* Effect.promise(() => delRes.json())).toEqual({
-						id: created.id,
-						type: "environment_deleted",
-					})
-
-					const getAfterDelete = yield* sendRequest(apiFetch, {
-						method: "GET",
-						path: `/v1/environments/${created.id}`,
-						headers: AUTH_HEADERS,
-					})
-					expect(getAfterDelete.status).toBe(404)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -2464,54 +1799,12 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 				),
 		})
 
-		const CheckfuLive = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide(ArtifactBytesKept),
-				Layer.provide(FileBytesKept),
-				Layer.provide(OutputsUnsaved),
-				Layer.provide(SessionInputsUnresolved),
-				Layer.provide(ListingStore.memory),
-				Layer.provide(WebhookEventsNoop),
-				Layer.provide(Layer.fresh(SessionHarnessLive)),
-			),
-		).pipe(Layer.provide(executorLayer))
-		const HarnessLive = SessionHarnessLive.pipe(
-			Layer.provide(executorLayer),
-			Layer.provide(CheckfuLive),
-		)
-		const layer = Layer.mergeAll(
-			makeWebhooksTestSupport().layer,
-			makeWorkspacesTestSupport().layer,
-			CheckfuLive,
-			HarnessLive,
-		).pipe(
-			Layer.provide(Domain.InMemory),
-			Layer.provideMerge(
-				Layer.succeed(HarnessLimits, {
-					attempts: 1,
-					baseDelay: "5 millis",
-					interruptTimeout: "5 seconds",
-					settleMargin: "5 seconds",
-				}),
-			),
-			Layer.provideMerge(makeArtifactStoreMemory().layer),
-			Layer.provideMerge(makeFileStoreMemory().layer),
-			Layer.provideMerge(makeArtifactDatabaseMemory().layer),
-			Layer.provideMerge(ArtifactLinksTest),
-			Layer.provideMerge(VaultsTestLive),
-			Layer.provideMerge(TestRuntimeContext),
-			Layer.provideMerge(Digest.layerWebCrypto),
-			Layer.provideMerge(SecureRandom.layerWebCrypto),
-			Layer.provideMerge(
-				ConfigProvider.layer(
-					ConfigProvider.fromUnknown({
-						CHECKFU_API_KEY: TEST_API_KEY,
-						OPENAI_API_KEY: "sk-openai-test",
-						ANTHROPIC_API_KEY: "sk-anthropic-test",
-					}),
-				),
-			),
-		)
+		const layer = makeDirectDoLayer(executorLayer, {
+			attempts: 1,
+			baseDelay: "5 millis",
+			interruptTimeout: "5 seconds",
+			settleMargin: "5 seconds",
+		})
 
 		try {
 			await Effect.runPromise(
@@ -2624,61 +1917,19 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					),
 			})
 
-			const CheckfuLive = Checkfu.layer(
-				CheckfuHandlersLive.pipe(
-					Layer.provide(ArtifactBytesKept),
-					Layer.provide(FileBytesKept),
-					Layer.provide(OutputsUnsaved),
-					Layer.provide(SessionInputsUnresolved),
-					Layer.provide(ListingStore.memory),
-					Layer.provide(WebhookEventsNoop),
-					Layer.provide(Layer.fresh(SessionHarnessLive)),
-				),
-			).pipe(Layer.provide(executorLayer))
-			const HarnessLive = SessionHarnessLive.pipe(
-				Layer.provide(executorLayer),
-				Layer.provide(CheckfuLive),
-			)
-			const layer = Layer.mergeAll(
-				makeWebhooksTestSupport().layer,
-				makeWorkspacesTestSupport().layer,
-				CheckfuLive,
-				HarnessLive,
-			).pipe(
-				Layer.provide(Domain.InMemory),
-				Layer.provideMerge(makeArtifactStoreMemory().layer),
-				Layer.provideMerge(makeFileStoreMemory().layer),
-				Layer.provideMerge(makeArtifactDatabaseMemory().layer),
-				Layer.provideMerge(ArtifactLinksTest),
-				Layer.provideMerge(
-					Layer.succeed(HarnessLimits, {
-						attempts: 3,
-						baseDelay: "5 millis",
-						interruptTimeout: "5 seconds",
-						settleMargin: "5 seconds",
-					}),
-				),
-				Layer.provideMerge(VaultsTestLive),
-				Layer.provideMerge(TestRuntimeContext),
-				Layer.provideMerge(Digest.layerWebCrypto),
-				Layer.provideMerge(SecureRandom.layerWebCrypto),
-				Layer.provideMerge(
-					ConfigProvider.layer(
-						ConfigProvider.fromUnknown({
-							CHECKFU_API_KEY: TEST_API_KEY,
-							OPENAI_API_KEY: "sk-openai-test",
-							ANTHROPIC_API_KEY: "sk-anthropic-test",
-						}),
-					),
-				),
-			)
+			const layer = makeDirectDoLayer(executorLayer, {
+				attempts: 3,
+				baseDelay: "5 millis",
+				interruptTimeout: "5 seconds",
+				settleMargin: "5 seconds",
+			})
 
 			try {
 				await Effect.runPromise(
 					Effect.gen(function* () {
 						const { fetch: apiFetch } = yield* makeApiHandler
-						const environments = yield* Environment
-						const envViews = yield* EnvironmentView
+						const tenants = yield* TenantClient
+						const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
 
 						const agentRes = yield* sendRequest(apiFetch, {
 							method: "POST",
@@ -2707,31 +1958,25 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 
 						const targetId = envIdToMutate
 						const triggerMutation = () =>
-							Effect.gen(function* () {
-								const receipt =
-									mode === "unadmitted-delete"
-										? yield* environments.send(new DeleteEnvironment({ environment_id: targetId }))
-										: yield* environments.send(
-												new UpdateEnvironment({
-													environment_id: targetId,
-													expected_version: 1,
-													changes: {
-														name: "Mutated During Retry Backoff",
-														description: null,
-														config: {
-															type: "cloud",
-															networking: {
-																type: "limited",
-																allow_mcp_servers: false,
-																allow_package_managers: false,
-																allowed_hosts: ["api.anthropic.com"],
-															},
-														},
-													},
-												}),
-											)
-								yield* envViews.get(Environment.ref(targetId), { atLeast: receipt })
-							}).pipe(Effect.orDie)
+							mode === "unadmitted-delete"
+								? Effect.asVoid(tenant.deleteEnvironmentV2(targetId))
+								: Effect.asVoid(
+										tenant.updateEnvironmentV2({
+											id: targetId,
+											expected_version: 1,
+											name: "Mutated During Retry Backoff",
+											description: null,
+											config_json: JSON.stringify({
+												type: "cloud",
+												networking: {
+													type: "limited",
+													allow_mcp_servers: false,
+													allow_package_managers: false,
+													allowed_hosts: ["api.anthropic.com"],
+												},
+											}),
+										}),
+									)
 
 						mutateDuringBackoff = triggerMutation
 
@@ -2809,9 +2054,8 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
-					const realCreateAgent = yield* CreateAgentDecision
-					const realEnvironments = yield* Environment
-					const agents = yield* Agent
+					const realTenants = yield* TenantClient
+					const defaultTenant = realTenants.forTenant(DEFAULT_WORKSPACE_ID)
 
 					const sentAgentIds: Array<string> = []
 					const sentEnvironmentIds: Array<string> = []
@@ -2819,45 +2063,40 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					let failNextAgentBeforeCommit = false
 					let dropNextEnvReceipt = false
 
-					const wrappedCreateAgent: typeof realCreateAgent = {
-						...realCreateAgent,
-						send: (command, options) => {
-							if (failNextAgentBeforeCommit) {
-								failNextAgentBeforeCommit = false
-								return Effect.die(new Error("failed before commit"))
-							}
-							sentAgentIds.push(command.agent_id)
-							const call = realCreateAgent.send(command, options)
-							if (dropNextAgentReceipt) {
-								dropNextAgentReceipt = false
-								return call.pipe(Effect.andThen(Effect.die(new Error("receipt lost"))))
-							}
-							return call
-						},
-					}
-
-					const wrappedEnvironments: typeof realEnvironments = {
-						...realEnvironments,
-						send: ((
-							command: Parameters<typeof realEnvironments.send>[0],
-							options?: Parameters<typeof realEnvironments.send>[1],
-						) => {
-							if (command._tag === "CreateEnvironment") {
-								sentEnvironmentIds.push(command.environment_id)
-								const call = realEnvironments.send(command, options)
+					const wrapStub = (stub: TenantStub): TenantStub => ({
+						...stub,
+						createAgentV2: (input) =>
+							Effect.suspend(() => {
+								if (failNextAgentBeforeCommit) {
+									failNextAgentBeforeCommit = false
+									return Effect.die(new Error("failed before commit"))
+								}
+								sentAgentIds.push(input.id)
+								const call = stub.createAgentV2(input)
+								if (dropNextAgentReceipt) {
+									dropNextAgentReceipt = false
+									return call.pipe(Effect.andThen(Effect.die(new Error("receipt lost"))))
+								}
+								return call
+							}),
+						createEnvironmentV2: (input) =>
+							Effect.suspend(() => {
+								sentEnvironmentIds.push(input.id)
+								const call = stub.createEnvironmentV2(input)
 								if (dropNextEnvReceipt) {
 									dropNextEnvReceipt = false
 									return call.pipe(Effect.andThen(Effect.die(new Error("receipt lost"))))
 								}
 								return call
-							}
-							return realEnvironments.send(command, options)
-						}) as typeof realEnvironments.send,
+							}),
+					})
+					const wrappedTenants: typeof realTenants = {
+						...realTenants,
+						forTenant: (tenantId) => wrapStub(realTenants.forTenant(tenantId)),
 					}
 
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(CreateAgentDecision, wrappedCreateAgent),
-						Effect.provideService(Environment, wrappedEnvironments),
+						Effect.provideService(TenantClient, wrappedTenants),
 					)
 
 					const spec = openApiDocument<{
@@ -2948,7 +2187,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(agent1Repeat.version).toBe(1)
 					expect(agent1Repeat.created_at).toBe(agent1.created_at)
 					expect(new Set(sentAgentIds)).toEqual(new Set([agent1.id]))
-					expect((yield* agents.get(AgentId.make(agent1.id))).version).toBe(1)
+					expect((yield* defaultTenant.getAgentV2(agent1.id))?.version).toBe(1)
 
 					const updatedAgentRes = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -2985,7 +2224,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(uncommittedAgentRes.status).toBe(500)
 
 					const { fetch: retiredCatalogFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(CreateAgentDecision, wrappedCreateAgent),
+						Effect.provideService(TenantClient, wrappedTenants),
 						Effect.provideService(IsSupportedAgentModel, (modelId) => modelId !== "gpt-4o-mini"),
 					)
 
@@ -3040,7 +2279,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					})
 					expect(recoveredRetiredKeyRes.status).toBe(201)
 
-					const agentBeforeConflict = yield* agents.get(AgentId.make(agent1.id))
+					const agentBeforeConflict = yield* defaultTenant.getAgentV2(agent1.id)
 					const conflictAgentRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/agents",
@@ -3055,7 +2294,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							message: "Idempotency-Key was already used for a different request.",
 						},
 					})
-					expect(yield* agents.get(AgentId.make(agent1.id))).toEqual(agentBeforeConflict)
+					expect(yield* defaultTenant.getAgentV2(agent1.id)).toEqual(agentBeforeConflict)
 
 					const unkeyedAgent1Res = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -3138,7 +2377,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(repeatEnvRes.status).toBe(201)
 					expect(yield* Effect.promise(() => repeatEnvRes.json())).toEqual(env1)
 					expect(new Set(sentEnvironmentIds)).toEqual(new Set([env1.id]))
-					expect((yield* realEnvironments.get(EnvironmentId.make(env1.id))).version).toBe(1)
+					expect((yield* defaultTenant.getEnvironmentV2(env1.id))?.version).toBe(1)
 
 					const updatedEnvRes = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -3186,7 +2425,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					})
 					expect(stillDeletedEnvRes.status).toBe(404)
 
-					const envBeforeConflict = yield* realEnvironments.get(EnvironmentId.make(env1.id))
+					const envBeforeConflict = yield* defaultTenant.getEnvironmentV2(env1.id)
 					const conflictEnvRes = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: "/v1/environments",
@@ -3201,9 +2440,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 							message: "Idempotency-Key was already used for a different request.",
 						},
 					})
-					expect(yield* realEnvironments.get(EnvironmentId.make(env1.id))).toEqual(
-						envBeforeConflict,
-					)
+					expect(yield* defaultTenant.getEnvironmentV2(env1.id)).toEqual(envBeforeConflict)
 
 					const unkeyedEnv1Res = yield* sendRequest(apiFetch, {
 						method: "POST",
@@ -3676,493 +2913,245 @@ describe("Agent and environment field length limits", () => {
 		}
 	})
 
-	const makeDurableObjectsPlatform = (
-		testScope: Scope.Scope,
-		backingStore: Map<string, Map<string, Uint8Array>>,
-		onWrite?: (write: {
-			readonly className: string
-			readonly objectId: string
-			readonly key: string
-			readonly bytes: number
-		}) => void,
-	) => {
-		const makeStorage = (className: string, objectId: string): DurableObjects.ObjectStorage => {
-			const storeKey = `${className}:${objectId}`
-			let data = backingStore.get(storeKey)
-			if (data === undefined) {
-				data = new Map<string, Uint8Array>()
-				backingStore.set(storeKey, data)
-			}
-			const recordWrite = (key: string, value: unknown) => {
-				const encoded = v8.serialize(value)
-				onWrite?.({ className, objectId, key, bytes: encoded.byteLength })
-				data.set(key, encoded)
-			}
-			return {
-				get: <T>(key: string) =>
-					Effect.sync(() => {
-						const raw = data.get(key)
-						return raw === undefined ? undefined : (v8.deserialize(raw) as T)
-					}),
-				put: (keyOrEntries: unknown, value?: unknown) =>
-					Effect.sync(() => {
-						if (typeof keyOrEntries === "string") {
-							recordWrite(keyOrEntries, value)
-						} else if (typeof keyOrEntries === "object" && keyOrEntries !== null) {
-							for (const [key, entry] of Object.entries(keyOrEntries)) {
-								recordWrite(key, entry)
-							}
-						}
-					}),
-				delete: ((keyOrKeys: string | ReadonlyArray<string>) =>
-					Effect.sync(() => {
-						if (typeof keyOrKeys === "string") {
-							return data.delete(keyOrKeys)
-						}
-						let removed = 0
-						for (const key of keyOrKeys) {
-							if (data.delete(key)) {
-								removed += 1
-							}
-						}
-						return removed
-					})) as DurableObjects.ObjectStorage["delete"],
-				list: <T>(options?: DurableObjects.ListOptions) =>
-					Effect.sync(() => {
-						let keys = [...data.keys()].sort()
-						if (options?.prefix !== undefined) {
-							keys = keys.filter((key) => key.startsWith(options.prefix!))
-						}
-						if (options?.start !== undefined) {
-							keys = keys.filter((key) => key >= options.start!)
-						}
-						if (options?.startAfter !== undefined) {
-							keys = keys.filter((key) => key > options.startAfter!)
-						}
-						if (options?.end !== undefined) {
-							keys = keys.filter((key) => key < options.end!)
-						}
-						if (options?.reverse) {
-							keys.reverse()
-						}
-						if (options?.limit !== undefined) {
-							keys = keys.slice(0, options.limit)
-						}
-						return new Map(keys.map((key) => [key, v8.deserialize(data.get(key)!) as T]))
-					}),
-				transaction: (effect) => effect,
-			}
-		}
-
-		const host: DurableObjects.Host = {
-			claimKey: Effect.succeed({}),
-			declare: (_model, className, impl) =>
-				Effect.sync((): DurableObjects.Namespace => {
-					const instances = new Map<string, Effect.Effect<object, never, never>>()
-					const getInstance = (objectId: string) => {
-						let existing = instances.get(objectId)
-						if (existing === undefined) {
-							const storage = makeStorage(className, objectId)
-							const gate = Semaphore.makeUnsafe(1)
-							let alarmAt: number | null = null
-							let fireAlarm: Effect.Effect<void> = Effect.void
-							const { callbacks, fire } = storageCallbacks(storage, {
-								get: Effect.sync(() => alarmAt),
-								set: (at) =>
-									Effect.gen(function* () {
-										alarmAt = at
-										const delay = Math.max(0, at - (yield* Clock.currentTimeMillis))
-										yield* Effect.forkIn(
-											Effect.sleep(Duration.millis(delay)).pipe(
-												Effect.andThen(
-													Effect.suspend(() => {
-														alarmAt = null
-														return fireAlarm
-													}),
-												),
-											),
-											testScope,
-										)
-									}),
-							})
-							fireAlarm = fire
-							const runtimeContext: BaseRuntimeContext = {
-								Type: "Test",
-								id: `${className}:${objectId}`,
-								env: {},
-								get: () => Effect.undefined,
-								set: (id) => Effect.succeed(id),
-							}
-							const objectState: DurableObjects.ObjectStateShape = {
-								storage,
-								exclusive: (effect) => gate.withPermit(effect),
-								waitUntil: (effect) => Effect.forkIn(effect, testScope).pipe(Effect.asVoid),
-							}
-							const built = impl.pipe(
-								Effect.provideService(DurableObjects.ObjectState, objectState),
-								Effect.provideService(RuntimeContext, runtimeContext),
-								Effect.provide(callbacks),
-								Effect.provideService(Scope.Scope, testScope),
-							)
-							existing = Effect.runSync(Effect.cached(built))
-							instances.set(objectId, existing)
-						}
-						return existing
-					}
-					return {
-						getByName: (objectId) =>
-							new Proxy(
-								{},
-								{
-									get:
-										(_target, prop) =>
-										(...args: ReadonlyArray<unknown>) =>
-											Effect.flatMap(getInstance(objectId), (methods) => {
-												const entry = Object.entries(methods).find(([key]) => key === String(prop))
-												const fn = entry?.[1] as (
-													...callArgs: ReadonlyArray<unknown>
-												) => Effect.Effect<unknown>
-												return fn(...args)
-											}),
-								},
-							),
-					}
-				}),
-		}
-
-		return DurableObjects.makePlatform(host).pipe(Layer.provide(SecureRandom.layerWebCrypto))
-	}
-
-	const makeAgentEnvironmentLayer = (...args: Parameters<typeof makeDurableObjectsPlatform>) =>
-		Layer.mergeAll(Agents.layer(Layer.empty), Environments.layer(Layer.empty)).pipe(
-			Layer.provide(makeDurableObjectsPlatform(...args)),
-			Layer.provide(SecureRandom.layerWebCrypto),
+	it("persists worst-case max-length Unicode agent versions and environments intact in TenantDO", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
 		)
-
-	it("keeps every persisted Durable Object value for worst-case agent decisions and environment commands below 2 MiB in V8 structured clone", async () => {
-		const DO_ROW_LIMIT_BYTES = 2 * 1024 * 1024
-		const ENVELOPE_HEADROOM_BYTES = 64 * 1024
-		const MAX_ROW_BYTES = DO_ROW_LIMIT_BYTES - ENVELOPE_HEADROOM_BYTES
-		const writes: Array<{
-			readonly className: string
-			readonly objectId: string
-			readonly key: string
-			readonly bytes: number
-		}> = []
-
-		await Effect.runPromise(
-			Effect.scoped(
+		try {
+			await Effect.runPromise(
 				Effect.gen(function* () {
-					const testScope = yield* Scope.Scope
-					const layer = makeAgentEnvironmentLayer(testScope, new Map(), (write) => {
-						writes.push(write)
+					const tenants = yield* TenantClient
+					const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
+
+					const agentId = AgentId.make("agent_do_size_emoji")
+					const v1Id = AgentVersionId.make("aver_do_size_emoji_1")
+					const v2Id = AgentVersionId.make("aver_do_size_emoji_2")
+
+					const maxLengthModelId = (char: string) => {
+						const prefix = "openai/"
+						const remainingUnits = MAX_MODEL_ID_LENGTH - prefix.length
+						const repeatCount = Math.floor(remainingUnits / char.length)
+						const pad = "a".repeat(remainingUnits - repeatCount * char.length)
+						return `${prefix}${pad}${char.repeat(repeatCount)}`
+					}
+
+					const emojiName = "😀".repeat(MAX_AGENT_NAME_LENGTH)
+					const emojiSystem = "😀".repeat(MAX_AGENT_SYSTEM_LENGTH)
+					const emojiDescription = "😀".repeat(MAX_AGENT_DESCRIPTION_LENGTH)
+					const created = yield* tenant.createAgentV2({
+						id: agentId,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						version_id: v1Id,
+						name: emojiName,
+						harness: "pi",
+						replies_only: false,
+						model_id: maxLengthModelId("😀"),
+						provider_credential_id: "",
+						model_effort: "",
+						has_system: true,
+						system: emojiSystem,
+						has_description: true,
+						description: emojiDescription,
+						mcp_servers: "漢".repeat(MAX_MCP_SERVERS_TEXT_LENGTH),
+						tools: "漢".repeat(MAX_AGENT_TOOLS_TEXT_LENGTH),
+						skills: "[]",
+						skill_history: "[]",
+						subagents: NO_AGENT_SUBAGENTS,
+						metadata_json: "{}",
 					})
+					expect(created.status).toBe("created")
+					expect((yield* tenant.getAgentV2(agentId))?.system).toBe(emojiSystem)
+					expect((yield* tenant.getAgentVersionV2(agentId, 1))?.name).toBe(emojiName)
 
-					yield* Effect.gen(function* () {
-						const createAgent = yield* CreateAgentDecision
-						const updateAgent = yield* UpdateAgentDecision
-						const agentViews = yield* AgentView
-						const byNumberViews = yield* AgentVersionByNumberView
-						const environments = yield* Environment
-						const envViews = yield* EnvironmentView
+					const rocketSystem = "🚀".repeat(MAX_AGENT_SYSTEM_LENGTH)
+					const updated = yield* tenant.updateAgentV2({
+						id: agentId,
+						expected_version: 1,
+						version_id: v2Id,
+						name: "🚀".repeat(MAX_AGENT_NAME_LENGTH),
+						harness: "pi",
+						replies_only: false,
+						model_id: maxLengthModelId("🚀"),
+						provider_credential_id: "",
+						model_effort: "",
+						has_system: true,
+						system: rocketSystem,
+						has_description: true,
+						description: "🚀".repeat(MAX_AGENT_DESCRIPTION_LENGTH),
+						mcp_servers: "語".repeat(MAX_MCP_SERVERS_TEXT_LENGTH),
+						tools: "語".repeat(MAX_AGENT_TOOLS_TEXT_LENGTH),
+						skills: "[]",
+						skill_history: "[]",
+						subagents: NO_AGENT_SUBAGENTS,
+						metadata_json: "{}",
+					})
+					expect(updated.status).toBe("ok")
+					expect((yield* tenant.getAgentV2(agentId))?.system).toBe(rocketSystem)
+					expect((yield* tenant.getAgentVersionV2(agentId, 1))?.system).toBe(emojiSystem)
 
-						const commitFor = (
-							commits: ReadonlyArray<{ readonly stream: string; readonly version: number }>,
-							stream: string,
-						) => commits.find((commit) => commit.stream === stream)!
+					for (const [suffix, char] of [
+						["bmp", "漢"],
+						["nul", "\u0000"],
+					] as const) {
+						const id = AgentId.make(`agent_do_size_${suffix}`)
+						const versionId = AgentVersionId.make(`aver_do_size_${suffix}_1`)
+						const system = char.repeat(MAX_AGENT_SYSTEM_LENGTH)
+						const res = yield* tenant.createAgentV2({
+							id,
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							version_id: versionId,
+							name: char.repeat(MAX_AGENT_NAME_LENGTH),
+							harness: "pi",
+							replies_only: false,
+							model_id: maxLengthModelId(char),
+							provider_credential_id: "",
+							model_effort: "",
+							has_system: true,
+							system,
+							has_description: true,
+							description: char.repeat(MAX_AGENT_DESCRIPTION_LENGTH),
+							mcp_servers: NO_MCP_SERVERS,
+							tools: NO_AGENT_TOOLS,
+							skills: "[]",
+							skill_history: "[]",
+							subagents: NO_AGENT_SUBAGENTS,
+							metadata_json: "{}",
+						})
+						expect(res.status).toBe("created")
+						expect((yield* tenant.getAgentV2(id))?.system).toBe(system)
+					}
 
-						const agentId = AgentId.make("agent_do_size_emoji")
-						const v1Id = AgentVersionId.make("aver_do_size_emoji_1")
-						const v2Id = AgentVersionId.make("aver_do_size_emoji_2")
+					const envId = EnvironmentId.make("env_do_size_emoji")
+					const envCreated = yield* tenant.createEnvironmentV2({
+						id: envId,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						name: "😀".repeat(MAX_ENVIRONMENT_NAME_LENGTH),
+						description: "😀".repeat(MAX_ENVIRONMENT_DESCRIPTION_LENGTH),
+						config_json: JSON.stringify({
+							type: "cloud",
+							networking: {
+								type: "limited",
+								allow_mcp_servers: false,
+								allow_package_managers: true,
+								allowed_hosts: ["api.openai.com"],
+							},
+						}),
+						metadata_json: "{}",
+					})
+					expect(envCreated.status).toBe("created")
 
-						const maxLengthModelId = (char: string) => {
-							const prefix = "openai/"
-							const remainingUnits = MAX_MODEL_ID_LENGTH - prefix.length
-							const repeatCount = Math.floor(remainingUnits / char.length)
-							const pad = "a".repeat(remainingUnits - repeatCount * char.length)
-							return `${prefix}${pad}${char.repeat(repeatCount)}`
-						}
-
-						const createReceipt = yield* createAgent.send(
-							new CreateAgent({
-								harness: "pi",
-								agent_id: agentId,
-								version_id: v1Id,
-								name: "😀".repeat(MAX_AGENT_NAME_LENGTH),
-								model: { id: maxLengthModelId("😀") },
-								system: "😀".repeat(MAX_AGENT_SYSTEM_LENGTH),
-								description: "😀".repeat(MAX_AGENT_DESCRIPTION_LENGTH),
-								mcp_servers: "漢".repeat(MAX_MCP_SERVERS_TEXT_LENGTH),
-								tools: "漢".repeat(MAX_AGENT_TOOLS_TEXT_LENGTH),
-							}),
-						)
-						expect(
-							Option.isSome(
-								yield* agentViews.get(Agent.ref(agentId), {
-									atLeast: commitFor(createReceipt.commits, `Agent/${agentId}`),
-								}),
-							),
-						).toBe(true)
-						expect(
-							Option.isSome(
-								yield* byNumberViews.get(agentVersionLookupKey(agentId, 1), {
-									atLeast: commitFor(createReceipt.commits, `Agent/${agentId}`),
-								}),
-							),
-						).toBe(true)
-
-						const updateReceipt = yield* updateAgent.send(
-							new UpdateAgent({
-								agent_id: agentId,
-								expected_version: 1,
-								next_version_id: v2Id,
-								configuration: {
-									harness: "pi",
-									metadata: "{}",
-									name: "🚀".repeat(MAX_AGENT_NAME_LENGTH),
-									model: { id: maxLengthModelId("🚀") },
-									system: "🚀".repeat(MAX_AGENT_SYSTEM_LENGTH),
-									description: "🚀".repeat(MAX_AGENT_DESCRIPTION_LENGTH),
-									mcp_servers: "語".repeat(MAX_MCP_SERVERS_TEXT_LENGTH),
-									tools: "語".repeat(MAX_AGENT_TOOLS_TEXT_LENGTH),
-								},
-							}),
-						)
-						expect(
-							Option.isSome(
-								yield* agentViews.get(Agent.ref(agentId), {
-									atLeast: commitFor(updateReceipt.commits, `Agent/${agentId}`),
-								}),
-							),
-						).toBe(true)
-
-						for (const [suffix, char] of [
-							["bmp", "漢"],
-							["nul", "\u0000"],
-						] as const) {
-							const id = AgentId.make(`agent_do_size_${suffix}`)
-							const versionId = AgentVersionId.make(`aver_do_size_${suffix}_1`)
-							const receipt = yield* createAgent.send(
-								new CreateAgent({
-									harness: "pi",
-									mcp_servers: NO_MCP_SERVERS,
-									tools: NO_AGENT_TOOLS,
-									agent_id: id,
-									version_id: versionId,
-									name: char.repeat(MAX_AGENT_NAME_LENGTH),
-									model: { id: maxLengthModelId(char) },
-									system: char.repeat(MAX_AGENT_SYSTEM_LENGTH),
-									description: char.repeat(MAX_AGENT_DESCRIPTION_LENGTH),
-								}),
-							)
-							expect(
-								Option.isSome(
-									yield* agentViews.get(Agent.ref(id), {
-										atLeast: commitFor(receipt.commits, `Agent/${id}`),
-									}),
-								),
-							).toBe(true)
-						}
-
-						const envId = EnvironmentId.make("env_do_size_emoji")
-						const envCreateReceipt = yield* environments.send(
-							new CreateEnvironment({
-								environment_id: envId,
-								name: "😀".repeat(MAX_ENVIRONMENT_NAME_LENGTH),
-								description: "😀".repeat(MAX_ENVIRONMENT_DESCRIPTION_LENGTH),
-								config: {
-									type: "cloud",
-									networking: {
-										type: "limited",
-										allow_mcp_servers: false,
-										allow_package_managers: true,
-										allowed_hosts: ["api.openai.com"],
-									},
-								},
-							}),
-						)
-						expect(
-							Option.isSome(
-								yield* envViews.get(Environment.ref(envId), { atLeast: envCreateReceipt }),
-							),
-						).toBe(true)
-
-						const envUpdateReceipt = yield* environments.send(
-							new UpdateEnvironment({
-								environment_id: envId,
-								expected_version: 1,
-								changes: {
-									name: "🚀".repeat(MAX_ENVIRONMENT_NAME_LENGTH),
-									description: "🚀".repeat(MAX_ENVIRONMENT_DESCRIPTION_LENGTH),
-									config: { type: "cloud", networking: { type: "unrestricted" } },
-								},
-							}),
-						)
-						expect(
-							Option.isSome(
-								yield* envViews.get(Environment.ref(envId), { atLeast: envUpdateReceipt }),
-							),
-						).toBe(true)
-					}).pipe(Effect.provide(layer))
-				}),
-			),
-		)
-
-		const primaryIntents = writes.filter(
-			(write) => write.className === "AgentAggregate" && write.key === "intent",
-		)
-		expect(primaryIntents.length).toBeGreaterThanOrEqual(4)
-		expect(Math.max(...primaryIntents.map((write) => write.bytes))).toBeGreaterThan(1_800_000)
-		expect(writes.some((write) => write.key.startsWith("decided:"))).toBe(true)
-		expect(writes.some((write) => write.key.startsWith("receipt:"))).toBe(true)
-		expect(writes.some((write) => write.key.startsWith("event:"))).toBe(true)
-		expect(writes.some((write) => write.key === "meta")).toBe(true)
-		expect(writes.some((write) => write.key === "snapshot")).toBe(true)
-		const largest = Math.max(...writes.map((write) => write.bytes))
-		expect(largest).toBeLessThan(MAX_ROW_BYTES)
+					const rocketEnvName = "🚀".repeat(MAX_ENVIRONMENT_NAME_LENGTH)
+					const envUpdated = yield* tenant.updateEnvironmentV2({
+						id: envId,
+						expected_version: 1,
+						name: rocketEnvName,
+						description: "🚀".repeat(MAX_ENVIRONMENT_DESCRIPTION_LENGTH),
+						config_json: JSON.stringify({ type: "cloud", networking: { type: "unrestricted" } }),
+					})
+					expect(envUpdated.status).toBe("ok")
+					expect((yield* tenant.getEnvironmentV2(envId))?.name).toBe(rocketEnvName)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
 	})
 
-	it("measures durable admission and bootstrap envelopes for maximum initial messages", async () => {
-		const ROW_LIMIT_BYTES = 8_000_000
-		const ENVELOPE_HEADROOM_BYTES = 64 * 1024
-		const writes: Array<{
-			readonly className: string
-			readonly key: string
-			readonly bytes: number
-		}> = []
-		await Effect.runPromise(
-			Effect.scoped(
-				Effect.gen(function* () {
-					const scope = yield* Scope.Scope
-					const platform = makeDurableObjectsPlatform(scope, new Map(), (write) => {
-						writes.push(write)
-					})
-					const layer = SessionAdmissionStorage.layer(RecordInitialMessagesLive).pipe(
-						Layer.provide(platform),
-						Layer.provide(SecureRandom.layerWebCrypto),
-					)
-					yield* Effect.gen(function* () {
-						const createAgent = yield* CreateAgentDecision
-						const environments = yield* Environment
-						const admit = yield* AdmitSessionWithMessagesDecision
-						const admitMounted = yield* AdmitMountedSessionDecision
-						const stores = yield* MemoryStore
-						const turns = yield* TurnInput
-						const agent_id = AgentId.make("agent_initial_messages_storage")
-						const environment_id = EnvironmentId.make("env_initial_messages_storage")
-						yield* createAgent.send(
-							new CreateAgent({
-								harness: "pi",
-								mcp_servers: NO_MCP_SERVERS,
-								tools: NO_AGENT_TOOLS,
-								agent_id,
-								version_id: AgentVersionId.make("aver_initial_messages_storage"),
-								name: "Reporter",
-								model: { id: "fixture-model" },
-								system: null,
-								description: null,
-							}),
-						)
-						yield* environments.send(
-							new CreateEnvironment({
-								environment_id,
-								name: "Cloud",
-								description: null,
-								config: { type: "cloud", networking: { type: "unrestricted" } },
-							}),
-						)
-						const resources = yield* Schema.decodeUnknownEffect(SessionResources)(
-							Array.from({ length: 8 }, (_, index) => ({
-								id: `sesrsc_size_${index}`,
-								type: "memory_store",
-								memory_store_id: `memst_size_${index}`,
-								access: "read_write",
-								instructions: "漢".repeat(4096),
-								name: `Reports ${index}`,
-								description: "漢".repeat(1024),
-								mount_path: `/mnt/memory/reports-${index}`,
-							})),
-						)
-						for (const resource of resources) {
-							if (resource.type === "memory_store") {
-								yield* stores.send(
-									new CreateMemoryStore({
-										memory_store_id: MemoryStoreId.make(resource.memory_store_id),
-										name: resource.name,
-										description: resource.description ?? "",
-									}),
-								)
-							}
-						}
-						const max = MAX_SESSION_INITIAL_MESSAGES_BYTES
-						const samples = [
-							{ label: "ascii", messages: fullAsciiInitialMessages(), mounted: true },
-							{ label: "under", messages: mixedInitialMessagesAt(max - 1), mounted: true },
-							{ label: "exact", messages: mixedInitialMessagesAt(max), mounted: true },
-							{ label: "ordinary", messages: mixedInitialMessagesAt(max), mounted: false },
-						] as const
-						const encoder = new TextEncoder()
-						for (const { label, messages, mounted } of samples) {
-							const session_id = SessionId.make(`sess_initial_messages_${label}`)
-							const encoded = encodeInitialMessages(messages.map(messageContent))
-							const before = writes.length
-							const input = {
-								session_id,
-								agent_id,
-								agent_version: 1,
-								environment_id,
-								title: "漢".repeat(1024),
-								mcp_server_credentials: "[]",
-							}
-							const initial = { count: messages.length, messages: encoded }
-							const receipt = mounted
-								? yield* admitMounted.send(
-										new AdmitMountedSession({
-											...input,
-											resources,
-											initial: { type: "queue", plan: initial },
-										}),
-									)
-								: yield* admit.send(
-										new AdmitSessionWithMessages({ ...input, initial_messages: initial }),
-									)
-							const event = receipt.events[0]
-							expect(
-								event?._tag === "session.created" && event.initial_messages?.messages === encoded,
-								label,
-							).toBe(true)
-							const turn = yield* turns.waitFor(
-								Session.ref(session_id),
-								{ turn: 1 },
-								{ timeout: "5 seconds" },
-							)
-							expect(turn?.input.length, label).toBe(messages.length)
-							expect(
-								turn?.input.every((text, index) => text === messages[index]),
-								label,
-							).toBe(true)
-							const rows = writes.slice(before)
-							const primaryIntent = rows.find(
-								({ className, key }) => className === "AgentAggregate" && key === "intent",
-							)
-							const creation = rows.find(
-								({ className, key }) =>
-									className === "SessionAggregate" && key.startsWith("event:"),
-							)
-							expect(creation?.bytes, label).toBeGreaterThan(encoder.encode(encoded).byteLength)
-							expect(primaryIntent?.bytes, label).toBeGreaterThan(
-								2 * (creation?.bytes ?? 0) - 64 * 1024,
-							)
-							expect(Math.max(...rows.map(({ bytes }) => bytes)), label).toBeLessThan(
-								ROW_LIMIT_BYTES - ENVELOPE_HEADROOM_BYTES,
-							)
-							if (label === "exact") {
-								expect(primaryIntent?.bytes).toBeGreaterThan(4 * 1024 * 1024)
-							}
-						}
-					}).pipe(Effect.provide(layer))
-				}),
-			),
+	it("persists maximum initial messages on session creation through direct SessionDO storage", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "received", 1, 1),
 		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const agentRes = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/agents",
+						headers: AUTH_HEADERS,
+						body: { name: "Reporter", model: "gpt-4o-mini" },
+					})
+					expect(agentRes.status).toBe(201)
+					const agent = (yield* Effect.promise(() => agentRes.json())) as { id: string }
+
+					const envRes = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: "/v1/environments",
+						headers: AUTH_HEADERS,
+						body: { name: "Cloud" },
+					})
+					expect(envRes.status).toBe(201)
+					const env = (yield* Effect.promise(() => envRes.json())) as { id: string }
+
+					const max = MAX_SESSION_INITIAL_MESSAGES_BYTES
+					const samples = [
+						{ label: "ascii", messages: fullAsciiInitialMessages() },
+						{ label: "under", messages: mixedInitialMessagesAt(max - 1) },
+						{ label: "exact", messages: mixedInitialMessagesAt(max) },
+					] as const
+
+					for (const { label, messages } of samples) {
+						const sessRes = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/sessions",
+							headers: AUTH_HEADERS,
+							body: {
+								agent: agent.id,
+								environment_id: env.id,
+								title: "漢".repeat(128),
+								initial_events: messages.map((text) => ({
+									type: "user.message",
+									content: [{ type: "text", text }],
+								})),
+							},
+						})
+						expect(sessRes.status, label).toBe(201)
+						const session = (yield* Effect.promise(() => sessRes.json())) as { id: string }
+						const recordedTexts: Array<string> = []
+						let page: string | null = null
+						do {
+							const query = new URLSearchParams({ limit: "100" })
+							if (page !== null) {
+								query.set("page", page)
+							}
+							const eventsRes = yield* sendRequest(apiFetch, {
+								method: "GET",
+								path: `/v1/sessions/${session.id}/events?${query}`,
+								headers: AUTH_HEADERS,
+							})
+							expect(eventsRes.status, label).toBe(200)
+							const body = (yield* Effect.promise(() => eventsRes.json())) as {
+								readonly data: ReadonlyArray<{
+									readonly type: string
+									readonly content?: ReadonlyArray<{
+										readonly type: string
+										readonly text?: string
+									}>
+								}>
+								readonly next_page: string | null
+							}
+							for (const event of body.data) {
+								if (event.type === "user.message") {
+									recordedTexts.push(
+										(event.content ?? [])
+											.filter((block) => block.type === "text")
+											.map((block) => block.text ?? "")
+											.join("\n"),
+									)
+								}
+							}
+							page = body.next_page
+						} while (page !== null)
+						expect(recordedTexts.length, label).toBe(messages.length)
+						expect(
+							recordedTexts.every((text, index) => text === messages[index]),
+							label,
+						).toBe(true)
+					}
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
 	}, 30_000)
 })

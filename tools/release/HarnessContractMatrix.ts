@@ -54,13 +54,8 @@ export const HARNESS_CONTRACT_MATRIX: ReadonlyArray<HarnessContractEntry> = [
 	{
 		id: "C1",
 		title: "Durable session and turn replay across Durable Object restart",
-		groups: ["tool-contract", "tool-contract-native-a", "tool-contract-native-b", "harnesses"],
-		files: [
-			"apps/api/test/workerd/ToolContract.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeA.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeB.workerd.ts",
-			"apps/api/test/workerd/Harnesses.workerd.ts",
-		],
+		groups: ["tool-contract"],
+		files: ["apps/api/test/workerd/ToolContract.workerd.ts"],
 	},
 	{
 		id: "C2",
@@ -89,28 +84,18 @@ export const HARNESS_CONTRACT_MATRIX: ReadonlyArray<HarnessContractEntry> = [
 	{
 		id: "C5",
 		title: "Built-in workspace and file tool contract",
-		groups: ["tool-contract", "tool-contract-native-a", "tool-contract-native-b", "project"],
+		groups: ["tool-contract", "project"],
 		files: [
 			"apps/api/test/workerd/ToolContract.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeA.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeB.workerd.ts",
 			"apps/api/test/workerd/PiSession.workerd.ts",
 		],
 	},
 	{
 		id: "C6",
 		title: "MCP and OpenAPI tool discovery, invocation, and bounds",
-		groups: [
-			"tool-contract",
-			"tool-contract-native-a",
-			"tool-contract-native-b",
-			"harness-connections",
-			"conformance",
-		],
+		groups: ["tool-contract", "harness-connections", "conformance"],
 		files: [
 			"apps/api/test/workerd/ToolContract.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeA.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeB.workerd.ts",
 			"apps/api/test/workerd/HarnessOpenApi.workerd.ts",
 			"apps/api/test/Mcp.conformance.test.ts",
 		],
@@ -128,32 +113,20 @@ export const HARNESS_CONTRACT_MATRIX: ReadonlyArray<HarnessContractEntry> = [
 	{
 		id: "C8",
 		title: "Per-turn tool-call limit (64 exact / 65 fail-turn)",
-		groups: ["tool-contract", "tool-contract-native-a", "tool-contract-native-b"],
-		files: [
-			"apps/api/test/workerd/ToolContract.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeA.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeB.workerd.ts",
-		],
+		groups: ["tool-contract"],
+		files: ["apps/api/test/workerd/ToolContract.workerd.ts"],
 	},
 	{
 		id: "C9",
 		title: "Multimodal user message and tool result image bounds",
-		groups: ["harnesses", "tool-contract", "tool-contract-native-a", "tool-contract-native-b"],
-		files: [
-			"apps/api/test/workerd/Harnesses.workerd.ts",
-			"apps/api/test/workerd/ToolContract.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeA.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeB.workerd.ts",
-		],
+		groups: ["tool-contract"],
+		files: ["apps/api/test/workerd/ToolContract.workerd.ts"],
 	},
 	{
 		id: "C10",
 		title: "Streaming previews and reasoning text capture",
-		groups: ["harnesses", "provider-turns"],
-		files: [
-			"apps/api/test/workerd/Harnesses.workerd.ts",
-			"apps/api/test/workerd/TurnExecutor.workerd.ts",
-		],
+		groups: ["provider-turns"],
+		files: ["apps/api/test/workerd/TurnExecutor.workerd.ts"],
 	},
 	{
 		id: "C11",
@@ -205,13 +178,8 @@ export const HARNESS_CONTRACT_MATRIX: ReadonlyArray<HarnessContractEntry> = [
 	},
 	{
 		id: "C16",
-		title: "Cross-harness switching and replies_only isolation",
-		groups: ["harnesses", "tool-contract", "tool-contract-native-a", "tool-contract-native-b"],
-		files: [
-			"apps/api/test/workerd/Harnesses.workerd.ts",
-			"apps/api/test/workerd/ToolContract.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeA.workerd.ts",
-			"apps/api/test/workerd/ToolContractNativeB.workerd.ts",
-		],
+		title: "Session runtime model switching and replies_only isolation",
+		groups: ["tool-contract"],
+		files: ["apps/api/test/workerd/ToolContract.workerd.ts"],
 	},
 ]

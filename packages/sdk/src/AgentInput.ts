@@ -1,16 +1,7 @@
 import type { CreateAgentBody } from "./Api.ts"
 import type { AgentHarness, AgentModelWithCredential } from "./Schemas.ts"
 
-export const AGENT_HARNESSES = [
-	"pi",
-	"deepseek",
-	"opencode",
-	"custom",
-	"codex",
-	"claude-code",
-	"antigravity",
-	"grok-build",
-] as const
+export const AGENT_HARNESSES = ["pi"] as const
 export const DEFAULT_AGENT_HARNESS = AGENT_HARNESSES[0]
 export const SESSION_AUTOMATION_MCP_SERVER = {
 	name: "checkfu_followups",

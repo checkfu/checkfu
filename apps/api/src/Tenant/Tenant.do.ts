@@ -14,20 +14,42 @@ import type {
 	EnvironmentRecord,
 	PageResult,
 	SessionIndexRecord,
+	TenantAgentCreateResult,
+	TenantAgentMutationResult,
+	TenantAgentPage,
+	TenantAgentRecord,
+	TenantAgentVersionPage,
+	TenantAgentVersionRecord,
+	TenantArtifactMutationResult,
+	TenantArtifactPage,
+	TenantArtifactPublicAccess,
+	TenantArtifactRecord,
+	TenantArtifactReserveResult,
+	TenantArtifactVersionPage,
+	TenantArtifactVersionRecord,
 	TenantAuditChainAppendInput,
 	TenantAuditChainAppendResult,
 	TenantAuditChainHeadRecord,
 	TenantAuditChainRow,
+	TenantAutomationResourceClaimResult,
 	TenantBudgetMutationResult,
 	TenantCredentialCreateResult,
 	TenantCredentialMutationResult,
 	TenantCredentialPage,
 	TenantCredentialRecord,
+	TenantEnvironmentCreateResult,
+	TenantEnvironmentMutationResult,
+	TenantEnvironmentPage,
+	TenantEnvironmentRecord,
 	TenantErasureJobPage,
 	TenantErasureJobRecord,
 	TenantErasureMutationResult,
 	TenantErasureScopeKind,
 	TenantErasureStage,
+	TenantFileCreateResult,
+	TenantFilePage,
+	TenantFileRecord,
+	TenantFileReserveResult,
 	TenantListingEntry,
 	TenantListingFilter,
 	TenantListingMemoryMount,
@@ -36,6 +58,15 @@ import type {
 	TenantMcpEventConfiguration,
 	TenantMcpEventLease,
 	TenantMcpEventSubscriptionRecord,
+	TenantMemoryDeleteResult,
+	TenantMemoryPage,
+	TenantMemoryRecord,
+	TenantMemoryStoreCreateResult,
+	TenantMemoryStoreMutationResult,
+	TenantMemoryStorePage,
+	TenantMemoryStoreRecord,
+	TenantMemoryWritePrecondition,
+	TenantMemoryWriteResult,
 	TenantMetaRecord,
 	TenantNamedApiKeyPage,
 	TenantNamedApiKeyRecord,
@@ -608,6 +639,335 @@ export type TenantObjectShape = {
 		readonly delivery_digest: string
 	}) => Effect.Effect<TenantMcpEventAuthorizeResult>
 	readonly eraseMcpEventSubscription: (id: string) => Effect.Effect<boolean>
+	// ─── Resource directories ────────────────────────────────────────────────
+	readonly registerFileDirectory: (fileId: string, workspaceId: string) => Effect.Effect<void>
+	readonly lookupFileWorkspace: (fileId: string) => Effect.Effect<string | null>
+	readonly deleteFileDirectory: (fileId: string) => Effect.Effect<void>
+	readonly registerEnvironmentDirectory: (
+		environmentId: string,
+		workspaceId: string,
+	) => Effect.Effect<void>
+	readonly lookupEnvironmentWorkspace: (environmentId: string) => Effect.Effect<string | null>
+	readonly deleteEnvironmentDirectory: (environmentId: string) => Effect.Effect<void>
+	readonly registerAgentDirectory: (agentId: string, workspaceId: string) => Effect.Effect<void>
+	readonly lookupAgentWorkspace: (agentId: string) => Effect.Effect<string | null>
+	readonly deleteAgentDirectory: (agentId: string) => Effect.Effect<void>
+	readonly registerArtifactDirectory: (
+		artifactId: string,
+		workspaceId: string,
+	) => Effect.Effect<void>
+	readonly lookupArtifactWorkspace: (artifactId: string) => Effect.Effect<string | null>
+	readonly deleteArtifactDirectory: (artifactId: string) => Effect.Effect<void>
+	readonly registerMemoryStoreDirectory: (
+		storeId: string,
+		workspaceId: string,
+	) => Effect.Effect<void>
+	readonly lookupMemoryStoreWorkspace: (storeId: string) => Effect.Effect<string | null>
+	readonly deleteMemoryStoreDirectory: (storeId: string) => Effect.Effect<void>
+	readonly registerSessionDirectory: (input: {
+		readonly session_id: string
+		readonly workspace_id: string
+		readonly agent_id?: string
+		readonly environment_id?: string
+	}) => Effect.Effect<void>
+	readonly lookupSessionDirectory: (sessionId: string) => Effect.Effect<{
+		readonly workspace_id: string
+		readonly agent_id: string
+		readonly environment_id: string
+	} | null>
+	readonly deleteSessionDirectory: (sessionId: string) => Effect.Effect<void>
+	readonly registerAutomationDirectory: (
+		automationId: string,
+		workspaceId: string,
+	) => Effect.Effect<void>
+	readonly lookupAutomationWorkspace: (automationId: string) => Effect.Effect<string | null>
+	readonly deleteAutomationDirectory: (automationId: string) => Effect.Effect<void>
+	// ─── Files ───────────────────────────────────────────────────────────────
+	readonly getFile: (id: string) => Effect.Effect<TenantFileRecord | null>
+	readonly reserveFile: (input: {
+		readonly id: string
+		readonly workspace_id: string
+	}) => Effect.Effect<TenantFileReserveResult>
+	readonly expireFileReservation: (id: string, reservation: number) => Effect.Effect<boolean>
+	readonly createFile: (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly reservation: number
+		readonly filename: string
+		readonly content_type: string
+		readonly size: number
+		readonly sha256: string
+		readonly origin_session_id: string
+		readonly origin_turn: number
+		readonly origin_path: string
+		readonly expires_in_seconds: number
+		readonly internal: boolean
+	}) => Effect.Effect<TenantFileCreateResult>
+	readonly deleteFile: (id: string) => Effect.Effect<TenantFileRecord | null>
+	readonly listFiles: (options: {
+		readonly workspace_id: string
+		readonly include_internal?: boolean
+		readonly session_id?: string
+		readonly filename_contains?: string
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly order?: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit?: number
+	}) => Effect.Effect<TenantFilePage>
+	readonly listExpiredFiles: (limit?: number) => Effect.Effect<ReadonlyArray<TenantFileRecord>>
+	// ─── Environments ────────────────────────────────────────────────────────
+	readonly getEnvironmentV2: (id: string) => Effect.Effect<TenantEnvironmentRecord | null>
+	readonly createEnvironmentV2: (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly name: string
+		readonly description: string | null
+		readonly config_json: string
+		readonly metadata_json: string
+		readonly runner_key_digest?: string
+		readonly runner_key_created_at?: number | null
+		readonly idempotency_key_hash?: string
+		readonly idempotency_fingerprint?: string
+	}) => Effect.Effect<TenantEnvironmentCreateResult>
+	readonly updateEnvironmentV2: (input: {
+		readonly id: string
+		readonly expected_version: number | null
+		readonly name?: string
+		readonly description?: string | null
+		readonly config_json?: string
+		readonly config_type?: string
+		readonly current_config_type?: string
+		readonly metadata_json?: string
+	}) => Effect.Effect<TenantEnvironmentMutationResult>
+	readonly setEnvironmentRunnerKey: (input: {
+		readonly id: string
+		readonly digest: string
+		readonly is_self_hosted: boolean
+	}) => Effect.Effect<TenantEnvironmentMutationResult>
+	readonly archiveEnvironmentV2: (input: {
+		readonly id: string
+		readonly expected_version?: number | null
+	}) => Effect.Effect<TenantEnvironmentMutationResult>
+	readonly deleteEnvironmentV2: (id: string) => Effect.Effect<TenantEnvironmentRecord | null>
+	readonly listEnvironmentsV2: (options: {
+		readonly workspace_id: string
+		readonly include_archived?: boolean
+		readonly name_contains?: string
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly order?: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit?: number
+	}) => Effect.Effect<TenantEnvironmentPage>
+	// ─── Agents ──────────────────────────────────────────────────────────────
+	readonly getAgentV2: (id: string) => Effect.Effect<TenantAgentRecord | null>
+	readonly getAgentVersionV2: (
+		agentId: string,
+		version: number,
+	) => Effect.Effect<TenantAgentVersionRecord | null>
+	readonly createAgentV2: (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly version_id: string
+		readonly name: string
+		readonly harness: string
+		readonly replies_only: boolean
+		readonly model_id: string
+		readonly provider_credential_id: string
+		readonly model_effort: string
+		readonly has_system: boolean
+		readonly system: string
+		readonly has_description: boolean
+		readonly description: string
+		readonly mcp_servers: string
+		readonly tools: string
+		readonly skills: string
+		readonly skill_history: string
+		readonly subagents: string
+		readonly metadata_json: string
+		readonly idempotency_key_hash?: string
+		readonly idempotency_fingerprint?: string
+	}) => Effect.Effect<TenantAgentCreateResult>
+	readonly updateAgentV2: (input: {
+		readonly id: string
+		readonly expected_version: number
+		readonly version_id: string
+		readonly name: string
+		readonly harness: string
+		readonly replies_only: boolean
+		readonly model_id: string
+		readonly provider_credential_id: string
+		readonly model_effort: string
+		readonly has_system: boolean
+		readonly system: string
+		readonly has_description: boolean
+		readonly description: string
+		readonly mcp_servers: string
+		readonly tools: string
+		readonly skills: string
+		readonly skill_history: string
+		readonly subagents: string
+		readonly metadata_json: string
+	}) => Effect.Effect<TenantAgentMutationResult>
+	readonly archiveAgentV2: (input: {
+		readonly id: string
+		readonly expected_version?: number | null
+	}) => Effect.Effect<TenantAgentMutationResult>
+	readonly listAgentsV2: (options: {
+		readonly workspace_id: string
+		readonly include_archived?: boolean
+		readonly name_contains?: string
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly order?: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit?: number
+	}) => Effect.Effect<TenantAgentPage>
+	readonly listAgentVersionsV2: (options: {
+		readonly agent_id: string
+		readonly order?: "asc" | "desc"
+		readonly after_version?: number
+		readonly limit?: number
+	}) => Effect.Effect<TenantAgentVersionPage>
+	// ─── Artifacts ───────────────────────────────────────────────────────────
+	readonly getArtifactV2: (id: string) => Effect.Effect<TenantArtifactRecord | null>
+	readonly getArtifactVersionV2: (
+		artifactId: string,
+		version: number,
+	) => Effect.Effect<TenantArtifactVersionRecord | null>
+	readonly reserveArtifactV2: (input: {
+		readonly id: string
+		readonly workspace_id: string
+	}) => Effect.Effect<TenantArtifactReserveResult>
+	readonly expireArtifactReservationV2: (id: string, reservation: number) => Effect.Effect<boolean>
+	readonly createArtifactV2: (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly reservation: number
+		readonly name: string
+		readonly manifest: string
+		readonly capabilities: string
+		readonly made_from: string
+		readonly creation_request: string
+		readonly file_count: number
+		readonly total_bytes: number
+	}) => Effect.Effect<TenantArtifactMutationResult>
+	readonly addArtifactVersionV2: (input: {
+		readonly id: string
+		readonly expected_version: number
+		readonly manifest: string
+		readonly capabilities: string
+		readonly made_from: string
+		readonly version_request: string
+		readonly file_count: number
+		readonly total_bytes: number
+	}) => Effect.Effect<TenantArtifactMutationResult>
+	readonly publishArtifactV2: (input: {
+		readonly id: string
+		readonly token: string
+		readonly pinned_version: number
+		readonly access: TenantArtifactPublicAccess | "keep"
+		readonly grant: string | "keep"
+		readonly visibility: "public" | "workspace" | "keep"
+		readonly condition:
+			| { readonly type: "any" }
+			| { readonly type: "unpublished" }
+			| { readonly type: "published"; readonly token: string }
+	}) => Effect.Effect<TenantArtifactMutationResult>
+	readonly unpublishArtifactV2: (id: string) => Effect.Effect<TenantArtifactMutationResult>
+	readonly deleteArtifactV2: (id: string) => Effect.Effect<TenantArtifactRecord | null>
+	readonly listArtifactsV2: (options: {
+		readonly workspace_id: string
+		readonly name_contains?: string
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly order?: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit?: number
+	}) => Effect.Effect<TenantArtifactPage>
+	readonly listArtifactVersionsV2: (options: {
+		readonly artifact_id: string
+		readonly order?: "asc" | "desc"
+		readonly after_version?: number
+		readonly limit?: number
+	}) => Effect.Effect<TenantArtifactVersionPage>
+	// ─── Memory Stores & Memories ────────────────────────────────────────────
+	readonly getMemoryStoreV2: (id: string) => Effect.Effect<TenantMemoryStoreRecord | null>
+	readonly createMemoryStoreV2: (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly name: string
+		readonly description: string
+		readonly metadata_json: string
+		readonly lineage_id?: string
+		readonly idempotency_key_hash?: string
+		readonly idempotency_fingerprint?: string
+	}) => Effect.Effect<TenantMemoryStoreCreateResult>
+	readonly updateMemoryStoreV2: (input: {
+		readonly id: string
+		readonly expected_configuration_version?: number
+		readonly name?: string
+		readonly description?: string
+		readonly metadata_json?: string
+	}) => Effect.Effect<TenantMemoryStoreMutationResult>
+	readonly archiveMemoryStoreV2: (input: {
+		readonly id: string
+		readonly expected_configuration_version?: number
+	}) => Effect.Effect<TenantMemoryStoreMutationResult>
+	readonly deleteMemoryStoreV2: (id: string) => Effect.Effect<TenantMemoryStoreRecord | null>
+	readonly listMemoryStoresV2: (options: {
+		readonly workspace_id: string
+		readonly include_archived?: boolean
+		readonly name_contains?: string
+		readonly created_from?: number
+		readonly created_through?: number
+		readonly order?: "asc" | "desc"
+		readonly cursor?: string
+		readonly limit?: number
+	}) => Effect.Effect<TenantMemoryStorePage>
+	readonly getMemoryV2: (
+		storeId: string,
+		memoryId: string,
+	) => Effect.Effect<TenantMemoryRecord | null>
+	readonly getMemoryByPathV2: (
+		storeId: string,
+		path: string,
+	) => Effect.Effect<TenantMemoryRecord | null>
+	readonly writeMemoryV2: (input: {
+		readonly id: string
+		readonly workspace_id: string
+		readonly memory_store_id: string
+		readonly path: string
+		readonly content: string
+		readonly content_sha256: string
+		readonly content_size_bytes: number
+		readonly precondition: TenantMemoryWritePrecondition
+		readonly max_memories: number
+		readonly commit_id?: string | null
+		readonly session_id?: string | null
+	}) => Effect.Effect<TenantMemoryWriteResult>
+	readonly deleteMemoryV2: (input: {
+		readonly memory_store_id: string
+		readonly path?: string
+		readonly id?: string
+		readonly expected_content_sha256?: string
+	}) => Effect.Effect<TenantMemoryDeleteResult>
+	readonly listMemoriesV2: (options: {
+		readonly memory_store_id: string
+		readonly prefix?: string
+		readonly direct_children_only?: boolean
+		readonly after_path?: string
+		readonly limit?: number
+	}) => Effect.Effect<TenantMemoryPage>
+	readonly claimAutomationResourceRefs: (input: {
+		readonly automation_id: string
+		readonly workspace_id: string
+		readonly agent_ids: ReadonlyArray<string>
+		readonly environment_ids: ReadonlyArray<string>
+		readonly allow_archived?: boolean
+	}) => Effect.Effect<TenantAutomationResourceClaimResult>
+	readonly clearAutomationResourceRefs: (automationId: string) => Effect.Effect<void>
 }
 
 export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
@@ -1015,6 +1375,161 @@ export const TenantDOLive = TenantDO.make(
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					store().eraseMcpEventSubscription(id, nowMs),
 				),
+			registerFileDirectory: (fileId, workspaceId) =>
+				Effect.sync(() => store().registerFileDirectory(fileId, workspaceId)),
+			lookupFileWorkspace: (fileId) => Effect.sync(() => store().lookupFileWorkspace(fileId)),
+			deleteFileDirectory: (fileId) => Effect.sync(() => store().deleteFileDirectory(fileId)),
+			registerEnvironmentDirectory: (environmentId, workspaceId) =>
+				Effect.sync(() => store().registerEnvironmentDirectory(environmentId, workspaceId)),
+			lookupEnvironmentWorkspace: (environmentId) =>
+				Effect.sync(() => store().lookupEnvironmentWorkspace(environmentId)),
+			deleteEnvironmentDirectory: (environmentId) =>
+				Effect.sync(() => store().deleteEnvironmentDirectory(environmentId)),
+			registerAgentDirectory: (agentId, workspaceId) =>
+				Effect.sync(() => store().registerAgentDirectory(agentId, workspaceId)),
+			lookupAgentWorkspace: (agentId) => Effect.sync(() => store().lookupAgentWorkspace(agentId)),
+			deleteAgentDirectory: (agentId) => Effect.sync(() => store().deleteAgentDirectory(agentId)),
+			registerArtifactDirectory: (artifactId, workspaceId) =>
+				Effect.sync(() => store().registerArtifactDirectory(artifactId, workspaceId)),
+			lookupArtifactWorkspace: (artifactId) =>
+				Effect.sync(() => store().lookupArtifactWorkspace(artifactId)),
+			deleteArtifactDirectory: (artifactId) =>
+				Effect.sync(() => store().deleteArtifactDirectory(artifactId)),
+			registerMemoryStoreDirectory: (storeId, workspaceId) =>
+				Effect.sync(() => store().registerMemoryStoreDirectory(storeId, workspaceId)),
+			lookupMemoryStoreWorkspace: (storeId) =>
+				Effect.sync(() => store().lookupMemoryStoreWorkspace(storeId)),
+			deleteMemoryStoreDirectory: (storeId) =>
+				Effect.sync(() => store().deleteMemoryStoreDirectory(storeId)),
+			registerSessionDirectory: (input) =>
+				Effect.sync(() => store().registerSessionDirectory(input)),
+			lookupSessionDirectory: (sessionId) =>
+				Effect.sync(() => store().lookupSessionDirectory(sessionId)),
+			deleteSessionDirectory: (sessionId) =>
+				Effect.sync(() => store().deleteSessionDirectory(sessionId)),
+			registerAutomationDirectory: (automationId, workspaceId) =>
+				Effect.sync(() => store().registerAutomationDirectory(automationId, workspaceId)),
+			lookupAutomationWorkspace: (automationId) =>
+				Effect.sync(() => store().lookupAutomationWorkspace(automationId)),
+			deleteAutomationDirectory: (automationId) =>
+				Effect.sync(() => store().deleteAutomationDirectory(automationId)),
+			getFile: (id) => Effect.sync(() => store().getFile(id)),
+			reserveFile: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().reserveFile({ ...input, now_ms: nowMs }),
+				),
+			expireFileReservation: (id, reservation) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().expireFileReservation(id, reservation, nowMs),
+				),
+			createFile: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().createFile({ ...input, now_ms: nowMs }),
+				),
+			deleteFile: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteFile(id, nowMs)),
+			listFiles: (options) => Effect.sync(() => store().listFiles(options)),
+			listExpiredFiles: (limit) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => store().listExpiredFiles(nowMs, limit)),
+			getEnvironmentV2: (id) => Effect.sync(() => store().getEnvironmentV2(id)),
+			createEnvironmentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().createEnvironmentV2({ ...input, now_ms: nowMs }),
+				),
+			updateEnvironmentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().updateEnvironmentV2({ ...input, now_ms: nowMs }),
+				),
+			setEnvironmentRunnerKey: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().setEnvironmentRunnerKey({ ...input, now_ms: nowMs }),
+				),
+			archiveEnvironmentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().archiveEnvironmentV2({ ...input, now_ms: nowMs }),
+				),
+			deleteEnvironmentV2: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteEnvironmentV2(id, nowMs)),
+			listEnvironmentsV2: (options) => Effect.sync(() => store().listEnvironmentsV2(options)),
+			getAgentV2: (id) => Effect.sync(() => store().getAgentV2(id)),
+			getAgentVersionV2: (agentId, version) =>
+				Effect.sync(() => store().getAgentVersionV2(agentId, version)),
+			createAgentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().createAgentV2({ ...input, now_ms: nowMs }),
+				),
+			updateAgentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().updateAgentV2({ ...input, now_ms: nowMs }),
+				),
+			archiveAgentV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().archiveAgentV2({ ...input, now_ms: nowMs }),
+				),
+			listAgentsV2: (options) => Effect.sync(() => store().listAgentsV2(options)),
+			listAgentVersionsV2: (options) => Effect.sync(() => store().listAgentVersionsV2(options)),
+			getArtifactV2: (id) => Effect.sync(() => store().getArtifactV2(id)),
+			getArtifactVersionV2: (artifactId, version) =>
+				Effect.sync(() => store().getArtifactVersionV2(artifactId, version)),
+			reserveArtifactV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().reserveArtifactV2({ ...input, now_ms: nowMs }),
+				),
+			expireArtifactReservationV2: (id, reservation) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().expireArtifactReservationV2(id, reservation, nowMs),
+				),
+			createArtifactV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().createArtifactV2({ ...input, now_ms: nowMs }),
+				),
+			addArtifactVersionV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().addArtifactVersionV2({ ...input, now_ms: nowMs }),
+				),
+			publishArtifactV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().publishArtifactV2({ ...input, now_ms: nowMs }),
+				),
+			unpublishArtifactV2: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => store().unpublishArtifactV2(id, nowMs)),
+			deleteArtifactV2: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteArtifactV2(id, nowMs)),
+			listArtifactsV2: (options) => Effect.sync(() => store().listArtifactsV2(options)),
+			listArtifactVersionsV2: (options) =>
+				Effect.sync(() => store().listArtifactVersionsV2(options)),
+			getMemoryStoreV2: (id) => Effect.sync(() => store().getMemoryStoreV2(id)),
+			createMemoryStoreV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().createMemoryStoreV2({ ...input, now_ms: nowMs }),
+				),
+			updateMemoryStoreV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().updateMemoryStoreV2({ ...input, now_ms: nowMs }),
+				),
+			archiveMemoryStoreV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().archiveMemoryStoreV2({ ...input, now_ms: nowMs }),
+				),
+			deleteMemoryStoreV2: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteMemoryStoreV2(id, nowMs)),
+			listMemoryStoresV2: (options) => Effect.sync(() => store().listMemoryStoresV2(options)),
+			getMemoryV2: (storeId, memoryId) => Effect.sync(() => store().getMemoryV2(storeId, memoryId)),
+			getMemoryByPathV2: (storeId, path) =>
+				Effect.sync(() => store().getMemoryByPathV2(storeId, path)),
+			writeMemoryV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().writeMemoryV2({ ...input, now_ms: nowMs }),
+				),
+			deleteMemoryV2: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					store().deleteMemoryV2({ ...input, now_ms: nowMs }),
+				),
+			listMemoriesV2: (options) => Effect.sync(() => store().listMemoriesV2(options)),
+			claimAutomationResourceRefs: (input) =>
+				Effect.sync(() => store().claimAutomationResourceRefs(input)),
+			clearAutomationResourceRefs: (automationId) =>
+				Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
 		})
 	}),
 )

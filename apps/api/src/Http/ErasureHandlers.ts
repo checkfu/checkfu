@@ -1,4 +1,4 @@
-import { Session, SessionId as DomainSessionId } from "@checkfu/domain/Session"
+import { SessionId as DomainSessionId } from "@checkfu/domain/Session"
 import { DEFAULT_WORKSPACE_ID, ErasureJobId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { ErasureJob as ErasureJobResource } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
@@ -7,6 +7,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { makeErasureExecutor } from "../Erasure/ErasureExecutor.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantErasureJobRecord } from "../Tenant/TenantStore.ts"
 import { CheckfuApi } from "./Api.ts"
@@ -37,7 +38,7 @@ const erasureJobResource = (state: TenantErasureJobRecord): ErasureJobResource =
 export const ErasureJobsLive = HttpApiBuilder.group(CheckfuApi, "erasure_jobs", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
-		const sessions = yield* Session
+		const sessions = yield* SessionRunner
 		const random = yield* SecureRandom.SecureRandom
 		const runErasure = yield* makeErasureExecutor
 
@@ -69,13 +70,8 @@ export const ErasureJobsLive = HttpApiBuilder.group(CheckfuApi, "erasure_jobs", 
 							if (payload.session_id === undefined) {
 								return yield* reject(400, "session_id is required when scope_kind is session.")
 							}
-							const session = yield* sessions.get(DomainSessionId.make(payload.session_id))
-							if (
-								session._tag === "Uninitialized" ||
-								session._tag === "AdmissionFenced" ||
-								session._tag === "Deleted" ||
-								session.workspace_id !== workspaceId
-							) {
+							const session = yield* sessions.getSession(DomainSessionId.make(payload.session_id))
+							if (session === null || session.workspace_id !== workspaceId) {
 								return yield* reject(404, `Session ${payload.session_id} not found.`)
 							}
 						}

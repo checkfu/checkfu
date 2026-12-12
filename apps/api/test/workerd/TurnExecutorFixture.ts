@@ -14,13 +14,13 @@ import {
 	HarnessActionAnswer,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
-} from "@checkfu/harnesses/session-protocol"
+} from "@checkfu/pi/session-protocol"
 
 const operationFields = {
 	conversation: Schema.String,
 	operation: Schema.String,
 }
-const Route = Schema.Union([AgentHarness, Schema.Literal("alternate")])
+const Route = AgentHarness
 
 const TurnProbe = Schema.Union([
 	Schema.Struct({
@@ -66,7 +66,7 @@ const encodeRecovery = Schema.encodeSync(
 			FailureOutcome,
 			PauseOutcome.mapFields((fields) => ({
 				...fields,
-				runtime: Schema.optionalKey(Schema.Literals(["pi", "alternate"])),
+				runtime: Schema.optionalKey(Schema.Literal("pi")),
 			})),
 		]),
 	),

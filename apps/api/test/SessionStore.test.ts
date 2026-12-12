@@ -54,7 +54,7 @@ describe("SessionDO SQLite store", () => {
 				agentId: "agnt_1",
 				agentVersion: 1,
 				environmentId: "env_1",
-				harness: "claude-code",
+				harness: "pi",
 				model: "anthropic/claude-sonnet-4-5",
 			})
 			store.applyAction({ type: "start_turn", runId: "run_1" })
@@ -126,7 +126,7 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
-	it("isolates up to 16 parallel cross-harness children, blocks nesting, and flushes outbox to TenantStore", async () => {
+	it("isolates up to 16 parallel Pi children, blocks nesting, and flushes outbox to TenantStore", async () => {
 		const sessionDb = makeTestDoSql()
 		const tenantDb = makeTestDoSql()
 		const clock = Date.UTC(2026, 11, 11, 12, 0, 0)
@@ -151,7 +151,7 @@ describe("SessionDO SQLite store", () => {
 				const child = session.registerChild({
 					childSessionId: `sess_child_${i}`,
 					parentTurn: 1,
-					harness: i % 2 === 0 ? "claude-code" : "codex",
+					harness: "pi",
 				})
 				expect(child.branchRef).toBe(`refs/heads/sub/sess_child_${i}`)
 			}
@@ -173,7 +173,7 @@ describe("SessionDO SQLite store", () => {
 					agentId: "agnt_1",
 					agentVersion: 1,
 					environmentId: env.id,
-					harness: "claude-code",
+					harness: "pi",
 					model: "anthropic/claude-sonnet-4-5",
 					lineageId: "sess_parent",
 					refName: "refs/heads/sub/sess_child_0",

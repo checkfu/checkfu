@@ -2,11 +2,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import type { OpenApiSelection } from "@checkfu/sdk/Schemas"
-import type {
-	OpenApiImportError,
-	OpenApiImported,
-	OpenApiImportOptions,
-} from "@checkfu/harnesses/openapi"
+import type { OpenApiImportError, OpenApiImported, OpenApiImportOptions } from "@checkfu/pi/openapi"
 
 export interface CustomToolsUncheckable {
 	readonly _tag: "CustomToolsUncheckable"

@@ -1,29 +1,15 @@
-import {
-	Harness,
-	Session,
-	SessionId,
-	UpdateSession,
-	messageContent,
-	SendUserMessage,
-} from "@checkfu/domain/Session"
-import {
-	ModelUsageHistory,
-	SessionUsage,
-	BeginModelUsage,
-	SettleModelUsage,
-	BeginModelUsageDecision,
-	SettleModelUsageDecision,
-	emptyTokenCounts,
-} from "@checkfu/domain/Usage"
-import { ModelUsageCalls } from "@checkfu/harnesses/usage"
+import { SessionId } from "@checkfu/domain/Session"
+import { emptyTokenCounts } from "@checkfu/domain/Usage"
+import { ModelUsageCalls } from "@checkfu/pi/usage"
 import { Checkfu } from "@checkfu/sdk/client"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { ApiCalls } from "../src/Api.ts"
-import { commitForStream } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import {
 	RUNAWAY_SPEND_ABORT_MULTIPLIER,
 	enforceRunawaySpendAbort,
@@ -111,13 +97,22 @@ it(
 							known_cost_micro_usd: null,
 							recorded_since: null,
 						})
-						const sessions = yield* Session
-						yield* sessions.send(
-							new SendUserMessage({ session_id, content: messageContent("Review the source") }),
-						)
+						const sent = yield* sendRequest(fetch, {
+							method: "POST",
+							path: `/v1/sessions/${session_id}/events`,
+							headers: AUTH_HEADERS,
+							body: {
+								events: [
+									{
+										type: "user.message",
+										content: [{ type: "text", text: "Review the source" }],
+									},
+								],
+							},
+						})
+						expect(sent.status).toBe(200)
 						yield* Effect.promise(() => entered.promise)
-						const begin = yield* BeginModelUsageDecision
-						const settle = yield* SettleModelUsageDecision
+						const runner = yield* SessionRunner
 						const price = JSON.stringify({
 							type: "catalog",
 							currency: "USD",
@@ -127,49 +122,49 @@ it(
 							image_output_per_million_tokens: null,
 							long_cache_write_input_multiplier: 2,
 						})
-						const history = yield* ModelUsageHistory
 						const recordRequest = Effect.fnUntraced(function* (request_id: string) {
-							const receipt = yield* begin.send(
-								new BeginModelUsage({
-									session_id,
-									request_id,
-									turn: 1,
-									provider: "openai",
-									model: "gpt-4o-mini",
-									pricing_json: price,
-								}),
-							)
-							const atLeast = commitForStream(receipt.commits, `SessionUsage/${session_id}`)
-							if (atLeast === undefined) {
-								return yield* Effect.die(
-									new Error("The request receipt has no usage stream commit"),
-								)
-							}
-							yield* history.get(SessionUsage.ref(session_id), { atLeast })
+							const started = yield* runner.beginModelUsage({
+								session_id,
+								workspace_id: DEFAULT_WORKSPACE_ID,
+								request_id,
+								turn: 1,
+								provider: "openai",
+								model: "gpt-4o-mini",
+								pricing_json: price,
+							})
+							expect(started).toEqual({ allowed: true })
 						})
 						for (const request_id of ["priced", "unpriced", "unfinished"]) {
 							yield* recordRequest(request_id)
 						}
-						const priced = new SettleModelUsage({
+						const priced = {
 							session_id,
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							agent_id: "agnt_test",
 							request_id: "priced",
-							usage_known: true,
-							...emptyTokenCounts,
+							model: "gpt-4o-mini",
+							status: "settled" as const,
 							input_tokens: 10,
 							output_tokens: 2,
-							cost: { type: "catalog_estimate", micro_usd: 36 },
+							total_tokens: 12,
+							cost_micro_usd: 36,
+							priced: true,
+						}
+						yield* runner.settleModelUsage(priced)
+						yield* runner.settleModelUsage(priced)
+						yield* runner.settleModelUsage({
+							session_id,
+							workspace_id: DEFAULT_WORKSPACE_ID,
+							agent_id: "agnt_test",
+							request_id: "unpriced",
+							model: "gpt-4o-mini",
+							status: "settled",
+							input_tokens: 0,
+							output_tokens: 0,
+							total_tokens: 0,
+							cost_micro_usd: 0,
+							priced: false,
 						})
-						yield* settle.send(priced)
-						yield* settle.send(priced)
-						yield* settle.send(
-							new SettleModelUsage({
-								session_id,
-								request_id: "unpriced",
-								usage_known: false,
-								...emptyTokenCounts,
-								cost: { type: "unknown", micro_usd: null },
-							}),
-						)
 						const summary = yield* Effect.promise(() => sdk.sessions.usage.retrieve(session_id))
 						expect(summary).toMatchObject({
 							requests_started: 3,
@@ -289,140 +284,171 @@ it("allows parallel calls under budget, refuses unpriced and >=1x starts, and ab
 				const { fetch } = yield* makeApiHandler
 				const session = yield* createIdleSession(fetch)
 				const session_id = SessionId.make(session.id)
-				const sessions = yield* Session
-				const begin = yield* BeginModelUsageDecision
-				const settle = yield* SettleModelUsageDecision
+				const runner = yield* SessionRunner
+				const sessionClient = yield* SessionClient
 				const limit = 100
 
-				yield* sessions.send(
-					new UpdateSession({
-						session_id,
-						changes: { model_spend_limit_micro_usd: limit },
-					}),
-				)
-				yield* sessions.send(
-					new SendUserMessage({ session_id, content: messageContent("Run parallel calls") }),
-				)
+				const updatedLimit = yield* sendRequest(fetch, {
+					method: "POST",
+					path: `/v1/sessions/${session_id}`,
+					headers: AUTH_HEADERS,
+					body: { model_spend_limit_micro_usd: limit },
+				})
+				expect(updatedLimit.status).toBe(200)
+				const startedTurn = yield* sendRequest(fetch, {
+					method: "POST",
+					path: `/v1/sessions/${session_id}/events`,
+					headers: AUTH_HEADERS,
+					body: {
+						events: [
+							{
+								type: "user.message",
+								content: [{ type: "text", text: "Run parallel calls" }],
+							},
+						],
+					},
+				})
+				expect(startedTurn.status).toBe(200)
 				yield* Effect.promise(() => entered.promise)
 
 				const startRequest = (request_id: string) =>
-					begin.send(
-						new BeginModelUsage({
-							session_id,
-							request_id,
-							turn: 1,
-							provider: "openai",
-							model: "gpt-4o-mini",
-							pricing_json: '{"type":"unknown"}',
-						}),
-					)
+					runner.beginModelUsage({
+						session_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						request_id,
+						turn: 1,
+						provider: "openai",
+						model: "gpt-4o-mini",
+						pricing_json: '{"type":"unknown"}',
+					})
 
-				// 1. Parallel calls under budget both start while neither has settled.
-				yield* startRequest("par-1")
-				yield* startRequest("par-2")
-				yield* startRequest("par-3")
+				// 1. Parallel calls under budget all start while none have settled.
+				expect(yield* startRequest("par-1")).toEqual({ allowed: true })
+				expect(yield* startRequest("par-2")).toEqual({ allowed: true })
+				expect(yield* startRequest("par-3")).toEqual({ allowed: true })
 
 				// 2. Settling par-1 at >= 1x refuses starting par-4, but does NOT abort at < 2x.
-				yield* settle.send(
-					new SettleModelUsage({
+				expect(
+					yield* runner.settleModelUsage({
 						session_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_id: "agnt_test",
 						request_id: "par-1",
-						usage_known: true,
-						...emptyTokenCounts,
-						cost: { type: "provider_reported", micro_usd: 110 },
+						model: "gpt-4o-mini",
+						status: "settled",
+						input_tokens: 0,
+						output_tokens: 0,
+						total_tokens: 0,
+						cost_micro_usd: 110,
+						priced: true,
 					}),
-				)
-				expect(yield* Effect.result(startRequest("par-4"))).toMatchObject({
-					_tag: "Failure",
-					failure: { _tag: "ModelSpendLimitReached" },
+				).toEqual({ abortRunaway: false })
+				expect(yield* startRequest("par-4")).toEqual({
+					allowed: false,
+					reason: "budget_reached",
 				})
 				const interrupted: Array<{ readonly session_id: string; readonly turn: number }> = []
-				const baseHarness = yield* Harness
 				const checkRunaway = () =>
 					enforceRunawaySpendAbort({
 						sessionId: session_id,
 						workspaceId: DEFAULT_WORKSPACE_ID,
 						agentId: "agnt_test",
 						nowMs: Date.now(),
-					}).pipe(
-						Effect.provideService(Harness, {
-							...baseHarness,
-							interrupt: (args) =>
-								Effect.sync(() => {
-									interrupted.push({ session_id: args.session_id, turn: args.turn })
-								}),
-						}),
-					)
+						onAbort: (sid, turn) =>
+							Effect.sync(() => {
+								interrupted.push({ session_id: sid, turn })
+							}),
+					})
 				expect(yield* checkRunaway()).toBe(false)
 				expect(interrupted).toEqual([])
 
 				// 3. Settling par-2 pushes settled spend to 210 >= 2x (200) -> aborts in-flight turn!
-				yield* settle.send(
-					new SettleModelUsage({
+				expect(
+					yield* runner.settleModelUsage({
 						session_id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						agent_id: "agnt_test",
 						request_id: "par-2",
-						usage_known: true,
-						...emptyTokenCounts,
-						cost: { type: "provider_reported", micro_usd: 100 },
+						model: "gpt-4o-mini",
+						status: "settled",
+						input_tokens: 0,
+						output_tokens: 0,
+						total_tokens: 0,
+						cost_micro_usd: 100,
+						priced: true,
 					}),
-				)
-				expect(yield* checkRunaway()).toBe(true)
-				expect(interrupted).toEqual([{ session_id, turn: 1 }])
-				const blockedState = yield* sessions.get(session_id)
-				expect(blockedState._tag === "Running" && blockedState.model_spend_stop).toBe(
-					"budget_reached",
-				)
+				).toEqual({ abortRunaway: true })
+				expect(world.workspaceCalls).toContain(`interrupt ${session_id} 1`)
+				const abortedState = yield* sessionClient.forSession(session_id).getState()
+				expect(abortedState).toMatchObject({
+					status: "idle",
+					lastStopReason: "budget_reached",
+					spend: { settledMicroUsd: 210, limitMicroUsd: 100 },
+				})
 
 				// 4. Separate session: unpriced request under limit still refuses starts.
 				const session2 = yield* createIdleSession(fetch)
 				const session2Id = SessionId.make(session2.id)
-				yield* sessions.send(
-					new UpdateSession({
+				expect(
+					(yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${session2Id}`,
+						headers: AUTH_HEADERS,
+						body: { model_spend_limit_micro_usd: 1000 },
+					})).status,
+				).toBe(200)
+				expect(
+					(yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${session2Id}/events`,
+						headers: AUTH_HEADERS,
+						body: {
+							events: [
+								{
+									type: "user.message",
+									content: [{ type: "text", text: "Check unpriced" }],
+								},
+							],
+						},
+					})).status,
+				).toBe(200)
+				expect(
+					yield* runner.beginModelUsage({
 						session_id: session2Id,
-						changes: { model_spend_limit_micro_usd: 1000 },
-					}),
-				)
-				yield* sessions.send(
-					new SendUserMessage({
-						session_id: session2Id,
-						content: messageContent("Check unpriced"),
-					}),
-				)
-				yield* begin.send(
-					new BeginModelUsage({
-						session_id: session2Id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
 						request_id: "unpriced-1",
 						turn: 1,
 						provider: "openai",
 						model: "unknown-model",
 						pricing_json: '{"type":"unknown"}',
 					}),
-				)
-				yield* settle.send(
-					new SettleModelUsage({
-						session_id: session2Id,
-						request_id: "unpriced-1",
-						usage_known: false,
-						...emptyTokenCounts,
-						cost: { type: "unknown", micro_usd: null },
-					}),
-				)
+				).toEqual({ allowed: true })
+				yield* runner.settleModelUsage({
+					session_id: session2Id,
+					workspace_id: DEFAULT_WORKSPACE_ID,
+					agent_id: "agnt_test",
+					request_id: "unpriced-1",
+					model: "unknown-model",
+					status: "settled",
+					input_tokens: 0,
+					output_tokens: 0,
+					total_tokens: 0,
+					cost_micro_usd: 0,
+					priced: false,
+				})
 				expect(
-					yield* Effect.result(
-						begin.send(
-							new BeginModelUsage({
-								session_id: session2Id,
-								request_id: "unpriced-2",
-								turn: 1,
-								provider: "openai",
-								model: "gpt-4o-mini",
-								pricing_json: '{"type":"unknown"}',
-							}),
-						),
-					),
-				).toMatchObject({
-					_tag: "Failure",
-					failure: { _tag: "ModelSpendUnconfirmed", reason: "unknown" },
+					yield* runner.beginModelUsage({
+						session_id: session2Id,
+						workspace_id: DEFAULT_WORKSPACE_ID,
+						request_id: "unpriced-2",
+						turn: 1,
+						provider: "openai",
+						model: "gpt-4o-mini",
+						pricing_json: '{"type":"unknown"}',
+					}),
+				).toEqual({
+					allowed: false,
+					reason: "budget_unavailable",
 				})
 			}).pipe(Effect.scoped, Effect.provide(world.layer)),
 		)

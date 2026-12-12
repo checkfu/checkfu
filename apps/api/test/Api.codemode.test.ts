@@ -14,9 +14,9 @@ import {
 	loadToolSurface,
 	scriptOutputEnv,
 	storedWrites,
-} from "@checkfu/harnesses/testing/pi"
-import { withScriptBounds } from "@checkfu/harnesses/pi"
-import type { ScriptDeadline, ScriptLimits } from "@checkfu/harnesses/testing/pi"
+} from "@checkfu/pi/testing/pi"
+import { withScriptBounds } from "@checkfu/pi/pi"
+import type { ScriptDeadline, ScriptLimits } from "@checkfu/pi/testing/pi"
 import {
 	AUTH_HEADERS,
 	createIdleSession,

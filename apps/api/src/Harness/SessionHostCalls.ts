@@ -11,7 +11,7 @@ import {
 	HarnessRecoveredTurn,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
-} from "@checkfu/harnesses/session-protocol"
+} from "@checkfu/pi/session-protocol"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
 import { HeldSecret, PutMode, PutOutcome } from "../Connection/SecretCustody.ts"
@@ -19,7 +19,7 @@ import { SuppliedOAuthGrant, SuppliedOAuthSummary } from "../Connection/Supplied
 import { ProviderCredentialCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
-import { OpenApiImportOptions, OpenApiImportOutcome } from "@checkfu/harnesses/openapi"
+import { OpenApiImportOptions, OpenApiImportOutcome } from "@checkfu/pi/openapi"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
 import { Heartbeat, ResultReceipt, WorkItem, WorkResult } from "../SelfHosted/WorkQueue.ts"

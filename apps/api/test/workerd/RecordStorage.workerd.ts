@@ -4,8 +4,8 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { deserialize } from "node:v8"
 import { expect, it } from "vitest"
+import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import type { SessionEventItem } from "./WorkerdStack.ts"
 import { REPO_ROOT, stageAlchemyDirectory, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
@@ -85,18 +85,17 @@ it.runIf(output !== undefined)(
 		if (output === undefined) {
 			return
 		}
-		const harness = await startScriptedCustomHarnessServer(({ input, tool_results }) => {
-			if (input !== prompt) {
-				return undefined
+		const openAI = await startFakeOpenAIResponsesServer((request) => {
+			if (request.lastUserText !== prompt) {
+				return { kind: "reply", text: "Unused turn." }
 			}
-			const call = tool_results.length === 0 ? catalogCall : noteCall
-			return { version: 1, type: "tool_call", ...call }
+			const call = request.toolOutputs.length === 0 ? catalogCall : noteCall
+			return { kind: "tool_call", callId: call.id, name: call.name, arguments: call.arguments }
 		})
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
 			const unused = "http://127.0.0.1:1"
-			worker = await startAlchemyDev(unused, unused, undefined, {
-				customHarness: harness.registration,
+			worker = await startAlchemyDev(openAI.baseUrl, unused, undefined, {
 				oauthProviderUrl: unused,
 				signal,
 				fixture: {
@@ -116,8 +115,8 @@ it.runIf(output !== undefined)(
 			const agent = await api.createResource("/v1/agents", {
 				name: "Reading list",
 				description: "Arrange the reading list.",
-				harness: "custom",
-				model: "reading-list-v1",
+				harness: "pi",
+				model: "gpt-4o-mini",
 				metadata,
 				tools: [
 					{
@@ -296,7 +295,7 @@ it.runIf(output !== undefined)(
 			try {
 				await worker?.stop()
 			} finally {
-				await harness.close()
+				await openAI.close()
 			}
 		}
 	},

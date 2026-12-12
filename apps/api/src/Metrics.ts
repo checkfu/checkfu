@@ -1,17 +1,8 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { DataPoint } from "@alchemy.run/cloudflare/AnalyticsEngine"
-import { ApiKeys } from "@checkfu/domain/ApiKeys.model"
-import { Audit } from "@checkfu/domain/Audit.model"
-import { Budgets } from "@checkfu/domain/Budgets.model"
-import { Checkfu } from "@checkfu/domain/Checkfu.model"
-import { Erasure } from "@checkfu/domain/Erasure.model"
 import { toolCallsOf } from "@checkfu/domain/Session"
 import type { ToolCall, ToolEvent } from "@checkfu/domain/Session"
-import { SiteAccess } from "@checkfu/domain/SiteAccess.model"
-import { Vaults } from "@checkfu/domain/Vaults.model"
-import { Webhooks } from "@checkfu/domain/Webhooks.model"
-import { Workspaces } from "@checkfu/domain/Workspaces.model"
-import type { HarnessTurnOutcome } from "@checkfu/harnesses/session-protocol"
+import type { HarnessTurnOutcome } from "@checkfu/pi/session-protocol"
 import { BUILTIN_TOOL_SERVER, BuiltinToolName } from "@checkfu/sdk/Schemas"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -30,23 +21,9 @@ export type ToolMetricName = BuiltinToolName | "custom" | "mcp"
 
 export type ToolFailureReason = NonNullable<ToolCall["rejected"]> | "unconfirmed" | "error"
 
-const API_MODELS = [
-	Checkfu,
-	Vaults,
-	Webhooks,
-	Workspaces,
-	ApiKeys,
-	Budgets,
-	Erasure,
-	Audit,
-	SiteAccess,
-]
+export type RejectionAggregate = string
 
-type ApiModel = (typeof API_MODELS)[number]
-
-export type RejectionAggregate = ApiModel["aggregates"][number]["aggregateName"] | "decision"
-
-export type RejectionName = ApiModel["commands"][number]["rejects"][number]["tag"]
+export type RejectionName = string
 
 export type DoCounterKind = "recovery_strike" | "alarm_job_failure"
 
@@ -152,30 +129,7 @@ type CommandRejection = {
 	readonly rejection: RejectionName
 }
 
-const rejectionOwners = (() => {
-	const owners = new Map<string, CommandRejection>()
-	for (const model of API_MODELS) {
-		for (const aggregate of model.aggregates) {
-			for (const command of aggregate.definition.commands) {
-				for (const { tag } of command.rejects) {
-					if (!owners.has(tag)) {
-						owners.set(tag, { aggregate: aggregate.aggregateName, rejection: tag })
-					}
-				}
-			}
-		}
-		for (const command of model.commands) {
-			for (const { tag } of command.rejects) {
-				if (!owners.has(tag)) {
-					owners.set(tag, { aggregate: "decision", rejection: tag })
-				}
-			}
-		}
-	}
-	return owners
-})()
-
 export const commandRejectionOf = (error: unknown): CommandRejection | undefined =>
 	Predicate.hasProperty(error, "_tag") && typeof error._tag === "string"
-		? rejectionOwners.get(error._tag)
+		? { aggregate: "domain", rejection: error._tag }
 		: undefined

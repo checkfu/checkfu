@@ -97,7 +97,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			agentId: "agent_1",
 			agentVersion: 1,
 			environmentId: "env_1",
-			harness: "claude-code",
+			harness: "pi",
 			model: "claude-sonnet-4-6",
 			lineageId: "lin_e2e",
 			refName: "refs/heads/main",

@@ -1,11 +1,11 @@
-import { Session, SessionView, MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session"
 import type { TranscriptContext } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { conversationName } from "@checkfu/harnesses/session-protocol"
+import { conversationName } from "@checkfu/pi/session-protocol"
 import { HarnessTurnTimeout } from "../src/Harness/SessionHarness.ts"
 import {
 	AUTH_HEADERS,
@@ -80,11 +80,20 @@ describe("one Pi conversation per session", () => {
 			const { fetch: apiFetch } = yield* makeApiHandler
 			const session = yield* createIdleSession(apiFetch)
 			yield* sendAndSettle(apiFetch, session.id, ["First"], 1)
-			const views = yield* SessionView
-			const page = yield* views.list(Session.ref(session.id))
-			const published = page.entries
-				.map((entry) => entry.event)
-				.find((event) => event._tag === "agent.message")
+			const listed = yield* sendRequest(apiFetch, {
+				method: "GET",
+				path: `/v1/sessions/${session.id}/events`,
+				headers: AUTH_HEADERS,
+			})
+			expect(listed.status).toBe(200)
+			const page = (yield* Effect.promise(() => listed.json())) as {
+				readonly data: ReadonlyArray<{
+					readonly type: string
+					readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>
+					readonly truncated?: boolean
+				}>
+			}
+			const published = page.data.find((event) => event.type === "agent.message")
 			expect(published).toMatchObject({
 				content: [{ type: "text", text: prefix }],
 				truncated: true,

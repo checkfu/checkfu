@@ -14,16 +14,7 @@
 		},
 		"harness": {
 			"type": "string",
-			"enum": [
-				"pi",
-				"deepseek",
-				"opencode",
-				"custom",
-				"codex",
-				"claude-code",
-				"antigravity",
-				"grok-build"
-			],
+			"enum": ["pi"],
 			"description": "Agent harness. Defaults to pi."
 		},
 		"model": {

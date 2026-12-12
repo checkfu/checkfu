@@ -1,30 +1,20 @@
-import {
-	AddArtifactVersion,
-	Artifact,
-	ArtifactId,
-	CreateArtifact,
-	ReserveArtifact,
-	encodeMadeFrom,
-} from "@checkfu/domain/Artifact"
+import { ArtifactId, encodeMadeFrom } from "@checkfu/domain/Artifact"
 import { FileId } from "@checkfu/domain/File"
-import {
-	Session,
-	sessionWasAdmitted,
-	ARTIFACT_MOUNT_ROOT,
-	artifactsOf,
-} from "@checkfu/domain/Session"
-import { isClientEventId } from "@checkfu/sdk/IdempotencyKey"
-import {
-	MAX_ARTIFACT_DOCUMENT_BYTES,
-	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
-} from "@checkfu/sdk/Limits"
-import { isApiErrorEnvelope } from "@checkfu/sdk/Errors"
+import { LISTED } from "@checkfu/domain/Listing"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import { ARTIFACT_MOUNT_ROOT, artifactsOf } from "@checkfu/domain/Session"
 import {
 	ArtifactDocumentData,
 	ArtifactDocumentDeleted,
 	ArtifactDocumentResource,
 	MAX_ARTIFACT_DOCUMENT_DEPTH,
 } from "@checkfu/sdk/Api"
+import { isApiErrorEnvelope } from "@checkfu/sdk/Errors"
+import { isClientEventId } from "@checkfu/sdk/IdempotencyKey"
+import {
+	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
+	MAX_ARTIFACT_DOCUMENT_BYTES,
+} from "@checkfu/sdk/Limits"
 import {
 	ArtifactCollectionName,
 	ArtifactDocumentId,
@@ -33,9 +23,10 @@ import {
 	DEFAULT_WORKSPACE_ID,
 	FileName,
 	SessionId,
+	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
-import * as Data from "effect/Data"
 import * as Digest from "effect/crypto/Digest"
+import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Mime from "effect/http/Mime"
 import * as Option from "effect/Option"
@@ -43,12 +34,12 @@ import * as Predicate from "effect/Predicate"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { fileUnderAnother } from "./Artifacts/ArtifactFiles.ts"
 import { DocumentCalls, DocumentRefused, isDocumentRefused } from "./ArtifactData/DocumentCalls.ts"
+import { fileUnderAnother } from "./Artifacts/ArtifactFiles.ts"
 import { sessionFileId } from "./Files/OutputsSaverLive.ts"
-import { SessionResources } from "./SessionResources.ts"
 import { makeStoreFile } from "./Files/StoreFile.ts"
 import {
+	artifactListingRow,
 	artifactReads,
 	artifactWrites,
 	checkSourceArtifactPaths,
@@ -57,6 +48,10 @@ import {
 } from "./Http/ArtifactsHandlers.ts"
 import type { ResolvedFiles } from "./Http/ArtifactsHandlers.ts"
 import { reject } from "./Http/HttpHelpers.ts"
+import { SessionClient } from "./Session/SessionClient.ts"
+import { SessionResources } from "./SessionResources.ts"
+import { TenantClient } from "./Tenant/TenantClient.ts"
+import { AutomationRunExecutor } from "./Workflow/AutomationRunExecutorService.ts"
 import {
 	isArtifactCaptureDirectory,
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
@@ -153,27 +148,46 @@ const explained = <A, E, R>(what: string, sessionId: string, effect: Effect.Effe
 	)
 
 export const SessionArtifactSaves = Effect.gen(function* () {
-	const sessions = yield* Session
-	const artifacts = yield* Artifact
+	const sessions = yield* SessionClient
+	const tenants = yield* TenantClient
 	const digest = yield* Digest.Digest
 	const storeFile = yield* makeStoreFile
 	const { build, loadFiles, copyIn, stage, capabilitiesOf } = yield* artifactWrites
 	const { loadManifest, requireActive } = yield* artifactReads
 	const resourcesOf = yield* SessionResources
+	const automationExecutor = Option.getOrUndefined(
+		yield* Effect.serviceOption(AutomationRunExecutor),
+	)
+	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
-	const workspaceOf = (sessionId: string) =>
-		Effect.map(sessions.get(SessionId.make(sessionId)), (state) =>
-			sessionWasAdmitted(state) ? state.workspace_id : DEFAULT_WORKSPACE_ID,
-		)
+	const workspaceOf = (sessionId: string): Effect.Effect<WorkspaceId> =>
+		Effect.gen(function* () {
+			const meta = yield* sessions
+				.forSession(sessionId)
+				.getMeta()
+				.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+			if (meta !== null && meta.tenantId !== "") {
+				return WorkspaceId.make(meta.tenantId)
+			}
+			const resolved = yield* tenants.resolveSessionWorkspace(sessionId)
+			return WorkspaceId.make(resolved === "" ? DEFAULT_WORKSPACE_ID : resolved)
+		})
 
 	const stopped = (sessionId: string, turn: number) =>
-		Effect.map(sessions.get(SessionId.make(sessionId)), (state) => {
-			if (state._tag !== "Idle" && state._tag !== "Running") {
+		Effect.gen(function* () {
+			const stub = sessions.forSession(sessionId)
+			const state = yield* stub.getState().pipe(Effect.catchDefect(() => Effect.succeed(null)))
+			if (state === null) {
 				return refused("The session has ended.")
 			}
-			if (state._tag !== "Running" || state.turn !== turn || state.interrupted) {
+			const details = yield* stub.getDetails()
+			if (details.deleted || details.archived || state.status === "terminated") {
+				return refused("The session has ended.")
+			}
+			if (state.status !== "running" || state.turn !== turn || details.interrupted) {
 				return refused("The turn is no longer running.")
 			}
+			return undefined
 		})
 
 	const sourceArtifact = (sessionId: string, madeFrom: string) =>
@@ -340,8 +354,10 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 					if (ended !== undefined) {
 						return ended
 					}
+					const workspaceId = yield* workspaceOf(sessionId)
 					const id = yield* sessionArtifactId(digest, sessionId, name)
-					if ((yield* artifacts.get(id)).status !== "active") {
+					const existing = yield* tenants.forTenant(workspaceId).getArtifactV2(id)
+					if (existing === null || existing.status !== "active") {
 						return refused(
 							`No artifact named ${JSON.stringify(name)} has been saved in this session. Save it with save_artifact first.`,
 						)
@@ -464,21 +480,31 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 					if (ended !== undefined) {
 						return ended
 					}
+					const workspaceId = yield* workspaceOf(sessionId)
+					const tenant = tenants.forTenant(workspaceId)
 					const wanted = entries.map((entry) => ({
 						path: entry.path,
 						file_id: FileId.make(entry.file_id),
 					}))
 					// This owner read establishes provenance and liveness together. The copy still checks the bytes.
-					const states = yield* loadFiles(wanted.map(({ file_id }) => file_id))
+					const states = yield* loadFiles(
+						wanted.map(({ file_id }) => file_id),
+						workspaceId,
+					)
 					const foreign = wanted.find(({ path, file_id }) => {
 						const file = states.get(file_id)
-						return file?.origin_session_id !== sessionId || file.origin_path !== path
+						return (
+							file === null ||
+							file === undefined ||
+							file.origin_session_id !== sessionId ||
+							file.origin_path !== path
+						)
 					})
 					if (foreign !== undefined) {
 						return refused(`${foreign.path} is not a file this session saved.`)
 					}
 					const id = yield* sessionArtifactId(digest, sessionId, name)
-					const own = yield* resolveFiles(wanted, states)
+					const own = yield* resolveFiles(wanted, states, workspaceId)
 					let resolved: ResolvedFiles = own
 					let made_from = ""
 					if (madeFrom !== "") {
@@ -508,11 +534,11 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 						if (before !== undefined) {
 							return before
 						}
-						const state = yield* artifacts.get(id)
-						if (state.status === "deleted") {
+						const state = yield* tenant.getArtifactV2(id)
+						if (state !== null && state.status === "deleted") {
 							return deleted
 						}
-						if (state.status === "active") {
+						if (state !== null && state.status === "active") {
 							if (state.manifest === built.manifest_hash && state.made_from === made_from) {
 								return saved(state.version, false)
 							}
@@ -522,26 +548,56 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 							if (ended !== undefined) {
 								return ended
 							}
-							const added = yield* artifacts.send(
-								new AddArtifactVersion({
-									artifact_id: id,
-									expected_version: state.version,
-									manifest: built.manifest_hash,
-									file_count: built.file_count,
-									total_bytes: built.total_bytes,
-									capabilities,
-									made_from,
-									request: "",
-									origin_session_id: sessionId,
-								}),
-							)
-							return saved(added.reply.version, true)
+							const added = yield* tenant.addArtifactVersionV2({
+								id,
+								expected_version: state.version,
+								manifest: built.manifest_hash,
+								capabilities,
+								made_from,
+								version_request: "",
+								file_count: built.file_count,
+								total_bytes: built.total_bytes,
+							})
+							if (added.status !== "ok") {
+								return yield* retry()
+							}
+							yield* tenant.recordListingRows([artifactListingRow(added.artifact, LISTED)], [])
+							if (webhookEvents !== undefined) {
+								yield* webhookEvents
+									.publish({
+										event_id: `evt_artifact_${id}_${added.artifact.version}`,
+										event_type: "artifact.version_added",
+										resource_type: "artifact",
+										resource_id: id,
+										workspace_id: workspaceId,
+										occurred_at: added.artifact.updated_at,
+									})
+									.pipe(Effect.ignore)
+							}
+							if (automationExecutor !== undefined) {
+								yield* automationExecutor.dispatchPlatformEvent({
+									workspaceId,
+									eventId: `evt_artifact_${id}_${added.artifact.version}`,
+									eventType: "artifact.version_added",
+									resourceId: id,
+									resourceType: "artifact",
+									occurredAt: added.artifact.updated_at,
+									originSessionId: sessionId,
+								})
+							}
+							return saved(added.artifact.version, true)
 						}
-						const reservation =
-							state.open_reservation ||
-							(yield* artifacts.send(new ReserveArtifact({ artifact_id: id }), {
-								commandId: `reserve-session-artifact:${state.reservations}`,
-							})).reply.reservation
+						let reservation = state?.open_reservation ?? 0
+						if (reservation === 0) {
+							const reserved = yield* tenant.reserveArtifactV2({
+								id,
+								workspace_id: workspaceId,
+							})
+							if (reserved.status === "already_exists") {
+								return yield* retry()
+							}
+							reservation = reserved.reservation
+						}
 						yield* stage(id, null, reservation)
 						yield* copyIn(id, resolved, reservation)
 						yield* stage(id, built, reservation)
@@ -549,32 +605,49 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 						if (ended !== undefined) {
 							return ended
 						}
-						const workspaceId = yield* workspaceOf(sessionId)
-						const created = yield* artifacts.send(
-							new CreateArtifact({
-								artifact_id: id,
-								workspace_id: workspaceId,
-								name,
-								manifest: built.manifest_hash,
-								file_count: built.file_count,
-								total_bytes: built.total_bytes,
-								capabilities,
-								made_from,
-								request: "",
-								origin_session_id: sessionId,
-								reservation,
-							}),
-						)
-						return saved(created.reply.version, true)
-					}).pipe(
-						Effect.catchTags({
-							ArtifactAlreadyExists: retry,
-							ArtifactNotFound: retry,
-							ArtifactReservationLapsed: retry,
-							ArtifactReservationStale: retry,
-							ArtifactVersionConflict: retry,
-						}),
-					)
+						const created = yield* tenant.createArtifactV2({
+							id,
+							workspace_id: workspaceId,
+							reservation,
+							name,
+							manifest: built.manifest_hash,
+							capabilities,
+							made_from,
+							creation_request: "",
+							file_count: built.file_count,
+							total_bytes: built.total_bytes,
+						})
+						if (created.status !== "ok") {
+							return yield* retry()
+						}
+						yield* tenants.directory.registerArtifactDirectory(id, workspaceId)
+						yield* tenant.recordListingRows([artifactListingRow(created.artifact, LISTED)], [])
+						if (webhookEvents !== undefined) {
+							yield* webhookEvents
+								.publish({
+									event_id: `evt_artifact_${id}_${created.artifact.version}`,
+									event_type: "artifact.created",
+									resource_type: "artifact",
+									resource_id: id,
+									workspace_id: workspaceId,
+									occurred_at: created.artifact.created_at,
+								})
+								.pipe(Effect.ignore)
+						}
+						if (automationExecutor !== undefined) {
+							yield* automationExecutor.dispatchPlatformEvent({
+								workspaceId,
+								eventId: `evt_artifact_${id}_${created.artifact.version}`,
+								eventType: "artifact.created",
+								resourceId: id,
+								resourceType: "artifact",
+								occurredAt: created.artifact.created_at,
+								originSessionId: sessionId,
+							})
+						}
+						return saved(created.artifact.version, true)
+					}).pipe(Effect.catchTag("ArtifactReservationStale", retry))
+
 					return yield* attempt.pipe(
 						Effect.retry({
 							while: Predicate.isTagged("SaveRetry"),

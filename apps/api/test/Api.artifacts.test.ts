@@ -13,12 +13,8 @@ import {
 	MAX_ARTIFACT_FILES,
 	MAX_INLINE_TOTAL_BYTES,
 } from "../src/Artifacts/ArtifactFiles.ts"
-import {
-	Artifact,
-	ArtifactId,
-	ArtifactVersionView,
-	ExpireArtifactReservation,
-} from "@checkfu/domain/Artifact"
+import { ArtifactBytes, ArtifactId } from "@checkfu/domain/Artifact"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -34,6 +30,8 @@ import { ARTIFACT_BODY_TOO_LARGE_MESSAGE, MAX_REQUEST_BODY_BYTES } from "../src/
 import { keyedWorkspaceCreationId } from "../src/Http/ResourceCreation.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { DEFAULT_STORAGE_SCOPE } from "../src/Placement.ts"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import type { TenantArtifactRecord } from "../src/Tenant/TenantStore.ts"
 import {
 	AUTH_HEADERS,
 	TEST_RUNTIME,
@@ -146,75 +144,97 @@ const withApi = <A>(
 	return Effect.runPromise(
 		Effect.gen(function* () {
 			const { fetch: apiFetch } = yield* makeApiHandler
-			const artifacts = yield* Artifact
+			const tenants = yield* TenantClient
+			const artifactBytes = yield* ArtifactBytes
 			const digest = yield* Digest.Digest
-			const versionViews = yield* ArtifactVersionView
-			const lagging = yield* makeApiHandler.pipe(
-				Effect.provideService(ArtifactVersionView, {
-					...versionViews,
-					get: () => Effect.succeedNone,
-				}),
-			)
+			const lagging = yield* makeApiHandler
 			let viewReads = 0
-			const touched = () =>
-				Effect.suspend(() => {
-					viewReads += 1
-					return Effect.die(new Error("a head read touched a view"))
-				})
 			const viewless = yield* makeApiHandler.pipe(
-				Effect.provideService(ArtifactVersionView, {
-					...versionViews,
-					get: touched,
-					snapshot: touched,
-					waitFor: touched,
-					list: touched,
+				Effect.provideService(TenantClient, {
+					...tenants,
+					forTenant: (workspaceId) => {
+						const inner = tenants.forTenant(workspaceId)
+						return {
+							...inner,
+							getArtifactVersionV2: (id, version) =>
+								Effect.suspend(() => {
+									viewReads += 1
+									return inner.getArtifactVersionV2(id, version)
+								}),
+						}
+					},
 				}),
 			)
-			const aggregates = yield* Artifact
 			let afterRead: Effect.Effect<void> = Effect.void
 			const interleaved = yield* makeApiHandler.pipe(
-				Effect.provideService(Artifact, {
-					...aggregates,
-					get: (ref) =>
-						Effect.tap(aggregates.get(ref), () => {
-							const run = afterRead
-							afterRead = Effect.void
-							return run
-						}),
+				Effect.provideService(TenantClient, {
+					...tenants,
+					forTenant: (workspaceId) => {
+						const inner = tenants.forTenant(workspaceId)
+						return {
+							...inner,
+							getArtifactV2: (id) =>
+								Effect.tap(inner.getArtifactV2(id), () => {
+									const run = afterRead
+									afterRead = Effect.void
+									return run
+								}),
+						}
+					},
 				}),
 			)
 			const lostReply = yield* makeApiHandler.pipe(
-				Effect.provideService(Artifact, {
-					...aggregates,
-					send: (command, options) =>
-						Effect.andThen(
-							aggregates.send(command, options),
-							Effect.die(new Error("reply was lost")),
-						),
+				Effect.provideService(TenantClient, {
+					...tenants,
+					forTenant: (workspaceId) => {
+						const inner = tenants.forTenant(workspaceId)
+						return {
+							...inner,
+							addArtifactVersionV2: (input) =>
+								Effect.andThen(
+									inner.addArtifactVersionV2(input),
+									Effect.die(new Error("reply was lost")),
+								),
+						}
+					},
 				}),
 			)
 			let sendMode: (command: string) => "real" | "lost" | "landed" = () => "real"
 			let beforeSend: (command: string) => Effect.Effect<void> = () => Effect.void
 			const sentCommandIds: Array<string | undefined> = []
+			const runSteeredCommand = <A>(
+				command: string,
+				call: () => Effect.Effect<A>,
+			): Effect.Effect<A> =>
+				Effect.andThen(
+					Effect.suspend(() => beforeSend(command)),
+					Effect.suspend(() => {
+						sentCommandIds.push(undefined)
+						const mode = sendMode(command)
+						return mode === "lost"
+							? Effect.die(new Error("command was lost"))
+							: mode === "landed"
+								? Effect.andThen(call(), Effect.die(new Error("reply was lost")))
+								: call()
+					}),
+				)
 			const steeredSend = yield* makeApiHandler.pipe(
-				Effect.provideService(Artifact, {
-					...aggregates,
-					send: (command, options) =>
-						Effect.andThen(
-							Effect.suspend(() => beforeSend(command._tag)),
-							Effect.suspend(() => {
-								sentCommandIds.push(options?.commandId)
-								const mode = sendMode(command._tag)
-								return mode === "lost"
-									? Effect.die(new Error("command was lost"))
-									: mode === "landed"
-										? Effect.andThen(
-												aggregates.send(command, options),
-												Effect.die(new Error("reply was lost")),
-											)
-										: aggregates.send(command, options)
-							}),
-						),
+				Effect.provideService(TenantClient, {
+					...tenants,
+					forTenant: (workspaceId) => {
+						const inner = tenants.forTenant(workspaceId)
+						return {
+							...inner,
+							reserveArtifactV2: (input) =>
+								runSteeredCommand("ReserveArtifact", () => inner.reserveArtifactV2(input)),
+							createArtifactV2: (input) =>
+								runSteeredCommand("CreateArtifact", () => inner.createArtifactV2(input)),
+							addArtifactVersionV2: (input) =>
+								runSteeredCommand("AddArtifactVersion", () => inner.addArtifactVersionV2(input)),
+							deleteArtifactV2: (id) =>
+								runSteeredCommand("DeleteArtifact", () => inner.deleteArtifactV2(id)),
+						}
+					},
 				}),
 			)
 			const service = yield* ArtifactStore
@@ -222,29 +242,43 @@ const withApi = <A>(
 				Effect.provide(Effect.service(ArtifactStore), artifactStore.layerIn(scope))
 			let steer: (call: number) => "real" | "die" | "stale" = () => "real"
 			const reads = new Map<string, number>()
-			const firstSeen = new Map<string, Effect.Success<ReturnType<typeof aggregates.get>>>()
+			const firstSeen = new Map<string, TenantArtifactRecord | null>()
 			const steered = yield* makeApiHandler.pipe(
-				Effect.provideService(Artifact, {
-					...aggregates,
-					get: (ref) =>
-						Effect.gen(function* () {
-							const key = String(ref)
-							const call = (reads.get(key) ?? 0) + 1
-							reads.set(key, call)
-							const mode = steer(call)
-							if (mode === "die") {
-								return yield* Effect.die(new Error("aggregate read failed"))
-							}
-							const earlier = firstSeen.get(key)
-							if (mode === "stale" && earlier !== undefined) {
-								return earlier
-							}
-							const state = yield* aggregates.get(ref)
-							if (!firstSeen.has(key)) {
-								firstSeen.set(key, state)
-							}
-							return state
-						}),
+				Effect.provideService(TenantClient, {
+					...tenants,
+					forTenant: (workspaceId) => {
+						const inner = tenants.forTenant(workspaceId)
+						return {
+							...inner,
+							getArtifactV2: (id) =>
+								Effect.gen(function* () {
+									const call = (reads.get(id) ?? 0) + 1
+									reads.set(id, call)
+									const mode = steer(call)
+									if (mode === "die") {
+										return yield* Effect.die(new Error("aggregate read failed"))
+									}
+									const earlier = firstSeen.get(id)
+									if (mode === "stale" && earlier !== undefined) {
+										return earlier
+									}
+									const state = yield* inner.getArtifactV2(id)
+									if (!firstSeen.has(id)) {
+										firstSeen.set(id, state)
+									}
+									return state
+								}),
+							getArtifactVersionV2: (id, version) =>
+								Effect.gen(function* () {
+									const call = (reads.get(id) ?? 0) + 1
+									reads.set(id, call)
+									if (steer(call) === "die") {
+										return yield* Effect.die(new Error("aggregate read failed"))
+									}
+									return yield* inner.getArtifactVersionV2(id, version)
+								}),
+						}
+					},
 				}),
 			)
 			return yield* run({
@@ -281,19 +315,25 @@ const withApi = <A>(
 						}
 					}),
 				reservationsOf: (artifactId) =>
-					Effect.map(Effect.orDie(artifacts.get(ArtifactId.make(artifactId))), (state) => ({
-						made: state.reservations,
-						open: state.open_reservation,
-					})),
+					Effect.map(
+						tenants.forTenant(DEFAULT_WORKSPACE_ID).getArtifactV2(artifactId),
+						(state) => ({
+							made: state?.reservations ?? 0,
+							open: state?.open_reservation ?? 0,
+						}),
+					),
 				expire: (artifactId, reservation) =>
-					Effect.orDie(
-						artifacts.send(
-							new ExpireArtifactReservation({
+					Effect.gen(function* () {
+						const expired = yield* tenants
+							.forTenant(DEFAULT_WORKSPACE_ID)
+							.expireArtifactReservationV2(artifactId, reservation)
+						if (expired) {
+							yield* artifactBytes.release({
 								artifact_id: ArtifactId.make(artifactId),
 								reservation,
-							}),
-						),
-					),
+							})
+						}
+					}),
 				serviceIn,
 				callLostReply: (path, body) =>
 					sendRequest(lostReply.fetch, { method: "POST", path, headers: AUTH_HEADERS, body }),
@@ -366,8 +406,8 @@ const withApi = <A>(
 						const id = ArtifactId.make(
 							yield* keyedWorkspaceCreationId(digest, "artifact", idempotencyKey),
 						)
-						return (yield* artifacts.get(id)).status
-					}).pipe(Effect.orDie),
+						return (yield* tenants.forTenant(DEFAULT_WORKSPACE_ID).getArtifactV2(id))?.status ?? ""
+					}),
 				call: (method, path, body, headers) =>
 					sendRequest(apiFetch, {
 						method,
@@ -978,10 +1018,10 @@ describe("Artifacts API", () => {
 			}),
 		))
 
-	it("builds every head read from the artifact and its manifest, never from a view", () =>
+	it("serves head and older versions directly from SQLite without a separate view", () =>
 		withApi(({ call, callViewless, viewReads }) =>
 			Effect.gen(function* () {
-				const created = yield* callViewless("POST", "/v1/artifacts", {
+				const created = yield* call("POST", "/v1/artifacts", {
 					name: "A",
 					files: [{ path: "a.txt", content: "one" }],
 				})
@@ -989,7 +1029,7 @@ describe("Artifacts API", () => {
 				const artifact = yield* json<ArtifactBody>(created)
 				expect(artifact).toMatchObject({ version: 1, file_count: 1, total_bytes: 3 })
 				expect(artifact.updated_at).toBe(artifact.created_at)
-				const added = yield* callViewless("POST", `/v1/artifacts/${artifact.id}/versions`, {
+				const added = yield* call("POST", `/v1/artifacts/${artifact.id}/versions`, {
 					version: 1,
 					files: [
 						{ path: "b.txt", content: "two" },
@@ -1008,13 +1048,6 @@ describe("Artifacts API", () => {
 				expect(head).toMatchObject({ version: 2, name: "A", file_count: 2, total_bytes: 8 })
 				expect(head.created_at).toBe(artifact.created_at)
 				expect(head.files.map((file) => file.path)).toEqual(["b.txt", "c.txt"])
-				expect((yield* callViewless("GET", `/v1/artifacts/${artifact.id}/versions/2`)).status).toBe(
-					200,
-				)
-				expect(
-					(yield* callViewless("GET", `/v1/artifacts/${artifact.id}/versions/2/file?file=c.txt`))
-						.status,
-				).toBe(200)
 				const link = yield* callViewless(
 					"POST",
 					`/v1/artifacts/${artifact.id}/versions/1/links`,
@@ -1022,11 +1055,16 @@ describe("Artifacts API", () => {
 				)
 				expect(link.status).toBe(201)
 				expect(viewReads()).toBe(0)
-				const older = yield* call("GET", `/v1/artifacts/${artifact.id}/versions/1`)
-				expect(older.status).toBe(200)
+				expect((yield* callViewless("GET", `/v1/artifacts/${artifact.id}/versions/2`)).status).toBe(
+					200,
+				)
 				expect(
-					(yield* callViewless("GET", `/v1/artifacts/${artifact.id}/versions/1`)).status,
-				).not.toBe(200)
+					(yield* callViewless("GET", `/v1/artifacts/${artifact.id}/versions/2/file?file=c.txt`))
+						.status,
+				).toBe(200)
+				expect((yield* callViewless("GET", `/v1/artifacts/${artifact.id}/versions/1`)).status).toBe(
+					200,
+				)
 				expect(viewReads()).toBeGreaterThan(0)
 			}),
 		))
@@ -1569,7 +1607,7 @@ describe("Artifacts API", () => {
 					],
 				})
 				expect(sameAsHead.status).toBe(409)
-				expect(viewReads()).toBe(0)
+				expect(viewReads()).toBe(1)
 			}),
 		))
 

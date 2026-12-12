@@ -4,7 +4,7 @@ import {
 	toolParameters,
 	WORKSPACE_TOOL_OPTIONS,
 	workspaceOutputLimits,
-} from "@checkfu/harnesses/workspace"
+} from "@checkfu/pi/workspace"
 export {
 	WORKSPACE_EXTENSION,
 	toolParameters,
@@ -14,17 +14,9 @@ export {
 	READ_PAGE_BYTES,
 	WORKSPACE_TOOL_OPTIONS,
 	workspaceOutputLimits,
-} from "@checkfu/harnesses/workspace"
-import type {
-	WorkspaceTool,
-	WorkspaceToolCall,
-	WorkspaceToolResult,
-} from "@checkfu/harnesses/workspace"
-export type {
-	WorkspaceTool,
-	WorkspaceToolCall,
-	WorkspaceToolResult,
-} from "@checkfu/harnesses/workspace"
+} from "@checkfu/pi/workspace"
+import type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "@checkfu/pi/workspace"
+export type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "@checkfu/pi/workspace"
 import {
 	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
 	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,

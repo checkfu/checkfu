@@ -1,0 +1,15 @@
+**
+!container/
+container/*
+!container/Sandbox.Dockerfile
+!container/package.json
+!container/bun.lock
+!container/src/
+!container/src/**
+!src/
+src/*
+!src/Protocol/
+src/Protocol/*
+!src/Protocol/ImageInput.ts
+!src/Protocol/Limits.ts
+!src/Protocol/ModelEffort.ts

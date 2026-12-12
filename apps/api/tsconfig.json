@@ -3,5 +3,5 @@
 	"compilerOptions": {
 		"lib": ["ES2024", "DOM"]
 	},
-	"include": ["src", "persisted", "test", "vitest.config.ts"]
+	"include": ["src", "test", "vitest.config.ts"]
 }

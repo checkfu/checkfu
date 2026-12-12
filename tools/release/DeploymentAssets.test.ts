@@ -57,7 +57,7 @@ const verifyServerAssets = async (
 		const git = (...args: ReadonlyArray<string>) =>
 			execFileSync("git", args, { cwd: root, stdio: ["ignore", "pipe", "pipe"] })
 		git("init", "--quiet")
-		const path = "apps/api/test/persisted/Persisted.lock.json"
+		const path = "checkfu.deployment.json"
 		const server = "alchemy.run.ts"
 		const lock = Buffer.from('{"committed":true}\n')
 		await mkdir(join(root, dirname(path)), { recursive: true })
@@ -71,7 +71,7 @@ const verifyServerAssets = async (
 				private: true,
 				type: "module",
 				dependencies: {
-					"@checkfu/harnesses": "file:harness",
+					"@checkfu/pi": "file:harness",
 					...(unavailableDependency === undefined
 						? {}
 						: { "release-dependency": unavailableDependency.url }),
@@ -82,7 +82,7 @@ const verifyServerAssets = async (
 		await writeFile(
 			join(root, "harness/package.json"),
 			JSON.stringify({
-				name: "@checkfu/harnesses",
+				name: "@checkfu/pi",
 				version: "0.0.1",
 				type: "module",
 				exports: "./image.js",
@@ -95,18 +95,18 @@ const verifyServerAssets = async (
 		await mkdir(join(root, "apps/cli/scripts"), { recursive: true })
 		await writeFile(
 			join(root, "apps/cli/scripts/Image.ts"),
-			`import imageTag from "@checkfu/harnesses"
+			`import imageTag from "@checkfu/pi"
 if (process.argv[2] !== undefined) throw new Error("Unexpected image argument")
 console.log(imageTag)
 `,
 		)
 		if (preview) {
-			const url = "https://pkg.alchemy.run/@alchemy.run/domain/-/" + "a".repeat(64) + ".tgz"
+			const url = "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/" + "a".repeat(64) + ".tgz"
 			await writeFile(
 				join(root, "bun.lock"),
 				JSON.stringify({
 					lockfileVersion: 1,
-					packages: { "@alchemy.run/domain": [`@alchemy.run/domain@${url}`, "", {}] },
+					packages: { "@alchemy.run/cloudflare": [`@alchemy.run/cloudflare@${url}`, "", {}] },
 				}),
 			)
 		} else if (unavailableDependency !== undefined) {
@@ -320,8 +320,6 @@ it("refuses to generate server assets when a cached dependency can no longer be 
 	}
 }, 20_000)
 
-it("keeps the persisted lock where released CLIs read it", () => {
-	expect(
-		existsSync(new URL("../../apps/api/test/persisted/Persisted.lock.json", import.meta.url)),
-	).toBe(true)
+it("keeps the deployment manifest where released CLIs read it", () => {
+	expect(existsSync(new URL("../../checkfu.deployment.json", import.meta.url))).toBe(true)
 })

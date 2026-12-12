@@ -80,16 +80,16 @@ describe("CLI sessions:events and sessions connect", () => {
 					"--session-id",
 					sessionId,
 					"--harness",
-					"deepseek",
+					"pi",
 					"--model",
-					"deepseek-flash",
+					"claude-sonnet-4-6",
 				])
 				expect(selected.stderr).toBe("")
 				expect(selected.exitCode).toBe(0)
 				expect(JSON.parse(selected.stdout) as unknown).toMatchObject({
 					id: sessionId,
 					agent: { harness: "pi", version: 1 },
-					runtime: { harness: "deepseek", model: { id: "deepseek-flash" }, generation: 1 },
+					runtime: { harness: "pi", model: { id: "claude-sonnet-4-6" }, generation: 1 },
 				})
 			}),
 		),

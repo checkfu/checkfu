@@ -30,10 +30,10 @@ Tags only take values from the fixed sets below. No metric carries an ID, a work
 
 ### `turn_finished`
 
-Written once for each call to a harness to run a turn, so a turn that is retried counts once for each attempt.
+Written once for each call to the Pi runtime to run a turn, so a turn that is retried counts once for each attempt.
 
-- `harness`: the agent's harness: `pi`, `deepseek`, `opencode`, `custom`, `codex`, `claude-code`, `antigravity` or `grok-build`.
-- `outcome`: `completed`, `paused` (stopped to wait for a tool confirmation or a custom tool result), `failed`, `interrupted`, or `unreachable` (the harness Worker did not answer).
+- `harness`: `pi`.
+- `outcome`: `completed`, `paused` (stopped to wait for a tool confirmation or a custom tool result), `failed`, `interrupted`, or `unreachable` (the session host Worker did not answer).
 
 ### `tool_call_failed`
 

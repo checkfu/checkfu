@@ -15,8 +15,8 @@ import type { ProviderCredentialChange } from "./ProviderCredentials.ts"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schema from "effect/Schema"
-import type { McpToolDescriptor } from "@checkfu/harnesses/mcp"
-import type { ApiRequest } from "@checkfu/harnesses/openapi"
+import type { McpToolDescriptor } from "@checkfu/pi/mcp"
+import type { ApiRequest } from "@checkfu/pi/openapi"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import type { CredentialAccess } from "../Api.ts"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
@@ -48,6 +48,35 @@ import { supplyOAuthGrant, suppliedOAuthSummary } from "./SuppliedOAuth.ts"
 import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
 import type { CredentialAuth, ResourceMetadata, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
+import { isMcpProxyPath, makeConnectionMcpProxy } from "./ConnectionMcpProxy.ts"
+import type {
+	ApproveMcpProxyToolCallInput,
+	ProxyMcpRequestInput,
+	ProxyMcpRequestResult,
+	RegisteredMcpProxyUpstreamSummary,
+	RegisterMcpProxyUpstreamsInput,
+} from "./ConnectionMcpProxy.ts"
+
+export const dispatchConnectionFetch = (
+	request: Request,
+	handlers: {
+		readonly isProviderRegistry: boolean
+		readonly providerDispatch: (request: Request) => Promise<Response>
+		readonly mcpProxyDispatch: (request: Request) => Promise<Response>
+		readonly machineDispatch: (request: Request) => Promise<Response>
+	},
+): Promise<Response> => {
+	if (handlers.isProviderRegistry) {
+		return handlers.providerDispatch(request)
+	}
+	if (
+		request.headers.get(CREDENTIAL_HEADER) === null &&
+		isMcpProxyPath(new URL(request.url).pathname)
+	) {
+		return handlers.mcpProxyDispatch(request)
+	}
+	return handlers.machineDispatch(request)
+}
 
 export const runAttemptExpiryAlarm = (
 	attempts: Pick<ReturnType<typeof makeOAuthAuthorizations>, "expire" | "nextExpiry">,
@@ -115,6 +144,7 @@ const makeConnection = connectionInit.pipe(
 					sealed: () => {
 						grants().sealed()
 						attempts().sealed()
+						mcpProxy().sealed()
 					},
 				},
 				encryption(),
@@ -181,6 +211,17 @@ const makeConnection = connectionInit.pipe(
 				credentials().resolve,
 				allowLoopback,
 			))
+		let mcpProxyMade: ReturnType<typeof makeConnectionMcpProxy> | undefined
+		const mcpProxy = () =>
+			(mcpProxyMade ??= makeConnectionMcpProxy({
+				sql,
+				custody: custody(),
+				grants: grants(),
+				credentials: credentials(),
+				fetchUpstream: makeMcpNetwork(network, allowLoopback),
+				allowLoopback,
+				now: Date.now,
+			}))
 		let connectionMade: ReturnType<typeof makeVaultConnection> | undefined
 		const connection = () => (connectionMade ??= makeVaultConnection(custody(), mcp(), changed))
 		let machineMade: ReturnType<typeof makeMachineFetch> | undefined
@@ -321,20 +362,23 @@ const makeConnection = connectionInit.pipe(
 				}),
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest)
-				if (state.raw.id.name === PROVIDER_CREDENTIAL_REGISTRY) {
-					const id = request.headers.get(CREDENTIAL_HEADER)
-					const provider = request.headers.get(MODEL_PROVIDER_HEADER)
-					return !isProviderCredentialId(id) ||
-						!isProviderCredentialProvider(provider) ||
-						provider === "typesafe"
-						? HttpServerResponse.text("This request cannot use a provider credential.", {
-								status: 403,
-							})
-						: HttpServerResponse.fromWeb(
-								yield* Effect.promise(() => providers().dispatch(id, provider, request)),
-							)
-				}
-				return HttpServerResponse.fromWeb(yield* Effect.promise(() => machine()(request)))
+				const response = yield* Effect.promise(() =>
+					dispatchConnectionFetch(request, {
+						isProviderRegistry: state.raw.id.name === PROVIDER_CREDENTIAL_REGISTRY,
+						providerDispatch: async (incoming) => {
+							const id = incoming.headers.get(CREDENTIAL_HEADER)
+							const provider = incoming.headers.get(MODEL_PROVIDER_HEADER)
+							return !isProviderCredentialId(id) ||
+								!isProviderCredentialProvider(provider) ||
+								provider === "typesafe"
+								? new Response("This request cannot use a provider credential.", { status: 403 })
+								: providers().dispatch(id, provider, incoming)
+						},
+						mcpProxyDispatch: (incoming) => mcpProxy().handleRequest(incoming),
+						machineDispatch: (incoming) => machine()(incoming),
+					}),
+				)
+				return HttpServerResponse.fromWeb(response)
 			}).pipe(Effect.orDie),
 			putSecret: (
 				credentialId: string,
@@ -400,6 +444,20 @@ const makeConnection = connectionInit.pipe(
 					mcp().eventRpc(credentialId, url, request, callId, expectedAuthorization),
 				),
 			mcpCancel: (callId: string): Effect.Effect<void> => Effect.sync(() => mcp().cancel(callId)),
+			registerMcpProxyUpstreams: (
+				input: RegisterMcpProxyUpstreamsInput,
+			): Effect.Effect<ReadonlyArray<RegisteredMcpProxyUpstreamSummary>> =>
+				Effect.sync(() => mcpProxy().registerUpstreams(input)),
+			unregisterMcpProxyUpstreams: (sessionId: string): Effect.Effect<void> =>
+				Effect.sync(() => mcpProxy().unregisterUpstreams(sessionId)),
+			listMcpProxyUpstreams: (
+				sessionId: string,
+			): Effect.Effect<ReadonlyArray<RegisteredMcpProxyUpstreamSummary>> =>
+				Effect.sync(() => mcpProxy().listUpstreams(sessionId)),
+			approveMcpProxyToolCall: (input: ApproveMcpProxyToolCallInput): Effect.Effect<void> =>
+				Effect.sync(() => mcpProxy().approveToolCall(input)),
+			proxyMcpRequest: (input: ProxyMcpRequestInput): Effect.Effect<ProxyMcpRequestResult> =>
+				Effect.promise(() => mcpProxy().proxyRequest(input)),
 			apiCall: (
 				credentialId: string,
 				request: ApiRequest,

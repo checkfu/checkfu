@@ -1,9 +1,11 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { afterAll, beforeAll, it } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
-import { verifyAutomationTriggers } from "./HarnessAutomationTriggerJourney.ts"
-import { productModels } from "./HarnessProductJourney.ts"
-import { startProductProviders } from "./HarnessProductProviders.ts"
+import {
+	productModels,
+	startProductProviders,
+	verifyAutomationTriggers,
+} from "./HarnessProductProviders.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
@@ -14,12 +16,7 @@ let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 beforeAll(async () => {
 	providers = await startProductProviders()
 	github = await startFakeGitHubServer([])
-	const { openAI, provider, custom } = providers
-	worker = await startAlchemyDev(openAI.baseUrl, github.baseUrl, undefined, {
-		anthropicBaseUrl: provider.baseUrl,
-		deepSeekBaseUrl: provider.baseUrl,
-		openRouterBaseUrl: provider.baseUrl,
-		customHarness: custom.registration,
+	worker = await startAlchemyDev(providers.openAI.baseUrl, github.baseUrl, undefined, {
 		useProductionMachineIdle: true,
 	})
 }, 480_000)
@@ -28,12 +25,7 @@ afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
-		await Promise.all([
-			providers?.openAI.close(),
-			providers?.provider.close(),
-			providers?.custom.close(),
-			github?.close(),
-		])
+		await Promise.all([providers?.openAI.close(), github?.close()])
 	}
 }, 120_000)
 
@@ -50,7 +42,6 @@ it.for(AGENT_HARNESSES)(
 			api,
 			worker.baseUrl,
 			{ harness, model: productModels[harness] },
-			providers.custom.calls,
 			context,
 		)
 	},

@@ -1,11 +1,5 @@
 import type { RuntimeContext } from "alchemy/RuntimeContext"
-import {
-	AutomationDelivery,
-	AutomationId,
-	FireAuthorizedMcpEvent,
-	FireAuthorizedMcpEventDecision,
-	automationRunId,
-} from "@checkfu/domain/Automation"
+import { AutomationDelivery, AutomationId } from "@checkfu/domain/Automation"
 import { LISTED, ListingStore } from "@checkfu/domain/Listing"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -17,6 +11,7 @@ import type * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { idempotentId, sha256Json } from "../Http/HttpHelpers.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import { MAX_INBOUND_BYTES } from "./Inbound.ts"
 import type { InboundReply } from "./Inbound.ts"
 
@@ -52,7 +47,7 @@ const acceptsDelivery = Schema.is(AutomationDelivery)
 
 export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEventCallbackPorts) {
 	const tenants = yield* TenantClient
-	const fire = yield* FireAuthorizedMcpEventDecision
+	const executor = yield* AutomationRunExecutor
 	const digest = yield* Digest.Digest
 	const listing = Option.getOrUndefined(yield* Effect.serviceOption(ListingStore))
 	return Effect.fnUntraced(function* (
@@ -132,36 +127,31 @@ export const makeMcpEventCallbacks = Effect.fnUntraced(function* (ports: McpEven
 		}
 		const workspaceId = WorkspaceId.make(authorized.workspace_id)
 		const automationId = AutomationId.make(authorized.automation_id)
-		const fired = yield* fire
-			.send(
-				new FireAuthorizedMcpEvent({
-					receipt_id: receiptId,
-					automation_id: automationId,
-					workspace_id: workspaceId,
-					delivery_digest: deliveryDigest,
-					delivery,
-				}),
-			)
-			.pipe(
-				Effect.map(({ reply: { run } }): InboundReply =>
-					run === null
-						? missing
-						: {
-								status: 200,
-								body: { run_id: automationRunId(automationId, run) },
-							},
-				),
-				Effect.catchTags({
-					AutomationNotFound: () => Effect.succeed(missing),
-					McpEventFiringConflict: () => Effect.succeed(conflict),
-					AutomationFiringLimitReached: ({ retry_at }) =>
-						Effect.succeed({
-							status: 429,
-							body: { error: "This automation reached its firing limit." },
-							...(retry_at === undefined ? {} : { retry_at }),
-						}),
-				}),
-			)
+		const outcome = yield* executor.fireMcpEvent({
+			receipt_id: receiptId,
+			subscription_id: id,
+			automation_id: automationId,
+			workspace_id: workspaceId,
+			delivery_digest: deliveryDigest,
+			delivery,
+		})
+		const fired: InboundReply =
+			outcome.status === "not_found"
+				? missing
+				: outcome.status === "conflict"
+					? conflict
+					: outcome.status === "rate_limited"
+						? {
+								status: 429,
+								body: { error: "This automation reached its firing limit." },
+								retry_at: outcome.retry_at_ms,
+							}
+						: outcome.run_id === null
+							? missing
+							: {
+									status: 200,
+									body: { run_id: outcome.run_id },
+								}
 		if (fired.status === 200 && listing !== undefined) {
 			yield* listing.record([
 				{

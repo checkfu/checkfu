@@ -11,8 +11,8 @@ import {
 	isJsonArray,
 	isJsonObject,
 	isSchemaObject,
-} from "@checkfu/harnesses/openapi"
-import type { OpenApiLimits } from "@checkfu/harnesses/openapi"
+} from "@checkfu/pi/openapi"
+import type { OpenApiLimits } from "@checkfu/pi/openapi"
 
 export interface OpenApiDocument {
 	readonly root: Schema.JsonObject

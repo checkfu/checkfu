@@ -1,12 +1,14 @@
-import * as Domain from "@alchemy.run/domain"
 import {
 	AutomationToolNode,
 	ErrorMessage,
 	ErrorType,
 	ResolvedAutomationToolTarget,
 	ResourceId,
-	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
+import type * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 
 export const WorkflowToolRequest = Schema.Struct({
@@ -35,15 +37,18 @@ export const workflowToolOutcomeUnconfirmed = WorkflowToolRefused.make({
 	retryable: true,
 })
 
-export class WorkflowTool extends Domain.ExternalSystem("WorkflowTool", {
-	call: {
-		args: {
-			call_id: ResourceId,
-			workspace_id: WorkspaceId,
-			request: WorkflowToolRequest,
-			large_outputs: Schema.optionalKey(Schema.Literal(true)),
-		},
-		success: { output: Schema.Json },
-		error: [WorkflowToolRefused],
-	},
-}) {}
+export interface WorkflowToolService {
+	readonly call: (args: {
+		readonly call_id: string
+		readonly workspace_id: WorkspaceId
+		readonly request: WorkflowToolRequest
+		readonly large_outputs?: true
+	}) => Effect.Effect<{ readonly output: Schema.Json }, WorkflowToolRefused>
+}
+
+export class WorkflowTool extends Context.Service<WorkflowTool, WorkflowToolService>()(
+	"@checkfu/domain/WorkflowTool",
+) {
+	static readonly toLayer = <E, R>(impl: Effect.Effect<WorkflowToolService, E, R>) =>
+		Layer.effect(WorkflowTool, impl)
+}

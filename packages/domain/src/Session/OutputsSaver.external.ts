@@ -1,12 +1,20 @@
-import * as Domain from "@alchemy.run/domain"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import { SessionId } from "./Session.id.ts"
-import { PositiveInt } from "./SessionTypes.ts"
+import * as Layer from "effect/Layer"
+import type { SessionId } from "./Session.id.ts"
 
-export class OutputsSaver extends Domain.ExternalSystem("OutputsSaver", {
-	save: {
-		args: { session_id: SessionId, turn: PositiveInt },
-	},
-}) {}
+export interface OutputsSaverService {
+	readonly save: (args: {
+		readonly session_id: SessionId
+		readonly turn: number
+	}) => Effect.Effect<void>
+}
+
+export class OutputsSaver extends Context.Service<OutputsSaver, OutputsSaverService>()(
+	"@checkfu/domain/OutputsSaver",
+) {
+	static readonly toLayer = <E, R>(impl: Effect.Effect<OutputsSaverService, E, R>) =>
+		Layer.effect(OutputsSaver, impl)
+}
 
 export const OutputsUnsaved = OutputsSaver.toLayer(Effect.succeed({ save: () => Effect.void }))

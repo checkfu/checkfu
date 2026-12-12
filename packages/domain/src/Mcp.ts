@@ -8,6 +8,7 @@ export {
 	bindMcpServers,
 	builtinToolsOf,
 	decodeAgentTools,
+	decodeMcpServerCredentials,
 	decodeMcpServers,
 	encodeAgentTools,
 	encodeMcpServerCredentials,
@@ -22,6 +23,7 @@ export type {
 	CredentialRequest,
 	CustomTool,
 	McpServer,
+	McpServerCredential,
 	OpenApiToolset,
 	openApiToolsets,
 } from "./Mcp/McpServers.ts"

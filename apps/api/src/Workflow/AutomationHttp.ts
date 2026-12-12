@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { harnessCall } from "../HarnessCall.ts"
-import { ApiAnswer, openApiAnswerOf, uncertainApiAnswer } from "@checkfu/harnesses/openapi"
+import { ApiAnswer, openApiAnswerOf, uncertainApiAnswer } from "@checkfu/pi/openapi"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import {
 	WEBHOOK_LOCAL_RUNTIME_ENV,
@@ -51,7 +51,7 @@ const oversized = (method: string) =>
 	)
 
 export const checkAutomationHttpRequest = Effect.fnUntraced(function* (
-	request: typeof WorkflowHttpRequest.Type,
+	request: WorkflowHttpRequest,
 ) {
 	const url = parsePublicHttpsWebhookUrl(request.url)
 	if (url === null) {
@@ -76,7 +76,7 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 	readonly send: (
 		vault: string,
 		id: string,
-		request: typeof WorkflowHttpRequest.Type,
+		request: WorkflowHttpRequest,
 		callId: string,
 		outputLimit: number,
 	) => Effect.Effect<Schema.Json>

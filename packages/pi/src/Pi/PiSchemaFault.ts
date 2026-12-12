@@ -1,0 +1,23 @@
+import { compile } from "@earendil-works/pi-schema"
+import type { Validator } from "@earendil-works/pi-schema"
+import { formats } from "@earendil-works/pi-schema/formats"
+import * as Result from "effect/Result"
+import type * as Schema from "effect/Schema"
+
+const validators = new WeakMap<Schema.JsonObject, Result.Result<Validator, unknown>>()
+
+export const compilePiSchema = (schema: Schema.JsonObject): Result.Result<Validator, unknown> => {
+	const cached = validators.get(schema)
+	if (cached !== undefined) {
+		return cached
+	}
+	const result = Result.try(() => compile(schema, { formats }))
+	validators.set(schema, result)
+	return result
+}
+
+export const schemaFault = (schema: Schema.JsonObject): string | null =>
+	Result.match(compilePiSchema(schema), {
+		onSuccess: () => null,
+		onFailure: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+	})

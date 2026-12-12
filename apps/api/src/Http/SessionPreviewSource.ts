@@ -1,7 +1,7 @@
 import { segmentKey } from "@checkfu/domain/Session"
 import type { SessionId, SessionViewSnapshot } from "@checkfu/domain/Session"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import type { PreviewPacket, PreviewRequest } from "@checkfu/harnesses/session-protocol"
+import type { PreviewPacket, PreviewRequest } from "@checkfu/pi/session-protocol"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
@@ -19,7 +19,18 @@ export const keepSessionPreviews = (watch: () => Stream.Stream<PreviewPacket>) =
 		Stream.forever,
 	)
 
-export const sessionPreviewOrder = (id: SessionId, types: ReadonlyArray<SessionPreviewType>) => {
+export interface SessionPreviewOrder {
+	readonly preview: (packet: PreviewPacket) => ReadonlyArray<PreviewPacket["event"]>
+	readonly advance: (
+		seq: number,
+		snapshot: Pick<SessionViewSnapshot, "turn" | "preview"> | null,
+	) => ReadonlyArray<PreviewPacket["event"]>
+}
+
+export const sessionPreviewOrder = (
+	id: SessionId,
+	types: ReadonlyArray<SessionPreviewType>,
+): SessionPreviewOrder => {
 	let cursor = 0
 	let turn = 0
 	let state: SessionViewSnapshot["preview"] | undefined

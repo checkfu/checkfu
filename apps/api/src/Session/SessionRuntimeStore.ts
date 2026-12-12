@@ -1,0 +1,573 @@
+import {
+	rowNullableNumber,
+	rowNullableString,
+	rowNumber,
+	rowString,
+	sqlAll,
+	sqlOne,
+} from "../Sqlite/SqlStorage.ts"
+import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+
+export interface SessionDetailsRecord {
+	readonly title: string | null
+	readonly metadata_json: string
+	readonly overrides_json: string
+	readonly resources_json: string
+	readonly system_context_json: string
+	readonly runtime_json: string | null
+	readonly archived: boolean
+	readonly archived_at: number | null
+	readonly deleted: boolean
+	readonly initial_messages_remaining: number
+	readonly model_spend_limit_json: string | null
+	readonly open_model_request_id: string | null
+	readonly model_requests_started: number
+	readonly awaiting_ids_json: string
+	readonly paused: boolean
+	readonly asked_calls: number
+	readonly interrupted: boolean
+	readonly model_spend_stop: string | null
+}
+
+export interface SessionToolConfirmationRecord {
+	readonly id: string
+	readonly turn: number
+	readonly tool_use_id: string
+	readonly tool_name: string
+	readonly server_name: string | null
+	readonly input_json: string
+	readonly kind: "confirmation" | "custom_tool"
+	readonly status: "pending" | "approved" | "denied" | "returned" | "cancelled"
+	readonly approved: boolean | null
+	readonly result_json: string | null
+	readonly created_at: number
+	readonly resolved_at: number | null
+}
+
+export interface SessionOutputRecord {
+	readonly turn: number
+	readonly saved_json: string
+	readonly skipped_json: string
+	readonly saved_at: number
+}
+
+export interface SessionModelRequestRecord {
+	readonly request_id: string
+	readonly turn: number
+	readonly provider: string
+	readonly model: string
+	readonly status: "started" | "settled" | "failed"
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly total_tokens: number
+	readonly cost_micro_usd: number
+	readonly priced: boolean
+	readonly pricing_json: string
+	readonly started_at: number
+	readonly settled_at: number | null
+}
+
+export interface SessionModelRequestPageItem extends SessionModelRequestRecord {
+	readonly seq: number
+}
+
+export interface SessionUsageSummaryRecord {
+	readonly requests_started: number
+	readonly requests_settled: number
+	readonly unpriced_requests: number
+	readonly unreported_usage_requests: number
+	readonly known_cost_micro_usd: number
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly recorded_since: number
+}
+
+export interface SessionOutputPage {
+	readonly data: ReadonlyArray<SessionOutputRecord>
+	readonly next_cursor: string | null
+}
+
+export interface SessionModelRequestPage {
+	readonly data: ReadonlyArray<SessionModelRequestPageItem>
+	readonly next_cursor: string | null
+}
+
+const DEFAULT_DETAILS: SessionDetailsRecord = {
+	title: null,
+	metadata_json: "{}",
+	overrides_json: "{}",
+	resources_json: "[]",
+	system_context_json: "{}",
+	runtime_json: null,
+	archived: false,
+	archived_at: null,
+	deleted: false,
+	initial_messages_remaining: 0,
+	model_spend_limit_json: null,
+	open_model_request_id: null,
+	model_requests_started: 0,
+	awaiting_ids_json: "[]",
+	paused: false,
+	asked_calls: 0,
+	interrupted: false,
+	model_spend_stop: null,
+}
+
+const decodeDetails = (row: SqlRow): SessionDetailsRecord => ({
+	title: rowNullableString(row, "title"),
+	metadata_json: rowString(row, "metadata_json"),
+	overrides_json: rowString(row, "overrides_json"),
+	resources_json: rowString(row, "resources_json"),
+	system_context_json: rowString(row, "system_context_json"),
+	runtime_json: rowNullableString(row, "runtime_json"),
+	archived: rowNumber(row, "archived") !== 0,
+	archived_at: rowNullableNumber(row, "archived_at"),
+	deleted: rowNumber(row, "deleted") !== 0,
+	initial_messages_remaining: rowNumber(row, "initial_messages_remaining"),
+	model_spend_limit_json: rowNullableString(row, "model_spend_limit_json"),
+	open_model_request_id: rowNullableString(row, "open_model_request_id"),
+	model_requests_started: rowNumber(row, "model_requests_started"),
+	awaiting_ids_json: rowString(row, "awaiting_ids_json"),
+	paused: rowNumber(row, "paused") !== 0,
+	asked_calls: rowNumber(row, "asked_calls"),
+	interrupted: rowNumber(row, "interrupted") !== 0,
+	model_spend_stop: rowNullableString(row, "model_spend_stop"),
+})
+
+const decodeToolConfirmation = (row: SqlRow): SessionToolConfirmationRecord => {
+	const kindRaw = rowString(row, "kind")
+	const statusRaw = rowString(row, "status")
+	const approvedRaw = rowNullableNumber(row, "approved")
+	return {
+		id: rowString(row, "id"),
+		turn: rowNumber(row, "turn"),
+		tool_use_id: rowString(row, "tool_use_id"),
+		tool_name: rowString(row, "tool_name"),
+		server_name: rowNullableString(row, "server_name"),
+		input_json: rowString(row, "input_json"),
+		kind: kindRaw === "custom_tool" ? "custom_tool" : "confirmation",
+		status:
+			statusRaw === "approved" ||
+			statusRaw === "denied" ||
+			statusRaw === "returned" ||
+			statusRaw === "cancelled"
+				? statusRaw
+				: "pending",
+		approved: approvedRaw === null ? null : approvedRaw !== 0,
+		result_json: rowNullableString(row, "result_json"),
+		created_at: rowNumber(row, "created_at"),
+		resolved_at: rowNullableNumber(row, "resolved_at"),
+	}
+}
+
+const decodeOutput = (row: SqlRow): SessionOutputRecord => ({
+	turn: rowNumber(row, "turn"),
+	saved_json: rowString(row, "saved_json"),
+	skipped_json: rowString(row, "skipped_json"),
+	saved_at: rowNumber(row, "saved_at"),
+})
+
+const decodeModelRequest = (row: SqlRow): SessionModelRequestRecord => {
+	const statusRaw = rowString(row, "status")
+	return {
+		request_id: rowString(row, "request_id"),
+		turn: rowNumber(row, "turn"),
+		provider: rowString(row, "provider"),
+		model: rowString(row, "model"),
+		status: statusRaw === "settled" || statusRaw === "failed" ? statusRaw : "started",
+		input_tokens: rowNumber(row, "input_tokens"),
+		output_tokens: rowNumber(row, "output_tokens"),
+		total_tokens: rowNumber(row, "total_tokens"),
+		cost_micro_usd: rowNumber(row, "cost_micro_usd"),
+		priced: rowNumber(row, "priced") !== 0,
+		pricing_json: rowString(row, "pricing_json"),
+		started_at: rowNumber(row, "started_at"),
+		settled_at: rowNullableNumber(row, "settled_at"),
+	}
+}
+
+export const makeSessionRuntimeStore = (sql: DoSql, now: () => number) => {
+	const ensureDetailsRow = () => {
+		sql.exec("INSERT OR IGNORE INTO session_details (id) VALUES (1)")
+	}
+
+	const getDetails = (): SessionDetailsRecord => {
+		const row = sqlOne(sql, "SELECT * FROM session_details WHERE id = 1")
+		return row === undefined ? DEFAULT_DETAILS : decodeDetails(row)
+	}
+
+	const patchDetails = (patch: Partial<SessionDetailsRecord>): SessionDetailsRecord =>
+		sql.transaction(() => {
+			ensureDetailsRow()
+			const current = getDetails()
+			const next: SessionDetailsRecord = {
+				title: patch.title === undefined ? current.title : patch.title,
+				metadata_json: patch.metadata_json ?? current.metadata_json,
+				overrides_json: patch.overrides_json ?? current.overrides_json,
+				resources_json: patch.resources_json ?? current.resources_json,
+				system_context_json: patch.system_context_json ?? current.system_context_json,
+				runtime_json: patch.runtime_json === undefined ? current.runtime_json : patch.runtime_json,
+				archived: patch.archived ?? current.archived,
+				archived_at: patch.archived_at === undefined ? current.archived_at : patch.archived_at,
+				deleted: patch.deleted ?? current.deleted,
+				initial_messages_remaining:
+					patch.initial_messages_remaining ?? current.initial_messages_remaining,
+				model_spend_limit_json:
+					patch.model_spend_limit_json === undefined
+						? current.model_spend_limit_json
+						: patch.model_spend_limit_json,
+				open_model_request_id:
+					patch.open_model_request_id === undefined
+						? current.open_model_request_id
+						: patch.open_model_request_id,
+				model_requests_started: patch.model_requests_started ?? current.model_requests_started,
+				awaiting_ids_json: patch.awaiting_ids_json ?? current.awaiting_ids_json,
+				paused: patch.paused ?? current.paused,
+				asked_calls: patch.asked_calls ?? current.asked_calls,
+				interrupted: patch.interrupted ?? current.interrupted,
+				model_spend_stop:
+					patch.model_spend_stop === undefined ? current.model_spend_stop : patch.model_spend_stop,
+			}
+			sql.exec(
+				"UPDATE session_details SET title = ?, metadata_json = ?, overrides_json = ?, resources_json = ?, system_context_json = ?, runtime_json = ?, archived = ?, archived_at = ?, deleted = ?, initial_messages_remaining = ?, model_spend_limit_json = ?, open_model_request_id = ?, model_requests_started = ?, awaiting_ids_json = ?, paused = ?, asked_calls = ?, interrupted = ?, model_spend_stop = ? WHERE id = 1",
+				next.title,
+				next.metadata_json,
+				next.overrides_json,
+				next.resources_json,
+				next.system_context_json,
+				next.runtime_json,
+				next.archived ? 1 : 0,
+				next.archived_at,
+				next.deleted ? 1 : 0,
+				next.initial_messages_remaining,
+				next.model_spend_limit_json,
+				next.open_model_request_id,
+				next.model_requests_started,
+				next.awaiting_ids_json,
+				next.paused ? 1 : 0,
+				next.asked_calls,
+				next.interrupted ? 1 : 0,
+				next.model_spend_stop,
+			)
+			return next
+		})
+
+	const putToolConfirmation = (input: {
+		readonly id: string
+		readonly turn: number
+		readonly tool_use_id: string
+		readonly tool_name: string
+		readonly server_name?: string | null
+		readonly input_json: string
+		readonly kind: "confirmation" | "custom_tool"
+	}): SessionToolConfirmationRecord =>
+		sql.transaction(() => {
+			const ts = now()
+			sql.exec(
+				"INSERT OR IGNORE INTO tool_confirmations (id, turn, tool_use_id, tool_name, server_name, input_json, kind, status, approved, result_json, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, NULL)",
+				input.id,
+				input.turn,
+				input.tool_use_id,
+				input.tool_name,
+				input.server_name ?? null,
+				input.input_json,
+				input.kind,
+				ts,
+			)
+			const row = sqlOne(sql, "SELECT * FROM tool_confirmations WHERE id = ?", input.id)
+			if (row === undefined) {
+				throw new Error(`Failed to store tool confirmation ${input.id}`)
+			}
+			return decodeToolConfirmation(row)
+		})
+
+	const getToolConfirmation = (id: string): SessionToolConfirmationRecord | null => {
+		const row = sqlOne(sql, "SELECT * FROM tool_confirmations WHERE id = ?", id)
+		return row === undefined ? null : decodeToolConfirmation(row)
+	}
+
+	const resolveToolConfirmation = (input: {
+		readonly id: string
+		readonly status: "approved" | "denied" | "returned" | "cancelled"
+		readonly approved?: boolean | null
+		readonly result_json?: string | null
+	}): SessionToolConfirmationRecord | null =>
+		sql.transaction(() => {
+			const existing = getToolConfirmation(input.id)
+			if (existing === null) {
+				return null
+			}
+			if (existing.status !== "pending") {
+				return existing
+			}
+			const ts = now()
+			sql.exec(
+				"UPDATE tool_confirmations SET status = ?, approved = ?, result_json = ?, resolved_at = ? WHERE id = ?",
+				input.status,
+				input.approved === undefined || input.approved === null ? null : input.approved ? 1 : 0,
+				input.result_json ?? null,
+				ts,
+				input.id,
+			)
+			return getToolConfirmation(input.id)
+		})
+
+	const listPendingToolConfirmations = (
+		turn?: number,
+	): ReadonlyArray<SessionToolConfirmationRecord> =>
+		turn === undefined
+			? sqlAll(
+					sql,
+					"SELECT * FROM tool_confirmations WHERE status = 'pending' ORDER BY created_at ASC, id ASC",
+				).map(decodeToolConfirmation)
+			: sqlAll(
+					sql,
+					"SELECT * FROM tool_confirmations WHERE turn = ? AND status = 'pending' ORDER BY created_at ASC, id ASC",
+					turn,
+				).map(decodeToolConfirmation)
+
+	const putSessionOutputs = (input: {
+		readonly turn: number
+		readonly saved_json: string
+		readonly skipped_json: string
+	}): SessionOutputRecord => {
+		const ts = now()
+		sql.exec(
+			"INSERT INTO session_outputs (turn, saved_json, skipped_json, saved_at) VALUES (?, ?, ?, ?) ON CONFLICT(turn) DO UPDATE SET saved_json = excluded.saved_json, skipped_json = excluded.skipped_json, saved_at = excluded.saved_at",
+			input.turn,
+			input.saved_json,
+			input.skipped_json,
+			ts,
+		)
+		return {
+			turn: input.turn,
+			saved_json: input.saved_json,
+			skipped_json: input.skipped_json,
+			saved_at: ts,
+		}
+	}
+
+	const getSessionOutputs = (turn: number): SessionOutputRecord | null => {
+		const row = sqlOne(sql, "SELECT * FROM session_outputs WHERE turn = ?", turn)
+		return row === undefined ? null : decodeOutput(row)
+	}
+
+	const listSessionOutputs = (options?: {
+		readonly order?: "asc" | "desc"
+		readonly after_turn?: number
+		readonly limit?: number
+	}): SessionOutputPage => {
+		const limit = Math.max(1, Math.min(options?.limit ?? 50, 200))
+		const order = options?.order ?? "desc"
+		const conditions: Array<string> = []
+		const params: Array<string | number | null> = []
+		if (options?.after_turn !== undefined) {
+			conditions.push(order === "desc" ? "turn < ?" : "turn > ?")
+			params.push(options.after_turn)
+		}
+		const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
+		const dir = order === "desc" ? "DESC" : "ASC"
+		const rows = sqlAll(
+			sql,
+			`SELECT * FROM session_outputs ${where} ORDER BY turn ${dir} LIMIT ?`,
+			...params,
+			limit + 1,
+		)
+		const hasMore = rows.length > limit
+		const slice = hasMore ? rows.slice(0, limit) : rows
+		const last = slice.at(-1)
+		return {
+			data: slice.map(decodeOutput),
+			next_cursor: hasMore && last !== undefined ? String(rowNumber(last, "turn")) : null,
+		}
+	}
+
+	const beginModelRequest = (input: {
+		readonly request_id: string
+		readonly turn: number
+		readonly provider: string
+		readonly model: string
+		readonly pricing_json?: string
+	}): SessionModelRequestRecord => {
+		const ts = now()
+		sql.exec(
+			"INSERT OR IGNORE INTO session_model_requests (request_id, turn, provider, model, status, pricing_json, started_at) VALUES (?, ?, ?, ?, 'started', ?, ?)",
+			input.request_id,
+			input.turn,
+			input.provider,
+			input.model,
+			input.pricing_json ?? "{}",
+			ts,
+		)
+		const row = sqlOne(
+			sql,
+			"SELECT * FROM session_model_requests WHERE request_id = ?",
+			input.request_id,
+		)
+		if (row === undefined) {
+			throw new Error(`Failed to record model request ${input.request_id}`)
+		}
+		return decodeModelRequest(row)
+	}
+
+	const settleModelRequest = (input: {
+		readonly request_id: string
+		readonly status: "settled" | "failed"
+		readonly input_tokens: number
+		readonly output_tokens: number
+		readonly total_tokens: number
+		readonly cost_micro_usd: number
+		readonly priced: boolean
+	}): SessionModelRequestRecord | null => {
+		const ts = now()
+		sql.exec(
+			"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, settled_at = ? WHERE request_id = ?",
+			input.status,
+			input.input_tokens,
+			input.output_tokens,
+			input.total_tokens,
+			input.cost_micro_usd,
+			input.priced ? 1 : 0,
+			ts,
+			input.request_id,
+		)
+		const row = sqlOne(
+			sql,
+			"SELECT * FROM session_model_requests WHERE request_id = ?",
+			input.request_id,
+		)
+		return row === undefined ? null : decodeModelRequest(row)
+	}
+
+	const getModelRequest = (requestId: string): SessionModelRequestRecord | null => {
+		const row = sqlOne(sql, "SELECT * FROM session_model_requests WHERE request_id = ?", requestId)
+		return row === undefined ? null : decodeModelRequest(row)
+	}
+
+	const listModelRequests = (options?: {
+		readonly order?: "asc" | "desc"
+		readonly after?: number
+		readonly limit?: number
+	}): SessionModelRequestPage => {
+		const limit = Math.max(1, Math.min(options?.limit ?? 50, 200))
+		const order = options?.order ?? "asc"
+		const conditions: Array<string> = []
+		const params: Array<string | number | null> = []
+		if (options?.after !== undefined) {
+			conditions.push(order === "desc" ? "rowid < ?" : "rowid > ?")
+			params.push(options.after)
+		}
+		const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : ""
+		const dir = order === "desc" ? "DESC" : "ASC"
+		const rows = sqlAll(
+			sql,
+			`SELECT rowid AS seq, * FROM session_model_requests ${where} ORDER BY rowid ${dir} LIMIT ?`,
+			...params,
+			limit + 1,
+		)
+		const hasMore = rows.length > limit
+		const slice = hasMore ? rows.slice(0, limit) : rows
+		const last = slice.at(-1)
+		return {
+			data: slice.map((row) => ({ ...decodeModelRequest(row), seq: rowNumber(row, "seq") })),
+			next_cursor: hasMore && last !== undefined ? String(rowNumber(last, "seq")) : null,
+		}
+	}
+
+	const getUsageSummary = (): SessionUsageSummaryRecord => {
+		const row = sqlOne(
+			sql,
+			"SELECT COUNT(*) AS requests_started, SUM(CASE WHEN status = 'settled' THEN 1 ELSE 0 END) AS requests_settled, SUM(CASE WHEN status = 'settled' AND priced = 0 THEN 1 ELSE 0 END) AS unpriced_requests, SUM(CASE WHEN status = 'settled' AND total_tokens = 0 AND input_tokens = 0 AND output_tokens = 0 THEN 1 ELSE 0 END) AS unreported_usage_requests, COALESCE(SUM(CASE WHEN status = 'settled' AND priced = 1 THEN cost_micro_usd ELSE 0 END), 0) AS known_cost_micro_usd, COALESCE(SUM(input_tokens), 0) AS input_tokens, COALESCE(SUM(output_tokens), 0) AS output_tokens, COALESCE(MIN(started_at), 0) AS recorded_since FROM session_model_requests",
+		)
+		if (row === undefined) {
+			return {
+				requests_started: 0,
+				requests_settled: 0,
+				unpriced_requests: 0,
+				unreported_usage_requests: 0,
+				known_cost_micro_usd: 0,
+				input_tokens: 0,
+				output_tokens: 0,
+				recorded_since: 0,
+			}
+		}
+		return {
+			requests_started: rowNumber(row, "requests_started"),
+			requests_settled: rowNullableNumber(row, "requests_settled") ?? 0,
+			unpriced_requests: rowNullableNumber(row, "unpriced_requests") ?? 0,
+			unreported_usage_requests: rowNullableNumber(row, "unreported_usage_requests") ?? 0,
+			known_cost_micro_usd: rowNumber(row, "known_cost_micro_usd"),
+			input_tokens: rowNumber(row, "input_tokens"),
+			output_tokens: rowNumber(row, "output_tokens"),
+			recorded_since: rowNumber(row, "recorded_since"),
+		}
+	}
+
+	const claimIdempotency = (input: {
+		readonly key_hash: string
+		readonly fingerprint: string
+		readonly result_json: string
+	}):
+		| { readonly status: "claimed" }
+		| { readonly status: "reused"; readonly result_json: string }
+		| { readonly status: "conflict" } =>
+		sql.transaction(() => {
+			const existing = sqlOne(
+				sql,
+				"SELECT fingerprint, result_json FROM session_idempotency WHERE key_hash = ?",
+				input.key_hash,
+			)
+			if (existing !== undefined) {
+				if (rowString(existing, "fingerprint") !== input.fingerprint) {
+					return { status: "conflict" as const }
+				}
+				const stored = rowString(existing, "result_json")
+				if (stored === "{}" && input.result_json !== "{}") {
+					sql.exec(
+						"UPDATE session_idempotency SET result_json = ? WHERE key_hash = ?",
+						input.result_json,
+						input.key_hash,
+					)
+					return { status: "reused" as const, result_json: input.result_json }
+				}
+				return { status: "reused" as const, result_json: stored }
+			}
+			sql.exec(
+				"INSERT INTO session_idempotency (key_hash, fingerprint, result_json, created_at) VALUES (?, ?, ?, ?)",
+				input.key_hash,
+				input.fingerprint,
+				input.result_json,
+				now(),
+			)
+			return { status: "claimed" as const }
+		})
+
+	const eraseRuntimeTables = (): void => {
+		sql.exec("DELETE FROM tool_confirmations")
+		sql.exec("DELETE FROM session_outputs")
+		sql.exec("DELETE FROM session_model_requests")
+		sql.exec("DELETE FROM session_idempotency")
+		sql.exec("DELETE FROM session_details")
+	}
+
+	return {
+		getDetails,
+		patchDetails,
+		putToolConfirmation,
+		getToolConfirmation,
+		resolveToolConfirmation,
+		listPendingToolConfirmations,
+		putSessionOutputs,
+		getSessionOutputs,
+		listSessionOutputs,
+		beginModelRequest,
+		settleModelRequest,
+		getModelRequest,
+		listModelRequests,
+		getUsageSummary,
+		claimIdempotency,
+		eraseRuntimeTables,
+	}
+}
+
+export type SessionRuntimeStore = ReturnType<typeof makeSessionRuntimeStore>

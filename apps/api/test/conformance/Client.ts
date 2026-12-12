@@ -1,5 +1,5 @@
-import { makeMcpCaller } from "@checkfu/harnesses/mcp-client"
-import { mcpCallScope } from "@checkfu/harnesses/mcp"
+import { makeMcpCaller } from "@checkfu/pi/mcp-client"
+import { mcpCallScope } from "@checkfu/pi/mcp"
 import {
 	exchangeOAuthCode,
 	prepareOAuthAuthorization,

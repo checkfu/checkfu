@@ -4,7 +4,7 @@ sidebarTitle: "Configuration"
 description: "The settings a Checkfu deployment reads, and how to change them."
 ---
 
-Export settings in your shell, then deploy. For Pi Agents, you can also add OpenAI, Anthropic, and OpenRouter keys directly under **Vaults** in the dashboard without redeploying. To change an environment variable later, export the new value and run `checkfu deploy` again for the same stage; `deploy` keeps the stage's API key and stops if the change would delete or replace existing resources.
+Export settings in your shell, then deploy. You can also add OpenAI, Anthropic, and OpenRouter keys directly under **Vaults** in the dashboard without redeploying. To change an environment variable later, export the new value and run `checkfu deploy` again for the same stage; `deploy` keeps the stage's API key and stops if the change would delete or replace existing resources.
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -12,23 +12,22 @@ export CHECKFU_API_DOMAIN=api.example.com
 checkfu deploy
 ```
 
-| Variable                                                                        | Purpose                                                                                                                                            |
-| :------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHECKFU_API_KEY`                                                               | The deployment's single API key. Generated on first deploy if unset. To change it later, see [Rotate the API key](#rotate-the-api-key).            |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` | Default credentials for built-in model providers and harnesses.                                                                                    |
-| `TYPESAFE_API_KEY`                                                              | Deployment key for typed decisions in automation workflows. A decision can also select a saved TypeSafe or OpenRouter credential.                  |
-| `CHECKFU_CUSTOM_HARNESS_URL`, `CHECKFU_CUSTOM_HARNESS_TOKEN`                    | [Register a custom harness](/guides/bring-a-custom-harness#deploy-the-example). Supply both settings. The harness holds its own model credentials. |
-| `CLOUDFLARE_GATEWAY_ID`                                                         | Cloudflare AI Gateway.                                                                                                                             |
-| `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`                                | Cloudflare Workers AI and AI Gateway over HTTPS. The model key needs Workers AI Read permission.                                                   |
-| `CHECKFU_PROVIDERS`                                                             | Custom providers as a JSON manifest. See [Models and providers](/concepts/models-and-providers).                                                   |
-| `CHECKFU_PROVIDER_SECRET_*`                                                     | Secrets referenced by name from `CHECKFU_PROVIDERS`. Never put keys directly in the manifest.                                                      |
-| `CHECKFU_JURISDICTION`                                                          | `eu`, `fedramp`, or `us`. Controls where Durable Objects, R2, and D1 store data.                                                                   |
-| `CHECKFU_LOCATION_HINT`                                                         | Preferred region for new Durable Objects, such as `wnam` or `weur`.                                                                                |
-| `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`                                      | Custom hostnames for the API and MCP server. Must be distinct hostnames.                                                                           |
-| `CHECKFU_PUBLISH_DOMAIN`                                                        | Dedicated zone apex for published artifacts, served at `https://<address>.<domain>/`.                                                              |
-| `CHECKFU_MACHINE_IDLE`                                                          | How long an idle Session Linux machine stays warm before sleeping (default `10 minutes`).                                                          |
-| `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN`                    | Public-only egress proxy URL and optional bearer token for webhook deliveries.                                                                     |
-| `ALCHEMY_PROFILE`                                                               | Cloudflare credential profile used by `checkfu deploy` when working across multiple accounts.                                                      |
+| Variable                                                     | Purpose                                                                                                                               |
+| :----------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
+| `CHECKFU_API_KEY`                                            | The deployment's root API key. Generated on first deploy if unset. To change it later, see [Rotate the API key](#rotate-the-api-key). |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`  | Default credentials for built-in model providers.                                                                                     |
+| `TYPESAFE_API_KEY`                                           | Deployment key for typed decisions in automation workflows. A decision can also select a saved TypeSafe or OpenRouter credential.     |
+| `CLOUDFLARE_GATEWAY_ID`                                      | Cloudflare AI Gateway.                                                                                                                |
+| `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`             | Cloudflare Workers AI and AI Gateway over HTTPS. The model key needs Workers AI Read permission.                                      |
+| `CHECKFU_PROVIDERS`                                          | Custom providers as a JSON manifest. See [Models and providers](/concepts/models-and-providers).                                      |
+| `CHECKFU_PROVIDER_SECRET_*`                                  | Secrets referenced by name from `CHECKFU_PROVIDERS`. Never put keys directly in the manifest.                                         |
+| `CHECKFU_JURISDICTION`                                       | `eu`, `fedramp`, or `us`. Controls where Durable Objects and R2 store data.                                                           |
+| `CHECKFU_LOCATION_HINT`                                      | Preferred region for new Durable Objects, such as `wnam` or `weur`.                                                                   |
+| `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`                   | Custom hostnames for the API and MCP server. Must be distinct hostnames.                                                              |
+| `CHECKFU_PUBLISH_DOMAIN`                                     | Dedicated zone apex for published artifacts, served at `https://<address>.<domain>/`.                                                 |
+| `CHECKFU_MACHINE_IDLE`                                       | How long an idle Session Linux machine stays warm before sleeping (default `10 minutes`).                                             |
+| `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN` | Public-only egress proxy URL and optional bearer token for webhook deliveries.                                                        |
+| `ALCHEMY_PROFILE`                                            | Cloudflare credential profile used by `checkfu deploy` when working across multiple accounts.                                         |
 
 The CLI saves the API key and provider settings per stage. It does not save jurisdiction, location hint, custom hostnames, publish domain, idle timeout, or webhook egress settings, so export those same values on every deploy.
 
@@ -43,7 +42,7 @@ The old key stops working as soon as the new one is deployed. Every client, scri
 ## Jurisdiction
 
 <Warning>
-  Choose `CHECKFU_JURISDICTION` before the first deploy. Changing it later would replace the Durable Object namespaces, the R2 bucket (discarding uploaded Files and Artifact files), and the D1 database, so `checkfu deploy` blocks the update with `Update refused`. To change jurisdiction, run `checkfu destroy --stage <name>` and deploy again, which deletes all data.
+  Choose `CHECKFU_JURISDICTION` before the first deploy. Changing it later would replace the Durable Object namespaces and the R2 bucket (discarding uploaded Files, workspace snapshots, and Artifact files), so `checkfu deploy` blocks the update with `Update refused`. To change jurisdiction, run `checkfu destroy --stage <name>` and deploy again, which deletes all data.
 </Warning>
 
 ## Custom hostnames

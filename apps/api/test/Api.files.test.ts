@@ -1,5 +1,4 @@
 import { describe, expect, it } from "@effect/vitest"
-import { ArtifactVersionView } from "@checkfu/domain/Artifact"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -64,7 +63,6 @@ const withSessions = async (
 				name: string,
 				files: ReadonlyArray<FileInput>,
 			) => Effect.Effect<ArtifactBody>
-			readonly lagVersionView: () => void
 		},
 	) => Effect.Effect<void>,
 ) => {
@@ -80,20 +78,7 @@ const withSessions = async (
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
-				const versionViews = yield* ArtifactVersionView
-				let lagging = false
-				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-					Effect.provideService(ArtifactVersionView, {
-						...versionViews,
-						get: (...args: Parameters<typeof versionViews.get>) => {
-							if (lagging) {
-								lagging = false
-								return Effect.succeedNone
-							}
-							return versionViews.get(...args)
-						},
-					} as typeof versionViews),
-				)
+				const { fetch: apiFetch } = yield* makeApiHandler
 				const agent = yield* json<{ id: string }>(
 					yield* request(apiFetch, "POST", "/v1/agents", { name: "Agent", model: "gpt-4o-mini" }),
 				)
@@ -113,9 +98,6 @@ const withSessions = async (
 							environment_id: environment.id,
 							resources,
 						}),
-					lagVersionView: () => {
-						lagging = true
-					},
 					createArtifact: (name, files) =>
 						Effect.flatMap(request(apiFetch, "POST", "/v1/artifacts", { name, files }), (res) =>
 							json<ArtifactBody>(res),
@@ -213,8 +195,8 @@ describe("Artifacts in a session", () => {
 			}),
 		))
 
-	it("pins an older version whose view has not caught up yet, once it does", () =>
-		withSessions((apiFetch, { createSession, createArtifact, lagVersionView }) =>
+	it("pins an older version immediately after a newer version is added", () =>
+		withSessions((apiFetch, { createSession, createArtifact }) =>
 			Effect.gen(function* () {
 				const artifact = yield* createArtifact("Q3 Data", [{ path: "a.txt", content: "a" }])
 				const added = yield* request(apiFetch, "POST", `/v1/artifacts/${artifact.id}/versions`, {
@@ -222,7 +204,6 @@ describe("Artifacts in a session", () => {
 					files: [{ path: "a.txt", content: "b" }],
 				})
 				expect(added.status).toBe(201)
-				lagVersionView()
 				const res = yield* createSession([
 					{ type: "artifact", artifact_id: artifact.id, version: 1 },
 				])

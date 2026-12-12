@@ -1,19 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
 import { BUILTIN_TOOL_NAMES, BUILTIN_TOOL_SERVER } from "@checkfu/sdk/Schemas"
-import * as Harnesses from "@checkfu/harnesses/session-protocol"
+import * as Harnesses from "@checkfu/pi/session-protocol"
 import { mcpHostAllowed } from "@checkfu/domain/Mcp"
-import type { PassthroughMount } from "@cloudflare/computer"
 import { artifactData, readArtifactDataResult } from "../src/Workspace/ArtifactDataTool.ts"
 import { callSignal } from "../src/Workspace/CallSignal.ts"
 import { ARTIFACT_DATA_RESULTS_PATH } from "../src/Workspace/SessionArtifactTool.ts"
 import {
 	artifactDataResultWriter,
 	clearPersistedMountState,
-	guardNativeMemoryMount,
-	readActiveRelayConversation,
 	readPersistedMountState,
-	writeActiveRelayConversation,
 	writePersistedMountState,
 } from "../src/Workspace/SessionWorkspace.do.ts"
 import type { WorkspaceKvStore } from "../src/Workspace/SessionWorkspace.do.ts"
@@ -407,7 +403,7 @@ describe("session workspace", () => {
 		expect(workSignal4.aborted).toBe(true)
 	})
 
-	it("persists activeRelayConversation and mount state in KV across simulated DO eviction and guards read-only memory stores", async () => {
+	it("persists mount state in KV across simulated DO eviction", () => {
 		const map = new Map<string, unknown>()
 		const kv: WorkspaceKvStore = {
 			get: <A>(key: string) => map.get(key) as A | undefined,
@@ -417,16 +413,6 @@ describe("session workspace", () => {
 			delete: (key: string) => map.delete(key),
 		}
 
-		// Relay conversation persistence across eviction
-		expect(readActiveRelayConversation("ses_alpha", kv)).toBe("ses_alpha")
-		const gen2 = Harnesses.conversationName("ses_alpha", 2)
-		writeActiveRelayConversation("ses_alpha", kv, gen2)
-		expect(readActiveRelayConversation("ses_alpha", kv)).toBe(gen2)
-		// Cross-session conversation is ignored
-		writeActiveRelayConversation("ses_alpha", kv, Harnesses.conversationName("ses_other", 3))
-		expect(readActiveRelayConversation("ses_alpha", kv)).toBe(gen2)
-
-		// Mount state persistence across eviction
 		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })
 		const snapshot = {
 			writtenFiles: 2,
@@ -444,61 +430,6 @@ describe("session workspace", () => {
 		expect(restored.snapshot?.memoryStores.find((s) => s.name === "handbook")?.access).toBe(
 			"read_only",
 		)
-
-		// Guarded native memory mount allows read_write mutations and blocks read_only / root mutations.
-		const mutations: Array<string> = []
-		const baseMount: PassthroughMount = {
-			kind: "checkfu-sandbox",
-			strategy: "passthrough",
-			mode: "read-write",
-			stat: async () => null,
-			readdir: async () => [],
-			readFile: async () => null,
-			writeFile: async (rel) => {
-				mutations.push(`write:${rel}`)
-			},
-			mkdir: async (rel) => {
-				mutations.push(`mkdir:${rel}`)
-			},
-			rm: async (rel) => {
-				mutations.push(`rm:${rel}`)
-			},
-			rename: async (from, to) => {
-				mutations.push(`rename:${from}->${to}`)
-			},
-			chmod: async (rel) => {
-				mutations.push(`chmod:${rel}`)
-			},
-		}
-		const guarded = guardNativeMemoryMount(baseMount, () => readPersistedMountState(kv).snapshot)
-		const emptyStream = () =>
-			new ReadableStream<Uint8Array>({
-				start: (c) => c.close(),
-			})
-		await guarded.writeFile!("notes/todo.md", emptyStream(), {})
-		await guarded.mkdir!("notes/sub", { recursive: true })
-		await guarded.mkdir!("notes", { recursive: true })
-		await guarded.rm!("notes/todo.md", {})
-		await guarded.rename!("notes/a.md", "notes/b.md", {})
-		expect(mutations).toEqual([
-			"write:notes/todo.md",
-			"mkdir:notes/sub",
-			"rm:notes/todo.md",
-			"rename:notes/a.md->notes/b.md",
-		])
-
-		await expect(guarded.writeFile!("handbook/rules.md", emptyStream(), {})).rejects.toMatchObject({
-			code: "EACCES",
-		})
-		await expect(guarded.rm!("notes", { recursive: true })).rejects.toMatchObject({
-			code: "EACCES",
-		})
-		await expect(guarded.mkdir!("unknown/dir", { recursive: true })).rejects.toMatchObject({
-			code: "EACCES",
-		})
-		await expect(guarded.rename!("notes/a.md", "handbook/a.md", {})).rejects.toMatchObject({
-			code: "EACCES",
-		})
 
 		clearPersistedMountState(kv)
 		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })

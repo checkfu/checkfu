@@ -264,7 +264,7 @@ it.skipIf(!required && !chrome)(
 
 										const managed = await client.agents.create({
 											name: "Managed visitor desk",
-											harness: "opencode",
+											harness: "pi",
 											model: "anthropic/claude-sonnet-5-5",
 										})
 										await send("Page.navigate", { url: `${origin}/agents/${managed.id}` })
@@ -276,9 +276,9 @@ it.skipIf(!required && !chrome)(
 										const updated = await until(async () => {
 											const latest = await client.agents.retrieve(managed.id)
 											return latest.version === managed.version + 1 ? latest : undefined
-										}, "the committed OpenCode policy")
+										}, "the committed workspace tool policy")
 										expect(updated).toMatchObject({
-											harness: "opencode",
+											harness: "pi",
 											tools: [
 												{
 													type: "agent_toolset",

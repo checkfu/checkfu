@@ -19,4 +19,16 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			...ALARM_JOBS_STATEMENTS,
 		],
 	},
+	{
+		version: 2,
+		name: "session_full_runtime_tables",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS session_details (id INTEGER PRIMARY KEY CHECK (id = 1), title TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', overrides_json TEXT NOT NULL DEFAULT '{}', resources_json TEXT NOT NULL DEFAULT '[]', system_context_json TEXT NOT NULL DEFAULT '{}', runtime_json TEXT, archived INTEGER NOT NULL DEFAULT 0, archived_at INTEGER, deleted INTEGER NOT NULL DEFAULT 0, initial_messages_remaining INTEGER NOT NULL DEFAULT 0, model_spend_limit_json TEXT, open_model_request_id TEXT, model_requests_started INTEGER NOT NULL DEFAULT 0, awaiting_ids_json TEXT NOT NULL DEFAULT '[]', paused INTEGER NOT NULL DEFAULT 0, asked_calls INTEGER NOT NULL DEFAULT 0, interrupted INTEGER NOT NULL DEFAULT 0, model_spend_stop TEXT)",
+			"CREATE TABLE IF NOT EXISTS tool_confirmations (id TEXT PRIMARY KEY, turn INTEGER NOT NULL, tool_use_id TEXT NOT NULL, tool_name TEXT NOT NULL, server_name TEXT, input_json TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, approved INTEGER, result_json TEXT, created_at INTEGER NOT NULL, resolved_at INTEGER)",
+			"CREATE INDEX IF NOT EXISTS tool_confirmations_turn_idx ON tool_confirmations (turn, status)",
+			"CREATE TABLE IF NOT EXISTS session_outputs (turn INTEGER PRIMARY KEY, saved_json TEXT NOT NULL, skipped_json TEXT NOT NULL, saved_at INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS session_model_requests (request_id TEXT PRIMARY KEY, turn INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, status TEXT NOT NULL, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, cost_micro_usd INTEGER NOT NULL DEFAULT 0, priced INTEGER NOT NULL DEFAULT 1, pricing_json TEXT NOT NULL DEFAULT '{}', started_at INTEGER NOT NULL, settled_at INTEGER)",
+			"CREATE TABLE IF NOT EXISTS session_idempotency (key_hash TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, result_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+		],
+	},
 ]

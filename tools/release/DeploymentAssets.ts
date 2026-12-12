@@ -23,7 +23,7 @@ import {
 import type { Source } from "./VerifySource.ts"
 import { verifySource } from "./VerifySource.ts"
 
-const lockPath = "apps/api/test/persisted/Persisted.lock.json"
+const lockPath = "checkfu.deployment.json"
 const archivePrefix = "checkfu/"
 const run = promisify(execFile)
 const digest = (input: Uint8Array) => `sha256:${createHash("sha256").update(input).digest("hex")}`

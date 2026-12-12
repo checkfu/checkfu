@@ -4,9 +4,9 @@ export {
 	AgentToolsText,
 	McpServerBinding,
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
-} from "@checkfu/harnesses/session-protocol"
-import { AgentToolsText, openApiToolsets } from "@checkfu/harnesses/session-protocol"
-import type { BuiltinTools, McpServerBinding } from "@checkfu/harnesses/session-protocol"
+} from "@checkfu/pi/session-protocol"
+import { AgentToolsText, openApiToolsets } from "@checkfu/pi/session-protocol"
+import type { BuiltinTools, McpServerBinding } from "@checkfu/pi/session-protocol"
 import { AgentTools, McpServerCredentials, McpServers, matchesBinding } from "@checkfu/sdk/Schemas"
 import type { AgentTool, McpServer, McpServerCredential } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"

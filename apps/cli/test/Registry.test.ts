@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { sandboxContainerImage } from "@checkfu/harnesses/container-image"
+import { sandboxContainerImage } from "@checkfu/pi/container-image"
 import { createHash } from "node:crypto"
 import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"

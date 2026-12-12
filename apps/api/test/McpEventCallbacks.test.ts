@@ -1,26 +1,20 @@
-import * as Domain from "@alchemy.run/domain"
-import * as InMemory from "@alchemy.run/domain/InMemory"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import {
-	Automation,
-	AutomationId,
-	CreateAutomation,
-	FireAuthorizedMcpEventDecision,
-	McpEventFiring,
-	automationRunId,
-} from "@checkfu/domain/Automation"
+import { AutomationId, SessionInputsUnresolved, automationRunId } from "@checkfu/domain/Automation"
 import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
+import { OutputsUnsaved } from "@checkfu/domain/Session"
 import {
 	CredentialId,
 	MAX_VAULT_CREDENTIALS,
 	VaultId,
 	encodeCredentialAuth,
 } from "@checkfu/domain/Vault"
+import { WebhookEventsNoop } from "@checkfu/domain/Webhook"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as Base64 from "effect/encoding/Base64"
 import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
@@ -28,22 +22,67 @@ import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import { makeMcpEventCallbacks } from "../src/Incoming/McpEventCallbacks.ts"
 import { verifyBoundMcpEventCallback } from "../src/Incoming/VerifyMcpEventCallback.ts"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
+import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import { makeUsageStoreMemory } from "../src/Usage/UsageStore.ts"
 import { signStandardWebhook } from "../src/Webhooks/WebhookSigning.ts"
+import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
+import { makeAutomationClientMemory } from "../src/Workflow/AutomationClientMemory.ts"
+import { AutomationRunExecutorLive } from "../src/Workflow/AutomationRunExecutor.ts"
 
-class CallbackAutomationModel extends Domain.Model("McpCallbackAutomation", {
-	aggregates: [Automation, McpEventFiring],
-	decisions: [FireAuthorizedMcpEventDecision],
-}) {}
+const makeCallbackTestLayer = (now: () => number = () => 1) => {
+	const tenantClient = makeTenantClientMemory(now)
+	const automationClient = makeAutomationClientMemory(now)
+	const sessionClient = makeSessionClientMemory(now)
+	const repoClient = makeRepoClientMemory()
+	const usageStore = makeUsageStoreMemory()
+	const sessionRunnerLayer = SessionRunnerLive.pipe(
+		Layer.provide([
+			sessionClient.layer,
+			tenantClient.layer,
+			repoClient.layer,
+			SessionEventBusLive,
+			usageStore.layer,
+			WebhookEventsNoop,
+			OutputsUnsaved,
+		]),
+	)
+	const executorLayer = AutomationRunExecutorLive.pipe(
+		Layer.provide([
+			automationClient.layer,
+			tenantClient.layer,
+			sessionClient.layer,
+			sessionRunnerLayer,
+			SessionInputsUnresolved,
+			SecureRandom.layerWebCrypto,
+		]),
+	)
+	const layer = Layer.mergeAll(
+		tenantClient.layer,
+		automationClient.layer,
+		executorLayer,
+		Digest.layerWebCrypto,
+		RuntimeContext.phantom,
+	)
+	const close = () => {
+		tenantClient.close()
+		automationClient.close()
+		sessionClient.close()
+		repoClient.close()
+	}
+	return { layer, close }
+}
 
 it.effect(
 	"acknowledges a verified challenge before activation and fires once for the bound event",
 	() => {
-		const storage = InMemory.make({ manual: true, now: () => 1 })
-		const tenantClient = makeTenantClientMemory(() => 1)
+		const env = makeCallbackTestLayer(() => 1)
 		return Effect.gen(function* () {
-			const automation = yield* Automation
+			const automations = yield* AutomationClient
 			const tenants = yield* TenantClient
 			const subscription_id = "inb_mcp_callback"
 			const automation_id = AutomationId.make("auto_mcp_callback")
@@ -60,20 +99,23 @@ it.effect(
 				reconcile_by_subscribe: false,
 			}
 			const tenant = tenants.forTenant(configuration.workspace_id)
-			yield* automation.send(
-				new CreateAutomation({
-					automation_id,
-					workspace_id: configuration.workspace_id,
-					name: "Record callbacks",
-					description: null,
-					agent_id: "agent_callbacks",
-					agent_version: 1,
-					environment_id: "env_callbacks",
-					text: "Record the updated entry.",
-					schedule: null,
-					graph: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
-				}),
-			)
+			const autoStub = automations.forAutomation(automation_id)
+			yield* autoStub.upsertConfig({
+				automationId: automation_id,
+				tenantId: configuration.workspace_id,
+				name: "Record callbacks",
+				status: "active",
+				graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
+				maxConcurrency: 10,
+				reuseKey: null,
+				scheduleCron: null,
+			})
+			yield* autoStub.patchDetails({
+				agent_id: "agent_callbacks",
+				agent_version: 1,
+				environment_id: "env_callbacks",
+				text: "Record the updated entry.",
+			})
 			yield* tenant.createVault({
 				id: configuration.vault_id,
 				workspace_id: configuration.workspace_id,
@@ -185,7 +227,7 @@ it.effect(
 				status: 413,
 			})
 			expect(verifiedRemoteIds).toEqual([null, null, null])
-			expect((yield* automation.get(automation_id)).runs).toBe(0)
+			expect((yield* autoStub.getDetails()).runs_count).toBe(0)
 			yield* tenant.settleMcpEventLease({
 				id: subscription_id,
 				attempt: 1,
@@ -197,7 +239,7 @@ it.effect(
 			expect(yield* callback(event, "different-signed-id")).toMatchObject({ status: 401 })
 			authorization = null
 			expect(yield* callback()).toMatchObject({ status: 401 })
-			expect((yield* automation.get(automation_id)).runs).toBe(0)
+			expect((yield* autoStub.getDetails()).runs_count).toBe(0)
 			authorization = configuration.credential_revision
 			const first = yield* callback()
 			expect(first).toMatchObject({
@@ -218,14 +260,14 @@ it.effect(
 				status: 409,
 			})
 			expect(yield* callback()).toEqual(first)
-			expect((yield* automation.get(automation_id)).runs).toBe(1)
+			expect((yield* autoStub.getDetails()).runs_count).toBe(1)
 			authorization = "replaced-credential-revision"
 			expect(
 				yield* callback({ ...event, eventId: "delivery-replaced" }, "delivery-replaced"),
 			).toMatchObject({
 				status: 401,
 			})
-			expect((yield* automation.get(automation_id)).runs).toBe(1)
+			expect((yield* autoStub.getDetails()).runs_count).toBe(1)
 			authorization = configuration.credential_revision
 
 			const inFlight = yield* Effect.forkScoped(
@@ -242,27 +284,17 @@ it.effect(
 				null,
 				...Array.from({ length: 10 }, () => "vendor-subscription"),
 			])
-			expect((yield* automation.get(automation_id)).runs).toBe(1)
-		}).pipe(
-			Effect.scoped,
-			Effect.ensuring(Effect.sync(() => tenantClient.close())),
-			Effect.provide([
-				CallbackAutomationModel.layer(Layer.empty).pipe(Layer.provide(storage.layer)),
-				tenantClient.layer,
-				Digest.layerWebCrypto,
-				RuntimeContext.phantom,
-			]),
-		)
+			expect((yield* autoStub.getDetails()).runs_count).toBe(1)
+		}).pipe(Effect.scoped, Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
 	},
 )
 
 it.effect(
 	"does not fire when an authorization receipt committed just before revocation is retried after interruption",
 	() => {
-		const storage = InMemory.make({ manual: true, now: () => 1 })
-		const tenantClient = makeTenantClientMemory(() => 1)
+		const env = makeCallbackTestLayer(() => 1)
 		return Effect.gen(function* () {
-			const automation = yield* Automation
+			const automations = yield* AutomationClient
 			const tenants = yield* TenantClient
 			const subscription_id = "inb_mcp_interrupted_auth"
 			const automation_id = AutomationId.make("auto_mcp_interrupted")
@@ -279,20 +311,23 @@ it.effect(
 				reconcile_by_subscribe: false,
 			}
 			const tenant = tenants.forTenant(configuration.workspace_id)
-			yield* automation.send(
-				new CreateAutomation({
-					automation_id,
-					workspace_id: configuration.workspace_id,
-					name: "Interrupted authorization",
-					description: null,
-					agent_id: "agent_interrupted",
-					agent_version: 1,
-					environment_id: "env_interrupted",
-					text: "Should not run after revocation.",
-					schedule: null,
-					graph: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
-				}),
-			)
+			const autoStub = automations.forAutomation(automation_id)
+			yield* autoStub.upsertConfig({
+				automationId: automation_id,
+				tenantId: configuration.workspace_id,
+				name: "Interrupted authorization",
+				status: "active",
+				graphJson: JSON.stringify({ start: "done", nodes: { done: { type: "end" } } }),
+				maxConcurrency: 10,
+				reuseKey: null,
+				scheduleCron: null,
+			})
+			yield* autoStub.patchDetails({
+				agent_id: "agent_interrupted",
+				agent_version: 1,
+				environment_id: "env_interrupted",
+				text: "Should not run after revocation.",
+			})
 			yield* tenant.createVault({
 				id: configuration.vault_id,
 				workspace_id: configuration.workspace_id,
@@ -333,7 +368,7 @@ it.effect(
 				lease: { remote_id: "vendor-sub", refresh_before: 1000 },
 			})
 
-			// 1. Authorization commits in TenantDO just before revocation, then process is interrupted before FireAuthorizedMcpEvent.
+			// 1. Authorization commits in TenantDO just before revocation, then process is interrupted before firing.
 			const authReceipt = yield* tenant.authorizeMcpEventDelivery({
 				subscription_id,
 				vault_id: configuration.vault_id,
@@ -385,15 +420,7 @@ it.effect(
 					encoder.encode(body),
 				),
 			).toMatchObject({ status: 404 })
-			expect((yield* automation.get(automation_id)).runs).toBe(0)
-		}).pipe(
-			Effect.ensuring(Effect.sync(() => tenantClient.close())),
-			Effect.provide([
-				CallbackAutomationModel.layer(Layer.empty).pipe(Layer.provide(storage.layer)),
-				tenantClient.layer,
-				Digest.layerWebCrypto,
-				RuntimeContext.phantom,
-			]),
-		)
+			expect((yield* autoStub.getDetails()).runs_count).toBe(0)
+		}).pipe(Effect.ensuring(Effect.sync(env.close)), Effect.provide(env.layer))
 	},
 )

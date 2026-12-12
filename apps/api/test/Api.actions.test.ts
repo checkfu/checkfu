@@ -7,7 +7,6 @@ import type {
 	TranscriptContext,
 } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "@effect/vitest"
-import * as Digest from "effect/crypto/Digest"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -15,25 +14,22 @@ import fc from "fast-check"
 import * as Schedule from "effect/Schedule"
 import type * as Layer from "effect/Layer"
 import type * as Scope from "effect/Scope"
-import {
-	Agent,
-	AgentId,
-	AgentVersionId,
-	CreateAgentDecision,
-	UpdateAgent,
-	UpdateAgentDecision,
-} from "@checkfu/domain/Agent"
+import { AgentId } from "@checkfu/domain/Agent"
 import { encodeAgentTools, encodeMcpServers } from "@checkfu/domain/Mcp"
-import { AbandonTurn, Session, SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session"
+import { toolUseIdFromEvent } from "@checkfu/domain/Session"
 import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
-import { MAX_IDENTIFIER_LENGTH, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import {
+	DEFAULT_WORKSPACE_ID,
+	MAX_IDENTIFIER_LENGTH,
+	ProviderCredentialId,
+} from "@checkfu/sdk/Schemas"
 import { HarnessCallFailed } from "../src/HarnessCall.ts"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
-import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
-import { conversationName } from "@checkfu/harnesses/session-protocol"
+import { TenantClient } from "../src/Tenant/TenantClient.ts"
+import { conversationName } from "@checkfu/pi/session-protocol"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
@@ -1100,7 +1096,7 @@ describe("tool calls that wait on an answer", () => {
 					"is reserved for built-in tools",
 				)
 				const managed = yield* create({
-					harness: "opencode",
+					harness: "pi",
 					model: "anthropic/claude-sonnet-5-5",
 					tools: [toolset],
 				})
@@ -1111,7 +1107,7 @@ describe("tool calls that wait on an answer", () => {
 				expect(agent.body.tools).toEqual([toolset])
 				const path = `/v1/agents/${agent.body.id}`
 				const moved = yield* call("POST", path, {
-					harness: "opencode",
+					harness: "pi",
 					model: "anthropic/claude-sonnet-5-5",
 				})
 				expect(moved).toMatchObject({ status: 200, body: { tools: [toolset] } })
@@ -1403,10 +1399,9 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
-	it("leaves a later segment alone when an earlier segment's deadline fires late", async () => {
+	it("leaves a resumed segment alone when a duplicate confirmation arrives", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
-				const sessions = yield* Session
 				const id = yield* session(call)
 				let release = () => {}
 				held = new Promise<void>((resolve) => {
@@ -1414,22 +1409,16 @@ describe("tool calls that wait on an answer", () => {
 				})
 				yield* send(call, id, [message("hold")])
 				const paused = yield* until(call, id, waiting(1), "no pause")
-				yield* send(call, id, [confirm(find(paused, "agent.mcp_tool_use").tool_use_id, "allow")])
+				const toolUseId = find(paused, "agent.mcp_tool_use").tool_use_id
+				yield* send(call, id, [confirm(toolUseId, "allow")])
 				yield* until(
 					call,
 					id,
 					(e) => e.filter((x) => x.type === "span.model_request_start").length >= 2,
 					"the second segment did not start",
 				)
-				const deadline = (segment: number) =>
-					new AbandonTurn({
-						session_id: SessionId.make(id),
-						turn: 1,
-						segment,
-						error_type: "model_request_timeout",
-						message: "Model request timed out.",
-					})
-				expect((yield* Effect.orDie(sessions.send(deadline(1)))).events).toEqual([])
+				const duplicate = yield* send(call, id, [confirm(toolUseId, "deny")])
+				expect(duplicate.status).toBe(409)
 				release()
 				const all = yield* until(call, id, ended, "turn did not end")
 				expect(all.some((e) => e.type === "session.error")).toBe(false)
@@ -1885,26 +1874,24 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
-	it("refuses custom harness selection while the deployment has no registration", async () => {
+	it("refuses unsupported harness selection on agent creation", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
 				const result = yield* call("POST", "/v1/agents", {
-					name: "Custom research",
-					harness: "custom",
+					name: "Unsupported research",
+					harness: "unsupported",
 					model: "research-v1",
 				})
 				expect(result.status).toBe(400)
-				expect(JSON.stringify(result.body)).toContain("The custom harness is not configured")
 			}),
 		)
 	})
 
 	it("keys agent creation by its resolved harness and canonical tool schema", async () => {
-		const sent: Array<string | undefined> = []
+		const fingerprints: Array<string | undefined> = []
 		await world(
 			(call) =>
 				Effect.gen(function* () {
-					const digest = yield* Digest.Digest
 					const key = { "idempotency-key": "agent-default-1" }
 					const named = { name: "Researcher", model: "anthropic/claude-sonnet-5-5" }
 					const created = yield* call("POST", "/v1/agents", named, key)
@@ -1913,20 +1900,15 @@ describe("custom tools", () => {
 					expect([empty.status, empty.body]).toEqual([created.status, created.body])
 					const explicitPi = yield* call("POST", "/v1/agents", { ...named, harness: "pi" }, key)
 					expect([explicitPi.status, explicitPi.body]).toEqual([created.status, created.body])
-					const canonical = yield* idempotentCommandId(digest, "create-agent", [
-						"create",
-						"agent",
-						String(created.body.id),
-						'{"description":null,"harness":"pi","model":{"id":"anthropic/claude-sonnet-5-5"},"name":"Researcher","system":null}',
-					])
-					expect(sent).toEqual([canonical, canonical, canonical])
-					const differentHarness = yield* call(
+					expect(fingerprints).toHaveLength(3)
+					expect(new Set(fingerprints).size).toBe(1)
+					const differentModel = yield* call(
 						"POST",
 						"/v1/agents",
-						{ ...named, harness: "opencode" },
+						{ ...named, model: "gpt-4o-mini" },
 						key,
 					)
-					expect(differentHarness.status).toBe(409)
+					expect(differentModel.status).toBe(409)
 
 					const other = { "idempotency-key": "ordered-1" }
 					const withTool = (input_schema: unknown) =>
@@ -1948,13 +1930,21 @@ describe("custom tools", () => {
 				}),
 			(make) =>
 				Effect.gen(function* () {
-					const real = yield* CreateAgentDecision
+					const real = yield* TenantClient
 					return yield* make.pipe(
-						Effect.provideService(CreateAgentDecision, {
+						Effect.provideService(TenantClient, {
 							...real,
-							send: (command, options) => {
-								sent.push(options?.commandId)
-								return real.send(command, options)
+							forTenant: (tenantId) => {
+								const stub = real.forTenant(tenantId)
+								return {
+									...stub,
+									createAgentV2: (input) => {
+										if (fingerprints.length < 3) {
+											fingerprints.push(input.idempotency_fingerprint)
+										}
+										return stub.createAgentV2(input)
+									},
+								}
 							},
 						}),
 					)
@@ -1969,36 +1959,41 @@ describe("custom tools", () => {
 		await world(
 			(call) =>
 				Effect.gen(function* () {
-					const updateAgent = yield* UpdateAgentDecision
+					const tenants = yield* TenantClient
+					const tenant = tenants.forTenant(DEFAULT_WORKSPACE_ID)
 					const created = yield* call("POST", "/v1/agents", {
 						name: "Operator",
 						model: "gpt-4o-mini",
 						mcp_servers: [DOCS],
 					})
 					const id = AgentId.make(created.body.id)
-					const configuration = {
+					const baseUpdate = {
+						id,
 						name: "Operator",
-						metadata: "{}",
 						harness: "pi",
-						model: { id: "gpt-4o-mini" },
-						system: null,
-						description: null,
+						replies_only: false,
+						model_id: "gpt-4o-mini",
+						provider_credential_id: "",
+						model_effort: "",
+						has_system: false,
+						system: "",
+						has_description: false,
+						description: "",
 						tools: "[]",
+						skills: "[]",
+						skill_history: "[]",
+						subagents: "",
+						metadata_json: "{}",
 					} as const
 					const dropDocs = (expected_version: number) =>
-						updateAgent
-							.send(
-								new UpdateAgent({
-									agent_id: id,
-									expected_version,
-									next_version_id: AgentVersionId.make(`aver_beside_${expected_version}`),
-									configuration: {
-										...configuration,
-										mcp_servers: encodeMcpServers([OTHER as never]) ?? "",
-									},
-								}),
-							)
-							.pipe(Effect.orDie, Effect.asVoid)
+						tenant
+							.updateAgentV2({
+								...baseUpdate,
+								expected_version,
+								version_id: `aver_beside_${expected_version}`,
+								mcp_servers: encodeMcpServers([OTHER as never]) ?? "[]",
+							})
+							.pipe(Effect.asVoid)
 
 					beside = dropDocs(1)
 					const ahead = yield* call("POST", `/v1/agents/${id}`, {
@@ -2009,19 +2004,14 @@ describe("custom tools", () => {
 					const now = yield* call("GET", `/v1/agents/${id}`)
 					expect([now.body.version, now.body.tools]).toEqual([2, []])
 
-					beside = updateAgent
-						.send(
-							new UpdateAgent({
-								agent_id: id,
-								expected_version: 2,
-								next_version_id: AgentVersionId.make("aver_beside_2"),
-								configuration: {
-									...configuration,
-									mcp_servers: encodeMcpServers([DOCS as never]) ?? "",
-								},
-							}),
-						)
-						.pipe(Effect.orDie, Effect.asVoid)
+					beside = tenant
+						.updateAgentV2({
+							...baseUpdate,
+							expected_version: 2,
+							version_id: "aver_beside_2",
+							mcp_servers: encodeMcpServers([DOCS as never]) ?? "[]",
+						})
+						.pipe(Effect.asVoid)
 					const left = yield* call("POST", `/v1/agents/${id}`, {
 						version: 2,
 						tools: [{ type: "mcp_toolset", mcp_server_name: "other" }],
@@ -2032,16 +2022,22 @@ describe("custom tools", () => {
 				}),
 			(make) =>
 				Effect.gen(function* () {
-					const real = yield* Agent
+					const real = yield* TenantClient
 					return yield* make.pipe(
-						Effect.provideService(Agent, {
+						Effect.provideService(TenantClient, {
 							...real,
-							get: (id) =>
-								Effect.tap(real.get(id), () => {
-									const commit = beside
-									beside = Effect.void
-									return commit
-								}),
+							forTenant: (tenantId) => {
+								const stub = real.forTenant(tenantId)
+								return {
+									...stub,
+									getAgentV2: (id) =>
+										Effect.tap(stub.getAgentV2(id), () => {
+											const commit = beside
+											beside = Effect.void
+											return commit
+										}),
+								}
+							},
 						}),
 					)
 				}),
@@ -2130,7 +2126,7 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
-	it("preserves subagents when changing a Pi Session's model and refuses switching its harness", async () => {
+	it("preserves subagents when changing a Pi Session's model and refuses unsupported harnesses", async () => {
 		await world((call, harness) =>
 			Effect.gen(function* () {
 				const env = yield* call("POST", "/v1/environments", { name: "Env" })
@@ -2156,15 +2152,10 @@ describe("custom tools", () => {
 					body: { runtime: { harness: "pi", model: { id: "gpt-4o" } } },
 				})
 				const refused = yield* call("POST", `/v1/sessions/${id}/runtime`, {
-					harness: "codex",
-					model: "gpt-5.4",
+					harness: "unsupported",
+					model: "gpt-4o",
 				})
-				expect(refused).toMatchObject({
-					status: 409,
-					body: {
-						error: { message: "This Session uses subagents, which require the Pi harness." },
-					},
-				})
+				expect(refused.status).toBe(400)
 				const current = yield* call("GET", `/v1/sessions/${id}`)
 				expect(current.status).toBe(200)
 				expect(current.body.runtime).toEqual(selected.body.runtime)
@@ -2219,14 +2210,6 @@ describe("custom tools", () => {
 						expect(result.status).toBe(400)
 						expect(JSON.stringify(result.body)).toContain(text)
 					})
-				yield* refused(
-					{
-						harness: "opencode",
-						model: "anthropic/claude-sonnet-5-5",
-						subagents: { max_concurrent: 1 },
-					},
-					"pi harness",
-				)
 				yield* refused({ replies_only: true, subagents: { max_concurrent: 1 } }, "replies_only")
 				yield* refused(
 					{ subagents: { max_concurrent: 1, agents: [{ agent_id: connected.body.id }] } },
@@ -2284,7 +2267,7 @@ describe("custom tools", () => {
 				})
 				expect(moved.body.subagents).toEqual({ max_concurrent: 1 })
 				const away = yield* call("POST", `/v1/agents/${lead.body.id}`, {
-					harness: "opencode",
+					harness: "unsupported",
 					model: "anthropic/claude-sonnet-5-5",
 				})
 				expect(away.status).toBe(400)

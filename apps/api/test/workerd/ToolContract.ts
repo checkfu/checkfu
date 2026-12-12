@@ -1,6 +1,6 @@
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type * as Schema from "effect/Schema"
-import type { Step } from "./HarnessProductJourney.ts"
+import type { Step } from "./HarnessProductProviders.ts"
 
 export type Route = "load" | "call" | "declared"
 export type UnavailableNotice = "namespace" | "description" | "finder"
@@ -19,28 +19,6 @@ export const harnessTable: Record<
 	}
 > = {
 	pi: { shard: "core", route: "load", unavailable: "namespace", convertsArguments: true },
-	opencode: { shard: "core", route: "call", unavailable: "description" },
-	deepseek: { shard: "core", route: "call", unavailable: "description" },
-	custom: { shard: "core", route: "call", unavailable: "description", argumentLimit: 16_384 },
-	codex: { shard: "native-a", route: "call", unavailable: "description", argumentLimit: 16_384 },
-	"claude-code": {
-		shard: "native-a",
-		route: "call",
-		unavailable: "description",
-		argumentLimit: 16_384,
-	},
-	antigravity: {
-		shard: "native-b",
-		route: "call",
-		unavailable: "description",
-		argumentLimit: 16_384,
-	},
-	"grok-build": {
-		shard: "native-b",
-		route: "declared",
-		unavailable: "finder",
-		argumentLimit: 16_384,
-	},
 }
 
 // Native harnesses include their built-in workspace tools and preset prompt (~65-100 KiB),

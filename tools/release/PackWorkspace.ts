@@ -30,7 +30,12 @@ interface WorkspacePackageSpec {
 export const WORKSPACE_PACKAGE_SPECS: ReadonlyArray<WorkspacePackageSpec> = [
 	// TypeScript 7.0.2 can reorder the SDK’s declared HTTP unions between builds.
 	{ dir: "packages/sdk", rootDir: "src", include: ["src"], compiler: "tsrs" },
-	{ dir: "packages/snapshots", rootDir: "src", include: ["src"] },
+	{
+		dir: "packages/pi",
+		rootDir: "src",
+		include: ["src"],
+		extraAssets: ["container", ".dockerignore"],
+	},
 	{ dir: "packages/ui", rootDir: "src", include: ["src"] },
 	{ dir: "packages/authoring", rootDir: "src", include: ["src"] },
 	{ dir: "apps/mcp", rootDir: "src", include: ["src"] },
@@ -38,10 +43,9 @@ export const WORKSPACE_PACKAGE_SPECS: ReadonlyArray<WorkspacePackageSpec> = [
 	{
 		dir: "apps/api",
 		rootDir: ".",
-		include: ["src", "persisted", "test/persisted"],
+		include: ["src"],
 		extraAssets: ["public"],
 		extraExports: {
-			"./persisted/*": "./persisted/*.ts",
 			"./public/*": "./public/*",
 		},
 	},

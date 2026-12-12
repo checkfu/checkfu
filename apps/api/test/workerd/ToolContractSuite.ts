@@ -5,8 +5,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { removeCrashedRuntimes } from "./CrashedRuntimes.ts"
-import { addJourneys, productModels } from "./HarnessProductJourney.ts"
-import { startProductProviders } from "./HarnessProductProviders.ts"
+import { addJourneys, productModels, startProductProviders } from "./HarnessProductProviders.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startScriptedMcpServer } from "./ScriptedMcpServer.ts"
 import type { ScriptedMcpServer } from "./ScriptedMcpServer.ts"
@@ -45,8 +44,7 @@ const declaredTools = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ tools: Schema.optionalKey(Schema.Array(Schema.Unknown)) })),
 )
 
-const checksRecoveryReceipts = (harness: AgentHarness) =>
-	harness === "deepseek" || harness === "opencode"
+const checksRecoveryReceipts = (_harness: AgentHarness) => false
 
 const contractTest = (
 	harness: AgentHarness,
@@ -65,6 +63,12 @@ const managedEchoCalls = (harness: AgentHarness) =>
 
 export const contractSuite = (shard: ContractShard) => {
 	const harnesses = AGENT_HARNESSES.filter((harness) => harnessTable[harness].shard === shard)
+	if (harnesses.length === 0) {
+		it(`has no harnesses assigned to shard ${shard}`, { tags: ["acceptance"] }, () => {
+			expect(harnesses).toEqual([])
+		})
+		return
+	}
 	addJourneys(contractJourneys(harnesses))
 
 	type Providers = Awaited<ReturnType<typeof startProductProviders>>
@@ -73,17 +77,7 @@ export const contractSuite = (shard: ContractShard) => {
 	const startedStages = new Set<string>()
 
 	const start = async (stage?: string) => {
-		const started = await startAlchemyDev(
-			providers.openAI.baseUrl,
-			providers.openAI.baseUrl,
-			stage,
-			{
-				anthropicBaseUrl: providers.provider.baseUrl,
-				deepSeekBaseUrl: providers.provider.baseUrl,
-				openRouterBaseUrl: providers.provider.baseUrl,
-				customHarness: providers.custom.registration,
-			},
-		)
+		const started = await startAlchemyDev(providers.openAI.baseUrl, providers.openAI.baseUrl, stage)
 		startedStages.add(started.stage)
 		return started
 	}
@@ -98,11 +92,7 @@ export const contractSuite = (shard: ContractShard) => {
 			await worker?.stop()
 			await removeCrashedRuntimes(startedStages)
 		} finally {
-			await Promise.all([
-				providers?.openAI.close(),
-				providers?.provider.close(),
-				providers?.custom.close(),
-			])
+			await providers?.openAI.close()
 		}
 	}, 120_000)
 
@@ -293,21 +283,10 @@ export const contractSuite = (shard: ContractShard) => {
 		}
 	}
 
-	const modelRequests = (harness: AgentHarness, prompt: string) => {
-		if (harness === "pi" || harness === "codex") {
-			return providers.openAI.requests
-				.filter(({ userTexts }) => userTexts.some((text) => text.includes(prompt)))
-				.map(({ bytes, body }) => ({ bytes, text: JSON.stringify(body) }))
-		}
-		if (harness === "custom") {
-			return providers.custom.calls
-				.filter(({ input }) => input === prompt)
-				.map((call) => ({ bytes: providers.custom.bytes(call), text: JSON.stringify(call) }))
-		}
-		return providers.provider.calls
-			.filter(({ body }) => body.includes(prompt))
-			.map(({ body }) => ({ bytes: Buffer.byteLength(body), text: body }))
-	}
+	const modelRequests = (_harness: AgentHarness, prompt: string) =>
+		providers.openAI.requests
+			.filter(({ userTexts }) => userTexts.some((text) => text.includes(prompt)))
+			.map(({ bytes, body }) => ({ bytes, text: JSON.stringify(body) }))
 
 	const waitForIdleEvent = async (sessionId: string, afterSeq = 0, timeout = 240_000) => {
 		const { apiJson } = helpers()
@@ -545,47 +524,8 @@ export const contractSuite = (shard: ContractShard) => {
 				replyOf("large-no-codemode"),
 			)
 			expect(calls("large")).toEqual([{ name: largeTargets.free, arguments: { text: "plain" } }])
-			if (harness === "antigravity") {
-				const seen = modelRequests(harness, promptOf("large-no-codemode", harness)).map(
-					({ text }) => text,
-				)
-				expect(seen[0]).toContain("mcp__contract_large__inventory_499")
-				expect(seen[0]).not.toContain("mcp_checkfu_codemode")
-				expect(
-					seen.some(
-						(text) => text.includes("inputSchema") && text.includes("schema://checkfu/tools/"),
-					),
-				).toBe(true)
-				expect(events.filter(({ type }) => type === "agent.mcp_tool_use")).toMatchObject([
-					{ name: largeTargets.free, mcp_server_name: serverName("large") },
-				])
-			}
 		},
 		"long-script": async (harness) => {
-			if (harness === "custom") {
-				const opened = await open(harness, "long-script")
-				try {
-					await send(opened.session, userMessage(promptOf("long-script", harness)))
-					await vi.waitFor(
-						async () => {
-							const events = await helpers().listAllEvents(opened.session)
-							expect(
-								events.some(
-									(event) =>
-										event.type === "session.error" &&
-										JSON.stringify(event).includes("custom_harness_response_invalid"),
-								),
-								story(events),
-							).toBe(true)
-						},
-						{ timeout: 240_000, interval: 250 },
-					)
-					expect(opened.calls("small")).toEqual([])
-				} finally {
-					await opened.close()
-				}
-				return
-			}
 			const { events, calls } = await runTurn(harness, "long-script")
 			expect(finalReply(events), story(events)).toBe(replyOf("long-script"))
 			const limit = harnessTable[harness].argumentLimit

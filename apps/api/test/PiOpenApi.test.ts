@@ -17,10 +17,10 @@ import {
 	loadToolSurface,
 	runPiDurableTurn,
 	scriptOutputEnv,
-} from "@checkfu/harnesses/testing/pi"
-import { makeSessionMcp, vaultsOver } from "@checkfu/harnesses/mcp"
-import { MAX_API_RESPONSE_BYTES } from "@checkfu/harnesses/openapi"
-import type { ApiRequest } from "@checkfu/harnesses/openapi"
+} from "@checkfu/pi/testing/pi"
+import { makeSessionMcp, vaultsOver } from "@checkfu/pi/mcp"
+import { MAX_API_RESPONSE_BYTES } from "@checkfu/pi/openapi"
+import type { ApiRequest } from "@checkfu/pi/openapi"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"

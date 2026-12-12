@@ -1,10 +1,4 @@
-import { MAX_SETTLEMENT_BUDGETS, SessionUsage } from "@checkfu/domain/Usage"
-import {
-	Harness,
-	MarkSessionModelSpendBlocked,
-	Session,
-	SessionId as DomainSessionId,
-} from "@checkfu/domain/Session"
+import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { BudgetId as DomainBudgetId } from "@checkfu/domain/Budgets"
 import type { BudgetWindowKind } from "@checkfu/domain/Budgets"
 import { AgentId, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -14,6 +8,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as SqlClient from "effect/sql/SqlClient"
+import { SessionClient } from "../Session/SessionClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { computeBudgetPeriodKey, computeCalendarPeriodOrder } from "../Tenant/TenantStore.ts"
 
@@ -444,19 +439,21 @@ export const enforceRunawaySpendAbort = (input: {
 	readonly workspaceId: WorkspaceId
 	readonly agentId: string
 	readonly nowMs: number
+	readonly onAbort?: (sessionId: SessionId, turn: number) => Effect.Effect<void>
 }) =>
 	Effect.gen(function* () {
-		const sessions = yield* Session
-		const usage = yield* SessionUsage
-		const domainSessionId = DomainSessionId.make(input.sessionId)
-		const sessionState = yield* sessions.get(domainSessionId)
-		if (sessionState._tag !== "Running") {
+		const sessionClient = Option.getOrUndefined(yield* Effect.serviceOption(SessionClient))
+		if (sessionClient === undefined) {
 			return false
 		}
-		const usageState = yield* usage.get(domainSessionId)
+		const stub = sessionClient.forSession(input.sessionId)
+		const state = yield* stub.getState()
+		if (state.status !== "running") {
+			return false
+		}
 		const runawaySession = shouldAbortRunawaySpend(
-			usageState.known_cost_micro_usd,
-			sessionState.model_spend_limit_micro_usd,
+			state.spend.settledMicroUsd,
+			state.spend.limitMicroUsd,
 		)
 		const runawayBudget = runawaySession
 			? true
@@ -469,20 +466,10 @@ export const enforceRunawaySpendAbort = (input: {
 		if (!runawayBudget) {
 			return false
 		}
-		yield* sessions
-			.send(
-				new MarkSessionModelSpendBlocked({
-					session_id: domainSessionId,
-					turn: sessionState.turn,
-					reason: "budget_reached",
-				}),
-			)
-			.pipe(Effect.ignore)
-		const harness = Option.getOrUndefined(yield* Effect.serviceOption(Harness))
-		if (harness !== undefined) {
-			yield* harness
-				.interrupt({ session_id: domainSessionId, turn: sessionState.turn })
-				.pipe(Effect.ignore)
+		yield* stub.receiveTenantBudgetStop().pipe(Effect.ignore)
+		yield* stub.patchDetails({ model_spend_stop: "budget_reached" }).pipe(Effect.ignore)
+		if (input.onAbort !== undefined) {
+			yield* input.onAbort(input.sessionId, state.turn).pipe(Effect.ignore)
 		}
 		return true
 	}).pipe(Effect.orElseSucceed(() => false))
