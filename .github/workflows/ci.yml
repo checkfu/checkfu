@@ -287,6 +287,9 @@ jobs:
           - name: prompt-cache
             cmd: bun run --cwd apps/api test:workerd test/workerd/PromptCache.workerd.ts
             machineImages: "false"
+          - name: outbox-crash
+            cmd: bun run --cwd apps/api test:workerd test/workerd/OutboxCrash.workerd.ts
+            machineImages: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

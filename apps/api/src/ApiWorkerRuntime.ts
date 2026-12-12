@@ -172,6 +172,7 @@ const WorkflowCodeLive = AutomationCodeLive.pipe(Layer.provide(TenantClientLive)
 const SessionClientRuntimeLive = SessionClientLive.pipe(
 	Layer.provide(
 		SessionDOLive.pipe(
+			Layer.provide(TenantClientLive),
 			Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 			Layer.provide(PlacedObjectHost),
 		),

@@ -325,6 +325,12 @@ export const webhookFanoutFixture = {
 	worker: "FanoutTestWorker",
 }
 
+export const outboxCrashFixture = {
+	config: "apps/api/test/workerd/OutboxCrashFixture.stack.ts",
+	stack: "OutboxCrashFixture",
+	worker: "OutboxCrashWorker",
+}
+
 const dockerStartupLimitMs = 15_000
 const dockerAttemptLimitMs = 2000
 const dockerRetryDelayMs = 250

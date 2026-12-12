@@ -2,10 +2,13 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type {
 	ContainerRebuildSeed,
 	JournalStepSummary,
@@ -13,9 +16,14 @@ import type {
 	SessionCoreState,
 	SessionTransitionResult,
 } from "./SessionState.ts"
-import { makeSessionStore } from "./SessionStore.ts"
+import {
+	decodeSessionStatusSyncOutboxPayload,
+	decodeSessionUsageSettlementOutboxPayload,
+	makeSessionStore,
+} from "./SessionStore.ts"
 import type {
 	ChildSessionRecord,
+	OutboxFlushResult,
 	SessionDetailsRecord,
 	SessionEventPage,
 	SessionEventRow,
@@ -23,6 +31,7 @@ import type {
 	SessionMeta,
 	SessionModelRequestPageItem,
 	SessionModelRequestRecord,
+	SessionOutboxItem,
 	SessionOutputRecord,
 	SessionStore,
 	SessionToolConfirmationRecord,
@@ -30,7 +39,10 @@ import type {
 } from "./SessionStore.ts"
 
 const RECOVERY_JOB_KIND = "session_recovery_tick"
+const OUTBOX_FLUSH_JOB_ID = "session:tenant-outbox-flush"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
+const OUTBOX_INITIAL_DELAY_MS = 1000
+const OUTBOX_RETRY_DELAY_MS = 5000
 
 export type SessionObjectShape = {
 	readonly init: (input: {
@@ -164,6 +176,8 @@ export type SessionObjectShape = {
 		| { readonly status: "reused"; readonly result_json: string }
 		| { readonly status: "conflict" }
 	>
+	readonly flushTenantOutbox: () => Effect.Effect<OutboxFlushResult>
+	readonly pendingOutboxCount: () => Effect.Effect<number>
 	readonly erase: () => Effect.Effect<void>
 }
 
@@ -176,9 +190,10 @@ export const SessionDOLive = SessionDO.make(
 		Effect.gen(function* () {
 			const state = yield* Cloudflare.DurableObjectState
 			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
-			return { state, bucket }
+			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+			return { state, bucket, tenants }
 		}),
-		({ state, bucket }) =>
+		({ state, bucket, tenants }) =>
 			Effect.gen(function* () {
 				const runtime = yield* RuntimeContext
 				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
@@ -192,6 +207,7 @@ export const SessionDOLive = SessionDO.make(
 
 				let storeInstance: SessionStore | undefined
 				let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
+				let outboxAlarmArmed = false
 
 				const store = () =>
 					(storeInstance ??= makeSessionStore(sql, {
@@ -218,15 +234,100 @@ export const SessionDOLive = SessionDO.make(
 						deleteAlarm: () => storage.deleteAlarm(),
 					}))
 
+				const scheduleOutboxFlush = async (nowMs: number, delayMs = OUTBOX_INITIAL_DELAY_MS) => {
+					if (outboxAlarmArmed && delayMs === OUTBOX_INITIAL_DELAY_MS) {
+						return
+					}
+					await alarms().schedule({
+						jobId: OUTBOX_FLUSH_JOB_ID,
+						kind: OUTBOX_JOB_KIND,
+						dueAt: nowMs + delayMs,
+						policy: "retry",
+					})
+					outboxAlarmArmed = true
+				}
+
+				const deliverOutboxItem = async (
+					tenantClient: TenantClientService,
+					item: SessionOutboxItem,
+				): Promise<void> => {
+					if (item.kind === "usage_settlement") {
+						const payload = decodeSessionUsageSettlementOutboxPayload(item.payloadJson)
+						await runWith(
+							tenantClient.forTenant(payload.workspaceId).recordUsageLedgerRow({
+								id: payload.requestId,
+								workspace_id: payload.workspaceId,
+								session_id: payload.sessionId,
+								agent_id: payload.agentId,
+								model: payload.model,
+								input_tokens: payload.inputTokens,
+								output_tokens: payload.outputTokens,
+								total_tokens: payload.totalTokens,
+								cost_micro_usd: payload.costMicroUsd ?? 0,
+								occurred_at_ms: payload.settledAt,
+							}),
+						)
+						return
+					}
+					const payload = decodeSessionStatusSyncOutboxPayload(item.payloadJson)
+					await runWith(
+						tenantClient.forTenant(payload.workspaceId).recordListingRows(
+							[
+								{
+									kind: "session",
+									id: payload.sessionId,
+									workspace_id: payload.workspaceId,
+									created_at: payload.syncedAt,
+									agent_id: null,
+									status: payload.status === "terminated" ? 1 : 0,
+									resource_created_at: null,
+									resource_name_search: null,
+									resource_name_version: null,
+									session_agent_version: null,
+									session_title_search: null,
+									file_name_search: null,
+									file_session_id: null,
+									deployment_id: null,
+									run_trigger: null,
+									run_has_error: null,
+									run_status: null,
+									session_status: payload.status,
+									session_status_seq: payload.syncedAt,
+									session_requires_action: null,
+								},
+							],
+							[],
+						),
+					)
+				}
+
+				const drainTenantOutbox = async (nowMs: number): Promise<OutboxFlushResult> => {
+					const currentStore = store()
+					if (tenants === undefined) {
+						return {
+							attempted: 0,
+							flushed: 0,
+							failed: 0,
+							stuck: 0,
+							remaining: currentStore.countPendingOutbox(),
+							maxLagMs: 0,
+						}
+					}
+					return currentStore.flushTenantOutbox((item) => deliverOutboxItem(tenants, item), nowMs)
+				}
+
 				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.promise(async () => {
-							const currentStore = store()
 							const currentAlarms = alarms()
 							await currentAlarms.runDue(nowMs, {
 								[RECOVERY_JOB_KIND]: async () => undefined,
 								[OUTBOX_JOB_KIND]: async () => {
-									await currentStore.flushTenantOutbox(async () => undefined, nowMs)
+									outboxAlarmArmed = false
+									const report = await drainTenantOutbox(nowMs)
+									if (report.remaining > 0) {
+										await scheduleOutboxFlush(nowMs, OUTBOX_RETRY_DELAY_MS)
+									}
 								},
 							})
 						}),
@@ -237,7 +338,17 @@ export const SessionDOLive = SessionDO.make(
 					init: (input) => Effect.sync(() => store().initSession(input)),
 					getMeta: () => Effect.sync(() => store().getMeta()),
 					getState: () => Effect.sync(() => store().getState()),
-					applyAction: (action) => Effect.sync(() => store().applyAction(action)),
+					applyAction: (action) =>
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							Effect.promise(async () => {
+								const currentStore = store()
+								const result = currentStore.applyAction(action)
+								if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+									await scheduleOutboxFlush(nowMs)
+								}
+								return result
+							}),
+						),
 					appendEvent: (input) => Effect.promise(() => store().appendEvent(input)),
 					listEvents: (options) => Effect.sync(() => store().listEvents(options)),
 					getLatestSeq: () => Effect.sync(() => store().getLatestSeq()),
@@ -265,13 +376,29 @@ export const SessionDOLive = SessionDO.make(
 					getSessionOutputs: (turn) => Effect.sync(() => store().getSessionOutputs(turn)),
 					listSessionOutputs: (options) => Effect.sync(() => store().listSessionOutputs(options)),
 					beginModelRequest: (input) => Effect.sync(() => store().beginModelRequest(input)),
-					settleModelRequest: (input) => Effect.sync(() => store().settleModelRequest(input)),
+					settleModelRequest: (input) =>
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							Effect.promise(async () => {
+								const currentStore = store()
+								const result = currentStore.settleModelRequest(input)
+								if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+									await scheduleOutboxFlush(nowMs)
+								}
+								return result
+							}),
+						),
 					getModelRequest: (requestId) => Effect.sync(() => store().getModelRequest(requestId)),
 					listModelRequests: (options) => Effect.sync(() => store().listModelRequests(options)),
 					getUsageSummary: () => Effect.sync(() => store().getUsageSummary()),
 					claimIdempotency: (input) => Effect.sync(() => store().claimIdempotency(input)),
+					flushTenantOutbox: () =>
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							Effect.promise(() => drainTenantOutbox(nowMs)),
+						),
+					pendingOutboxCount: () => Effect.sync(() => store().countPendingOutbox()),
 					erase: () =>
 						Effect.promise(async () => {
+							outboxAlarmArmed = false
 							store().eraseAll()
 							await storage.deleteAlarm()
 						}),
