@@ -519,13 +519,7 @@ it(
 		expect(sdk.version).toBe(sdkVersion)
 		expect(sdk.engines.node).toBe(">=22.0.0")
 		expect(Object.keys(sdk.exports)).toEqual(
-			expect.arrayContaining([
-				".",
-				"./effect",
-				"./Api",
-				"./MachineCredentialEnv",
-				"./CustomHarness",
-			]),
+			expect.arrayContaining([".", "./effect", "./Api", "./MachineCredentialEnv", "./ModelEffort"]),
 		)
 		expect(Object.keys(sdk.exports).some((key) => key.includes("*"))).toBe(false)
 		expect(sdk.exports["./openapi.json"]).toBe("./openapi.json")
@@ -604,41 +598,14 @@ if (!MACHINE_ENV_NAME.test("DEPLOY_TOKEN") || !isReservedMachineEnv("PATH")) {
 				"--input-type=module",
 				"--eval",
 				`import assert from "node:assert/strict"
-import { CUSTOM_HARNESS_STREAM_TYPE, CustomHarnessRequest, CustomHarnessResponse, CustomHarnessStreamFrame } from "@checkfu/sdk/CustomHarness"
 import { AgentEffort } from "@checkfu/sdk/ModelEffort"
 import { AgentEffort as AgentModelEffort } from "@checkfu/sdk/Schemas"
 import { decodeUnknownSync } from "effect/Schema"
 
-const request = {
-	version: 1,
-	session_id: "sess_first",
-	operation_id: "turn:1",
-	step: 1,
-	model: "example-model",
-	system: null,
-	input: "Save the report.",
-	history: [],
-	tools: [],
-	tool_results: [],
-}
-const decodeRequest = decodeUnknownSync(CustomHarnessRequest)
-assert.deepEqual(decodeRequest(request), request)
-const otherSession = { ...request, session_id: "sess_second" }
-assert.deepEqual(decodeRequest(otherSession), otherSession)
 assert.equal(AgentEffort, AgentModelEffort)
-const withEffort = { ...request, effort: "xhigh" }
-assert.deepEqual(decodeRequest(withEffort), withEffort)
-assert.throws(() => decodeRequest({ ...request, effort: "unsupported" }))
-const decodeResponse = decodeUnknownSync(CustomHarnessResponse)
-const reply = { version: 1, type: "reply", text: "Saved." }
-const call = { version: 1, type: "tool_call", id: "save", name: "write", arguments: {} }
-assert.deepEqual(decodeResponse(reply), reply)
-assert.deepEqual(decodeResponse(call), call)
-assert.equal(CUSTOM_HARNESS_STREAM_TYPE, "application/x-ndjson")
-const decodeFrame = decodeUnknownSync(CustomHarnessStreamFrame)
-const delta = { version: 1, type: "text_delta", text: "Saved." }
-assert.deepEqual(decodeFrame(delta), delta)
-assert.deepEqual(decodeFrame(reply), reply)`,
+const decodeEffort = decodeUnknownSync(AgentEffort)
+assert.equal(decodeEffort("xhigh"), "xhigh")
+assert.throws(() => decodeEffort("unsupported"))`,
 			],
 			{ cwd: consumer, env: env(), timeout: 10_000 },
 		)

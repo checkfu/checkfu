@@ -12,7 +12,6 @@
 		"./client": "./src/Checkfu.ts",
 		"./api": "./src/Api.ts",
 		"./Api": "./src/Api.ts",
-		"./CustomHarness": "./src/CustomHarness.ts",
 		"./ChannelBridge": "./src/ChannelBridge.ts",
 		"./ModelEffort": "./src/ModelEffort.ts",
 		"./Schemas": "./src/Schemas.ts",

@@ -430,7 +430,6 @@ export const waitForDocker = async (
 interface WorkerdDevOptions {
 	readonly compatibleGatewayBaseUrl?: string
 	readonly anthropicBaseUrl?: string
-	readonly customHarness?: { readonly url: string; readonly token: string }
 	readonly deepSeekBaseUrl?: string
 	readonly openRouterBaseUrl?: string
 	readonly cloudflareDecisionGateway?: { readonly account: string; readonly gateway: string }
@@ -531,12 +530,6 @@ const startAlchemyDevOnce = async (
 				`CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET=${TEST_CUSTOM_HEADER_SECRET}`,
 				`CHECKFU_PROVIDERS='${customProvidersJson}'`,
 				...(options?.canonicalOpenAI === true ? [] : [`CHECKFU_OPENAI_BASE_URL=${openAIBaseUrl}`]),
-				...(options?.customHarness === undefined
-					? []
-					: [
-							`CHECKFU_CUSTOM_HARNESS_URL=${options.customHarness.url}`,
-							`CHECKFU_CUSTOM_HARNESS_TOKEN=${options.customHarness.token}`,
-						]),
 				...(options?.anthropicBaseUrl === undefined
 					? []
 					: [`CHECKFU_ANTHROPIC_BASE_URL=${options.anthropicBaseUrl}`]),
@@ -573,10 +566,6 @@ const startAlchemyDevOnce = async (
 	delete childEnv.ANTHROPIC_API_KEY
 	delete childEnv.DEEPSEEK_API_KEY
 	delete childEnv.CHECKFU_DEEPSEEK_BASE_URL
-	delete childEnv.CHECKFU_CUSTOM_HARNESS_URL
-	delete childEnv.CHECKFU_CUSTOM_HARNESS_TOKEN
-	delete childEnv.CHECKFU_CUSTOM_HARNESS_ENABLED
-	delete childEnv.CHECKFU_CUSTOM_HARNESS_LOCAL
 	delete childEnv.OPENROUTER_API_KEY
 	delete childEnv.CLOUDFLARE_AI_API_KEY
 	delete childEnv.CLOUDFLARE_API_KEY

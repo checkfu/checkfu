@@ -14939,7 +14939,6 @@
 			"./BoundedBody": "./src/BoundedBody.ts",
 			"./ChannelBridge": "./src/ChannelBridge.ts",
 			"./client": "./src/Checkfu.ts",
-			"./CustomHarness": "./src/CustomHarness.ts",
 			"./effect": "./src/Effect.ts",
 			"./Errors": "./src/Errors.ts",
 			"./fetch": "./src/Fetch.ts",
@@ -16667,28 +16666,6 @@
 					"RequestMethod",
 					"RequestQuery",
 					"SessionMessagePreview"
-				]
-			},
-			"./CustomHarness": {
-				"values": [
-					"CUSTOM_HARNESS_STREAM_TYPE",
-					"CUSTOM_HARNESS_VERSION",
-					"CustomHarnessRequest",
-					"CustomHarnessResponse",
-					"CustomHarnessStreamFrame",
-					"CustomHarnessToolResult",
-					"MAX_CUSTOM_HARNESS_HISTORY_EXCHANGES",
-					"MAX_CUSTOM_HARNESS_REQUEST_BYTES",
-					"MAX_CUSTOM_HARNESS_RESPONSE_BYTES",
-					"MAX_CUSTOM_HARNESS_TOOL_ARGUMENT_LENGTH",
-					"MAX_CUSTOM_HARNESS_TOOL_CALLS",
-					"MAX_CUSTOM_HARNESS_TOOL_RESULT_LENGTH"
-				],
-				"types": [
-					"CustomHarnessRequest",
-					"CustomHarnessResponse",
-					"CustomHarnessStreamFrame",
-					"CustomHarnessToolResult"
 				]
 			},
 			"./effect": {
