@@ -1,4 +1,4 @@
-import type { Api, Model, StreamOptions } from "@earendil-works/pi-ai"
+import type { Api, AssistantMessageEvent, Model, StreamOptions } from "@earendil-works/pi-ai"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import {
 	ANTHROPIC_DEFAULT_REFUSAL_ERROR,
@@ -68,13 +68,40 @@ const expectedAnthropicRefusalMessage = (
 	return null
 }
 
+const streamErrorEvent = (model: Model<Api>, error: unknown): AssistantMessageEvent => ({
+	type: "error",
+	reason: "error",
+	error: {
+		role: "assistant",
+		content: [],
+		api: model.api,
+		provider: model.provider,
+		model: model.id,
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+		stopReason: "error",
+		errorMessage: error instanceof Error ? error.message : String(error),
+		timestamp: Date.now(),
+	},
+})
+
+type GuardedStreamStart = (
+	overrides: WrappedStreamOverrides,
+) =>
+	| ReturnType<typeof createAssistantMessageEventStream>
+	| Promise<ReturnType<typeof createAssistantMessageEventStream>>
+
 export const runOpenAIResponsesRefusalGuard = (
 	model: Model<"openai-responses">,
 	options: StreamOptions | undefined,
 	wireOptions: WireFormatOptions | undefined,
-	start: (
-		overrides: WrappedStreamOverrides,
-	) => ReturnType<typeof createAssistantMessageEventStream>,
+	start: GuardedStreamStart,
 ) => {
 	const completedRefusalTexts: Array<string> = []
 	let completedWithRefusal = false
@@ -83,7 +110,7 @@ export const runOpenAIResponsesRefusalGuard = (
 	let sawStreamError = false
 	const upstreamOnEvent = options?.onProviderStreamEvent
 	const isolation = prepareSdkHeaderIsolation("openai-responses", options, wireOptions)
-	const inner = start({
+	const overrides: WrappedStreamOverrides = {
 		fetch: resolveGuardedFetch(model, options, wireOptions, isolation.suppressedLowerNames),
 		...(isolation.headersOverride === undefined ? {} : { headers: isolation.headersOverride }),
 		onProviderStreamEvent: async (data: unknown, eventModel: Model<Api>) => {
@@ -106,10 +133,11 @@ export const runOpenAIResponsesRefusalGuard = (
 			}
 			await upstreamOnEvent?.(data, eventModel)
 		},
-	})
+	}
 	const outer = createAssistantMessageEventStream()
 	void (async () => {
 		try {
+			const inner = await start(overrides)
 			for await (const event of inner) {
 				if (event.type === "done" && completedWithRefusal && event.message.stopReason === "stop") {
 					const refusalText = finalRefusalTexts.filter((text) => text.length > 0).join("")
@@ -145,6 +173,8 @@ export const runOpenAIResponsesRefusalGuard = (
 					outer.push(event)
 				}
 			}
+		} catch (error) {
+			outer.push(streamErrorEvent(model, error))
 		} finally {
 			outer.end()
 		}
@@ -156,16 +186,14 @@ export const runAnthropicMessagesRefusalGuard = (
 	model: Model<"anthropic-messages">,
 	options: StreamOptions | undefined,
 	wireOptions: WireFormatOptions | undefined,
-	start: (
-		overrides: WrappedStreamOverrides,
-	) => ReturnType<typeof createAssistantMessageEventStream>,
+	start: GuardedStreamStart,
 ) => {
 	let sawMessageStop = false
 	let sawStreamError = false
 	let expectedRefusalErrorMessage: string | null = null
 	const upstreamOnEvent = options?.onProviderStreamEvent
 	const isolation = prepareSdkHeaderIsolation("anthropic-messages", options, wireOptions)
-	const inner = start({
+	const overrides: WrappedStreamOverrides = {
 		fetch: resolveGuardedFetch(model, options, wireOptions, isolation.suppressedLowerNames),
 		...(isolation.headersOverride === undefined ? {} : { headers: isolation.headersOverride }),
 		onProviderStreamEvent: async (data: unknown, eventModel: Model<Api>) => {
@@ -185,10 +213,11 @@ export const runAnthropicMessagesRefusalGuard = (
 			}
 			await upstreamOnEvent?.(data, eventModel)
 		},
-	})
+	}
 	const outer = createAssistantMessageEventStream()
 	void (async () => {
 		try {
+			const inner = await start(overrides)
 			for await (const event of inner) {
 				if (event.type === "error" && isRefusalAssistantMessage(event.error)) {
 					const isConfirmedRefusal =
@@ -218,6 +247,8 @@ export const runAnthropicMessagesRefusalGuard = (
 					outer.push(event)
 				}
 			}
+		} catch (error) {
+			outer.push(streamErrorEvent(model, error))
 		} finally {
 			outer.end()
 		}
@@ -229,9 +260,7 @@ export const runOpenAICompletionsRefusalGuard = (
 	model: Model<"openai-completions">,
 	options: StreamOptions | undefined,
 	wireOptions: WireFormatOptions | undefined,
-	start: (
-		overrides: WrappedStreamOverrides,
-	) => ReturnType<typeof createAssistantMessageEventStream>,
+	start: GuardedStreamStart,
 ) => {
 	const refusalChunks: Array<string> = []
 	let sawRefusalDelta = false
@@ -239,7 +268,7 @@ export const runOpenAICompletionsRefusalGuard = (
 	let sawStreamError = false
 	const upstreamOnEvent = options?.onProviderStreamEvent
 	const isolation = prepareSdkHeaderIsolation("openai-completions", options, wireOptions)
-	const inner = start({
+	const overrides: WrappedStreamOverrides = {
 		fetch: resolveGuardedFetch(model, options, wireOptions, isolation.suppressedLowerNames),
 		...(isolation.headersOverride === undefined ? {} : { headers: isolation.headersOverride }),
 		onProviderStreamEvent: async (data: unknown, eventModel: Model<Api>) => {
@@ -264,10 +293,11 @@ export const runOpenAICompletionsRefusalGuard = (
 			}
 			await upstreamOnEvent?.(data, eventModel)
 		},
-	})
+	}
 	const outer = createAssistantMessageEventStream()
 	void (async () => {
 		try {
+			const inner = await start(overrides)
 			for await (const event of inner) {
 				if (
 					event.type === "done" &&
@@ -308,6 +338,8 @@ export const runOpenAICompletionsRefusalGuard = (
 					outer.push(event)
 				}
 			}
+		} catch (error) {
+			outer.push(streamErrorEvent(model, error))
 		} finally {
 			outer.end()
 		}

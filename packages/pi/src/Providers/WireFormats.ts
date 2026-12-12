@@ -1,7 +1,4 @@
 import type { ProviderStreams } from "@earendil-works/pi-ai"
-import * as anthropicMessages from "@earendil-works/pi-ai/api/anthropic-messages"
-import * as openAICompletions from "@earendil-works/pi-ai/api/openai-completions"
-import * as openAIResponses from "@earendil-works/pi-ai/api/openai-responses"
 import { hasApi } from "@earendil-works/pi-ai/models"
 import { orderedResponsesToolContent } from "./ResponsesToolContent.ts"
 import type { WireFormat } from "./Types.ts"
@@ -15,6 +12,10 @@ import type { WireFormatOptions } from "./WireTransport.ts"
 
 export type { WireFormatOptions }
 
+const loadAnthropicMessages = () => import("@earendil-works/pi-ai/api/anthropic-messages")
+const loadOpenAIResponses = () => import("@earendil-works/pi-ai/api/openai-responses")
+const loadOpenAICompletions = () => import("@earendil-works/pi-ai/api/openai-completions")
+
 const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderStreams => ({
 	stream: (model, context, options) => {
 		if (!hasApi(model, "anthropic-messages")) {
@@ -24,9 +25,10 @@ const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderS
 		if (endpointError !== null) {
 			return rejectedStream(model, endpointError)
 		}
-		return runAnthropicMessagesRefusalGuard(model, options, wireOptions, (overrides) =>
-			anthropicMessages.stream(model, context, { ...options, ...overrides }),
-		)
+		return runAnthropicMessagesRefusalGuard(model, options, wireOptions, async (overrides) => {
+			const anthropicMessages = await loadAnthropicMessages()
+			return anthropicMessages.stream(model, context, { ...options, ...overrides })
+		})
 	},
 	streamSimple: (model, context, options) => {
 		if (!hasApi(model, "anthropic-messages")) {
@@ -36,9 +38,10 @@ const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderS
 		if (endpointError !== null) {
 			return rejectedStream(model, endpointError)
 		}
-		return runAnthropicMessagesRefusalGuard(model, options, wireOptions, (overrides) =>
-			anthropicMessages.streamSimple(model, context, { ...options, ...overrides }),
-		)
+		return runAnthropicMessagesRefusalGuard(model, options, wireOptions, async (overrides) => {
+			const anthropicMessages = await loadAnthropicMessages()
+			return anthropicMessages.streamSimple(model, context, { ...options, ...overrides })
+		})
 	},
 })
 
@@ -52,13 +55,14 @@ export const createOpenAIResponsesWire = (wireOptions?: WireFormatOptions): Prov
 			return rejectedStream(model, endpointError)
 		}
 		const onPayload = orderedResponsesToolContent(context, options?.onPayload)
-		return runOpenAIResponsesRefusalGuard(model, options, wireOptions, (overrides) =>
-			openAIResponses.stream(model, context, {
+		return runOpenAIResponsesRefusalGuard(model, options, wireOptions, async (overrides) => {
+			const openAIResponses = await loadOpenAIResponses()
+			return openAIResponses.stream(model, context, {
 				...options,
 				...overrides,
 				...(onPayload === undefined ? {} : { onPayload }),
-			}),
-		)
+			})
+		})
 	},
 	streamSimple: (model, context, options) => {
 		if (!hasApi(model, "openai-responses")) {
@@ -69,13 +73,14 @@ export const createOpenAIResponsesWire = (wireOptions?: WireFormatOptions): Prov
 			return rejectedStream(model, endpointError)
 		}
 		const onPayload = orderedResponsesToolContent(context, options?.onPayload)
-		return runOpenAIResponsesRefusalGuard(model, options, wireOptions, (overrides) =>
-			openAIResponses.streamSimple(model, context, {
+		return runOpenAIResponsesRefusalGuard(model, options, wireOptions, async (overrides) => {
+			const openAIResponses = await loadOpenAIResponses()
+			return openAIResponses.streamSimple(model, context, {
 				...options,
 				...overrides,
 				...(onPayload === undefined ? {} : { onPayload }),
-			}),
-		)
+			})
+		})
 	},
 })
 
@@ -88,9 +93,10 @@ export const createOpenAICompletionsWire = (wireOptions?: WireFormatOptions): Pr
 		if (endpointError !== null) {
 			return rejectedStream(model, endpointError)
 		}
-		return runOpenAICompletionsRefusalGuard(model, options, wireOptions, (overrides) =>
-			openAICompletions.stream(model, context, { ...options, ...overrides }),
-		)
+		return runOpenAICompletionsRefusalGuard(model, options, wireOptions, async (overrides) => {
+			const openAICompletions = await loadOpenAICompletions()
+			return openAICompletions.stream(model, context, { ...options, ...overrides })
+		})
 	},
 	streamSimple: (model, context, options) => {
 		if (!hasApi(model, "openai-completions")) {
@@ -100,9 +106,10 @@ export const createOpenAICompletionsWire = (wireOptions?: WireFormatOptions): Pr
 		if (endpointError !== null) {
 			return rejectedStream(model, endpointError)
 		}
-		return runOpenAICompletionsRefusalGuard(model, options, wireOptions, (overrides) =>
-			openAICompletions.streamSimple(model, context, { ...options, ...overrides }),
-		)
+		return runOpenAICompletionsRefusalGuard(model, options, wireOptions, async (overrides) => {
+			const openAICompletions = await loadOpenAICompletions()
+			return openAICompletions.streamSimple(model, context, { ...options, ...overrides })
+		})
 	},
 })
 

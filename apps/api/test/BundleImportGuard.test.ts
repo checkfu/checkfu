@@ -68,7 +68,21 @@ const stripComments = (source: string): string => {
 
 const STATIC_IMPORT_EXPORT_RE =
 	/\b(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g
+const STATIC_VALUE_IMPORT_EXPORT_RE =
+	/\b(?:import|export)\s+(?!type\b)(?:[^"';]*?\s+from\s+)?["']([^"']+)["']/g
 const DYNAMIC_IMPORT_RE = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g
+
+const extractStaticValueImportSpecifiers = (source: string): ReadonlyArray<string> => {
+	const cleaned = stripComments(source)
+	const specifiers = new Set<string>()
+	for (const match of cleaned.matchAll(STATIC_VALUE_IMPORT_EXPORT_RE)) {
+		const spec = match[1]
+		if (spec !== undefined) {
+			specifiers.add(spec)
+		}
+	}
+	return [...specifiers]
+}
 
 const extractImportSpecifiers = (source: string): ReadonlyArray<string> => {
 	const cleaned = stripComments(source)
@@ -165,5 +179,37 @@ describe("Lean Worker bundle import guard", () => {
 		expect(graph.visitedFiles).toContain("Repo/RepoStore.ts")
 		expect(graph.visitedFiles).toContain("Sqlite/Outbox.ts")
 		expect(graph.violations).toEqual([])
+	})
+
+	it("keeps SessionHostWorker entry statically isolated from SessionHostRuntime, DOs, and provider SDKs", () => {
+		const entryFile = path.resolve(API_SRC_ROOT, "Harness/SessionHostWorker.ts")
+		const visited = new Set<string>()
+		const packages = new Set<string>()
+		const queue: Array<string> = [entryFile]
+		while (queue.length > 0) {
+			const current = queue.shift()
+			if (current === undefined || visited.has(current)) {
+				continue
+			}
+			visited.add(current)
+			const source = fs.readFileSync(current, "utf8")
+			for (const specifier of extractStaticValueImportSpecifiers(source)) {
+				if (specifier.startsWith(".")) {
+					const resolved = resolveRelativeFile(current, specifier)
+					if (resolved !== null && !visited.has(resolved)) {
+						queue.push(resolved)
+					}
+				} else {
+					packages.add(specifier)
+				}
+			}
+		}
+		const visitedRel = [...visited].map((file) => toPosixRelative(API_SRC_ROOT, file)).toSorted()
+		expect(visitedRel).toEqual([
+			"Compatibility.ts",
+			"Harness/SessionHost.ts",
+			"Harness/SessionHostWorker.ts",
+		])
+		expect([...packages].toSorted()).toEqual(["@alchemy.run/cloudflare", "effect/Effect"])
 	})
 })

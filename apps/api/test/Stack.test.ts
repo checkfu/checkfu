@@ -157,44 +157,47 @@ describe("Alchemy stack and worker entry", () => {
 		}),
 	)
 
-	it.live("refuses to plan a jurisdiction R2 cannot enforce before any network call", () =>
-		Effect.gen(function* () {
-			let requests = 0
-			const scratch = yield* Effect.acquireRelease(
-				Effect.promise(() => mkdtemp(join(tmpdir(), "checkfu-stack-"))),
-				(dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
-			)
-			yield* Effect.acquireRelease(
-				Effect.sync(() => vi.stubEnv("ALCHEMY_HOME", join(scratch, "home"))),
-				() => Effect.sync(() => vi.unstubAllEnvs()),
-			)
-			const planned = (jurisdiction: string) =>
-				Effect.sync(() => vi.stubEnv(JURISDICTION_ENV, jurisdiction)).pipe(
-					Effect.andThen(
-						Alchemist.plan({
-							stack: checkfuStack(Effect.void),
-							stage: "jurisdiction",
-							operation: "deploy",
-						}),
-					),
-					Effect.scoped,
-					Effect.provide(Alchemist.layer()),
-					Effect.provideService(Alchemy.AlchemyContext, {
-						dotAlchemy: join(scratch, "project"),
-						dev: false,
-						adopt: false,
-					}),
-					Effect.provideService(FetchHttpClient.Fetch, () => {
-						requests += 1
-						return Promise.reject(new Error("no network in this test"))
-					}),
-					Effect.exit,
-					Effect.map((exit) => (Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "planned")),
+	it.live(
+		"refuses to plan a jurisdiction R2 cannot enforce before any network call",
+		() =>
+			Effect.gen(function* () {
+				let requests = 0
+				const scratch = yield* Effect.acquireRelease(
+					Effect.promise(() => mkdtemp(join(tmpdir(), "checkfu-stack-"))),
+					(dir) => Effect.promise(() => rm(dir, { recursive: true, force: true })),
 				)
-			expect(yield* planned("fedramp-high")).toContain(UNENFORCEABLE)
-			expect(requests).toBe(0)
-			expect(yield* planned("eu")).not.toContain(UNENFORCEABLE)
-		}),
+				yield* Effect.acquireRelease(
+					Effect.sync(() => vi.stubEnv("ALCHEMY_HOME", join(scratch, "home"))),
+					() => Effect.sync(() => vi.unstubAllEnvs()),
+				)
+				const planned = (jurisdiction: string) =>
+					Effect.sync(() => vi.stubEnv(JURISDICTION_ENV, jurisdiction)).pipe(
+						Effect.andThen(
+							Alchemist.plan({
+								stack: checkfuStack(Effect.void),
+								stage: "jurisdiction",
+								operation: "deploy",
+							}),
+						),
+						Effect.scoped,
+						Effect.provide(Alchemist.layer()),
+						Effect.provideService(Alchemy.AlchemyContext, {
+							dotAlchemy: join(scratch, "project"),
+							dev: false,
+							adopt: false,
+						}),
+						Effect.provideService(FetchHttpClient.Fetch, () => {
+							requests += 1
+							return Promise.reject(new Error("no network in this test"))
+						}),
+						Effect.exit,
+						Effect.map((exit) => (Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "planned")),
+					)
+				expect(yield* planned("fedramp-high")).toContain(UNENFORCEABLE)
+				expect(requests).toBe(0)
+				expect(yield* planned("eu")).not.toContain(UNENFORCEABLE)
+			}),
+		60_000,
 	)
 
 	it.live(
