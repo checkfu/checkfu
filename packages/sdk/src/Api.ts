@@ -2748,7 +2748,10 @@ const ProviderCredentialParams = Schema.Struct({
 })
 
 export const CreateProviderCredentialBody = Schema.Struct({
-	provider: ProviderCredentialProvider.annotate({ description: "Model provider the key is for" }),
+	provider: ProviderCredentialProvider.annotate({
+		description:
+			"Model provider the key is for. Another ID than a provider Checkfu runs with a saved key is refused with the supported IDs.",
+	}),
 	display_name: CredentialDisplayName.annotate({ description: "Human-readable credential name" }),
 	key: CredentialSecret.annotate({ description: "Provider API key. Never returned." }),
 	metadata: Schema.optionalKey(

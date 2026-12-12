@@ -1,4 +1,5 @@
-import { providers } from "@checkfu/integrations/providers"
+import { catalogInferenceRoutes } from "@checkfu/pi/catalog-providers"
+import type { CatalogInferenceRoute } from "@checkfu/pi/catalog-providers"
 import { TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
 import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { DEFAULT_WORKSPACE_ID, ProviderCredential, ResourceMetadata } from "@checkfu/sdk/Schemas"
@@ -25,48 +26,10 @@ import type {
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
 
-type InferenceRoute = {
-	readonly base_url: string
-	readonly send: { readonly header: string; readonly value: string }
-}
-
 interface ProviderDispatch {
 	readonly response: Response
 	readonly outcome_unconfirmed?: true
 }
-
-const inferenceRoute = ({ base_url, send }: InferenceRoute, path: string) => ({
-	url: base_url + path,
-	send: {
-		type: "header" as const,
-		name: send.header,
-		value: send.value.replace("{key}", TOKEN_PLACEHOLDER),
-	},
-})
-
-const openRouterChat = inferenceRoute(
-	providers.openrouter.routes["openai-completions"],
-	"/chat/completions",
-)
-
-const routes = {
-	openai: [inferenceRoute(providers.openai.routes["openai-responses"], "/responses")],
-	deepseek: [inferenceRoute(providers.deepseek.routes["anthropic-messages"], "/v1/messages")],
-	anthropic: [
-		inferenceRoute(providers.anthropic.routes["anthropic-messages"], "/v1/messages"),
-		inferenceRoute(providers.anthropic.routes["anthropic-messages"], "/v1/messages?beta=true"),
-	],
-	openrouter: [
-		inferenceRoute(providers.openrouter.routes["openai-responses"], "/responses"),
-		inferenceRoute(providers.openrouter.routes["anthropic-messages"], "/v1/messages"),
-		inferenceRoute(providers.openrouter.routes["anthropic-messages"], "/v1/messages?beta=true"),
-		openRouterChat,
-	],
-	typesafe: [],
-} as const satisfies Record<
-	ProviderCredentialProvider,
-	ReadonlyArray<ReturnType<typeof inferenceRoute>>
->
 
 const inferenceHeaders = [
 	"accept",
@@ -180,7 +143,7 @@ export const makeProviderCredentials = (
 		id: ProviderCredentialId,
 		provider: ProviderCredentialProvider,
 		request: Request,
-		send: ReturnType<typeof inferenceRoute>["send"],
+		route: CatalogInferenceRoute,
 	): Promise<ProviderDispatch> => {
 		const row = Option.getOrNull(
 			decodeSecret(first("SELECT provider, secret FROM provider_credentials WHERE id = ?", id)),
@@ -199,7 +162,11 @@ export const makeProviderCredentials = (
 			auth: {
 				type: "static_secret",
 				scope: { match: "exact", targets: [request.url] },
-				send,
+				send: {
+					type: "header",
+					name: route.header,
+					value: route.value.replace("{key}", TOKEN_PLACEHOLDER),
+				},
 			},
 		}
 		const headers = new Headers({ [CREDENTIAL_HEADER]: id })
@@ -400,9 +367,9 @@ export const makeProviderCredentials = (
 			provider: ProviderCredentialProvider,
 			request: Request,
 		): Promise<Response> => {
-			const route = routes[provider].find(({ url }) => url === request.url)
+			const route = catalogInferenceRoutes(provider).find(({ url }) => url === request.url)
 			return request.method === "POST" && route !== undefined
-				? forwardWithCredential(id, provider, request, route.send)
+				? forwardWithCredential(id, provider, request, route)
 				: Promise.resolve(
 						new Response("This address cannot use a provider credential.", { status: 403 }),
 					)
