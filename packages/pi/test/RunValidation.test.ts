@@ -221,6 +221,14 @@ describe("createStreamLoopDetector", () => {
 			expect(detector.push("text", sentence)).toEqual({ looped: false })
 		}
 	})
+
+	it("does not flag a run of one character outside the Basic Multilingual Plane", () => {
+		const detector = createStreamLoopDetector()
+		expect(detector.push("text", `Found ${"🙂".repeat(500)}/pixel.bin`)).toEqual({ looped: false })
+		for (let index = 0; index < 500; index++) {
+			expect(detector.push("text", "🙂")).toEqual({ looped: false })
+		}
+	})
 })
 
 describe("runValidationExtension and withStreamLoopGuard live Pi wiring", () => {
