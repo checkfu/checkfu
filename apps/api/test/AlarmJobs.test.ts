@@ -182,4 +182,41 @@ describe("AlarmJobs retry policies", () => {
 			close()
 		}
 	})
+
+	it("arms continuation alarms strictly past nowMs and early-fired timestamps", async () => {
+		const { jobs, armedAt, close } = initAlarmJobs()
+		try {
+			await jobs.schedule({
+				jobId: "job-a",
+				kind: "work",
+				dueAt: 5000,
+				policy: "retry",
+			})
+			await jobs.schedule({
+				jobId: "job-b",
+				kind: "work",
+				dueAt: 5000,
+				policy: "retry",
+			})
+
+			// Early wake 1ms before dueAt must re-arm strictly past 5000 so workerd does not clear it.
+			const early = await jobs.runDue(4999, { work: () => undefined })
+			expect(early.executed).toBe(0)
+			expect(early.nextDueAt).toBe(5001)
+			expect(armedAt.at(-1)).toBe(5001)
+
+			// Batch-limited drain at 5005 must re-arm at 5006 (> nowMs) for the remaining due job.
+			const partial = await jobs.runDue(5005, { work: () => undefined }, { batchSize: 1 })
+			expect(partial.executed).toBe(1)
+			expect(partial.nextDueAt).toBe(5006)
+			expect(armedAt.at(-1)).toBe(5006)
+
+			const done = await jobs.runDue(5006, { work: () => undefined })
+			expect(done.executed).toBe(1)
+			expect(done.nextDueAt).toBeNull()
+			expect(armedAt.at(-1)).toBeNull()
+		} finally {
+			close()
+		}
+	})
 })

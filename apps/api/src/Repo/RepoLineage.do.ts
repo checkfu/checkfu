@@ -21,6 +21,8 @@ import type {
 
 const OUTBOX_FLUSH_JOB_ID = "repo:r2-outbox-flush"
 const OUTBOX_FLUSH_JOB_KIND = "r2_outbox_flush"
+const OUTBOX_INITIAL_DELAY_MS = 3000
+const OUTBOX_RETRY_DELAY_MS = 5000
 const CACHE_PRUNE_JOB_KIND = "blob_cache_prune"
 
 /** RPC contract exposed by `RepoLineageDO` for blobs, trees, commits, refs, grep, and GC. */
@@ -150,7 +152,7 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 					alarms().schedule({
 						jobId: OUTBOX_FLUSH_JOB_ID,
 						kind: OUTBOX_FLUSH_JOB_KIND,
-						dueAt: nowMs + 1000,
+						dueAt: nowMs + OUTBOX_INITIAL_DELAY_MS,
 						policy: "retry",
 					})
 
@@ -166,7 +168,7 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 										await currentAlarms.schedule({
 											jobId: OUTBOX_FLUSH_JOB_ID,
 											kind: OUTBOX_FLUSH_JOB_KIND,
-											dueAt: nowMs + 5000,
+											dueAt: nowMs + OUTBOX_RETRY_DELAY_MS,
 											policy: "retry",
 										})
 									}

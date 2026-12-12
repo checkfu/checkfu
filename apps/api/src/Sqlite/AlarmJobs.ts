@@ -84,7 +84,10 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 		return row === undefined ? null : rowNullableNumber(row, "next_due")
 	}
 
-	const syncPlatformAlarm = async (): Promise<number | null> => {
+	const syncPlatformAlarm = async (options?: {
+		readonly minAlarmAtMs?: number
+		readonly advancePastNext?: boolean
+	}): Promise<number | null> => {
 		const next = nextDueAt()
 		if (next === null) {
 			if (platform.deleteAlarm !== undefined) {
@@ -92,8 +95,15 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 			}
 			return null
 		}
-		await platform.setAlarm(next)
-		return next
+		// Continuation alarms armed from inside alarm() must be strictly newer than the firing
+		// timestamp so workerd does not delete the alarm when the current invocation completes.
+		const bumped = options?.advancePastNext === true ? next + 1 : next
+		const target =
+			options?.minAlarmAtMs === undefined
+				? bumped
+				: Math.max(bumped, Math.floor(options.minAlarmAtMs))
+		await platform.setAlarm(target)
+		return target
 	}
 
 	const schedule = async (input: ScheduleAlarmJobInput): Promise<number | null> => {
@@ -193,7 +203,10 @@ export const makeAlarmJobs = (sql: DoSql, platform: AlarmPlatformPort) => {
 			}
 		}
 
-		const next = await syncPlatformAlarm()
+		const next = await syncPlatformAlarm({
+			minAlarmAtMs: Math.floor(nowMs) + 1,
+			advancePastNext: due.length === 0,
+		})
 		return {
 			executed: due.length,
 			succeeded,
