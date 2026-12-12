@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/checkfu/checkfu/packages/workspace-agent/internal/safefs"
 )
 
 // IndexSchemaVersion is bumped whenever the on-disk index JSON layout changes incompatibly.
@@ -173,7 +175,7 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 	var dirty []dirtyCandidate
 	skippedDirs := 0
 
-	walkErr := filepath.WalkDir(absRoot, func(fullPath string, d fs.DirEntry, err error) error {
+	walkErr := safefs.WalkDir(root, ".", func(relSlash string, d fs.DirEntry, err error) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
@@ -183,19 +185,14 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 			}
 			return err
 		}
-
-		rel, err := filepath.Rel(absRoot, fullPath)
-		if err != nil {
-			return err
-		}
-		if rel == "." {
+		if relSlash == "." {
 			return nil
 		}
 
 		if d.IsDir() {
 			if _, skip := excluded[d.Name()]; skip {
 				skippedDirs++
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
 			return nil
 		}
@@ -216,7 +213,6 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 			return nil
 		}
 
-		relSlash := filepath.ToSlash(rel)
 		size := info.Size()
 		mtimeNs := info.ModTime().UnixNano()
 		mode := uint32(info.Mode().Perm())
@@ -331,34 +327,16 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 }
 
 func hashCandidate(root *os.Root, cand dirtyCandidate, buf []byte) hashOutcome {
-	// Lstat via os.Root first to avoid opening a symlink or FIFO swapped in after WalkDir.
-	linfo, err := root.Lstat(cand.relPath)
+	// Open via safefs.OpenRegularNoBlock so a FIFO or symlink swapped in after WalkDir
+	// can never block open(2) or redirect reads outside root.
+	f, finfo, err := safefs.OpenRegularNoBlock(root, cand.relPath)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return hashOutcome{missing: true}
-		}
-		return hashOutcome{err: fmt.Errorf("scanner: lstat %q: %w", cand.relPath, err)}
-	}
-	if !linfo.Mode().IsRegular() {
-		return hashOutcome{missing: true}
-	}
-
-	f, err := root.Open(cand.relPath)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, safefs.ErrNotRegular) {
 			return hashOutcome{missing: true}
 		}
 		return hashOutcome{err: fmt.Errorf("scanner: open %q: %w", cand.relPath, err)}
 	}
 	defer f.Close()
-
-	finfo, err := f.Stat()
-	if err != nil {
-		return hashOutcome{err: fmt.Errorf("scanner: stat %q: %w", cand.relPath, err)}
-	}
-	if !finfo.Mode().IsRegular() {
-		return hashOutcome{missing: true}
-	}
 
 	h := sha256.New()
 	n, err := io.CopyBuffer(h, f, buf)
@@ -395,28 +373,17 @@ func HashReader(r io.Reader) (string, int64, error) {
 }
 
 // HashFileInRoot computes the streaming SHA-256 hex digest and byte length of relPath
-// inside root, verifying that the target is a regular file.
+// inside root, verifying without blocking that the target is a regular file.
 func HashFileInRoot(root *os.Root, relPath string) (string, int64, error) {
-	linfo, err := root.Lstat(relPath)
+	f, _, err := safefs.OpenRegularNoBlock(root, relPath)
 	if err != nil {
-		return "", 0, err
-	}
-	if !linfo.Mode().IsRegular() {
-		return "", 0, fmt.Errorf("scanner: %q is not a regular file", relPath)
-	}
-	f, err := root.Open(relPath)
-	if err != nil {
+		if errors.Is(err, safefs.ErrNotRegular) {
+			return "", 0, fmt.Errorf("scanner: %q is not a regular file: %w", relPath, err)
+		}
 		return "", 0, err
 	}
 	defer f.Close()
 
-	finfo, err := f.Stat()
-	if err != nil {
-		return "", 0, err
-	}
-	if !finfo.Mode().IsRegular() {
-		return "", 0, fmt.Errorf("scanner: %q is not a regular file", relPath)
-	}
 	return HashReader(f)
 }
 

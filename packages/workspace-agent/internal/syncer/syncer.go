@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/checkfu/checkfu/packages/workspace-agent/internal/safefs"
 	"github.com/checkfu/checkfu/packages/workspace-agent/internal/scanner"
 )
 
@@ -278,7 +279,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		matched, idxEntry, err := matchLocalFile(root, realTarget, entry)
+		matched, idxEntry, err := matchLocalFile(root, entry)
 		if err != nil {
 			return nil, err
 		}
@@ -331,7 +332,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 					if dlCtx.Err() != nil {
 						return
 					}
-					idxEntry, written, err := s.downloadAndWriteBlob(dlCtx, baseURL, root, realTarget, entry, buf)
+					idxEntry, written, err := s.downloadAndWriteBlob(dlCtx, baseURL, root, entry, buf)
 					if err != nil {
 						errOnce.Do(func() {
 							firstErr = err
@@ -358,7 +359,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 	if excludedList == nil {
 		excludedList = scanner.DefaultExcludedDirs()
 	}
-	removedFiles, err := removeStaleFiles(ctx, root, realTarget, wanted, excludedList)
+	removedFiles, err := removeStaleFiles(ctx, root, wanted, excludedList)
 	if err != nil {
 		return nil, err
 	}
@@ -585,7 +586,6 @@ func (s *Syncer) downloadAndWriteBlob(
 	ctx context.Context,
 	baseURL *url.URL,
 	root *os.Root,
-	realTarget string,
 	entry TreeEntry,
 	buf []byte,
 ) (scanner.IndexEntry, int64, error) {
@@ -614,8 +614,8 @@ func (s *Syncer) downloadAndWriteBlob(
 		tmpRel = parentRel + "/" + tmpName
 	}
 
-	// Open temp file via os.Root so kernel/stdlib enforces strict containment inside realTarget.
-	tmpFile, err := root.OpenFile(tmpRel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
+	// Open temp file via os.Root so kernel/stdlib enforces strict containment inside the workspace root.
+	tmpFile, err := root.OpenFile(tmpRel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: create temp file for %q: %w", entry.Path, err)
 	}
@@ -633,6 +633,12 @@ func (s *Syncer) downloadAndWriteBlob(
 		_ = tmpFile.Close()
 		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: stream blob %q: %w", entry.Path, err)
 	}
+	// Apply desired mode directly on the open file descriptor (fchmod, ignoring process umask)
+	// before closing so no path-based TOCTOU symlink race is possible.
+	if err := tmpFile.Chmod(fileMode); err != nil {
+		_ = tmpFile.Close()
+		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: chmod %q: %w", entry.Path, err)
+	}
 	if err := tmpFile.Close(); err != nil {
 		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: close temp file %q: %w", entry.Path, err)
 	}
@@ -648,7 +654,7 @@ func (s *Syncer) downloadAndWriteBlob(
 	// Remove any existing conflicting directory or symlink at the destination path.
 	if existing, err := root.Lstat(entry.Path); err == nil {
 		if existing.IsDir() {
-			if err := removeSubtreeInRoot(root, realTarget, entry.Path); err != nil {
+			if err := removeSubtreeInRoot(root, entry.Path); err != nil {
 				return scanner.IndexEntry{}, 0, err
 			}
 		} else if existing.Mode()&os.ModeSymlink != 0 {
@@ -658,19 +664,12 @@ func (s *Syncer) downloadAndWriteBlob(
 		}
 	}
 
-	// Verify parent chain has no symlinks before atomic rename inside realTarget.
+	// Verify parent chain has no symlinks before atomic root-contained rename.
 	if err := verifyNoSymlinkParents(root, entry.Path); err != nil {
 		return scanner.IndexEntry{}, 0, err
 	}
 
-	tmpFull := filepath.Join(realTarget, filepath.FromSlash(tmpRel))
-	destFull := filepath.Join(realTarget, filepath.FromSlash(entry.Path))
-
-	// Explicitly apply desired mode (ignoring process umask).
-	if err := os.Chmod(tmpFull, fileMode); err != nil {
-		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: chmod %q: %w", entry.Path, err)
-	}
-	if err := os.Rename(tmpFull, destFull); err != nil {
+	if err := root.Rename(tmpRel, entry.Path); err != nil {
 		return scanner.IndexEntry{}, 0, fmt.Errorf("syncer: rename %q into place: %w", entry.Path, err)
 	}
 	cleanupTmp = false
@@ -805,28 +804,16 @@ func (s *Syncer) uploadSingleBlob(
 	root *os.Root,
 	entry scanner.IndexEntry,
 ) (bool, error) {
-	// Lstat + open via os.Root so symlinks/FIFOs cannot be read by UID 1002.
-	linfo, err := root.Lstat(entry.Path)
+	// Open via safefs.OpenRegularNoBlock so symlinks cannot be read and FIFOs
+	// swapped in between Lstat and Open never block while holding server locks.
+	f, finfo, err := safefs.OpenRegularNoBlock(root, entry.Path)
 	if err != nil {
-		return false, fmt.Errorf("syncer: lstat %q for upload: %w", entry.Path, err)
-	}
-	if !linfo.Mode().IsRegular() {
-		return false, fmt.Errorf("syncer: %q is not a regular file", entry.Path)
-	}
-
-	f, err := root.Open(entry.Path)
-	if err != nil {
+		if errors.Is(err, safefs.ErrNotRegular) {
+			return false, fmt.Errorf("syncer: %q is not a regular file: %w", entry.Path, err)
+		}
 		return false, fmt.Errorf("syncer: open %q for upload: %w", entry.Path, err)
 	}
 	defer f.Close()
-
-	finfo, err := f.Stat()
-	if err != nil {
-		return false, fmt.Errorf("syncer: stat %q for upload: %w", entry.Path, err)
-	}
-	if !finfo.Mode().IsRegular() {
-		return false, fmt.Errorf("syncer: %q is not a regular file", entry.Path)
-	}
 
 	u := baseURL.JoinPath("blobs", entry.SHA256)
 	var bodyReader io.Reader = f
@@ -911,7 +898,7 @@ func (s *Syncer) createCommit(
 	return &out, nil
 }
 
-func matchLocalFile(root *os.Root, realTarget string, entry TreeEntry) (bool, scanner.IndexEntry, error) {
+func matchLocalFile(root *os.Root, entry TreeEntry) (bool, scanner.IndexEntry, error) {
 	linfo, err := root.Lstat(entry.Path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -922,24 +909,34 @@ func matchLocalFile(root *os.Root, realTarget string, entry TreeEntry) (bool, sc
 	if !linfo.Mode().IsRegular() || linfo.Size() != entry.Size {
 		return false, scanner.IndexEntry{}, nil
 	}
-	localSHA, localSize, err := scanner.HashFileInRoot(root, entry.Path)
+
+	f, finfo, err := safefs.OpenRegularNoBlock(root, entry.Path)
+	if err != nil {
+		return false, scanner.IndexEntry{}, nil
+	}
+	defer f.Close()
+
+	if finfo.Size() != entry.Size {
+		return false, scanner.IndexEntry{}, nil
+	}
+	localSHA, localSize, err := scanner.HashReader(f)
 	if err != nil || localSize != entry.Size || localSHA != entry.SHA256 {
 		return false, scanner.IndexEntry{}, nil
 	}
 
-	// Ensure mode matches manifest if explicitly specified, without re-downloading content.
+	// Ensure mode matches manifest if explicitly specified, using fchmod on the
+	// already-open regular-file descriptor without any path-based TOCTOU race.
 	if entry.Mode != 0 {
 		wantMode := normalizeFileMode(entry.Mode)
-		if linfo.Mode().Perm() != wantMode {
+		if finfo.Mode().Perm() != wantMode {
 			if err := verifyNoSymlinkParents(root, entry.Path); err != nil {
 				return false, scanner.IndexEntry{}, err
 			}
-			fullPath := filepath.Join(realTarget, filepath.FromSlash(entry.Path))
-			if err := os.Chmod(fullPath, wantMode); err != nil {
+			if err := f.Chmod(wantMode); err != nil {
 				return false, scanner.IndexEntry{}, fmt.Errorf("syncer: chmod matched file %q: %w", entry.Path, err)
 			}
-			if updated, err := root.Lstat(entry.Path); err == nil {
-				linfo = updated
+			if updated, err := f.Stat(); err == nil {
+				finfo = updated
 			}
 		}
 	}
@@ -947,8 +944,8 @@ func matchLocalFile(root *os.Root, realTarget string, entry TreeEntry) (bool, sc
 	return true, scanner.IndexEntry{
 		Path:        entry.Path,
 		Size:        entry.Size,
-		MtimeUnixNs: linfo.ModTime().UnixNano(),
-		Mode:        uint32(linfo.Mode().Perm()),
+		MtimeUnixNs: finfo.ModTime().UnixNano(),
+		Mode:        uint32(finfo.Mode().Perm()),
 		SHA256:      entry.SHA256,
 	}, nil
 }
@@ -956,7 +953,6 @@ func matchLocalFile(root *os.Root, realTarget string, entry TreeEntry) (bool, sc
 func removeStaleFiles(
 	ctx context.Context,
 	root *os.Root,
-	realTarget string,
 	wanted map[string]TreeEntry,
 	excludedList []string,
 ) (int, error) {
@@ -970,7 +966,7 @@ func removeStaleFiles(
 	var dirs []string
 	removed := 0
 
-	walkErr := filepath.WalkDir(realTarget, func(fullPath string, d fs.DirEntry, err error) error {
+	walkErr := safefs.WalkDir(root, ".", func(relSlash string, d fs.DirEntry, err error) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
@@ -980,23 +976,18 @@ func removeStaleFiles(
 			}
 			return err
 		}
-		rel, err := filepath.Rel(realTarget, fullPath)
-		if err != nil {
-			return err
-		}
-		if rel == "." {
+		if relSlash == "." {
 			return nil
 		}
 
 		if d.IsDir() {
 			if _, skip := excluded[d.Name()]; skip {
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
-			dirs = append(dirs, filepath.ToSlash(rel))
+			dirs = append(dirs, relSlash)
 			return nil
 		}
 
-		relSlash := filepath.ToSlash(rel)
 		if _, keep := wanted[relSlash]; keep {
 			return nil
 		}
@@ -1074,7 +1065,7 @@ func verifyNoSymlinkParents(root *os.Root, relPath string) error {
 	return nil
 }
 
-func removeSubtreeInRoot(root *os.Root, realTarget, relDir string) error {
+func removeSubtreeInRoot(root *os.Root, relDir string) error {
 	if err := verifyNoSymlinkParents(root, relDir); err != nil {
 		return err
 	}
@@ -1088,8 +1079,7 @@ func removeSubtreeInRoot(root *os.Root, realTarget, relDir string) error {
 	if info.Mode()&os.ModeSymlink != 0 {
 		return root.Remove(relDir)
 	}
-	fullDir := filepath.Join(realTarget, filepath.FromSlash(relDir))
-	return os.RemoveAll(fullDir)
+	return root.RemoveAll(relDir)
 }
 
 func (s *Syncer) stateKey(absTarget, ref string) string {

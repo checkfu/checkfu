@@ -3,8 +3,13 @@ package scanner
 import (
 	"context"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -183,6 +188,131 @@ func TestScanIgnoresExternalSymlinks(t *testing.T) {
 	}
 	if _, ok := res.NextIndex.Entries["stolen-link"]; ok {
 		t.Fatalf("scanner must never follow or index symlinks")
+	}
+}
+
+func TestScanAndHashCandidateDoNotBlockOnFIFO(t *testing.T) {
+	ctx := context.Background()
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "legit.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatalf("write legit: %v", err)
+	}
+
+	// 1. Static FIFO must be skipped immediately by Scan.
+	staticFIFO := filepath.Join(ws, "hang.fifo")
+	if err := syscall.Mkfifo(staticFIFO, 0o600); err != nil {
+		t.Fatalf("mkfifo: %v", err)
+	}
+	scanDone := make(chan error, 1)
+	go func() {
+		res, err := Scan(ctx, ws, nil, Options{})
+		if err == nil && res.TotalFiles != 1 {
+			err = fmt.Errorf("TotalFiles = %d, want 1 (FIFO must be skipped)", res.TotalFiles)
+		}
+		scanDone <- err
+	}()
+	select {
+	case err := <-scanDone:
+		if err != nil {
+			t.Fatalf("Scan with static FIFO failed: %v", err)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatalf("Scan blocked on static FIFO")
+	}
+
+	// 2. Concurrent regular-file <-> FIFO swap between Lstat and Open must never block hashCandidate.
+	targetPath := filepath.Join(ws, "swapped.txt")
+	if err := os.WriteFile(targetPath, []byte("payload"), 0o644); err != nil {
+		t.Fatalf("write swapped: %v", err)
+	}
+	root, err := os.OpenRoot(ws)
+	if err != nil {
+		t.Fatalf("OpenRoot: %v", err)
+	}
+	defer root.Close()
+
+	stopSwap := make(chan struct{})
+	var swapWG sync.WaitGroup
+	swapWG.Add(1)
+	go func() {
+		defer swapWG.Done()
+		regTmp := filepath.Join(ws, ".swap-reg")
+		fifoTmp := filepath.Join(ws, ".swap-fifo")
+		for {
+			select {
+			case <-stopSwap:
+				return
+			default:
+			}
+			_ = os.Remove(fifoTmp)
+			if err := syscall.Mkfifo(fifoTmp, 0o600); err == nil {
+				_ = os.Rename(fifoTmp, targetPath)
+			}
+			if err := os.WriteFile(regTmp, []byte("payload"), 0o644); err == nil {
+				_ = os.Rename(regTmp, targetPath)
+			}
+		}
+	}()
+
+	raceDone := make(chan error, 1)
+	go func() {
+		buf := make([]byte, defaultHashBufferSize)
+		cand := dirtyCandidate{relPath: "swapped.txt"}
+		for i := 0; i < 400; i++ {
+			outcome := hashCandidate(root, cand, buf)
+			if outcome.err != nil {
+				raceDone <- outcome.err
+				return
+			}
+		}
+		raceDone <- nil
+	}()
+
+	select {
+	case err := <-raceDone:
+		close(stopSwap)
+		swapWG.Wait()
+		if err != nil {
+			t.Fatalf("hashCandidate during FIFO swap returned error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		close(stopSwap)
+		swapWG.Wait()
+		if w, err := os.OpenFile(targetPath, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = w.Close()
+		}
+		t.Fatalf("hashCandidate deadlocked on FIFO swapped between Lstat and Open")
+	}
+}
+
+func TestScannerUsesNoDirectBlockingRootOpen(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "scanner.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse scanner.go: %v", err)
+	}
+	var violations []string
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		ident, ok := sel.X.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		if ident.Name == "root" && sel.Sel.Name == "Open" {
+			pos := fset.Position(call.Pos())
+			violations = append(violations, pos.String()+": root.Open (must use safefs.OpenRegularNoBlock)")
+		}
+		return true
+	})
+	if len(violations) > 0 {
+		t.Fatalf("found blocking root.Open calls in scanner.go:\n%v", violations)
 	}
 }
 

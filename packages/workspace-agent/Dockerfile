@@ -1,6 +1,6 @@
 # Multi-stage static Go build for the UID-1002 Checkfu workspace-agent.
 # Build from monorepo root: docker build -f packages/workspace-agent/Dockerfile .
-FROM golang:1.24-alpine AS builder
+FROM golang:1.25-alpine AS builder
 WORKDIR /src/packages/workspace-agent
 COPY packages/workspace-agent/go.mod ./
 COPY packages/workspace-agent/cmd ./cmd

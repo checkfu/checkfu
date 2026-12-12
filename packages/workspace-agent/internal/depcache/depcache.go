@@ -12,10 +12,13 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -24,6 +27,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/checkfu/checkfu/packages/workspace-agent/internal/safefs"
 )
 
 var (
@@ -38,6 +43,8 @@ var (
 	ErrSymlinkEscape = errors.New("depcache: archive symlink escape rejected")
 	// ErrUnsupportedEntry is returned when an archive contains device nodes, FIFOs, or other unsafe entries.
 	ErrUnsupportedEntry = errors.New("depcache: unsupported archive entry type")
+	// ErrArchiveLimitExceeded is returned when an archive exceeds the decompressed byte or entry count cap.
+	ErrArchiveLimitExceeded = errors.New("depcache: archive decompression limit exceeded")
 	// ErrUpstream indicates a non-success HTTP response from the host storage proxy.
 	ErrUpstream = errors.New("depcache: upstream storage error")
 )
@@ -45,8 +52,15 @@ var (
 const (
 	// DefaultStorageOrigin is the fixed internal storage proxy origin intercepted by the host.
 	DefaultStorageOrigin = "http://checkfu-storage.internal"
-	streamBufSize        = 32 * 1024
-	maxSymlinkHops       = 16
+	// DefaultMaxUnpackBytes bounds cumulative extracted regular-file bytes per archive (4 GiB).
+	DefaultMaxUnpackBytes int64 = 4 << 30
+	// DefaultMaxUnpackEntries bounds total tar entries processed per archive.
+	DefaultMaxUnpackEntries = 500_000
+
+	streamBufSize              = 32 * 1024
+	maxSymlinkHops             = 16
+	rawHeaderAllowancePerEntry = 4096
+	rawStreamBaseOverhead      = 64 * 1024
 )
 
 // DefaultDepDirs returns a fresh copy of the dependency directory names packed and
@@ -106,6 +120,13 @@ type SaveResponse struct {
 	DurationMS    int64    `json:"duration_ms"`
 }
 
+// UnpackOptions configures safety limits for UnpackStreamWithOptions.
+// Zero or negative values fall back to DefaultMaxUnpackBytes and DefaultMaxUnpackEntries.
+type UnpackOptions struct {
+	MaxBytes   int64
+	MaxEntries int
+}
+
 // UnpackStats reports counts from streaming tar.gz extraction.
 type UnpackStats struct {
 	FilesExtracted int
@@ -121,14 +142,17 @@ type PackStats struct {
 
 // Config configures a dependency cache Client.
 type Config struct {
-	HTTPClient     *http.Client
-	StorageBaseURL string
+	HTTPClient       *http.Client
+	StorageBaseURL   string
+	MaxUnpackBytes   int64
+	MaxUnpackEntries int
 }
 
 // Client executes dependency cache restore and save operations against the host storage proxy.
 type Client struct {
 	httpClient     *http.Client
 	storageBaseURL string
+	unpackOpts     UnpackOptions
 }
 
 // New creates a new dependency cache Client targeting DefaultStorageOrigin.
@@ -151,6 +175,10 @@ func NewWithConfig(cfg Config) *Client {
 	return &Client{
 		httpClient:     httpClient,
 		storageBaseURL: baseURL,
+		unpackOpts: UnpackOptions{
+			MaxBytes:   cfg.MaxUnpackBytes,
+			MaxEntries: cfg.MaxUnpackEntries,
+		},
 	}
 }
 
@@ -334,7 +362,7 @@ func (c *Client) fetchAndUnpack(ctx context.Context, targetURL *url.URL, targetD
 		}
 	}
 
-	stats, err := UnpackStream(ctx, resp.Body, targetDir)
+	stats, err := UnpackStreamWithOptions(ctx, resp.Body, targetDir, c.unpackOpts)
 	if err != nil {
 		return stats, false, err
 	}
@@ -376,8 +404,14 @@ func findDepDirs(ctx context.Context, realTarget string, depDirs []string) ([]st
 		return nil, nil
 	}
 
+	root, err := os.OpenRoot(realTarget)
+	if err != nil {
+		return nil, fmt.Errorf("depcache: open target root: %w", err)
+	}
+	defer root.Close()
+
 	var found []string
-	err := filepath.WalkDir(realTarget, func(fullPath string, d fs.DirEntry, err error) error {
+	err = safefs.WalkDir(root, ".", func(relSlash string, d fs.DirEntry, err error) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
@@ -390,19 +424,15 @@ func findDepDirs(ctx context.Context, realTarget string, depDirs []string) ([]st
 		if !d.IsDir() {
 			return nil
 		}
-		rel, err := filepath.Rel(realTarget, fullPath)
-		if err != nil {
-			return err
-		}
-		if rel == "." {
+		if relSlash == "." {
 			return nil
 		}
 		if d.Name() == ".git" {
-			return filepath.SkipDir
+			return fs.SkipDir
 		}
 		if _, match := wanted[d.Name()]; match {
-			found = append(found, filepath.ToSlash(rel))
-			return filepath.SkipDir
+			found = append(found, relSlash)
+			return fs.SkipDir
 		}
 		return nil
 	})
@@ -432,8 +462,7 @@ func packFoundDirs(ctx context.Context, realTarget string, foundDirs []string, w
 	buf := make([]byte, streamBufSize)
 
 	for _, relDir := range foundDirs {
-		fullDir := filepath.Join(realTarget, filepath.FromSlash(relDir))
-		walkErr := filepath.WalkDir(fullDir, func(fullPath string, d fs.DirEntry, err error) error {
+		walkErr := safefs.WalkDir(root, relDir, func(relSlash string, d fs.DirEntry, err error) error {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
 			}
@@ -443,11 +472,6 @@ func packFoundDirs(ctx context.Context, realTarget string, foundDirs []string, w
 				}
 				return err
 			}
-			rel, err := filepath.Rel(realTarget, fullPath)
-			if err != nil {
-				return err
-			}
-			relSlash := filepath.ToSlash(rel)
 
 			info, err := root.Lstat(relSlash)
 			if err != nil {
@@ -469,21 +493,12 @@ func packFoundDirs(ctx context.Context, realTarget string, foundDirs []string, w
 				return tw.WriteHeader(hdr)
 
 			case mode.IsRegular():
-				f, err := root.Open(relSlash)
+				f, finfo, err := safefs.OpenRegularNoBlock(root, relSlash)
 				if err != nil {
-					if errors.Is(err, fs.ErrNotExist) {
+					if errors.Is(err, fs.ErrNotExist) || errors.Is(err, safefs.ErrNotRegular) {
 						return nil
 					}
 					return err
-				}
-				finfo, err := f.Stat()
-				if err != nil {
-					_ = f.Close()
-					return err
-				}
-				if !finfo.Mode().IsRegular() {
-					_ = f.Close()
-					return nil
 				}
 				hdr := &tar.Header{
 					Typeflag: tar.TypeReg,
@@ -512,12 +527,15 @@ func packFoundDirs(ctx context.Context, realTarget string, foundDirs []string, w
 				return nil
 
 			case mode&os.ModeSymlink != 0:
-				linkTarget, err := os.Readlink(fullPath)
+				linkTarget, err := root.Readlink(relSlash)
 				if err != nil {
+					if errors.Is(err, fs.ErrNotExist) {
+						return nil
+					}
 					return err
 				}
 				// Never pack symlinks that escape the workspace root.
-				if err := validateSymlinkTarget(realTarget, fullPath, linkTarget); err != nil {
+				if err := validateSymlinkInRoot(root, nil, relSlash, linkTarget); err != nil {
 					return nil
 				}
 				hdr := &tar.Header{
@@ -555,13 +573,29 @@ func packFoundDirs(ctx context.Context, realTarget string, foundDirs []string, w
 	return stats, nil
 }
 
-// UnpackStream safely streams a gzip-compressed tar archive into targetDir,
-// strictly rejecting ZipSlip path traversal, symlink escapes, hardlink escapes,
-// and special device/FIFO entries.
+// UnpackStream safely streams a gzip-compressed tar archive into targetDir using
+// default decompression safety caps, strictly rejecting ZipSlip path traversal,
+// symlink escapes (including reverse-order chains), hardlink escapes, and special
+// device/FIFO entries.
 func UnpackStream(ctx context.Context, r io.Reader, targetDir string) (UnpackStats, error) {
+	return UnpackStreamWithOptions(ctx, r, targetDir, UnpackOptions{})
+}
+
+// UnpackStreamWithOptions safely streams a gzip-compressed tar archive into targetDir
+// with explicit decompression byte and entry-count limits.
+func UnpackStreamWithOptions(ctx context.Context, r io.Reader, targetDir string, opts UnpackOptions) (UnpackStats, error) {
 	if targetDir == "" {
 		return UnpackStats{}, fmt.Errorf("%w: targetDir is required", ErrInvalidRequest)
 	}
+	maxBytes := opts.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxUnpackBytes
+	}
+	maxEntries := opts.MaxEntries
+	if maxEntries <= 0 {
+		maxEntries = DefaultMaxUnpackEntries
+	}
+
 	absTarget, err := filepath.Abs(targetDir)
 	if err != nil {
 		return UnpackStats{}, fmt.Errorf("depcache: resolve targetDir: %w", err)
@@ -586,9 +620,23 @@ func UnpackStream(ctx context.Context, r io.Reader, targetDir string) (UnpackSta
 	}
 	defer gz.Close()
 
-	tr := tar.NewReader(gz)
+	limited := &cappedDecompressReader{
+		r:         gz,
+		remaining: computeRawStreamLimit(maxBytes, maxEntries),
+	}
+	tr := tar.NewReader(limited)
 	buf := make([]byte, streamBufSize)
+	tmpPrefix := randomHexPrefix()
+	var tmpSeq uint64
 	var stats UnpackStats
+	entriesProcessed := 0
+
+	// Defer symlink materialization until all archive entries are processed so
+	// reverse-order and multi-hop symlink chains are validated atomically against
+	// the complete tree before any symlink is created on disk.
+	pendingSymlinks := make(map[string]string)
+	seenPendingOrder := make(map[string]struct{})
+	var pendingSymlinkOrder []string
 
 	for {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -600,7 +648,15 @@ func UnpackStream(ctx context.Context, r io.Reader, targetDir string) (UnpackSta
 			break
 		}
 		if err != nil {
+			if limited.exceeded || errors.Is(err, ErrArchiveLimitExceeded) {
+				return stats, fmt.Errorf("%w: decompressed stream exceeded safety limit", ErrArchiveLimitExceeded)
+			}
 			return stats, fmt.Errorf("depcache: read tar header: %w", err)
+		}
+
+		entriesProcessed++
+		if entriesProcessed > maxEntries {
+			return stats, fmt.Errorf("%w: archive exceeds maximum of %d entries", ErrArchiveLimitExceeded, maxEntries)
 		}
 
 		// Skip PAX metadata records that tar.NewReader may surface.
@@ -616,14 +672,9 @@ func UnpackStream(ctx context.Context, r io.Reader, targetDir string) (UnpackSta
 			continue
 		}
 
-		destFull := filepath.Join(realTarget, filepath.FromSlash(relPath))
-		if !isWithinRoot(realTarget, destFull) {
-			return stats, fmt.Errorf("%w: %q escapes target root", ErrPathTraversal, hdr.Name)
-		}
-
 		switch hdr.Typeflag {
 		case tar.TypeDir:
-			if err := ensureSafeDirsInRoot(root, relPath); err != nil {
+			if err := ensureSafeDirsInRoot(root, relPath, pendingSymlinks); err != nil {
 				return stats, err
 			}
 			mode := fs.FileMode(hdr.Mode & 0o777)
@@ -632,28 +683,28 @@ func UnpackStream(ctx context.Context, r io.Reader, targetDir string) (UnpackSta
 			}
 			// Always keep owner rwx so subsequent entries inside the directory can be extracted.
 			mode |= 0o700
-			_ = os.Chmod(destFull, mode)
+			_ = root.Chmod(relPath, mode)
 
 		case tar.TypeReg, tar.TypeRegA:
 			if hdr.Size < 0 {
 				return stats, fmt.Errorf("%w: negative size for %q", ErrInvalidRequest, relPath)
 			}
+			if hdr.Size > maxBytes-stats.BytesExtracted {
+				return stats, fmt.Errorf("%w: extracted size exceeds limit of %d bytes", ErrArchiveLimitExceeded, maxBytes)
+			}
+
 			parent := path.Dir(relPath)
 			if parent != "." && parent != "" {
-				if err := ensureSafeDirsInRoot(root, parent); err != nil {
+				if err := ensureSafeDirsInRoot(root, parent, pendingSymlinks); err != nil {
 					return stats, err
 				}
 			}
 
-			// Never write through an existing symlink at the destination path.
-			if existing, err := root.Lstat(relPath); err == nil {
-				if existing.Mode()&os.ModeSymlink != 0 {
-					if err := root.Remove(relPath); err != nil {
-						return stats, fmt.Errorf("depcache: remove existing symlink %q: %w", relPath, err)
-					}
-				} else if existing.IsDir() {
-					return stats, fmt.Errorf("depcache: cannot overwrite directory %q with regular file", relPath)
-				}
+			// A later regular file replaces any earlier deferred symlink at the exact same path.
+			delete(pendingSymlinks, relPath)
+
+			if existing, err := root.Lstat(relPath); err == nil && existing.IsDir() {
+				return stats, fmt.Errorf("depcache: cannot overwrite directory %q with regular file", relPath)
 			}
 
 			mode := fs.FileMode(hdr.Mode & 0o777)
@@ -661,24 +712,49 @@ func UnpackStream(ctx context.Context, r io.Reader, targetDir string) (UnpackSta
 				mode = 0o644
 			}
 
-			out, err := root.OpenFile(relPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
-			if err != nil {
-				return stats, fmt.Errorf("depcache: create %q: %w", relPath, err)
+			// Stage into a fresh temp file inside root and atomically rename into place
+			// so existing read-only (0444) files and symlinks are safely replaced without
+			// EACCES or symlink following.
+			tmpSeq++
+			tmpName := fmt.Sprintf(".checkfu-unpack-%s-%d.tmp", tmpPrefix, tmpSeq)
+			tmpRel := tmpName
+			if parent != "." && parent != "" {
+				tmpRel = parent + "/" + tmpName
 			}
+
+			out, err := root.OpenFile(tmpRel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+			if err != nil {
+				return stats, fmt.Errorf("depcache: create temp file for %q: %w", relPath, err)
+			}
+
 			written, copyErr := io.CopyBuffer(out, io.LimitReader(tr, hdr.Size), buf)
+			chmodErr := out.Chmod(mode)
 			closeErr := out.Close()
 			if copyErr != nil {
+				_ = root.Remove(tmpRel)
+				if limited.exceeded || errors.Is(copyErr, ErrArchiveLimitExceeded) {
+					return stats, fmt.Errorf("%w: decompressed stream exceeded safety limit", ErrArchiveLimitExceeded)
+				}
 				return stats, fmt.Errorf("depcache: extract %q: %w", relPath, copyErr)
 			}
+			if chmodErr != nil {
+				_ = root.Remove(tmpRel)
+				return stats, fmt.Errorf("depcache: chmod %q: %w", relPath, chmodErr)
+			}
 			if closeErr != nil {
+				_ = root.Remove(tmpRel)
 				return stats, fmt.Errorf("depcache: close %q: %w", relPath, closeErr)
 			}
 			if written != hdr.Size {
+				_ = root.Remove(tmpRel)
 				return stats, fmt.Errorf("depcache: truncated file %q (%d != %d)", relPath, written, hdr.Size)
 			}
-			_ = os.Chmod(destFull, mode)
 			if !hdr.ModTime.IsZero() {
-				_ = os.Chtimes(destFull, hdr.ModTime, hdr.ModTime)
+				_ = root.Chtimes(tmpRel, hdr.ModTime, hdr.ModTime)
+			}
+			if err := root.Rename(tmpRel, relPath); err != nil {
+				_ = root.Remove(tmpRel)
+				return stats, fmt.Errorf("depcache: install %q: %w", relPath, err)
 			}
 			stats.FilesExtracted++
 			stats.BytesExtracted += written
@@ -686,33 +762,36 @@ func UnpackStream(ctx context.Context, r io.Reader, targetDir string) (UnpackSta
 		case tar.TypeSymlink:
 			parent := path.Dir(relPath)
 			if parent != "." && parent != "" {
-				if err := ensureSafeDirsInRoot(root, parent); err != nil {
+				if err := ensureSafeDirsInRoot(root, parent, pendingSymlinks); err != nil {
 					return stats, err
 				}
 			}
-			if err := validateSymlinkTarget(realTarget, destFull, hdr.Linkname); err != nil {
+			// Fail fast on absolute, lexical, or forward-order chained escapes before reading further.
+			if err := validateSymlinkInRoot(root, pendingSymlinks, relPath, hdr.Linkname); err != nil {
 				return stats, err
 			}
-			if _, err := root.Lstat(relPath); err == nil {
-				if err := root.Remove(relPath); err != nil {
-					return stats, fmt.Errorf("depcache: replace existing path for symlink %q: %w", relPath, err)
-				}
+			if _, seen := seenPendingOrder[relPath]; !seen {
+				seenPendingOrder[relPath] = struct{}{}
+				pendingSymlinkOrder = append(pendingSymlinkOrder, relPath)
 			}
-			if err := os.Symlink(hdr.Linkname, destFull); err != nil {
-				return stats, fmt.Errorf("depcache: create symlink %q: %w", relPath, err)
-			}
-			stats.FilesExtracted++
+			pendingSymlinks[relPath] = hdr.Linkname
 
 		case tar.TypeLink:
 			parent := path.Dir(relPath)
 			if parent != "." && parent != "" {
-				if err := ensureSafeDirsInRoot(root, parent); err != nil {
+				if err := ensureSafeDirsInRoot(root, parent, pendingSymlinks); err != nil {
 					return stats, err
 				}
 			}
 			linkRel, isRoot, err := sanitizeTarPath(hdr.Linkname)
 			if err != nil || isRoot {
 				return stats, fmt.Errorf("%w: hardlink target %q", ErrSymlinkEscape, hdr.Linkname)
+			}
+			if _, isPending := pendingSymlinks[linkRel]; isPending {
+				return stats, fmt.Errorf("%w: hardlink target %q is a symlink", ErrSymlinkEscape, linkRel)
+			}
+			if err := verifyNoSymlinkAncestors(root, linkRel, pendingSymlinks); err != nil {
+				return stats, err
 			}
 			linkInfo, err := root.Lstat(linkRel)
 			if err != nil {
@@ -721,19 +800,16 @@ func UnpackStream(ctx context.Context, r io.Reader, targetDir string) (UnpackSta
 			if !linkInfo.Mode().IsRegular() {
 				return stats, fmt.Errorf("%w: hardlink target %q is not a regular file", ErrSymlinkEscape, linkRel)
 			}
-			if err := verifyNoSymlinkAncestors(root, linkRel); err != nil {
-				return stats, err
-			}
-			if _, err := root.Lstat(relPath); err == nil {
+			delete(pendingSymlinks, relPath)
+			if existing, err := root.Lstat(relPath); err == nil {
+				if existing.IsDir() {
+					return stats, fmt.Errorf("depcache: cannot overwrite directory %q with hardlink", relPath)
+				}
 				if err := root.Remove(relPath); err != nil {
 					return stats, fmt.Errorf("depcache: replace existing path for hardlink %q: %w", relPath, err)
 				}
 			}
-			linkTargetFull := filepath.Join(realTarget, filepath.FromSlash(linkRel))
-			if !isWithinRoot(realTarget, linkTargetFull) {
-				return stats, fmt.Errorf("%w: hardlink target %q escapes root", ErrSymlinkEscape, hdr.Linkname)
-			}
-			if err := os.Link(linkTargetFull, destFull); err != nil {
+			if err := root.Link(linkRel, relPath); err != nil {
 				return stats, fmt.Errorf("depcache: create hardlink %q: %w", relPath, err)
 			}
 			stats.FilesExtracted++
@@ -741,6 +817,59 @@ func UnpackStream(ctx context.Context, r io.Reader, targetDir string) (UnpackSta
 		default:
 			return stats, fmt.Errorf("%w: entry %q has unsupported type %q", ErrUnsupportedEntry, relPath, hdr.Typeflag)
 		}
+	}
+
+	// Mandatory post-extraction validation pass over every deferred symlink against
+	// the complete extracted tree (on-disk entries + all pending symlinks) BEFORE
+	// creating any symlink on disk. This defeats reverse-order and arbitrary-depth
+	// chained symlink escapes atomically without leaving offending links behind.
+	for _, relPath := range pendingSymlinkOrder {
+		linkTarget, active := pendingSymlinks[relPath]
+		if !active {
+			continue
+		}
+		if err := validateSymlinkInRoot(root, pendingSymlinks, relPath, linkTarget); err != nil {
+			return stats, err
+		}
+	}
+
+	createdSymlinks := make([]string, 0, len(pendingSymlinks))
+	rollbackSymlinks := func() {
+		for _, created := range createdSymlinks {
+			if info, err := root.Lstat(created); err == nil && info.Mode()&os.ModeSymlink != 0 {
+				_ = root.Remove(created)
+			}
+		}
+	}
+
+	for _, relPath := range pendingSymlinkOrder {
+		linkTarget, active := pendingSymlinks[relPath]
+		if !active {
+			continue
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			rollbackSymlinks()
+			return stats, ctxErr
+		}
+		parent := path.Dir(relPath)
+		if parent != "." && parent != "" {
+			if err := ensureSafeDirsInRoot(root, parent, nil); err != nil {
+				rollbackSymlinks()
+				return stats, err
+			}
+		}
+		if _, err := root.Lstat(relPath); err == nil {
+			if err := root.Remove(relPath); err != nil {
+				rollbackSymlinks()
+				return stats, fmt.Errorf("depcache: replace existing path for symlink %q: %w", relPath, err)
+			}
+		}
+		if err := root.Symlink(linkTarget, relPath); err != nil {
+			rollbackSymlinks()
+			return stats, fmt.Errorf("depcache: create symlink %q: %w", relPath, err)
+		}
+		createdSymlinks = append(createdSymlinks, relPath)
+		stats.FilesExtracted++
 	}
 
 	return stats, nil
@@ -790,8 +919,8 @@ func sanitizeTarPath(raw string) (rel string, isRoot bool, err error) {
 }
 
 // ensureSafeDirsInRoot creates every directory component of relDir inside root,
-// refusing to traverse through any existing symlink component.
-func ensureSafeDirsInRoot(root *os.Root, relDir string) error {
+// refusing to traverse through any existing or pending symlink component.
+func ensureSafeDirsInRoot(root *os.Root, relDir string, pendingSymlinks map[string]string) error {
 	parts := strings.Split(relDir, "/")
 	cur := ""
 	for _, part := range parts {
@@ -799,6 +928,9 @@ func ensureSafeDirsInRoot(root *os.Root, relDir string) error {
 			cur = part
 		} else {
 			cur = cur + "/" + part
+		}
+		if _, isPending := pendingSymlinks[cur]; isPending {
+			return fmt.Errorf("%w: parent component %q is a symlink", ErrSymlinkEscape, cur)
 		}
 		info, err := root.Lstat(cur)
 		if err == nil {
@@ -820,7 +952,7 @@ func ensureSafeDirsInRoot(root *os.Root, relDir string) error {
 	return nil
 }
 
-func verifyNoSymlinkAncestors(root *os.Root, relPath string) error {
+func verifyNoSymlinkAncestors(root *os.Root, relPath string, pendingSymlinks map[string]string) error {
 	parent := path.Dir(relPath)
 	if parent == "." || parent == "" {
 		return nil
@@ -833,6 +965,9 @@ func verifyNoSymlinkAncestors(root *os.Root, relPath string) error {
 		} else {
 			cur = cur + "/" + part
 		}
+		if _, isPending := pendingSymlinks[cur]; isPending {
+			return fmt.Errorf("%w: ancestor %q is a symlink", ErrSymlinkEscape, cur)
+		}
 		info, err := root.Lstat(cur)
 		if err != nil {
 			return fmt.Errorf("%w: verify ancestor %q: %v", ErrSymlinkEscape, cur, err)
@@ -844,9 +979,7 @@ func verifyNoSymlinkAncestors(root *os.Root, relPath string) error {
 	return nil
 }
 
-// validateSymlinkTarget verifies that creating a symlink at symlinkFull pointing to linkTarget
-// cannot resolve outside realRoot, neither lexically nor by chaining through existing symlinks.
-func validateSymlinkTarget(realRoot, symlinkFull, linkTarget string) error {
+func validateRawSymlinkTarget(linkTarget string) error {
 	if linkTarget == "" {
 		return fmt.Errorf("%w: empty symlink target", ErrSymlinkEscape)
 	}
@@ -859,21 +992,37 @@ func validateSymlinkTarget(realRoot, symlinkFull, linkTarget string) error {
 	if strings.HasPrefix(linkTarget, "/") || filepath.IsAbs(linkTarget) {
 		return fmt.Errorf("%w: absolute symlink target %q", ErrSymlinkEscape, linkTarget)
 	}
+	if len(linkTarget) >= 2 && linkTarget[1] == ':' && ((linkTarget[0] >= 'a' && linkTarget[0] <= 'z') || (linkTarget[0] >= 'A' && linkTarget[0] <= 'Z')) {
+		return fmt.Errorf("%w: drive-prefixed symlink target %q", ErrSymlinkEscape, linkTarget)
+	}
+	return nil
+}
+
+// validateSymlinkInRoot verifies that creating a symlink at relSymlink pointing to linkTarget
+// cannot resolve outside root, neither lexically nor by chaining through pending or on-disk symlinks.
+func validateSymlinkInRoot(root *os.Root, pending map[string]string, relSymlink, linkTarget string) error {
+	if err := validateRawSymlinkTarget(linkTarget); err != nil {
+		return err
+	}
+
+	parentDir := path.Dir(relSymlink)
+	if parentDir == "." {
+		parentDir = ""
+	}
 
 	// Step 1: lexical containment check relative to symlink parent.
-	parentDir := filepath.Dir(symlinkFull)
-	lexicalDest := filepath.Clean(filepath.Join(parentDir, filepath.FromSlash(linkTarget)))
-	if !isWithinRoot(realRoot, lexicalDest) {
+	lexicalDest := path.Clean(path.Join(parentDir, linkTarget))
+	if lexicalDest == ".." || strings.HasPrefix(lexicalDest, "../") {
 		return fmt.Errorf("%w: symlink target %q escapes workspace root", ErrSymlinkEscape, linkTarget)
 	}
 
-	// Step 2: walk segments step-by-step resolving any existing symlinks on disk to defeat
-	// chained symlink-escape attacks (e.g. a/up -> .. followed by a/escape -> up/..).
-	_, err := resolveContainedPath(realRoot, parentDir, linkTarget, 0)
+	// Step 2: walk segments step-by-step resolving both pending and on-disk symlinks
+	// strictly via os.Root to defeat forward-order, reverse-order, and multi-hop chains.
+	_, err := resolveContainedRelPath(root, pending, parentDir, linkTarget, 0)
 	return err
 }
 
-func resolveContainedPath(realRoot, currentDir, relTarget string, depth int) (string, error) {
+func resolveContainedRelPath(root *os.Root, pending map[string]string, currentDir, relTarget string, depth int) (string, error) {
 	if depth > maxSymlinkHops {
 		return "", fmt.Errorf("%w: symlink chain depth exceeded", ErrSymlinkEscape)
 	}
@@ -883,52 +1032,106 @@ func resolveContainedPath(realRoot, currentDir, relTarget string, depth int) (st
 			continue
 		}
 		if seg == ".." {
-			next := filepath.Dir(cur)
-			if !isWithinRoot(realRoot, next) {
+			if cur == "" {
 				return "", fmt.Errorf("%w: symlink traversal escapes workspace root", ErrSymlinkEscape)
 			}
-			cur = next
+			idx := strings.LastIndexByte(cur, '/')
+			if idx < 0 {
+				cur = ""
+			} else {
+				cur = cur[:idx]
+			}
 			continue
 		}
-		next := filepath.Join(cur, seg)
-		if !isWithinRoot(realRoot, next) {
-			return "", fmt.Errorf("%w: symlink path escapes workspace root", ErrSymlinkEscape)
+
+		next := seg
+		if cur != "" {
+			next = cur + "/" + seg
 		}
-		info, err := os.Lstat(next)
-		if err == nil && info.Mode()&os.ModeSymlink != 0 {
-			nextTarget, rerr := os.Readlink(next)
-			if rerr != nil {
-				return "", fmt.Errorf("%w: unreadable symlink %q", ErrSymlinkEscape, next)
-			}
-			if strings.HasPrefix(nextTarget, "/") || filepath.IsAbs(nextTarget) {
-				return "", fmt.Errorf("%w: chained absolute symlink %q", ErrSymlinkEscape, nextTarget)
-			}
-			resolvedNext, err := resolveContainedPath(realRoot, cur, nextTarget, depth+1)
-			if err != nil {
+
+		if nextTarget, ok := pending[next]; ok {
+			if err := validateRawSymlinkTarget(nextTarget); err != nil {
 				return "", err
 			}
-			if !isWithinRoot(realRoot, resolvedNext) {
-				return "", fmt.Errorf("%w: chained symlink target escapes root", ErrSymlinkEscape)
+			resolvedNext, err := resolveContainedRelPath(root, pending, cur, nextTarget, depth+1)
+			if err != nil {
+				return "", err
 			}
 			cur = resolvedNext
 			continue
 		}
+
+		info, err := root.Lstat(next)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 {
+			nextTarget, rerr := root.Readlink(next)
+			if rerr != nil {
+				return "", fmt.Errorf("%w: unreadable symlink %q", ErrSymlinkEscape, next)
+			}
+			if err := validateRawSymlinkTarget(nextTarget); err != nil {
+				return "", err
+			}
+			resolvedNext, err := resolveContainedRelPath(root, pending, cur, nextTarget, depth+1)
+			if err != nil {
+				return "", err
+			}
+			cur = resolvedNext
+			continue
+		}
+
 		cur = next
 	}
 	return cur, nil
 }
 
-func isWithinRoot(realRoot, candidate string) bool {
-	cleanRoot := filepath.Clean(realRoot)
-	cleanCand := filepath.Clean(candidate)
-	if cleanCand == cleanRoot {
-		return true
+func computeRawStreamLimit(maxBytes int64, maxEntries int) int64 {
+	limit := maxBytes
+	headerAllowance := int64(maxEntries) * rawHeaderAllowancePerEntry
+	if headerAllowance > 0 {
+		if limit <= math.MaxInt64-headerAllowance {
+			limit += headerAllowance
+		} else {
+			return math.MaxInt64
+		}
 	}
-	prefix := cleanRoot
-	if !strings.HasSuffix(prefix, string(os.PathSeparator)) {
-		prefix += string(os.PathSeparator)
+	if limit <= math.MaxInt64-rawStreamBaseOverhead {
+		limit += rawStreamBaseOverhead
+	} else {
+		return math.MaxInt64
 	}
-	return strings.HasPrefix(cleanCand, prefix)
+	return limit
+}
+
+type cappedDecompressReader struct {
+	r         io.Reader
+	remaining int64
+	exceeded  bool
+}
+
+func (c *cappedDecompressReader) Read(p []byte) (int, error) {
+	if c.exceeded {
+		return 0, fmt.Errorf("%w: decompressed stream exceeded safety limit", ErrArchiveLimitExceeded)
+	}
+	if c.remaining <= 0 {
+		var probe [1]byte
+		n, err := c.r.Read(probe[:])
+		if n > 0 {
+			c.exceeded = true
+			return 0, fmt.Errorf("%w: decompressed stream exceeded safety limit", ErrArchiveLimitExceeded)
+		}
+		return 0, err
+	}
+	if int64(len(p)) > c.remaining {
+		p = p[:c.remaining]
+	}
+	n, err := c.r.Read(p)
+	c.remaining -= int64(n)
+	return n, err
+}
+
+func randomHexPrefix() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }
 
 func validateHTTPURL(raw, field string) (*url.URL, error) {
