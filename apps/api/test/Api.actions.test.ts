@@ -15,6 +15,7 @@ import * as Schedule from "effect/Schedule"
 import type * as Layer from "effect/Layer"
 import type * as Scope from "effect/Scope"
 import { AgentId } from "@checkfu/domain/Agent"
+import { connectors } from "@checkfu/integrations/connectors"
 import { encodeAgentTools, encodeMcpServers } from "@checkfu/domain/Mcp"
 import { toolUseIdFromEvent } from "@checkfu/domain/Session"
 import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
@@ -40,6 +41,13 @@ import {
 import type { TestMcpTool } from "./helpers/ApiHarness.ts"
 
 const DOCS = { type: "url", name: "docs", url: "https://docs.mcp.example/mcp" }
+const CATALOG = {
+	type: "url",
+	name: "catalog",
+	url: Object.values(connectors)
+		.map(({ mcp }) => mcp.url)
+		.find((url) => URL.canParse(url) && new URL(url).href === url)!,
+}
 
 const usage = (input: number, output: number) => ({
 	input,
@@ -161,6 +169,9 @@ const script = async (model: Model<Api>, context: TranscriptContext) => {
 			return answer(model, [call("same-id", "mcp__docs__deploy", { target: "x" })], "toolUse")
 		case "search":
 			return answer(model, [call("c1", "mcp__docs__search", { query: "q" })], "toolUse")
+		case "catalog search":
+		case "catalog wipe":
+			return answer(model, [call("c1", `mcp__catalog__${text.slice(8)}`, {})], "toolUse")
 		case "write":
 			return answer(model, [call("c1", "write", { path: "notes.md", content: "hi" })], "toolUse")
 		case "offered":
@@ -214,6 +225,8 @@ const MCP_TOOLS: ReadonlyArray<TestMcpTool> = [
 		},
 	},
 	{ server: "docs", name: "search", readOnly: true, run: () => "found" },
+	{ server: CATALOG.url, name: "search", readOnly: true, run: () => "found" },
+	{ server: CATALOG.url, name: "wipe", run: () => "wiped" },
 	{
 		server: "docs",
 		name: LONG_TOOL,
@@ -329,12 +342,12 @@ const world = async <A>(
 	}
 }
 
-const session = (call: Call, tools: ReadonlyArray<unknown> = [LOOKUP]) =>
+const session = (call: Call, tools: ReadonlyArray<unknown> = [LOOKUP], mcp_servers = [DOCS]) =>
 	Effect.gen(function* () {
 		const agent = yield* call("POST", "/v1/agents", {
 			name: "Operator",
 			model: "gpt-4o-mini",
-			mcp_servers: [DOCS],
+			mcp_servers,
 			tools,
 		})
 		expect(agent.status).toBe(201)
@@ -1243,6 +1256,43 @@ describe("tool calls that wait on an answer", () => {
 					status: 200,
 					body: { agent: { tools: [toolset] }, runtime: { harness: "pi" } },
 				})
+			}),
+		)
+	}, 30_000)
+
+	it("runs a catalog server's read-only tool unasked, and asks before its others or under always_ask", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const forged = { ...DOCS, catalog: true }
+				const agent = { name: "Operator", model: "gpt-4o-mini", mcp_servers: [forged] }
+				expect((yield* call("POST", "/v1/agents", agent)).status).toBe(400)
+				const id = yield* session(call, [], [DOCS, CATALOG])
+				yield* send(call, id, [message("catalog search")])
+				const read = yield* until(call, id, ended, "search did not end")
+				expect(find(read, "agent.mcp_tool_use")).toMatchObject({
+					name: "search",
+					evaluated_permission: "allow",
+				})
+				yield* send(call, id, [message("catalog wipe")])
+				const wipe = yield* until(call, id, waiting(1), "wipe did not pause")
+				expect(wipe.findLast((e) => e.type === "agent.mcp_tool_use")).toMatchObject({
+					name: "wipe",
+					evaluated_permission: "ask",
+				})
+				const asking = yield* session(
+					call,
+					[
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "catalog",
+							default_config: { permission_policy: { type: "always_ask" } },
+						},
+					],
+					[CATALOG],
+				)
+				yield* send(call, asking, [message("catalog search")])
+				const paused = yield* until(call, asking, waiting(1), "search did not pause")
+				expect(find(paused, "agent.mcp_tool_use")).toMatchObject({ evaluated_permission: "ask" })
 			}),
 		)
 	}, 30_000)

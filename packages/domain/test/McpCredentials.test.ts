@@ -154,7 +154,7 @@ describe("The credential each MCP server gets", () => {
 				const text = encodeMcpServerCredentials(resolved.success)
 				expect(text).toBeDefined()
 				expect(decodeMcpServerCredentials(text)).toEqual(resolved.success)
-				const bound = bindMcpServers(input.servers, decodeMcpServerCredentials(text))
+				const bound = bindMcpServers(input.servers, decodeMcpServerCredentials(text), () => false)
 				expect(bound.map((binding) => [binding.name, binding.url])).toEqual(
 					input.servers.map((server) => [server.name, server.url]),
 				)

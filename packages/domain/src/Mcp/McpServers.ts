@@ -71,6 +71,7 @@ export const decodeMcpServerCredentials = (
 export const bindMcpServers = (
 	servers: ReadonlyArray<McpServer>,
 	credentials: ReadonlyArray<McpServerCredential>,
+	catalog: (server: McpServer) => boolean,
 ): ReadonlyArray<McpServerBinding> =>
 	servers.map((server) => {
 		const pair = credentials.find((bound) => bound.mcp_server_name === server.name)
@@ -79,6 +80,7 @@ export const bindMcpServers = (
 			url: server.url,
 			credential_id: pair?.credential_id ?? null,
 			vault_id: pair?.vault_id ?? null,
+			catalog: catalog(server),
 		}
 	})
 

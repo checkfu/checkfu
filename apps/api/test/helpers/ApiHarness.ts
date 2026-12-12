@@ -191,7 +191,7 @@ const unexpectedVault = async () => ({
 const fixtureMcpFetch = (tools: ReadonlyArray<TestMcpTool>): typeof fetch => {
 	const endpoints = new Map(
 		[...new Set(tools.map((tool) => tool.server))].map((name) => [
-			`https://${name}.mcp.example/mcp`,
+			name.startsWith("https://") ? name : `https://${name}.mcp.example/mcp`,
 			createMcpHandler(
 				() => {
 					const server = new McpServer({ name, version: "1.0.0" })

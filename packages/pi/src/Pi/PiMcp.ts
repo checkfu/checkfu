@@ -158,7 +158,7 @@ export const withinCatalog = (
 		}
 		const name = server.binding.name
 		const scripted = server.tools.tools.filter(
-			(tool) => mcpPermission(agentTools, name, tool)?.permission === "allow",
+			(tool) => mcpPermission(agentTools, server.binding, tool)?.permission === "allow",
 		)
 		const bytes = catalogBytes(name, scripted, server.kind)
 		if (total + bytes > MAX_TOOL_CATALOG_BYTES) {
@@ -197,7 +197,7 @@ export const mcpRegistry = (
 		}
 		const prefix = mcpToolPrefix(binding.name)
 		return tools.tools.flatMap((tool) => {
-			const decision = mcpPermission(agentTools, binding.name, tool)
+			const decision = mcpPermission(agentTools, binding, tool)
 			return decision === null
 				? []
 				: [
