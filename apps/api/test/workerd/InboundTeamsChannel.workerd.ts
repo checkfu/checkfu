@@ -140,14 +140,16 @@ it(
 				if (!signed.ok) {
 					throw new Error(signed.reason)
 				}
-				const body = await signed.request.text()
+				const signedBody = await signed.request.text()
+				const body =
+					address === undefined
+						? signedBody
+						: signedBody.replace(`"serviceUrl":"${serviceUrl}"`, `"serviceUrl":"${address}"`)
+				expect(body === signedBody).toBe(address === undefined)
 				return fetch(baseUrl + binding.path, {
 					method: "POST",
 					headers: Object.fromEntries(signed.request.headers),
-					body:
-						address === undefined
-							? body
-							: body.replace(`"serviceUrl":"${serviceUrl}/"`, `"serviceUrl":"${address}"`),
+					body,
 					signal,
 				})
 			}
