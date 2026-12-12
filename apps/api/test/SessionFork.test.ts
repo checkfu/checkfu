@@ -1,0 +1,426 @@
+import { SessionId } from "@checkfu/domain/Session"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import * as Layer from "effect/Layer"
+import * as Scope from "effect/Scope"
+import { describe, expect, it } from "vitest"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import { RepoClient } from "../src/Repo/RepoClient.ts"
+import type { RepoClientService } from "../src/Repo/RepoClient.ts"
+import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
+import type { SessionClientService } from "../src/Session/SessionClient.ts"
+import { SessionClient } from "../src/Session/SessionClient.ts"
+import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
+import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
+import {
+	MAX_EVENT_PAGE_LIMIT,
+	MAX_INLINE_TOOL_RESULT_BYTES,
+	sessionSpilloverPrefix,
+} from "../src/Session/SessionStore.ts"
+import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
+import {
+	AUTH_HEADERS,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+const WORKSPACE_ID = WorkspaceId.make("wksp_fork_test")
+const decoder = new TextDecoder()
+
+describe("Session fork spillover isolation, idempotency, pagination, and atomicity", () => {
+	it("copies R2 spillover objects into the fork prefix so deleting the source keeps fork spillover readable", async () => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Reply", 8, 4),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const agentRes = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/agents",
+						headers: AUTH_HEADERS,
+						body: { name: "Fork Spillover Agent", model: "claude-sonnet-4-6" },
+					})
+					expect(agentRes.status).toBe(201)
+					const agent = (yield* Effect.promise(() => agentRes.json())) as { readonly id: string }
+
+					const sessRes = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/sessions",
+						headers: AUTH_HEADERS,
+						body: { agent: agent.id, title: "Source With Spillover" },
+					})
+					expect(sessRes.status).toBe(201)
+					const source = (yield* Effect.promise(() => sessRes.json())) as { readonly id: string }
+
+					// Spill a >128 KiB event directly into the source session's R2 spillover prefix.
+					const sourceStore = world.sessionClient.storeFor(source.id)
+					const sourceMeta = sourceStore.getMeta()
+					const largeText = "S".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 4096)
+					const spilled = yield* Effect.promise(() =>
+						sourceStore.appendEvent({
+							eventId: "evt_spilled_1",
+							turn: 1,
+							type: "agent.tool_result",
+							payload: { tool_use_id: "tu_big", output: largeText },
+						}),
+					)
+					expect(spilled.spilloverR2Key).toBe(
+						`${sessionSpilloverPrefix(sourceMeta.tenantId, source.id)}evt_spilled_1.json`,
+					)
+					expect(world.sessionClient.spilloverObjects.has(spilled.spilloverR2Key!)).toBe(true)
+
+					// Fork via HTTP.
+					const forkRes = yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${source.id}/fork`,
+						headers: AUTH_HEADERS,
+						body: { title: "Forked Copy" },
+					})
+					expect(forkRes.status).toBe(201)
+					const forked = (yield* Effect.promise(() => forkRes.json())) as {
+						readonly id: string
+						readonly turn: number
+					}
+					expect(forked.turn).toBe(1)
+
+					// Assert fork's spillover key lives under the fork's own R2 prefix in BOTH column and JSON stub.
+					const forkEvents = world.sessionClient.storeFor(forked.id).listEvents({ limit: 50 }).data
+					expect(forkEvents).toHaveLength(1)
+					const forkSpilled = forkEvents[0]!
+					const expectedForkKey = `${sessionSpilloverPrefix(sourceMeta.tenantId, forked.id)}evt_spilled_1.json`
+					expect(forkSpilled.spilloverR2Key).toBe(expectedForkKey)
+					const stubJson = JSON.parse(forkSpilled.payloadJson) as {
+						readonly spilled: boolean
+						readonly spillover_r2_key: string
+					}
+					expect(stubJson.spilled).toBe(true)
+					expect(stubJson.spillover_r2_key).toBe(expectedForkKey)
+					expect(world.sessionClient.spilloverObjects.has(expectedForkKey)).toBe(true)
+
+					// Delete the source session -> source spillover disappears, fork spillover remains intact & readable!
+					const delRes = yield* sendRequest(fetch, {
+						method: "DELETE",
+						path: `/v1/sessions/${source.id}`,
+						headers: AUTH_HEADERS,
+					})
+					expect(delRes.status).toBe(200)
+					expect(world.sessionClient.spilloverObjects.has(spilled.spilloverR2Key!)).toBe(false)
+					const survivingBytes = world.sessionClient.spilloverObjects.get(expectedForkKey)
+					expect(survivingBytes).toBeDefined()
+					expect(JSON.parse(decoder.decode(survivingBytes))).toEqual({
+						tool_use_id: "tu_big",
+						output: largeText,
+					})
+				}).pipe(Effect.provide(world.layer), Effect.scoped),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	})
+
+	it("enforces fork Idempotency-Key fingerprint (409 on conflict) and never clobbers a progressed fork on retry", async () => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Reply", 8, 4),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const agentRes = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/agents",
+						headers: AUTH_HEADERS,
+						body: { name: "Fork Idem Agent", model: "claude-sonnet-4-6" },
+					})
+					expect(agentRes.status).toBe(201)
+					const agent = (yield* Effect.promise(() => agentRes.json())) as { readonly id: string }
+
+					const sessRes = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/sessions",
+						headers: AUTH_HEADERS,
+						body: { agent: agent.id, title: "Source" },
+					})
+					expect(sessRes.status).toBe(201)
+					const source = (yield* Effect.promise(() => sessRes.json())) as { readonly id: string }
+
+					// Seed source session with turn 1 event + repo commit.
+					const sourceStore = world.sessionClient.storeFor(source.id)
+					const sourceMeta = sourceStore.getMeta()
+					const repoStub = world.repoClient.service.forLineage(sourceMeta.lineageId)
+					yield* repoStub.init(sourceMeta.tenantId, sourceMeta.lineageId)
+					const committed = yield* repoStub.applyFileChanges({
+						refName: sourceMeta.refName,
+						author: "agent",
+						message: "turn 1",
+						writes: [{ path: "a.txt", bytes: new TextEncoder().encode("v1") }],
+					})
+					yield* Effect.promise(() =>
+						sourceStore.appendEvent({
+							eventId: "evt_turn1",
+							turn: 1,
+							type: "agent.message",
+							payload: { type: "agent.message", content: [{ type: "text", text: "turn 1" }] },
+							commitId: committed.commit.commitId,
+						}),
+					)
+
+					// 1. Fork with Idempotency-Key: k1.
+					const forkRes1 = yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${source.id}/fork`,
+						headers: { ...AUTH_HEADERS, "idempotency-key": "k1" },
+						body: { title: "Initial Fork Title" },
+					})
+					expect(forkRes1.status).toBe(201)
+					const forked1 = (yield* Effect.promise(() => forkRes1.json())) as {
+						readonly id: string
+						readonly title: string | null
+						readonly turn: number
+					}
+					expect(forked1.title).toBe("Initial Fork Title")
+					expect(forked1.turn).toBe(1)
+
+					// 2. Advance the fork to turn 2 with a new headCommitId and updated title.
+					const forkStore = world.sessionClient.storeFor(forked1.id)
+					expect(forkStore.getState().headCommitId).toBe(committed.commit.commitId)
+					forkStore.applyAction({ type: "start_turn", runId: "run_fork_t2" })
+					yield* Effect.promise(() =>
+						forkStore.recordStep({
+							runId: "run_fork_t2",
+							turn: 2,
+							kind: "model_step",
+							commitId: "commit_fork_turn_2",
+							payload: { ok: true },
+						}),
+					)
+					forkStore.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+					forkStore.patchDetails({ title: "Progressed Fork Title" })
+					expect(forkStore.getState().turn).toBe(2)
+					expect(forkStore.getState().headCommitId).toBe("commit_fork_turn_2")
+
+					// 3. Retry fork with SAME Idempotency-Key: k1 and SAME payload -> returns progressed fork WITHOUT clobbering!
+					const forkRetry = yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${source.id}/fork`,
+						headers: { ...AUTH_HEADERS, "idempotency-key": "k1" },
+						body: { title: "Initial Fork Title" },
+					})
+					expect(forkRetry.status).toBe(201)
+					const retried = (yield* Effect.promise(() => forkRetry.json())) as {
+						readonly id: string
+						readonly title: string | null
+						readonly turn: number
+					}
+					expect(retried.id).toBe(forked1.id)
+					expect(retried.turn).toBe(2)
+					expect(retried.title).toBe("Progressed Fork Title")
+					expect(forkStore.getState().headCommitId).toBe("commit_fork_turn_2")
+					expect(forkStore.getState().turn).toBe(2)
+
+					// 4. Retry fork with SAME Idempotency-Key: k1 and DIFFERENT title -> 409 Conflict!
+					const forkConflict = yield* sendRequest(fetch, {
+						method: "POST",
+						path: `/v1/sessions/${source.id}/fork`,
+						headers: { ...AUTH_HEADERS, "idempotency-key": "k1" },
+						body: { title: "Different Fork Title" },
+					})
+					expect(forkConflict.status).toBe(409)
+					expect(forkStore.getDetails().title).toBe("Progressed Fork Title")
+					expect(forkStore.getState().headCommitId).toBe("commit_fork_turn_2")
+
+					// 5. Reusing k1 on POST /v1/sessions (different endpoint) also returns 409 Conflict!
+					const createConflict = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/sessions",
+						headers: { ...AUTH_HEADERS, "idempotency-key": "k1" },
+						body: { agent: agent.id, title: "Should Conflict" },
+					})
+					expect(createConflict.status).toBe(409)
+					expect(forkStore.getDetails().title).toBe("Progressed Fork Title")
+				}).pipe(Effect.provide(world.layer), Effect.scoped),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	})
+
+	it("propagates forkRef failures without publishing, and paginates >200 events before publishing accurate post-import turn", async () => {
+		const tenantMem = makeTenantClientMemory()
+		const repoMem = makeRepoClientMemory()
+		const sessionMem = makeSessionClientMemory(Date.now, {
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+		})
+		const exportPageSizes: Array<number> = []
+		let eventsBeforePublish = -1
+		let failForkRef = true
+
+		const spySessionClient: SessionClientService = {
+			forSession: (sessionId) => {
+				const base = sessionMem.service.forSession(sessionId)
+				return {
+					...base,
+					exportForkSnapshot: (atSeq, opts) =>
+						base.exportForkSnapshot(atSeq, opts).pipe(
+							Effect.tap((page) =>
+								Effect.sync(() => {
+									exportPageSizes.push(page.events.length)
+								}),
+							),
+						),
+				}
+			},
+		}
+
+		const spyRepoClient: RepoClientService = {
+			forLineage: (lineageId) => {
+				const base = repoMem.service.forLineage(lineageId)
+				return {
+					...base,
+					forkRef: (input) =>
+						failForkRef ? Effect.die(new Error("RepoLineageDO forkRef boom")) : base.forkRef(input),
+				}
+			},
+		}
+
+		const spyTenantService = {
+			...tenantMem.service,
+			forTenant: (tenantId: string) => {
+				const base = tenantMem.service.forTenant(tenantId)
+				return {
+					...base,
+					recordListingRows: (
+						rows: Parameters<typeof base.recordListingRows>[0],
+						mounts: Parameters<typeof base.recordListingRows>[1],
+					) =>
+						Effect.suspend(() => {
+							for (const row of rows) {
+								if (row.id === "sess_fork_big") {
+									eventsBeforePublish = sessionMem.storeFor(row.id).getLatestSeq()
+								}
+							}
+							return base.recordListingRows(rows, mounts)
+						}),
+				}
+			},
+		}
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const layer = SessionRunnerLive.pipe(
+						Layer.provide([
+							Layer.succeed(SessionClient, spySessionClient),
+							Layer.succeed(RepoClient, spyRepoClient),
+							Layer.succeed(
+								(yield* Effect.promise(() => import("../src/Tenant/TenantClient.ts"))).TenantClient,
+								spyTenantService,
+							),
+							SessionEventBusLive,
+						]),
+					)
+					const services = yield* Layer.buildWithScope(layer, scope)
+					const runner = yield* SessionRunner.pipe(Effect.provide(services))
+					try {
+						const sourceId = SessionId.make("sess_src_paginated")
+						yield* runner.openSession({
+							session_id: sourceId,
+							workspace_id: WORKSPACE_ID,
+							agent_id: "agnt_1",
+							agent_version: 1,
+							environment_id: "env_1",
+							harness: "pi",
+							model: "openai/gpt-4o-mini",
+							title: "Long Source",
+							metadata_json: "{}",
+							resources: [],
+							mcp_server_credentials: [],
+							machine_credentials: [],
+							vault_ids: [],
+						})
+
+						const sourceStore = sessionMem.storeFor(sourceId)
+						const repoStub = repoMem.service.forLineage(sourceStore.getMeta().lineageId)
+						yield* repoStub.init(WORKSPACE_ID, sourceStore.getMeta().lineageId)
+						const committed = yield* repoStub.applyFileChanges({
+							refName: sourceStore.getMeta().refName,
+							author: "agent",
+							message: "seed commit",
+							writes: [{ path: "doc.txt", bytes: new TextEncoder().encode("hello") }],
+						})
+
+						// Seed 260 events (> MAX_EVENT_PAGE_LIMIT = 200) across turns 1..3.
+						for (let i = 1; i <= 260; i += 1) {
+							const turn = i <= 100 ? 1 : i <= 200 ? 2 : 3
+							yield* Effect.promise(() =>
+								sourceStore.appendEvent({
+									eventId: `evt_p_${i}`,
+									turn,
+									type: "agent.step",
+									payload: { index: i },
+									commitId: i === 250 ? committed.commit.commitId : null,
+								}),
+							)
+						}
+
+						// 1. Failing forkRef must fail cleanly and NOT publish a broken fork!
+						const failedForkId = SessionId.make("sess_fork_broken")
+						const failedExit = yield* Effect.exit(
+							runner.forkSession({
+								source_session_id: sourceId,
+								new_session_id: failedForkId,
+								workspace_id: WORKSPACE_ID,
+								title: "Broken Fork",
+							}),
+						)
+						expect(Exit.isFailure(failedExit)).toBe(true)
+						expect(yield* runner.getSession(failedForkId, WORKSPACE_ID)).toBeNull()
+						expect(
+							yield* tenantMem.service.directory.lookupSessionDirectory(failedForkId),
+						).toBeNull()
+
+						// 2. Successful fork paginates <=200 per chunk, imports BEFORE TenantDO publish, and returns accurate turn!
+						failForkRef = false
+						exportPageSizes.length = 0
+						const okForkId = SessionId.make("sess_fork_big")
+						const result = yield* runner.forkSession({
+							source_session_id: sourceId,
+							new_session_id: okForkId,
+							workspace_id: WORKSPACE_ID,
+							title: "Paginated Fork",
+						})
+						expect(result.status).toBe("ok")
+						if (result.status !== "ok") {
+							throw new Error("Expected ok fork result")
+						}
+						expect(result.session.turn).toBe(3)
+						expect(sessionMem.storeFor(okForkId).getState().headCommitId).toBe(
+							committed.commit.commitId,
+						)
+						expect(sessionMem.storeFor(okForkId).getLatestSeq()).toBe(260)
+						// Exported in bounded chunks (200 + 60), never > MAX_EVENT_PAGE_LIMIT.
+						expect(exportPageSizes.length).toBeGreaterThanOrEqual(2)
+						for (const size of exportPageSizes) {
+							expect(size).toBeLessThanOrEqual(MAX_EVENT_PAGE_LIMIT)
+						}
+						// All 260 events were ALREADY imported BEFORE TenantDO listing publication!
+						expect(eventsBeforePublish).toBe(260)
+					} finally {
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			sessionMem.close()
+			repoMem.close()
+			tenantMem.close()
+		}
+	})
+})

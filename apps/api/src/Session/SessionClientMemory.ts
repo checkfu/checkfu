@@ -56,6 +56,9 @@ export const makeSessionClientMemory = (
 			const found = spilloverObjects.get(key)
 			return found === undefined ? null : new Uint8Array(found)
 		},
+		delete: async (key) => {
+			spilloverObjects.delete(key)
+		},
 		list: async ({ prefix, cursor, limit }) => {
 			const pageLimit = Math.max(1, limit ?? 1000)
 			const matching = Array.from(spilloverObjects.keys())

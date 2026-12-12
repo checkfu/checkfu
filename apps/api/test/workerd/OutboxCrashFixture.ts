@@ -1,4 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { SessionId } from "@checkfu/domain/Session"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -11,6 +13,8 @@ import { RepoLineageDO, RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.
 import { lineageBlobKey } from "../../src/Repo/RepoStore.ts"
 import { SessionDO, SessionDOLive } from "../../src/Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "../../src/Session/SessionClient.ts"
+import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
+import { MAX_INLINE_TOOL_RESULT_BYTES } from "../../src/Session/SessionStore.ts"
 import { TenantDO, TenantDOLive } from "../../src/Tenant/Tenant.do.ts"
 import { TenantClient, TenantClientLocalLive } from "../../src/Tenant/TenantClient.ts"
 
@@ -19,6 +23,9 @@ const SESSION_ID = "sess_outbox_crash_1"
 const REQUEST_ID = "req_outbox_crash_1"
 const LINEAGE_ID = "lin_outbox_crash_1"
 const BLOB_TEXT = "outbox-crash-recovery-payload-exact-once"
+const FORK_SRC_ID = SessionId.make("sess_workerd_fork_src")
+const FORK_DST_ID = SessionId.make("sess_workerd_fork_dst")
+const FORK_WORKSPACE_ID = WorkspaceId.make(WORKSPACE_ID)
 
 export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Record<never, never>>()(
 	"OutboxCrashWorker",
@@ -27,18 +34,19 @@ export class OutboxCrashWorker extends Cloudflare.Worker<OutboxCrashWorker, Reco
 const TenantDoLayer = TenantDOLive.pipe(Layer.provide(PlacedObjectHost))
 const TenantLocalRuntimeLive = TenantClientLocalLive.pipe(Layer.provideMerge(TenantDoLayer))
 
-const SessionDoLayer = SessionDOLive.pipe(
-	Layer.provide(TenantLocalRuntimeLive),
-	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
-	Layer.provide(PlacedObjectHost),
-)
-const SessionLocalRuntimeLive = SessionClientLive.pipe(Layer.provideMerge(SessionDoLayer))
-
 const RepoDoLayer = RepoLineageDOLive.pipe(
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 	Layer.provide(PlacedObjectHost),
 )
 const RepoLocalRuntimeLive = RepoClientLocalLive.pipe(Layer.provideMerge(RepoDoLayer))
+
+const SessionDoLayer = SessionDOLive.pipe(
+	Layer.provide(TenantLocalRuntimeLive),
+	Layer.provide(RepoLocalRuntimeLive),
+	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
+	Layer.provide(PlacedObjectHost),
+)
+const SessionLocalRuntimeLive = SessionClientLive.pipe(Layer.provideMerge(SessionDoLayer))
 
 export default OutboxCrashWorker.make(
 	{
@@ -57,6 +65,7 @@ export default OutboxCrashWorker.make(
 		const sessions = yield* SessionClient
 		const repos = yield* RepoClient
 		const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
+		const runner = makeSessionRunnerRemote(sessions, repos)
 
 		return {
 			fetch: Effect.gen(function* () {
@@ -157,6 +166,147 @@ export default OutboxCrashWorker.make(
 						r2Exists: obj !== null,
 						r2Text: text,
 						missingFromIndex: missing,
+					})
+				}
+
+				if (url.pathname === "/fork/setup" && request.method === "POST") {
+					yield* runner.openSession({
+						session_id: FORK_SRC_ID,
+						workspace_id: FORK_WORKSPACE_ID,
+						agent_id: "agnt_fork_1",
+						agent_version: 1,
+						environment_id: "env_fork_1",
+						harness: "pi",
+						model: "openai/gpt-5.4-mini",
+						title: "Workerd Fork Source",
+						metadata_json: "{}",
+						resources: [],
+						mcp_server_credentials: [],
+						machine_credentials: [],
+						vault_ids: [],
+					})
+					const srcStub = sessions.forSession(FORK_SRC_ID)
+					const srcMeta = yield* srcStub.getMeta()
+					const repoStub = repos.forLineage(srcMeta.lineageId)
+					yield* repoStub.init(WORKSPACE_ID, srcMeta.lineageId)
+					const commit = yield* repoStub.applyFileChanges({
+						refName: srcMeta.refName,
+						author: "agent",
+						message: "source turn 1",
+						writes: [{ path: "hello.txt", bytes: new TextEncoder().encode("workerd-fork") }],
+					})
+					const largeOutput = "W".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 4096)
+					const spilled = yield* srcStub.appendEvent({
+						eventId: "evt_workerd_big",
+						turn: 1,
+						type: "agent.tool_result",
+						payload: { tool_use_id: "tu_workerd", output: largeOutput },
+						commitId: commit.commit.commitId,
+					})
+					// Also exercise two same-tick spilled recordStep calls under workerd's frozen clock.
+					yield* srcStub.applyAction({ type: "start_turn", runId: "run_step_collision" })
+					const step1 = yield* srcStub.recordStep({
+						runId: "run_step_collision",
+						turn: 1,
+						kind: "tool_step",
+						payload: { tag: "s1", data: "1".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 1024) },
+					})
+					const step2 = yield* srcStub.recordStep({
+						runId: "run_step_collision",
+						turn: 1,
+						kind: "tool_step",
+						payload: { tag: "s2", data: "2".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 1024) },
+					})
+					yield* srcStub.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+					const s1Key = (JSON.parse(step1.payloadJson) as { readonly spillover_r2_key: string })
+						.spillover_r2_key
+					const s2Key = (JSON.parse(step2.payloadJson) as { readonly spillover_r2_key: string })
+						.spillover_r2_key
+					return HttpServerResponse.jsonUnsafe({
+						sourceSpilloverKey: spilled.spilloverR2Key,
+						commitId: commit.commit.commitId,
+						step1Key: s1Key,
+						step2Key: s2Key,
+						step1Exists: (yield* bucket.get(s1Key)) !== null,
+						step2Exists: (yield* bucket.get(s2Key)) !== null,
+					})
+				}
+
+				if (url.pathname === "/fork/run" && request.method === "POST") {
+					const body = (yield* Effect.orDie(request.json)) as {
+						readonly idempotencyKey: string
+						readonly fingerprint: string
+						readonly title: string
+					}
+					const outcome = yield* runner.forkSession({
+						source_session_id: FORK_SRC_ID,
+						new_session_id: FORK_DST_ID,
+						workspace_id: FORK_WORKSPACE_ID,
+						title: body.title,
+						idempotency: {
+							key_hash: `create:${body.idempotencyKey}`,
+							fingerprint: body.fingerprint,
+						},
+					})
+					if (outcome.status !== "ok") {
+						return HttpServerResponse.jsonUnsafe({ status: outcome.status })
+					}
+					const dstStub = sessions.forSession(FORK_DST_ID)
+					const dstState = yield* dstStub.getState()
+					const dstEvents = yield* dstStub.listEvents({ limit: 50 })
+					const firstEvt = dstEvents.data[0]
+					const stubKey =
+						firstEvt === undefined
+							? null
+							: ((JSON.parse(firstEvt.payloadJson) as { readonly spillover_r2_key?: string })
+									.spillover_r2_key ?? null)
+					return HttpServerResponse.jsonUnsafe({
+						status: "ok",
+						turn: outcome.session.turn,
+						title: outcome.session.title,
+						headCommitId: dstState.headCommitId,
+						forkSpilloverKey: firstEvt?.spilloverR2Key ?? null,
+						stubSpilloverKey: stubKey,
+					})
+				}
+
+				if (url.pathname === "/fork/advance" && request.method === "POST") {
+					const dstStub = sessions.forSession(FORK_DST_ID)
+					yield* dstStub.applyAction({ type: "start_turn", runId: "run_workerd_fork_t2" })
+					yield* dstStub.recordStep({
+						runId: "run_workerd_fork_t2",
+						turn: 2,
+						kind: "model_step",
+						commitId: "commit_workerd_t2",
+						payload: { ok: true },
+					})
+					yield* dstStub.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+					yield* dstStub.patchDetails({ title: "Progressed Fork" })
+					const state = yield* dstStub.getState()
+					return HttpServerResponse.jsonUnsafe({
+						turn: state.turn,
+						headCommitId: state.headCommitId,
+					})
+				}
+
+				if (url.pathname === "/fork/delete-source" && request.method === "POST") {
+					const deleted = yield* runner.deleteSession(FORK_SRC_ID, FORK_WORKSPACE_ID)
+					return HttpServerResponse.jsonUnsafe({ deleted })
+				}
+
+				if (url.pathname === "/fork/r2") {
+					const key = url.searchParams.get("key") ?? ""
+					const obj = yield* bucket.get(key)
+					const bytes = obj === null ? null : yield* obj.bytes()
+					return HttpServerResponse.jsonUnsafe({
+						exists: bytes !== null,
+						bytesLength: bytes?.byteLength ?? 0,
+						toolUseId:
+							bytes === null
+								? null
+								: ((
+										JSON.parse(new TextDecoder().decode(bytes)) as { readonly tool_use_id?: string }
+									).tool_use_id ?? null),
 					})
 				}
 

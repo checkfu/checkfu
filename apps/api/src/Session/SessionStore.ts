@@ -41,6 +41,8 @@ export const MAX_EVENT_PAGE_LIMIT = 200
 export const MAX_EVENT_PAGE_BYTES = 4 * 1024 * 1024
 /** Maximum number of pending outbox rows flushed to `TenantDO` in one batch. */
 export const MAX_OUTBOX_FLUSH_BATCH = 100
+/** Maximum concurrent R2 requests permitted per `SessionDO` invocation (Architecture Invariant #4). */
+export const MAX_SESSION_R2_CONCURRENCY = 6
 
 /** Canonical R2 prefix for oversized event and step spillover objects belonging to a session. */
 export const sessionSpilloverPrefix = (tenantId: string, sessionId: string): string =>
@@ -240,6 +242,7 @@ const decodeSpilloverMetaFields = Schema.decodeUnknownOption(SpilloverMetaFields
 export interface SessionSpilloverR2Port {
 	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
 	readonly get: (key: string) => Promise<Uint8Array | null>
+	readonly delete?: (key: string) => Promise<void>
 	readonly list?: (options: {
 		readonly prefix: string
 		readonly cursor?: string
@@ -309,12 +312,29 @@ export interface ChildSessionRecord {
 	readonly finishedAt: number | null
 }
 
-/** Point-in-time event log and repo commit snapshot exported when forking a session. */
+/** Pagination options for exporting a bounded page of events when forking a session. */
+export interface SessionForkExportOptions {
+	readonly afterSeq?: number
+	readonly limit?: number
+	readonly maxBytes?: number
+}
+
+/** Options controlling multi-page fork event imports into a newly created fork `SessionDO`. */
+export interface ImportForkEventsOptions {
+	readonly appendChunk?: boolean
+	readonly finalize?: boolean
+	readonly turnAtSeq?: number
+}
+
+/** Paginated point-in-time event log and repo commit snapshot exported when forking a session. */
 export interface SessionForkSnapshot {
 	readonly events: ReadonlyArray<SessionEventRow>
 	readonly commitIdAtSeq: string | null
 	readonly turnAtSeq: number
 	readonly lineageId: string
+	readonly cutoffSeq: number
+	readonly nextAfterSeq: number | null
+	readonly hasMore: boolean
 }
 
 /** Summary report produced when flushing `SessionDO.tenant_outbox` rows. */
@@ -389,6 +409,64 @@ const decodeSessionCoreState = (raw: string): SessionCoreState => {
 }
 
 const textEncoder = new TextEncoder()
+
+const runBoundedR2 = async <T>(
+	items: ReadonlyArray<T>,
+	worker: (item: T) => Promise<void>,
+): Promise<void> => {
+	if (items.length === 0) {
+		return
+	}
+	const concurrency = Math.min(MAX_SESSION_R2_CONCURRENCY, items.length)
+	let cursor = 0
+	const runWorker = async (): Promise<void> => {
+		while (cursor < items.length) {
+			const index = cursor
+			cursor += 1
+			const item = items[index]
+			if (item !== undefined) {
+				await worker(item)
+			}
+		}
+	}
+	await Promise.all(Array.from({ length: concurrency }, () => runWorker()))
+}
+
+const bestEffortDeleteSpillover = async (
+	spillover: SessionSpilloverR2Port | undefined,
+	keys: ReadonlyArray<string>,
+): Promise<void> => {
+	if (spillover === undefined || keys.length === 0) {
+		return
+	}
+	try {
+		if (spillover.deleteMany !== undefined) {
+			await spillover.deleteMany(keys)
+			return
+		}
+		if (spillover.delete !== undefined) {
+			const del = spillover.delete
+			await runBoundedR2(keys, (key) => del(key))
+		}
+	} catch {
+		// Best-effort cleanup of staged spillover objects must not mask the primary outcome.
+	}
+}
+
+const rewriteSpilloverPayloadJson = (payloadJson: string, newSpilloverKey: string): string => {
+	try {
+		const parsed: unknown = JSON.parse(payloadJson)
+		if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+			return JSON.stringify({
+				...parsed,
+				spillover_r2_key: newSpilloverKey,
+			})
+		}
+	} catch {
+		// Leave non-JSON or non-object payloads untouched.
+	}
+	return payloadJson
+}
 
 const decodeEventRow = (row: SqlRow): SessionEventRow => ({
 	seq: rowNumber(row, "seq"),
@@ -495,7 +573,8 @@ export const makeSessionStore = (
 	},
 ) => {
 	const now = options?.now ?? Date.now
-	const migrationReport = applyMigrations(sql, SESSION_MIGRATIONS, now())
+	const initTs = now()
+	const migrationReport = applyMigrations(sql, SESSION_MIGRATIONS, initTs)
 
 	const readMetaAndState = (): InitSessionResult | null => {
 		const row = sqlOne(
@@ -955,7 +1034,7 @@ export const makeSessionStore = (
 		const ts = now()
 		if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
 			const ids = readSessionIds()
-			spilloverR2Key = `${sessionSpilloverPrefix(ids.tenantId, ids.sessionId)}step-${input.runId}-${ts}.json`
+			spilloverR2Key = `${sessionSpilloverPrefix(ids.tenantId, ids.sessionId)}step-${input.runId}-${ts}-${crypto.randomUUID()}.json`
 			await options.spillover.put(spilloverR2Key, rawBytes)
 			payloadJson = JSON.stringify({
 				spilled: true,
@@ -965,34 +1044,41 @@ export const makeSessionStore = (
 		}
 		const commitId = input.commitId ?? null
 		const compactionSummary = input.compactionSummary ?? null
-		return sql.transaction(() => {
-			applyActionInTx({ type: "step_recorded", commitId })
-			const inserted = sqlOne(
-				sql,
-				"INSERT INTO steps (run_id, turn, step_schema_version, kind, commit_id, payload_json, spillover_r2_key, compaction_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING step_seq",
-				input.runId,
-				input.turn,
-				stepSchemaVersion,
-				input.kind,
-				commitId,
-				payloadJson,
-				spilloverR2Key,
-				compactionSummary,
-				ts,
-			)
-			if (inserted === undefined) {
-				throw new Error("Step missing after insert")
+		try {
+			return sql.transaction(() => {
+				applyActionInTx({ type: "step_recorded", commitId })
+				const inserted = sqlOne(
+					sql,
+					"INSERT INTO steps (run_id, turn, step_schema_version, kind, commit_id, payload_json, spillover_r2_key, compaction_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING step_seq",
+					input.runId,
+					input.turn,
+					stepSchemaVersion,
+					input.kind,
+					commitId,
+					payloadJson,
+					spilloverR2Key,
+					compactionSummary,
+					ts,
+				)
+				if (inserted === undefined) {
+					throw new Error("Step missing after insert")
+				}
+				return {
+					stepSeq: rowNumber(inserted, "step_seq"),
+					turn: input.turn,
+					stepSchemaVersion,
+					kind: input.kind,
+					commitId,
+					payloadJson,
+					compactionSummary,
+				}
+			})
+		} catch (error) {
+			if (spilloverR2Key !== null) {
+				await bestEffortDeleteSpillover(options?.spillover, [spilloverR2Key])
 			}
-			return {
-				stepSeq: rowNumber(inserted, "step_seq"),
-				turn: input.turn,
-				stepSchemaVersion,
-				kind: input.kind,
-				commitId,
-				payloadJson,
-				compactionSummary,
-			}
-		})
+			throw error
+		}
 	}
 
 	const listSteps = (options?: {
@@ -1049,30 +1135,58 @@ export const makeSessionStore = (
 	}
 
 	/**
-	 * Fork snapshot at `atSeq`: exports events <= atSeq AND picks the latest commit_id recorded
-	 * at or before `atSeq` (Invariant #1: commit files in RepoLineageDO first, then journal commit_id).
+	 * Paginated fork snapshot at `atSeq`: exports a bounded slice of events (<= 200 rows and
+	 * <= 4 MiB inline JSON) at or before `cutoffSeq`, plus the latest `commit_id` and `turn`
+	 * recorded at or before `cutoffSeq` without buffering the full event log in RAM.
 	 */
-	const exportForkSnapshot = (atSeq?: number): SessionForkSnapshot => {
+	const exportForkSnapshot = (
+		atSeq?: number,
+		exportOptions?: SessionForkExportOptions,
+	): SessionForkSnapshot => {
 		const meta = getMeta()
-		const events =
-			atSeq === undefined
-				? sqlAll(
-						sql,
-						"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events ORDER BY seq ASC",
-					).map(decodeEventRow)
-				: sqlAll(
-						sql,
-						"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE seq <= ? ORDER BY seq ASC",
-						atSeq,
-					).map(decodeEventRow)
-		let commitIdAtSeq: string | null = null
-		let turnAtSeq = 0
-		for (const event of events) {
-			if (event.commitId !== null) {
-				commitIdAtSeq = event.commitId
+		const cutoffSeq = atSeq ?? getLatestSeq()
+		const afterSeq = exportOptions?.afterSeq ?? 0
+		const limit = Math.max(
+			1,
+			Math.min(MAX_EVENT_PAGE_LIMIT, Math.floor(exportOptions?.limit ?? MAX_EVENT_PAGE_LIMIT)),
+		)
+		const maxBytes = exportOptions?.maxBytes ?? MAX_EVENT_PAGE_BYTES
+		const rows = sqlAll(
+			sql,
+			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE seq > ? AND seq <= ? ORDER BY seq ASC LIMIT ?",
+			afterSeq,
+			cutoffSeq,
+			limit + 1,
+		).map(decodeEventRow)
+
+		const page: Array<SessionEventRow> = []
+		let totalBytes = 0
+		let truncatedByBytes = false
+		for (const row of rows.slice(0, limit)) {
+			const rowBytesLen = row.payloadJson.length
+			if (page.length > 0 && totalBytes + rowBytesLen > maxBytes) {
+				truncatedByBytes = true
+				break
 			}
-			turnAtSeq = Math.max(turnAtSeq, event.turn)
+			page.push(row)
+			totalBytes += rowBytesLen
 		}
+		const hasMore = rows.length > limit || truncatedByBytes
+		const last = page.at(-1)
+
+		const turnRow = sqlOne(
+			sql,
+			"SELECT COALESCE(MAX(turn), 0) AS max_turn FROM events WHERE seq <= ?",
+			cutoffSeq,
+		)
+		const turnAtSeq = turnRow === undefined ? 0 : rowNumber(turnRow, "max_turn")
+		const commitRow = sqlOne(
+			sql,
+			"SELECT commit_id FROM events WHERE seq <= ? AND commit_id IS NOT NULL ORDER BY seq DESC LIMIT 1",
+			cutoffSeq,
+		)
+		let commitIdAtSeq: string | null =
+			commitRow === undefined ? null : rowNullableString(commitRow, "commit_id")
 		if (commitIdAtSeq === null && turnAtSeq > 0) {
 			const stepCommit = sqlOne(
 				sql,
@@ -1082,39 +1196,132 @@ export const makeSessionStore = (
 			commitIdAtSeq = stepCommit === undefined ? null : rowNullableString(stepCommit, "commit_id")
 		}
 		return {
-			events,
+			events: page,
 			commitIdAtSeq,
 			turnAtSeq,
 			lineageId: meta.lineageId,
+			cutoffSeq,
+			nextAfterSeq: hasMore && last !== undefined ? last.seq : null,
+			hasMore,
 		}
 	}
 
-	const importForkEvents = (
+	const canImportForkChunk = (appendChunk: boolean): boolean => {
+		const state = getState()
+		if (state.turn > 0 || state.status !== "idle" || state.headCommitId !== null) {
+			return false
+		}
+		if (sqlOne(sql, "SELECT 1 AS has_run FROM runs LIMIT 1") !== undefined) {
+			return false
+		}
+		if (!appendChunk && sqlOne(sql, "SELECT 1 AS has_event FROM events LIMIT 1") !== undefined) {
+			return false
+		}
+		return true
+	}
+
+	const importForkEvents = async (
 		events: ReadonlyArray<SessionEventRow>,
 		headCommitId: string | null,
-	) => {
-		sql.transaction(() => {
-			for (const event of events) {
-				sql.exec(
-					"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING",
-					event.eventId,
-					event.turn,
-					event.type,
-					event.payloadJson,
-					event.spilloverR2Key,
-					event.bytes,
-					event.commitId,
-					event.createdAt,
+		importOptions?: ImportForkEventsOptions,
+	): Promise<void> => {
+		const appendChunk = importOptions?.appendChunk === true
+		const finalize = importOptions?.finalize !== false
+		if (!canImportForkChunk(appendChunk)) {
+			return
+		}
+		const ids = readSessionIds()
+		const targetPrefix = sessionSpilloverPrefix(ids.tenantId, ids.sessionId)
+		const copies: Array<{
+			readonly eventId: string
+			readonly sourceKey: string
+			readonly targetKey: string
+		}> = []
+		const preparedEvents = events.map((event) => {
+			if (event.spilloverR2Key === null) {
+				return event
+			}
+			const targetKey = event.spilloverR2Key.startsWith(targetPrefix)
+				? event.spilloverR2Key
+				: `${targetPrefix}${event.eventId}.json`
+			if (event.spilloverR2Key !== targetKey) {
+				copies.push({
+					eventId: event.eventId,
+					sourceKey: event.spilloverR2Key,
+					targetKey,
+				})
+			}
+			return {
+				...event,
+				spilloverR2Key: targetKey,
+				payloadJson: rewriteSpilloverPayloadJson(event.payloadJson, targetKey),
+			}
+		})
+
+		const copiedKeys: Array<string> = []
+		if (copies.length > 0) {
+			const spillover = options?.spillover
+			if (spillover === undefined) {
+				throw new Error(
+					`Spillover R2 storage is required to fork spilled event ${copies[0]?.eventId ?? "unknown"}`,
 				)
 			}
-			const state = getState()
-			const nextTurn = events.reduce((max, e) => Math.max(max, e.turn), state.turn)
-			sql.exec(
-				"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
-				JSON.stringify({ ...state, turn: nextTurn, headCommitId }),
-				now(),
-			)
-		})
+			try {
+				await runBoundedR2(copies, async (copy) => {
+					const bytes = await spillover.get(copy.sourceKey)
+					if (bytes === null) {
+						throw new Error(
+							`Missing spillover R2 object "${copy.sourceKey}" while forking event ${copy.eventId}`,
+						)
+					}
+					await spillover.put(copy.targetKey, bytes)
+					copiedKeys.push(copy.targetKey)
+				})
+			} catch (error) {
+				await bestEffortDeleteSpillover(spillover, copiedKeys)
+				throw error
+			}
+		}
+
+		let committed: boolean
+		try {
+			committed = sql.transaction(() => {
+				if (!canImportForkChunk(appendChunk)) {
+					return false
+				}
+				for (const event of preparedEvents) {
+					sql.exec(
+						"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING",
+						event.eventId,
+						event.turn,
+						event.type,
+						event.payloadJson,
+						event.spilloverR2Key,
+						event.bytes,
+						event.commitId,
+						event.createdAt,
+					)
+				}
+				if (finalize) {
+					const state = getState()
+					const maxTurnRow = sqlOne(sql, "SELECT COALESCE(MAX(turn), 0) AS max_turn FROM events")
+					const maxImportedTurn = maxTurnRow === undefined ? 0 : rowNumber(maxTurnRow, "max_turn")
+					const nextTurn = Math.max(state.turn, maxImportedTurn, importOptions?.turnAtSeq ?? 0)
+					sql.exec(
+						"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
+						JSON.stringify({ ...state, turn: nextTurn, headCommitId }),
+						now(),
+					)
+				}
+				return true
+			})
+		} catch (error) {
+			await bestEffortDeleteSpillover(options?.spillover, copiedKeys)
+			throw error
+		}
+		if (!committed) {
+			await bestEffortDeleteSpillover(options?.spillover, copiedKeys)
+		}
 	}
 
 	// --- Cross-harness Child Sessions on Isolated Lineage Branches ---
@@ -1261,6 +1468,7 @@ export const makeSessionStore = (
 		})
 
 	const runtimeStore = makeSessionRuntimeStore(sql, now, {
+		initialIdempotencyPruneAt: migrationReport.previousVersion === 0 ? initTs : null,
 		onModelRequestSettled: (settled, ts) => {
 			sql.exec(
 				"INSERT INTO tenant_outbox (kind, payload_json, queued_at, attempts, next_attempt_at, last_error) SELECT 'usage_settlement', json_object('requestId', ?, 'workspaceId', tenant_id, 'sessionId', session_id, 'agentId', agent_id, 'model', ?, 'inputTokens', ?, 'outputTokens', ?, 'totalTokens', ?, 'costMicroUsd', ?, 'settledAt', ?), ?, 0, ?, NULL FROM session_meta WHERE id = 1",
@@ -1300,18 +1508,63 @@ export const makeSessionStore = (
 					readonly bytes: number
 			  }
 			| undefined
+		let stagedSpilloverKey: string | null = null
 		if (input.eventPayload !== undefined) {
 			const rawJson = JSON.stringify(input.eventPayload)
 			const rawBytes = textEncoder.encode(rawJson)
 			let payloadJson = rawJson
 			let spilloverR2Key: string | null = null
 			if (rawBytes.byteLength > MAX_INLINE_TOOL_RESULT_BYTES && options?.spillover !== undefined) {
-				const existingIds = readSessionIdsOrNull()
-				if (existingIds === null) {
+				const preSnapshot = getSnapshot()
+				if (preSnapshot === null) {
 					return { status: "not_found" }
 				}
-				spilloverR2Key = `${sessionSpilloverPrefix(existingIds.tenantId, existingIds.sessionId)}${input.inputId}.json`
+				const { meta: preMeta, state: preState, details: preDetails } = preSnapshot
+				if (input.expectedTenantId !== undefined && preMeta.tenantId !== input.expectedTenantId) {
+					return { status: "not_found" }
+				}
+				if (preDetails.deleted) {
+					return { status: "not_found" }
+				}
+				if (preDetails.archived || preState.status === "terminated") {
+					return { status: "archived" }
+				}
+				if (preState.status === "paused" || preDetails.paused) {
+					return { status: "paused" }
+				}
+				const existingEventRow = sqlOne(
+					sql,
+					"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
+					input.inputId,
+				)
+				if (existingEventRow !== undefined) {
+					const existingEvent = decodeEventRow(existingEventRow)
+					const stillPending =
+						sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", input.inputId) !==
+						undefined
+					if (stillPending) {
+						return {
+							status: "queued" as const,
+							turn: existingEvent.turn,
+							queueDepth: countPendingInputs(),
+							state: preState,
+							event: existingEvent,
+						}
+					}
+					return {
+						status: "duplicate" as const,
+						turn: existingEvent.turn,
+						started: existingEvent.turn <= preState.turn,
+						state: preState,
+						event: existingEvent,
+					}
+				}
+				if (preState.status !== "idle" && countPendingInputs() >= input.maxPending) {
+					return { status: "queue_full" }
+				}
+				spilloverR2Key = `${sessionSpilloverPrefix(preMeta.tenantId, preMeta.sessionId)}${input.inputId}.json`
 				await options.spillover.put(spilloverR2Key, rawBytes)
+				stagedSpilloverKey = spilloverR2Key
 				const decodedMeta = decodeSpilloverMetaFields(input.eventPayload)
 				const metaFields = decodedMeta._tag === "Some" ? decodedMeta.value : {}
 				payloadJson = JSON.stringify({
@@ -1329,144 +1582,162 @@ export const makeSessionStore = (
 			}
 		}
 
-		return sql.transaction(() => {
-			const snapshot = getSnapshot()
-			if (snapshot === null) {
-				return { status: "not_found" as const }
-			}
-			const { meta, state: before, details } = snapshot
-			if (input.expectedTenantId !== undefined && meta.tenantId !== input.expectedTenantId) {
-				return { status: "not_found" as const }
-			}
-			if (details.deleted) {
-				return { status: "not_found" as const }
-			}
-			if (details.archived || before.status === "terminated") {
-				return { status: "archived" as const }
-			}
-			if (before.status === "paused" || details.paused) {
-				return { status: "paused" as const }
-			}
+		let result: SubmitUserInputResult
+		try {
+			result = sql.transaction(() => {
+				const snapshot = getSnapshot()
+				if (snapshot === null) {
+					return { status: "not_found" as const }
+				}
+				const { meta, state: before, details } = snapshot
+				if (input.expectedTenantId !== undefined && meta.tenantId !== input.expectedTenantId) {
+					return { status: "not_found" as const }
+				}
+				if (details.deleted) {
+					return { status: "not_found" as const }
+				}
+				if (details.archived || before.status === "terminated") {
+					return { status: "archived" as const }
+				}
+				if (before.status === "paused" || details.paused) {
+					return { status: "paused" as const }
+				}
 
-			const existingEventRow = sqlOne(
-				sql,
-				"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
-				input.inputId,
-			)
-			if (existingEventRow !== undefined) {
-				const existingEvent = decodeEventRow(existingEventRow)
-				const stillPending =
-					sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", input.inputId) !==
-					undefined
-				if (stillPending) {
+				const existingEventRow = sqlOne(
+					sql,
+					"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE event_id = ?",
+					input.inputId,
+				)
+				if (existingEventRow !== undefined) {
+					const existingEvent = decodeEventRow(existingEventRow)
+					const stillPending =
+						sqlOne(sql, "SELECT seq FROM pending_inputs WHERE input_id = ?", input.inputId) !==
+						undefined
+					if (stillPending) {
+						return {
+							status: "queued" as const,
+							turn: existingEvent.turn,
+							queueDepth: countPendingInputs(),
+							state: before,
+							event: existingEvent,
+						}
+					}
 					return {
-						status: "queued" as const,
+						status: "duplicate" as const,
 						turn: existingEvent.turn,
-						queueDepth: countPendingInputs(),
+						started: existingEvent.turn <= before.turn,
 						state: before,
 						event: existingEvent,
 					}
 				}
-				return {
-					status: "duplicate" as const,
-					turn: existingEvent.turn,
-					started: existingEvent.turn <= before.turn,
-					state: before,
-					event: existingEvent,
-				}
-			}
 
-			const ts = atMs ?? now()
-			const insertUserMessageEvent = (turn: number): SessionEventRow | null => {
-				if (preparedEvent === undefined) {
-					return null
-				}
-				const inserted = sqlOne(
-					sql,
-					"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message', ?, ?, ?, NULL, ?) RETURNING seq",
-					input.inputId,
-					turn,
-					preparedEvent.payloadJson,
-					preparedEvent.spilloverR2Key,
-					preparedEvent.bytes,
-					ts,
-				)
-				if (inserted === undefined) {
-					throw new Error(`Event ${input.inputId} missing after insert`)
-				}
-				return {
-					seq: rowNumber(inserted, "seq"),
-					eventId: input.inputId,
-					turn,
-					type: "user.message",
-					payloadJson: preparedEvent.payloadJson,
-					spilloverR2Key: preparedEvent.spilloverR2Key,
-					bytes: preparedEvent.bytes,
-					commitId: null,
-					createdAt: ts,
-				}
-			}
-
-			if (before.status === "idle") {
-				const priorRows = sqlAll(
-					sql,
-					"SELECT seq, input_id, payload_json, created_at FROM pending_inputs ORDER BY seq ASC",
-				)
-				const priorInputs = priorRows.map((row) =>
-					decodeSessionPendingInputPayload(rowString(row, "payload_json")),
-				)
-				const transition = reduceSession(before, { type: "start_turn", runId: input.runId })
-				if (transition.turnStarted) {
-					const lastPrior = priorRows.at(-1)
-					if (lastPrior !== undefined) {
-						sql.exec("DELETE FROM pending_inputs WHERE seq <= ?", rowNumber(lastPrior, "seq"))
+				const ts = atMs ?? now()
+				const insertUserMessageEvent = (turn: number): SessionEventRow | null => {
+					if (preparedEvent === undefined) {
+						return null
 					}
-					sql.exec(
-						"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
-						JSON.stringify(transition.state),
+					const inserted = sqlOne(
+						sql,
+						"INSERT INTO events (event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at) VALUES (?, ?, 'user.message', ?, ?, ?, NULL, ?) RETURNING seq",
+						input.inputId,
+						turn,
+						preparedEvent.payloadJson,
+						preparedEvent.spilloverR2Key,
+						preparedEvent.bytes,
 						ts,
 					)
-					recordRunStarted(input.runId, transition.state.turn, ts)
-					replaceStatusSyncOutbox(meta, transition.state, ts)
-					const event = insertUserMessageEvent(transition.state.turn)
+					if (inserted === undefined) {
+						throw new Error(`Event ${input.inputId} missing after insert`)
+					}
 					return {
-						status: "started" as const,
-						turn: transition.state.turn,
-						runId: input.runId,
-						state: transition.state,
-						details,
-						priorInputs,
-						event,
+						seq: rowNumber(inserted, "seq"),
+						eventId: input.inputId,
+						turn,
+						type: "user.message",
+						payloadJson: preparedEvent.payloadJson,
+						spilloverR2Key: preparedEvent.spilloverR2Key,
+						bytes: preparedEvent.bytes,
+						commitId: null,
+						createdAt: ts,
 					}
 				}
-			}
 
-			const currentDepth = countPendingInputs()
-			if (currentDepth >= input.maxPending) {
-				return { status: "queue_full" as const }
-			}
-			const targetTurn = before.turn + 1
-			const payloadJson = encodeSessionPendingInputPayload({
-				event_id: input.inputId,
-				text: input.text,
-				images: input.images,
-				turn: targetTurn,
+				if (before.status === "idle") {
+					const priorRows = sqlAll(
+						sql,
+						"SELECT seq, input_id, payload_json, created_at FROM pending_inputs ORDER BY seq ASC",
+					)
+					const priorInputs = priorRows.map((row) =>
+						decodeSessionPendingInputPayload(rowString(row, "payload_json")),
+					)
+					const transition = reduceSession(before, { type: "start_turn", runId: input.runId })
+					if (transition.turnStarted) {
+						const lastPrior = priorRows.at(-1)
+						if (lastPrior !== undefined) {
+							sql.exec("DELETE FROM pending_inputs WHERE seq <= ?", rowNumber(lastPrior, "seq"))
+						}
+						sql.exec(
+							"UPDATE session_meta SET state_json = ?, updated_at = ? WHERE id = 1",
+							JSON.stringify(transition.state),
+							ts,
+						)
+						recordRunStarted(input.runId, transition.state.turn, ts)
+						replaceStatusSyncOutbox(meta, transition.state, ts)
+						const event = insertUserMessageEvent(transition.state.turn)
+						return {
+							status: "started" as const,
+							turn: transition.state.turn,
+							runId: input.runId,
+							state: transition.state,
+							details,
+							priorInputs,
+							event,
+						}
+					}
+				}
+
+				const currentDepth = countPendingInputs()
+				if (currentDepth >= input.maxPending) {
+					return { status: "queue_full" as const }
+				}
+				const targetTurn = before.turn + 1
+				const payloadJson = encodeSessionPendingInputPayload({
+					event_id: input.inputId,
+					text: input.text,
+					images: input.images,
+					turn: targetTurn,
+				})
+				sql.exec(
+					"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+					input.inputId,
+					payloadJson,
+					ts,
+				)
+				const event = insertUserMessageEvent(targetTurn)
+				return {
+					status: "queued" as const,
+					turn: targetTurn,
+					queueDepth: currentDepth + 1,
+					state: before,
+					event,
+				}
 			})
-			sql.exec(
-				"INSERT INTO pending_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
-				input.inputId,
-				payloadJson,
-				ts,
-			)
-			const event = insertUserMessageEvent(targetTurn)
-			return {
-				status: "queued" as const,
-				turn: targetTurn,
-				queueDepth: currentDepth + 1,
-				state: before,
-				event,
+		} catch (error) {
+			if (stagedSpilloverKey !== null) {
+				await bestEffortDeleteSpillover(options?.spillover, [stagedSpilloverKey])
 			}
-		})
+			throw error
+		}
+		if (
+			stagedSpilloverKey !== null &&
+			(result.status === "not_found" ||
+				result.status === "archived" ||
+				result.status === "paused" ||
+				result.status === "queue_full")
+		) {
+			await bestEffortDeleteSpillover(options?.spillover, [stagedSpilloverKey])
+		}
+		return result
 	}
 
 	const drainPendingInputs = (

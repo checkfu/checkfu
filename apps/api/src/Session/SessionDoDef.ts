@@ -16,11 +16,13 @@ import type {
 	BeginDeletionResult,
 	ChildSessionRecord,
 	DrainPendingInputsResult,
+	ImportForkEventsOptions,
 	OutboxFlushResult,
 	PendingInputRow,
 	SessionDetailsRecord,
 	SessionEventPage,
 	SessionEventRow,
+	SessionForkExportOptions,
 	SessionForkSnapshot,
 	SessionMeta,
 	SessionModelRequestPageItem,
@@ -232,10 +234,14 @@ export type SessionObjectShape = {
 		readonly stepSchemaVersion?: number
 	}) => Effect.Effect<JournalStepSummary>
 	readonly rebuildSeedForContainer: (maxRecentSteps?: number) => Effect.Effect<ContainerRebuildSeed>
-	readonly exportForkSnapshot: (atSeq?: number) => Effect.Effect<SessionForkSnapshot>
+	readonly exportForkSnapshot: (
+		atSeq?: number,
+		options?: SessionForkExportOptions,
+	) => Effect.Effect<SessionForkSnapshot>
 	readonly importForkEvents: (
 		events: ReadonlyArray<SessionEventRow>,
 		headCommitId: string | null,
+		options?: ImportForkEventsOptions,
 	) => Effect.Effect<void>
 	readonly registerChild: (
 		input: Parameters<SessionStore["registerChild"]>[0],
