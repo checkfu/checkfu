@@ -38,6 +38,8 @@ import {
 } from "@checkfu/domain/ResourceMetadata"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { CredentialAuth, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as DateTime from "effect/DateTime"
 import * as Redacted from "effect/Redacted"
@@ -46,9 +48,11 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Option from "effect/Option"
 import * as Struct from "effect/Struct"
 import { CheckfuApi } from "./Api.ts"
+import { connectSigningSecret, mintConnectToken } from "../Connection/ConnectToken.ts"
 import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import { oauthEndpoint, oauthScopes } from "../Connection/OAuthHttp.ts"
 import type { SuppliedOAuthGrant } from "../Connection/SuppliedOAuth.ts"
@@ -413,6 +417,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const createCredential = yield* CredentialCreator
+		const connectSecret = yield* connectSigningSecret
 
 		const publishEvent = (input: Parameters<typeof publishVaultEvent>[1]) =>
 			publishVaultEvent({ webhookEvents, random }, input)
@@ -787,6 +792,57 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						return yield* reject(404, `Credential ${id} was deleted after creation committed.`)
 					}
 					return yield* renderCredential(yield* exposedRecord(latestCred))
+				}).pipe(handled),
+			)
+			.handle("createConnectSession", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const vault = yield* requireVault(params.vault_id)
+					if (vault.status === "archived") {
+						return yield* reject(409, "Vault is archived and cannot be modified.")
+					}
+					const returnUrl =
+						payload.return_url === undefined ? null : parsePublicHttpsWebhookUrl(payload.return_url)
+					if (payload.return_url !== undefined && returnUrl === null) {
+						return yield* reject(400, "return_url must be an HTTPS URL on a public host.")
+					}
+					const services = payload.services === undefined ? null : [...new Set(payload.services)]
+					if (services !== null) {
+						const { connectableService } = yield* Effect.promise(
+							() => import("../Connection/Catalog.ts"),
+						)
+						const refused = services.find((id) => connectableService(id) === null)
+						if (refused !== undefined) {
+							return yield* reject(400, `Service ${refused} has no key an end user can connect.`)
+						}
+					}
+					const request = yield* HttpServerRequest.HttpServerRequest
+					const url =
+						URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+					if (url === null) {
+						return yield* reject(400, "Invalid request URL.")
+					}
+					const exp =
+						Math.floor((yield* Clock.currentTimeMillis) / 1000) +
+						(payload.expires_in_seconds ?? 900)
+					const secret = yield* connectSecret()
+					const token = yield* Effect.promise(() =>
+						mintConnectToken(
+							{
+								workspace_id: workspaceId,
+								vault_id: params.vault_id,
+								services,
+								return_url: returnUrl,
+								exp,
+							},
+							secret,
+						),
+					)
+					return {
+						type: "vault_connect_session" as const,
+						url: `${url.origin}/connect/${token}`,
+						expires_at: DateTime.makeUnsafe(exp * 1000),
+					}
 				}).pipe(handled),
 			)
 			.handle("listCredentials", ({ params, query }) =>

@@ -9108,6 +9108,77 @@ const vaultsUpsertByEndUserCommand = CommandMake(
 	),
 )
 
+const vaultsConnectSessionsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "vaults:connect-sessions create",
+	apiGroup: "vaults",
+	apiEndpoint: "createConnectSession",
+	hasBody: true,
+	flags: [
+		{
+			propName: "vaultId",
+			flagName: "vault-id",
+			wireName: "vault_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "services",
+			flagName: "services",
+			wireName: "services",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "returnUrl",
+			flagName: "return-url",
+			wireName: "return_url",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "expiresInSeconds",
+			flagName: "expires-in-seconds",
+			wireName: "expires_in_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const vaultsConnectSessionsCreateCommand = CommandMake(
+	"create",
+	{
+		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		services: FlagString("services").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Catalog entry IDs the end user may connect. Each needs a checkable API credential. Defaults to every such curated entry. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		returnUrl: FlagString("return-url").pipe(
+			FlagWithDescription(
+				"Public HTTPS URL the browser is sent to after a credential is saved, with status=connected and service added to its query.",
+			),
+			FlagOptional,
+		),
+		expiresInSeconds: FlagInt("expires-in-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Lifetime of the link in seconds (60 to 3600, default 900)."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(vaultsConnectSessionsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a short-lived link for an end user. The page behind it asks for a service's key, checks it with the service and saves it into this vault. Your API key never reaches the browser. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const vaultsCredentialsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "vaults:credentials archive",
 	apiGroup: "vaults",
@@ -10385,6 +10456,7 @@ export const buildGeneratedResourceCommands = <
 	const SessionsUsageRequestsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const UsageExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const VaultsConnectSessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksDeliveriesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -10417,6 +10489,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:usage:requests"?: SessionsUsageRequestsExtras
 	readonly usage?: UsageExtras
 	readonly vaults?: VaultsExtras
+	readonly "vaults:connect-sessions"?: VaultsConnectSessionsExtras
 	readonly "vaults:credentials"?: VaultsCredentialsExtras
 	readonly webhooks?: WebhooksExtras
 	readonly "webhooks:deliveries"?: WebhooksDeliveriesExtras
@@ -10729,6 +10802,13 @@ export const buildGeneratedResourceCommands = <
 				vaultsUpdateCommand,
 				vaultsUpsertByEndUserCommand,
 				...(extras?.["vaults"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("vaults:connect-sessions").pipe(
+			CommandWithDescription("Manage vaults:connect-sessions"),
+			CommandWithSubcommands([
+				vaultsConnectSessionsCreateCommand,
+				...(extras?.["vaults:connect-sessions"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("vaults:credentials").pipe(

@@ -1040,6 +1040,43 @@
 					}
 				}
 			},
+			"GET /connect/{token}": {
+				"operationId": "connect_pages.show",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "token",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "service",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["text/html"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"401": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"404": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"410": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					}
+				}
+			},
 			"GET /health": {
 				"operationId": "health.health",
 				"parameters": [],
@@ -3401,43 +3438,6 @@
 					"503": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
-					}
-				}
-			},
-			"GET /v1/connect/{token}": {
-				"operationId": "connect_pages.show",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "token",
-						"required": true,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
-					},
-					{
-						"in": "query",
-						"name": "service",
-						"required": false,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
-					}
-				],
-				"responses": {
-					"200": {
-						"contentTypes": ["text/html"],
-						"fields": [],
-						"requiredFields": [],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
-					},
-					"401": {
-						"contentTypes": ["text/html"],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
-					},
-					"404": {
-						"contentTypes": ["text/html"],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
-					},
-					"410": {
-						"contentTypes": ["text/html"],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
 					}
 				}
 			},
@@ -6521,6 +6521,62 @@
 					}
 				}
 			},
+			"POST /connect/{token}": {
+				"operationId": "connect_pages.submit",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "token",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/x-www-form-urlencoded"],
+					"fields": [],
+					"requiredFields": ["credential", "service", "token"],
+					"schemaHash": "87da7c70bd89324fd08d54136d69ff38122e203e7f2fcd8c487c9eeb74fab173"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["text/html"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"303": {
+						"contentTypes": [],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+					},
+					"400": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"401": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"404": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"410": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"413": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"415": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					}
+				}
+			},
 			"POST /v1/agents": {
 				"operationId": "agents.create",
 				"parameters": [
@@ -9125,121 +9181,6 @@
 					"503": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
-					}
-				}
-			},
-			"POST /v1/connect_sessions": {
-				"operationId": "connect_sessions.create",
-				"parameters": [],
-				"requestBody": {
-					"required": true,
-					"contentTypes": ["application/json"],
-					"fields": ["end_user", "expires_in", "return_url", "services", "vault_id"],
-					"requiredFields": [],
-					"schemaHash": "a9f88971e16c002c07dce0c4fbf1a75c9a5e490ea9000cd6049f6013c750a2b0"
-				},
-				"responses": {
-					"201": {
-						"contentTypes": ["application/json"],
-						"fields": [],
-						"requiredFields": [],
-						"schemaHash": "679c96e8acc81ee8a1dcb7a4de4f4d09c7231c837a1ddf1fad1388782490eb7c"
-					},
-					"400": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
-					},
-					"401": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
-					},
-					"403": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
-					},
-					"404": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
-					},
-					"409": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
-					},
-					"413": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
-					},
-					"415": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
-					},
-					"429": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
-					},
-					"500": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
-					},
-					"503": {
-						"contentTypes": ["application/json"],
-						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
-					}
-				}
-			},
-			"POST /v1/connect/{token}": {
-				"operationId": "connect_pages.submit",
-				"parameters": [
-					{
-						"in": "path",
-						"name": "token",
-						"required": true,
-						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
-					}
-				],
-				"requestBody": {
-					"required": true,
-					"contentTypes": ["application/x-www-form-urlencoded"],
-					"fields": [],
-					"requiredFields": ["credential", "service", "token"],
-					"schemaHash": "87da7c70bd89324fd08d54136d69ff38122e203e7f2fcd8c487c9eeb74fab173"
-				},
-				"responses": {
-					"200": {
-						"contentTypes": ["text/html"],
-						"fields": [],
-						"requiredFields": [],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
-					},
-					"303": {
-						"contentTypes": [],
-						"fields": [],
-						"requiredFields": [],
-						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
-					},
-					"400": {
-						"contentTypes": ["text/html"],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
-					},
-					"401": {
-						"contentTypes": ["text/html"],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
-					},
-					"404": {
-						"contentTypes": ["text/html"],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
-					},
-					"410": {
-						"contentTypes": ["text/html"],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
-					},
-					"413": {
-						"contentTypes": ["text/html"],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
-					},
-					"415": {
-						"contentTypes": ["text/html"],
-						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
 					}
 				}
 			},
@@ -12259,6 +12200,72 @@
 					}
 				}
 			},
+			"POST /v1/vaults/{vault_id}/connect_sessions": {
+				"operationId": "vaults.createConnectSession",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "vault_id",
+						"required": true,
+						"schemaHash": "9ac136edb99a2063b3091602181c8d2022fdccb5b514991319d58544c2e57e95"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["expires_in_seconds", "return_url", "services"],
+					"requiredFields": [],
+					"schemaHash": "f146f2a3f95c78ae15b114e0279a6b1ff8474f9ca647ed8970229c357856db08"
+				},
+				"responses": {
+					"201": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "cd014af7a866e77106e4bb9c64840aa4664204aff2fe361d242fc930b5572db8"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/vaults/{vault_id}/credentials": {
 				"operationId": "vaults.createCredential",
 				"parameters": [
@@ -14265,11 +14272,6 @@
 				"required": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
 				"schemaHash": "043ab7226f5b04339137a01d94d25abd98290c104072a315d5649bb19538b66c"
 			},
-			"ConnectSession": {
-				"fields": ["end_user", "expires_at", "token", "type", "url", "vault_id"],
-				"required": ["end_user", "expires_at", "token", "type", "url", "vault_id"],
-				"schemaHash": "cc2a5d82df437c77b1a8cfc1a3c010c1ec6c976a8f0da31389fc7c0778906cd4"
-			},
 			"EnvironmentVariableVaultCredential": {
 				"fields": [
 					"archived_at",
@@ -14471,6 +14473,11 @@
 					"updated_at"
 				],
 				"schemaHash": "8399cb51ed6e2b462dcf8b555622929deaafdfe151606fcd1c0c7e3b7ed1337f"
+			},
+			"VaultConnectSession": {
+				"fields": ["expires_at", "type", "url"],
+				"required": ["expires_at", "type", "url"],
+				"schemaHash": "e8242abcf8d030dce196859938d1ab0179eae691580969c2abe3f8e702514c51"
 			},
 			"VaultCredential": {
 				"fields": [
@@ -15842,6 +15849,7 @@
 					"UsageSeriesResponse",
 					"UsageTotals",
 					"VaultArchiveParams",
+					"VaultConnectSessionsCreateParams",
 					"VaultCreateParams",
 					"VaultCredentialsArchiveParams",
 					"VaultCredentialsCreateParams",
@@ -15932,14 +15940,12 @@
 					"canonicalMcpServerUrl",
 					"CheckfuApi",
 					"ClientEventId",
-					"ConnectSession",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
 					"CreateArtifactBody",
 					"CreateArtifactVersionBody",
 					"CreateAutomationBody",
 					"CreateBudgetBody",
-					"CreateConnectSessionBody",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
 					"CreateInboundChannel",
@@ -15952,6 +15958,7 @@
 					"CreateSessionRunBody",
 					"CreateSessionTokenBody",
 					"CreateVaultBody",
+					"CreateVaultConnectSessionBody",
 					"CreateWebhookBody",
 					"CreateWorkspaceBody",
 					"CredentialDeleted",
@@ -16072,6 +16079,7 @@
 					"UserMessageSessionEvent",
 					"UserToolConfirmationEventReceipt",
 					"UserToolConfirmationSessionEvent",
+					"VaultConnectSession",
 					"VaultDeleted",
 					"VaultResource",
 					"VaultUpsert",
@@ -16111,14 +16119,12 @@
 					"AutomationVersion",
 					"CheckfuHttpApiClient",
 					"ClientEventId",
-					"ConnectSession",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
 					"CreateArtifactBody",
 					"CreateArtifactVersionBody",
 					"CreateAutomationBody",
 					"CreateBudgetBody",
-					"CreateConnectSessionBody",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
 					"CreateInboundChannel",
@@ -16129,6 +16135,7 @@
 					"CreateSessionRunBody",
 					"CreateSessionTokenBody",
 					"CreateVaultBody",
+					"CreateVaultConnectSessionBody",
 					"CreateWebhookBody",
 					"CreateWorkspaceBody",
 					"CredentialDeleted",
@@ -16207,6 +16214,7 @@
 					"UserMessageEventReceipt",
 					"UserToolConfirmationEventReceipt",
 					"Vault",
+					"VaultConnectSession",
 					"VaultCredential",
 					"VaultDeleted",
 					"VaultUpsert",
@@ -16261,14 +16269,12 @@
 					"canonicalMcpServerUrl",
 					"CheckfuApi",
 					"ClientEventId",
-					"ConnectSession",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
 					"CreateArtifactBody",
 					"CreateArtifactVersionBody",
 					"CreateAutomationBody",
 					"CreateBudgetBody",
-					"CreateConnectSessionBody",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
 					"CreateInboundChannel",
@@ -16281,6 +16287,7 @@
 					"CreateSessionRunBody",
 					"CreateSessionTokenBody",
 					"CreateVaultBody",
+					"CreateVaultConnectSessionBody",
 					"CreateWebhookBody",
 					"CreateWorkspaceBody",
 					"CredentialDeleted",
@@ -16401,6 +16408,7 @@
 					"UserMessageSessionEvent",
 					"UserToolConfirmationEventReceipt",
 					"UserToolConfirmationSessionEvent",
+					"VaultConnectSession",
 					"VaultDeleted",
 					"VaultResource",
 					"VaultUpsert",
@@ -16440,14 +16448,12 @@
 					"AutomationVersion",
 					"CheckfuHttpApiClient",
 					"ClientEventId",
-					"ConnectSession",
 					"CreateAgentBody",
 					"CreateApiKeyBody",
 					"CreateArtifactBody",
 					"CreateArtifactVersionBody",
 					"CreateAutomationBody",
 					"CreateBudgetBody",
-					"CreateConnectSessionBody",
 					"CreateCredentialBody",
 					"CreateEnvironmentBody",
 					"CreateInboundChannel",
@@ -16458,6 +16464,7 @@
 					"CreateSessionRunBody",
 					"CreateSessionTokenBody",
 					"CreateVaultBody",
+					"CreateVaultConnectSessionBody",
 					"CreateWebhookBody",
 					"CreateWorkspaceBody",
 					"CredentialDeleted",
@@ -16536,6 +16543,7 @@
 					"UserMessageEventReceipt",
 					"UserToolConfirmationEventReceipt",
 					"Vault",
+					"VaultConnectSession",
 					"VaultCredential",
 					"VaultDeleted",
 					"VaultUpsert",
@@ -17495,6 +17503,7 @@
 					"UsageSeriesResponse",
 					"UsageTotals",
 					"VaultArchiveParams",
+					"VaultConnectSessionsCreateParams",
 					"VaultCreateParams",
 					"VaultCredentialsArchiveParams",
 					"VaultCredentialsCreateParams",
@@ -19212,6 +19221,11 @@
 			"vaults.archive": {
 				"httpMethod": "POST",
 				"path": "/v1/vaults/{vault_id}/archive",
+				"kind": "unary"
+			},
+			"vaults.connectSessions.create": {
+				"httpMethod": "POST",
+				"path": "/v1/vaults/{vault_id}/connect_sessions",
 				"kind": "unary"
 			},
 			"vaults.create": {
@@ -23749,6 +23763,41 @@
 				}
 			]
 		},
+		"checkfu vaults:connect-sessions": {
+			"command": "checkfu vaults:connect-sessions",
+			"args": [],
+			"flags": []
+		},
+		"checkfu vaults:connect-sessions create": {
+			"command": "checkfu vaults:connect-sessions create",
+			"args": [],
+			"flags": [
+				{
+					"name": "expires-in-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "return-url",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "services",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "vault-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu vaults:credentials": {
 			"command": "checkfu vaults:credentials",
 			"args": [],
@@ -25163,6 +25212,13 @@
 				"readOnly": false,
 				"idempotent": true,
 				"destructive": true
+			},
+			"vaults_createConnectSession": {
+				"method": "POST",
+				"path": "/v1/vaults/{vault_id}/connect_sessions",
+				"readOnly": false,
+				"idempotent": true,
+				"destructive": false
 			},
 			"vaults_createVault": {
 				"method": "POST",
