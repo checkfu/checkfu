@@ -24,6 +24,8 @@ export interface AutomationDetailsRecord {
 	readonly revision: number
 	readonly pause_reason: string | null
 	readonly archived_at: number | null
+	/** When a one-time schedule refused for capacity tries its slot again. */
+	readonly schedule_retry_at: number | null
 }
 
 export interface AutomationVersionRecord {
@@ -86,6 +88,7 @@ const DEFAULT_AUTOMATION_DETAILS: AutomationDetailsRecord = {
 	revision: 1,
 	pause_reason: null,
 	archived_at: null,
+	schedule_retry_at: null,
 }
 
 const DEFAULT_RUN_DETAILS: AutomationRunDetailsRecord = {
@@ -116,6 +119,7 @@ const decodeDetails = (row: SqlRow): AutomationDetailsRecord => ({
 	revision: rowNumber(row, "revision"),
 	pause_reason: rowNullableString(row, "pause_reason"),
 	archived_at: rowNullableNumber(row, "archived_at"),
+	schedule_retry_at: rowNullableNumber(row, "schedule_retry_at"),
 })
 
 const decodeVersion = (row: SqlRow): AutomationVersionRecord => ({
@@ -193,9 +197,16 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 				revision: patch.revision ?? current.revision,
 				pause_reason: patch.pause_reason === undefined ? current.pause_reason : patch.pause_reason,
 				archived_at: patch.archived_at === undefined ? current.archived_at : patch.archived_at,
+				// A retry belongs to the schedule it was armed for.
+				schedule_retry_at:
+					patch.schedule_retry_at !== undefined
+						? patch.schedule_retry_at
+						: patch.schedule_json !== undefined && patch.schedule_json !== current.schedule_json
+							? null
+							: current.schedule_retry_at,
 			}
 			sql.exec(
-				"UPDATE automation_details SET description = ?, agent_id = ?, agent_version = ?, environment_id = ?, text = ?, schedule_json = ?, polling_json = ?, platform_config_json = ?, session_inputs_json = ?, metadata_json = ?, parent_session_id = ?, runs_count = ?, revision = ?, pause_reason = ?, archived_at = ? WHERE id = 1",
+				"UPDATE automation_details SET description = ?, agent_id = ?, agent_version = ?, environment_id = ?, text = ?, schedule_json = ?, polling_json = ?, platform_config_json = ?, session_inputs_json = ?, metadata_json = ?, parent_session_id = ?, runs_count = ?, revision = ?, pause_reason = ?, archived_at = ?, schedule_retry_at = ? WHERE id = 1",
 				next.description,
 				next.agent_id,
 				next.agent_version,
@@ -211,6 +222,7 @@ export const makeAutomationRuntimeStore = (sql: DoSql, now: () => number) => {
 				next.revision,
 				next.pause_reason,
 				next.archived_at,
+				next.schedule_retry_at,
 			)
 			return next
 		})

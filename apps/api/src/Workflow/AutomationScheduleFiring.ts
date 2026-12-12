@@ -44,6 +44,8 @@ export type ScheduleRearm =
 	| { readonly type: "arm"; readonly dueAt: number; readonly scheduledAt: number }
 	/** Leave the alarm unarmed. */
 	| { readonly type: "stop" }
+	/** The slot had its run and the schedule has no occurrence after it. */
+	| { readonly type: "exhausted" }
 	/** Let the alarm retry this slot with backoff: a one-time run could not start. */
 	| { readonly type: "retry" }
 
@@ -52,6 +54,7 @@ export type ScheduleRearm =
  * `"failed"` means the start itself failed. A slot refused for capacity is tried again until the
  * next occurrence is due. A cron slot that failed or was refused is skipped, so the next
  * occurrence still fires. An Automation paused, archived or deleted meanwhile is not armed again.
+ * A slot that had its run with no occurrence after it exhausts the schedule.
  */
 export const scheduleRearm = (input: {
 	readonly started: StartAutomationRunResult | "failed"
@@ -77,6 +80,7 @@ export const scheduleRearm = (input: {
 			return { type: "stop" }
 		case "started":
 		case "duplicate":
+			return following === null ? { type: "exhausted" } : next
 		case "workspace_paused":
 			return next
 	}
