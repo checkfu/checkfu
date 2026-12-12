@@ -4,8 +4,24 @@ import { SourceError } from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import { JURISDICTION_ENV, placement } from "../Placement.ts"
 
+/** Key prefix of environment layers, which expire and are built again from their setup. */
+export const ENVIRONMENT_LAYER_ROOT = "env-layers/"
+
+const ENVIRONMENT_LAYER_DAYS = 30
+
 /** Base R2 bucket deployment properties for the shared artifact bucket. */
-export const ARTIFACT_BUCKET_PROPS = { forceDestroy: true } as const
+export const ARTIFACT_BUCKET_PROPS = {
+	forceDestroy: true,
+	lifecycleRules: [
+		{
+			id: "expire-environment-layers",
+			prefix: ENVIRONMENT_LAYER_ROOT,
+			deleteObjectsTransition: {
+				condition: { type: "Age", maxAge: 60 * 60 * 24 * ENVIRONMENT_LAYER_DAYS },
+			},
+		},
+	],
+} satisfies Cloudflare.R2.BucketProps
 
 /** Resolves R2 bucket properties for `ArtifactBucket` from the configured placement jurisdiction. */
 export const artifactBucketProps: Config.Config<Cloudflare.R2.BucketProps> = Config.flatMap(

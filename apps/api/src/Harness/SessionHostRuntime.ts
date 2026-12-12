@@ -1,3 +1,4 @@
+import { sandboxSession } from "../Workspace/EnvironmentLayers.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -227,8 +228,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.promise(() =>
 					import("../Skills/ReadSkill.ts").then(({ readSkill }) => readSkill(markdown)),
 				),
-			fetch: yield* sandboxEgress((sessionId, request) =>
-				Effect.orDie(workspace(sessionId).fetch(request)),
+			fetch: yield* sandboxEgress((key, request) =>
+				Effect.orDie(workspace(sandboxSession(key)).fetch(request)),
 			),
 			putSecret: (vaultId, credentialId, secret, mode) =>
 				Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),

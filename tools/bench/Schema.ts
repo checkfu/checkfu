@@ -29,6 +29,11 @@ const FanInMetric = Schema.Struct({
 	total_ms: NonNegativeNumber,
 })
 
+const MachineStartMetric = Schema.Struct({
+	restored_setup_ms: NonNegativeNumber,
+	restored_setup_budget_ms: NonNegativeNumber,
+})
+
 const PromptCacheMetric = Schema.Struct({
 	min_cached_token_share: NonNegativeNumber,
 	min_cross_session_prefix_cached_tokens: NonNegativeInt,
@@ -74,6 +79,7 @@ export const BenchmarkBaseline = Schema.Struct({
 	stat_walk_50k: StatWalkMetric,
 	fan_in_50_sessions: FanInMetric,
 	prompt_cache: Schema.optionalKey(PromptCacheMetric),
+	machine_start: Schema.optionalKey(MachineStartMetric),
 	codebase: Schema.optionalKey(CodebaseMetrics),
 	live_stage: Schema.NullOr(LiveStageMetrics),
 })

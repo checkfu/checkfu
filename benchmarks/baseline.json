@@ -61,6 +61,10 @@
 		"long_history_turns": 8,
 		"compactions": 1
 	},
+	"machine_start": {
+		"restored_setup_ms": 1657,
+		"restored_setup_budget_ms": 10000
+	},
 	"codebase": {
 		"ts_source_lines": 261349,
 		"ts_test_lines": 253470,

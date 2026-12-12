@@ -27,6 +27,7 @@ import { placedStub, placement } from "../Placement.ts"
 import { RepoLineageDO } from "../Repo/RepoLineage.do.ts"
 import { RepoWorker } from "../Repo/RepoWorkerDef.ts"
 import { SandboxError, Sandboxes, machineIdle } from "../Sandbox/Sandboxes.ts"
+import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"
 import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
 import { machineEnvironment, withMachineCredentials } from "./MachineCredentials.ts"
@@ -67,7 +68,9 @@ import type { FencedTurn, TurnToken, WorkspaceTaskId } from "./WorkspaceFence.ts
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { makeRepoWorkspaceDisk } from "./RepoWorkspaceDisk.ts"
 import type { WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
-import { machineSetupOf } from "./MachineSetup.ts"
+import { machineSetupOf, runSetup } from "./MachineSetup.ts"
+import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
+import { buildLayer, layerBuildKey, layerStoreOf, provisionFromLayer } from "./EnvironmentLayers.ts"
 import { makeWorkspaceMachine } from "./WorkspaceMachine.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
@@ -578,6 +581,98 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					ensureTokensRewrapped()
 					return storage.kv.get(tokenKey(id)) !== undefined
 				}
+				const layers = layerStoreOf({
+					read: (key) =>
+						runObject(
+							Effect.flatMap(artifactBucket.get(key), (object) =>
+								object === null ? Effect.succeed(null) : object.bytes(),
+							),
+						),
+					write: (key, bytes) => runObject(Effect.asVoid(artifactBucket.put(key, bytes))),
+					remove: (key) => runObject(artifactBucket.delete(key)),
+				})
+				const buildLayerFor =
+					(
+						environmentId: string,
+						env: Readonly<Record<string, string>>,
+						signal: AbortSignal | undefined,
+					) =>
+					async (plan: MachineSetupPlan) => {
+						const key = layerBuildKey(sessionId)
+						const builder = await runObject(cloud.open(key))
+						try {
+							const built = await buildLayer(builder, plan, {
+								environmentId,
+								store: layers,
+								now: Date.now,
+								env,
+								...(signal === undefined ? {} : { signal }),
+							})
+							if (built?.ok === true) {
+								fork(
+									Effect.logInfo("Environment layer built").pipe(
+										Effect.annotateLogs({
+											session_id: sessionId,
+											environment_id: environmentId,
+											...built.manifest,
+										}),
+									),
+								)
+							}
+							return built
+						} finally {
+							await runObject(cloud.remove(key)).catch((error: unknown) => {
+								void runPromise(
+									Effect.logWarning("Layer build machine not removed", sessionId, error),
+								)
+							})
+						}
+					}
+				const provisionMachine = async (
+					sandbox: Sandbox,
+					plan: MachineSetupPlan,
+					{
+						env,
+						signal,
+					}: { readonly env: Readonly<Record<string, string>>; readonly signal?: AbortSignal },
+				): Promise<SetupOutcome | undefined> => {
+					const pinned = preparedEnvironment()
+					if (pinned?.config?.type !== "cloud") {
+						return runPromise(
+							runSetup(sandbox, plan, {
+								now: Date.now,
+								env,
+								...(signal === undefined ? {} : { signal }),
+							}),
+						)
+					}
+					try {
+						const outcome = await provisionFromLayer(
+							sandbox,
+							plan,
+							{
+								environmentId: pinned.environment_id,
+								store: layers,
+								build: buildLayerFor(pinned.environment_id, env, signal),
+								now: Date.now,
+							},
+							signal,
+						)
+						if (outcome?.ok === true) {
+							fork(
+								Effect.logInfo("Machine set up from environment layer").pipe(
+									Effect.annotateLogs({ session_id: sessionId, seconds: outcome.seconds }),
+								),
+							)
+						}
+						return outcome
+					} catch (error) {
+						if (signal?.aborted === true) {
+							return undefined
+						}
+						return { ok: false, step: "start", tail: messageOf(error) }
+					}
+				}
 				const sandboxEnvironment = (): Readonly<Record<string, string>> =>
 					repositoryEnvironment(mounted(), hasRepoToken, machineEnvironment(machineCredentials()))
 				const machine = makeWorkspaceMachine({
@@ -609,6 +704,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						fork(stayAwake)
 					},
 					setup: () => machineSetupOf(environmentConfig()),
+					provision: provisionMachine,
 					ran: noteMachineTime,
 					startPaused: () => call(api.newWorkPaused(sessionId)),
 					environment: sandboxEnvironment,

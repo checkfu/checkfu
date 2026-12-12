@@ -348,6 +348,12 @@ export const makeWorkspaceMachine = (options: {
 	readonly settled: () => Promise<void>
 	readonly touched: () => void
 	readonly setup?: () => MachineSetupPlan | null
+	/** Sets a started machine up from its plan; without it, the machine runs the plan itself. */
+	readonly provision?: (
+		sandbox: Sandbox,
+		plan: MachineSetupPlan,
+		context: { readonly env: Readonly<Record<string, string>>; readonly signal?: AbortSignal },
+	) => Promise<SetupOutcome | undefined>
 	/** Told of each operation once it ends, however it ends: when it started in the ready machine and how long it ran. */
 	readonly ran?: (startedAt: number, ms: number) => void
 	/** Asked before a machine starts for a call. True, or a failed read, refuses the start. */
@@ -740,13 +746,22 @@ export const makeWorkspaceMachine = (options: {
 							return
 						}
 						const setup = read()
-						const outcome = hasSetup(setup)
-							? yield* runSetup(sandbox, setup, {
-									now: clock,
-									env: options.environment?.() ?? {},
-									...(lifetime === undefined ? {} : { signal: lifetime }),
-								})
-							: null
+						const env = options.environment?.() ?? {}
+						const provision = options.provision
+						const outcome = !hasSetup(setup)
+							? null
+							: provision === undefined
+								? yield* runSetup(sandbox, setup, {
+										now: clock,
+										env,
+										...(lifetime === undefined ? {} : { signal: lifetime }),
+									})
+								: yield* Effect.promise(() =>
+										provision(sandbox, setup, {
+											env,
+											...(lifetime === undefined ? {} : { signal: lifetime }),
+										}),
+									)
 						if (outcome === undefined) {
 							return
 						}

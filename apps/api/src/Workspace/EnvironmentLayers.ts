@@ -1,0 +1,368 @@
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Predicate from "effect/Predicate"
+import * as Schema from "effect/Schema"
+import { ENVIRONMENT_LAYER_ROOT } from "../Artifacts/ArtifactBucket.ts"
+import type { Sandbox } from "../Sandbox/Sandboxes.ts"
+import { SETUP_STATE, runSetup } from "./MachineSetup.ts"
+import type { MachineSetupPlan, SetupOutcome, SetupStepName } from "./MachineSetup.ts"
+import { inPieces } from "./RepoWorkspaceDisk.ts"
+
+const LAYER_FORMAT = 1
+const PART_BYTES = 2 * 1024 * 1024
+const LAYER_MS = 15 * 60 * 1000
+const BUILD_SUFFIX = "/layer-build"
+const MARKER = "/var/lib/checkfu-layer-start"
+const STAGING = "/tmp/checkfu-layer-"
+const PRUNED = [
+	"/proc",
+	"/sys",
+	"/dev",
+	"/run",
+	`${STAGING}*`,
+	"/workspace",
+	"/mnt",
+	"/var/log",
+	"/var/cache/apt",
+	"/var/lib/apt/lists",
+	SETUP_STATE,
+	`${SETUP_STATE}.lock`,
+	MARKER,
+]
+
+const run = <A, E>(effect: Effect.Effect<A, E>, signal?: AbortSignal): Promise<A> =>
+	Effect.runPromise(effect, signal === undefined ? undefined : { signal })
+
+const FINGERPRINT = `{ cat /etc/os-release; uname -m; dpkg-query -W -f='\${Package}=\${Version}\\n'; ls -ln --time-style=+%s /usr/local/bin /usr/local/lib; } 2>/dev/null | sha256sum | cut -c1-64`
+
+// Package managers keep the modification times recorded in their archives, so a layer takes the
+// files whose status changed after the marker: every file setup created, replaced or modified.
+const CAPTURE = `marker=$1; staging=$2; bytes=$3
+mkdir -p -- "$staging" || exit 1
+find / -mindepth 1 -xdev \\( ${PRUNED.map((path) => `-path '${path}'`).join(" -o ")} \\) -prune -o -cnewer "$marker" -printf '%P\\0' |
+	tar -c -C / --null --no-recursion -T - | zstd -q -3 | split -b "$bytes" -a 6 -d - "$staging/"
+codes=("\${PIPESTATUS[@]}")
+for code in "\${codes[@]}"; do [ "$code" -eq 0 ] || exit 1; done
+ls "$staging" | wc -l`
+
+const RESTORE = `cat "$1"/* | zstd -dc | tar -x -C / --numeric-owner -p
+for code in "\${PIPESTATUS[@]}"; do [ "$code" -eq 0 ] || exit 1; done
+ldconfig 2>/dev/null || true`
+
+/** Stored description of a finished environment layer, written after all of its parts. */
+export const LayerManifest = Schema.Struct({
+	format: Schema.Literal(LAYER_FORMAT),
+	parts: Schema.Int,
+	bytes: Schema.Int,
+	seconds: Schema.Finite,
+})
+/** Stored description of a finished environment layer. */
+export type LayerManifest = typeof LayerManifest.Type
+
+/** Stored record of a layer whose build failed, and when it may be built again. */
+export const LayerFailure = Schema.Struct({
+	step: Schema.Literals(["start", "apt", "npm", "pip", "script"]),
+	tail: Schema.String,
+	failures: Schema.Int,
+	retry_at: Schema.Int,
+})
+/** Stored record of a layer whose build failed. */
+export type LayerFailure = typeof LayerFailure.Type
+
+/** Object storage holding environment layers. */
+export interface LayerStore {
+	readonly manifest: (prefix: string) => Promise<LayerManifest | null>
+	readonly failure: (prefix: string) => Promise<LayerFailure | null>
+	readonly writeFailure: (prefix: string, failure: LayerFailure) => Promise<void>
+	readonly clearFailure: (prefix: string) => Promise<void>
+	/** Drops a layer's manifest, so the layer counts as missing and is built again. */
+	readonly forget: (prefix: string) => Promise<void>
+	readonly readPart: (prefix: string, part: number) => Promise<Uint8Array>
+	readonly writePart: (prefix: string, part: number, bytes: Uint8Array) => Promise<void>
+	readonly writeManifest: (prefix: string, manifest: LayerManifest) => Promise<void>
+}
+
+/** A stored layer lost a part, as when its objects expire one by one; it counts as missing. */
+export class LayerPartMissing extends Data.TaggedError("LayerPartMissing")<{
+	readonly message: string
+}> {}
+
+/** The object operations a layer store is made of. */
+export interface LayerObjects {
+	readonly read: (key: string) => Promise<Uint8Array | null>
+	readonly write: (key: string, bytes: Uint8Array) => Promise<void>
+	readonly remove: (key: string) => Promise<void>
+}
+
+const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(LayerManifest))
+const decodeFailure = Schema.decodeUnknownSync(Schema.fromJsonString(LayerFailure))
+const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+
+/** A layer store over plain object storage. */
+export const layerStoreOf = (objects: LayerObjects): LayerStore => {
+	const decoded = async <A>(key: string, decode: (text: string) => A): Promise<A | null> => {
+		const bytes = await objects.read(key)
+		return bytes === null ? null : decode(new TextDecoder().decode(bytes))
+	}
+	return {
+		manifest: (prefix) => decoded(layerManifestKey(prefix), decodeManifest),
+		failure: (prefix) => decoded(layerFailureKey(prefix), decodeFailure),
+		writeFailure: (prefix, failure) => objects.write(layerFailureKey(prefix), json(failure)),
+		clearFailure: (prefix) => objects.remove(layerFailureKey(prefix)),
+		forget: (prefix) => objects.remove(layerManifestKey(prefix)),
+		readPart: async (prefix, part) => {
+			const bytes = await objects.read(layerPartKey(prefix, part))
+			if (bytes === null) {
+				throw new LayerPartMissing({
+					message: `Part ${part} of the environment layer at ${prefix} is missing.`,
+				})
+			}
+			return bytes
+		},
+		writePart: (prefix, part, bytes) => objects.write(layerPartKey(prefix, part), bytes),
+		writeManifest: (prefix, manifest) => objects.write(layerManifestKey(prefix), json(manifest)),
+	}
+}
+
+/** Where the parts and manifest of one environment layer live. */
+export const layerPrefix = (environmentId: string, plan: string, fingerprint: string): string =>
+	`${ENVIRONMENT_LAYER_ROOT}${environmentId}/${plan}/${fingerprint}/`
+
+/** Name of the stored object holding one part of a layer. */
+export const layerPartKey = (prefix: string, part: number): string =>
+	`${prefix}part-${String(part).padStart(6, "0")}`
+
+/** Name of the stored object holding a layer's manifest. */
+export const layerManifestKey = (prefix: string): string => `${prefix}manifest.json`
+
+/** Name of the stored object recording a layer's failed build. */
+export const layerFailureKey = (prefix: string): string => `${prefix}failure.json`
+
+/** Content digest of what setup installs; equal plans share one layer. */
+export const planDigest = async (plan: MachineSetupPlan): Promise<string> => {
+	const canonical = JSON.stringify({
+		format: LAYER_FORMAT,
+		apt: plan.packages?.apt ?? [],
+		npm: plan.packages?.npm ?? [],
+		pip: plan.packages?.pip ?? [],
+		script: plan.script ?? null,
+	})
+	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical))
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
+}
+
+/** Digest of a machine's base image as it is before setup; a layer only restores onto the same base. */
+export const baseFingerprint = async (sandbox: Sandbox, signal?: AbortSignal): Promise<string> => {
+	const ran = await run(sandbox.exec(["bash", "-c", FINGERPRINT], { timeout: 30_000 }), signal)
+	const fingerprint = ran.stdout.trim()
+	if (ran.exitCode !== 0 || !/^[0-9a-f]{64}$/u.test(fingerprint)) {
+		throw new Error(`Could not read the machine's base image: ${ran.stderr.trim()}`)
+	}
+	return fingerprint
+}
+
+/** Outcome of building a layer in a machine of its own. */
+export type LayerBuildOutcome =
+	| { readonly ok: true; readonly fingerprint: string; readonly manifest: LayerManifest }
+	| { readonly ok: false; readonly step: SetupStepName; readonly tail: string }
+
+/**
+ * Runs setup in a fresh machine and stores every file it changed as the layer for that machine's
+ * base image. The manifest is written last, so a layer either exists whole or not at all.
+ */
+export const buildLayer = async (
+	sandbox: Sandbox,
+	plan: MachineSetupPlan,
+	options: {
+		readonly environmentId: string
+		readonly store: LayerStore
+		readonly now: () => number
+		readonly env?: Readonly<Record<string, string>>
+		readonly signal?: AbortSignal
+	},
+): Promise<LayerBuildOutcome | undefined> => {
+	const started = options.now()
+	const fingerprint = await baseFingerprint(sandbox, options.signal)
+	const marked = await run(
+		sandbox.exec(["bash", "-c", `: > ${MARKER} && sleep 0.01`]),
+		options.signal,
+	)
+	if (marked.exitCode !== 0) {
+		throw new Error(`Could not mark the machine before setup: ${marked.stderr.trim()}`)
+	}
+	const outcome = await run(
+		runSetup(sandbox, plan, {
+			now: options.now,
+			...(options.env === undefined ? {} : { env: options.env }),
+			...(options.signal === undefined ? {} : { signal: options.signal }),
+		}),
+	)
+	if (outcome === undefined || !outcome.ok) {
+		return outcome
+	}
+	const prefix = layerPrefix(options.environmentId, await planDigest(plan), fingerprint)
+	let parts = 0
+	let bytes = 0
+	for await (const part of captureLayer(sandbox, options.signal)) {
+		await options.store.writePart(prefix, parts, part)
+		parts += 1
+		bytes += part.byteLength
+	}
+	const manifest: LayerManifest = {
+		format: LAYER_FORMAT,
+		parts,
+		bytes,
+		seconds: Math.round((options.now() - started) / 1000),
+	}
+	await options.store.writeManifest(prefix, manifest)
+	return { ok: true, fingerprint, manifest }
+}
+
+/** Packs every file changed since the layer marker, in parts small enough for one machine call. */
+export async function* captureLayer(
+	sandbox: Sandbox,
+	signal?: AbortSignal,
+): AsyncGenerator<Uint8Array> {
+	const staging = `${STAGING}${crypto.randomUUID()}`
+	try {
+		const packed = await run(
+			sandbox.exec(["bash", "-c", CAPTURE, "bash", MARKER, staging, String(PART_BYTES)], {
+				timeout: LAYER_MS,
+			}),
+			signal,
+		)
+		const parts = Number.parseInt(packed.stdout, 10)
+		if (packed.exitCode !== 0 || Number.isNaN(parts)) {
+			throw new Error(`Could not pack the environment layer: ${packed.stderr.trim()}`)
+		}
+		for (let part = 0; part < parts; part += 1) {
+			signal?.throwIfAborted()
+			yield await run(sandbox.readFile(`${staging}/${String(part).padStart(6, "0")}`), signal)
+		}
+	} finally {
+		await run(sandbox.exec(["rm", "-rf", "--", staging])).catch(() => undefined)
+	}
+}
+
+/** Unpacks a stored layer over a machine of the same base image. */
+export const restoreLayer = async (
+	sandbox: Sandbox,
+	parts: AsyncIterable<Uint8Array>,
+	signal?: AbortSignal,
+): Promise<void> => {
+	const staging = `${STAGING}${crypto.randomUUID()}`
+	try {
+		let part = 0
+		for await (const bytes of inPieces(parts, PART_BYTES)) {
+			await run(sandbox.writeFile(`${staging}/${String(part).padStart(8, "0")}`, bytes), signal)
+			part += 1
+		}
+		const restored = await run(
+			sandbox.exec(["bash", "-c", RESTORE, "bash", staging], { timeout: LAYER_MS }),
+			signal,
+		)
+		if (restored.exitCode !== 0) {
+			throw new Error(`Could not unpack the environment layer: ${restored.stderr.trim()}`)
+		}
+	} finally {
+		await run(sandbox.exec(["rm", "-rf", "--", staging])).catch(() => undefined)
+	}
+}
+
+/** Reads a stored layer's parts in order. */
+export async function* layerParts(
+	store: LayerStore,
+	prefix: string,
+	manifest: LayerManifest,
+): AsyncGenerator<Uint8Array> {
+	for (let part = 0; part < manifest.parts; part += 1) {
+		yield await store.readPart(prefix, part)
+	}
+}
+
+const RETRY_FIRST_MS = 60_000
+const RETRY_LAST_MS = 60 * 60_000
+
+/** When a layer whose build failed `failures` times in a row is built again. */
+export const layerRetryAt = (failures: number, now: number): number =>
+	now + Math.min(RETRY_FIRST_MS * 2 ** Math.max(0, failures - 1), RETRY_LAST_MS)
+
+/** Sandbox key of the machine that builds layers for a session, apart from the session's own. */
+export const layerBuildKey = (sessionId: string): string => `${sessionId}${BUILD_SUFFIX}`
+
+/** The session a sandbox key belongs to, for a session's own machine and for its layer builds. */
+export const sandboxSession = (key: string): string =>
+	key.endsWith(BUILD_SUFFIX) ? key.slice(0, -BUILD_SUFFIX.length) : key
+
+/** What a machine needs to be set up from layers. */
+export interface LayerProvisioner {
+	readonly environmentId: string
+	readonly store: LayerStore
+	/** Builds the layer in a machine of its own, which never runs a model's commands. */
+	readonly build: (plan: MachineSetupPlan) => Promise<LayerBuildOutcome | undefined>
+	readonly now: () => number
+}
+
+/**
+ * Sets a machine up from the layer built for its environment and base image. A missing layer is
+ * built first, in another machine; a failed build is not tried again before its recorded retry.
+ */
+export const provisionFromLayer = async (
+	sandbox: Sandbox,
+	plan: MachineSetupPlan,
+	provisioner: LayerProvisioner,
+	signal?: AbortSignal,
+): Promise<SetupOutcome | undefined> => {
+	const { store } = provisioner
+	const started = provisioner.now()
+	const fingerprint = await baseFingerprint(sandbox, signal)
+	const prefix = layerPrefix(provisioner.environmentId, await planDigest(plan), fingerprint)
+	const restore = async (manifest: LayerManifest): Promise<SetupOutcome> => {
+		await restoreLayer(sandbox, layerParts(store, prefix, manifest), signal)
+		return { ok: true, seconds: Math.round((provisioner.now() - started) / 1000) }
+	}
+	const stored = await store.manifest(prefix)
+	if (stored !== null) {
+		try {
+			return await restore(stored)
+		} catch (error) {
+			if (!Predicate.isTagged(error, "LayerPartMissing")) {
+				throw error
+			}
+			await store.forget(prefix)
+		}
+	}
+	const failure = await store.failure(prefix)
+	if (failure !== null && provisioner.now() < failure.retry_at) {
+		return {
+			ok: false,
+			step: failure.step,
+			tail: `${failure.tail}\n[Setup is tried again after ${new Date(failure.retry_at).toISOString()}, or at once when the environment changes.]`,
+		}
+	}
+	const built = await provisioner.build(plan)
+	if (built === undefined || signal?.aborted === true) {
+		return undefined
+	}
+	if (!built.ok) {
+		const failures = (failure?.failures ?? 0) + 1
+		await store.writeFailure(prefix, {
+			step: built.step,
+			tail: built.tail,
+			failures,
+			retry_at: layerRetryAt(failures, provisioner.now()),
+		})
+		return built
+	}
+	if (built.fingerprint !== fingerprint) {
+		return {
+			ok: false,
+			step: "start",
+			tail: "The machine's image changed while its packages were built. The next start of the machine builds them again.",
+		}
+	}
+	if (failure !== null) {
+		await store.clearFailure(prefix)
+	}
+	return restore(built.manifest)
+}

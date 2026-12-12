@@ -61,7 +61,12 @@ const workerdGroups = {
 		"WorkflowModel",
 	]),
 	"workflow-restarts": workerd("acceptance", ["AutomationWorkflowRestarts"]),
-	sandboxes: workerd("acceptance", ["Sandboxes", "PlatformSandboxes", "SandboxMount"]),
+	sandboxes: workerd("acceptance", [
+		"Sandboxes",
+		"PlatformSandboxes",
+		"SandboxMount",
+		"EnvironmentLayers",
+	]),
 } as const
 
 // Every Workerd file outside a named group runs in workerd-rest, so a new file is never left out
