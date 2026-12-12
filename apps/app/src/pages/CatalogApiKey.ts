@@ -33,9 +33,9 @@ class SaveApiKey extends Command.Service<SaveApiKey>()("dashboard/SaveCatalogApi
 		Effect.promise(async () => {
 			const secret = Redacted.value(token)
 			try {
-				const saved = await vaultCredentialWrites.create(
+				const saved = await vaultCredentialWrites.createFromCatalog(
 					vault,
-					{ auth: { type: "catalog", service, credential, settings, token: secret } },
+					{ service, credential, settings, token: secret },
 					key,
 				)
 				return Result.Saved({ name: saved.display_name })
