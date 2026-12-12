@@ -16,7 +16,6 @@ import {
 	CatalogCredentialRequest,
 } from "./Connection/CatalogCredentialPreview.ts"
 import { OpenApiPreview } from "./OpenApi/Preview.ts"
-import { SessionAutomationMcpReply } from "./Workflow/SessionAutomationConnector.ts"
 
 export class ArtifactVersionNotReady extends Schema.TaggedError<
 	ArtifactVersionNotReady,
@@ -63,10 +62,6 @@ export const ApiCalls = {
 		result: Schema.NullOr(Schema.Uint8Array),
 	},
 	dropWorkBody: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
-	sessionAutomationMcp: {
-		args: Schema.Tuple([Schema.String, Schema.Int, Schema.String]),
-		result: SessionAutomationMcpReply,
-	},
 	...SessionMemoryCalls,
 	...SessionArtifactCalls,
 	...SessionArtifactToolCalls,

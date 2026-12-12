@@ -118,7 +118,7 @@ export const groups = {
 		tag: "acceptance",
 		files: [
 			"Api.webhooks",
-			"Api.inboundWorkflow",
+			"Api.channels",
 			"OAuthGrantStore",
 			"OAuthCustody.qualification",
 			"OAuthCredentials",
@@ -129,7 +129,7 @@ export const groups = {
 			"Api.model-usage",
 			"Api.sessions",
 			"ProviderCredentials",
-			"Api.automations",
+			"Api.schedules",
 			"Api.mounted-admission",
 			"Api.outputs",
 			"Stack",

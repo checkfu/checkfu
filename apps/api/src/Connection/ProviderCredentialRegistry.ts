@@ -1,4 +1,3 @@
-import type { Judgment } from "@checkfu/domain/Automation"
 import {
 	CredentialDisplayName,
 	CredentialSecret,
@@ -15,8 +14,6 @@ import * as Schema from "effect/Schema"
 
 export const PROVIDER_CREDENTIAL_REGISTRY = "model-provider-credentials"
 export const MODEL_PROVIDER_HEADER = "x-checkfu-model-provider"
-export const SYSTEM_ONE_URL = "https://api.typesafe.ai/v1/systemone"
-export const SYSTEM_ONE_ATTEMPT_TIMEOUT_MS = 10_000
 
 export const ProviderCredentialCalls = {
 	listProviderCredentials: {
@@ -61,10 +58,6 @@ export const ProviderCredentialCalls = {
 		args: Schema.Tuple([ProviderCredentialId, Schema.optionalKey(WorkspaceId)]),
 		result: Schema.Boolean,
 	},
-	dispatchJudgment: {
-		args: Schema.Tuple([ProviderCredentialId, Schema.String]),
-		result: Schema.Struct({ status: Schema.Int, text: Schema.String }),
-	},
 } as const
 type Calls = typeof ProviderCredentialCalls
 export type ProviderCredentialAdminCalls = {
@@ -73,10 +66,6 @@ export type ProviderCredentialAdminCalls = {
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
 }
 
-export type StoredJudgmentScope = Pick<
-	Parameters<typeof Judgment.Service.askMany>[0],
-	"automation_id" | "run"
->
 export const ProviderCredentialRegistry = Context.Reference<ProviderCredentialAdminCalls | null>(
 	"@checkfu/api/ProviderCredentialRegistry",
 	{ defaultValue: () => null },
@@ -118,11 +107,3 @@ export const formatSavedProviderCredentials = (
 		.join(", ")
 	return credentials.length > limit ? `${shown}, +${credentials.length - limit} more` : shown
 }
-
-// Embedding hosts can authorize a workflow by its run. The deployment registry remains a two-argument RPC.
-export const StoredJudgmentDispatch = Context.Reference<
-	| ((
-			...args: [...Calls["dispatchJudgment"]["args"]["Type"], scope: StoredJudgmentScope]
-	  ) => ReturnType<ProviderCredentialAdminCalls["dispatchJudgment"]>)
-	| null
->("@checkfu/api/StoredJudgmentDispatch", { defaultValue: () => null })

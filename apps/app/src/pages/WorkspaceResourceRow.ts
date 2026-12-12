@@ -305,11 +305,7 @@ function resourceFields<M>(
 							description: "Private repositories need a token. Changing repositories clears it.",
 						},
 					)
-				: h.p
-						.attrs(sx(ui.hint))
-						.children(
-							"Scheduled runs use public repositories. Session repository tokens cannot be saved in an automation.",
-						),
+				: h.p.attrs(sx(ui.hint)).children("Public repositories only."),
 			Field(
 				h,
 				{

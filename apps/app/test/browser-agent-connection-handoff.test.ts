@@ -13,7 +13,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"carries a connected account from Vault or Agent setup into exact Session and Automation bindings",
+	"carries a connected account from Vault or Agent setup into exact Session bindings",
 	{ timeout: 420_000, tags: ["acceptance"] },
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the Agent connection handoff journey")
@@ -23,7 +23,6 @@ it.skipIf(!required && !chrome)(
 		const title = "Verify the handoff issue"
 		const approvedTitle = "Issue approved in the test session"
 		const deniedTitle = "Issue denied in the test session"
-		const unattendedTitle = "Issue refused by the automation"
 		const readPrompt = "Read the handoff issue"
 		const newAgentPrompt = "Read the handoff issue with the new Agent"
 		const savedAgentPrompt = "Read the handoff issue with the saved Agent"
@@ -31,7 +30,6 @@ it.skipIf(!required && !chrome)(
 		const readPrompts = new Set([readPrompt, newAgentPrompt, savedAgentPrompt, automaticPrompt])
 		const approvePrompt = "Create the approved issue"
 		const denyPrompt = "Create the denied issue"
-		const unattendedPrompt = "Read the handoff issue, then create the unattended issue"
 		const staticAccounts = {
 			withTools: "fixture-handoff-existing-account",
 			withoutTools: "fixture-handoff-empty-account",
@@ -46,7 +44,7 @@ it.skipIf(!required && !chrome)(
 						baselines.set(lastUserText, first)
 						const step = toolOutputs.length - first
 						const onlyRead = readPrompts.has(lastUserText)
-						const readFirst = onlyRead || lastUserText === unattendedPrompt
+						const readFirst = onlyRead
 						if (readFirst && step === 0) {
 							return {
 								kind: "tool_call",
@@ -65,12 +63,7 @@ it.skipIf(!required && !chrome)(
 							}
 						}
 						if (!onlyRead && writeStep === 1) {
-							const issue =
-								lastUserText === approvePrompt
-									? approvedTitle
-									: lastUserText === denyPrompt
-										? deniedTitle
-										: unattendedTitle
+							const issue = lastUserText === approvePrompt ? approvedTitle : deniedTitle
 							return {
 								kind: "tool_call",
 								name: "mcp__issues__create_issue",
@@ -291,52 +284,6 @@ it.skipIf(!required && !chrome)(
 									expect.objectContaining({ type: "user.tool_confirmation", result: "deny" }),
 								)
 								phases.push("approved and denied the write in a Session")
-								await page.click("Schedule this session", "a")
-								await page.fill("#automation-message", unattendedPrompt)
-								await page.click("Resources and credentials")
-								await page.click("Tool permission rules", "summary")
-								await page.text("get_issue · Always run")
-								await page.text("create_issue · Ask first")
-								expect(
-									await browser.evaluate<string>(
-										'document.querySelector("#workspace-server-issues")?.value',
-									),
-								).toBe(account.id)
-								await page.click("On demand")
-								await page.click("Create automation")
-								const automation = await until(async () => {
-									const pathname = await browser.evaluate<string>("location.pathname")
-									return /^\/automations\/auto_/.test(pathname)
-										? pathname.split("/").at(-1)
-										: undefined
-								}, "the saved Automation")
-								expect((await api.apiJson("/v1/automations/" + automation)).body).toMatchObject({
-									agent: { id: agent, version: 1 },
-									environment_id: environment.id,
-									mcp_server_credentials: [binding],
-									schedule: null,
-								})
-								await page.click("Run now")
-								const runSession = await until(
-									async () => {
-										const result = await api.apiJson<{
-											readonly data: ReadonlyArray<{
-												readonly session_id: string | null
-												readonly trigger: { readonly type: string }
-											}>
-										}>("/v1/automations/" + automation + "/runs")
-										return result.body.data.find(({ trigger }) => trigger.type === "manual")
-											?.session_id
-									},
-									"the unattended run Session",
-									45_000,
-								)
-								const automatedEvents = await finishedTurn(runSession, 1)
-								expect((await api.apiJson("/v1/sessions/" + runSession)).body).toMatchObject({
-									agent: { id: agent, version: 1 },
-									environment_id: environment.id,
-									mcp_server_credentials: [binding],
-								})
 								const writes = fixture.mcp.calls.filter(({ tool }) => tool === "create_issue")
 								expect(writes.map(({ arguments: args }) => args)).toEqual([
 									{ title: approvedTitle },
@@ -347,34 +294,12 @@ it.skipIf(!required && !chrome)(
 								expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual([
 									"get_issue",
 									"create_issue",
-									"get_issue",
 								])
 								expect(
 									fixture.mcp.calls.every(
 										({ token }) => token !== undefined && token !== staticAccounts.withTools,
 									),
 								).toBe(true)
-								const attempt = automatedEvents.find(
-									({ type, name, mcp_server_name }) =>
-										type === "agent.mcp_tool_use" &&
-										name === "create_issue" &&
-										mcp_server_name === "issues",
-								)
-								expect(attempt?.tool_use_id).toEqual(expect.any(String))
-								expect(automatedEvents).toContainEqual(
-									expect.objectContaining({
-										type: "agent.mcp_tool_result",
-										tool_use_id: attempt?.tool_use_id,
-										is_error: true,
-										content: expect.arrayContaining([
-											expect.objectContaining({
-												text: expect.stringContaining(
-													"This tool needs a person's approval and the Session is unattended.",
-												),
-											}),
-										]),
-									}),
-								)
 								const secondEnvironment = await api.createResource("/v1/environments", {
 									name: "Reviewed workspace",
 								})
@@ -607,7 +532,7 @@ it.skipIf(!required && !chrome)(
 										token: expect.stringMatching(/^private-access-/u),
 									}),
 								])
-								phases.push("Automation preserved the exact binding and refused the write")
+								phases.push("Session preserved the exact binding")
 							},
 							{ arguments: fixture.browserArguments },
 						)

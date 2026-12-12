@@ -1,7 +1,6 @@
 import {
 	MAX_AGENT_NAME_LENGTH,
 	MAX_ARTIFACT_NAME_LENGTH,
-	MAX_AUTOMATION_NAME_LENGTH,
 	MAX_ENVIRONMENT_NAME_LENGTH,
 } from "@checkfu/sdk/Schemas"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
@@ -25,7 +24,6 @@ import {
 import { Pager } from "../effect-ui/CollectionPager.ts"
 import { FocusFragmentTarget } from "../effect-ui/FocusOnMount.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { schedulePresetLabel } from "../automation-schedule-preset.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
@@ -78,7 +76,6 @@ const styles = stylex.create({
 export const CatalogKind = Schema.Literals([
 	"agents",
 	"environments",
-	"automations",
 	"artifacts",
 	"vaults",
 	"memory-stores",
@@ -99,7 +96,6 @@ const CatalogProps = Schema.Struct({
 const nameSearch: Partial<Record<CatalogKind, { label: string; limit: number }>> = {
 	agents: { label: "Agent name", limit: MAX_AGENT_NAME_LENGTH },
 	artifacts: { label: "Artifact name", limit: MAX_ARTIFACT_NAME_LENGTH },
-	automations: { label: "Automation name", limit: MAX_AUTOMATION_NAME_LENGTH },
 	environments: { label: "Environment name", limit: MAX_ENVIRONMENT_NAME_LENGTH },
 }
 
@@ -142,11 +138,6 @@ const CatalogRow = Schema.Struct({
 				tone: Schema.Literals(["default", "muted", "code"]),
 			}),
 			Schema.TaggedStruct("Badge", { value: Schema.String, tone: BadgeTone }),
-			Schema.TaggedStruct("Schedule", {
-				expression: Schema.String,
-				timezone: Schema.String,
-				events: Schema.String,
-			}),
 			Schema.TaggedStruct("Empty", {}),
 		]),
 	),
@@ -184,17 +175,9 @@ const configuration = {
 		headings: ["ID", "Network", "Status", "Updated"],
 		empty: "No environments yet.",
 	},
-	automations: {
-		title: "Automations",
-		description:
-			"Workflows that run on a schedule, on demand, or when an incoming endpoint receives an event.",
-		create: "New automation",
-		headings: ["Schedule and events", "Status", "Next run", "Last run"],
-		empty: "No automations yet.",
-	},
 	artifacts: {
 		title: "Artifacts",
-		description: "Versioned files and skills you can reuse in sessions and automations.",
+		description: "Versioned files and skills you can reuse in sessions.",
 		create: "Create from a file",
 		headings: ["ID", "Version", "Files", "Size", "Updated"],
 		empty: "No artifacts yet.",
@@ -256,15 +239,6 @@ const renderCell = <M>(h: Html.H<M>, cell: CatalogCell | undefined, heading: str
 	switch (cell?._tag) {
 		case "Badge":
 			return Chip(h, cell.value, cell.tone)
-		case "Schedule": {
-			const preset = schedulePresetLabel(cell.expression)
-			return h.span.children(
-				preset === undefined ? h.span.attrs(sx(ui.code)).children(cell.expression) : preset,
-				" ",
-				h.span.attrs(sx(ui.muted)).children(cell.timezone),
-				cell.events === "" ? null : h.span.attrs(sx(ui.muted)).children(" · ", cell.events),
-			)
-		}
 		case "Text": {
 			const style =
 				heading === "ID"
@@ -351,11 +325,7 @@ export const Catalog = Html.component({
 			const path = `/${kind}`
 			const listPath = catalogHref(h.props, page)
 			const canReturnToCatalog =
-				kind === "agents" ||
-				kind === "automations" ||
-				kind === "artifacts" ||
-				kind === "environments" ||
-				kind === "vaults"
+				kind === "agents" || kind === "artifacts" || kind === "environments" || kind === "vaults"
 			const from =
 				canReturnToCatalog && listPath !== path && (connector === undefined || page !== undefined)
 					? listPath
@@ -385,19 +355,6 @@ export const Catalog = Html.component({
 							? description
 							: `Choose a vault for ${entry.name} or create one to continue.`,
 					actions: [
-						kind === "automations"
-							? actionLink(h, "/automations/runs", link("/automations/runs"), "outline").children(
-									"Workflow runs",
-								)
-							: null,
-						kind === "automations"
-							? actionLink(
-									h,
-									"/automations/approvals",
-									link("/automations/approvals"),
-									"outline",
-								).children("Approvals")
-							: null,
 						firstPageEmpty ? null : createSkill(),
 						canIncludeArchived || !firstPageEmpty ? createAction() : null,
 					],
@@ -481,8 +438,7 @@ export const Catalog = Html.component({
 								rowKey: (row) => row.id,
 								stackOnSmall: true,
 								empty:
-									(kind === "automations" || kind === "artifacts") &&
-									(page !== undefined || result.next !== null)
+									kind === "artifacts" && (page !== undefined || result.next !== null)
 										? `No ${title.toLowerCase()} on this page.`
 										: emptyMessage,
 								columns: [

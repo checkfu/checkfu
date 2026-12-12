@@ -69,6 +69,12 @@ const makeSessionClientLayer = <E, R>(
 					listModelRequests: (options) => call((s) => s.listModelRequests(options)),
 					getUsageSummary: () => call((s) => s.getUsageSummary()),
 					claimIdempotency: (input) => call((s) => s.claimIdempotency(input)),
+					createSchedule: (input) => call((s) => s.createSchedule(input)),
+					getSchedule: (id) => call((s) => s.getSchedule(id)),
+					listSchedules: () => call((s) => s.listSchedules()),
+					updateSchedule: (id, patch) => call((s) => s.updateSchedule(id, patch)),
+					deleteSchedule: (id) => call((s) => s.deleteSchedule(id)),
+					recordScheduleTick: (input) => call((s) => s.recordScheduleTick(input)),
 					erase: () => call((s) => s.erase()),
 				}
 			}
@@ -120,6 +126,12 @@ export const makeSessionClientFromStores = (
 			listModelRequests: (options) => Effect.sync(() => s().listModelRequests(options)),
 			getUsageSummary: () => Effect.sync(() => s().getUsageSummary()),
 			claimIdempotency: (input) => Effect.sync(() => s().claimIdempotency(input)),
+			createSchedule: (input) => Effect.sync(() => s().createSchedule(input)),
+			getSchedule: (id) => Effect.sync(() => s().getSchedule(id)),
+			listSchedules: () => Effect.sync(() => s().listSchedules()),
+			updateSchedule: (id, patch) => Effect.sync(() => s().updateSchedule(id, patch)),
+			deleteSchedule: (id) => Effect.sync(() => s().deleteSchedule(id)),
+			recordScheduleTick: (input) => Effect.sync(() => s().recordScheduleTick(input)),
 			erase: () => Effect.sync(() => s().eraseAll()),
 		}
 	},

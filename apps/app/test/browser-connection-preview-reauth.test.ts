@@ -229,44 +229,6 @@ it.skipIf(!required && !chrome)(
 											return latest.version === 2 ? latest : undefined
 										}, "the saved Agent version")
 										expect(saved.name).toBe(name)
-
-										const environment = await owner.environments.create({ name: "Library desk" })
-										const automation = await owner.automations.create({
-											name: "Find a book",
-											agent: agent.id,
-											environment_id: environment.id,
-											initial_events: [
-												{ type: "user.message", content: [{ type: "text", text: "Find a book." }] },
-											],
-											start: "lookup",
-											nodes: {
-												lookup: {
-													type: "tool",
-													target: { type: "mcp", url: server, name: "lookup_book" },
-													vault_id: vault.id,
-													credential_id: credential.id,
-													arguments: { title: "The Garden" },
-													then: { out: "done", error: "unavailable" },
-												},
-												done: { type: "end", result: "Checked the shelf" },
-												unavailable: { type: "end", result: "Shelf unavailable" },
-											},
-										})
-										await send("Page.navigate", { url: origin + "/automations/" + automation.id })
-										await page.click("Edit workflow")
-										await page.fill("#workflow-lookup-arguments", '{"title":"A different book"}')
-										reconnectRequired = true
-										await page.click("List tools")
-										expect(await page.link("Open account in Vault (new tab)")).toBe(account)
-										expect(
-											await evaluate<string>(
-												'document.querySelector("#workflow-lookup-arguments")?.value',
-											),
-										).toBe('{"title":"A different book"}')
-										expect(requests.at(-1)).toEqual(selection)
-										expect((await owner.automations.retrieve(automation.id)).revision).toBe(
-											automation.revision,
-										)
 									}),
 								TEST_API_KEY,
 								undefined,

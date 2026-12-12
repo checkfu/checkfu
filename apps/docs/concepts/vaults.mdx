@@ -97,7 +97,7 @@ To authenticate an [OpenAPI toolset](/concepts/tools#openapi-toolsets), use its 
 
 ## Use Credentials with workspace commands
 
-Bind a prefix-scoped Credential in a Session's `machine_credentials` and include its Vault in `vault_ids`. The workspace attaches the Credential to requests to matching HTTPS URLs that its Environment permits. An optional `env` field gives a command a placeholder to use where it expects a token. A Credential for `https://github.com/<owner>/<repository>` that sends Basic authentication with the username `x-access-token` lets a Session or Automation clone and push a mounted repository that has no `authorization_token`; see [Automations and vault credentials](/guides/work-on-a-github-repo#automations-and-vault-credentials).
+Bind a prefix-scoped Credential in a Session's `machine_credentials` and include its Vault in `vault_ids`. The workspace attaches the Credential to requests to matching HTTPS URLs that its Environment permits. An optional `env` field gives a command a placeholder to use where it expects a token. A Credential for `https://github.com/<owner>/<repository>` that sends Basic authentication with the username `x-access-token` lets a Session clone and push a mounted repository that has no `authorization_token`; see [Vault credentials for private repositories](/guides/work-on-a-github-repo#vault-credentials-for-private-repositories).
 
 ### Environment variable credentials
 

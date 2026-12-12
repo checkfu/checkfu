@@ -3,7 +3,7 @@ import { agentProjectFiles } from "@checkfu/authoring/document"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { strToU8, zipSync } from "fflate"
 
-export const archiveProject = (project: {
+const archiveProject = (project: {
 	readonly stem: string
 	readonly files: Readonly<Record<string, string>>
 }) => {
@@ -20,7 +20,7 @@ export const agentProjectArchive = async ({ harness, ...agent }: JsonAgent, base
 	return archiveProject(await agentProjectFiles({ ...agent, harness }, baseUrl))
 }
 
-export const downloadProject = (archive: ReturnType<typeof archiveProject>): void => {
+const downloadProject = (archive: ReturnType<typeof archiveProject>): void => {
 	const url = URL.createObjectURL(
 		new Blob([new Uint8Array(archive.contents)], { type: "application/zip" }),
 	)

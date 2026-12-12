@@ -1,10 +1,3 @@
-import {
-	NO_SESSION_INPUTS,
-	decodeGraph,
-	decodeSessionInputs,
-	hasAutomationSessionInputs,
-	overrideAutomationSessionInputs,
-} from "@checkfu/domain/Automation"
 import type { McpServerCredential } from "@checkfu/domain/Mcp"
 import { ARCHIVED, DELETED, LISTED } from "@checkfu/domain/Listing"
 import {
@@ -63,7 +56,6 @@ import {
 	enforceRunawaySpendAbort,
 	isBlockedByWorkspaceBudget,
 } from "../Usage/UsageStore.ts"
-import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { SessionClient } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
 import { checkSpendAdmission } from "./SessionState.ts"
@@ -375,41 +367,6 @@ const decodeCachedActionReceipt = Schema.decodeUnknownOption(
 		}),
 	),
 )
-
-const resolveAutomationUnattended = (
-	automationRun: NonNullable<SessionExtendedContext["automation_run"]>,
-): Effect.Effect<Unattended> =>
-	Effect.gen(function* () {
-		const fallback: Unattended = { custom_tools: "refuse" }
-		const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
-		if (automations === undefined) {
-			return fallback
-		}
-		const autoStub = automations.forAutomation(automationRun.automation_id)
-		const [details, config] = yield* Effect.all([
-			autoStub.getDetails().pipe(Effect.catchDefect(() => Effect.succeed(null))),
-			autoStub.getConfig().pipe(Effect.catchDefect(() => Effect.succeed(null))),
-		])
-		const baseInputs =
-			details !== null && details.session_inputs_json !== "" && details.session_inputs_json !== "{}"
-				? Option.getOrElse(
-						decodeSessionInputs(details.session_inputs_json),
-						() => NO_SESSION_INPUTS,
-					)
-				: NO_SESSION_INPUTS
-		let effective = baseInputs
-		if (config !== null && config.graphJson !== "" && automationRun.node !== "") {
-			const graph = Option.getOrUndefined(decodeGraph(config.graphJson))
-			const node = graph?.nodes[automationRun.node]
-			if (node !== undefined && node.type === "agent" && hasAutomationSessionInputs(node)) {
-				effective = overrideAutomationSessionInputs(baseInputs, node)
-			}
-		}
-		return {
-			custom_tools: effective.custom_tools === "wait" ? ("wait" as const) : ("refuse" as const),
-			...(effective.approvals === "wait" ? { approvals: "wait" as const } : {}),
-		}
-	}).pipe(Effect.catchDefect(() => Effect.succeed<Unattended>({ custom_tools: "refuse" })))
 
 export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
@@ -1625,18 +1582,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 					result_json: input.idempotency.result_json ?? "{}",
 				})
 			}
-			const unattended =
-				input.unattended !== undefined
-					? input.unattended
-					: input.automation_run !== undefined
-						? yield* resolveAutomationUnattended(input.automation_run)
-						: undefined
+			const unattended = input.unattended
 			const ext: SessionExtendedContext = {
 				...DEFAULT_EXTENDED_CONTEXT,
 				mcp_server_credentials: input.mcp_server_credentials,
 				machine_credentials: input.machine_credentials,
 				vault_ids: input.vault_ids,
-				...(input.automation_run === undefined ? {} : { automation_run: input.automation_run }),
 				...(unattended === undefined ? {} : { unattended }),
 				...(input.model_spend_limit_micro_usd === undefined
 					? {}

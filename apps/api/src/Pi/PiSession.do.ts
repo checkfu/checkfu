@@ -129,8 +129,6 @@ export const PiSessionLive = PiSession.make(
 						(vaultId, credentialId, signal) =>
 							run(api.credentialAccess(vaultId, credentialId), { signal }),
 						allowLoopback,
-						(session, turn, body, signal) =>
-							run(api.sessionAutomationMcp(session, turn, body), { signal }),
 					),
 				})
 				return { ...session, eraseConversation: () => eraseObjectStorage(raw) }

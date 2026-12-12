@@ -3982,49 +3982,6 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect(yield* Effect.promise(() => wireRefused.json())).toMatchObject({
 						error: { message: "Request body is too large." },
 					})
-
-					const automationBody = (text: string) => ({
-						agent: agent.id,
-						environment_id: prototype.environment_id,
-						name: "Initial message size",
-						initial_events: asInitialEvents([text]),
-						schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
-					})
-					const createAutomation = (text: string) =>
-						sendRequest(apiFetch, {
-							method: "POST",
-							path: "/v1/automations",
-							headers: { ...AUTH_HEADERS, "idempotency-key": "automation-initial-message-size" },
-							body: automationBody(text),
-						})
-					const text = "漢".repeat(MAX_MESSAGE_TEXT_LENGTH)
-					const oversized = yield* createAutomation(text + "x")
-					expect(oversized.status).toBe(400)
-					expect(yield* Effect.promise(() => oversized.json())).toMatchObject({
-						error: { message: expect.stringContaining("combined text") },
-					})
-					const automated = yield* createAutomation(text)
-					expect(automated.status).toBe(201)
-					const automation = (yield* Effect.promise(() => automated.json())) as { id: string }
-					const kicked = yield* sendRequest(apiFetch, {
-						method: "POST",
-						path: `/v1/automations/${automation.id}/run`,
-						headers: AUTH_HEADERS,
-					})
-					expect(kicked.status).toBe(201)
-					const automatedSessionId = SessionId.make(`sess_${automation.id}_1`)
-					yield* waitForSession(apiFetch, automatedSessionId, (s) => s.turn >= 1)
-					const history = yield* sessions
-						.forSession(automatedSessionId)
-						.listEvents({ limit: 10, order: "asc" })
-					const initial = history.data.find((row) => row.type === "user.message")
-					const parsed =
-						initial === undefined
-							? undefined
-							: (JSON.parse(initial.payloadJson) as {
-									content?: ReadonlyArray<{ text?: string }>
-								})
-					expect(parsed?.content?.[0]?.text).toBe(text)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

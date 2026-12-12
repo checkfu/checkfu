@@ -200,7 +200,7 @@ function SignInToRetry(h: Html.H<typeof Message.Type>) {
 	return h.span.children("Sign in to Checkfu, then retry here. ", SignInNewTab(h))
 }
 
-export function mcpArgumentProperties(inputSchema: Schema.JsonObject | undefined) {
+function mcpArgumentProperties(inputSchema: Schema.JsonObject | undefined) {
 	const properties = inputSchema?.["properties"]
 	return properties !== undefined &&
 		properties !== null &&

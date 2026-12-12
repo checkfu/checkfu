@@ -15,9 +15,9 @@ Create an agent and an environment, then create a session that references both. 
 - **Single-source contract:** shares `CheckfuApi` (`effect/http-api/HttpApi`) and Effect `Schema` definitions directly with the Checkfu API server.
 - **Forge-generated resources:** resource classes (`EffectResources` / `PromiseResources`), `CheckfuOperations` (`Op<Id>` / `BodyOf` / `QueryOf` / `ResultOf`), and `SDK_OPERATION_BINDINGS` are generated directly from `openapi.json` via `@cloudflare/forge` in lockstep with the CLI.
 - **Core clients:** use `effect` and standard Web APIs (`fetch`, `ReadableStream`, `AbortController`, WebCrypto).
-- **Resources:** `agents`, `environments`, `sessions`, `automations`, `automationRuns`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Creates, updates and archives return the saved resource.
+- **Resources:** `agents`, `environments`, `sessions`, `sessions.schedules`, `channels`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Creates, updates and archives return the saved resource.
 
-Use `client.inboundBindings` to list, create, check Notion setup, confirm Notion verification, set a Linear signing secret, or revoke an incoming endpoint. Save the create response's signing secret for Standard Webhooks and GitHub. Reconcile a timed-out create before retrying because each accepted create allocates a new binding.
+Use `client.channels` to configure signed inbound HTTP, email, Slack, or Telegram channels that deduplicate deliveries and route messages into keyed sessions, and `client.sessions.schedules` to attach recurring cron or one-shot routines directly to a session.
 
 Use a model ID configured for your deployment in the examples below.
 
@@ -259,7 +259,7 @@ if (event.data.type === "session.status_idled") {
 
 An event type added to the API after your SDK version is returned too, with its `data` as sent, so a new type never breaks a receiver. `client.webhooks.verifySignature(body, headers)` only checks the signature. Both accept `{ secret, toleranceSeconds }` per call, and `unwrapWebhookEvent(body, headers, { secret })` does the same without a client.
 
-It throws `WebhookVerificationError` on a bad signature, a timestamp older than five minutes or a malformed body, and `CheckfuConfigError` when no secret is set. The body is `{ type: "event", id, created_at, data: { type, id, vault_id?, automation_id? } }`, also published as `webhooks.event` in `openapi.json`. See [Receive webhooks](https://docs.checkfu.com/guides/receive-webhooks).
+It throws `WebhookVerificationError` on a bad signature, a timestamp older than five minutes or a malformed body, and `CheckfuConfigError` when no secret is set. The body is `{ type: "event", id, created_at, data: { type, id, vault_id?, session_id? } }`, also published as `webhooks.event` in `openapi.json`. See [Receive webhooks](https://docs.checkfu.com/guides/receive-webhooks).
 
 ## Following vault and credential erasure
 
@@ -274,10 +274,6 @@ const vaultErased = vault.custody.storing + vault.custody.held + vault.custody.e
 ```
 
 Deleting returns `{ id, type: "vault_deleted" }` for a vault and `{ id, type: "vault_credential_deleted" }` for a credential.
-
-## Checking a queued run
-
-`automations.run` returns a `201` queued receipt (`status: "queued"`) with the run `id` and reserved `session_id`. Call `automationRuns.retrieve(queued.id)`, which waits briefly for the session opening to settle and returns `ServiceUnavailableError` (HTTP 503) while still starting (automatically retried by the SDK). Settled runs return `session_id` on success or `error` on admission failure.
 
 ## Operation type helpers
 

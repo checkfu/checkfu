@@ -16,8 +16,8 @@ export const WebhookEventData = Schema.Struct({
 	vault_id: Schema.optionalKey(
 		Schema.String.annotate({ description: "Parent Vault, on vault_credential events" }),
 	),
-	automation_id: Schema.optionalKey(
-		Schema.String.annotate({ description: "Parent Automation, on automation_run events" }),
+	session_id: Schema.optionalKey(
+		Schema.String.annotate({ description: "Parent Session, on session_schedule events" }),
 	),
 })
 export type WebhookEventData = typeof WebhookEventData.Type

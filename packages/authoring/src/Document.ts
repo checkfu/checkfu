@@ -1,16 +1,8 @@
 import * as Schema from "effect/Schema"
 import * as YAML from "yaml"
-import { CreateAgentBody, CreateAutomationBody } from "@checkfu/sdk/Api"
-import type { JsonAutomation } from "@checkfu/sdk/client"
-import { AutomationGraph } from "@checkfu/sdk/Schemas"
+import { CreateAgentBody } from "@checkfu/sdk/Api"
 import { formatProjectLockfile, projectLockfileName } from "./Lockfile.ts"
-import {
-	agentProjectDefinition,
-	automationProjectDefinition,
-	canonicalProjectJson,
-	maxProjectSourceBytes,
-	savedAutomationDefinition,
-} from "./Project.ts"
+import { agentProjectDefinition, canonicalProjectJson, maxProjectSourceBytes } from "./Project.ts"
 import { parseYamlMapping } from "./Yaml.ts"
 
 const markdownStart = /^---[ \t]*\r?\n/u
@@ -71,16 +63,6 @@ export const parseAgentDefinition = (text: string): CreateAgentBody => {
 	return decodeAgent(fillProjectProse(body, prose, "system"))
 }
 
-const decodeAutomationGraph = Schema.decodeUnknownSync(AutomationGraph, {
-	onExcessProperty: "error",
-})
-
-export const parseAutomationGraph = (text: string): AutomationGraph =>
-	decodeAutomationGraph(parseProjectDocument(text, "mapping").body)
-
-export const automationGraphYaml = (graph: typeof AutomationGraph.Encoded): string =>
-	YAML.stringify(graph, { lineWidth: 0 })
-
 export const agentDefinitionYaml = ({
 	name,
 	harness,
@@ -136,7 +118,7 @@ const nameStem = (name: string, fallback: string): string =>
 
 const projectFiles = async (
 	id: string,
-	kind: "agent" | "automation",
+	kind: "agent",
 	stem: string,
 	file: string,
 	definition: unknown,
@@ -185,35 +167,5 @@ export const agentProjectFiles = (
 			"---\n",
 			`---\n# yaml-language-server: $schema=${apiUrl}/schemas/apply/agent.json\n`,
 		),
-	)
-}
-
-const decodeAutomation = Schema.decodeUnknownSync(CreateAutomationBody, {
-	onExcessProperty: "error",
-})
-
-export const automationProjectFiles = (automation: JsonAutomation, baseUrl: string) => {
-	if (automation.archived_at !== null) {
-		throw new Error("Archived automations cannot be exported.")
-	}
-	const definition = savedAutomationDefinition(automation)
-	const stem = `${nameStem(automation.name, "automation")}--${automation.id}`
-	const apiUrl = baseUrl.replace(/\/+$/u, "")
-	const text = YAML.stringify({ type: definition.kind, ...definition.body }, { lineWidth: 0 })
-	const parsed = parseProjectDocument(text, "mapping")
-	if (
-		canonicalProjectJson(automationProjectDefinition(decodeAutomation(parsed.body))) !==
-		canonicalProjectJson(definition)
-	) {
-		throw new Error("The exported definition does not match the saved automation.")
-	}
-	return projectFiles(
-		automation.id,
-		definition.kind,
-		stem,
-		`automations/${stem}.yaml`,
-		definition,
-		apiUrl,
-		`# yaml-language-server: $schema=${apiUrl}/schemas/apply/automation.json\n${text}`,
 	)
 }

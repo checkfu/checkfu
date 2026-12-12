@@ -109,78 +109,6 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 		),
 	)
 
-	it.effect("filters deployment run history by owner, trigger and outcome", () =>
-		provided(
-			Effect.gen(function* () {
-				const listing = yield* ListingStore
-				const scheduled = {
-					kind: "deployment_run",
-					id: "scheduled",
-					created_at: 20,
-					agent_id: "reporter",
-					status: LISTED,
-					deployment_id: "daily",
-					run_trigger: "schedule",
-					run_has_error: true,
-				} as const
-				yield* listing.record([
-					scheduled,
-					{ ...scheduled, id: "manual", run_trigger: "manual", run_has_error: false },
-					{ ...scheduled, id: "different", created_at: 10, deployment_id: "weekly" },
-					{ ...row("session", "opened", 20), deployment_id: "daily" },
-				])
-				yield* listing.record([scheduled])
-				const newest = filter({ kind: "deployment_run", order: "desc" })
-				const waiting = {
-					kind: "deployment_run",
-					id: "waiting",
-					created_at: 20,
-					agent_id: null,
-					status: LISTED,
-					deployment_id: "daily",
-					run_trigger: "manual",
-					run_status: "waiting",
-				} as const
-				const head = yield* listing.page(newest, { ...first, take: 1 })
-				expect(ids(head)).toEqual(["scheduled"])
-				expect(
-					ids(yield* listing.page(newest, { ...first, after: head.cursor ?? undefined })),
-				).toEqual(["manual", "different"])
-				expect(
-					ids(yield* listing.page({ ...newest, trigger_type: "manual", has_error: false }, first)),
-				).toEqual(["manual"])
-				expect(
-					ids(yield* listing.page({ ...newest, deployment_id: "weekly", has_error: true }, first)),
-				).toEqual(["different"])
-				expect(
-					ids(
-						yield* listing.page({ ...newest, created_from: 20, trigger_type: "schedule" }, first),
-					),
-				).toEqual(["scheduled"])
-				yield* listing.record([waiting])
-				const withoutErrors = { ...newest, trigger_type: "manual", has_error: false } as const
-				expect(ids(yield* listing.page(withoutErrors, first))).toEqual(["waiting", "manual"])
-				expect(ids(yield* listing.page({ ...withoutErrors, has_error: true }, first))).toEqual([])
-				const firing = {
-					...waiting,
-					created_at: 19,
-					resource_created_at: 19,
-					run_status: "queued",
-				} as const
-				yield* listing.record([firing])
-				expect((yield* listing.page({ ...newest, run_status: "waiting" }, first)).entries).toEqual([
-					{ id: "waiting", created_at: 19 },
-				])
-				yield* listing.record([{ ...waiting, run_status: "failed", run_has_error: true }])
-				yield* listing.record([firing])
-				expect(ids(yield* listing.page(withoutErrors, first))).toEqual(["manual"])
-				expect(ids(yield* listing.page({ ...withoutErrors, has_error: true }, first))).toEqual([
-					"waiting",
-				])
-			}),
-		),
-	)
-
 	it.effect(
 		"filters Sessions after replaying retained create events and reordered status changes",
 		() =>
@@ -198,7 +126,6 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 						...row("session", "seeded", 1, LISTED, "reporter"),
 						session_agent_version: 2,
 						session_title_search: listingSearchKey("Café 100%_!"),
-						deployment_id: "automatic",
 						memory_store_ids: ["notes"],
 						session_status: { value: "idle", requires_action: false, seq: 1 },
 					} as const
@@ -217,7 +144,6 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 						title_contains,
 						agent_id: "reporter",
 						agent_version: 2,
-						deployment_id: "automatic",
 						memory_store_id: "notes",
 					}
 					expect(
@@ -260,14 +186,12 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 				const listing = yield* ListingStore
 				const configuration = {
 					session_agent_version: 3,
-					deployment_id: "auto_1",
 					memory_store_ids: ["mem_1", "mem_other"],
 				}
 				yield* listing.record([
 					{ ...row("session", "a", 1, LISTED, "a1"), ...configuration },
 					{ ...row("session", "b", 2, LISTED, "a1"), ...configuration },
 					{ ...row("session", "c", 2, LISTED, "a1"), ...configuration, session_agent_version: 2 },
-					{ ...row("session", "d", 2, LISTED, "a1"), ...configuration, deployment_id: "auto_2" },
 					{
 						...row("session", "e", 2, LISTED, "a1"),
 						...configuration,
@@ -279,7 +203,6 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 				const matching = filter({
 					agent_id: "a1",
 					agent_version: 3,
-					deployment_id: "auto_1",
 					memory_store_id: "mem_1",
 					created_from: 1,
 					created_through: 2,

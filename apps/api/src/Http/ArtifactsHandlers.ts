@@ -27,7 +27,6 @@ import { ArtifactStore, ArtifactStoreError } from "../Artifacts/ArtifactStore.ts
 import { retainInWorkerContext } from "../CloudflareWaitUntil.ts"
 import { FileStore } from "../Files/FileStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import type {
 	TenantArtifactRecord,
 	TenantArtifactVersionRecord,
@@ -437,9 +436,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const store = yield* ArtifactStore
-		const automationExecutor = Option.getOrUndefined(
-			yield* Effect.serviceOption(AutomationRunExecutor),
-		)
 		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
@@ -465,16 +461,6 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 							occurred_at: input.occurred_at,
 						})
 						.pipe(Effect.ignore)
-				}
-				if (automationExecutor !== undefined) {
-					yield* automationExecutor.dispatchPlatformEvent({
-						workspaceId: input.workspace_id,
-						eventId,
-						eventType: input.event_type,
-						resourceId: input.resource_id,
-						resourceType: "artifact",
-						occurredAt: input.occurred_at,
-					})
 				}
 			})
 		const scheduleBackgroundPurge = (workspaceId: WorkspaceId, id: ArtifactId) => {

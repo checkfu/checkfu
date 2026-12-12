@@ -22,33 +22,8 @@ const SessionDetail = Component.lazy("SessionDetail", () =>
 const NewSession = Component.lazy("NewSession", () =>
 	import("../pages/NewSession.ts").then(({ NewSession }) => NewSession),
 )
-const NewAutomation = Component.lazy("NewAutomation", () =>
-	import("../pages/NewAutomation.ts").then(({ NewAutomation }) => NewAutomation),
-)
-const MountAutomationDraft = Component.lazy("MountAutomationDraft", () =>
-	import("../pages/MountAutomationDraft.ts").then(
-		({ MountAutomationDraft }) => MountAutomationDraft,
-	),
-)
-const Automation = Component.lazy("AutomationPage", () =>
-	import("../pages/AutomationPage.ts").then(({ AutomationPage }) => AutomationPage),
-)
-const WorkspaceWorkflowRuns = Component.lazy("WorkspaceWorkflowRuns", () =>
-	import("../pages/WorkspaceWorkflowRuns.ts").then(
-		({ WorkspaceWorkflowRuns }) => WorkspaceWorkflowRuns,
-	),
-)
-const WorkflowApprovals = Component.lazy("WorkflowApprovals", () =>
-	import("../pages/WorkflowApprovals.ts").then(({ WorkflowApprovals }) => WorkflowApprovals),
-)
-const AutomationRun = Component.lazy("AutomationRun", () =>
-	import("../pages/AutomationRun.ts").then(({ AutomationRun }) => AutomationRun),
-)
 const Catalog = Component.lazy("Catalog", () =>
 	import("./NativeCatalog.ts").then(({ NativeCatalog }) => NativeCatalog),
-)
-const Integrations = Component.lazy("Integrations", () =>
-	import("../pages/Integrations.ts").then(({ Integrations }) => Integrations),
 )
 const IntegrationCatalog = Component.lazy("IntegrationCatalog", () =>
 	import("../pages/IntegrationCatalog.ts").then(({ IntegrationCatalog }) => IntegrationCatalog),
@@ -112,7 +87,6 @@ const sidebar: ReadonlyArray<SidebarEntry> = [
 	{ href: "/sessions", title: "Sessions" },
 	{ href: "/agents", title: "Agents" },
 	{ href: "/environments", title: "Environments" },
-	{ href: "/automations", title: "Automations" },
 	{ href: "/files", title: "Files" },
 	{ href: "/artifacts", title: "Artifacts" },
 	{ href: "/memory-stores", title: "Memory" },
@@ -127,9 +101,9 @@ const sidebar: ReadonlyArray<SidebarEntry> = [
 ]
 
 export const coreSidebarGroups: ReadonlyArray<SidebarGroup> = [
-	{ label: "Work", entries: sidebar.slice(0, 4) },
-	{ label: "Resources", entries: sidebar.slice(4, 8) },
-	{ label: "Connections", entries: sidebar.slice(8) },
+	{ label: "Work", entries: sidebar.slice(0, 3) },
+	{ label: "Resources", entries: sidebar.slice(3, 7) },
+	{ label: "Connections", entries: sidebar.slice(7) },
 ]
 
 export const coreSectionFor = (path: string): SidebarEntry | undefined =>
@@ -139,7 +113,6 @@ const newPageTitles: Partial<Record<CoreRoute["_tag"], string>> = {
 	NewSession: "New session",
 	NewAgent: "New agent",
 	NewEnvironment: "New environment",
-	NewAutomation: "New automation",
 	NewArtifact: "New artifact",
 	NewSkill: "New skill",
 	NewMemoryStore: "New memory store",
@@ -166,7 +139,6 @@ export const navigationIcon = <M>(h: Html.H<M>, name: string) =>
 const kindByRoute = {
 	Agents: "agents",
 	Environments: "environments",
-	Automations: "automations",
 	Artifacts: "artifacts",
 	Memory: "memory-stores",
 } as const satisfies Record<string, CatalogKind>
@@ -186,17 +158,8 @@ export const renderCoreRoute = <M>(
 	switch (route._tag) {
 		case "SwitchWorkspace":
 			return WorkspaceTransition(h, { props: {}, fallback })
-		case "Integrations": {
-			if (route.search.view === "catalog") {
-				return IntegrationCatalog(h, { props: route.search, fallback })
-			}
-			const { source, automation } = route.search
-			return Integrations(h, {
-				key: JSON.stringify([source, automation]),
-				props: route.search,
-				fallback,
-			})
-		}
+		case "Integrations":
+			return IntegrationCatalog(h, { props: route.search, fallback })
 		case "ApiKeys":
 			return ApiKeys(h, { props: route.search, fallback })
 		case "Webhooks":
@@ -293,43 +256,6 @@ export const renderCoreRoute = <M>(
 			})
 		case "NewSession":
 			return NewSession(h, { key: route.search.from_session, props: route.search, fallback })
-		case "NewAutomation": {
-			const {
-				from_session,
-				source,
-				poll_source,
-				environment: _environment,
-				mode: _mode,
-				...mountSetup
-			} = route.search
-			if (Object.keys(mountSetup).length > 0) {
-				return MountAutomationDraft(h, {
-					key: JSON.stringify(route.search),
-					props: {
-						...mountSetup,
-						hasOtherSource: !!from_session || source !== undefined || poll_source !== undefined,
-					},
-					fallback,
-				})
-			}
-			return NewAutomation(h, {
-				key: JSON.stringify(route.search),
-				props: route.search,
-				fallback,
-			})
-		}
-		case "Automation":
-			return Automation(h, { key: route.params.id, props: route, fallback })
-		case "WorkspaceWorkflowRuns":
-			return WorkspaceWorkflowRuns(h, { props: route.search, fallback })
-		case "WorkflowApprovals":
-			return WorkflowApprovals(h, { fallback })
-		case "AutomationRun":
-			return AutomationRun(h, {
-				key: JSON.stringify(route.params),
-				props: { ...route.params, ...route.search },
-				fallback,
-			})
 		case "SessionDetail":
 			return SessionDetail(h, {
 				key: route.params.sessionId,

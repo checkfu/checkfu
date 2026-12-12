@@ -1,10 +1,4 @@
-import {
-	CredentialAuth,
-	EnvironmentConfig,
-	OpenApiSelection,
-	ProviderCredentialId,
-	WorkspaceId,
-} from "@checkfu/sdk/Schemas"
+import { CredentialAuth, EnvironmentConfig, OpenApiSelection } from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session"
 import {
 	HarnessActionAnswer,
@@ -21,7 +15,6 @@ import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
 import { OpenApiImportOptions, OpenApiImportOutcome } from "@checkfu/pi/openapi"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
-import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
 import { Heartbeat, ResultReceipt, WorkItem, WorkResult } from "../SelfHosted/WorkQueue.ts"
 
 const PutSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
@@ -29,15 +22,6 @@ const PutSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, Pu
 export const SessionHostCalls = {
 	...OAuthHarnessCalls,
 	...ProviderCredentialCalls,
-	...CloudflareDecisionCalls,
-	dispatchWorkflowModel: {
-		args: Schema.Tuple([WorkspaceId, ProviderCredentialId, Schema.String]),
-		result: Schema.Struct({
-			status: Schema.Int,
-			text: Schema.String,
-			outcome_unconfirmed: Schema.optionalKey(Schema.Literal(true)),
-		}),
-	},
 	recoverTurn: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.optionalKey(PositiveInt)]),
 		result: HarnessRecoveredTurn,

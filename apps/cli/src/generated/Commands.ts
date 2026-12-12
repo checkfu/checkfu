@@ -54,9 +54,7 @@ const agentsArchiveCommand = CommandMake(
 		agentId: FlagString("agent-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Agent ID")),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("N"),
-			FlagWithDescription(
-				"Expected version. The archive is refused if the resource changed or a live automation uses it.",
-			),
+			FlagWithDescription("Expected version. The archive is refused if the resource changed."),
 			FlagOptional,
 		),
 	},
@@ -966,7 +964,7 @@ const artifactsInspectSkillCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(artifactsInspectSkillCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason.",
+		"Check whether an artifact version can be mounted as a skill in a session. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason.",
 	),
 )
 
@@ -1396,2533 +1394,6 @@ const auditVerifyCommand = CommandMake("verify", {}, (flags) =>
 	),
 )
 
-const automationRunsCancelCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs cancel",
-	apiGroup: "automations",
-	apiEndpoint: "cancelRun",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "node",
-			flagName: "node",
-			wireName: "node",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "visit",
-			flagName: "visit",
-			wireName: "visit",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "branchId",
-			flagName: "branch-id",
-			wireName: "branch_id",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationRunsCancelCommand = CommandMake(
-	"cancel",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-		node: FlagString("node").pipe(FlagWithDescription("Query parameter node"), FlagOptional),
-		visit: FlagString("visit").pipe(FlagWithDescription("Workflow step visit"), FlagOptional),
-		branchId: FlagString("branch-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter branch_id"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsCancelCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
-	),
-)
-
-const automationRunsDeleteDeliveryCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs delete-delivery",
-	apiGroup: "automations",
-	apiEndpoint: "deleteRunDelivery",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationRunsDeleteDeliveryCommand = CommandMake(
-	"delete-delivery",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsDeleteDeliveryCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries.",
-	),
-)
-
-const automationRunsDeliveryCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs delivery",
-	apiGroup: "automations",
-	apiEndpoint: "getRunDelivery",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationRunsDeliveryCommand = CommandMake(
-	"delivery",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsDeliveryCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Read the recorded trigger body and source. Runs without a recorded incoming delivery return 404.",
-	),
-)
-
-const automationRunsLabelDecisionCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs label-decision",
-	apiGroup: "automations",
-	apiEndpoint: "labelDecision",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "node",
-			flagName: "node",
-			wireName: "node",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "expectedExit",
-			flagName: "expected-exit",
-			wireName: "expected_exit",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationRunsLabelDecisionCommand = CommandMake(
-	"label-decision",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
-		expectedExit: FlagString("expected-exit").pipe(
-			FlagWithDescription("Body field expected_exit"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsLabelDecisionCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Save the expected exit for a recorded typed decision. Each node keeps its newest 500 labels. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const automationRunsListCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs list",
-	apiGroup: "automations",
-	apiEndpoint: "listAutomationRuns",
-	hasBody: false,
-	flags: [
-		{
-			propName: "status",
-			flagName: "status",
-			wireName: "status",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "waitKind",
-			flagName: "wait-kind",
-			wireName: "wait_kind",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "page",
-			flagName: "page",
-			wireName: "page",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "limit",
-			flagName: "limit",
-			wireName: "limit",
-			location: "query",
-			kind: "int",
-			required: false,
-			min: 1,
-			max: 1000,
-		},
-		{
-			propName: "createdAtGt",
-			flagName: "created-at-gt",
-			wireName: "created_at[gt]",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "createdAtGte",
-			flagName: "created-at-gte",
-			wireName: "created_at[gte]",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "createdAtLt",
-			flagName: "created-at-lt",
-			wireName: "created_at[lt]",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "createdAtLte",
-			flagName: "created-at-lte",
-			wireName: "created_at[lte]",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "hasError",
-			flagName: "has-error",
-			wireName: "has_error",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "triggerType",
-			flagName: "trigger-type",
-			wireName: "trigger_type",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-	],
-}
-
-const automationRunsListCommand = CommandMake(
-	"list",
-	{
-		status: FlagLiterals("status", [
-			"queued",
-			"running",
-			"started",
-			"failed",
-			"skipped",
-			"succeeded",
-			"cancelled",
-			"waiting",
-		]).pipe(FlagWithDescription("Query parameter status"), FlagOptional),
-		waitKind: FlagLiterals("wait-kind", ["delay", "approval", "signal"]).pipe(
-			FlagWithDescription("Query parameter wait_kind"),
-			FlagOptional,
-		),
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-			FlagOptional,
-		),
-		page: FlagString("page").pipe(
-			FlagWithDescription("Opaque page token from the previous response's next_page."),
-			FlagOptional,
-		),
-		limit: FlagInt("limit").pipe(
-			FlagWithMetavar("N"),
-			FlagWithDescription("Automation run page size"),
-			FlagOptional,
-		),
-		createdAtGt: FlagString("created-at-gt").pipe(
-			FlagWithDescription("Query parameter created_at[gt]"),
-			FlagOptional,
-		),
-		createdAtGte: FlagString("created-at-gte").pipe(
-			FlagWithDescription("Query parameter created_at[gte]"),
-			FlagOptional,
-		),
-		createdAtLt: FlagString("created-at-lt").pipe(
-			FlagWithDescription("Query parameter created_at[lt]"),
-			FlagOptional,
-		),
-		createdAtLte: FlagString("created-at-lte").pipe(
-			FlagWithDescription("Query parameter created_at[lte]"),
-			FlagOptional,
-		),
-		hasError: FlagLiterals("has-error", ["true", "false"]).pipe(
-			FlagWithDescription("Only failed runs when true, or runs without errors when false."),
-			FlagOptional,
-		),
-		triggerType: FlagLiterals("trigger-type", ["manual", "schedule", "platform", "poll"]).pipe(
-			FlagWithDescription("Query parameter trigger_type"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsListCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait.",
-	),
-)
-
-const automationRunsRecoverCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs recover",
-	apiGroup: "automations",
-	apiEndpoint: "recoverFailedRun",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "idempotencyKey",
-			flagName: "idempotency-key",
-			wireName: "idempotency-key",
-			location: "header",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationRunsRecoverCommand = CommandMake(
-	"recover",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-		idempotencyKey: FlagString("idempotency-key").pipe(
-			FlagWithMetavar("KEY"),
-			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsRecoverCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Queue one recovery from an unguarded GET, HEAD or idempotent tool in the original revision. Recovery reuses the original delivery and prior outputs. A failed inline branch can be recovered when it is the only failed branch at each join and the completed siblings' results remain available. Recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request.",
-	),
-)
-
-const automationRunsRerunCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs rerun",
-	apiGroup: "automations",
-	apiEndpoint: "rerun",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "start",
-			flagName: "start",
-			wireName: "start",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "idempotencyKey",
-			flagName: "idempotency-key",
-			wireName: "idempotency-key",
-			location: "header",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationRunsRerunCommand = CommandMake(
-	"rerun",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-		start: FlagString("start").pipe(FlagWithDescription("Query parameter start"), FlagOptional),
-		idempotencyKey: FlagString("idempotency-key").pipe(
-			FlagWithMetavar("KEY"),
-			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsRerunCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Queue a new run using the original delivery and current published workflow. Omit start to use the workflow entry when it has no agent nodes, or to run its default agent node. If there is no unambiguous default agent node, choose a node with start. Reuse an Idempotency-Key to retry the same request.",
-	),
-)
-
-const automationRunsResolveApprovalCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs resolve-approval",
-	apiGroup: "automations",
-	apiEndpoint: "resolveApproval",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "node",
-			flagName: "node",
-			wireName: "node",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "resolution",
-			flagName: "resolution",
-			wireName: "resolution",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "visit",
-			flagName: "visit",
-			wireName: "visit",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-		{
-			propName: "branchId",
-			flagName: "branch-id",
-			wireName: "branch_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationRunsResolveApprovalCommand = CommandMake(
-	"resolve-approval",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-		node: FlagString("node").pipe(FlagWithDescription("Body field node"), FlagOptional),
-		resolution: FlagLiterals("resolution", ["approved", "declined"]).pipe(
-			FlagWithDescription("Body field resolution"),
-			FlagOptional,
-		),
-		visit: FlagInt("visit").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Body field visit"),
-			FlagOptional,
-		),
-		branchId: FlagString("branch-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field branch_id"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsResolveApprovalCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const automationRunsResumeCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs resume",
-	apiGroup: "automations",
-	apiEndpoint: "resumeRun",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "node",
-			flagName: "node",
-			wireName: "node",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "visit",
-			flagName: "visit",
-			wireName: "visit",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-		{
-			propName: "branchId",
-			flagName: "branch-id",
-			wireName: "branch_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationRunsResumeCommand = CommandMake(
-	"resume",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-		node: FlagString("node").pipe(FlagWithDescription("Body field node"), FlagOptional),
-		visit: FlagInt("visit").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Body field visit"),
-			FlagOptional,
-		),
-		branchId: FlagString("branch-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field branch_id"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsResumeCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Resume the named waiting step with its one-time token. Use the signal token endpoint to obtain it. (accepts flags and/or JSON/YAML on stdin; token is read only from stdin because it carries a secret)",
-	),
-)
-
-const automationRunsRetrieveCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs retrieve",
-	apiGroup: "automations",
-	apiEndpoint: "getRunById",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "branchId",
-			flagName: "branch-id",
-			wireName: "branch_id",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationRunsRetrieveCommand = CommandMake(
-	"retrieve",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-		branchId: FlagString("branch-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter branch_id"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsRetrieveCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable.",
-	),
-	CommandWithExamples([
-		{
-			command:
-				'SESSION_ID=$(checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID" --transform session_id -r)\n  checkfu sessions:outputs retrieve --session-id "$SESSION_ID"',
-			description: "Find the saved outputs for a run whose status is started",
-		},
-	]),
-)
-
-const automationRunsSignalTokenCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs signal-token",
-	apiGroup: "automations",
-	apiEndpoint: "getSignalToken",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "branchId",
-			flagName: "branch-id",
-			wireName: "branch_id",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationRunsSignalTokenCommand = CommandMake(
-	"signal-token",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-		branchId: FlagString("branch-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter branch_id"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsSignalTokenCommandSpec, flags),
-).pipe(CommandWithDescription("Read the token for an active workflow signal"))
-
-const automationRunsStepOutputCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automation-runs step-output",
-	apiGroup: "automations",
-	apiEndpoint: "getStepOutput",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationRunId",
-			flagName: "automation-run-id",
-			wireName: "automation_run_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "position",
-			flagName: "position",
-			wireName: "position",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "branchId",
-			flagName: "branch-id",
-			wireName: "branch_id",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationRunsStepOutputCommand = CommandMake(
-	"step-output",
-	{
-		automationRunId: FlagString("automation-run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation run id parameter"),
-		),
-		position: FlagString("position").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Step position starting at 1"),
-		),
-		branchId: FlagString("branch-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter branch_id"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationRunsStepOutputCommandSpec, flags),
-).pipe(
-	CommandWithDescription("Read a step's JSON output by its one-based position in the run trace."),
-)
-
-const automationsArchiveCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations archive",
-	apiGroup: "automations",
-	apiEndpoint: "archive",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "revision",
-			flagName: "revision",
-			wireName: "revision",
-			location: "query",
-			kind: "int",
-			required: false,
-			min: 1,
-		},
-	],
-}
-
-const automationsArchiveCommand = CommandMake(
-	"archive",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		revision: FlagInt("revision").pipe(
-			FlagWithMetavar("N"),
-			FlagWithDescription("Expected revision. The archive is refused if the automation changed."),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsArchiveCommandSpec, flags),
-).pipe(CommandWithDescription("Archive an automation so it never runs again"))
-
-const automationsCalibrationCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations calibration",
-	apiGroup: "automations",
-	apiEndpoint: "calibrateDecision",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "node",
-			flagName: "node",
-			wireName: "node",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsCalibrationCommand = CommandMake(
-	"calibration",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation id parameter"),
-		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
-	},
-	(flags) => invokeGeneratedOperation(automationsCalibrationCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question.",
-	),
-)
-
-const automationsClearDecisionLabelsCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations clear-decision-labels",
-	apiGroup: "automations",
-	apiEndpoint: "clearDecisionLabels",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "node",
-			flagName: "node",
-			wireName: "node",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsClearDecisionLabelsCommand = CommandMake(
-	"clear-decision-labels",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("automation id parameter"),
-		),
-		node: FlagString("node").pipe(FlagWithMetavar("ID"), FlagWithDescription("node parameter")),
-	},
-	(flags) => invokeGeneratedOperation(automationsClearDecisionLabelsCommandSpec, flags),
-).pipe(CommandWithDescription("Clear a workflow node's calibration labels"))
-
-const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations create",
-	apiGroup: "automations",
-	apiEndpoint: "create",
-	hasBody: true,
-	flags: [
-		{
-			propName: "name",
-			flagName: "name",
-			wireName: "name",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "description",
-			flagName: "description",
-			wireName: "description",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "agent",
-			flagName: "agent",
-			wireName: "agent",
-			location: "body",
-			kind: "text-or-object",
-			required: false,
-		},
-		{
-			propName: "environmentId",
-			flagName: "environment-id",
-			wireName: "environment_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "initialEvents",
-			flagName: "initial-event",
-			wireName: "initial_events",
-			location: "body",
-			kind: "repeat-structured",
-			required: false,
-			min: 0,
-			max: 1,
-		},
-		{
-			propName: "schedule",
-			flagName: "schedule",
-			wireName: "schedule",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "resources",
-			flagName: "resources",
-			wireName: "resources",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "vaultIds",
-			flagName: "vault-ids",
-			wireName: "vault_ids",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "mcpServerCredentials",
-			flagName: "mcp-server-credentials",
-			wireName: "mcp_server_credentials",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "machineCredentials",
-			flagName: "machine-credentials",
-			wireName: "machine_credentials",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "customTools",
-			flagName: "custom-tools",
-			wireName: "custom_tools",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "approvals",
-			flagName: "approvals",
-			wireName: "approvals",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "metadata",
-			flagName: "metadata",
-			wireName: "metadata",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "start",
-			flagName: "start",
-			wireName: "start",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "nodes",
-			flagName: "nodes",
-			wireName: "nodes",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "connections",
-			flagName: "connections",
-			wireName: "connections",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "platformTriggers",
-			flagName: "platform-triggers",
-			wireName: "platform_triggers",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "polling",
-			flagName: "polling",
-			wireName: "polling",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "idempotencyKey",
-			flagName: "idempotency-key",
-			wireName: "idempotency-key",
-			location: "header",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationsCreateCommand = CommandMake(
-	"create",
-	{
-		name: FlagString("name").pipe(
-			FlagWithDescription("Human-readable automation name"),
-			FlagOptional,
-		),
-		description: FlagString("description").pipe(
-			FlagWithDescription("What the automation is for, up to 2048 characters"),
-			FlagOptional,
-		),
-		agent: FlagString("agent").pipe(
-			FlagWithMetavar("VALUE|JSON|@FILE"),
-			FlagWithDescription(
-				'Default Agent for agent nodes that do not select one. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version. (accepts value, JSON/YAML object, or @file)',
-			),
-			FlagOptional,
-		),
-		environmentId: FlagString("environment-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Default Environment for agent nodes"),
-			FlagOptional,
-		),
-		initialEvents: FlagString("initial-event").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"The initial user.message event sent to each session, as JSON, YAML, or @file",
-			),
-			FlagBetween(0, 1),
-		),
-		schedule: FlagString("schedule").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Use a cron expression and an IANA timezone, or type once with a UTC timestamp in at. Workflows can fire once per minute if they start with a step other than an Agent step. An Automation that starts with an Agent step can fire once per clock hour. Omit the schedule or send null to leave this Automation unscheduled. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		resources: FlagString("resources").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token: to mount a private repository, bind a prefix credential for its URL in machine_credentials. An artifact or skill without a version mounts the version that is current when the run starts. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		vaultIds: FlagString("vault-ids").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers when each run starts, so a rotated or added credential applies to the next run. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Explicit credentials for named servers. An explicit binding wins over vault matching. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		machineCredentials: FlagString("machine-credentials").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Credentials from the automation's vaults for each run's machine, as on session create. A prefix credential for https://github.com/<owner>/<repository> that sends Basic auth with username x-access-token clones and pushes a mounted private repository. Each is checked when a run starts, so an archived credential refuses the run. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		customTools: FlagLiterals("custom-tools", ["refuse", "wait"]).pipe(
-			FlagWithDescription(
-				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself.",
-			),
-			FlagOptional,
-		),
-		approvals: FlagLiterals("approvals", ["refuse", "wait"]).pipe(
-			FlagWithDescription(
-				"What a run's session does when the agent calls an always_ask tool (MCP, OpenAPI or built-in). refuse (default) tells the agent nobody will approve it. wait pauses the session with stop_reason requires_action until your application sends user.tool_confirmation, as in a session you start yourself.",
-			),
-			FlagOptional,
-		),
-		metadata: FlagString("metadata").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Key-value metadata for the automation. (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		start: FlagString("start").pipe(
-			FlagWithDescription("Name of the first workflow node. Supply start and nodes together."),
-			FlagOptional,
-		),
-		nodes: FlagString("nodes").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		connections: FlagString("connections").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		platformTriggers: FlagString("platform-triggers").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field platform_triggers (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		polling: FlagString("polling").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		idempotencyKey: FlagString("idempotency-key").pipe(
-			FlagWithMetavar("KEY"),
-			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsCreateCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. (accepts flags and/or JSON/YAML on stdin)",
-	),
-	CommandWithExamples([
-		{
-			command:
-				'checkfu automations create --name "Morning report" --agent agent_123 --environment-id env_456 --initial-event \'{"type":"user.message","content":[{"type":"text","text":"Write the morning report."}]}\' --schedule \'{"type":"cron","expression":"0 9 * * 1-5","timezone":"America/New_York"}\'',
-			description: "Run an agent at 09:00 New York time on weekdays",
-		},
-	]),
-)
-
-const automationsDiscardDraftCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations discard-draft",
-	apiGroup: "automations",
-	apiEndpoint: "discardDraft",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "revision",
-			flagName: "revision",
-			wireName: "revision",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-	],
-}
-
-const automationsDiscardDraftCommand = CommandMake(
-	"discard-draft",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		revision: FlagInt("revision").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Current draft revision. Use zero for a new draft."),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsDiscardDraftCommandSpec, flags),
-).pipe(
-	CommandWithDescription("Discard an Automation draft (accepts flags and/or JSON/YAML on stdin)"),
-)
-
-const automationsListCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations list",
-	apiGroup: "automations",
-	apiEndpoint: "list",
-	hasBody: false,
-	flags: [
-		{
-			propName: "page",
-			flagName: "page",
-			wireName: "page",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "limit",
-			flagName: "limit",
-			wireName: "limit",
-			location: "query",
-			kind: "int",
-			required: false,
-			min: 1,
-			max: 100,
-		},
-		{
-			propName: "order",
-			flagName: "order",
-			wireName: "order",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "includeArchived",
-			flagName: "include-archived",
-			wireName: "include_archived",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "agentId",
-			flagName: "agent-id",
-			wireName: "agent_id",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "name",
-			flagName: "name",
-			wireName: "name",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationsListCommand = CommandMake(
-	"list",
-	{
-		page: FlagString("page").pipe(
-			FlagWithDescription("Opaque page token from the previous response's next_page."),
-			FlagOptional,
-		),
-		limit: FlagInt("limit").pipe(
-			FlagWithMetavar("N"),
-			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
-			FlagOptional,
-		),
-		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
-			FlagOptional,
-		),
-		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
-			FlagWithDescription("Include archived results: true or false (default false)"),
-			FlagOptional,
-		),
-		agentId: FlagString("agent-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Only automations that use this agent"),
-			FlagOptional,
-		),
-		name: FlagString("name").pipe(
-			FlagWithDescription(
-				"Match a literal part of the automation name, ignoring case and surrounding whitespace.",
-			),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsListCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created.",
-	),
-)
-
-const automationsPauseCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations pause",
-	apiGroup: "automations",
-	apiEndpoint: "pause",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsPauseCommand = CommandMake(
-	"pause",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsPauseCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue.",
-	),
-)
-
-const automationsPublishDraftCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations publish-draft",
-	apiGroup: "automations",
-	apiEndpoint: "publishDraft",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "revision",
-			flagName: "revision",
-			wireName: "revision",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-	],
-}
-
-const automationsPublishDraftCommand = CommandMake(
-	"publish-draft",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		revision: FlagInt("revision").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Current draft revision. Use zero for a new draft."),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsPublishDraftCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Publish the current draft as a numbered Automation revision and clear the draft in the same commit. Publication fails if the draft changed or its base revision is stale. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const automationsResetStateCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations reset-state",
-	apiGroup: "automations",
-	apiEndpoint: "resetState",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsResetStateCommand = CommandMake(
-	"reset-state",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsResetStateCommandSpec, flags),
-).pipe(CommandWithDescription("Clear the saved state of an Automation"))
-
-const automationsRestoreDraftCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations restore-draft",
-	apiGroup: "automations",
-	apiEndpoint: "restoreDraft",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "revision",
-			flagName: "revision",
-			wireName: "revision",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-		{
-			propName: "baseRevision",
-			flagName: "base-revision",
-			wireName: "base_revision",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-		{
-			propName: "sourceRevision",
-			flagName: "source-revision",
-			wireName: "source_revision",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-	],
-}
-
-const automationsRestoreDraftCommand = CommandMake(
-	"restore-draft",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		revision: FlagInt("revision").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Current draft revision. Use zero for a new draft."),
-			FlagOptional,
-		),
-		baseRevision: FlagInt("base-revision").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Current published revision."),
-			FlagOptional,
-		),
-		sourceRevision: FlagInt("source-revision").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Earlier published revision to restore."),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsRestoreDraftCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Start an empty draft from the selected earlier version. The current published revision and draft revision must both match. Use publish-draft to make the restored workflow live. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const automationsRetrieveCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations retrieve",
-	apiGroup: "automations",
-	apiEndpoint: "get",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsRetrieveCommand = CommandMake(
-	"retrieve",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsRetrieveCommandSpec, flags),
-).pipe(CommandWithDescription("Retrieve an automation by ID"))
-
-const automationsRetrieveDraftCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations retrieve-draft",
-	apiGroup: "automations",
-	apiEndpoint: "retrieveDraft",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsRetrieveDraftCommand = CommandMake(
-	"retrieve-draft",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsRetrieveDraftCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Return the draft and its edit revision. An empty draft also has a revision.",
-	),
-)
-
-const automationsRetrieveSampleCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations retrieve-sample",
-	apiGroup: "automations",
-	apiEndpoint: "retrieveSample",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsRetrieveSampleCommand = CommandMake(
-	"retrieve-sample",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsRetrieveSampleCommandSpec, flags),
-).pipe(
-	CommandWithDescription("Read the source run and its retained delivery for workflow authoring."),
-)
-
-const automationsRetrieveStateCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations retrieve-state",
-	apiGroup: "automations",
-	apiEndpoint: "retrieveState",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsRetrieveStateCommand = CommandMake(
-	"retrieve-state",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsRetrieveStateCommandSpec, flags),
-).pipe(CommandWithDescription("Read the saved state of an Automation"))
-
-const automationsRetrieveVersionCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations retrieve-version",
-	apiGroup: "automations",
-	apiEndpoint: "getVersion",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "revision",
-			flagName: "revision",
-			wireName: "revision",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsRetrieveVersionCommand = CommandMake(
-	"retrieve-version",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		revision: FlagString("revision").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Published Automation revision"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsRetrieveVersionCommandSpec, flags),
-).pipe(CommandWithDescription("Read the immutable workflow definition at a published revision."))
-
-const automationsRunCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations run",
-	apiGroup: "automations",
-	apiEndpoint: "run",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "idempotencyKey",
-			flagName: "idempotency-key",
-			wireName: "idempotency-key",
-			location: "header",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationsRunCommand = CommandMake(
-	"run",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		idempotencyKey: FlagString("idempotency-key").pipe(
-			FlagWithMetavar("KEY"),
-			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsRunCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run.",
-	),
-	CommandWithExamples([
-		{
-			command:
-				'AUTOMATION_RUN_ID=$(checkfu automations run --automation-id "$AUTOMATION_ID" --idempotency-key "$AUTOMATION_RUN_KEY" --transform id -r)\n  checkfu automation-runs retrieve --automation-run-id "$AUTOMATION_RUN_ID"',
-			description: "Run with a saved retry key and check whether its Session opened",
-		},
-	]),
-)
-
-const automationsRunWithInputCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations run-with-input",
-	apiGroup: "automations",
-	apiEndpoint: "runWithInput",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "input",
-			flagName: "input",
-			wireName: "input",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "idempotencyKey",
-			flagName: "idempotency-key",
-			wireName: "idempotency-key",
-			location: "header",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationsRunWithInputCommand = CommandMake(
-	"run-with-input",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		input: FlagString("input").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field input (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		idempotencyKey: FlagString("idempotency-key").pipe(
-			FlagWithMetavar("KEY"),
-			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsRunWithInputCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Queue a manual run with a JSON value available as trigger.body. Use the run route when no input is needed. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const automationsSaveDraftCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations save-draft",
-	apiGroup: "automations",
-	apiEndpoint: "saveDraft",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "revision",
-			flagName: "revision",
-			wireName: "revision",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-		{
-			propName: "baseRevision",
-			flagName: "base-revision",
-			wireName: "base_revision",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-		{
-			propName: "definition",
-			flagName: "definition",
-			wireName: "definition",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-	],
-}
-
-const automationsSaveDraftCommand = CommandMake(
-	"save-draft",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		revision: FlagInt("revision").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Current draft revision. Use zero for a new draft."),
-			FlagOptional,
-		),
-		baseRevision: FlagInt("base-revision").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Published revision this draft was made from."),
-			FlagOptional,
-		),
-		definition: FlagString("definition").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field definition (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsSaveDraftCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Replace the saved draft with a complete workflow document. The draft revision and the published revision it was based on must still match. Triggers continue to use the published definition until the draft is published. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const automationsTestCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations test",
-	apiGroup: "automations",
-	apiEndpoint: "testAutomation",
-	hasBody: true,
-	flags: [
-		{
-			propName: "connections",
-			flagName: "connections",
-			wireName: "connections",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "start",
-			flagName: "start",
-			wireName: "start",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "nodes",
-			flagName: "nodes",
-			wireName: "nodes",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "step",
-			flagName: "step",
-			wireName: "step",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "text",
-			flagName: "text",
-			wireName: "text",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "trigger",
-			flagName: "trigger",
-			wireName: "trigger",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-	],
-}
-
-const automationsTestCommand = CommandMake(
-	"test",
-	{
-		connections: FlagString("connections").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		start: FlagString("start").pipe(
-			FlagWithDescription("Name of the first workflow node. Supply start and nodes together."),
-			FlagOptional,
-		),
-		nodes: FlagString("nodes").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field automation_id"),
-			FlagOptional,
-		),
-		step: FlagString("step").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Preview one step with supplied sample outputs. This mode never calls a model or a workflow tool. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		text: FlagString("text").pipe(FlagWithDescription("Body field text"), FlagOptional),
-		trigger: FlagString("trigger").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field trigger (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsTestCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. For a selected Model step, model_prompt shows the rendered prompt. For a selected HTTP step or OpenAPI operation, http_request shows the rendered method, URL, header names and body before Vault credentials are applied. For each can show a selected item’s HTTP request or tool arguments with a one-based step.item. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const automationsTestToolsCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations test-tools",
-	apiGroup: "automations",
-	apiEndpoint: "testTools",
-	hasBody: true,
-	flags: [
-		{
-			propName: "connections",
-			flagName: "connections",
-			wireName: "connections",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "start",
-			flagName: "start",
-			wireName: "start",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "nodes",
-			flagName: "nodes",
-			wireName: "nodes",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-	],
-}
-
-const automationsTestToolsCommand = CommandMake(
-	"test-tools",
-	{
-		connections: FlagString("connections").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		start: FlagString("start").pipe(
-			FlagWithDescription("Name of the first workflow node. Supply start and nodes together."),
-			FlagOptional,
-		),
-		nodes: FlagString("nodes").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsTestToolsCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Look up the graph's MCP tools with their configured vault credentials and return problems by node. The check lists tools only and creates no run. OpenAPI operations are outside this check. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const automationsUnpauseCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations unpause",
-	apiGroup: "automations",
-	apiEndpoint: "unpause",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsUnpauseCommand = CommandMake(
-	"unpause",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsUnpauseCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Resume scheduled runs, HTTP polling, and platform-event triggers from now.",
-	),
-)
-
-const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations update",
-	apiGroup: "automations",
-	apiEndpoint: "update",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "revision",
-			flagName: "revision",
-			wireName: "revision",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-		{
-			propName: "name",
-			flagName: "name",
-			wireName: "name",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "description",
-			flagName: "description",
-			wireName: "description",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "agent",
-			flagName: "agent",
-			wireName: "agent",
-			location: "body",
-			kind: "text-or-object",
-			required: false,
-		},
-		{
-			propName: "environmentId",
-			flagName: "environment-id",
-			wireName: "environment_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "initialEvents",
-			flagName: "initial-event",
-			wireName: "initial_events",
-			location: "body",
-			kind: "repeat-structured",
-			required: false,
-			min: 0,
-			max: 1,
-		},
-		{
-			propName: "schedule",
-			flagName: "schedule",
-			wireName: "schedule",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "resources",
-			flagName: "resources",
-			wireName: "resources",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "vaultIds",
-			flagName: "vault-ids",
-			wireName: "vault_ids",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "mcpServerCredentials",
-			flagName: "mcp-server-credentials",
-			wireName: "mcp_server_credentials",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "machineCredentials",
-			flagName: "machine-credentials",
-			wireName: "machine_credentials",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "customTools",
-			flagName: "custom-tools",
-			wireName: "custom_tools",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "approvals",
-			flagName: "approvals",
-			wireName: "approvals",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "metadata",
-			flagName: "metadata",
-			wireName: "metadata",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "start",
-			flagName: "start",
-			wireName: "start",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "nodes",
-			flagName: "nodes",
-			wireName: "nodes",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "connections",
-			flagName: "connections",
-			wireName: "connections",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "platformTriggers",
-			flagName: "platform-triggers",
-			wireName: "platform_triggers",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "polling",
-			flagName: "polling",
-			wireName: "polling",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-	],
-}
-
-const automationsUpdateCommand = CommandMake(
-	"update",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		revision: FlagInt("revision").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription(
-				"Current automation revision. If supplied, the update fails when the revision has changed.",
-			),
-			FlagOptional,
-		),
-		name: FlagString("name").pipe(FlagWithDescription("New automation name"), FlagOptional),
-		description: FlagString("description").pipe(
-			FlagWithDescription(
-				"New description. To clear it, send null for description in a JSON or YAML body on stdin; the --description flag always sends text.",
-			),
-			FlagOptional,
-		),
-		agent: FlagString("agent").pipe(
-			FlagWithMetavar("VALUE|JSON|@FILE"),
-			FlagWithDescription("Body field agent (accepts value, JSON/YAML object, or @file)"),
-			FlagOptional,
-		),
-		environmentId: FlagString("environment-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Default Environment. Send null to clear it."),
-			FlagOptional,
-		),
-		initialEvents: FlagString("initial-event").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("The user message later runs start with, as JSON, YAML, or @file"),
-			FlagBetween(0, 1),
-		),
-		schedule: FlagString("schedule").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"New schedule or null to remove it. When editing a cron schedule, omitted fields keep their values. Supply both expression and timezone when adding a cron schedule. An active automation uses the new schedule for its next firing. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		resources: FlagString("resources").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Resources for later runs' sessions, replacing the whole list. A run already started keeps its own. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		vaultIds: FlagString("vault-ids").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Vaults for later runs, replacing the whole list. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Explicit credentials for later runs, replacing the whole list. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		machineCredentials: FlagString("machine-credentials").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Machine credentials for later runs, replacing the whole list. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		customTools: FlagLiterals("custom-tools", ["refuse", "wait"]).pipe(
-			FlagWithDescription(
-				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself.",
-			),
-			FlagOptional,
-		),
-		approvals: FlagLiterals("approvals", ["refuse", "wait"]).pipe(
-			FlagWithDescription(
-				"What a run's session does when the agent calls an always_ask tool (MCP, OpenAPI or built-in). refuse (default) tells the agent nobody will approve it. wait pauses the session with stop_reason requires_action until your application sends user.tool_confirmation, as in a session you start yourself.",
-			),
-			FlagOptional,
-		),
-		metadata: FlagString("metadata").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		start: FlagString("start").pipe(
-			FlagWithDescription("Name of the first workflow node. Supply start and nodes together."),
-			FlagOptional,
-		),
-		nodes: FlagString("nodes").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Workflow nodes keyed by name. Use agent to open a session, model to generate text or structured output without a session, if to take the first matching branch, and decide to branch on a typed model answer. Use http and tool for actions, code for scripts that may call declared tools, transform to map or filter items, each for repeated actions, run to delegate to a child Automation, parallel to run and join inline paths or child Automations, wait for a delay or signal, approve for a human decision, and end to return a result. Use memory, file, and artifact to access workspace resources, sessions to read Session transcripts, and message to send to a Session. An exit names the next node or uses null to stop that branch. Text can reference trigger data such as {{trigger.body.path}} and earlier step output such as {{nodes.review.output}}. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		connections: FlagString("connections").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Named public HTTPS servers used by workflow tools. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		platformTriggers: FlagString("platform-triggers").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field platform_triggers (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		polling: FlagString("polling").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Poll a public HTTPS feed for pages of items and a cursor. Set the polling interval in seconds. Send null to disable polling. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsUpdateCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const automationsUpdateSampleCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations update-sample",
-	apiGroup: "automations",
-	apiEndpoint: "updateSample",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "revision",
-			flagName: "revision",
-			wireName: "revision",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-		{
-			propName: "runId",
-			flagName: "run-id",
-			wireName: "run_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const automationsUpdateSampleCommand = CommandMake(
-	"update-sample",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		revision: FlagInt("revision").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Body field revision"),
-			FlagOptional,
-		),
-		runId: FlagString("run-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field run_id"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsUpdateSampleCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Supply the current sample revision and a run of this Automation with a retained delivery. Use a null run_id to clear the sample. This changes workflow authoring data. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const automationsRunsListCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations:runs list",
-	apiGroup: "automations",
-	apiEndpoint: "listRuns",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "status",
-			flagName: "status",
-			wireName: "status",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "outcome",
-			flagName: "outcome",
-			wireName: "outcome",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "page",
-			flagName: "page",
-			wireName: "page",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "limit",
-			flagName: "limit",
-			wireName: "limit",
-			location: "query",
-			kind: "int",
-			required: false,
-			min: 1,
-			max: 100,
-		},
-		{
-			propName: "order",
-			flagName: "order",
-			wireName: "order",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-	],
-}
-
-const automationsRunsListCommand = CommandMake(
-	"list",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		status: FlagLiterals("status", [
-			"queued",
-			"running",
-			"started",
-			"failed",
-			"skipped",
-			"succeeded",
-			"cancelled",
-			"waiting",
-		]).pipe(FlagWithDescription("Query parameter status"), FlagOptional),
-		outcome: FlagLiterals("outcome", [
-			"queued",
-			"session_opened",
-			"running",
-			"waiting",
-			"completed",
-			"failed",
-			"skipped",
-			"cancelled",
-			"interrupted",
-			"terminated",
-		]).pipe(
-			FlagWithDescription(
-				"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
-			),
-			FlagOptional,
-		),
-		page: FlagString("page").pipe(
-			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
-			FlagOptional,
-		),
-		limit: FlagInt("limit").pipe(
-			FlagWithMetavar("N"),
-			FlagWithDescription("Maximum number of events to return (1-100)"),
-			FlagOptional,
-		),
-		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order: desc (newest first, the default) or asc"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsRunsListCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"List the runs of an automation, newest first by default. Filter by run state, outcome, or both.",
-	),
-)
-
-const automationsRunsRetrieveCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "automations:runs retrieve",
-	apiGroup: "automations",
-	apiEndpoint: "getRun",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "run",
-			flagName: "run",
-			wireName: "run",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const automationsRunsRetrieveCommand = CommandMake(
-	"retrieve",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Automation ID"),
-		),
-		run: FlagString("run").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Run number as a positive integer"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(automationsRunsRetrieveCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
-	),
-)
-
 const budgetsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "budgets archive",
 	apiGroup: "budgets",
@@ -4287,6 +1758,388 @@ const budgetsUpdateCommand = CommandMake(
 	),
 )
 
+const channelsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "channels create",
+	apiGroup: "channels",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "channelType",
+			flagName: "channel-type",
+			wireName: "channel_type",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "sessionKeyTemplate",
+			flagName: "session-key-template",
+			wireName: "session_key_template",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "mode",
+			flagName: "mode",
+			wireName: "mode",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "allowedSenders",
+			flagName: "allowed-senders",
+			wireName: "allowed_senders",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "promptPrefix",
+			flagName: "prompt-prefix",
+			wireName: "prompt_prefix",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const channelsCreateCommand = CommandMake(
+	"create",
+	{
+		channelType: FlagLiterals("channel-type", ["http", "email", "slack", "telegram"]).pipe(
+			FlagWithDescription("Inbound channel transport: http, email, slack, or telegram."),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(FlagWithDescription("Channel name"), FlagOptional),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Agent that handles inbound messages on this channel."),
+			FlagOptional,
+		),
+		sessionKeyTemplate: FlagString("session-key-template").pipe(
+			FlagWithDescription(
+				"Session key template such as slack:{thread_id} or email:{sender}. Defaults to channel:{channel_id}:{thread_id}.",
+			),
+			FlagOptional,
+		),
+		mode: FlagLiterals("mode", ["continue", "alongside", "fresh"]).pipe(
+			FlagWithDescription("Body field mode"),
+			FlagOptional,
+		),
+		allowedSenders: FlagString("allowed-senders").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field allowed_senders (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		promptPrefix: FlagString("prompt-prefix").pipe(
+			FlagWithDescription("Body field prompt_prefix"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field metadata (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(channelsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a thin inbound channel (http, email, slack, or telegram) that verifies signatures and routes messages into keyed sessions. (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
+	),
+)
+
+const channelsDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "channels delete",
+	apiGroup: "channels",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const channelsDeleteCommand = CommandMake(
+	"delete",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Channel ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(channelsDeleteCommandSpec, flags),
+).pipe(CommandWithDescription("Delete an inbound channel and stop routing its ingress traffic."))
+
+const channelsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "channels list",
+	apiGroup: "channels",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const channelsListCommand = CommandMake(
+	"list",
+	{
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(channelsListCommandSpec, flags),
+).pipe(CommandWithDescription("List configured inbound channels for the current workspace."))
+
+const channelsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "channels retrieve",
+	apiGroup: "channels",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const channelsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Channel ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(channelsRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve an inbound channel by ID."))
+
+const channelsUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "channels update",
+	apiGroup: "channels",
+	apiEndpoint: "update",
+	hasBody: true,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "sessionKeyTemplate",
+			flagName: "session-key-template",
+			wireName: "session_key_template",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "mode",
+			flagName: "mode",
+			wireName: "mode",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "signingSecret",
+			flagName: "signing-secret",
+			wireName: "signing_secret",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "allowedSenders",
+			flagName: "allowed-senders",
+			wireName: "allowed_senders",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "promptPrefix",
+			flagName: "prompt-prefix",
+			wireName: "prompt_prefix",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const channelsUpdateCommand = CommandMake(
+	"update",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Channel ID"),
+		),
+		name: FlagString("name").pipe(FlagWithDescription("Body field name"), FlagOptional),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field agent_id"),
+			FlagOptional,
+		),
+		sessionKeyTemplate: FlagString("session-key-template").pipe(
+			FlagWithDescription("Body field session_key_template"),
+			FlagOptional,
+		),
+		mode: FlagLiterals("mode", ["continue", "alongside", "fresh"]).pipe(
+			FlagWithDescription("Body field mode"),
+			FlagOptional,
+		),
+		signingSecret: FlagString("signing-secret").pipe(
+			FlagWithDescription("Body field signing_secret"),
+			FlagOptional,
+		),
+		allowedSenders: FlagString("allowed-senders").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field allowed_senders (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		promptPrefix: FlagString("prompt-prefix").pipe(
+			FlagWithDescription("Body field prompt_prefix"),
+			FlagOptional,
+		),
+		status: FlagLiterals("status", ["active", "paused"]).pipe(
+			FlagWithDescription("Body field status"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field metadata (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(channelsUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Update routing, senders, status, or secret on an inbound channel. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const environmentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments archive",
 	apiGroup: "environments",
@@ -4322,9 +2175,7 @@ const environmentsArchiveCommand = CommandMake(
 		),
 		version: FlagInt("current-version").pipe(
 			FlagWithMetavar("N"),
-			FlagWithDescription(
-				"Expected version. The archive is refused if the resource changed or a live automation uses it.",
-			),
+			FlagWithDescription("Expected version. The archive is refused if the resource changed."),
 			FlagOptional,
 		),
 	},
@@ -4861,997 +2712,6 @@ const filesRetrieveCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(filesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a file's name, type, size and sha256"))
-
-const inboundBindingsConfirmCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings confirm",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "confirm",
-	hasBody: true,
-	flags: [
-		{
-			propName: "bindingId",
-			flagName: "binding-id",
-			wireName: "binding_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const inboundBindingsConfirmCommand = CommandMake(
-	"confirm",
-	{
-		bindingId: FlagString("binding-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsConfirmCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Confirm a Notion webhook after verifying its subscription (accepts flags and/or JSON/YAML on stdin; verification_token is read only from stdin because it carries a secret)",
-	),
-)
-
-const inboundBindingsCreateCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings create",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "create",
-	hasBody: true,
-	flags: [
-		{
-			propName: "type",
-			flagName: "type",
-			wireName: "type",
-			location: "body",
-			kind: "literals",
-			required: false,
-		},
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "metadata",
-			flagName: "metadata",
-			wireName: "metadata",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "catalogSource",
-			flagName: "catalog-source",
-			wireName: "catalog_source",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "verification",
-			flagName: "verification",
-			wireName: "verification",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "event",
-			flagName: "event",
-			wireName: "event",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "sourceAccount",
-			flagName: "source-account",
-			wireName: "source_account",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "applicationId",
-			flagName: "application-id",
-			wireName: "application_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "guildId",
-			flagName: "guild-id",
-			wireName: "guild_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "channelId",
-			flagName: "channel-id",
-			wireName: "channel_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "publicKey",
-			flagName: "public-key",
-			wireName: "public_key",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "repositoryId",
-			flagName: "repository-id",
-			wireName: "repository_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "organizationId",
-			flagName: "organization-id",
-			wireName: "organization_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "workspaceId",
-			flagName: "workspace-id",
-			wireName: "workspace_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const inboundBindingsCreateCommand = CommandMake(
-	"create",
-	{
-		type: FlagLiterals("type", ["webhook"]).pipe(
-			FlagWithDescription("Body field type"),
-			FlagOptional,
-		),
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field automation_id"),
-			FlagOptional,
-		),
-		metadata: FlagString("metadata").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Key-value metadata for the incoming endpoint. (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		catalogSource: FlagString("catalog-source").pipe(
-			FlagWithDescription("Body field catalog_source"),
-			FlagOptional,
-		),
-		verification: FlagString("verification").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Verification form options for a private webhook. Set its secret separately. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-		event: FlagString("event").pipe(FlagWithDescription("Body field event"), FlagOptional),
-		sourceAccount: FlagString("source-account").pipe(
-			FlagWithDescription("Body field source_account"),
-			FlagOptional,
-		),
-		applicationId: FlagString("application-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field application_id"),
-			FlagOptional,
-		),
-		guildId: FlagString("guild-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field guild_id"),
-			FlagOptional,
-		),
-		channelId: FlagString("channel-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field channel_id"),
-			FlagOptional,
-		),
-		publicKey: FlagString("public-key").pipe(
-			FlagWithDescription("Body field public_key"),
-			FlagOptional,
-		),
-		repositoryId: FlagString("repository-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field repository_id"),
-			FlagOptional,
-		),
-		organizationId: FlagString("organization-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field organization_id"),
-			FlagOptional,
-		),
-		workspaceId: FlagString("workspace-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field workspace_id"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsCreateCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Create a new binding. For Standard Webhooks and GitHub, save the signing secret returned by this call. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const inboundBindingsCreateMcpEventSubscriptionCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings create-mcp-event-subscription",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "create_mcp_event_subscription",
-	hasBody: true,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "mcpServerUrl",
-			flagName: "mcp-server-url",
-			wireName: "mcp_server_url",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "credential",
-			flagName: "credential",
-			wireName: "credential",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "event",
-			flagName: "event",
-			wireName: "event",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "arguments",
-			flagName: "arguments",
-			wireName: "arguments",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "idempotencyKey",
-			flagName: "idempotency-key",
-			wireName: "idempotency-key",
-			location: "header",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const inboundBindingsCreateMcpEventSubscriptionCommand = CommandMake(
-	"create-mcp-event-subscription",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field automation_id"),
-			FlagOptional,
-		),
-		mcpServerUrl: FlagString("mcp-server-url").pipe(
-			FlagWithDescription("Body field mcp_server_url"),
-			FlagOptional,
-		),
-		credential: FlagString("credential").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		event: FlagString("event").pipe(FlagWithDescription("Body field event"), FlagOptional),
-		arguments: FlagString("arguments").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field arguments (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		idempotencyKey: FlagString("idempotency-key").pipe(
-			FlagWithMetavar("KEY"),
-			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsCreateMcpEventSubscriptionCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const inboundBindingsDiscoverMcpEventsCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings discover-mcp-events",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "discover_mcp_events",
-	hasBody: true,
-	flags: [
-		{
-			propName: "mcpServerUrl",
-			flagName: "mcp-server-url",
-			wireName: "mcp_server_url",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "credential",
-			flagName: "credential",
-			wireName: "credential",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-	],
-}
-
-const inboundBindingsDiscoverMcpEventsCommand = CommandMake(
-	"discover-mcp-events",
-	{
-		mcpServerUrl: FlagString("mcp-server-url").pipe(
-			FlagWithDescription("Body field mcp_server_url"),
-			FlagOptional,
-		),
-		credential: FlagString("credential").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsDiscoverMcpEventsCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Discover webhook-capable MCP events through a workspace Vault (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const inboundBindingsListCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings list",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "list",
-	hasBody: false,
-	flags: [
-		{
-			propName: "page",
-			flagName: "page",
-			wireName: "page",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const inboundBindingsListCommand = CommandMake(
-	"list",
-	{
-		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsListCommandSpec, flags),
-).pipe(CommandWithDescription("List incoming endpoints without credential material"))
-
-const inboundBindingsListMcpEventProfilesCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings list-mcp-event-profiles",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "list_mcp_event_profiles",
-	hasBody: false,
-	flags: [],
-}
-
-const inboundBindingsListMcpEventProfilesCommand = CommandMake(
-	"list-mcp-event-profiles",
-	{},
-	(flags) => invokeGeneratedOperation(inboundBindingsListMcpEventProfilesCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints.",
-	),
-)
-
-const inboundBindingsListMcpEventSubscriptionsCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings list-mcp-event-subscriptions",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "list_mcp_event_subscriptions",
-	hasBody: false,
-	flags: [
-		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const inboundBindingsListMcpEventSubscriptionsCommand = CommandMake(
-	"list-mcp-event-subscriptions",
-	{
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Query parameter automation_id"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsListMcpEventSubscriptionsCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned.",
-	),
-)
-
-const inboundBindingsRegisterSubscriptionCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings register-subscription",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "register_subscription",
-	hasBody: true,
-	flags: [
-		{
-			propName: "bindingId",
-			flagName: "binding-id",
-			wireName: "binding_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "credential",
-			flagName: "credential",
-			wireName: "credential",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "events",
-			flagName: "events",
-			wireName: "events",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "inputs",
-			flagName: "inputs",
-			wireName: "inputs",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "settings",
-			flagName: "settings",
-			wireName: "settings",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-	],
-}
-
-const inboundBindingsRegisterSubscriptionCommand = CommandMake(
-	"register-subscription",
-	{
-		bindingId: FlagString("binding-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
-		),
-		credential: FlagString("credential").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		events: FlagString("events").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field events (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		inputs: FlagString("inputs").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field inputs (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		settings: FlagString("settings").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field settings (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsRegisterSubscriptionCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Register an incoming endpoint through a workspace credential (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const inboundBindingsRetrieveCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings retrieve",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "get",
-	hasBody: false,
-	flags: [
-		{
-			propName: "bindingId",
-			flagName: "binding-id",
-			wireName: "binding_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const inboundBindingsRetrieveCommand = CommandMake(
-	"retrieve",
-	{
-		bindingId: FlagString("binding-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsRetrieveCommandSpec, flags),
-).pipe(CommandWithDescription("Retrieve an incoming endpoint by ID, without credential material."))
-
-const inboundBindingsRetrieveMcpEventSubscriptionCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings retrieve-mcp-event-subscription",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "get_mcp_event_subscription",
-	hasBody: false,
-	flags: [
-		{
-			propName: "bindingId",
-			flagName: "binding-id",
-			wireName: "binding_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const inboundBindingsRetrieveMcpEventSubscriptionCommand = CommandMake(
-	"retrieve-mcp-event-subscription",
-	{
-		bindingId: FlagString("binding-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
-		),
-	},
-	(flags) =>
-		invokeGeneratedOperation(inboundBindingsRetrieveMcpEventSubscriptionCommandSpec, flags),
-).pipe(CommandWithDescription("Read MCP event subscription status"))
-
-const inboundBindingsRevokeCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings revoke",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "revoke",
-	hasBody: false,
-	flags: [
-		{
-			propName: "bindingId",
-			flagName: "binding-id",
-			wireName: "binding_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const inboundBindingsRevokeCommand = CommandMake(
-	"revoke",
-	{
-		bindingId: FlagString("binding-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsRevokeCommandSpec, flags),
-).pipe(CommandWithDescription("Revoke a signed endpoint"))
-
-const inboundBindingsRevokeMcpEventSubscriptionCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings revoke-mcp-event-subscription",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "revoke_mcp_event_subscription",
-	hasBody: false,
-	flags: [
-		{
-			propName: "bindingId",
-			flagName: "binding-id",
-			wireName: "binding_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const inboundBindingsRevokeMcpEventSubscriptionCommand = CommandMake(
-	"revoke-mcp-event-subscription",
-	{
-		bindingId: FlagString("binding-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsRevokeMcpEventSubscriptionCommandSpec, flags),
-).pipe(CommandWithDescription("Revoke an MCP event subscription"))
-
-const inboundBindingsSetSigningSecretCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings set-signing-secret",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "set_signing_secret",
-	hasBody: true,
-	flags: [
-		{
-			propName: "bindingId",
-			flagName: "binding-id",
-			wireName: "binding_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const inboundBindingsSetSigningSecretCommand = CommandMake(
-	"set-signing-secret",
-	{
-		bindingId: FlagString("binding-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsSetSigningSecretCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Install or replace an incoming webhook signing secret (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
-	),
-)
-
-const inboundBindingsSetupCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings setup",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "setup",
-	hasBody: false,
-	flags: [
-		{
-			propName: "bindingId",
-			flagName: "binding-id",
-			wireName: "binding_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const inboundBindingsSetupCommand = CommandMake(
-	"setup",
-	{
-		bindingId: FlagString("binding-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsSetupCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Read Notion webhook setup and its pending verification token, when available.",
-	),
-)
-
-const inboundBindingsUpdateCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-bindings update",
-	apiGroup: "inbound_bindings",
-	apiEndpoint: "update",
-	hasBody: true,
-	flags: [
-		{
-			propName: "bindingId",
-			flagName: "binding-id",
-			wireName: "binding_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "metadata",
-			flagName: "metadata",
-			wireName: "metadata",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-	],
-}
-
-const inboundBindingsUpdateCommand = CommandMake(
-	"update",
-	{
-		bindingId: FlagString("binding-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("binding id parameter"),
-		),
-		metadata: FlagString("metadata").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription(
-				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
-			),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundBindingsUpdateCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Change an incoming endpoint's metadata. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
-const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-channels create",
-	apiGroup: "inbound_channels",
-	apiEndpoint: "create",
-	hasBody: true,
-	flags: [
-		{
-			propName: "type",
-			flagName: "type",
-			wireName: "type",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "agentId",
-			flagName: "agent-id",
-			wireName: "agent_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "environmentId",
-			flagName: "environment-id",
-			wireName: "environment_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "applicationId",
-			flagName: "application-id",
-			wireName: "application_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "teamId",
-			flagName: "team-id",
-			wireName: "team_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "identityId",
-			flagName: "identity-id",
-			wireName: "identity_id",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "space",
-			flagName: "space",
-			wireName: "space",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "recipient",
-			flagName: "recipient",
-			wireName: "recipient",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "credential",
-			flagName: "credential",
-			wireName: "credential",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "vaultIds",
-			flagName: "vault-ids",
-			wireName: "vault_ids",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "mcpServerCredentials",
-			flagName: "mcp-server-credentials",
-			wireName: "mcp_server_credentials",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "resourceSubscription",
-			flagName: "resource-subscription",
-			wireName: "resource_subscription",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-		{
-			propName: "options",
-			flagName: "options",
-			wireName: "options",
-			location: "body",
-			kind: "structured",
-			required: false,
-		},
-	],
-}
-
-const inboundChannelsCreateCommand = CommandMake(
-	"create",
-	{
-		type: FlagString("type").pipe(
-			FlagWithDescription("A channel identifier listed in the integration catalog."),
-			FlagOptional,
-		),
-		agentId: FlagString("agent-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field agent_id"),
-			FlagOptional,
-		),
-		environmentId: FlagString("environment-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field environment_id"),
-			FlagOptional,
-		),
-		applicationId: FlagString("application-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field application_id"),
-			FlagOptional,
-		),
-		teamId: FlagString("team-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Body field team_id"),
-			FlagOptional,
-		),
-		identityId: FlagString("identity-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("The credential identity or organization that owns the conversation."),
-			FlagOptional,
-		),
-		space: FlagString("space").pipe(FlagWithDescription("Body field space"), FlagOptional),
-		recipient: FlagString("recipient").pipe(
-			FlagWithDescription(
-				"Receiving number for a catalog channel using a credentialed message lookup.",
-			),
-			FlagOptional,
-		),
-		credential: FlagString("credential").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		vaultIds: FlagString("vault-ids").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field vault_ids (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field mcp_server_credentials (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		resourceSubscription: FlagString("resource-subscription").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field resource_subscription (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-		options: FlagString("options").pipe(
-			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field options (JSON, YAML, or @file)"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundChannelsCreateCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Bind an agent to a conversation (accepts flags and/or JSON/YAML on stdin; signing_secret, reply_signing_secret, verification_token are read only from stdin because they carry a secret)",
-	),
-)
-
-const inboundChannelsRetrieveCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-channels retrieve",
-	apiGroup: "inbound_channels",
-	apiEndpoint: "get",
-	hasBody: false,
-	flags: [
-		{
-			propName: "channelId",
-			flagName: "channel-id",
-			wireName: "channel_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const inboundChannelsRetrieveCommand = CommandMake(
-	"retrieve",
-	{
-		channelId: FlagString("channel-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundChannelsRetrieveCommandSpec, flags),
-).pipe(CommandWithDescription("Retrieve a bound incoming channel"))
-
-const inboundChannelsRevokeCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "inbound-channels revoke",
-	apiGroup: "inbound_channels",
-	apiEndpoint: "revoke",
-	hasBody: false,
-	flags: [
-		{
-			propName: "channelId",
-			flagName: "channel-id",
-			wireName: "channel_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-	],
-}
-
-const inboundChannelsRevokeCommand = CommandMake(
-	"revoke",
-	{
-		channelId: FlagString("channel-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("channel id parameter"),
-		),
-	},
-	(flags) => invokeGeneratedOperation(inboundChannelsRevokeCommandSpec, flags),
-).pipe(CommandWithDescription("Revoke a bound incoming channel"))
 
 const memoryStoresArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores archive",
@@ -7329,14 +4189,6 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "automationId",
-			flagName: "automation-id",
-			wireName: "automation_id",
-			location: "query",
-			kind: "string",
-			required: false,
-		},
-		{
 			propName: "memoryStoreId",
 			flagName: "memory-store-id",
 			wireName: "memory_store_id",
@@ -7434,11 +4286,6 @@ const sessionsListCommand = CommandMake(
 			FlagWithDescription(
 				"Match a literal part of the session title, ignoring case and surrounding whitespace.",
 			),
-			FlagOptional,
-		),
-		automationId: FlagString("automation-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Only sessions created by this automation."),
 			FlagOptional,
 		),
 		memoryStoreId: FlagString("memory-store-id").pipe(
@@ -8318,6 +5165,503 @@ const sessionsResourcesUpdateCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Replace the GitHub token a mounted repository clones and pushes with (accepts flags and/or JSON/YAML on stdin; authorization_token is read only from stdin because it carries a secret)",
+	),
+)
+
+const sessionsSchedulesCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:schedules create",
+	apiGroup: "session_schedules",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "schedule",
+			flagName: "schedule",
+			wireName: "schedule",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "prompt",
+			flagName: "prompt",
+			wireName: "prompt",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "mode",
+			flagName: "mode",
+			wireName: "mode",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "watchCommand",
+			flagName: "watch-command",
+			wireName: "watch_command",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "backgroundModel",
+			flagName: "background-model",
+			wireName: "background_model",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "quietHours",
+			flagName: "quiet-hours",
+			wireName: "quiet_hours",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "endAt",
+			flagName: "end-at",
+			wireName: "end_at",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsSchedulesCreateCommand = CommandMake(
+	"create",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		name: FlagString("name").pipe(FlagWithDescription("Routine name"), FlagOptional),
+		schedule: FlagString("schedule").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Cron expression + optional IANA timezone, or a one-shot UTC timestamp. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		prompt: FlagString("prompt").pipe(
+			FlagWithDescription("Prompt delivered to the session when the routine fires."),
+			FlagOptional,
+		),
+		mode: FlagLiterals("mode", ["continue", "alongside", "fresh"]).pipe(
+			FlagWithDescription(
+				"How to run: continue (in thread, default), alongside (child branch), or fresh (new session).",
+			),
+			FlagOptional,
+		),
+		watchCommand: FlagString("watch-command").pipe(
+			FlagWithDescription(
+				"Optional shell command run before waking the model; skips the LLM turn when stdout is unchanged.",
+			),
+			FlagOptional,
+		),
+		backgroundModel: FlagString("background-model").pipe(
+			FlagWithDescription("Optional cheaper model used for background scheduled turns."),
+			FlagOptional,
+		),
+		quietHours: FlagString("quiet-hours").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Optional quiet window (start_hour..end_hour in IANA timezone) where ticks are skipped. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		endAt: FlagString("end-at").pipe(
+			FlagWithDescription("Optional timestamp after which the schedule completes automatically."),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsSchedulesCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Attach a recurring cron or one-shot routine directly to a session, with optional zero-LLM watch_command, background_model, and quiet hours. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const sessionsSchedulesDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:schedules delete",
+	apiGroup: "session_schedules",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "scheduleId",
+			flagName: "schedule-id",
+			wireName: "schedule_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsSchedulesDeleteCommand = CommandMake(
+	"delete",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		scheduleId: FlagString("schedule-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Schedule ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsSchedulesDeleteCommandSpec, flags),
+).pipe(CommandWithDescription("Delete a routine attached to a session and cancel its alarm."))
+
+const sessionsSchedulesListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:schedules list",
+	apiGroup: "session_schedules",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const sessionsSchedulesListCommand = CommandMake(
+	"list",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Sort order by creation: desc (newest first, the default) or asc"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsSchedulesListCommandSpec, flags),
+).pipe(CommandWithDescription("List routines attached to a session."))
+
+const sessionsSchedulesRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:schedules retrieve",
+	apiGroup: "session_schedules",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "scheduleId",
+			flagName: "schedule-id",
+			wireName: "schedule_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsSchedulesRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		scheduleId: FlagString("schedule-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Schedule ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsSchedulesRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve a routine attached to a session."))
+
+const sessionsSchedulesTriggerCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:schedules trigger",
+	apiGroup: "session_schedules",
+	apiEndpoint: "trigger",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "scheduleId",
+			flagName: "schedule-id",
+			wireName: "schedule_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsSchedulesTriggerCommand = CommandMake(
+	"trigger",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		scheduleId: FlagString("schedule-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Schedule ID"),
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsSchedulesTriggerCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run a session routine immediately, evaluating watch_command when configured.",
+	),
+)
+
+const sessionsSchedulesUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:schedules update",
+	apiGroup: "session_schedules",
+	apiEndpoint: "update",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "scheduleId",
+			flagName: "schedule-id",
+			wireName: "schedule_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "schedule",
+			flagName: "schedule",
+			wireName: "schedule",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "prompt",
+			flagName: "prompt",
+			wireName: "prompt",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "mode",
+			flagName: "mode",
+			wireName: "mode",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "watchCommand",
+			flagName: "watch-command",
+			wireName: "watch_command",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "backgroundModel",
+			flagName: "background-model",
+			wireName: "background_model",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "quietHours",
+			flagName: "quiet-hours",
+			wireName: "quiet_hours",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "endAt",
+			flagName: "end-at",
+			wireName: "end_at",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "status",
+			flagName: "status",
+			wireName: "status",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const sessionsSchedulesUpdateCommand = CommandMake(
+	"update",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		scheduleId: FlagString("schedule-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Schedule ID"),
+		),
+		name: FlagString("name").pipe(FlagWithDescription("Body field name"), FlagOptional),
+		schedule: FlagString("schedule").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field schedule (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		prompt: FlagString("prompt").pipe(FlagWithDescription("Body field prompt"), FlagOptional),
+		mode: FlagLiterals("mode", ["continue", "alongside", "fresh"]).pipe(
+			FlagWithDescription("Body field mode"),
+			FlagOptional,
+		),
+		watchCommand: FlagString("watch-command").pipe(
+			FlagWithDescription("Body field watch_command"),
+			FlagOptional,
+		),
+		backgroundModel: FlagString("background-model").pipe(
+			FlagWithDescription("Body field background_model"),
+			FlagOptional,
+		),
+		quietHours: FlagString("quiet-hours").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field quiet_hours (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		endAt: FlagString("end-at").pipe(FlagWithDescription("Body field end_at"), FlagOptional),
+		status: FlagLiterals("status", ["active", "paused"]).pipe(
+			FlagWithDescription("Body field status"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsSchedulesUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Pause, resume, or edit a routine attached to a session. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
@@ -9282,8 +6626,8 @@ const webhooksCreateCommand = CommandMake(
 	CommandWithExamples([
 		{
 			command:
-				'checkfu webhooks create --url "https://hooks.example.com/checkfu" --event-types \'["session.status_idled","automation_run.failed"]\'',
-			description: "Create a webhook subscribed to session and automation events",
+				'checkfu webhooks create --url "https://hooks.example.com/checkfu" --event-types \'["session.status_idled","session.schedule_fired"]\'',
+			description: "Create a webhook subscribed to session and schedule events",
 		},
 	]),
 )
@@ -10130,14 +7474,10 @@ export const buildGeneratedResourceCommands = <
 	const ArtifactsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ArtifactsVersionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AuditExtras extends ReadonlyArray<Command.Any> = readonly [],
-	const AutomationRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
-	const AutomationsExtras extends ReadonlyArray<Command.Any> = readonly [],
-	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const ChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
-	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
-	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -10146,6 +7486,7 @@ export const buildGeneratedResourceCommands = <
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsSchedulesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsUsageExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsUsageRequestsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const UsageExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -10161,14 +7502,10 @@ export const buildGeneratedResourceCommands = <
 	readonly artifacts?: ArtifactsExtras
 	readonly "artifacts:versions"?: ArtifactsVersionsExtras
 	readonly audit?: AuditExtras
-	readonly "automation-runs"?: AutomationRunsExtras
-	readonly automations?: AutomationsExtras
-	readonly "automations:runs"?: AutomationsRunsExtras
 	readonly budgets?: BudgetsExtras
+	readonly channels?: ChannelsExtras
 	readonly environments?: EnvironmentsExtras
 	readonly files?: FilesExtras
-	readonly "inbound-bindings"?: InboundBindingsExtras
-	readonly "inbound-channels"?: InboundChannelsExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
 	readonly models?: ModelsExtras
@@ -10177,6 +7514,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:events"?: SessionsEventsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
+	readonly "sessions:schedules"?: SessionsSchedulesExtras
 	readonly "sessions:usage"?: SessionsUsageExtras
 	readonly "sessions:usage:requests"?: SessionsUsageRequestsExtras
 	readonly usage?: UsageExtras
@@ -10245,61 +7583,6 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["audit"] ?? ([] as const)),
 			]),
 		),
-		CommandMake("automation-runs").pipe(
-			CommandWithDescription("Manage automation-runs"),
-			CommandWithSubcommands([
-				automationRunsCancelCommand,
-				automationRunsDeleteDeliveryCommand,
-				automationRunsDeliveryCommand,
-				automationRunsLabelDecisionCommand,
-				automationRunsListCommand,
-				automationRunsRecoverCommand,
-				automationRunsRerunCommand,
-				automationRunsResolveApprovalCommand,
-				automationRunsResumeCommand,
-				automationRunsRetrieveCommand,
-				automationRunsSignalTokenCommand,
-				automationRunsStepOutputCommand,
-				...(extras?.["automation-runs"] ?? ([] as const)),
-			]),
-		),
-		CommandMake("automations").pipe(
-			CommandWithDescription("Manage automations"),
-			CommandWithSubcommands([
-				automationsArchiveCommand,
-				automationsCalibrationCommand,
-				automationsClearDecisionLabelsCommand,
-				automationsCreateCommand,
-				automationsDiscardDraftCommand,
-				automationsListCommand,
-				automationsPauseCommand,
-				automationsPublishDraftCommand,
-				automationsResetStateCommand,
-				automationsRestoreDraftCommand,
-				automationsRetrieveCommand,
-				automationsRetrieveDraftCommand,
-				automationsRetrieveSampleCommand,
-				automationsRetrieveStateCommand,
-				automationsRetrieveVersionCommand,
-				automationsRunCommand,
-				automationsRunWithInputCommand,
-				automationsSaveDraftCommand,
-				automationsTestCommand,
-				automationsTestToolsCommand,
-				automationsUnpauseCommand,
-				automationsUpdateCommand,
-				automationsUpdateSampleCommand,
-				...(extras?.["automations"] ?? ([] as const)),
-			]),
-		),
-		CommandMake("automations:runs").pipe(
-			CommandWithDescription("Manage automations:runs"),
-			CommandWithSubcommands([
-				automationsRunsListCommand,
-				automationsRunsRetrieveCommand,
-				...(extras?.["automations:runs"] ?? ([] as const)),
-			]),
-		),
 		CommandMake("budgets").pipe(
 			CommandWithDescription("Manage budgets"),
 			CommandWithSubcommands([
@@ -10311,6 +7594,17 @@ export const buildGeneratedResourceCommands = <
 				budgetsRetrieveCommand,
 				budgetsUpdateCommand,
 				...(extras?.["budgets"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("channels").pipe(
+			CommandWithDescription("Manage channels"),
+			CommandWithSubcommands([
+				channelsCreateCommand,
+				channelsDeleteCommand,
+				channelsListCommand,
+				channelsRetrieveCommand,
+				channelsUpdateCommand,
+				...(extras?.["channels"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("environments").pipe(
@@ -10334,36 +7628,6 @@ export const buildGeneratedResourceCommands = <
 				filesListCommand,
 				filesRetrieveCommand,
 				...(extras?.["files"] ?? ([] as const)),
-			]),
-		),
-		CommandMake("inbound-bindings").pipe(
-			CommandWithDescription("Manage inbound-bindings"),
-			CommandWithSubcommands([
-				inboundBindingsConfirmCommand,
-				inboundBindingsCreateCommand,
-				inboundBindingsCreateMcpEventSubscriptionCommand,
-				inboundBindingsDiscoverMcpEventsCommand,
-				inboundBindingsListCommand,
-				inboundBindingsListMcpEventProfilesCommand,
-				inboundBindingsListMcpEventSubscriptionsCommand,
-				inboundBindingsRegisterSubscriptionCommand,
-				inboundBindingsRetrieveCommand,
-				inboundBindingsRetrieveMcpEventSubscriptionCommand,
-				inboundBindingsRevokeCommand,
-				inboundBindingsRevokeMcpEventSubscriptionCommand,
-				inboundBindingsSetSigningSecretCommand,
-				inboundBindingsSetupCommand,
-				inboundBindingsUpdateCommand,
-				...(extras?.["inbound-bindings"] ?? ([] as const)),
-			]),
-		),
-		CommandMake("inbound-channels").pipe(
-			CommandWithDescription("Manage inbound-channels"),
-			CommandWithSubcommands([
-				inboundChannelsCreateCommand,
-				inboundChannelsRetrieveCommand,
-				inboundChannelsRevokeCommand,
-				...(extras?.["inbound-channels"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("memory-stores").pipe(
@@ -10450,6 +7714,18 @@ export const buildGeneratedResourceCommands = <
 				sessionsResourcesRetrieveCommand,
 				sessionsResourcesUpdateCommand,
 				...(extras?.["sessions:resources"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:schedules").pipe(
+			CommandWithDescription("Manage sessions:schedules"),
+			CommandWithSubcommands([
+				sessionsSchedulesCreateCommand,
+				sessionsSchedulesDeleteCommand,
+				sessionsSchedulesListCommand,
+				sessionsSchedulesRetrieveCommand,
+				sessionsSchedulesTriggerCommand,
+				sessionsSchedulesUpdateCommand,
+				...(extras?.["sessions:schedules"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("sessions:usage").pipe(

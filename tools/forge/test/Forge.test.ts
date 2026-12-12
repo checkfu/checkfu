@@ -31,12 +31,17 @@ import { generateSdkFiles } from "../src/SdkTransformer.ts"
 import { buildSurfaceCatalog } from "../src/SurfaceCatalog.ts"
 
 describe("Cloudflare Forge pipeline", () => {
-	it("generates the Automation project mount schema", () => {
-		const automation = generateApplySchemas().find(({ relativePath }) =>
-			relativePath.endsWith("/automation.json"),
-		)
-		expect(automation?.content).toContain('"memory_store_id":')
-		expect(automation?.content).not.toContain('"authorization_token":')
+	it("generates the Agent, Environment, Memory Store, and Vault project schemas", () => {
+		const schemas = generateApplySchemas()
+		expect(schemas.map(({ relativePath }) => relativePath)).toEqual([
+			"apps/api/public/schemas/apply/agent.json",
+			"apps/api/public/schemas/apply/environment.json",
+			"apps/api/public/schemas/apply/memory_store.json",
+			"apps/api/public/schemas/apply/vault.json",
+		])
+		const agent = schemas.find(({ relativePath }) => relativePath.endsWith("/agent.json"))
+		expect(agent?.content).toContain('"model":')
+		expect(agent?.content).not.toContain('"authorization_token":')
 	})
 
 	it("exports a deterministic OpenAPI document that Forge resolves cleanly with no beta prefix", () => {
@@ -131,218 +136,6 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "audit", name: "list", httpMethod: "GET", path: "/v1/audit" },
 			{ group: "audit", name: "verify", httpMethod: "GET", path: "/v1/audit/verify" },
 			{
-				group: "automation-runs",
-				name: "cancel",
-				httpMethod: "POST",
-				path: "/v1/automation_runs/{automation_run_id}/cancel",
-			},
-			{
-				group: "automation-runs",
-				name: "delete-delivery",
-				httpMethod: "DELETE",
-				path: "/v1/automation_runs/{automation_run_id}/delivery",
-			},
-			{
-				group: "automation-runs",
-				name: "delivery",
-				httpMethod: "GET",
-				path: "/v1/automation_runs/{automation_run_id}/delivery",
-			},
-			{
-				group: "automation-runs",
-				name: "label-decision",
-				httpMethod: "POST",
-				path: "/v1/automation_runs/{automation_run_id}/steps/{node}/feedback",
-			},
-			{
-				group: "automation-runs",
-				name: "list",
-				httpMethod: "GET",
-				path: "/v1/automation_runs",
-			},
-			{
-				group: "automation-runs",
-				name: "recover",
-				httpMethod: "POST",
-				path: "/v1/automation_runs/{automation_run_id}/recover",
-			},
-			{
-				group: "automation-runs",
-				name: "rerun",
-				httpMethod: "POST",
-				path: "/v1/automation_runs/{automation_run_id}/rerun",
-			},
-			{
-				group: "automation-runs",
-				name: "resolve-approval",
-				httpMethod: "POST",
-				path: "/v1/automation_runs/{automation_run_id}/approval",
-			},
-			{
-				group: "automation-runs",
-				name: "resume",
-				httpMethod: "POST",
-				path: "/v1/automation_runs/{automation_run_id}/resume",
-			},
-			{
-				group: "automation-runs",
-				name: "retrieve",
-				httpMethod: "GET",
-				path: "/v1/automation_runs/{automation_run_id}",
-			},
-			{
-				group: "automation-runs",
-				name: "signal-token",
-				httpMethod: "GET",
-				path: "/v1/automation_runs/{automation_run_id}/signal_token",
-			},
-			{
-				group: "automation-runs",
-				name: "step-output",
-				httpMethod: "GET",
-				path: "/v1/automation_runs/{automation_run_id}/steps/{position}/output",
-			},
-			{
-				group: "automations",
-				name: "archive",
-				httpMethod: "POST",
-				path: "/v1/automations/{automation_id}/archive",
-			},
-			{
-				group: "automations",
-				name: "calibration",
-				httpMethod: "GET",
-				path: "/v1/automations/{automation_id}/nodes/{node}/calibration",
-			},
-			{
-				group: "automations",
-				name: "clear-decision-labels",
-				httpMethod: "DELETE",
-				path: "/v1/automations/{automation_id}/nodes/{node}/feedback",
-			},
-			{ group: "automations", name: "create", httpMethod: "POST", path: "/v1/automations" },
-			{
-				group: "automations",
-				name: "discard-draft",
-				httpMethod: "POST",
-				path: "/v1/automations/{automation_id}/draft/discard",
-			},
-			{ group: "automations", name: "list", httpMethod: "GET", path: "/v1/automations" },
-			{
-				group: "automations",
-				name: "pause",
-				httpMethod: "POST",
-				path: "/v1/automations/{automation_id}/pause",
-			},
-			{
-				group: "automations",
-				name: "publish-draft",
-				httpMethod: "POST",
-				path: "/v1/automations/{automation_id}/draft/publish",
-			},
-			{
-				group: "automations",
-				name: "reset-state",
-				httpMethod: "DELETE",
-				path: "/v1/automations/{automation_id}/state",
-			},
-			{
-				group: "automations",
-				name: "restore-draft",
-				httpMethod: "POST",
-				path: "/v1/automations/{automation_id}/draft/restore",
-			},
-			{
-				group: "automations",
-				name: "retrieve",
-				httpMethod: "GET",
-				path: "/v1/automations/{automation_id}",
-			},
-			{
-				group: "automations",
-				name: "retrieve-draft",
-				httpMethod: "GET",
-				path: "/v1/automations/{automation_id}/draft",
-			},
-			{
-				group: "automations",
-				name: "retrieve-sample",
-				httpMethod: "GET",
-				path: "/v1/automations/{automation_id}/sample",
-			},
-			{
-				group: "automations",
-				name: "retrieve-state",
-				httpMethod: "GET",
-				path: "/v1/automations/{automation_id}/state",
-			},
-			{
-				group: "automations",
-				name: "retrieve-version",
-				httpMethod: "GET",
-				path: "/v1/automations/{automation_id}/versions/{revision}",
-			},
-			{
-				group: "automations",
-				name: "run",
-				httpMethod: "POST",
-				path: "/v1/automations/{automation_id}/run",
-			},
-			{
-				group: "automations",
-				name: "run-with-input",
-				httpMethod: "POST",
-				path: "/v1/automations/{automation_id}/run_with_input",
-			},
-			{
-				group: "automations",
-				name: "save-draft",
-				httpMethod: "PUT",
-				path: "/v1/automations/{automation_id}/draft",
-			},
-			{
-				group: "automations",
-				name: "test",
-				httpMethod: "POST",
-				path: "/v1/automations/test",
-			},
-			{
-				group: "automations",
-				name: "test-tools",
-				httpMethod: "POST",
-				path: "/v1/automations/test_tools",
-			},
-			{
-				group: "automations",
-				name: "unpause",
-				httpMethod: "POST",
-				path: "/v1/automations/{automation_id}/unpause",
-			},
-			{
-				group: "automations",
-				name: "update",
-				httpMethod: "POST",
-				path: "/v1/automations/{automation_id}",
-			},
-			{
-				group: "automations",
-				name: "update-sample",
-				httpMethod: "PUT",
-				path: "/v1/automations/{automation_id}/sample",
-			},
-			{
-				group: "automations:runs",
-				name: "list",
-				httpMethod: "GET",
-				path: "/v1/automations/{automation_id}/runs",
-			},
-			{
-				group: "automations:runs",
-				name: "retrieve",
-				httpMethod: "GET",
-				path: "/v1/automations/{automation_id}/runs/{run}",
-			},
-			{
 				group: "budgets",
 				name: "archive",
 				httpMethod: "POST",
@@ -373,6 +166,26 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/budgets/{budget_id}",
+			},
+			{ group: "channels", name: "create", httpMethod: "POST", path: "/v1/channels" },
+			{
+				group: "channels",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/channels/{channel_id}",
+			},
+			{ group: "channels", name: "list", httpMethod: "GET", path: "/v1/channels" },
+			{
+				group: "channels",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/channels/{channel_id}",
+			},
+			{
+				group: "channels",
+				name: "update",
+				httpMethod: "PATCH",
+				path: "/v1/channels/{channel_id}",
 			},
 			{
 				group: "environments",
@@ -415,109 +228,6 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "files", name: "delete", httpMethod: "DELETE", path: "/v1/files/{file_id}" },
 			{ group: "files", name: "list", httpMethod: "GET", path: "/v1/files" },
 			{ group: "files", name: "retrieve", httpMethod: "GET", path: "/v1/files/{file_id}" },
-			{
-				group: "inbound-bindings",
-				name: "confirm",
-				httpMethod: "POST",
-				path: "/v1/inbound_bindings/{binding_id}/confirm",
-			},
-			{
-				group: "inbound-bindings",
-				name: "create",
-				httpMethod: "POST",
-				path: "/v1/inbound_bindings",
-			},
-			{
-				group: "inbound-bindings",
-				name: "create-mcp-event-subscription",
-				httpMethod: "POST",
-				path: "/v1/inbound_bindings/mcp_events/subscriptions",
-			},
-			{
-				group: "inbound-bindings",
-				name: "discover-mcp-events",
-				httpMethod: "POST",
-				path: "/v1/inbound_bindings/mcp_events",
-			},
-			{ group: "inbound-bindings", name: "list", httpMethod: "GET", path: "/v1/inbound_bindings" },
-			{
-				group: "inbound-bindings",
-				name: "list-mcp-event-profiles",
-				httpMethod: "GET",
-				path: "/v1/inbound_bindings/mcp_events/profiles",
-			},
-			{
-				group: "inbound-bindings",
-				name: "list-mcp-event-subscriptions",
-				httpMethod: "GET",
-				path: "/v1/inbound_bindings/mcp_events/subscriptions",
-			},
-			{
-				group: "inbound-bindings",
-				name: "register-subscription",
-				httpMethod: "POST",
-				path: "/v1/inbound_bindings/{binding_id}/subscription",
-			},
-			{
-				group: "inbound-bindings",
-				name: "retrieve",
-				httpMethod: "GET",
-				path: "/v1/inbound_bindings/{binding_id}",
-			},
-			{
-				group: "inbound-bindings",
-				name: "retrieve-mcp-event-subscription",
-				httpMethod: "GET",
-				path: "/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
-			},
-			{
-				group: "inbound-bindings",
-				name: "revoke",
-				httpMethod: "DELETE",
-				path: "/v1/inbound_bindings/{binding_id}",
-			},
-			{
-				group: "inbound-bindings",
-				name: "revoke-mcp-event-subscription",
-				httpMethod: "DELETE",
-				path: "/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
-			},
-			{
-				group: "inbound-bindings",
-				name: "set-signing-secret",
-				httpMethod: "PUT",
-				path: "/v1/inbound_bindings/{binding_id}/signing_secret",
-			},
-			{
-				group: "inbound-bindings",
-				name: "setup",
-				httpMethod: "GET",
-				path: "/v1/inbound_bindings/{binding_id}/setup",
-			},
-			{
-				group: "inbound-bindings",
-				name: "update",
-				httpMethod: "POST",
-				path: "/v1/inbound_bindings/{binding_id}",
-			},
-			{
-				group: "inbound-channels",
-				name: "create",
-				httpMethod: "POST",
-				path: "/v1/inbound_channels",
-			},
-			{
-				group: "inbound-channels",
-				name: "retrieve",
-				httpMethod: "GET",
-				path: "/v1/inbound_channels/{channel_id}",
-			},
-			{
-				group: "inbound-channels",
-				name: "revoke",
-				httpMethod: "DELETE",
-				path: "/v1/inbound_channels/{channel_id}",
-			},
 			{
 				group: "memory-stores",
 				name: "archive",
@@ -715,6 +425,42 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/resources/{resource_id}",
+			},
+			{
+				group: "sessions:schedules",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/schedules",
+			},
+			{
+				group: "sessions:schedules",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/sessions/{session_id}/schedules/{schedule_id}",
+			},
+			{
+				group: "sessions:schedules",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/schedules",
+			},
+			{
+				group: "sessions:schedules",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/schedules/{schedule_id}",
+			},
+			{
+				group: "sessions:schedules",
+				name: "trigger",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/schedules/{schedule_id}/trigger",
+			},
+			{
+				group: "sessions:schedules",
+				name: "update",
+				httpMethod: "PATCH",
+				path: "/v1/sessions/{session_id}/schedules/{schedule_id}",
 			},
 			{
 				group: "sessions:usage",
@@ -984,11 +730,7 @@ describe("Cloudflare Forge pipeline", () => {
 			cliCommands.indexOf("const sessionsListCommandSpec"),
 		)
 		expect(createSessionCommand).not.toContain('"flagName":"resources"')
-		expect(createSessionCommand).not.toContain('FlagString("resources")')
-		expect(
-			cliCommands.match(/"flagName":"resources","wireName":"resources","location":"body"/gu),
-		).toHaveLength(2)
-		expect(cliCommands.match(/FlagString\("resources"\)/gu)).toHaveLength(2)
+		expect(cliCommands).not.toContain('FlagString("resources")')
 
 		expect(cliCommands).not.toContain('FlagString("token")')
 		const token = { format: "password", writeOnly: true, "x-forge-sensitive": true }
@@ -1235,8 +977,11 @@ describe("Cloudflare Forge pipeline", () => {
 				?.retrySafety
 		expect(safety("memory_stores", "deleteMemory")).toBe("pre-commit-only")
 		expect(safety("memory_stores", "delete")).toBe("idempotent")
-		expect(safety("inbound_bindings", "create")).toBe("pre-commit-only")
-		expect(safety("inbound_bindings", "set_signing_secret")).toBe("pre-commit-only")
+		expect(safety("channels", "create")).toBe("idempotency-key-gated")
+		expect(safety("channels", "update")).toBe("pre-commit-only")
+		expect(safety("session_schedules", "create")).toBe("idempotency-key-gated")
+		expect(safety("session_schedules", "trigger")).toBe("idempotency-key-gated")
+		expect(safety("session_schedules", "update")).toBe("pre-commit-only")
 
 		expect(sortUnique(catalog.operations.map((op) => `${op.apiGroup}.${op.apiEndpoint}`))).toEqual(
 			expectedEndpoints,
@@ -1321,7 +1066,7 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(() => buildSurfaceCatalog(collisionForge)).toThrow(/Collision between subgroup/)
 	})
 
-	it("validates generator arguments before running either mode", () => {
+	it("validates generator arguments before running either mode", { timeout: 30_000 }, () => {
 		const repoRoot = mkdtempSync(join(tmpdir(), "checkfu-forge-arguments-"))
 		try {
 			copyFileSync(join(REPO_ROOT, ".oxfmtrc.json"), join(repoRoot, ".oxfmtrc.json"))

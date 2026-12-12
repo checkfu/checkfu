@@ -8,34 +8,16 @@ import { createHash } from "node:crypto"
 import {
 	AgentToolInput,
 	UpdateAgentBody,
-	UpdateAutomationBody,
 	UpdateEnvironmentBody,
 	UpdateMemoryStoreBody,
 	UpdateVaultBody,
 } from "@checkfu/sdk/Api"
-import type { Agent, ApiError, Automation, Environment, Vault } from "@checkfu/sdk/Api"
-import {
-	agentProjectDefinition,
-	automationProjectDefinition,
-	automationSessionDefaults,
-	canonicalProjectJson,
-	savedAutomationDefinition,
-} from "@checkfu/authoring/project"
+import type { Agent, ApiError, Environment, Vault } from "@checkfu/sdk/Api"
+import { agentProjectDefinition, canonicalProjectJson } from "@checkfu/authoring/project"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
-import {
-	AgentId,
-	ArtifactId,
-	AutomationId,
-	DEFAULT_AUTOMATION_GRAPH,
-	EnvironmentId,
-	MemoryStoreId,
-	VaultId,
-} from "@checkfu/sdk/Schemas"
-import type { AutomationNodes, MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
-import * as Cache from "effect/Cache"
-import * as Duration from "effect/Duration"
+import { AgentId, EnvironmentId, MemoryStoreId, VaultId } from "@checkfu/sdk/Schemas"
+import type { MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
-import * as Exit from "effect/Exit"
 import * as Option from "effect/Option"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as Schedule from "effect/Schedule"
@@ -53,7 +35,7 @@ import {
 import type { CliFailure } from "../Errors.ts"
 import type { Definition } from "./Source.ts"
 
-export type Resource = Agent | Environment | Automation | MemoryStoreSnapshot | Vault
+export type Resource = Agent | Environment | MemoryStoreSnapshot | Vault
 
 const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
@@ -147,8 +129,6 @@ export const remoteBody = (resource: Resource) => {
 			return memoryStoreProjectDefinition(resource)
 		case "vault":
 			return vaultProjectDefinition(resource)
-		case "automation":
-			return savedAutomationDefinition(resource)
 	}
 }
 
@@ -185,8 +165,6 @@ export const desiredBody = (
 			return memoryStoreProjectDefinition(definition.body)
 		case "vault":
 			return vaultProjectDefinition(definition.body)
-		case "automation":
-			return automationProjectDefinition(definition.body)
 	}
 }
 
@@ -224,20 +202,7 @@ export const configurationFields = (
 				metadata: {},
 				...body,
 			}
-		: kind === "automation"
-			? {
-					...automationSessionDefaults,
-					...DEFAULT_AUTOMATION_GRAPH,
-					connections: {},
-					platform_triggers: [],
-					polling: null,
-					metadata: {},
-					...body,
-					agent: "agent" in body ? (body.agent ?? null) : null,
-					environment_id: "environment_id" in body ? (body.environment_id ?? null) : null,
-					initial_events: "initial_events" in body ? (body.initial_events ?? null) : null,
-				}
-			: { metadata: {}, ...body }
+		: { metadata: {}, ...body }
 
 export const configurationChanges = (
 	current: Resource,
@@ -282,168 +247,7 @@ export const matchesConfiguration = (current: Resource, desired: Definition): bo
 	Object.keys(configurationChanges(current, desired.body)).length === 0
 
 export const resourceRevision = (resource: Resource): number | undefined =>
-	resource.type === "automation"
-		? resource.revision
-		: "version" in resource
-			? resource.version
-			: undefined
-
-const mountedMemoryStores = (
-	resources:
-		| ReadonlyArray<{ readonly type: string; readonly memory_store_id?: string }>
-		| undefined,
-) =>
-	(resources ?? []).flatMap((mount) =>
-		mount.type === "memory_store" && mount.memory_store_id !== undefined
-			? [mount.memory_store_id]
-			: [],
-	)
-
-export const automationDependencyIds = (body: {
-	readonly agent?: string | { readonly id: string } | null
-	readonly environment_id?: string | null
-	readonly resources?: ReadonlyArray<{ readonly type: string; readonly memory_store_id?: string }>
-	readonly vault_ids?: ReadonlyArray<string>
-	readonly nodes?: AutomationNodes
-	readonly polling?: { readonly credential?: { readonly vault_id: string } } | null
-}) => [
-	...(body.agent === undefined || body.agent === null
-		? []
-		: [typeof body.agent === "string" ? body.agent : body.agent.id]),
-	...(body.environment_id === undefined || body.environment_id === null
-		? []
-		: [body.environment_id]),
-	...(body.vault_ids ?? []),
-	...mountedMemoryStores(body.resources),
-	...(body.polling?.credential === undefined ? [] : [body.polling.credential.vault_id]),
-	...Object.values(body.nodes ?? {}).flatMap((node) => {
-		const action = node.type === "each" ? node.do : node
-		if (action.type === "tool") {
-			return [action.vault_id]
-		}
-		if (action.type === "http" && action.credential !== undefined) {
-			return [action.credential.vault_id]
-		}
-		if (action.type === "code") {
-			return Object.values(action.tools ?? {}).map(({ vault_id }) => vault_id)
-		}
-		switch (action.type) {
-			case "run":
-				return [action.automation_id]
-			case "parallel":
-				return Object.values(action.branches).flatMap((branch) =>
-					"start" in branch ? [] : [branch.automation_id],
-				)
-			case "memory":
-				return [action.memory_store_id]
-			case "file":
-				return action.action === "read" ? [action.file_id] : []
-			case "artifact":
-				return [action.artifact_id]
-			case "sessions":
-				return [action.agent_id]
-			case "message":
-				return [action.session_id]
-			case "agent":
-				return [
-					...(action.agent === undefined ? [] : [action.agent.id]),
-					...(action.environment_id === undefined ? [] : [action.environment_id]),
-					...(action.vault_ids ?? []),
-					...mountedMemoryStores(action.resources),
-					...(action.criteria?.source === undefined ? [] : [action.criteria.source.artifact_id]),
-				]
-			case "approve":
-			case "decide":
-			case "end":
-			case "http":
-			case "if":
-			case "wait":
-			default:
-				return []
-		}
-	}),
-]
-
-export const makeAutomationAgentPinResolver = (api: CheckfuClient["api"], capacity: number) =>
-	Effect.gen(function* () {
-		const pins = yield* Cache.makeWith(
-			(agent: string) =>
-				api.agents.get({ params: { agent_id: AgentId.make(agent) }, query: {} }).pipe(
-					Effect.mapBoth({
-						onSuccess: ({ id, version }) => ({ id, version }),
-						onFailure: formatClientError,
-					}),
-				),
-			{
-				capacity,
-				timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
-			},
-		)
-		return (definition: Definition) => {
-			if (definition.kind !== "automation" || typeof definition.body.agent !== "string") {
-				return Effect.succeed(definition)
-			}
-			return Cache.get(pins, definition.body.agent).pipe(
-				Effect.map((pin): Definition => ({
-					...definition,
-					body: { ...definition.body, agent: { type: "agent", ...pin } },
-				})),
-			)
-		}
-	})
-
-export const invalidAutomationSkill = (
-	api: CheckfuClient["api"],
-	definition: Extract<Definition, { kind: "automation" }>,
-) =>
-	Effect.gen(function* () {
-		for (const resource of definition.body.resources ?? []) {
-			if (resource.type !== "skill") {
-				continue
-			}
-			const { artifact_id, version } = resource
-			const inspection = yield* api.artifacts
-				.inspectSkill({
-					params: { artifact_id: ArtifactId.make(artifact_id) },
-					query: version === undefined ? {} : { version },
-				})
-				.pipe(
-					Effect.catch((error) =>
-						isApiErrorEnvelope(error) && error.error.type === "not_found_error"
-							? Effect.succeed(error.error.message)
-							: Effect.fail(formatClientError(error)),
-					),
-				)
-			if (typeof inspection === "string") {
-				return inspection
-			}
-			if (!inspection.ok) {
-				return `Artifact ${artifact_id} version ${inspection.version} cannot be mounted as a Skill because ${inspection.message}.`
-			}
-		}
-		return undefined
-	})
-
-export const listLiveAutomations = (api: CheckfuClient["api"]) =>
-	Effect.gen(function* () {
-		const live: Array<Automation> = []
-		const seen = new Set<string>()
-		let token: string | undefined
-		for (;;) {
-			const query = { limit: 100, ...(token === undefined ? {} : { page: token }) }
-			const page = yield* api.automations.list({ query }).pipe(Effect.mapError(formatClientError))
-			live.push(...page.data.filter(({ archived_at }) => archived_at === null))
-			const next: string | null = page.next_page
-			if (next === null) {
-				return live
-			}
-			if (seen.has(next)) {
-				return yield* networkFailure("The API returned a repeated automation page token.")
-			}
-			seen.add(next)
-			token = next
-		}
-	})
+	"version" in resource ? resource.version : undefined
 
 type ClientError = ApiError | HttpClientError.HttpClientError | Schema.SchemaError
 
@@ -461,8 +265,6 @@ const retrieve = (
 			return api.memory_stores.get({ params: { memory_store_id: MemoryStoreId.make(id) } })
 		case "vault":
 			return api.vaults.get({ params: { vault_id: VaultId.make(id) } })
-		case "automation":
-			return api.automations.get({ params: { automation_id: AutomationId.make(id) } })
 	}
 }
 
@@ -529,8 +331,6 @@ export const createResource = (
 			return api.memory_stores.create({ headers, payload: definition.body })
 		case "vault":
 			return api.vaults.create({ headers, payload: definition.body })
-		case "automation":
-			return api.automations.create({ headers, payload: definition.body })
 	}
 }
 
@@ -629,34 +429,6 @@ export const updateResource = (
 				Effect.mapError(formatClientError),
 			)
 		}
-		case "automation": {
-			const graph =
-				definition.kind !== "automation" ||
-				(changes.start === undefined && changes.nodes === undefined)
-					? {}
-					: {
-							start: definition.body.start ?? DEFAULT_AUTOMATION_GRAPH.start,
-							nodes: definition.body.nodes ?? DEFAULT_AUTOMATION_GRAPH.nodes,
-						}
-			return Schema.decodeEffect(UpdateAutomationBody)({
-				...changes,
-				...(changes.metadata === undefined
-					? {}
-					: {
-							metadata: projectMetadataPatch(
-								current.metadata,
-								definition.kind === "automation" ? definition.body.metadata : undefined,
-							),
-						}),
-				...graph,
-				revision: current.revision,
-			}).pipe(
-				Effect.flatMap((payload) =>
-					api.automations.update({ params: { automation_id: current.id }, payload }),
-				),
-				Effect.mapError(formatClientError),
-			)
-		}
 	}
 }
 
@@ -691,13 +463,6 @@ export const archiveResource = (
 				.archive({
 					params: { vault_id: current.id },
 					query: { configuration_sha256: fingerprint(remoteBody(current)) },
-				})
-				.pipe(Effect.mapError(formatClientError))
-		case "automation":
-			return api.automations
-				.archive({
-					params: { automation_id: current.id },
-					query: { revision: current.revision },
 				})
 				.pipe(Effect.mapError(formatClientError))
 	}

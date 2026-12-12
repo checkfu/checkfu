@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 import * as codec from "@checkfu/authoring/document"
 import { connectors } from "@checkfu/integrations/connectors"
-import { SESSION_AUTOMATION_MCP_SERVER } from "@checkfu/sdk/AgentInput"
-import type { JsonAgent, JsonAutomation, JsonSession } from "@checkfu/sdk/client"
+import type { JsonAgent, JsonSession } from "@checkfu/sdk/client"
 import { UiSchema } from "effect/ui"
 import { BrowserHost, Html } from "effect/ui/html"
 import { waitFor, within } from "@testing-library/dom"
@@ -101,29 +100,6 @@ const permissions = (container: HTMLElement): ReadonlyArray<string> =>
 	permissionFields(container).map((select) => select.value)
 
 afterEach(() => vi.unstubAllGlobals())
-
-it("enables Session follow-ups with the reserved MCP connector and default approval", async () => {
-	const form = await open()
-	try {
-		expect(bodyOf(form.held.draft).mcp_servers).toEqual(agent.mcp_servers)
-		await click(button(form.container, "Add server"))
-		await waitFor(() => expect(names(form.container)).toHaveLength(2))
-		const field = within(form.container).getByRole<HTMLSelectElement>("combobox", {
-			name: "Connector",
-		})
-		await choose(field, SESSION_AUTOMATION_MCP_SERVER.name)
-		expect(bodyOf(form.held.draft).mcp_servers).toEqual([
-			...agent.mcp_servers,
-			{ type: "url", ...SESSION_AUTOMATION_MCP_SERVER },
-		])
-		expect(permissions(form.container)).toEqual(["always_allow", ""])
-		await waitFor(() =>
-			expect(within(form.container).getByText(/needs no Vault credential/u)).toBeDefined(),
-		)
-	} finally {
-		await form.unmount()
-	}
-})
 
 const validInputSchemaText = `{
   "type": "object",
@@ -372,36 +348,6 @@ describe("agent revision navigation", () => {
 		updated_at: AT,
 		archived_at: null,
 	}
-	const automation: JsonAutomation = {
-		id: "auto_1",
-		type: "automation",
-		metadata: {},
-		start: "agent",
-		nodes: { agent: { type: "agent" } },
-		name: "Morning report",
-		description: null,
-		agent: { id: revision.id, version: revision.version },
-		environment_id: "env_1",
-		initial_events: [
-			{ type: "user.message", content: [{ type: "text", text: "Write the report." }] },
-		],
-		schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
-		status: "active",
-		pause_reason: null,
-		resources: [],
-		vault_ids: [],
-		mcp_server_credentials: [],
-		machine_credentials: [],
-		custom_tools: "refuse" as const,
-		approvals: "refuse" as const,
-		run_count: 0,
-		revision: 1,
-		upcoming_runs_at: [],
-		last_run_at: null,
-		created_at: AT,
-		updated_at: AT,
-		archived_at: null,
-	}
 
 	const openRoute = async (
 		initialPath: string,
@@ -427,10 +373,7 @@ describe("agent revision navigation", () => {
 				case `/v1/sessions/${session.id}`:
 					return { body: session }
 				case `/v1/sessions/${session.id}/events`:
-				case `/v1/automations/${automation.id}/runs`:
 					return { body: { data: [], next_page: null } }
-				case `/v1/automations/${automation.id}`:
-					return { body: automation }
 				case `${agentApiPath}/versions`:
 					return { body: { data: [current, ...history], next_page: null } }
 				case `${agentApiPath}/archive`:
@@ -441,7 +384,7 @@ describe("agent revision navigation", () => {
 								type: "conflict_error",
 								message:
 									url.searchParams.get("version") === String(current.version)
-										? "An active automation uses this agent."
+										? "This agent is still in use."
 										: "Agent changed.",
 							},
 						},
@@ -575,7 +518,7 @@ describe("agent revision navigation", () => {
 		expect(view.archives()).toEqual([`${agentApiPath}/archive?version=2`])
 		await click(button(view.container, "Archive"))
 		await click(await view.findByRole("button", { name: "Archive agent" }, routeRenderWait))
-		await view.findByText("An active automation uses this agent.", undefined, routeRenderWait)
+		await view.findByText("This agent is still in use.", undefined, routeRenderWait)
 		expect(view.archives()).toEqual([
 			`${agentApiPath}/archive?version=2`,
 			`${agentApiPath}/archive?version=3`,
@@ -586,18 +529,11 @@ describe("agent revision navigation", () => {
 	it.each([
 		{ path: "/sessions", name: `${revision.name} v${revision.version}` },
 		{ path: `/sessions/${session.id}`, name: `${revision.name} v${revision.version}` },
-		{ path: `/automations/${automation.id}`, name: revision.name },
 	])("opens the pinned revision from $path", async ({ path, name }) => {
-		const fromAutomation = path.startsWith("/automations/")
-		const view = await openRoute(path, fromAutomation ? { ...head, name: "Current triage" } : head)
+		const view = await openRoute(path, head)
 		const link = await view.findByRole("link", { name }, routeRenderWait)
 		const pinnedRead = `${agentApiPath}?version=1`
 		expect(link.getAttribute("href")).toBe(`${agentPath}?version=1`)
-		if (fromAutomation) {
-			await waitFor(() =>
-				expect(view.agentRequests()).toEqual(expect.arrayContaining([agentApiPath, pinnedRead])),
-			)
-		}
 		const initialReads = view.agentRequests().length
 		await view.followLink(link)
 		await view.findByText("historical-model", undefined, routeRenderWait)

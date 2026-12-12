@@ -22,11 +22,11 @@ import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
 import {
 	AgentResource,
-	AutomationRunResource,
 	CreateSessionBody,
 	RequestValidation,
-	SessionResource,
 	SessionEventPreview,
+	SessionResource,
+	SessionScheduleTriggerResponse,
 	SessionStatusRunningEvent,
 } from "../src/Api.ts"
 import {
@@ -34,12 +34,7 @@ import {
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 } from "../src/Limits.ts"
-import {
-	ArtifactId,
-	AutomationId,
-	MAX_SESSION_INITIAL_EVENTS,
-	isSinglePathSegment,
-} from "../src/Schemas.ts"
+import { ArtifactId, MAX_SESSION_INITIAL_EVENTS, isSinglePathSegment } from "../src/Schemas.ts"
 import { INTERNAL_EFFECT_RUNTIME } from "../src/Client.ts"
 import {
 	executePaginatedPromise,
@@ -225,21 +220,21 @@ describe("stable JSON retry", () => {
 			const firstRequest = Promise.withResolvers<void>()
 			const retry = Promise.withResolvers<void>()
 			const original = {
-				type: "webhook" as const,
-				automation_id: AutomationId.make("aut_original"),
+				name: "Original key",
 			}
 			const draft = { ...original }
-			const editedId = AutomationId.make("aut_edited")
+			const editedName = "Edited key"
 			const writes: Array<{ readonly body: string; readonly key: string | null }> = []
-			const id = "inb_000000000000000000000001"
+			const id = "key_000000000000000000000001"
 			const receipt = {
-				...original,
 				id,
-				path: `/v1/incoming/${id}`,
-				signing_secret: "fixture",
-				metadata: {},
+				type: "api_key" as const,
+				name: original.name,
+				hint: "ck_test",
+				status: "active" as const,
 				created_at: "2026-01-01T00:00:00.000Z",
-				updated_at: "2026-01-01T00:00:00.000Z",
+				archived_at: null,
+				secret: "ck_fixture_secret",
 			}
 			const fetch: typeof globalThis.fetch = async (input, init) => {
 				const request = toWebRequest(input, init)
@@ -258,7 +253,7 @@ describe("stable JSON retry", () => {
 					)
 				}
 				return jsonResponse(
-					{ ...receipt, automation_id: writes.length === 2 ? original.automation_id : editedId },
+					{ ...receipt, name: writes.length === 2 ? original.name : editedName },
 					201,
 				)
 			}
@@ -267,16 +262,16 @@ describe("stable JSON retry", () => {
 			try {
 				const run =
 					facade === "promise"
-						? () => promise.inboundBindings.create(draft).withResponse()
+						? () => promise.apiKeys.create(draft).withResponse()
 						: () =>
 								Effect.runPromise(
 									Effect.flatMap(CheckfuClient, (client) =>
-										client.inboundBindings.create(draft, { withResponse: true }),
+										client.apiKeys.create(draft, { withResponse: true }),
 									).pipe(Effect.provide(CheckfuClient.layerFetch(options))),
 								)
 				const inFlight = run()
 				await firstRequest.promise
-				draft.automation_id = editedId
+				draft.name = editedName
 				retry.resolve()
 				const expected =
 					facade === "promise"
@@ -284,13 +279,12 @@ describe("stable JSON retry", () => {
 						: {
 								...receipt,
 								created_at: DateTime.makeUnsafe(receipt.created_at),
-								updated_at: DateTime.makeUnsafe(receipt.updated_at),
 							}
 				expect(await inFlight).toMatchObject({ data: expected, status: 201 })
 				expect(writes).toEqual(
 					Array.from({ length: 2 }, () => ({ body: JSON.stringify(original), key: null })),
 				)
-				expect(await run()).toMatchObject({ data: { automation_id: "aut_edited" }, status: 201 })
+				expect(await run()).toMatchObject({ data: { name: editedName }, status: 201 })
 				expect(writes[2]).toEqual({ body: JSON.stringify(draft), key: null })
 			} finally {
 				retry.resolve()
@@ -758,25 +752,21 @@ it("drops an unfinished preview on interrupt or model error and keeps a committe
 })
 
 describe("Resource responses", () => {
-	it("preserves stored branch output availability on a finished run response", () => {
-		const decode = Schema.decodeUnknownSync(AutomationRunResource)
-		const stored = {
-			id: "arun_auto_report_1",
-			type: "automation_run",
-			automation_id: "auto_report",
-			run: 1,
-			status: "succeeded",
-			trigger: { type: "manual" },
-			agent: null,
-			session_id: null,
-			error: null,
-			created_at: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+	it("decodes session schedule trigger outcomes", () => {
+		const decode = Schema.decodeUnknownSync(SessionScheduleTriggerResponse)
+		const base = {
+			id: "sched_daily_check",
+			session_id: "sess_1",
+			watch_hash: null,
+			message_event_id: null,
 		}
-		expect(decode({ ...stored, stored_outputs_available: true })).toMatchObject({
-			stored_outputs_available: true,
+		expect(decode({ ...base, status: "fired", message_event_id: "evt_1" })).toMatchObject({
+			status: "fired",
+			message_event_id: "evt_1",
 		})
-		expect(decode({ ...stored, stored_outputs_available: false })).toMatchObject({
-			stored_outputs_available: false,
+		expect(decode({ ...base, status: "skipped_unchanged", watch_hash: "abc123" })).toMatchObject({
+			status: "skipped_unchanged",
+			watch_hash: "abc123",
 		})
 	})
 
@@ -2608,11 +2598,9 @@ describe("@checkfu/sdk", () => {
 			const internalEndpoints = new Set([
 				"artifacts.getFileContent",
 				"artifacts.uploadBlob",
+				"channel_ingress.receive",
 				"files.content",
 				"files.upload",
-				"inbound_deliveries.challenge",
-				"inbound_deliveries.receive",
-				"inbound_deliveries.receiveResource",
 			])
 			const expectedEndpoints = Object.entries(CheckfuApi.groups)
 				.filter(([group]) => !ungenerated.has(group))

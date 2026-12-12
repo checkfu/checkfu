@@ -31,7 +31,6 @@ import {
 	startPiSessionStack,
 } from "./PiSessionStack.ts"
 import { codingJourney } from "./CodingJourney.ts"
-import { scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
 import { sessionInterruptionJourney } from "./SessionInterruptionJourney.ts"
 
 const reach = (host: string) =>
@@ -512,16 +511,6 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		"fixes and independently executes a mounted coding task, then retains the original outputs after a follow-up",
 		{ timeout: 180_000, tags: ["acceptance"] },
 		async () => codingJourney({ baseUrl, agentId, environmentId, model: fakeOpenAI }),
-	)
-
-	it(
-		"fires a scheduled automation and reuses its saved context in a distinct later run",
-		{
-			timeout: 180_000,
-			tags: ["acceptance"],
-		},
-		async () =>
-			scheduledAutomationJourney({ baseUrl, environmentId, model: fakeOpenAI, workerLogs }),
 	)
 
 	it(

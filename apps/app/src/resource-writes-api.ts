@@ -4,7 +4,6 @@ import type {
 	CreateEnvironmentBody,
 	CreateMemoryStoreBody,
 	UpdateAgentBody,
-	UpdateAutomationBody,
 	UpdateEnvironmentBody,
 } from "@checkfu/sdk/Api"
 import { apiRequest as request } from "./api.ts"
@@ -12,15 +11,6 @@ import { requireArchiveVersion } from "./resource-archive-version.ts"
 
 type BodyOf<Op extends JsonOperationId> =
 	FetchInput<Op> extends { readonly body: infer Body } ? Body : never
-
-export const requireAutomationRevision = (revision: number): number => {
-	if (!Number.isSafeInteger(revision) || revision < 1) {
-		throw new Error(
-			"The API did not return a usable automation revision. Your edits are still here.",
-		)
-	}
-	return revision
-}
 
 export const agentWritesFor = (client: FetchClient) => ({
 	create: (body: CreateAgentBody, idempotencyKey: string) =>
@@ -44,30 +34,6 @@ export const environmentWrites = {
 		request("environments.archive", {
 			path: { environment_id },
 			query: { version: requireArchiveVersion(version) },
-		}),
-}
-
-export const automationWritesFor = (client: FetchClient, signal?: AbortSignal) => {
-	const cancellation = signal === undefined ? {} : { signal }
-	return {
-		retrieve: (automation_id: string) =>
-			client("automations.retrieve", { path: { automation_id }, ...cancellation }),
-		update: async (
-			automation_id: string,
-			body: typeof UpdateAutomationBody.Encoded & { readonly revision: number },
-		) => {
-			requireAutomationRevision(body.revision)
-			return client("automations.update", { path: { automation_id }, body, ...cancellation })
-		},
-	}
-}
-
-export const automationWrites = {
-	...automationWritesFor(request),
-	archive: async (automation_id: string, revision: number) =>
-		request("automations.archive", {
-			path: { automation_id },
-			query: { revision: requireArchiveVersion(revision) },
 		}),
 }
 

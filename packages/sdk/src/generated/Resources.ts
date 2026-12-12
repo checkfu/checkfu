@@ -255,302 +255,6 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"audit", "verify">,
 		EndpointJsonBody<"audit", "verify">
 	>
-	readonly "automationRuns.cancel": OperationShape<
-		EndpointParams<"automations", "cancelRun">,
-		RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
-		RequestBody<"automations", "cancelRun">,
-		EndpointSuccess<"automations", "cancelRun">,
-		EndpointJsonSuccess<"automations", "cancelRun">,
-		EndpointJsonBody<"automations", "cancelRun">
-	>
-	readonly "automationRuns.deleteDelivery": OperationShape<
-		EndpointParams<"automations", "deleteRunDelivery">,
-		EndpointQuery<"automations", "deleteRunDelivery">,
-		RequestBody<"automations", "deleteRunDelivery">,
-		EndpointSuccess<"automations", "deleteRunDelivery">,
-		EndpointJsonSuccess<"automations", "deleteRunDelivery">,
-		EndpointJsonBody<"automations", "deleteRunDelivery">
-	>
-	readonly "automationRuns.delivery": OperationShape<
-		EndpointParams<"automations", "getRunDelivery">,
-		EndpointQuery<"automations", "getRunDelivery">,
-		RequestBody<"automations", "getRunDelivery">,
-		EndpointSuccess<"automations", "getRunDelivery">,
-		EndpointJsonSuccess<"automations", "getRunDelivery">,
-		EndpointJsonBody<"automations", "getRunDelivery">
-	>
-	readonly "automationRuns.labelDecision": OperationShape<
-		EndpointParams<"automations", "labelDecision">,
-		EndpointQuery<"automations", "labelDecision">,
-		RequestBody<"automations", "labelDecision">,
-		EndpointSuccess<"automations", "labelDecision">,
-		EndpointJsonSuccess<"automations", "labelDecision">,
-		EndpointJsonBody<"automations", "labelDecision">
-	>
-	readonly "automationRuns.list": OperationShape<
-		EndpointParams<"automations", "listAutomationRuns">,
-		RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
-		RequestBody<"automations", "listAutomationRuns">,
-		EndpointSuccess<"automations", "listAutomationRuns">,
-		EndpointJsonSuccess<"automations", "listAutomationRuns">,
-		EndpointJsonBody<"automations", "listAutomationRuns">
-	>
-	readonly "automationRuns.recover": OperationShape<
-		EndpointParams<"automations", "recoverFailedRun">,
-		EndpointQuery<"automations", "recoverFailedRun">,
-		RequestBody<"automations", "recoverFailedRun">,
-		EndpointSuccess<"automations", "recoverFailedRun">,
-		EndpointJsonSuccess<"automations", "recoverFailedRun">,
-		EndpointJsonBody<"automations", "recoverFailedRun">
-	>
-	readonly "automationRuns.rerun": OperationShape<
-		EndpointParams<"automations", "rerun">,
-		RelaxOptionalProps<EndpointQuery<"automations", "rerun">>,
-		RequestBody<"automations", "rerun">,
-		EndpointSuccess<"automations", "rerun">,
-		EndpointJsonSuccess<"automations", "rerun">,
-		EndpointJsonBody<"automations", "rerun">
-	>
-	readonly "automationRuns.resolveApproval": OperationShape<
-		EndpointParams<"automations", "resolveApproval">,
-		EndpointQuery<"automations", "resolveApproval">,
-		RequestBody<"automations", "resolveApproval">,
-		EndpointSuccess<"automations", "resolveApproval">,
-		EndpointJsonSuccess<"automations", "resolveApproval">,
-		EndpointJsonBody<"automations", "resolveApproval">
-	>
-	readonly "automationRuns.resume": OperationShape<
-		EndpointParams<"automations", "resumeRun">,
-		EndpointQuery<"automations", "resumeRun">,
-		RequestBody<"automations", "resumeRun">,
-		EndpointSuccess<"automations", "resumeRun">,
-		EndpointJsonSuccess<"automations", "resumeRun">,
-		EndpointJsonBody<"automations", "resumeRun">
-	>
-	readonly "automationRuns.retrieve": OperationShape<
-		EndpointParams<"automations", "getRunById">,
-		RelaxOptionalProps<EndpointQuery<"automations", "getRunById">>,
-		RequestBody<"automations", "getRunById">,
-		EndpointSuccess<"automations", "getRunById">,
-		EndpointJsonSuccess<"automations", "getRunById">,
-		EndpointJsonBody<"automations", "getRunById">
-	>
-	readonly "automationRuns.signalToken": OperationShape<
-		EndpointParams<"automations", "getSignalToken">,
-		RelaxOptionalProps<EndpointQuery<"automations", "getSignalToken">>,
-		RequestBody<"automations", "getSignalToken">,
-		EndpointSuccess<"automations", "getSignalToken">,
-		EndpointJsonSuccess<"automations", "getSignalToken">,
-		EndpointJsonBody<"automations", "getSignalToken">
-	>
-	readonly "automationRuns.stepOutput": OperationShape<
-		EndpointParams<"automations", "getStepOutput">,
-		RelaxOptionalProps<EndpointQuery<"automations", "getStepOutput">>,
-		RequestBody<"automations", "getStepOutput">,
-		EndpointSuccess<"automations", "getStepOutput">,
-		EndpointJsonSuccess<"automations", "getStepOutput">,
-		EndpointJsonBody<"automations", "getStepOutput">
-	>
-	readonly "automations.archive": OperationShape<
-		EndpointParams<"automations", "archive">,
-		RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
-		RequestBody<"automations", "archive">,
-		EndpointSuccess<"automations", "archive">,
-		EndpointJsonSuccess<"automations", "archive">,
-		EndpointJsonBody<"automations", "archive">
-	>
-	readonly "automations.calibration": OperationShape<
-		EndpointParams<"automations", "calibrateDecision">,
-		EndpointQuery<"automations", "calibrateDecision">,
-		RequestBody<"automations", "calibrateDecision">,
-		EndpointSuccess<"automations", "calibrateDecision">,
-		EndpointJsonSuccess<"automations", "calibrateDecision">,
-		EndpointJsonBody<"automations", "calibrateDecision">
-	>
-	readonly "automations.clearDecisionLabels": OperationShape<
-		EndpointParams<"automations", "clearDecisionLabels">,
-		EndpointQuery<"automations", "clearDecisionLabels">,
-		RequestBody<"automations", "clearDecisionLabels">,
-		EndpointSuccess<"automations", "clearDecisionLabels">,
-		EndpointJsonSuccess<"automations", "clearDecisionLabels">,
-		EndpointJsonBody<"automations", "clearDecisionLabels">
-	>
-	readonly "automations.create": OperationShape<
-		EndpointParams<"automations", "create">,
-		EndpointQuery<"automations", "create">,
-		RequestBody<"automations", "create">,
-		EndpointSuccess<"automations", "create">,
-		EndpointJsonSuccess<"automations", "create">,
-		EndpointJsonBody<"automations", "create">
-	>
-	readonly "automations.discardDraft": OperationShape<
-		EndpointParams<"automations", "discardDraft">,
-		EndpointQuery<"automations", "discardDraft">,
-		RequestBody<"automations", "discardDraft">,
-		EndpointSuccess<"automations", "discardDraft">,
-		EndpointJsonSuccess<"automations", "discardDraft">,
-		EndpointJsonBody<"automations", "discardDraft">
-	>
-	readonly "automations.list": OperationShape<
-		EndpointParams<"automations", "list">,
-		RelaxOptionalProps<EndpointQuery<"automations", "list">>,
-		RequestBody<"automations", "list">,
-		EndpointSuccess<"automations", "list">,
-		EndpointJsonSuccess<"automations", "list">,
-		EndpointJsonBody<"automations", "list">
-	>
-	readonly "automations.pause": OperationShape<
-		EndpointParams<"automations", "pause">,
-		EndpointQuery<"automations", "pause">,
-		RequestBody<"automations", "pause">,
-		EndpointSuccess<"automations", "pause">,
-		EndpointJsonSuccess<"automations", "pause">,
-		EndpointJsonBody<"automations", "pause">
-	>
-	readonly "automations.publishDraft": OperationShape<
-		EndpointParams<"automations", "publishDraft">,
-		EndpointQuery<"automations", "publishDraft">,
-		RequestBody<"automations", "publishDraft">,
-		EndpointSuccess<"automations", "publishDraft">,
-		EndpointJsonSuccess<"automations", "publishDraft">,
-		EndpointJsonBody<"automations", "publishDraft">
-	>
-	readonly "automations.resetState": OperationShape<
-		EndpointParams<"automations", "resetState">,
-		EndpointQuery<"automations", "resetState">,
-		RequestBody<"automations", "resetState">,
-		EndpointSuccess<"automations", "resetState">,
-		EndpointJsonSuccess<"automations", "resetState">,
-		EndpointJsonBody<"automations", "resetState">
-	>
-	readonly "automations.restoreDraft": OperationShape<
-		EndpointParams<"automations", "restoreDraft">,
-		EndpointQuery<"automations", "restoreDraft">,
-		RequestBody<"automations", "restoreDraft">,
-		EndpointSuccess<"automations", "restoreDraft">,
-		EndpointJsonSuccess<"automations", "restoreDraft">,
-		EndpointJsonBody<"automations", "restoreDraft">
-	>
-	readonly "automations.retrieve": OperationShape<
-		EndpointParams<"automations", "get">,
-		EndpointQuery<"automations", "get">,
-		RequestBody<"automations", "get">,
-		EndpointSuccess<"automations", "get">,
-		EndpointJsonSuccess<"automations", "get">,
-		EndpointJsonBody<"automations", "get">
-	>
-	readonly "automations.retrieveDraft": OperationShape<
-		EndpointParams<"automations", "retrieveDraft">,
-		EndpointQuery<"automations", "retrieveDraft">,
-		RequestBody<"automations", "retrieveDraft">,
-		EndpointSuccess<"automations", "retrieveDraft">,
-		EndpointJsonSuccess<"automations", "retrieveDraft">,
-		EndpointJsonBody<"automations", "retrieveDraft">
-	>
-	readonly "automations.retrieveSample": OperationShape<
-		EndpointParams<"automations", "retrieveSample">,
-		EndpointQuery<"automations", "retrieveSample">,
-		RequestBody<"automations", "retrieveSample">,
-		EndpointSuccess<"automations", "retrieveSample">,
-		EndpointJsonSuccess<"automations", "retrieveSample">,
-		EndpointJsonBody<"automations", "retrieveSample">
-	>
-	readonly "automations.retrieveState": OperationShape<
-		EndpointParams<"automations", "retrieveState">,
-		EndpointQuery<"automations", "retrieveState">,
-		RequestBody<"automations", "retrieveState">,
-		EndpointSuccess<"automations", "retrieveState">,
-		EndpointJsonSuccess<"automations", "retrieveState">,
-		EndpointJsonBody<"automations", "retrieveState">
-	>
-	readonly "automations.retrieveVersion": OperationShape<
-		EndpointParams<"automations", "getVersion">,
-		EndpointQuery<"automations", "getVersion">,
-		RequestBody<"automations", "getVersion">,
-		EndpointSuccess<"automations", "getVersion">,
-		EndpointJsonSuccess<"automations", "getVersion">,
-		EndpointJsonBody<"automations", "getVersion">
-	>
-	readonly "automations.run": OperationShape<
-		EndpointParams<"automations", "run">,
-		EndpointQuery<"automations", "run">,
-		RequestBody<"automations", "run">,
-		EndpointSuccess<"automations", "run">,
-		EndpointJsonSuccess<"automations", "run">,
-		EndpointJsonBody<"automations", "run">
-	>
-	readonly "automations.runWithInput": OperationShape<
-		EndpointParams<"automations", "runWithInput">,
-		EndpointQuery<"automations", "runWithInput">,
-		RequestBody<"automations", "runWithInput">,
-		EndpointSuccess<"automations", "runWithInput">,
-		EndpointJsonSuccess<"automations", "runWithInput">,
-		EndpointJsonBody<"automations", "runWithInput">
-	>
-	readonly "automations.saveDraft": OperationShape<
-		EndpointParams<"automations", "saveDraft">,
-		EndpointQuery<"automations", "saveDraft">,
-		RequestBody<"automations", "saveDraft">,
-		EndpointSuccess<"automations", "saveDraft">,
-		EndpointJsonSuccess<"automations", "saveDraft">,
-		EndpointJsonBody<"automations", "saveDraft">
-	>
-	readonly "automations.test": OperationShape<
-		EndpointParams<"automations", "testAutomation">,
-		EndpointQuery<"automations", "testAutomation">,
-		RequestBody<"automations", "testAutomation">,
-		EndpointSuccess<"automations", "testAutomation">,
-		EndpointJsonSuccess<"automations", "testAutomation">,
-		EndpointJsonBody<"automations", "testAutomation">
-	>
-	readonly "automations.testTools": OperationShape<
-		EndpointParams<"automations", "testTools">,
-		EndpointQuery<"automations", "testTools">,
-		RequestBody<"automations", "testTools">,
-		EndpointSuccess<"automations", "testTools">,
-		EndpointJsonSuccess<"automations", "testTools">,
-		EndpointJsonBody<"automations", "testTools">
-	>
-	readonly "automations.unpause": OperationShape<
-		EndpointParams<"automations", "unpause">,
-		EndpointQuery<"automations", "unpause">,
-		RequestBody<"automations", "unpause">,
-		EndpointSuccess<"automations", "unpause">,
-		EndpointJsonSuccess<"automations", "unpause">,
-		EndpointJsonBody<"automations", "unpause">
-	>
-	readonly "automations.update": OperationShape<
-		EndpointParams<"automations", "update">,
-		EndpointQuery<"automations", "update">,
-		RequestBody<"automations", "update">,
-		EndpointSuccess<"automations", "update">,
-		EndpointJsonSuccess<"automations", "update">,
-		EndpointJsonBody<"automations", "update">
-	>
-	readonly "automations.updateSample": OperationShape<
-		EndpointParams<"automations", "updateSample">,
-		EndpointQuery<"automations", "updateSample">,
-		RequestBody<"automations", "updateSample">,
-		EndpointSuccess<"automations", "updateSample">,
-		EndpointJsonSuccess<"automations", "updateSample">,
-		EndpointJsonBody<"automations", "updateSample">
-	>
-	readonly "automations.runs.list": OperationShape<
-		EndpointParams<"automations", "listRuns">,
-		RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
-		RequestBody<"automations", "listRuns">,
-		EndpointSuccess<"automations", "listRuns">,
-		EndpointJsonSuccess<"automations", "listRuns">,
-		EndpointJsonBody<"automations", "listRuns">
-	>
-	readonly "automations.runs.retrieve": OperationShape<
-		EndpointParams<"automations", "getRun">,
-		EndpointQuery<"automations", "getRun">,
-		RequestBody<"automations", "getRun">,
-		EndpointSuccess<"automations", "getRun">,
-		EndpointJsonSuccess<"automations", "getRun">,
-		EndpointJsonBody<"automations", "getRun">
-	>
 	readonly "budgets.archive": OperationShape<
 		EndpointParams<"budgets", "archive">,
 		EndpointQuery<"budgets", "archive">,
@@ -606,6 +310,46 @@ export interface CheckfuOperations {
 		EndpointSuccess<"budgets", "update">,
 		EndpointJsonSuccess<"budgets", "update">,
 		EndpointJsonBody<"budgets", "update">
+	>
+	readonly "channels.create": OperationShape<
+		EndpointParams<"channels", "create">,
+		EndpointQuery<"channels", "create">,
+		RequestBody<"channels", "create">,
+		EndpointSuccess<"channels", "create">,
+		EndpointJsonSuccess<"channels", "create">,
+		EndpointJsonBody<"channels", "create">
+	>
+	readonly "channels.delete": OperationShape<
+		EndpointParams<"channels", "delete">,
+		EndpointQuery<"channels", "delete">,
+		RequestBody<"channels", "delete">,
+		EndpointSuccess<"channels", "delete">,
+		EndpointJsonSuccess<"channels", "delete">,
+		EndpointJsonBody<"channels", "delete">
+	>
+	readonly "channels.list": OperationShape<
+		EndpointParams<"channels", "list">,
+		RelaxOptionalProps<EndpointQuery<"channels", "list">>,
+		RequestBody<"channels", "list">,
+		EndpointSuccess<"channels", "list">,
+		EndpointJsonSuccess<"channels", "list">,
+		EndpointJsonBody<"channels", "list">
+	>
+	readonly "channels.retrieve": OperationShape<
+		EndpointParams<"channels", "get">,
+		EndpointQuery<"channels", "get">,
+		RequestBody<"channels", "get">,
+		EndpointSuccess<"channels", "get">,
+		EndpointJsonSuccess<"channels", "get">,
+		EndpointJsonBody<"channels", "get">
+	>
+	readonly "channels.update": OperationShape<
+		EndpointParams<"channels", "update">,
+		EndpointQuery<"channels", "update">,
+		RequestBody<"channels", "update">,
+		EndpointSuccess<"channels", "update">,
+		EndpointJsonSuccess<"channels", "update">,
+		EndpointJsonBody<"channels", "update">
 	>
 	readonly "environments.archive": OperationShape<
 		EndpointParams<"environments", "archive">,
@@ -694,150 +438,6 @@ export interface CheckfuOperations {
 		EndpointSuccess<"files", "get">,
 		EndpointJsonSuccess<"files", "get">,
 		EndpointJsonBody<"files", "get">
-	>
-	readonly "inboundBindings.confirm": OperationShape<
-		EndpointParams<"inbound_bindings", "confirm">,
-		EndpointQuery<"inbound_bindings", "confirm">,
-		RequestBody<"inbound_bindings", "confirm">,
-		EndpointSuccess<"inbound_bindings", "confirm">,
-		EndpointJsonSuccess<"inbound_bindings", "confirm">,
-		EndpointJsonBody<"inbound_bindings", "confirm">
-	>
-	readonly "inboundBindings.create": OperationShape<
-		EndpointParams<"inbound_bindings", "create">,
-		EndpointQuery<"inbound_bindings", "create">,
-		RequestBody<"inbound_bindings", "create">,
-		EndpointSuccess<"inbound_bindings", "create">,
-		EndpointJsonSuccess<"inbound_bindings", "create">,
-		EndpointJsonBody<"inbound_bindings", "create">
-	>
-	readonly "inboundBindings.createMcpEventSubscription": OperationShape<
-		EndpointParams<"inbound_bindings", "create_mcp_event_subscription">,
-		EndpointQuery<"inbound_bindings", "create_mcp_event_subscription">,
-		RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
-		EndpointSuccess<"inbound_bindings", "create_mcp_event_subscription">,
-		EndpointJsonSuccess<"inbound_bindings", "create_mcp_event_subscription">,
-		EndpointJsonBody<"inbound_bindings", "create_mcp_event_subscription">
-	>
-	readonly "inboundBindings.discoverMcpEvents": OperationShape<
-		EndpointParams<"inbound_bindings", "discover_mcp_events">,
-		EndpointQuery<"inbound_bindings", "discover_mcp_events">,
-		RequestBody<"inbound_bindings", "discover_mcp_events">,
-		EndpointSuccess<"inbound_bindings", "discover_mcp_events">,
-		EndpointJsonSuccess<"inbound_bindings", "discover_mcp_events">,
-		EndpointJsonBody<"inbound_bindings", "discover_mcp_events">
-	>
-	readonly "inboundBindings.list": OperationShape<
-		EndpointParams<"inbound_bindings", "list">,
-		RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
-		RequestBody<"inbound_bindings", "list">,
-		EndpointSuccess<"inbound_bindings", "list">,
-		EndpointJsonSuccess<"inbound_bindings", "list">,
-		EndpointJsonBody<"inbound_bindings", "list">
-	>
-	readonly "inboundBindings.listMcpEventProfiles": OperationShape<
-		EndpointParams<"inbound_bindings", "list_mcp_event_profiles">,
-		EndpointQuery<"inbound_bindings", "list_mcp_event_profiles">,
-		RequestBody<"inbound_bindings", "list_mcp_event_profiles">,
-		EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">,
-		EndpointJsonSuccess<"inbound_bindings", "list_mcp_event_profiles">,
-		EndpointJsonBody<"inbound_bindings", "list_mcp_event_profiles">
-	>
-	readonly "inboundBindings.listMcpEventSubscriptions": OperationShape<
-		EndpointParams<"inbound_bindings", "list_mcp_event_subscriptions">,
-		RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
-		RequestBody<"inbound_bindings", "list_mcp_event_subscriptions">,
-		EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">,
-		EndpointJsonSuccess<"inbound_bindings", "list_mcp_event_subscriptions">,
-		EndpointJsonBody<"inbound_bindings", "list_mcp_event_subscriptions">
-	>
-	readonly "inboundBindings.registerSubscription": OperationShape<
-		EndpointParams<"inbound_bindings", "register_subscription">,
-		EndpointQuery<"inbound_bindings", "register_subscription">,
-		RequestBody<"inbound_bindings", "register_subscription">,
-		EndpointSuccess<"inbound_bindings", "register_subscription">,
-		EndpointJsonSuccess<"inbound_bindings", "register_subscription">,
-		EndpointJsonBody<"inbound_bindings", "register_subscription">
-	>
-	readonly "inboundBindings.retrieve": OperationShape<
-		EndpointParams<"inbound_bindings", "get">,
-		EndpointQuery<"inbound_bindings", "get">,
-		RequestBody<"inbound_bindings", "get">,
-		EndpointSuccess<"inbound_bindings", "get">,
-		EndpointJsonSuccess<"inbound_bindings", "get">,
-		EndpointJsonBody<"inbound_bindings", "get">
-	>
-	readonly "inboundBindings.retrieveMcpEventSubscription": OperationShape<
-		EndpointParams<"inbound_bindings", "get_mcp_event_subscription">,
-		EndpointQuery<"inbound_bindings", "get_mcp_event_subscription">,
-		RequestBody<"inbound_bindings", "get_mcp_event_subscription">,
-		EndpointSuccess<"inbound_bindings", "get_mcp_event_subscription">,
-		EndpointJsonSuccess<"inbound_bindings", "get_mcp_event_subscription">,
-		EndpointJsonBody<"inbound_bindings", "get_mcp_event_subscription">
-	>
-	readonly "inboundBindings.revoke": OperationShape<
-		EndpointParams<"inbound_bindings", "revoke">,
-		EndpointQuery<"inbound_bindings", "revoke">,
-		RequestBody<"inbound_bindings", "revoke">,
-		EndpointSuccess<"inbound_bindings", "revoke">,
-		EndpointJsonSuccess<"inbound_bindings", "revoke">,
-		EndpointJsonBody<"inbound_bindings", "revoke">
-	>
-	readonly "inboundBindings.revokeMcpEventSubscription": OperationShape<
-		EndpointParams<"inbound_bindings", "revoke_mcp_event_subscription">,
-		EndpointQuery<"inbound_bindings", "revoke_mcp_event_subscription">,
-		RequestBody<"inbound_bindings", "revoke_mcp_event_subscription">,
-		EndpointSuccess<"inbound_bindings", "revoke_mcp_event_subscription">,
-		EndpointJsonSuccess<"inbound_bindings", "revoke_mcp_event_subscription">,
-		EndpointJsonBody<"inbound_bindings", "revoke_mcp_event_subscription">
-	>
-	readonly "inboundBindings.setSigningSecret": OperationShape<
-		EndpointParams<"inbound_bindings", "set_signing_secret">,
-		EndpointQuery<"inbound_bindings", "set_signing_secret">,
-		RequestBody<"inbound_bindings", "set_signing_secret">,
-		EndpointSuccess<"inbound_bindings", "set_signing_secret">,
-		EndpointJsonSuccess<"inbound_bindings", "set_signing_secret">,
-		EndpointJsonBody<"inbound_bindings", "set_signing_secret">
-	>
-	readonly "inboundBindings.setup": OperationShape<
-		EndpointParams<"inbound_bindings", "setup">,
-		EndpointQuery<"inbound_bindings", "setup">,
-		RequestBody<"inbound_bindings", "setup">,
-		EndpointSuccess<"inbound_bindings", "setup">,
-		EndpointJsonSuccess<"inbound_bindings", "setup">,
-		EndpointJsonBody<"inbound_bindings", "setup">
-	>
-	readonly "inboundBindings.update": OperationShape<
-		EndpointParams<"inbound_bindings", "update">,
-		EndpointQuery<"inbound_bindings", "update">,
-		RequestBody<"inbound_bindings", "update">,
-		EndpointSuccess<"inbound_bindings", "update">,
-		EndpointJsonSuccess<"inbound_bindings", "update">,
-		EndpointJsonBody<"inbound_bindings", "update">
-	>
-	readonly "inboundChannels.create": OperationShape<
-		EndpointParams<"inbound_channels", "create">,
-		EndpointQuery<"inbound_channels", "create">,
-		RequestBody<"inbound_channels", "create">,
-		EndpointSuccess<"inbound_channels", "create">,
-		EndpointJsonSuccess<"inbound_channels", "create">,
-		EndpointJsonBody<"inbound_channels", "create">
-	>
-	readonly "inboundChannels.retrieve": OperationShape<
-		EndpointParams<"inbound_channels", "get">,
-		EndpointQuery<"inbound_channels", "get">,
-		RequestBody<"inbound_channels", "get">,
-		EndpointSuccess<"inbound_channels", "get">,
-		EndpointJsonSuccess<"inbound_channels", "get">,
-		EndpointJsonBody<"inbound_channels", "get">
-	>
-	readonly "inboundChannels.revoke": OperationShape<
-		EndpointParams<"inbound_channels", "revoke">,
-		EndpointQuery<"inbound_channels", "revoke">,
-		RequestBody<"inbound_channels", "revoke">,
-		EndpointSuccess<"inbound_channels", "revoke">,
-		EndpointJsonSuccess<"inbound_channels", "revoke">,
-		EndpointJsonBody<"inbound_channels", "revoke">
 	>
 	readonly "memoryStores.archive": OperationShape<
 		EndpointParams<"memory_stores", "archive">,
@@ -1140,6 +740,54 @@ export interface CheckfuOperations {
 		EndpointSuccess<"sessions", "updateResource">,
 		EndpointJsonSuccess<"sessions", "updateResource">,
 		EndpointJsonBody<"sessions", "updateResource">
+	>
+	readonly "sessions.schedules.create": OperationShape<
+		EndpointParams<"session_schedules", "create">,
+		EndpointQuery<"session_schedules", "create">,
+		RequestBody<"session_schedules", "create">,
+		EndpointSuccess<"session_schedules", "create">,
+		EndpointJsonSuccess<"session_schedules", "create">,
+		EndpointJsonBody<"session_schedules", "create">
+	>
+	readonly "sessions.schedules.delete": OperationShape<
+		EndpointParams<"session_schedules", "delete">,
+		EndpointQuery<"session_schedules", "delete">,
+		RequestBody<"session_schedules", "delete">,
+		EndpointSuccess<"session_schedules", "delete">,
+		EndpointJsonSuccess<"session_schedules", "delete">,
+		EndpointJsonBody<"session_schedules", "delete">
+	>
+	readonly "sessions.schedules.list": OperationShape<
+		EndpointParams<"session_schedules", "list">,
+		RelaxOptionalProps<EndpointQuery<"session_schedules", "list">>,
+		RequestBody<"session_schedules", "list">,
+		EndpointSuccess<"session_schedules", "list">,
+		EndpointJsonSuccess<"session_schedules", "list">,
+		EndpointJsonBody<"session_schedules", "list">
+	>
+	readonly "sessions.schedules.retrieve": OperationShape<
+		EndpointParams<"session_schedules", "get">,
+		EndpointQuery<"session_schedules", "get">,
+		RequestBody<"session_schedules", "get">,
+		EndpointSuccess<"session_schedules", "get">,
+		EndpointJsonSuccess<"session_schedules", "get">,
+		EndpointJsonBody<"session_schedules", "get">
+	>
+	readonly "sessions.schedules.trigger": OperationShape<
+		EndpointParams<"session_schedules", "trigger">,
+		EndpointQuery<"session_schedules", "trigger">,
+		RequestBody<"session_schedules", "trigger">,
+		EndpointSuccess<"session_schedules", "trigger">,
+		EndpointJsonSuccess<"session_schedules", "trigger">,
+		EndpointJsonBody<"session_schedules", "trigger">
+	>
+	readonly "sessions.schedules.update": OperationShape<
+		EndpointParams<"session_schedules", "update">,
+		EndpointQuery<"session_schedules", "update">,
+		RequestBody<"session_schedules", "update">,
+		EndpointSuccess<"session_schedules", "update">,
+		EndpointJsonSuccess<"session_schedules", "update">,
+		EndpointJsonBody<"session_schedules", "update">
 	>
 	readonly "sessions.usage.retrieve": OperationShape<
 		EndpointParams<"sessions", "getUsage">,
@@ -2254,7 +1902,7 @@ export class EffectArtifactsResource {
 		)
 	}
 
-	/** Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason. */
+	/** Check whether an artifact version can be mounted as a skill in a session. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason. */
 	inspectSkill(
 		artifactId: PathParam<"artifacts", "inspectSkill", "artifact_id">,
 		params: RelaxOptionalProps<EndpointQuery<"artifacts", "inspectSkill">> | undefined,
@@ -2525,1760 +2173,6 @@ export class EffectAuditResource {
 						responseMode: "decoded-and-response",
 					}),
 				),
-			),
-			options,
-		)
-	}
-}
-
-export class EffectAutomationRunsResource {
-	readonly #runtime: EffectSdkRuntime
-
-	constructor(runtime: EffectSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait. */
-	cancel(
-		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "cancelRun">>, CheckfuSdkError>
-	cancel(
-		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "cancelRun">, CheckfuSdkError>
-	cancel(
-		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "cancelRun">
-		| WithResponse<EndpointSuccess<"automations", "cancelRun">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "cancelRun", { automation_run_id: automationRunId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automationRuns.cancel", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.cancel",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.cancelRun({
-									params: pathParams,
-									query: {
-										...(params?.["node"] === undefined ? {} : { node: params["node"] }),
-										...(params?.["visit"] === undefined ? {} : { visit: params["visit"] }),
-										...(params?.["branch_id"] === undefined
-											? {}
-											: { branch_id: params["branch_id"] }),
-									},
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries. */
-	deleteDelivery(
-		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "deleteRunDelivery">>, CheckfuSdkError>
-	deleteDelivery(
-		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "deleteRunDelivery">, CheckfuSdkError>
-	deleteDelivery(
-		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "deleteRunDelivery">
-		| WithResponse<EndpointSuccess<"automations", "deleteRunDelivery">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "deleteRunDelivery", {
-					automation_run_id: automationRunId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automationRuns.deleteDelivery", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.deleteDelivery",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.deleteRunDelivery({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Read the recorded trigger body and source. Runs without a recorded incoming delivery return 404. */
-	delivery(
-		automationRunId: PathParam<"automations", "getRunDelivery", "automation_run_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "getRunDelivery">>, CheckfuSdkError>
-	delivery(
-		automationRunId: PathParam<"automations", "getRunDelivery", "automation_run_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "getRunDelivery">, CheckfuSdkError>
-	delivery(
-		automationRunId: PathParam<"automations", "getRunDelivery", "automation_run_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "getRunDelivery">
-		| WithResponse<EndpointSuccess<"automations", "getRunDelivery">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "getRunDelivery", {
-					automation_run_id: automationRunId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automationRuns.delivery", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.delivery",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.getRunDelivery({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Save the expected exit for a recorded typed decision. Each node keeps its newest 500 labels. */
-	labelDecision(
-		automationRunId: PathParam<"automations", "labelDecision", "automation_run_id">,
-		node: PathParam<"automations", "labelDecision", "node">,
-		params: RequestBody<"automations", "labelDecision">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "labelDecision">>, CheckfuSdkError>
-	labelDecision(
-		automationRunId: PathParam<"automations", "labelDecision", "automation_run_id">,
-		node: PathParam<"automations", "labelDecision", "node">,
-		params: RequestBody<"automations", "labelDecision">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "labelDecision">, CheckfuSdkError>
-	labelDecision(
-		automationRunId: PathParam<"automations", "labelDecision", "automation_run_id">,
-		node: PathParam<"automations", "labelDecision", "node">,
-		params: RequestBody<"automations", "labelDecision">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "labelDecision">
-		| WithResponse<EndpointSuccess<"automations", "labelDecision">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "labelDecision", {
-					automation_run_id: automationRunId,
-					node,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automationRuns.labelDecision", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.labelDecision",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.labelDecision({
-									params: pathParams,
-									payload: requestPayload("automations", "labelDecision", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "automations", endpoint: "labelDecision" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
-	list(
-		params: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "listAutomationRuns">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "listAutomationRuns">, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "listAutomationRuns">
-		| WithResponse<EndpointSuccess<"automations", "listAutomationRuns">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("automationRuns.list", options), () =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.automationRuns.list",
-					"idempotent",
-					options,
-					() =>
-						this.#runtime.raw.automations.listAutomationRuns({
-							query: {
-								...(params?.["status"] === undefined ? {} : { status: params["status"] }),
-								...(params?.["wait_kind"] === undefined ? {} : { wait_kind: params["wait_kind"] }),
-								...(params?.["automation_id"] === undefined
-									? {}
-									: { automation_id: params["automation_id"] }),
-								...(params?.["page"] === undefined ? {} : { page: params["page"] }),
-								...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
-								...(params?.["created_at[gt]"] === undefined
-									? {}
-									: { "created_at[gt]": params["created_at[gt]"] }),
-								...(params?.["created_at[gte]"] === undefined
-									? {}
-									: { "created_at[gte]": params["created_at[gte]"] }),
-								...(params?.["created_at[lt]"] === undefined
-									? {}
-									: { "created_at[lt]": params["created_at[lt]"] }),
-								...(params?.["created_at[lte]"] === undefined
-									? {}
-									: { "created_at[lte]": params["created_at[lte]"] }),
-								...(params?.["has_error"] === undefined ? {} : { has_error: params["has_error"] }),
-								...(params?.["trigger_type"] === undefined
-									? {}
-									: { trigger_type: params["trigger_type"] }),
-							},
-							responseMode: "decoded-and-response",
-						}),
-				),
-			),
-			options,
-		)
-	}
-
-	/** Auto-paginate pages for List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
-	listPages(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
-		options?: RequestOptions<never>,
-	): Stream<EndpointSuccess<"automations", "listAutomationRuns">, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
-				query?.page,
-			)
-		})
-	}
-
-	/** Auto-paginate items for List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
-	listStream(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
-		options?: RequestOptions<never>,
-	): Stream<ItemOf<EndpointSuccess<"automations", "listAutomationRuns">>, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
-				query?.page,
-			)
-		})
-	}
-
-	/** Queue one recovery from an unguarded GET, HEAD or idempotent tool in the original revision. Recovery reuses the original delivery and prior outputs. A failed inline branch can be recovered when it is the only failed branch at each join and the completed siblings' results remain available. Recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request. */
-	recover(
-		automationRunId: PathParam<"automations", "recoverFailedRun", "automation_run_id">,
-		options: WithResponseRequestOptions,
-	): Effect<WithResponse<EndpointSuccess<"automations", "recoverFailedRun">>, CheckfuSdkError>
-	recover(
-		automationRunId: PathParam<"automations", "recoverFailedRun", "automation_run_id">,
-		options?: RequestOptions,
-	): Effect<EndpointSuccess<"automations", "recoverFailedRun">, CheckfuSdkError>
-	recover(
-		automationRunId: PathParam<"automations", "recoverFailedRun", "automation_run_id">,
-		options?: AnyRequestOptions,
-	): Effect<
-		| EndpointSuccess<"automations", "recoverFailedRun">
-		| WithResponse<EndpointSuccess<"automations", "recoverFailedRun">>,
-		CheckfuSdkError
-	> {
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "recoverFailedRun", {
-					automation_run_id: automationRunId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.recover",
-							key !== undefined ? "idempotent" : "pre-commit-only",
-							withResolvedIdempotencyKey(options, key),
-							() =>
-								this.#runtime.raw.automations.recoverFailedRun({
-									params: pathParams,
-									headers: key === undefined ? {} : { "idempotency-key": key },
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Queue a new run using the original delivery and current published workflow. Omit start to use the workflow entry when it has no agent nodes, or to run its default agent node. If there is no unambiguous default agent node, choose a node with start. Reuse an Idempotency-Key to retry the same request. */
-	rerun(
-		automationRunId: PathParam<"automations", "rerun", "automation_run_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "rerun">> | undefined,
-		options: WithResponseRequestOptions,
-	): Effect<WithResponse<EndpointSuccess<"automations", "rerun">>, CheckfuSdkError>
-	rerun(
-		automationRunId: PathParam<"automations", "rerun", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "rerun">>,
-		options?: RequestOptions,
-	): Effect<EndpointSuccess<"automations", "rerun">, CheckfuSdkError>
-	rerun(
-		automationRunId: PathParam<"automations", "rerun", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "rerun">>,
-		options?: AnyRequestOptions,
-	): Effect<
-		EndpointSuccess<"automations", "rerun"> | WithResponse<EndpointSuccess<"automations", "rerun">>,
-		CheckfuSdkError
-	> {
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "rerun", { automation_run_id: automationRunId }),
-				(pathParams) =>
-					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.rerun",
-							key !== undefined ? "idempotent" : "pre-commit-only",
-							withResolvedIdempotencyKey(options, key),
-							() =>
-								this.#runtime.raw.automations.rerun({
-									params: pathParams,
-									query: params?.["start"] === undefined ? {} : { start: params?.["start"] },
-									headers: key === undefined ? {} : { "idempotency-key": key },
-									responseMode: "decoded-and-response",
-								}),
-							key === undefined
-								? undefined
-								: decodeResponse(CheckfuApi, { group: "automations", endpoint: "rerun" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step. */
-	resolveApproval(
-		automationRunId: PathParam<"automations", "resolveApproval", "automation_run_id">,
-		params: RequestBody<"automations", "resolveApproval">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "resolveApproval">>, CheckfuSdkError>
-	resolveApproval(
-		automationRunId: PathParam<"automations", "resolveApproval", "automation_run_id">,
-		params: RequestBody<"automations", "resolveApproval">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "resolveApproval">, CheckfuSdkError>
-	resolveApproval(
-		automationRunId: PathParam<"automations", "resolveApproval", "automation_run_id">,
-		params: RequestBody<"automations", "resolveApproval">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "resolveApproval">
-		| WithResponse<EndpointSuccess<"automations", "resolveApproval">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "resolveApproval", {
-					automation_run_id: automationRunId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automationRuns.resolveApproval", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.resolveApproval",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.resolveApproval({
-									params: pathParams,
-									payload: requestPayload("automations", "resolveApproval", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "automations", endpoint: "resolveApproval" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Resume the named waiting step with its one-time token. Use the signal token endpoint to obtain it. */
-	resume(
-		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
-		params: RequestBody<"automations", "resumeRun">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "resumeRun">>, CheckfuSdkError>
-	resume(
-		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
-		params: RequestBody<"automations", "resumeRun">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "resumeRun">, CheckfuSdkError>
-	resume(
-		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
-		params: RequestBody<"automations", "resumeRun">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "resumeRun">
-		| WithResponse<EndpointSuccess<"automations", "resumeRun">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "resumeRun", { automation_run_id: automationRunId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automationRuns.resume", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.resume",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.resumeRun({
-									params: pathParams,
-									payload: requestPayload("automations", "resumeRun", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "automations", endpoint: "resumeRun" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
-	retrieve(
-		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "getRunById">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "getRunById">>, CheckfuSdkError>
-	retrieve(
-		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "getRunById">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "getRunById">, CheckfuSdkError>
-	retrieve(
-		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "getRunById">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "getRunById">
-		| WithResponse<EndpointSuccess<"automations", "getRunById">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "getRunById", { automation_run_id: automationRunId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automationRuns.retrieve", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.retrieve",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.getRunById({
-									params: pathParams,
-									query:
-										params?.["branch_id"] === undefined ? {} : { branch_id: params?.["branch_id"] },
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Read the token for an active workflow signal */
-	signalToken(
-		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "getSignalToken">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "getSignalToken">>, CheckfuSdkError>
-	signalToken(
-		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "getSignalToken">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "getSignalToken">, CheckfuSdkError>
-	signalToken(
-		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "getSignalToken">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "getSignalToken">
-		| WithResponse<EndpointSuccess<"automations", "getSignalToken">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "getSignalToken", {
-					automation_run_id: automationRunId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automationRuns.signalToken", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.signalToken",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.getSignalToken({
-									params: pathParams,
-									query:
-										params?.["branch_id"] === undefined ? {} : { branch_id: params?.["branch_id"] },
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Read a step's JSON output by its one-based position in the run trace. */
-	stepOutput(
-		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
-		position: PathParam<"automations", "getStepOutput", "position">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "getStepOutput">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "getStepOutput">>, CheckfuSdkError>
-	stepOutput(
-		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
-		position: PathParam<"automations", "getStepOutput", "position">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "getStepOutput">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "getStepOutput">, CheckfuSdkError>
-	stepOutput(
-		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
-		position: PathParam<"automations", "getStepOutput", "position">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "getStepOutput">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "getStepOutput">
-		| WithResponse<EndpointSuccess<"automations", "getStepOutput">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "getStepOutput", {
-					automation_run_id: automationRunId,
-					position,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automationRuns.stepOutput", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automationRuns.stepOutput",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.getStepOutput({
-									params: pathParams,
-									query:
-										params?.["branch_id"] === undefined ? {} : { branch_id: params?.["branch_id"] },
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-}
-
-export class EffectAutomationsRunsResource {
-	readonly #runtime: EffectSdkRuntime
-
-	constructor(runtime: EffectSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
-	list(
-		automationId: PathParam<"automations", "listRuns", "automation_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "listRuns">>, CheckfuSdkError>
-	list(
-		automationId: PathParam<"automations", "listRuns", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "listRuns">, CheckfuSdkError>
-	list(
-		automationId: PathParam<"automations", "listRuns", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "listRuns">
-		| WithResponse<EndpointSuccess<"automations", "listRuns">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "listRuns", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.runs.list", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.runs.list",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.listRuns({
-									params: pathParams,
-									query: {
-										...(params?.["status"] === undefined ? {} : { status: params["status"] }),
-										...(params?.["outcome"] === undefined ? {} : { outcome: params["outcome"] }),
-										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
-										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
-										...(params?.["order"] === undefined ? {} : { order: params["order"] }),
-									},
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Auto-paginate pages for List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
-	listPages(
-		automationId: PathParam<"automations", "listRuns", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
-		options?: RequestOptions<never>,
-	): Stream<EndpointSuccess<"automations", "listRuns">, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedPagesEffect(
-				(page) =>
-					this.list(
-						automationId,
-						{ ...query, ...(page === undefined ? {} : { page }) },
-						requestOptions,
-					),
-				query?.page,
-			)
-		})
-	}
-
-	/** Auto-paginate items for List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
-	listStream(
-		automationId: PathParam<"automations", "listRuns", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
-		options?: RequestOptions<never>,
-	): Stream<ItemOf<EndpointSuccess<"automations", "listRuns">>, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedStreamEffect(
-				(page) =>
-					this.list(
-						automationId,
-						{ ...query, ...(page === undefined ? {} : { page }) },
-						requestOptions,
-					),
-				query?.page,
-			)
-		})
-	}
-
-	/** Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
-	retrieve(
-		automationId: PathParam<"automations", "getRun", "automation_id">,
-		run: PathParam<"automations", "getRun", "run">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "getRun">>, CheckfuSdkError>
-	retrieve(
-		automationId: PathParam<"automations", "getRun", "automation_id">,
-		run: PathParam<"automations", "getRun", "run">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "getRun">, CheckfuSdkError>
-	retrieve(
-		automationId: PathParam<"automations", "getRun", "automation_id">,
-		run: PathParam<"automations", "getRun", "run">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "getRun">
-		| WithResponse<EndpointSuccess<"automations", "getRun">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "getRun", { automation_id: automationId, run }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.runs.retrieve", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.runs.retrieve",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.getRun({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-}
-
-export class EffectAutomationsResource {
-	readonly #runtime: EffectSdkRuntime
-	readonly runs: EffectAutomationsRunsResource
-
-	constructor(runtime: EffectSdkRuntime) {
-		this.#runtime = runtime
-		this.runs = new EffectAutomationsRunsResource(runtime)
-	}
-
-	/** Archive an automation so it never runs again */
-	archive(
-		automationId: PathParam<"automations", "archive", "automation_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "archive">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "archive">>, CheckfuSdkError>
-	archive(
-		automationId: PathParam<"automations", "archive", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "archive">, CheckfuSdkError>
-	archive(
-		automationId: PathParam<"automations", "archive", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "archive">
-		| WithResponse<EndpointSuccess<"automations", "archive">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "archive", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.archive", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.archive",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.archive({
-									params: pathParams,
-									query:
-										params?.["revision"] === undefined ? {} : { revision: params?.["revision"] },
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question. */
-	calibration(
-		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
-		node: PathParam<"automations", "calibrateDecision", "node">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "calibrateDecision">>, CheckfuSdkError>
-	calibration(
-		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
-		node: PathParam<"automations", "calibrateDecision", "node">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "calibrateDecision">, CheckfuSdkError>
-	calibration(
-		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
-		node: PathParam<"automations", "calibrateDecision", "node">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "calibrateDecision">
-		| WithResponse<EndpointSuccess<"automations", "calibrateDecision">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "calibrateDecision", {
-					automation_id: automationId,
-					node,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.calibration", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.calibration",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.calibrateDecision({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Clear a workflow node's calibration labels */
-	clearDecisionLabels(
-		automationId: PathParam<"automations", "clearDecisionLabels", "automation_id">,
-		node: PathParam<"automations", "clearDecisionLabels", "node">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "clearDecisionLabels">>, CheckfuSdkError>
-	clearDecisionLabels(
-		automationId: PathParam<"automations", "clearDecisionLabels", "automation_id">,
-		node: PathParam<"automations", "clearDecisionLabels", "node">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "clearDecisionLabels">, CheckfuSdkError>
-	clearDecisionLabels(
-		automationId: PathParam<"automations", "clearDecisionLabels", "automation_id">,
-		node: PathParam<"automations", "clearDecisionLabels", "node">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "clearDecisionLabels">
-		| WithResponse<EndpointSuccess<"automations", "clearDecisionLabels">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "clearDecisionLabels", {
-					automation_id: automationId,
-					node,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.clearDecisionLabels", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.clearDecisionLabels",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.clearDecisionLabels({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
-	create(
-		params: RequestBody<"automations", "create">,
-		options: WithResponseRequestOptions,
-	): Effect<WithResponse<EndpointSuccess<"automations", "create">>, CheckfuSdkError>
-	create(
-		params: RequestBody<"automations", "create">,
-		options?: RequestOptions,
-	): Effect<EndpointSuccess<"automations", "create">, CheckfuSdkError>
-	create(
-		params: RequestBody<"automations", "create">,
-		options?: AnyRequestOptions,
-	): Effect<
-		| EndpointSuccess<"automations", "create">
-		| WithResponse<EndpointSuccess<"automations", "create">>,
-		CheckfuSdkError
-	> {
-		return unwrapResponse(
-			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.automations.create",
-					key !== undefined ? "idempotent" : "pre-commit-only",
-					withResolvedIdempotencyKey(options, key),
-					() =>
-						this.#runtime.raw.automations.create({
-							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: requestPayload("automations", "create", params),
-							responseMode: "decoded-and-response",
-						}),
-					decodeResponse(CheckfuApi, { group: "automations", endpoint: "create" }),
-				),
-			),
-			options,
-		)
-	}
-
-	/** Discard an Automation draft */
-	discardDraft(
-		automationId: PathParam<"automations", "discardDraft", "automation_id">,
-		params: RequestBody<"automations", "discardDraft">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "discardDraft">>, CheckfuSdkError>
-	discardDraft(
-		automationId: PathParam<"automations", "discardDraft", "automation_id">,
-		params: RequestBody<"automations", "discardDraft">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "discardDraft">, CheckfuSdkError>
-	discardDraft(
-		automationId: PathParam<"automations", "discardDraft", "automation_id">,
-		params: RequestBody<"automations", "discardDraft">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "discardDraft">
-		| WithResponse<EndpointSuccess<"automations", "discardDraft">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "discardDraft", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.discardDraft", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.discardDraft",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.discardDraft({
-									params: pathParams,
-									payload: requestPayload("automations", "discardDraft", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "automations", endpoint: "discardDraft" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
-	list(
-		params: RelaxOptionalProps<EndpointQuery<"automations", "list">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "list">, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		EndpointSuccess<"automations", "list"> | WithResponse<EndpointSuccess<"automations", "list">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("automations.list", options), () =>
-				executeWithRetries(this.#runtime, "checkfu.automations.list", "idempotent", options, () =>
-					this.#runtime.raw.automations.list({
-						query: {
-							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
-							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
-							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
-							...(params?.["include_archived"] === undefined
-								? {}
-								: { include_archived: params["include_archived"] }),
-							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
-							...(params?.["name"] === undefined ? {} : { name: params["name"] }),
-						},
-						responseMode: "decoded-and-response",
-					}),
-				),
-			),
-			options,
-		)
-	}
-
-	/** Auto-paginate pages for List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
-	listPages(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
-		options?: RequestOptions<never>,
-	): Stream<EndpointSuccess<"automations", "list">, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
-				query?.page,
-			)
-		})
-	}
-
-	/** Auto-paginate items for List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
-	listStream(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
-		options?: RequestOptions<never>,
-	): Stream<ItemOf<EndpointSuccess<"automations", "list">>, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
-				query?.page,
-			)
-		})
-	}
-
-	/** Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue. */
-	pause(
-		automationId: PathParam<"automations", "pause", "automation_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "pause">>, CheckfuSdkError>
-	pause(
-		automationId: PathParam<"automations", "pause", "automation_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "pause">, CheckfuSdkError>
-	pause(
-		automationId: PathParam<"automations", "pause", "automation_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		EndpointSuccess<"automations", "pause"> | WithResponse<EndpointSuccess<"automations", "pause">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "pause", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.pause", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.pause",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.pause({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Publish the current draft as a numbered Automation revision and clear the draft in the same commit. Publication fails if the draft changed or its base revision is stale. */
-	publishDraft(
-		automationId: PathParam<"automations", "publishDraft", "automation_id">,
-		params: RequestBody<"automations", "publishDraft">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "publishDraft">>, CheckfuSdkError>
-	publishDraft(
-		automationId: PathParam<"automations", "publishDraft", "automation_id">,
-		params: RequestBody<"automations", "publishDraft">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "publishDraft">, CheckfuSdkError>
-	publishDraft(
-		automationId: PathParam<"automations", "publishDraft", "automation_id">,
-		params: RequestBody<"automations", "publishDraft">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "publishDraft">
-		| WithResponse<EndpointSuccess<"automations", "publishDraft">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "publishDraft", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.publishDraft", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.publishDraft",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.publishDraft({
-									params: pathParams,
-									payload: requestPayload("automations", "publishDraft", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "automations", endpoint: "publishDraft" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Clear the saved state of an Automation */
-	resetState(
-		automationId: PathParam<"automations", "resetState", "automation_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "resetState">>, CheckfuSdkError>
-	resetState(
-		automationId: PathParam<"automations", "resetState", "automation_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "resetState">, CheckfuSdkError>
-	resetState(
-		automationId: PathParam<"automations", "resetState", "automation_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "resetState">
-		| WithResponse<EndpointSuccess<"automations", "resetState">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "resetState", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.resetState", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.resetState",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.resetState({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Start an empty draft from the selected earlier version. The current published revision and draft revision must both match. Use publish-draft to make the restored workflow live. */
-	restoreDraft(
-		automationId: PathParam<"automations", "restoreDraft", "automation_id">,
-		params: RequestBody<"automations", "restoreDraft">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "restoreDraft">>, CheckfuSdkError>
-	restoreDraft(
-		automationId: PathParam<"automations", "restoreDraft", "automation_id">,
-		params: RequestBody<"automations", "restoreDraft">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "restoreDraft">, CheckfuSdkError>
-	restoreDraft(
-		automationId: PathParam<"automations", "restoreDraft", "automation_id">,
-		params: RequestBody<"automations", "restoreDraft">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "restoreDraft">
-		| WithResponse<EndpointSuccess<"automations", "restoreDraft">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "restoreDraft", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.restoreDraft", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.restoreDraft",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.restoreDraft({
-									params: pathParams,
-									payload: requestPayload("automations", "restoreDraft", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "automations", endpoint: "restoreDraft" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Retrieve an automation by ID */
-	retrieve(
-		automationId: PathParam<"automations", "get", "automation_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "get">>, CheckfuSdkError>
-	retrieve(
-		automationId: PathParam<"automations", "get", "automation_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "get">, CheckfuSdkError>
-	retrieve(
-		automationId: PathParam<"automations", "get", "automation_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		EndpointSuccess<"automations", "get"> | WithResponse<EndpointSuccess<"automations", "get">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "get", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.retrieve", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.retrieve",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.get({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Return the draft and its edit revision. An empty draft also has a revision. */
-	retrieveDraft(
-		automationId: PathParam<"automations", "retrieveDraft", "automation_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "retrieveDraft">>, CheckfuSdkError>
-	retrieveDraft(
-		automationId: PathParam<"automations", "retrieveDraft", "automation_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "retrieveDraft">, CheckfuSdkError>
-	retrieveDraft(
-		automationId: PathParam<"automations", "retrieveDraft", "automation_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "retrieveDraft">
-		| WithResponse<EndpointSuccess<"automations", "retrieveDraft">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "retrieveDraft", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.retrieveDraft", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.retrieveDraft",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.retrieveDraft({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Read the source run and its retained delivery for workflow authoring. */
-	retrieveSample(
-		automationId: PathParam<"automations", "retrieveSample", "automation_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "retrieveSample">>, CheckfuSdkError>
-	retrieveSample(
-		automationId: PathParam<"automations", "retrieveSample", "automation_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "retrieveSample">, CheckfuSdkError>
-	retrieveSample(
-		automationId: PathParam<"automations", "retrieveSample", "automation_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "retrieveSample">
-		| WithResponse<EndpointSuccess<"automations", "retrieveSample">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "retrieveSample", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.retrieveSample", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.retrieveSample",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.retrieveSample({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Read the saved state of an Automation */
-	retrieveState(
-		automationId: PathParam<"automations", "retrieveState", "automation_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "retrieveState">>, CheckfuSdkError>
-	retrieveState(
-		automationId: PathParam<"automations", "retrieveState", "automation_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "retrieveState">, CheckfuSdkError>
-	retrieveState(
-		automationId: PathParam<"automations", "retrieveState", "automation_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "retrieveState">
-		| WithResponse<EndpointSuccess<"automations", "retrieveState">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "retrieveState", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.retrieveState", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.retrieveState",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.retrieveState({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Read the immutable workflow definition at a published revision. */
-	retrieveVersion(
-		automationId: PathParam<"automations", "getVersion", "automation_id">,
-		revision: PathParam<"automations", "getVersion", "revision">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "getVersion">>, CheckfuSdkError>
-	retrieveVersion(
-		automationId: PathParam<"automations", "getVersion", "automation_id">,
-		revision: PathParam<"automations", "getVersion", "revision">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "getVersion">, CheckfuSdkError>
-	retrieveVersion(
-		automationId: PathParam<"automations", "getVersion", "automation_id">,
-		revision: PathParam<"automations", "getVersion", "revision">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "getVersion">
-		| WithResponse<EndpointSuccess<"automations", "getVersion">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "getVersion", {
-					automation_id: automationId,
-					revision,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.retrieveVersion", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.retrieveVersion",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.getVersion({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
-	run(
-		automationId: PathParam<"automations", "run", "automation_id">,
-		options: WithResponseRequestOptions,
-	): Effect<WithResponse<EndpointSuccess<"automations", "run">>, CheckfuSdkError>
-	run(
-		automationId: PathParam<"automations", "run", "automation_id">,
-		options?: RequestOptions,
-	): Effect<EndpointSuccess<"automations", "run">, CheckfuSdkError>
-	run(
-		automationId: PathParam<"automations", "run", "automation_id">,
-		options?: AnyRequestOptions,
-	): Effect<
-		EndpointSuccess<"automations", "run"> | WithResponse<EndpointSuccess<"automations", "run">>,
-		CheckfuSdkError
-	> {
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "run", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.run",
-							key !== undefined ? "idempotent" : "pre-commit-only",
-							withResolvedIdempotencyKey(options, key),
-							() =>
-								this.#runtime.raw.automations.run({
-									params: pathParams,
-									headers: key === undefined ? {} : { "idempotency-key": key },
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Queue a manual run with a JSON value available as trigger.body. Use the run route when no input is needed. */
-	runWithInput(
-		automationId: PathParam<"automations", "runWithInput", "automation_id">,
-		params: RequestBody<"automations", "runWithInput">,
-		options: WithResponseRequestOptions,
-	): Effect<WithResponse<EndpointSuccess<"automations", "runWithInput">>, CheckfuSdkError>
-	runWithInput(
-		automationId: PathParam<"automations", "runWithInput", "automation_id">,
-		params: RequestBody<"automations", "runWithInput">,
-		options?: RequestOptions,
-	): Effect<EndpointSuccess<"automations", "runWithInput">, CheckfuSdkError>
-	runWithInput(
-		automationId: PathParam<"automations", "runWithInput", "automation_id">,
-		params: RequestBody<"automations", "runWithInput">,
-		options?: AnyRequestOptions,
-	): Effect<
-		| EndpointSuccess<"automations", "runWithInput">
-		| WithResponse<EndpointSuccess<"automations", "runWithInput">>,
-		CheckfuSdkError
-	> {
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "runWithInput", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.runWithInput",
-							key !== undefined ? "idempotent" : "pre-commit-only",
-							withResolvedIdempotencyKey(options, key),
-							() =>
-								this.#runtime.raw.automations.runWithInput({
-									params: pathParams,
-									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: requestPayload("automations", "runWithInput", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "automations", endpoint: "runWithInput" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Replace the saved draft with a complete workflow document. The draft revision and the published revision it was based on must still match. Triggers continue to use the published definition until the draft is published. */
-	saveDraft(
-		automationId: PathParam<"automations", "saveDraft", "automation_id">,
-		params: RequestBody<"automations", "saveDraft">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "saveDraft">>, CheckfuSdkError>
-	saveDraft(
-		automationId: PathParam<"automations", "saveDraft", "automation_id">,
-		params: RequestBody<"automations", "saveDraft">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "saveDraft">, CheckfuSdkError>
-	saveDraft(
-		automationId: PathParam<"automations", "saveDraft", "automation_id">,
-		params: RequestBody<"automations", "saveDraft">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "saveDraft">
-		| WithResponse<EndpointSuccess<"automations", "saveDraft">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "saveDraft", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.saveDraft", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.saveDraft",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.saveDraft({
-									params: pathParams,
-									payload: requestPayload("automations", "saveDraft", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "automations", endpoint: "saveDraft" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. For a selected Model step, model_prompt shows the rendered prompt. For a selected HTTP step or OpenAPI operation, http_request shows the rendered method, URL, header names and body before Vault credentials are applied. For each can show a selected item’s HTTP request or tool arguments with a one-based step.item. */
-	test(
-		params: RequestBody<"automations", "testAutomation">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "testAutomation">>, CheckfuSdkError>
-	test(
-		params: RequestBody<"automations", "testAutomation">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "testAutomation">, CheckfuSdkError>
-	test(
-		params: RequestBody<"automations", "testAutomation">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "testAutomation">
-		| WithResponse<EndpointSuccess<"automations", "testAutomation">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("automations.test", options), () =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.automations.test",
-					"pre-commit-only",
-					options,
-					() =>
-						this.#runtime.raw.automations.testAutomation({
-							payload: requestPayload("automations", "testAutomation", params),
-							responseMode: "decoded-and-response",
-						}),
-					decodeResponse(CheckfuApi, { group: "automations", endpoint: "testAutomation" }),
-				),
-			),
-			options,
-		)
-	}
-
-	/** Look up the graph's MCP tools with their configured vault credentials and return problems by node. The check lists tools only and creates no run. OpenAPI operations are outside this check. */
-	testTools(
-		params: RequestBody<"automations", "testTools">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "testTools">>, CheckfuSdkError>
-	testTools(
-		params: RequestBody<"automations", "testTools">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "testTools">, CheckfuSdkError>
-	testTools(
-		params: RequestBody<"automations", "testTools">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "testTools">
-		| WithResponse<EndpointSuccess<"automations", "testTools">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("automations.testTools", options), () =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.automations.testTools",
-					"pre-commit-only",
-					options,
-					() =>
-						this.#runtime.raw.automations.testTools({
-							payload: requestPayload("automations", "testTools", params),
-							responseMode: "decoded-and-response",
-						}),
-					decodeResponse(CheckfuApi, { group: "automations", endpoint: "testTools" }),
-				),
-			),
-			options,
-		)
-	}
-
-	/** Resume scheduled runs, HTTP polling, and platform-event triggers from now. */
-	unpause(
-		automationId: PathParam<"automations", "unpause", "automation_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "unpause">>, CheckfuSdkError>
-	unpause(
-		automationId: PathParam<"automations", "unpause", "automation_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "unpause">, CheckfuSdkError>
-	unpause(
-		automationId: PathParam<"automations", "unpause", "automation_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "unpause">
-		| WithResponse<EndpointSuccess<"automations", "unpause">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "unpause", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.unpause", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.unpause",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.unpause({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. */
-	update(
-		automationId: PathParam<"automations", "update", "automation_id">,
-		params: RequestBody<"automations", "update">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "update">>, CheckfuSdkError>
-	update(
-		automationId: PathParam<"automations", "update", "automation_id">,
-		params: RequestBody<"automations", "update">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "update">, CheckfuSdkError>
-	update(
-		automationId: PathParam<"automations", "update", "automation_id">,
-		params: RequestBody<"automations", "update">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "update">
-		| WithResponse<EndpointSuccess<"automations", "update">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "update", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.update", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.update",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.automations.update({
-									params: pathParams,
-									payload: requestPayload("automations", "update", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "automations", endpoint: "update" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Supply the current sample revision and a run of this Automation with a retained delivery. Use a null run_id to clear the sample. This changes workflow authoring data. */
-	updateSample(
-		automationId: PathParam<"automations", "updateSample", "automation_id">,
-		params: RequestBody<"automations", "updateSample">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "updateSample">>, CheckfuSdkError>
-	updateSample(
-		automationId: PathParam<"automations", "updateSample", "automation_id">,
-		params: RequestBody<"automations", "updateSample">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"automations", "updateSample">, CheckfuSdkError>
-	updateSample(
-		automationId: PathParam<"automations", "updateSample", "automation_id">,
-		params: RequestBody<"automations", "updateSample">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"automations", "updateSample">
-		| WithResponse<EndpointSuccess<"automations", "updateSample">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("automations", "updateSample", { automation_id: automationId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.updateSample", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.automations.updateSample",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.automations.updateSample({
-									params: pathParams,
-									payload: requestPayload("automations", "updateSample", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "automations", endpoint: "updateSample" }),
-						),
-					),
 			),
 			options,
 		)
@@ -4571,6 +2465,236 @@ export class EffectBudgetsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "budgets", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectChannelsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a thin inbound channel (http, email, slack, or telegram) that verifies signatures and routes messages into keyed sessions. */
+	create(
+		params: RequestBody<"channels", "create">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"channels", "create">>, CheckfuSdkError>
+	create(
+		params: RequestBody<"channels", "create">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"channels", "create">, CheckfuSdkError>
+	create(
+		params: RequestBody<"channels", "create">,
+		options?: AnyRequestOptions,
+	): Effect<
+		EndpointSuccess<"channels", "create"> | WithResponse<EndpointSuccess<"channels", "create">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.channels.create",
+					key !== undefined ? "idempotent" : "pre-commit-only",
+					withResolvedIdempotencyKey(options, key),
+					() =>
+						this.#runtime.raw.channels.create({
+							headers: key === undefined ? {} : { "idempotency-key": key },
+							payload: requestPayload("channels", "create", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "channels", endpoint: "create" }),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Delete an inbound channel and stop routing its ingress traffic. */
+	delete(
+		channelId: PathParam<"channels", "delete", "channel_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"channels", "delete">>, CheckfuSdkError>
+	delete(
+		channelId: PathParam<"channels", "delete", "channel_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"channels", "delete">, CheckfuSdkError>
+	delete(
+		channelId: PathParam<"channels", "delete", "channel_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"channels", "delete"> | WithResponse<EndpointSuccess<"channels", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("channels", "delete", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("channels.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.channels.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.channels.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List configured inbound channels for the current workspace. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"channels", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"channels", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"channels", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"channels", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"channels", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"channels", "list"> | WithResponse<EndpointSuccess<"channels", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("channels.list", options), () =>
+				executeWithRetries(this.#runtime, "checkfu.channels.list", "idempotent", options, () =>
+					this.#runtime.raw.channels.list({
+						query: {
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List configured inbound channels for the current workspace. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"channels", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"channels", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List configured inbound channels for the current workspace. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"channels", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"channels", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve an inbound channel by ID. */
+	retrieve(
+		channelId: PathParam<"channels", "get", "channel_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"channels", "get">>, CheckfuSdkError>
+	retrieve(
+		channelId: PathParam<"channels", "get", "channel_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"channels", "get">, CheckfuSdkError>
+	retrieve(
+		channelId: PathParam<"channels", "get", "channel_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"channels", "get"> | WithResponse<EndpointSuccess<"channels", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("channels", "get", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("channels.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.channels.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.channels.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Update routing, senders, status, or secret on an inbound channel. */
+	update(
+		channelId: PathParam<"channels", "update", "channel_id">,
+		params: RequestBody<"channels", "update">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"channels", "update">>, CheckfuSdkError>
+	update(
+		channelId: PathParam<"channels", "update", "channel_id">,
+		params: RequestBody<"channels", "update">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"channels", "update">, CheckfuSdkError>
+	update(
+		channelId: PathParam<"channels", "update", "channel_id">,
+		params: RequestBody<"channels", "update">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"channels", "update"> | WithResponse<EndpointSuccess<"channels", "update">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("channels", "update", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("channels.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.channels.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.channels.update({
+									params: pathParams,
+									payload: requestPayload("channels", "update", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "channels", endpoint: "update" }),
 						),
 					),
 			),
@@ -5072,817 +3196,6 @@ export class EffectFilesResource {
 						}),
 					),
 				),
-			),
-			options,
-		)
-	}
-}
-
-export class EffectInboundBindingsResource {
-	readonly #runtime: EffectSdkRuntime
-
-	constructor(runtime: EffectSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** Confirm a Notion webhook after verifying its subscription */
-	confirm(
-		bindingId: PathParam<"inbound_bindings", "confirm", "binding_id">,
-		params: RequestBody<"inbound_bindings", "confirm">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "confirm">>, CheckfuSdkError>
-	confirm(
-		bindingId: PathParam<"inbound_bindings", "confirm", "binding_id">,
-		params: RequestBody<"inbound_bindings", "confirm">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "confirm">, CheckfuSdkError>
-	confirm(
-		bindingId: PathParam<"inbound_bindings", "confirm", "binding_id">,
-		params: RequestBody<"inbound_bindings", "confirm">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "confirm">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "confirm">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_bindings", "confirm", { binding_id: bindingId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("inboundBindings.confirm", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.inboundBindings.confirm",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.inbound_bindings.confirm({
-									params: pathParams,
-									payload: requestPayload("inbound_bindings", "confirm", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "inbound_bindings", endpoint: "confirm" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Create a new binding. For Standard Webhooks and GitHub, save the signing secret returned by this call. */
-	create(
-		params: RequestBody<"inbound_bindings", "create">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "create">>, CheckfuSdkError>
-	create(
-		params: RequestBody<"inbound_bindings", "create">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "create">, CheckfuSdkError>
-	create(
-		params: RequestBody<"inbound_bindings", "create">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "create">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "create">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("inboundBindings.create", options), () =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.inboundBindings.create",
-					"pre-commit-only",
-					options,
-					() =>
-						this.#runtime.raw.inbound_bindings.create({
-							payload: requestPayload("inbound_bindings", "create", params),
-							responseMode: "decoded-and-response",
-						}),
-					decodeResponse(CheckfuApi, { group: "inbound_bindings", endpoint: "create" }),
-				),
-			),
-			options,
-		)
-	}
-
-	/** Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody. */
-	createMcpEventSubscription(
-		params: RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
-		options: WithResponseRequestOptions,
-	): Effect<
-		WithResponse<EndpointSuccess<"inbound_bindings", "create_mcp_event_subscription">>,
-		CheckfuSdkError
-	>
-	createMcpEventSubscription(
-		params: RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
-		options?: RequestOptions,
-	): Effect<EndpointSuccess<"inbound_bindings", "create_mcp_event_subscription">, CheckfuSdkError>
-	createMcpEventSubscription(
-		params: RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
-		options?: AnyRequestOptions,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "create_mcp_event_subscription">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "create_mcp_event_subscription">>,
-		CheckfuSdkError
-	> {
-		return unwrapResponse(
-			EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.inboundBindings.createMcpEventSubscription",
-					key !== undefined ? "idempotent" : "pre-commit-only",
-					withResolvedIdempotencyKey(options, key),
-					() =>
-						this.#runtime.raw.inbound_bindings.create_mcp_event_subscription({
-							headers: key === undefined ? {} : { "idempotency-key": key },
-							payload: requestPayload("inbound_bindings", "create_mcp_event_subscription", params),
-							responseMode: "decoded-and-response",
-						}),
-					decodeResponse(CheckfuApi, {
-						group: "inbound_bindings",
-						endpoint: "create_mcp_event_subscription",
-					}),
-				),
-			),
-			options,
-		)
-	}
-
-	/** Discover webhook-capable MCP events through a workspace Vault */
-	discoverMcpEvents(
-		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<
-		WithResponse<EndpointSuccess<"inbound_bindings", "discover_mcp_events">>,
-		CheckfuSdkError
-	>
-	discoverMcpEvents(
-		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "discover_mcp_events">, CheckfuSdkError>
-	discoverMcpEvents(
-		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "discover_mcp_events">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "discover_mcp_events">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("inboundBindings.discoverMcpEvents", options), () =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.inboundBindings.discoverMcpEvents",
-					"pre-commit-only",
-					options,
-					() =>
-						this.#runtime.raw.inbound_bindings.discover_mcp_events({
-							payload: requestPayload("inbound_bindings", "discover_mcp_events", params),
-							responseMode: "decoded-and-response",
-						}),
-					decodeResponse(CheckfuApi, {
-						group: "inbound_bindings",
-						endpoint: "discover_mcp_events",
-					}),
-				),
-			),
-			options,
-		)
-	}
-
-	/** List incoming endpoints without credential material */
-	list(
-		params: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">> | undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "list">, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "list">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "list">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("inboundBindings.list", options), () =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.inboundBindings.list",
-					"idempotent",
-					options,
-					() =>
-						this.#runtime.raw.inbound_bindings.list({
-							query: params?.["page"] === undefined ? {} : { page: params?.["page"] },
-							responseMode: "decoded-and-response",
-						}),
-				),
-			),
-			options,
-		)
-	}
-
-	/** Auto-paginate pages for List incoming endpoints without credential material */
-	listPages(
-		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
-		options?: RequestOptions<never>,
-	): Stream<EndpointSuccess<"inbound_bindings", "list">, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
-				query?.page,
-			)
-		})
-	}
-
-	/** Auto-paginate items for List incoming endpoints without credential material */
-	listStream(
-		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
-		options?: RequestOptions<never>,
-	): Stream<ItemOf<EndpointSuccess<"inbound_bindings", "list">>, CheckfuSdkError> {
-		return StreamSuspend(() => {
-			const query = snapshotPaginationQuery(params)
-			const requestOptions = snapshotRequestOptions(options)
-			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
-				query?.page,
-			)
-		})
-	}
-
-	/** List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints. */
-	listMcpEventProfiles(
-		options: WithResponseRequestOptions<never>,
-	): Effect<
-		WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">>,
-		CheckfuSdkError
-	>
-	listMcpEventProfiles(
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">, CheckfuSdkError>
-	listMcpEventProfiles(
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_profiles">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("inboundBindings.listMcpEventProfiles", options), () =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.inboundBindings.listMcpEventProfiles",
-					"idempotent",
-					options,
-					() =>
-						this.#runtime.raw.inbound_bindings.list_mcp_event_profiles({
-							responseMode: "decoded-and-response",
-						}),
-				),
-			),
-			options,
-		)
-	}
-
-	/** List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned. */
-	listMcpEventSubscriptions(
-		params:
-			| RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>
-			| undefined,
-		options: WithResponseRequestOptions<never>,
-	): Effect<
-		WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">>,
-		CheckfuSdkError
-	>
-	listMcpEventSubscriptions(
-		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">, CheckfuSdkError>
-	listMcpEventSubscriptions(
-		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "list_mcp_event_subscriptions">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				forbidIdempotencyKey("inboundBindings.listMcpEventSubscriptions", options),
-				() =>
-					executeWithRetries(
-						this.#runtime,
-						"checkfu.inboundBindings.listMcpEventSubscriptions",
-						"idempotent",
-						options,
-						() =>
-							this.#runtime.raw.inbound_bindings.list_mcp_event_subscriptions({
-								query:
-									params?.["automation_id"] === undefined
-										? {}
-										: { automation_id: params?.["automation_id"] },
-								responseMode: "decoded-and-response",
-							}),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Register an incoming endpoint through a workspace credential */
-	registerSubscription(
-		bindingId: PathParam<"inbound_bindings", "register_subscription", "binding_id">,
-		params: RequestBody<"inbound_bindings", "register_subscription">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<
-		WithResponse<EndpointSuccess<"inbound_bindings", "register_subscription">>,
-		CheckfuSdkError
-	>
-	registerSubscription(
-		bindingId: PathParam<"inbound_bindings", "register_subscription", "binding_id">,
-		params: RequestBody<"inbound_bindings", "register_subscription">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "register_subscription">, CheckfuSdkError>
-	registerSubscription(
-		bindingId: PathParam<"inbound_bindings", "register_subscription", "binding_id">,
-		params: RequestBody<"inbound_bindings", "register_subscription">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "register_subscription">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "register_subscription">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_bindings", "register_subscription", {
-					binding_id: bindingId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("inboundBindings.registerSubscription", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.inboundBindings.registerSubscription",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.inbound_bindings.register_subscription({
-									params: pathParams,
-									payload: requestPayload("inbound_bindings", "register_subscription", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, {
-								group: "inbound_bindings",
-								endpoint: "register_subscription",
-							}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Retrieve an incoming endpoint by ID, without credential material. */
-	retrieve(
-		bindingId: PathParam<"inbound_bindings", "get", "binding_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "get">>, CheckfuSdkError>
-	retrieve(
-		bindingId: PathParam<"inbound_bindings", "get", "binding_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "get">, CheckfuSdkError>
-	retrieve(
-		bindingId: PathParam<"inbound_bindings", "get", "binding_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "get">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "get">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_bindings", "get", { binding_id: bindingId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("inboundBindings.retrieve", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.inboundBindings.retrieve",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.inbound_bindings.get({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Read MCP event subscription status */
-	retrieveMcpEventSubscription(
-		bindingId: PathParam<"inbound_bindings", "get_mcp_event_subscription", "binding_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<
-		WithResponse<EndpointSuccess<"inbound_bindings", "get_mcp_event_subscription">>,
-		CheckfuSdkError
-	>
-	retrieveMcpEventSubscription(
-		bindingId: PathParam<"inbound_bindings", "get_mcp_event_subscription", "binding_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "get_mcp_event_subscription">, CheckfuSdkError>
-	retrieveMcpEventSubscription(
-		bindingId: PathParam<"inbound_bindings", "get_mcp_event_subscription", "binding_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "get_mcp_event_subscription">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "get_mcp_event_subscription">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_bindings", "get_mcp_event_subscription", {
-					binding_id: bindingId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(
-						forbidIdempotencyKey("inboundBindings.retrieveMcpEventSubscription", options),
-						() =>
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.inboundBindings.retrieveMcpEventSubscription",
-								"idempotent",
-								options,
-								() =>
-									this.#runtime.raw.inbound_bindings.get_mcp_event_subscription({
-										params: pathParams,
-										responseMode: "decoded-and-response",
-									}),
-							),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Revoke a signed endpoint */
-	revoke(
-		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "revoke">>, CheckfuSdkError>
-	revoke(
-		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "revoke">, CheckfuSdkError>
-	revoke(
-		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "revoke">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "revoke">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_bindings", "revoke", { binding_id: bindingId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("inboundBindings.revoke", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.inboundBindings.revoke",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.inbound_bindings.revoke({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Revoke an MCP event subscription */
-	revokeMcpEventSubscription(
-		bindingId: PathParam<"inbound_bindings", "revoke_mcp_event_subscription", "binding_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<
-		WithResponse<EndpointSuccess<"inbound_bindings", "revoke_mcp_event_subscription">>,
-		CheckfuSdkError
-	>
-	revokeMcpEventSubscription(
-		bindingId: PathParam<"inbound_bindings", "revoke_mcp_event_subscription", "binding_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "revoke_mcp_event_subscription">, CheckfuSdkError>
-	revokeMcpEventSubscription(
-		bindingId: PathParam<"inbound_bindings", "revoke_mcp_event_subscription", "binding_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "revoke_mcp_event_subscription">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "revoke_mcp_event_subscription">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_bindings", "revoke_mcp_event_subscription", {
-					binding_id: bindingId,
-				}),
-				(pathParams) =>
-					EffectFlatMap(
-						forbidIdempotencyKey("inboundBindings.revokeMcpEventSubscription", options),
-						() =>
-							executeWithRetries(
-								this.#runtime,
-								"checkfu.inboundBindings.revokeMcpEventSubscription",
-								"idempotent",
-								options,
-								() =>
-									this.#runtime.raw.inbound_bindings.revoke_mcp_event_subscription({
-										params: pathParams,
-										responseMode: "decoded-and-response",
-									}),
-							),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Install or replace an incoming webhook signing secret */
-	setSigningSecret(
-		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
-		params: RequestBody<"inbound_bindings", "set_signing_secret">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<
-		WithResponse<EndpointSuccess<"inbound_bindings", "set_signing_secret">>,
-		CheckfuSdkError
-	>
-	setSigningSecret(
-		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
-		params: RequestBody<"inbound_bindings", "set_signing_secret">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "set_signing_secret">, CheckfuSdkError>
-	setSigningSecret(
-		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
-		params: RequestBody<"inbound_bindings", "set_signing_secret">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "set_signing_secret">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "set_signing_secret">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_bindings", "set_signing_secret", { binding_id: bindingId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("inboundBindings.setSigningSecret", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.inboundBindings.setSigningSecret",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.inbound_bindings.set_signing_secret({
-									params: pathParams,
-									payload: requestPayload("inbound_bindings", "set_signing_secret", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, {
-								group: "inbound_bindings",
-								endpoint: "set_signing_secret",
-							}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Read Notion webhook setup and its pending verification token, when available. */
-	setup(
-		bindingId: PathParam<"inbound_bindings", "setup", "binding_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "setup">>, CheckfuSdkError>
-	setup(
-		bindingId: PathParam<"inbound_bindings", "setup", "binding_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "setup">, CheckfuSdkError>
-	setup(
-		bindingId: PathParam<"inbound_bindings", "setup", "binding_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "setup">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "setup">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_bindings", "setup", { binding_id: bindingId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("inboundBindings.setup", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.inboundBindings.setup",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.inbound_bindings.setup({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Change an incoming endpoint's metadata. */
-	update(
-		bindingId: PathParam<"inbound_bindings", "update", "binding_id">,
-		params: RequestBody<"inbound_bindings", "update">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"inbound_bindings", "update">>, CheckfuSdkError>
-	update(
-		bindingId: PathParam<"inbound_bindings", "update", "binding_id">,
-		params: RequestBody<"inbound_bindings", "update">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_bindings", "update">, CheckfuSdkError>
-	update(
-		bindingId: PathParam<"inbound_bindings", "update", "binding_id">,
-		params: RequestBody<"inbound_bindings", "update">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_bindings", "update">
-		| WithResponse<EndpointSuccess<"inbound_bindings", "update">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_bindings", "update", { binding_id: bindingId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("inboundBindings.update", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.inboundBindings.update",
-							"pre-commit-only",
-							options,
-							() =>
-								this.#runtime.raw.inbound_bindings.update({
-									params: pathParams,
-									payload: requestPayload("inbound_bindings", "update", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "inbound_bindings", endpoint: "update" }),
-						),
-					),
-			),
-			options,
-		)
-	}
-}
-
-export class EffectInboundChannelsResource {
-	readonly #runtime: EffectSdkRuntime
-
-	constructor(runtime: EffectSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** Bind an agent to a conversation */
-	create(
-		params: RequestBody<"inbound_channels", "create">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "create">>, CheckfuSdkError>
-	create(
-		params: RequestBody<"inbound_channels", "create">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_channels", "create">, CheckfuSdkError>
-	create(
-		params: RequestBody<"inbound_channels", "create">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_channels", "create">
-		| WithResponse<EndpointSuccess<"inbound_channels", "create">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("inboundChannels.create", options), () =>
-				executeWithRetries(
-					this.#runtime,
-					"checkfu.inboundChannels.create",
-					"pre-commit-only",
-					options,
-					() =>
-						this.#runtime.raw.inbound_channels.create({
-							payload: requestPayload("inbound_channels", "create", params),
-							responseMode: "decoded-and-response",
-						}),
-					decodeResponse(CheckfuApi, { group: "inbound_channels", endpoint: "create" }),
-				),
-			),
-			options,
-		)
-	}
-
-	/** Retrieve a bound incoming channel */
-	retrieve(
-		channelId: PathParam<"inbound_channels", "get", "channel_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "get">>, CheckfuSdkError>
-	retrieve(
-		channelId: PathParam<"inbound_channels", "get", "channel_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_channels", "get">, CheckfuSdkError>
-	retrieve(
-		channelId: PathParam<"inbound_channels", "get", "channel_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_channels", "get">
-		| WithResponse<EndpointSuccess<"inbound_channels", "get">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_channels", "get", { channel_id: channelId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("inboundChannels.retrieve", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.inboundChannels.retrieve",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.inbound_channels.get({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
-			),
-			options,
-		)
-	}
-
-	/** Revoke a bound incoming channel */
-	revoke(
-		channelId: PathParam<"inbound_channels", "revoke", "channel_id">,
-		options: WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "revoke">>, CheckfuSdkError>
-	revoke(
-		channelId: PathParam<"inbound_channels", "revoke", "channel_id">,
-		options?: RequestOptions<never>,
-	): Effect<EndpointSuccess<"inbound_channels", "revoke">, CheckfuSdkError>
-	revoke(
-		channelId: PathParam<"inbound_channels", "revoke", "channel_id">,
-		options?: AnyRequestOptions<never>,
-	): Effect<
-		| EndpointSuccess<"inbound_channels", "revoke">
-		| WithResponse<EndpointSuccess<"inbound_channels", "revoke">>,
-		CheckfuSdkError
-	> {
-		options = snapshotRequestOptions(options)
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("inbound_channels", "revoke", { channel_id: channelId }),
-				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("inboundChannels.revoke", options), () =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.inboundChannels.revoke",
-							"idempotent",
-							options,
-							() =>
-								this.#runtime.raw.inbound_channels.revoke({
-									params: pathParams,
-									responseMode: "decoded-and-response",
-								}),
-						),
-					),
 			),
 			options,
 		)
@@ -7444,6 +4757,338 @@ export class EffectSessionsResourcesResource {
 	}
 }
 
+export class EffectSessionsSchedulesResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Attach a recurring cron or one-shot routine directly to a session, with optional zero-LLM watch_command, background_model, and quiet hours. */
+	create(
+		sessionId: PathParam<"session_schedules", "create", "session_id">,
+		params: RequestBody<"session_schedules", "create">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"session_schedules", "create">>, CheckfuSdkError>
+	create(
+		sessionId: PathParam<"session_schedules", "create", "session_id">,
+		params: RequestBody<"session_schedules", "create">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"session_schedules", "create">, CheckfuSdkError>
+	create(
+		sessionId: PathParam<"session_schedules", "create", "session_id">,
+		params: RequestBody<"session_schedules", "create">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"session_schedules", "create">
+		| WithResponse<EndpointSuccess<"session_schedules", "create">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("session_schedules", "create", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.schedules.create",
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
+							() =>
+								this.#runtime.raw.session_schedules.create({
+									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
+									payload: requestPayload("session_schedules", "create", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "session_schedules", endpoint: "create" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Delete a routine attached to a session and cancel its alarm. */
+	delete(
+		sessionId: PathParam<"session_schedules", "delete", "session_id">,
+		scheduleId: PathParam<"session_schedules", "delete", "schedule_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"session_schedules", "delete">>, CheckfuSdkError>
+	delete(
+		sessionId: PathParam<"session_schedules", "delete", "session_id">,
+		scheduleId: PathParam<"session_schedules", "delete", "schedule_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"session_schedules", "delete">, CheckfuSdkError>
+	delete(
+		sessionId: PathParam<"session_schedules", "delete", "session_id">,
+		scheduleId: PathParam<"session_schedules", "delete", "schedule_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"session_schedules", "delete">
+		| WithResponse<EndpointSuccess<"session_schedules", "delete">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("session_schedules", "delete", {
+					session_id: sessionId,
+					schedule_id: scheduleId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.schedules.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.schedules.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.session_schedules.delete({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List routines attached to a session. */
+	list(
+		sessionId: PathParam<"session_schedules", "list", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"session_schedules", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"session_schedules", "list">>, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"session_schedules", "list", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"session_schedules", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"session_schedules", "list">, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"session_schedules", "list", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"session_schedules", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"session_schedules", "list">
+		| WithResponse<EndpointSuccess<"session_schedules", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("session_schedules", "list", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.schedules.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.schedules.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.session_schedules.list({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+										...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List routines attached to a session. */
+	listPages(
+		sessionId: PathParam<"session_schedules", "list", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"session_schedules", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"session_schedules", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List routines attached to a session. */
+	listStream(
+		sessionId: PathParam<"session_schedules", "list", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"session_schedules", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"session_schedules", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve a routine attached to a session. */
+	retrieve(
+		sessionId: PathParam<"session_schedules", "get", "session_id">,
+		scheduleId: PathParam<"session_schedules", "get", "schedule_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"session_schedules", "get">>, CheckfuSdkError>
+	retrieve(
+		sessionId: PathParam<"session_schedules", "get", "session_id">,
+		scheduleId: PathParam<"session_schedules", "get", "schedule_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"session_schedules", "get">, CheckfuSdkError>
+	retrieve(
+		sessionId: PathParam<"session_schedules", "get", "session_id">,
+		scheduleId: PathParam<"session_schedules", "get", "schedule_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"session_schedules", "get">
+		| WithResponse<EndpointSuccess<"session_schedules", "get">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("session_schedules", "get", {
+					session_id: sessionId,
+					schedule_id: scheduleId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.schedules.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.schedules.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.session_schedules.get({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Run a session routine immediately, evaluating watch_command when configured. */
+	trigger(
+		sessionId: PathParam<"session_schedules", "trigger", "session_id">,
+		scheduleId: PathParam<"session_schedules", "trigger", "schedule_id">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"session_schedules", "trigger">>, CheckfuSdkError>
+	trigger(
+		sessionId: PathParam<"session_schedules", "trigger", "session_id">,
+		scheduleId: PathParam<"session_schedules", "trigger", "schedule_id">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"session_schedules", "trigger">, CheckfuSdkError>
+	trigger(
+		sessionId: PathParam<"session_schedules", "trigger", "session_id">,
+		scheduleId: PathParam<"session_schedules", "trigger", "schedule_id">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"session_schedules", "trigger">
+		| WithResponse<EndpointSuccess<"session_schedules", "trigger">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("session_schedules", "trigger", {
+					session_id: sessionId,
+					schedule_id: scheduleId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.schedules.trigger",
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
+							() =>
+								this.#runtime.raw.session_schedules.trigger({
+									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Pause, resume, or edit a routine attached to a session. */
+	update(
+		sessionId: PathParam<"session_schedules", "update", "session_id">,
+		scheduleId: PathParam<"session_schedules", "update", "schedule_id">,
+		params: RequestBody<"session_schedules", "update">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"session_schedules", "update">>, CheckfuSdkError>
+	update(
+		sessionId: PathParam<"session_schedules", "update", "session_id">,
+		scheduleId: PathParam<"session_schedules", "update", "schedule_id">,
+		params: RequestBody<"session_schedules", "update">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"session_schedules", "update">, CheckfuSdkError>
+	update(
+		sessionId: PathParam<"session_schedules", "update", "session_id">,
+		scheduleId: PathParam<"session_schedules", "update", "schedule_id">,
+		params: RequestBody<"session_schedules", "update">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"session_schedules", "update">
+		| WithResponse<EndpointSuccess<"session_schedules", "update">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("session_schedules", "update", {
+					session_id: sessionId,
+					schedule_id: scheduleId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.schedules.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.schedules.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.session_schedules.update({
+									params: pathParams,
+									payload: requestPayload("session_schedules", "update", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "session_schedules", endpoint: "update" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsUsageRequestsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -7596,6 +5241,7 @@ export class EffectSessionsResource {
 	readonly events: EffectSessionsEventsResource
 	readonly outputs: EffectSessionsOutputsResource
 	readonly resources: EffectSessionsResourcesResource
+	readonly schedules: EffectSessionsSchedulesResource
 	readonly usage: EffectSessionsUsageResource
 
 	constructor(runtime: EffectSdkRuntime) {
@@ -7603,6 +5249,7 @@ export class EffectSessionsResource {
 		this.events = new EffectSessionsEventsResource(runtime)
 		this.outputs = new EffectSessionsOutputsResource(runtime)
 		this.resources = new EffectSessionsResourcesResource(runtime)
+		this.schedules = new EffectSessionsSchedulesResource(runtime)
 		this.usage = new EffectSessionsUsageResource(runtime)
 	}
 
@@ -7887,9 +5534,6 @@ export class EffectSessionsResource {
 								? {}
 								: { agent_version: params["agent_version"] }),
 							...(params?.["title"] === undefined ? {} : { title: params["title"] }),
-							...(params?.["automation_id"] === undefined
-								? {}
-								: { automation_id: params["automation_id"] }),
 							...(params?.["memory_store_id"] === undefined
 								? {}
 								: { memory_store_id: params["memory_store_id"] }),
@@ -9678,13 +7322,10 @@ export class EffectResources {
 	readonly apiKeys: EffectApiKeysResource
 	readonly artifacts: EffectArtifactsResource
 	readonly audit: EffectAuditResource
-	readonly automationRuns: EffectAutomationRunsResource
-	readonly automations: EffectAutomationsResource
 	readonly budgets: EffectBudgetsResource
+	readonly channels: EffectChannelsResource
 	readonly environments: EffectEnvironmentsResource
 	readonly files: EffectFilesResource
-	readonly inboundBindings: EffectInboundBindingsResource
-	readonly inboundChannels: EffectInboundChannelsResource
 	readonly memoryStores: EffectMemoryStoresResource
 	readonly models: EffectModelsResource
 	readonly providerCredentials: EffectProviderCredentialsResource
@@ -9699,13 +7340,10 @@ export class EffectResources {
 		this.apiKeys = new EffectApiKeysResource(runtime)
 		this.artifacts = new EffectArtifactsResource(runtime)
 		this.audit = new EffectAuditResource(runtime)
-		this.automationRuns = new EffectAutomationRunsResource(runtime)
-		this.automations = new EffectAutomationsResource(runtime)
 		this.budgets = new EffectBudgetsResource(runtime)
+		this.channels = new EffectChannelsResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
-		this.inboundBindings = new EffectInboundBindingsResource(runtime)
-		this.inboundChannels = new EffectInboundChannelsResource(runtime)
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
 		this.models = new EffectModelsResource(runtime)
 		this.providerCredentials = new EffectProviderCredentialsResource(runtime)
@@ -10020,7 +7658,7 @@ export class ArtifactsResource {
 		)
 	}
 
-	/** Check whether an artifact version can be mounted as a skill in a session or automation. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason. */
+	/** Check whether an artifact version can be mounted as a skill in a session. Omit version to inspect the current version. The result includes the version checked and either the skill's name and description or the rejection reason. */
 	inspectSkill(
 		artifactId: PathParam<"artifacts", "inspectSkill", "artifact_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "inspectSkill">>,
@@ -10119,572 +7757,6 @@ export class AuditResource {
 	): APIPromise<EndpointJsonResult<"audit", "verify">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAuditResource(effectRuntime).verify({ ...effectOpts, withResponse: true }),
-		)
-	}
-}
-
-export class AutomationRunsResource {
-	readonly #runtime: PromiseSdkRuntime
-
-	constructor(runtime: PromiseSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait. */
-	cancel(
-		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "cancelRun">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).cancel(automationRunId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Remove the retained trigger body and stored step outputs from a finished run. The run history keeps its step exits, output sizes, and checksums. Delivery replay and calibration use only retained deliveries. */
-	deleteDelivery(
-		automationRunId: PathParam<"automations", "deleteRunDelivery", "automation_run_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "deleteRunDelivery">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).deleteDelivery(automationRunId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Read the recorded trigger body and source. Runs without a recorded incoming delivery return 404. */
-	delivery(
-		automationRunId: PathParam<"automations", "getRunDelivery", "automation_run_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "getRunDelivery">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).delivery(automationRunId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Save the expected exit for a recorded typed decision. Each node keeps its newest 500 labels. */
-	labelDecision(
-		automationRunId: PathParam<"automations", "labelDecision", "automation_run_id">,
-		node: PathParam<"automations", "labelDecision", "node">,
-		params: RequestBody<"automations", "labelDecision">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "labelDecision">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).labelDecision(automationRunId, node, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
-		options?: PromiseRequestOptions<never>,
-	): PagePromise<
-		CursorPage<ItemOf<EndpointJsonSuccess<"automations", "listAutomationRuns">>>,
-		ItemOf<EndpointJsonSuccess<"automations", "listAutomationRuns">>
-	> {
-		const query = snapshotPaginationQuery(params)
-		return executePaginatedPromise(
-			this.#runtime,
-			query?.page,
-			options,
-			(effectRuntime, page, effectOpts) =>
-				new EffectAutomationRunsResource(effectRuntime).list(
-					{
-						...query,
-						...(page === undefined ? {} : { page }),
-					},
-					{ ...effectOpts, withResponse: true },
-				),
-		)
-	}
-
-	/** Queue one recovery from an unguarded GET, HEAD or idempotent tool in the original revision. Recovery reuses the original delivery and prior outputs. A failed inline branch can be recovered when it is the only failed branch at each join and the completed siblings' results remain available. Recovery must not revisit a completed step. Reuse an Idempotency-Key to retry the same request. */
-	recover(
-		automationRunId: PathParam<"automations", "recoverFailedRun", "automation_run_id">,
-		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonResult<"automations", "recoverFailedRun">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).recover(automationRunId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Queue a new run using the original delivery and current published workflow. Omit start to use the workflow entry when it has no agent nodes, or to run its default agent node. If there is no unambiguous default agent node, choose a node with start. Reuse an Idempotency-Key to retry the same request. */
-	rerun(
-		automationRunId: PathParam<"automations", "rerun", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "rerun">>,
-		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonResult<"automations", "rerun">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).rerun(automationRunId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Approve or decline the named waiting step. A response from an earlier approval cannot affect a later step. */
-	resolveApproval(
-		automationRunId: PathParam<"automations", "resolveApproval", "automation_run_id">,
-		params: RequestBody<"automations", "resolveApproval">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "resolveApproval">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).resolveApproval(automationRunId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Resume the named waiting step with its one-time token. Use the signal token endpoint to obtain it. */
-	resume(
-		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
-		params: RequestBody<"automations", "resumeRun">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "resumeRun">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).resume(automationRunId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Get a run by ID. Supply branch_id to read an inline branch's recorded steps. Returns 404 if the run or branch is unavailable. */
-	retrieve(
-		automationRunId: PathParam<"automations", "getRunById", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "getRunById">>,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "getRunById">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).retrieve(automationRunId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Read the token for an active workflow signal */
-	signalToken(
-		automationRunId: PathParam<"automations", "getSignalToken", "automation_run_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "getSignalToken">>,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "getSignalToken">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).signalToken(automationRunId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Read a step's JSON output by its one-based position in the run trace. */
-	stepOutput(
-		automationRunId: PathParam<"automations", "getStepOutput", "automation_run_id">,
-		position: PathParam<"automations", "getStepOutput", "position">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "getStepOutput">>,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "getStepOutput">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationRunsResource(effectRuntime).stepOutput(
-				automationRunId,
-				position,
-				params,
-				{ ...effectOpts, withResponse: true },
-			),
-		)
-	}
-}
-
-export class AutomationsRunsResource {
-	readonly #runtime: PromiseSdkRuntime
-
-	constructor(runtime: PromiseSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
-	list(
-		automationId: PathParam<"automations", "listRuns", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
-		options?: PromiseRequestOptions<never>,
-	): PagePromise<
-		CursorPage<ItemOf<EndpointJsonSuccess<"automations", "listRuns">>>,
-		ItemOf<EndpointJsonSuccess<"automations", "listRuns">>
-	> {
-		const query = snapshotPaginationQuery(params)
-		return executePaginatedPromise(
-			this.#runtime,
-			query?.page,
-			options,
-			(effectRuntime, page, effectOpts) =>
-				new EffectAutomationsRunsResource(effectRuntime).list(
-					automationId,
-					{
-						...query,
-						...(page === undefined ? {} : { page }),
-					},
-					{ ...effectOpts, withResponse: true },
-				),
-		)
-	}
-
-	/** Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
-	retrieve(
-		automationId: PathParam<"automations", "getRun", "automation_id">,
-		run: PathParam<"automations", "getRun", "run">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "getRun">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsRunsResource(effectRuntime).retrieve(automationId, run, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-}
-
-export class AutomationsResource {
-	readonly #runtime: PromiseSdkRuntime
-	readonly runs: AutomationsRunsResource
-
-	constructor(runtime: PromiseSdkRuntime) {
-		this.#runtime = runtime
-		this.runs = new AutomationsRunsResource(runtime)
-	}
-
-	/** Archive an automation so it never runs again */
-	archive(
-		automationId: PathParam<"automations", "archive", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "archive">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).archive(automationId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Compare labelled examples at candidate thresholds. When the question or its provider changes, the examples are evaluated against the current question. */
-	calibration(
-		automationId: PathParam<"automations", "calibrateDecision", "automation_id">,
-		node: PathParam<"automations", "calibrateDecision", "node">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "calibrateDecision">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).calibration(automationId, node, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Clear a workflow node's calibration labels */
-	clearDecisionLabels(
-		automationId: PathParam<"automations", "clearDecisionLabels", "automation_id">,
-		node: PathParam<"automations", "clearDecisionLabels", "node">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "clearDecisionLabels">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).clearDecisionLabels(automationId, node, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Create an automation for manual runs, recurring or one-time schedules, incoming integrations, platform events, or HTTP polling. The default workflow opens a session. Supply start and nodes to run a custom workflow. For decide nodes, wire yes, no and unsure for yes_no, the option names and unsure for choose, or pass, fail and unsure for score. Each decision may also wire error. The Idempotency-Key header is optional: resending a create with the same key returns the automation the first request created, so a lost response never leaves a second schedule running. Without a key, each request creates a new automation. */
-	create(
-		params: RequestBody<"automations", "create">,
-		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonResult<"automations", "create">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).create(params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Discard an Automation draft */
-	discardDraft(
-		automationId: PathParam<"automations", "discardDraft", "automation_id">,
-		params: RequestBody<"automations", "discardDraft">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "discardDraft">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).discardDraft(automationId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** List automations in creation order, newest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
-		options?: PromiseRequestOptions<never>,
-	): PagePromise<
-		CursorPage<ItemOf<EndpointJsonSuccess<"automations", "list">>>,
-		ItemOf<EndpointJsonSuccess<"automations", "list">>
-	> {
-		const query = snapshotPaginationQuery(params)
-		return executePaginatedPromise(
-			this.#runtime,
-			query?.page,
-			options,
-			(effectRuntime, page, effectOpts) =>
-				new EffectAutomationsResource(effectRuntime).list(
-					{
-						...query,
-						...(page === undefined ? {} : { page }),
-					},
-					{ ...effectOpts, withResponse: true },
-				),
-		)
-	}
-
-	/** Pause scheduled runs, HTTP polling, and platform-event triggers. Manual runs remain available, and earlier runs continue. */
-	pause(
-		automationId: PathParam<"automations", "pause", "automation_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "pause">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).pause(automationId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Publish the current draft as a numbered Automation revision and clear the draft in the same commit. Publication fails if the draft changed or its base revision is stale. */
-	publishDraft(
-		automationId: PathParam<"automations", "publishDraft", "automation_id">,
-		params: RequestBody<"automations", "publishDraft">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "publishDraft">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).publishDraft(automationId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Clear the saved state of an Automation */
-	resetState(
-		automationId: PathParam<"automations", "resetState", "automation_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "resetState">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).resetState(automationId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Start an empty draft from the selected earlier version. The current published revision and draft revision must both match. Use publish-draft to make the restored workflow live. */
-	restoreDraft(
-		automationId: PathParam<"automations", "restoreDraft", "automation_id">,
-		params: RequestBody<"automations", "restoreDraft">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "restoreDraft">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).restoreDraft(automationId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Retrieve an automation by ID */
-	retrieve(
-		automationId: PathParam<"automations", "get", "automation_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "get">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).retrieve(automationId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Return the draft and its edit revision. An empty draft also has a revision. */
-	retrieveDraft(
-		automationId: PathParam<"automations", "retrieveDraft", "automation_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "retrieveDraft">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).retrieveDraft(automationId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Read the source run and its retained delivery for workflow authoring. */
-	retrieveSample(
-		automationId: PathParam<"automations", "retrieveSample", "automation_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "retrieveSample">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).retrieveSample(automationId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Read the saved state of an Automation */
-	retrieveState(
-		automationId: PathParam<"automations", "retrieveState", "automation_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "retrieveState">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).retrieveState(automationId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Read the immutable workflow definition at a published revision. */
-	retrieveVersion(
-		automationId: PathParam<"automations", "getVersion", "automation_id">,
-		revision: PathParam<"automations", "getVersion", "revision">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "getVersion">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).retrieveVersion(automationId, revision, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Trigger a run, including while paused. Use the returned run ID to follow its status and result. For workflows, the agent steps identify the sessions they opened. Retrying with the same Idempotency-Key returns the same run. */
-	run(
-		automationId: PathParam<"automations", "run", "automation_id">,
-		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonResult<"automations", "run">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).run(automationId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Queue a manual run with a JSON value available as trigger.body. Use the run route when no input is needed. */
-	runWithInput(
-		automationId: PathParam<"automations", "runWithInput", "automation_id">,
-		params: RequestBody<"automations", "runWithInput">,
-		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonResult<"automations", "runWithInput">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).runWithInput(automationId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Replace the saved draft with a complete workflow document. The draft revision and the published revision it was based on must still match. Triggers continue to use the published definition until the draft is published. */
-	saveDraft(
-		automationId: PathParam<"automations", "saveDraft", "automation_id">,
-		params: RequestBody<"automations", "saveDraft">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "saveDraft">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).saveDraft(automationId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Evaluate a workflow against a sample delivery without saving changes, opening a Session or calling workflow tools. If it stops at a tool, action shows the resolved arguments. Supply automation_id to let scripts without declared tools read the saved Automation state. Preview discards script writes. Decision questions in a full workflow Preview use the configured provider and incur its usual token charges. Supply step.node to preview only that step, with optional step.samples for earlier steps. Single-step Preview does not send requests or call models. For a selected Model step, model_prompt shows the rendered prompt. For a selected HTTP step or OpenAPI operation, http_request shows the rendered method, URL, header names and body before Vault credentials are applied. For each can show a selected item’s HTTP request or tool arguments with a one-based step.item. */
-	test(
-		params: RequestBody<"automations", "testAutomation">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "testAutomation">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).test(params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Look up the graph's MCP tools with their configured vault credentials and return problems by node. The check lists tools only and creates no run. OpenAPI operations are outside this check. */
-	testTools(
-		params: RequestBody<"automations", "testTools">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "testTools">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).testTools(params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Resume scheduled runs, HTTP polling, and platform-event triggers from now. */
-	unpause(
-		automationId: PathParam<"automations", "unpause", "automation_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "unpause">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).unpause(automationId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. */
-	update(
-		automationId: PathParam<"automations", "update", "automation_id">,
-		params: RequestBody<"automations", "update">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "update">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).update(automationId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Supply the current sample revision and a run of this Automation with a retained delivery. Use a null run_id to clear the sample. This changes workflow authoring data. */
-	updateSample(
-		automationId: PathParam<"automations", "updateSample", "automation_id">,
-		params: RequestBody<"automations", "updateSample">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"automations", "updateSample">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectAutomationsResource(effectRuntime).updateSample(automationId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
 		)
 	}
 }
@@ -10793,6 +7865,91 @@ export class BudgetsResource {
 	): APIPromise<EndpointJsonResult<"budgets", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectBudgetsResource(effectRuntime).update(budgetId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
+export class ChannelsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Create a thin inbound channel (http, email, slack, or telegram) that verifies signatures and routes messages into keyed sessions. */
+	create(
+		params: RequestBody<"channels", "create">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"channels", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectChannelsResource(effectRuntime).create(params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Delete an inbound channel and stop routing its ingress traffic. */
+	delete(
+		channelId: PathParam<"channels", "delete", "channel_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"channels", "delete">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectChannelsResource(effectRuntime).delete(channelId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List configured inbound channels for the current workspace. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"channels", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"channels", "list">>>,
+		ItemOf<EndpointJsonSuccess<"channels", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectChannelsResource(effectRuntime).list(
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Retrieve an inbound channel by ID. */
+	retrieve(
+		channelId: PathParam<"channels", "get", "channel_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"channels", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectChannelsResource(effectRuntime).retrieve(channelId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Update routing, senders, status, or secret on an inbound channel. */
+	update(
+		channelId: PathParam<"channels", "update", "channel_id">,
+		params: RequestBody<"channels", "update">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"channels", "update">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectChannelsResource(effectRuntime).update(channelId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -10973,270 +8130,6 @@ export class FilesResource {
 	): APIPromise<EndpointJsonResult<"files", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectFilesResource(effectRuntime).retrieve(fileId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-}
-
-export class InboundBindingsResource {
-	readonly #runtime: PromiseSdkRuntime
-
-	constructor(runtime: PromiseSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** Confirm a Notion webhook after verifying its subscription */
-	confirm(
-		bindingId: PathParam<"inbound_bindings", "confirm", "binding_id">,
-		params: RequestBody<"inbound_bindings", "confirm">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "confirm">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).confirm(bindingId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Create a new binding. For Standard Webhooks and GitHub, save the signing secret returned by this call. */
-	create(
-		params: RequestBody<"inbound_bindings", "create">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "create">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).create(params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Create a managed MCP event subscription for an active workspace automation using a scoped workspace Vault credential. Signing material stays in Vault custody. */
-	createMcpEventSubscription(
-		params: RequestBody<"inbound_bindings", "create_mcp_event_subscription">,
-		options?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "create_mcp_event_subscription">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).createMcpEventSubscription(params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Discover webhook-capable MCP events through a workspace Vault */
-	discoverMcpEvents(
-		params: RequestBody<"inbound_bindings", "discover_mcp_events">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "discover_mcp_events">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).discoverMcpEvents(params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** List incoming endpoints without credential material */
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list">>,
-		options?: PromiseRequestOptions<never>,
-	): PagePromise<
-		CursorPage<ItemOf<EndpointJsonSuccess<"inbound_bindings", "list">>>,
-		ItemOf<EndpointJsonSuccess<"inbound_bindings", "list">>
-	> {
-		const query = snapshotPaginationQuery(params)
-		return executePaginatedPromise(
-			this.#runtime,
-			query?.page,
-			options,
-			(effectRuntime, page, effectOpts) =>
-				new EffectInboundBindingsResource(effectRuntime).list(
-					{
-						...query,
-						...(page === undefined ? {} : { page }),
-					},
-					{ ...effectOpts, withResponse: true },
-				),
-		)
-	}
-
-	/** List validated MCP event profiles that this deployment admits for managed webhook subscriptions, including bounded argument editor hints. */
-	listMcpEventProfiles(
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "list_mcp_event_profiles">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).listMcpEventProfiles({
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** List managed MCP event subscriptions in the authenticated workspace, optionally filtered to one automation. Signing material stays in Vault custody and is never returned. */
-	listMcpEventSubscriptions(
-		params?: RelaxOptionalProps<EndpointQuery<"inbound_bindings", "list_mcp_event_subscriptions">>,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "list_mcp_event_subscriptions">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).listMcpEventSubscriptions(params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Register an incoming endpoint through a workspace credential */
-	registerSubscription(
-		bindingId: PathParam<"inbound_bindings", "register_subscription", "binding_id">,
-		params: RequestBody<"inbound_bindings", "register_subscription">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "register_subscription">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).registerSubscription(bindingId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Retrieve an incoming endpoint by ID, without credential material. */
-	retrieve(
-		bindingId: PathParam<"inbound_bindings", "get", "binding_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "get">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).retrieve(bindingId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Read MCP event subscription status */
-	retrieveMcpEventSubscription(
-		bindingId: PathParam<"inbound_bindings", "get_mcp_event_subscription", "binding_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "get_mcp_event_subscription">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).retrieveMcpEventSubscription(bindingId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Revoke a signed endpoint */
-	revoke(
-		bindingId: PathParam<"inbound_bindings", "revoke", "binding_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "revoke">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).revoke(bindingId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Revoke an MCP event subscription */
-	revokeMcpEventSubscription(
-		bindingId: PathParam<"inbound_bindings", "revoke_mcp_event_subscription", "binding_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "revoke_mcp_event_subscription">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).revokeMcpEventSubscription(bindingId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Install or replace an incoming webhook signing secret */
-	setSigningSecret(
-		bindingId: PathParam<"inbound_bindings", "set_signing_secret", "binding_id">,
-		params: RequestBody<"inbound_bindings", "set_signing_secret">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "set_signing_secret">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).setSigningSecret(bindingId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Read Notion webhook setup and its pending verification token, when available. */
-	setup(
-		bindingId: PathParam<"inbound_bindings", "setup", "binding_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "setup">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).setup(bindingId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Change an incoming endpoint's metadata. */
-	update(
-		bindingId: PathParam<"inbound_bindings", "update", "binding_id">,
-		params: RequestBody<"inbound_bindings", "update">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_bindings", "update">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundBindingsResource(effectRuntime).update(bindingId, params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-}
-
-export class InboundChannelsResource {
-	readonly #runtime: PromiseSdkRuntime
-
-	constructor(runtime: PromiseSdkRuntime) {
-		this.#runtime = runtime
-	}
-
-	/** Bind an agent to a conversation */
-	create(
-		params: RequestBody<"inbound_channels", "create">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_channels", "create">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundChannelsResource(effectRuntime).create(params, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Retrieve a bound incoming channel */
-	retrieve(
-		channelId: PathParam<"inbound_channels", "get", "channel_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_channels", "get">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundChannelsResource(effectRuntime).retrieve(channelId, {
-				...effectOpts,
-				withResponse: true,
-			}),
-		)
-	}
-
-	/** Revoke a bound incoming channel */
-	revoke(
-		channelId: PathParam<"inbound_channels", "revoke", "channel_id">,
-		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonResult<"inbound_channels", "revoke">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectInboundChannelsResource(effectRuntime).revoke(channelId, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -11785,6 +8678,111 @@ export class SessionsResourcesResource {
 	}
 }
 
+export class SessionsSchedulesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Attach a recurring cron or one-shot routine directly to a session, with optional zero-LLM watch_command, background_model, and quiet hours. */
+	create(
+		sessionId: PathParam<"session_schedules", "create", "session_id">,
+		params: RequestBody<"session_schedules", "create">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"session_schedules", "create">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsSchedulesResource(effectRuntime).create(sessionId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Delete a routine attached to a session and cancel its alarm. */
+	delete(
+		sessionId: PathParam<"session_schedules", "delete", "session_id">,
+		scheduleId: PathParam<"session_schedules", "delete", "schedule_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"session_schedules", "delete">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsSchedulesResource(effectRuntime).delete(sessionId, scheduleId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List routines attached to a session. */
+	list(
+		sessionId: PathParam<"session_schedules", "list", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"session_schedules", "list">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"session_schedules", "list">>>,
+		ItemOf<EndpointJsonSuccess<"session_schedules", "list">>
+	> {
+		const query = snapshotPaginationQuery(params)
+		return executePaginatedPromise(
+			this.#runtime,
+			query?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectSessionsSchedulesResource(effectRuntime).list(
+					sessionId,
+					{
+						...query,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Retrieve a routine attached to a session. */
+	retrieve(
+		sessionId: PathParam<"session_schedules", "get", "session_id">,
+		scheduleId: PathParam<"session_schedules", "get", "schedule_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"session_schedules", "get">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsSchedulesResource(effectRuntime).retrieve(sessionId, scheduleId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Run a session routine immediately, evaluating watch_command when configured. */
+	trigger(
+		sessionId: PathParam<"session_schedules", "trigger", "session_id">,
+		scheduleId: PathParam<"session_schedules", "trigger", "schedule_id">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"session_schedules", "trigger">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsSchedulesResource(effectRuntime).trigger(sessionId, scheduleId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Pause, resume, or edit a routine attached to a session. */
+	update(
+		sessionId: PathParam<"session_schedules", "update", "session_id">,
+		scheduleId: PathParam<"session_schedules", "update", "schedule_id">,
+		params: RequestBody<"session_schedules", "update">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"session_schedules", "update">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsSchedulesResource(effectRuntime).update(sessionId, scheduleId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
 export class SessionsUsageRequestsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -11847,6 +8845,7 @@ export class SessionsResource {
 	readonly events: SessionsEventsResource
 	readonly outputs: SessionsOutputsResource
 	readonly resources: SessionsResourcesResource
+	readonly schedules: SessionsSchedulesResource
 	readonly usage: SessionsUsageResource
 
 	constructor(runtime: PromiseSdkRuntime) {
@@ -11854,6 +8853,7 @@ export class SessionsResource {
 		this.events = new SessionsEventsResource(runtime)
 		this.outputs = new SessionsOutputsResource(runtime)
 		this.resources = new SessionsResourcesResource(runtime)
+		this.schedules = new SessionsSchedulesResource(runtime)
 		this.usage = new SessionsUsageResource(runtime)
 	}
 
@@ -12567,13 +9567,10 @@ export class PromiseResources {
 	readonly apiKeys: ApiKeysResource
 	readonly artifacts: ArtifactsResource
 	readonly audit: AuditResource
-	readonly automationRuns: AutomationRunsResource
-	readonly automations: AutomationsResource
 	readonly budgets: BudgetsResource
+	readonly channels: ChannelsResource
 	readonly environments: EnvironmentsResource
 	readonly files: FilesResource
-	readonly inboundBindings: InboundBindingsResource
-	readonly inboundChannels: InboundChannelsResource
 	readonly memoryStores: MemoryStoresResource
 	readonly models: ModelsResource
 	readonly providerCredentials: ProviderCredentialsResource
@@ -12588,13 +9585,10 @@ export class PromiseResources {
 		this.apiKeys = new ApiKeysResource(runtime)
 		this.artifacts = new ArtifactsResource(runtime)
 		this.audit = new AuditResource(runtime)
-		this.automationRuns = new AutomationRunsResource(runtime)
-		this.automations = new AutomationsResource(runtime)
 		this.budgets = new BudgetsResource(runtime)
+		this.channels = new ChannelsResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
 		this.files = new FilesResource(runtime)
-		this.inboundBindings = new InboundBindingsResource(runtime)
-		this.inboundChannels = new InboundChannelsResource(runtime)
 		this.memoryStores = new MemoryStoresResource(runtime)
 		this.models = new ModelsResource(runtime)
 		this.providerCredentials = new ProviderCredentialsResource(runtime)

@@ -1,16 +1,13 @@
 import {
-	decodeMachineCredentials,
 	encodeMachineCredentials,
 	sessionToolConfiguration,
 	ARTIFACT_MOUNT_ROOT,
 	FileMountPath,
-	SessionResources,
 	artifactMountPath,
 	fileMountPath,
 	memoryMountPath,
 	skillMountPath,
 } from "@checkfu/domain/Session"
-import type { SessionId } from "@checkfu/domain/Session"
 import { resolveMachineCredentials } from "../Workspace/MachineCredentials.ts"
 import type {
 	MachineCredentialPlace,
@@ -18,32 +15,16 @@ import type {
 } from "../Workspace/MachineCredentials.ts"
 import { environmentVariableBinding } from "@checkfu/sdk/CredentialRepresentation"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
-import { statusOf } from "@checkfu/sdk/Api"
 import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
-import type { ApiError } from "@checkfu/sdk/Api"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
-import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { AgentId, decodeAgentSkills } from "@checkfu/domain/Agent"
-import type { AgentSkills, AgentVersionSnapshot } from "@checkfu/domain/Agent"
-import type { AutomationId } from "@checkfu/domain/Automation"
-import {
-	decodeSessionInputs,
-	SessionInputs,
-	SessionInputsRefused,
-	SessionInputsUnavailable,
-	AGENT_UNAVAILABLE,
-	AGENT_UNAVAILABLE_MESSAGE,
-	ENVIRONMENT_UNAVAILABLE,
-	ENVIRONMENT_UNAVAILABLE_MESSAGE,
-	RESOURCE_UNAVAILABLE,
-} from "@checkfu/domain/Automation"
+import { decodeAgentSkills } from "@checkfu/domain/Agent"
+import type { AgentId, AgentSkills, AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import { ArtifactId } from "@checkfu/domain/Artifact"
-import { EnvironmentId } from "@checkfu/domain/Environment"
+import type { EnvironmentId } from "@checkfu/domain/Environment"
 import {
-	NO_MCP_SERVER_CREDENTIALS,
-	decodeMcpServerCredentials,
 	encodeMcpServerCredentials,
 	mcpHostAllowed,
 	openApiServers,
@@ -57,25 +38,21 @@ import {
 	credentialUrlClaimId,
 } from "@checkfu/domain/Vault"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
-import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import {
 	parseTenantEnvironmentConfig,
 	tenantAgentHeadToVersionSnapshot,
 	tenantAgentVersionToSnapshot,
 } from "../Tenant/TenantResourceHelpers.ts"
-import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type { CreateSessionResource } from "./Api.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
-import { idempotentId, reject } from "./HttpHelpers.ts"
+import { reject } from "./HttpHelpers.ts"
 
 const isFileMountPath = Schema.is(FileMountPath)
-const decodeResources = Schema.decodeUnknownEffect(SessionResources)
 
 export const repositoryName = (url: string): string => url.slice(url.lastIndexOf("/") + 1)
 
@@ -114,7 +91,6 @@ export const withAgentSkills = (
 
 export const makeSessionInputs = Effect.gen(function* () {
 	const { artifactVersion, inspectSkill } = yield* makeArtifactInputs
-	const digest = yield* Digest.Digest
 	const tenants = yield* TenantClient
 	const readWorkspaceCredential = yield* makeWorkspaceCredentialReader
 
@@ -445,13 +421,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			return yield* reject(404, `Memory store ${storeId} not found.`)
 		}
 		if (store.status !== "active") {
-			return yield* reject(
-				409,
-				`Memory store ${storeId} is archived.`,
-				purpose === "automation-create"
-					? { code: ERROR_CODES.automationMemoryStoreArchived }
-					: undefined,
-			)
+			return yield* reject(409, `Memory store ${storeId} is archived.`)
 		}
 		return {
 			type: resource.type,
@@ -463,36 +433,6 @@ export const makeSessionInputs = Effect.gen(function* () {
 			mount_path: memoryMountPath(store.name, storeId),
 		}
 	})
-
-	const resolve = (
-		ownerId: SessionId | AutomationId,
-		agentId: AgentId,
-		agentVersion: number | null,
-		environmentId: EnvironmentId,
-		inputs: AutomationSessionInputs,
-		purpose?: "automation-create",
-		workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
-	) =>
-		Effect.gen(function* () {
-			const given = yield* credentialsFor(agentId, agentVersion, environmentId, inputs, workspaceId)
-			const resources = yield* Effect.forEach(
-				withAgentSkills(inputs.resources, given.skills),
-				(resource) => resolveResource(resource, purpose, workspaceId),
-			)
-			const placed = yield* Effect.forEach(resources, (resource, index) =>
-				Effect.map(idempotentId(digest, "sesrsc", ["automation", ownerId, index]), (id) => ({
-					id,
-					...resource,
-				})),
-			)
-			return {
-				mcp_server_credentials: given.text,
-				...(given.machine === undefined ? {} : { machine_credentials: given.machine }),
-				resources: yield* decodeResources(placed).pipe(
-					Effect.catchTag("SchemaError", (error) => reject(400, error.message)),
-				),
-			}
-		})
 
 	const pinnedSkills = (
 		agentId: AgentId,
@@ -521,102 +461,5 @@ export const makeSessionInputs = Effect.gen(function* () {
 			resource: CreateSessionResource,
 			workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
 		) => resolveResource(resource, undefined, workspaceId),
-		resolve,
 	}
 })
-
-const refusal = (error_type: string, message: string, unrecoverable = true) =>
-	Effect.fail(SessionInputsRefused.make({ error_type, message, unrecoverable }))
-
-const refusalOf = (
-	error: SessionInputsRefused | ApiError,
-): Effect.Effect<never, SessionInputsRefused | SessionInputsUnavailable> => {
-	if (Predicate.isTagged(error, "SessionInputsRefused")) {
-		return Effect.fail(error)
-	}
-	if (statusOf(error) >= 500) {
-		return Effect.fail(SessionInputsUnavailable.make({}))
-	}
-	return refusal(error.error.code ?? RESOURCE_UNAVAILABLE, error.error.message)
-}
-
-export const SessionInputsLive = SessionInputs.toLayer(
-	Effect.gen(function* () {
-		const inputs = yield* makeSessionInputs
-		const runner = yield* SessionRunner
-		const tenants = yield* TenantClient
-		return {
-			open: (args) =>
-				Effect.gen(function* () {
-					const asked = Option.getOrUndefined(decodeSessionInputs(args.inputs))
-					if (asked === undefined) {
-						return yield* refusal(
-							RESOURCE_UNAVAILABLE,
-							"The automation's stored session inputs cannot be read.",
-						)
-					}
-					const workspaceId = WorkspaceId.make(args.workspace_id ?? DEFAULT_WORKSPACE_ID)
-					const existing = yield* runner.getSession(args.session_id, workspaceId)
-					if (existing !== null) {
-						return
-					}
-					const given = yield* inputs.resolve(
-						args.session_id,
-						AgentId.make(args.agent_id),
-						args.agent_version,
-						EnvironmentId.make(args.environment_id),
-						asked,
-						undefined,
-						workspaceId,
-					)
-					const tenant = tenants.forTenant(workspaceId)
-					const agentHead = yield* tenant.getAgentV2(args.agent_id)
-					if (agentHead === null) {
-						return yield* refusal(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE)
-					}
-					const resolvedAgentVersion = args.agent_version ?? agentHead.version
-					const agentRecord = yield* tenant.getAgentVersionV2(args.agent_id, resolvedAgentVersion)
-					const env = yield* tenant.getEnvironmentV2(args.environment_id)
-					if (env === null || env.status !== "active") {
-						return yield* refusal(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE)
-					}
-					yield* runner.openSession({
-						session_id: args.session_id,
-						workspace_id: workspaceId,
-						agent_id: args.agent_id,
-						agent_version: resolvedAgentVersion,
-						environment_id: args.environment_id,
-						harness: agentRecord?.harness ?? agentHead.harness,
-						model: agentRecord?.model_id ?? agentHead.model_id,
-						title: args.title,
-						metadata_json: "{}",
-						resources: given.resources,
-						mcp_server_credentials: decodeMcpServerCredentials(
-							given.mcp_server_credentials || NO_MCP_SERVER_CREDENTIALS,
-						),
-						machine_credentials:
-							"machine_credentials" in given && given.machine_credentials !== undefined
-								? decodeMachineCredentials(given.machine_credentials)
-								: [],
-						vault_ids: [...new Set(asked.vault_ids)],
-						...(args.automation_run === undefined
-							? {}
-							: {
-									automation_run: {
-										automation_id: args.automation_run.automation_id,
-										run_id: args.automation_run.run_id,
-										node: args.automation_run.node,
-									},
-								}),
-						initial_message: {
-							text: args.text,
-							...(args.incoming_event === undefined ? {} : { incoming_event: args.incoming_event }),
-						},
-					})
-				}).pipe(
-					Effect.catch(refusalOf),
-					Effect.annotateLogs("request_id", `automation_run_${args.session_id}`),
-				),
-		}
-	}),
-)

@@ -1,8 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Cron from "effect/Cron"
 import * as DateTime from "effect/DateTime"
-import type { AutomationNode } from "@checkfu/sdk/Schemas"
-import { isUsableAutomationSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
+import { isInQuietHours, isUsableCronSchedule, upcomingOccurrences } from "../src/Schedule.ts"
 
 const chain = (next: (from: number) => number | undefined, from: string, count: number) => {
 	const found: Array<string> = []
@@ -19,19 +18,25 @@ const chain = (next: (from: number) => number | undefined, from: string, count: 
 }
 
 describe("schedule firings", () => {
-	it("allows five-minute schedules only when the workflow starts outside an Agent step", () => {
-		const schedule = { type: "cron", expression: "*/5 * * * *", timezone: "UTC" } as const
-		const graph = (node: AutomationNode) =>
-			JSON.stringify({ start: "first", nodes: { first: node } })
-		const code = graph({ type: "code", script: "return 1", then: { out: null, error: null } })
-		expect(isUsableAutomationSchedule(schedule, code)).toBe(true)
-		expect(isUsableAutomationSchedule(schedule, graph({ type: "agent" }))).toBe(false)
-		expect(isUsableAutomationSchedule(schedule)).toBe(false)
-		expect(isUsableAutomationSchedule({ ...schedule, expression: "*/30 * * * * *" }, code)).toBe(
-			false,
-		)
-		const times = upcomingOccurrences(schedule.expression, schedule.timezone, 0, 3)
+	it("accepts valid 5-field cron schedules and rejects sub-minute expressions or invalid timezones", () => {
+		expect(isUsableCronSchedule("*/5 * * * *", "UTC")).toBe(true)
+		expect(isUsableCronSchedule("0 9 * * 1-5", "America/New_York")).toBe(true)
+		expect(isUsableCronSchedule("*/30 * * * * *", "UTC")).toBe(false)
+		expect(isUsableCronSchedule("0 9 * * *", "Not/A_Zone")).toBe(false)
+		const times = upcomingOccurrences("*/5 * * * *", "UTC", 0, 3)
 		expect(times).toEqual([300_000, 600_000, 900_000])
+	})
+
+	it("evaluates overnight and same-day quiet hours in the configured IANA timezone", () => {
+		const overnight = { start_hour: 22, end_hour: 7, timezone: "UTC" }
+		expect(isInQuietHours(Date.parse("2026-06-01T23:30:00Z"), overnight)).toBe(true)
+		expect(isInQuietHours(Date.parse("2026-06-01T06:59:00Z"), overnight)).toBe(true)
+		expect(isInQuietHours(Date.parse("2026-06-01T07:00:00Z"), overnight)).toBe(false)
+		expect(isInQuietHours(Date.parse("2026-06-01T14:00:00Z"), overnight)).toBe(false)
+		const daytime = { start_hour: 9, end_hour: 17, timezone: "UTC" }
+		expect(isInQuietHours(Date.parse("2026-06-01T10:00:00Z"), daytime)).toBe(true)
+		expect(isInQuietHours(Date.parse("2026-06-01T18:00:00Z"), daytime)).toBe(false)
+		expect(isInQuietHours(Date.parse("2026-06-01T10:00:00Z"), null)).toBe(false)
 	})
 
 	it("match Effect's own search in the zone, across daylight-saving changes of an hour, half an hour and 45 minutes", () => {

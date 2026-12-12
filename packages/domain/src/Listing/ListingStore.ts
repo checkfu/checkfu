@@ -1,10 +1,5 @@
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
-import type {
-	AutomationRunStatus,
-	AutomationTrigger,
-	SessionStatus,
-	WorkspaceId,
-} from "@checkfu/sdk/Schemas"
+import type { SessionStatus, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -29,8 +24,7 @@ export const ListingKind = Schema.Literals([
 	"agent",
 	"environment",
 	"session",
-	"automation",
-	"deployment_run",
+	"channel",
 	"artifact",
 	"vault",
 	"vault_credential",
@@ -38,9 +32,6 @@ export const ListingKind = Schema.Literals([
 	"memory_store",
 	"file",
 	"budget",
-	"erasure_job",
-	"mcp_event_subscription",
-	"mcp_event_firing",
 ])
 export type ListingKind = typeof ListingKind.Type
 
@@ -68,11 +59,7 @@ export interface ListingChange {
 	readonly session_title_search?: string
 	readonly file_name_search?: string
 	readonly file_session_id?: string
-	readonly deployment_id?: string
 	readonly memory_store_ids?: ReadonlyArray<string>
-	readonly run_trigger?: AutomationTrigger
-	readonly run_has_error?: boolean
-	readonly run_status?: AutomationRunStatus
 	readonly session_status?: {
 		readonly value: SessionStatus
 		readonly requires_action: boolean
@@ -92,13 +79,8 @@ export interface ListingFilter {
 	readonly name_contains?: string
 	readonly title_contains?: string
 	readonly filename_contains?: string
-	readonly deployment_id?: string
 	readonly memory_store_id?: string
 	readonly session_id?: string
-	readonly trigger_type?: AutomationTrigger
-	readonly has_error?: boolean
-	readonly run_status?: AutomationRunStatus
-	readonly run_statuses?: readonly [AutomationRunStatus, ...Array<AutomationRunStatus>]
 	readonly statuses?: readonly [SessionStatus, ...Array<SessionStatus>]
 	readonly requires_action?: boolean
 }
@@ -148,9 +130,6 @@ export const compareListingIds = (a: string, b: string): number => {
 export const compareListingPositions = (a: ListingPosition, b: ListingPosition): number =>
 	a.created_at - b.created_at || compareListingIds(a.id, b.id)
 
-const isPendingRun = (status: AutomationRunStatus | undefined) =>
-	status === "queued" || status === "running" || status === "waiting"
-
 export const mergeListingChange = (row: ListingChange, change: ListingChange): ListingChange => {
 	const workspaceId =
 		change.workspace_id !== undefined && change.workspace_id !== DEFAULT_WORKSPACE_ID
@@ -163,18 +142,8 @@ export const mergeListingChange = (row: ListingChange, change: ListingChange): L
 		created_at:
 			change.resource_created_at ??
 			(change.session_agent_version === undefined ? row.created_at : change.created_at),
-		agent_id:
-			change.kind === "automation" && change.resource_name !== undefined
-				? change.resource_name.version > (row.resource_name?.version ?? 0)
-					? change.agent_id
-					: row.agent_id
-				: (change.agent_id ?? row.agent_id),
+		agent_id: change.agent_id ?? row.agent_id,
 		status: change.status > row.status ? change.status : row.status,
-		...(row.run_status !== undefined &&
-		isPendingRun(change.run_status) &&
-		(change.run_status === "queued" || !isPendingRun(row.run_status))
-			? { run_status: row.run_status }
-			: {}),
 		...(row.resource_name !== undefined &&
 		row.resource_name.version >= (change.resource_name?.version ?? 0)
 			? { resource_name: row.resource_name }
@@ -231,13 +200,7 @@ export const makeListingStoreMemory = () => {
 							row.session_title_search?.includes(filter.title_contains) === true) &&
 						(filter.filename_contains === undefined ||
 							row.file_name_search?.includes(filter.filename_contains) === true) &&
-						(filter.deployment_id === undefined || row.deployment_id === filter.deployment_id) &&
 						(filter.session_id === undefined || row.file_session_id === filter.session_id) &&
-						(filter.trigger_type === undefined || row.run_trigger === filter.trigger_type) &&
-						(filter.has_error === undefined || (row.run_has_error ?? false) === filter.has_error) &&
-						(filter.run_status === undefined || row.run_status === filter.run_status) &&
-						(filter.run_statuses === undefined ||
-							(row.run_status !== undefined && filter.run_statuses.includes(row.run_status))) &&
 						(filter.memory_store_id === undefined ||
 							row.memory_store_ids?.includes(filter.memory_store_id) === true) &&
 						(filter.statuses === undefined ||

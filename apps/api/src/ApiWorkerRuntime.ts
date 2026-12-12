@@ -1,5 +1,4 @@
 import {
-	CloudflareDecisionGatewayLive,
 	ConnectionExecutorLive,
 	CustomToolFaultsLive,
 	ModelImageSupportLive,
@@ -34,37 +33,11 @@ import {
 } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
 import { VaultCustodySettlerLive } from "./Connection/VaultCustodySettler.ts"
-import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
-import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
-import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
-import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
-import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
-import { McpEventRegistrationLive } from "./Incoming/McpEventRegistrationLive.ts"
-import { McpEventRunnerLive } from "./Incoming/McpEventRunner.ts"
-import { McpEventSigningLive } from "./Incoming/McpEventSigning.ts"
-import { McpEventIngressLive } from "./Incoming/McpEventIngress.ts"
-import { McpEventDiscoveryLive } from "./Incoming/McpEventDiscovery.ts"
 import type { ApiWorker } from "./Api.ts"
 import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
-import { SessionInputsLive } from "./Http/SessionInputs.ts"
-import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
-import { AutomationDOLive } from "./Workflow/Automation.do.ts"
-import { AutomationRunDOLive } from "./Workflow/AutomationRun.do.ts"
-import { AutomationClientLive } from "./Workflow/AutomationClient.ts"
-import { AutomationRunExecutorLive } from "./Workflow/AutomationRunExecutor.ts"
-import { AutomationModelLive } from "./Workflow/AutomationModel.ts"
-import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
-import { AutomationCatalogPollLive } from "./Workflow/AutomationCatalogPoll.ts"
-import {
-	WorkflowOutputObjectsLive,
-	WorkflowOutputsR2,
-} from "./Workflow/WorkflowOutputObjects.do.ts"
-import { AutomationResourcesLive } from "./Workflow/AutomationResources.ts"
-import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
-import { AutomationToolCatalogLive, AutomationToolLive } from "./Workflow/AutomationTool.ts"
 import { ArtifactBytesLive } from "./Artifacts/ArtifactBytesLive.ts"
 import { ArtifactObjectsLive, ArtifactStoreR2 } from "./Artifacts/ArtifactObjects.do.ts"
 import { FileBytesLive } from "./Files/FileBytesLive.ts"
@@ -148,26 +121,7 @@ const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
 	Layer.provide(Digest.layerWebCrypto),
 )
 
-const McpSigningLive = McpEventSigningLive.pipe(
-	Layer.provide(WebhookMasterKeyLive),
-	Layer.provide(Mac.layerWebCrypto),
-)
-
 const VaultCustodyRuntimeLive = VaultCustodySettlerLive.pipe(Layer.provide(ConnectionExecutorLive))
-
-const McpEventRunnerRuntimeLive = McpEventRunnerLive.pipe(
-	Layer.provide([
-		TenantClientLive,
-		McpEventRegistrationLive.pipe(Layer.provide([TenantClientLive, McpSigningLive])),
-	]),
-)
-
-const WorkflowOutputsLive = WorkflowOutputsR2.pipe(
-	Layer.provide(WorkflowOutputObjectsLive),
-	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
-)
-
-const WorkflowCodeLive = AutomationCodeLive.pipe(Layer.provide(TenantClientLive))
 
 const SessionClientRuntimeLive = SessionClientLive.pipe(
 	Layer.provide(
@@ -175,12 +129,6 @@ const SessionClientRuntimeLive = SessionClientLive.pipe(
 			Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 			Layer.provide(PlacedObjectHost),
 		),
-	),
-)
-
-const AutomationClientRuntimeLive = AutomationClientLive.pipe(
-	Layer.provide(
-		Layer.mergeAll(AutomationDOLive, AutomationRunDOLive).pipe(Layer.provide(PlacedObjectHost)),
 	),
 )
 
@@ -213,64 +161,12 @@ const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
 	]),
 )
 
-const SessionInputsRuntimeLive = SessionInputsLive.pipe(
-	Layer.provide([
-		TenantClientLive,
-		SessionClientRuntimeLive,
-		SkillReaderLive,
-		FileStoreLive,
-		ArtifactStoreLive,
-	]),
-)
-
-const SystemOneJudgmentRuntimeLive = SystemOneJudgmentLive.pipe(
-	Layer.provide([ProviderCredentialRegistryLive, CloudflareDecisionGatewayLive]),
-)
-
-const AutomationHttpRuntimeLive = AutomationHttpLive.pipe(Layer.provide(TenantClientLive))
-const AutomationCatalogPollRuntimeLive = AutomationCatalogPollLive.pipe(
-	Layer.provide(TenantClientLive),
-)
-const AutomationToolRuntimeLive = AutomationToolLive.pipe(Layer.provide(TenantClientLive))
-
-const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
-	Layer.provide([
-		TenantClientLive,
-		SessionClientRuntimeLive,
-		SessionRunnerRuntimeLive,
-		FileStoreLive,
-		ArtifactStoreLive,
-		ListingLive,
-	]),
-)
-
-const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
-	Layer.provide([
-		AutomationClientRuntimeLive,
-		TenantClientLive,
-		SessionClientRuntimeLive,
-		SessionRunnerRuntimeLive,
-		SessionInputsRuntimeLive,
-		SystemOneJudgmentRuntimeLive,
-		AutomationHttpRuntimeLive,
-		AutomationCatalogPollRuntimeLive,
-		WorkflowCodeLive,
-		AutomationModelLive,
-		WorkflowOutputsLive,
-		AutomationResourcesRuntimeLive,
-		AutomationToolRuntimeLive,
-		SecureRandom.layerWebCrypto,
-	]),
-)
-
 const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(Layer.provide(ArtifactStoreLive))
 const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(FileStoreLive))
 
 export const ApiWorkerLive = Layer.mergeAll(
 	RepoClientLive,
 	SessionEventBusLive,
-	AutomationClientRuntimeLive,
-	AutomationRunExecutorRuntimeLive,
 	ListingLive,
 	UsageStoreLive,
 	AuditStoreLive,
@@ -282,7 +178,6 @@ export const ApiWorkerLive = Layer.mergeAll(
 	ConnectionExecutorLive,
 	CredentialSecretsLive.pipe(Layer.provide(ConnectionExecutorLive)),
 	VaultCustodyRuntimeLive,
-	McpEventRunnerRuntimeLive,
 	ArtifactStoreLive,
 	ArtifactBytesRuntimeLive,
 	FileStoreLive,
@@ -291,54 +186,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	ModelImageSupportLive,
 	OpenApiImporterLive,
 	ProviderCredentialRegistryLive,
-	CloudflareDecisionGatewayLive,
-	AutomationToolCatalogLive,
-	WorkflowCodeLive,
-	WorkflowOutputsLive,
-	AutomationHttpRuntimeLive,
-	AutomationCatalogPollRuntimeLive,
-	AutomationModelLive,
-	AutomationResourcesRuntimeLive,
-	AutomationToolRuntimeLive,
-	SystemOneJudgmentRuntimeLive,
-	SessionInputsRuntimeLive,
 	OutputsSaverRuntimeLive,
-	McpEventDiscoveryLive.pipe(Layer.provide(TenantClientLive)),
-	McpEventIngressLive.pipe(
-		Layer.provide(McpEventDiscoveryLive.pipe(Layer.provide(TenantClientLive))),
-		Layer.provide([
-			TenantClientLive,
-			McpEventRunnerRuntimeLive,
-			AutomationClientRuntimeLive,
-			AutomationRunExecutorRuntimeLive,
-			ListingLive,
-			McpSigningLive,
-			Digest.layerWebCrypto,
-		]),
-	),
-	InboundObjectsLive.pipe(
-		Layer.provide([
-			TenantClientLive,
-			AutomationClientRuntimeLive,
-			AutomationRunExecutorRuntimeLive,
-			PlacedObjectHost,
-			InboundSecretsLive,
-			InboundSubscriptionLive.pipe(Layer.provide(TenantClientLive)),
-		]),
-	),
-	InboundChannelsLive.pipe(
-		Layer.provide([
-			TenantClientLive,
-			SessionClientRuntimeLive,
-			SessionRunnerRuntimeLive,
-			ArtifactStoreLive,
-			FileStoreLive,
-			ModelImageSupportLive,
-			PlacedObjectHost,
-			InboundSecretsLive,
-			InboundChannelVaultLive.pipe(Layer.provide(TenantClientLive)),
-		]),
-	),
 	HarnessLive,
 	Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
 	Alchemy.Telemetry.layer(ApiTracerDisabledWhen),
@@ -370,12 +218,6 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	const saves = yield* Effect.cached(
 		Effect.promise(() => import("./SessionArtifactSaves.ts")).pipe(
 			Effect.flatMap(({ SessionArtifactSaves }) => SessionArtifactSaves),
-			Effect.provide(services),
-		),
-	)
-	const sessionAutomationMcp = yield* Effect.cached(
-		Effect.promise(() => import("./Workflow/SessionAutomationMcp.ts")).pipe(
-			Effect.flatMap(({ makeSessionAutomationMcp }) => makeSessionAutomationMcp),
 			Effect.provide(services),
 		),
 	)
@@ -498,8 +340,6 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 					Effect.orElseSucceed(() => false),
 				),
 			),
-		sessionAutomationMcp: (...args) =>
-			fromHarness(Effect.flatMap(sessionAutomationMcp, (respond) => respond(...args))),
 		machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
 		...sessionMounts,
 		storeWorkBody: (bytes) => fromHarness(Effect.orDie(bodies.store(bytes))),

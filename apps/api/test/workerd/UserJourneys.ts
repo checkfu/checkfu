@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { Checkfu } from "@checkfu/sdk"
 import type { JsonAgent } from "@checkfu/sdk"
-import { AgentResource, AutomationResource } from "@checkfu/sdk/Api"
+import { AgentResource } from "@checkfu/sdk/Api"
 import { FileId } from "@checkfu/sdk/Schemas"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
@@ -22,7 +22,6 @@ const decodeExecError = Schema.decodeUnknownSync(
 	Schema.Struct({ code: Schema.Int, stderr: Schema.String }),
 )
 const decodeAgent = Schema.decodeUnknownSync(Schema.toCodecJson(AgentResource))
-const decodeAutomation = Schema.decodeUnknownSync(Schema.toCodecJson(AutomationResource))
 
 interface PlanRow {
 	readonly file: string
@@ -106,14 +105,7 @@ export const authoredProjectJourney = async (options: {
 		return structured.results !== undefined ? structured.results[0]?.body : result.structuredContent
 	}
 	const installedSdk = async (
-		operation:
-			| "automationRun"
-			| "history"
-			| "usage"
-			| "usageRequests"
-			| "download"
-			| "listAutomations"
-			| "listArtifacts",
+		operation: "history" | "usage" | "usageRequests" | "download" | "listArtifacts",
 		input: { readonly id: string } | { readonly name: string },
 	) => {
 		const running = execute(
@@ -151,36 +143,22 @@ export const authoredProjectJourney = async (options: {
 			bridge,
 		)
 
-		for (const dir of ["agents", "environments", "automations"]) {
+		for (const dir of ["agents", "environments"]) {
 			await mkdir(join(project, dir), { recursive: true })
 		}
 		const agentFile = join(project, "agents", "reporter.md")
 		const environmentFile = join(project, "environments", "cloud.yaml")
-		const automationFile = join(project, "automations", "report.yaml")
 		await writeFile(agentFile, definition("Keep the original report instructions."))
 		await writeFile(environmentFile, "name: Report environment\n")
-		await writeFile(
-			automationFile,
-			[
-				"name: Project report",
-				"agent: ../agents/reporter.md",
-				"environment_id: ../environments/cloud.yaml",
-				"schedule: {type: cron, expression: '17 0 1 1 *', timezone: UTC}",
-				"initial_events:",
-				"  - type: user.message",
-				"    content:",
-				"      - {type: text, text: Create the release report.}",
-			].join("\n"),
-		)
 		const info = await cli<{ readonly system: string }>("agent", "info", agentFile)
 		expect(info.system).toBe("Keep the original report instructions.")
 		const resourceIds = async () =>
-			(await Promise.all([sdk.agents.list(), sdk.environments.list(), sdk.automations.list()])).map(
-				(page) => page.data.map(({ id }) => id).toSorted(),
+			(await Promise.all([sdk.agents.list(), sdk.environments.list()])).map((page) =>
+				page.data.map(({ id }) => id).toSorted(),
 			)
 		const beforePreview = await resourceIds()
 		const preview = await cli<ReadonlyArray<PlanRow>>("apply", ".", "--dry-run")
-		expect(preview.map((row) => row.action)).toEqual(["create", "create", "create"])
+		expect(preview.map((row) => row.action)).toEqual(["create", "create"])
 		expect(await resourceIds()).toEqual(beforePreview)
 		await expect(readFile(join(project, "checkfu-lock.json"))).rejects.toMatchObject({
 			code: "ENOENT",
@@ -188,9 +166,7 @@ export const authoredProjectJourney = async (options: {
 		const applied = await cli<ReadonlyArray<PlanRow>>("apply", ".", "--yes")
 		const agentId = resourceId(applied, "./agents/reporter.md")
 		const environmentId = resourceId(applied, "./environments/cloud.yaml")
-		const automationId = resourceId(applied, "./automations/report.yaml")
 		expect((await cli<ReadonlyArray<PlanRow>>("apply", "--yes")).map((row) => row.action)).toEqual([
-			"unchanged",
 			"unchanged",
 			"unchanged",
 		])
@@ -201,32 +177,17 @@ export const authoredProjectJourney = async (options: {
 		)
 		expect(mcp.getProtocolEra()).toBe("modern")
 		await mcp.listTools()
-		for (const [name, expected] of [
-			["  PROJECT report  ", [{ id: automationId, name: "Project report" }]],
-			["Unrelated workflow name", []],
-		] as const) {
-			const [fromCli, fromSdk, fromMcp] = await Promise.all([
-				cli("automations", "list", "--name", name),
-				installedSdk("listAutomations", { name }),
-				call({ name: "automations_listAutomations", arguments: { query: { name } } }),
-			])
-			const page = { data: expected, next_page: null }
-			expect(fromCli, name).toMatchObject(page)
-			expect(fromSdk, name).toMatchObject(page)
-			expect(fromMcp, name).toMatchObject(page)
-		}
-		const path = { automation_id: automationId }
-		const automation = decodeAutomation(
-			await call({ name: "automations_getAutomation", arguments: { path } }),
-		)
-		expect(automation.agent).toEqual({ id: agentId, version: 1 })
-		expect(automation.environment_id).toBe(environmentId)
-		const queued = await cli<{
-			readonly id: string
-			readonly run: number
-			readonly session_id: string
-		}>("automations", "run", "--automation-id", automationId)
-		const sessionId = queued.session_id
+		const createdSession = await sdk.sessions.create({
+			agent: agentId,
+			environment_id: environmentId,
+			initial_events: [
+				{
+					type: "user.message",
+					content: [{ type: "text", text: "Create the release report." }],
+				},
+			],
+		})
+		const sessionId = createdSession.id
 		await expect
 			.poll(
 				async () => {
@@ -255,28 +216,6 @@ export const authoredProjectJourney = async (options: {
 		const history = await sdk.sessions.events.list(sessionId)
 		const end = history.data.find((event) => event.type === "session.status_idle")
 		expect(end).toMatchObject({ turn: 1, stop_reason: { type: "end_turn" } })
-		const settled = await sdk.automations.runs.retrieve(automationId, queued.run)
-		expect(settled).toMatchObject({ id: queued.id, session_id: sessionId, status: "started" })
-		expect(settled.first_turn).toEqual({
-			status: "completed",
-			stop_reason: "end_turn",
-			event_seq: end?.seq,
-			updated_at: end?.created_at,
-		})
-		expect(
-			await cli(
-				"automations:runs",
-				"retrieve",
-				"--automation-id",
-				automationId,
-				"--run",
-				String(queued.run),
-			),
-		).toEqual(settled)
-		expect(await installedSdk("automationRun", { id: queued.id })).toEqual(settled)
-		expect(
-			await call({ name: "automations_getRun", arguments: { path: { ...path, run: queued.run } } }),
-		).toEqual(settled)
 		expect(history.data.filter((event) => event.type === "agent.tool_use")).toEqual([
 			expect.objectContaining({
 				name: "write",
@@ -294,7 +233,7 @@ export const authoredProjectJourney = async (options: {
 		expect(outputs.files.map((file) => file.filename)).toEqual(["report.csv"])
 		const [report] = outputs.files
 		if (report === undefined) {
-			throw new Error("The Automation did not save its report.")
+			throw new Error("The Session did not save its report.")
 		}
 		const reportId = FileId.make(report.id)
 		const reportText = async () => {
@@ -392,10 +331,8 @@ export const authoredProjectJourney = async (options: {
 		expect(mcpRequests).toEqual({ data: requestHistory.data, next_page: requestHistory.next_page })
 		await writeFile(agentFile, definition("Use the new report instructions."))
 		await cli("apply", "--yes")
-		const updated = decodeAutomation(
-			await call({ name: "automations_getAutomation", arguments: { path } }),
-		)
-		expect(updated.agent).toEqual({ id: agentId, version: 2 })
+		const updated = await sdk.agents.retrieve(agentId)
+		expect(updated.version).toBe(2)
 		const pinned = await sdk.sessions.retrieve(sessionId)
 		expect(pinned.agent.version).toBe(1)
 		expect(pinned.agent.system).toBe("Keep the original report instructions.")
@@ -469,17 +406,13 @@ export const authoredProjectJourney = async (options: {
 			name: "Report writer",
 			description: null,
 		})
-		for (const file of [automationFile, agentFile, environmentFile]) {
+		for (const file of [agentFile, environmentFile]) {
 			await unlink(file)
 		}
 		const removed = await cli<ReadonlyArray<PlanRow>>("apply", "--yes", "--prune")
-		expect(removed.map((row) => row.action)).toEqual(["archive", "archive", "archive"])
+		expect(removed.map((row) => row.action)).toEqual(["archive", "archive"])
 		expect((await sdk.agents.retrieve(agentId)).archived_at).not.toBeNull()
 		expect((await sdk.environments.retrieve(environmentId)).archived_at).not.toBeNull()
-		expect(
-			decodeAutomation(await call({ name: "automations_getAutomation", arguments: { path } }))
-				.archived_at,
-		).not.toBeNull()
 		expect(await reportText()).toBe("region,total\nEMEA,4217\n")
 		expect(await installedSdk("download", { id: reportId })).toEqual({
 			bytes: Buffer.from("region,total\nEMEA,4217\n").toString("base64"),

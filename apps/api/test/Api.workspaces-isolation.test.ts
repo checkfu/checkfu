@@ -1,23 +1,11 @@
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { ARCHIVED, LISTED, makeListingStoreMemory } from "@checkfu/domain/Listing"
 import { describe, expect, it } from "@effect/vitest"
-import { RuntimeContext } from "alchemy/RuntimeContext"
-import { ObjectHost, ObjectState } from "alchemy/Workers/ObjectHost"
-import type { Stub } from "alchemy/Workers/ObjectHost"
-import { storageCallbacks } from "alchemy/Workers/StorageCallbacks"
-import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import * as Ref from "effect/Ref"
 import * as Schema from "effect/Schema"
-import * as Scope from "effect/Scope"
-import * as Semaphore from "effect/Semaphore"
 import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { Inbound } from "../src/Incoming/Inbound.ts"
-import { InboundObjectsLive } from "../src/Incoming/InboundObjects.ts"
-import { InboundSecrets } from "../src/Incoming/InboundSecrets.ts"
-import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -32,35 +20,6 @@ const ListIdsJson = Schema.Struct({
 })
 const decodeId = Schema.decodeUnknownSync(IdJson)
 const decodeListIds = Schema.decodeUnknownSync(ListIdsJson)
-
-const makeObjectHost = Effect.gen(function* () {
-	const storage = makeMemoryObjectStorage()
-	const alarm = yield* Ref.make<number | null>(null)
-	const mutex = yield* Semaphore.make(1)
-	const scope = yield* Scope.Scope
-	const runtime = yield* RuntimeContext
-	const callbacks = storageCallbacks(storage, {
-		set: (at) => Ref.set(alarm, at),
-		get: Ref.get(alarm),
-	})
-	const state = ObjectState.of({
-		storage,
-		exclusive: mutex.withPermits(1),
-		waitUntil: (effect) => Effect.asVoid(Effect.forkDetach(effect)),
-	})
-	return Layer.succeed(ObjectHost, {
-		declare: (_name, implementation) =>
-			Effect.map(
-				implementation.pipe(
-					Effect.provide(callbacks.callbacks),
-					Effect.provideService(ObjectState, state),
-					Effect.provideService(RuntimeContext, runtime),
-					Effect.provideService(Scope.Scope, scope),
-				),
-				(methods) => ({ getByName: () => methods as Stub }),
-			),
-	})
-})
 
 const makeWorld = () => {
 	const { registry, close } = makeProviderCredentialTestStore()
@@ -83,21 +42,7 @@ const makeWorld = () => {
 		try {
 			return await Effect.runPromise(
 				Effect.gen(function* () {
-					const hostLayer = yield* makeObjectHost
-					const inboundContext = yield* Layer.build(
-						InboundObjectsLive.pipe(
-							Layer.provide([
-								hostLayer,
-								Layer.succeed(InboundSecrets, {
-									seal: (id, value) => Effect.succeed(`${id}/${value}`),
-									open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
-								}),
-							]),
-						),
-					)
-					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(Inbound, Context.get(inboundContext, Inbound)),
-					)
+					const { fetch: apiFetch } = yield* makeApiHandler
 					return yield* body({
 						call: (method, path, payload, headers = AUTH_HEADERS) =>
 							Effect.gen(function* () {
@@ -120,22 +65,7 @@ const makeWorld = () => {
 	return { run }
 }
 
-describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredentials, InboundBindings)", () => {
-	it("reports MCP event discovery as unavailable without the server-side custody adapter", async () => {
-		await makeWorld().run(({ call }) =>
-			Effect.gen(function* () {
-				const reply = yield* call("POST", "/v1/inbound_bindings/mcp_events", {
-					mcp_server_url: "https://mcp.example.com/mcp",
-					credential: {
-						vault_id: "vlt_0123456789abcdef01234567",
-						credential_id: "vcrd_0123456789abcdef01234567",
-					},
-				})
-				expect(reply.status).toBe(503)
-			}),
-		)
-	})
-
+describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredentials, Channels)", () => {
 	it(
 		"creates independent Agents for the same idempotency key in two workspaces",
 		{ timeout: 20_000 },
@@ -170,75 +100,6 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 			)
 		},
 	)
-
-	it("checks the rendered workspace scope of each resource in selected Preview", async () => {
-		await makeWorld().run(({ call }) =>
-			Effect.gen(function* () {
-				const alpha = yield* call("POST", "/v1/workspaces", { name: "Alpha" })
-				const beta = yield* call("POST", "/v1/workspaces", { name: "Beta" })
-				expect(alpha.status).toBe(201)
-				expect(beta.status).toBe(201)
-				const headersA = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: decodeId(alpha.body).id }
-				const headersB = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: decodeId(beta.body).id }
-				const storeA = yield* call("POST", "/v1/memory_stores", { name: "Alpha notes" }, headersA)
-				const storeB = yield* call("POST", "/v1/memory_stores", { name: "Beta notes" }, headersB)
-				expect(storeA.status).toBe(201)
-				expect(storeB.status).toBe(201)
-				const own = decodeId(storeA.body).id
-				const foreign = decodeId(storeB.body).id
-				const unknown = own.slice(0, -1) + (own.endsWith("a") ? "b" : "a")
-				const preview = (second: string) =>
-					call(
-						"POST",
-						"/v1/automations/test",
-						{
-							start: "save",
-							nodes: {
-								save: {
-									type: "each",
-									items: "{{trigger.body.items}}",
-									do: {
-										type: "memory",
-										action: "write",
-										memory_store_id: "{{trigger.item.store}}",
-										path: "/notes.md",
-										content: "Preview contents",
-										precondition: { type: "absent" },
-									},
-									then: { out: "done", error: null },
-								},
-								done: { type: "end" },
-							},
-							step: { node: "save" },
-							trigger: { body: { items: [{ store: own }, { store: second }] } },
-						},
-						headersA,
-					)
-				expect(yield* preview(own)).toMatchObject({
-					status: 200,
-					body: { verdict: "waiting", error: null },
-				})
-				const unavailable = yield* preview(foreign)
-				expect(unavailable).toMatchObject({
-					status: 200,
-					body: {
-						verdict: "failed",
-						error: {
-							type: "workflow_resource_unavailable",
-							message: "Item 2: Choose an available resource in this workspace.",
-						},
-					},
-				})
-				expect(yield* preview(unknown)).toEqual(unavailable)
-				expect(
-					yield* call("GET", `/v1/memory_stores/${own}/memories`, undefined, headersA),
-				).toMatchObject({ status: 200, body: { data: [] } })
-				expect(
-					yield* call("GET", `/v1/memory_stores/${foreign}/memories`, undefined, headersB),
-				).toMatchObject({ status: 200, body: { data: [] } })
-			}),
-		)
-	})
 
 	it("ListingStore isolates workspace_id and merges out-of-order updates commutatively", async () => {
 		const store = makeListingStoreMemory()
@@ -312,7 +173,7 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 		)
 	})
 
-	it("isolates Vaults, Credentials, Webhooks, ProviderCredentials, and InboundBindings across workspaces", async () => {
+	it("isolates Vaults, Credentials, Webhooks, ProviderCredentials, and Channels across workspaces", async () => {
 		const world = makeWorld()
 		await world.run(({ call }) =>
 			Effect.gen(function* () {
@@ -513,209 +374,72 @@ describe("Cross-workspace isolation (Listing, Vaults, Webhooks, ProviderCredenti
 					(yield* call("DELETE", `/v1/provider_credentials/${pcrdA}`, undefined, headersB)).status,
 				).toBe(404)
 
-				const createAutomationIn = (headers: Readonly<Record<string, string>>, label: string) =>
-					Effect.gen(function* () {
-						const agentRes = yield* call(
-							"POST",
-							"/v1/agents",
-							{ name: `${label} Agent`, model: "gpt-4o-mini", system: "Helpful" },
-							headers,
-						)
-						expect(agentRes.status).toBe(201)
-						const envRes = yield* call(
-							"POST",
-							"/v1/environments",
-							{ name: `${label} Env`, config: { type: "cloud" } },
-							headers,
-						)
-						expect(envRes.status).toBe(201)
-						const definition = {
-							name: `${label} Inbound Automation`,
-							agent: decodeId(agentRes.body).id,
-							environment_id: decodeId(envRes.body).id,
-							initial_events: [
-								{ type: "user.message", content: [{ type: "text", text: "Handle event." }] },
-							],
-						}
-						const autoRes = yield* call("POST", "/v1/automations", definition, headers)
-						expect(autoRes.status).toBe(201)
-						return { ...decodeId(autoRes.body), definition }
-					})
-
-				const { id: automationA, definition: definitionA } = yield* createAutomationIn(
+				const agentARes = yield* call(
+					"POST",
+					"/v1/agents",
+					{ name: "Alpha Agent", model: "gpt-4o-mini", system: "Helpful" },
 					headersA,
-					"Alpha",
 				)
-				const { id: automationB, definition: definitionB } = yield* createAutomationIn(
-					headersB,
-					"Beta",
-				)
-				const version = `/v1/automations/${automationA}/versions/1`
-				const ownVersion = yield* call("GET", version, undefined, headersA)
-				expect(ownVersion.status).toBe(200)
-				expect(ownVersion.body).toMatchObject({ name: "Alpha Inbound Automation", revision: 1 })
-				const foreignVersion = yield* call("GET", version, undefined, headersB)
-				expect(foreignVersion.status).toBe(404)
-				const credential = { vault_id: vaultA, credential_id: credA }
-				const http = { type: "http", method: "GET", url: "https://api.alpha.example/", credential }
-				const tool = {
-					type: "tool",
-					...credential,
-					target: { type: "mcp", url: "https://api.alpha.example/mcp", name: "echo" },
-					arguments: {},
-				}
-				const each = { type: "each", items: "{{trigger.body.items}}", do: tool }
-				const script = {
-					type: "code",
-					script: "return await tools.lookup({});",
-					tools: { lookup: { ...credential, target: tool.target } },
-				}
-				const graph = (action: typeof http | typeof tool | typeof each | typeof script) => ({
-					start: "lookup",
-					nodes: {
-						lookup: { ...action, then: { out: "done", error: null } },
-						done: { type: "end", result: "Finished" },
-					},
-				})
-				const credentialProblem = (location: string) => ({
-					status: 400,
-					body: {
-						error: {
-							code: "automation_graph_unusable",
-							message: `${location}: choose an available workspace vault credential.`,
-						},
-					},
-				})
-				for (const action of [http, tool, each, script]) {
-					const attempted = yield* call(
-						"POST",
-						"/v1/automations",
-						{ ...definitionB, ...graph(action) },
-						headersB,
-					)
-					expect(attempted).toMatchObject(
-						credentialProblem(action === script ? "lookup.lookup" : "lookup"),
-					)
-				}
-				const polling = { url: "https://api.alpha.example/poll", every_seconds: 300, credential }
-				expect(
-					yield* call("POST", "/v1/automations", { ...definitionB, polling }, headersB),
-				).toMatchObject(credentialProblem("Polling trigger"))
-				expect(
-					yield* call("POST", `/v1/automations/${automationB}`, graph(tool), headersB),
-				).toMatchObject(credentialProblem("lookup"))
-				expect(
-					yield* call("POST", `/v1/automations/${automationB}`, { polling }, headersB),
-				).toMatchObject(credentialProblem("Polling trigger"))
-				const draftA = `/v1/automations/${automationA}/draft`
-				const draftB = `/v1/automations/${automationB}/draft`
-				for (const [method, path, payload] of [
-					["GET", draftA, undefined],
-					["PUT", draftA, { revision: 0, base_revision: 1, definition: definitionB }],
-					["POST", `${draftA}/discard`, { revision: 0 }],
-					["POST", `${draftA}/publish`, { revision: 0 }],
-					["POST", `${draftA}/restore`, { revision: 0, base_revision: 2, source_revision: 1 }],
-				] as const) {
-					expect((yield* call(method, path, payload, headersB)).status).toBe(404)
-				}
-				expect(
-					yield* call(
-						"PUT",
-						draftB,
-						{ revision: 0, base_revision: 1, definition: { ...definitionB, ...graph(tool) } },
-						headersB,
-					),
-				).toMatchObject(credentialProblem("lookup"))
-				expect(yield* call("GET", draftB, undefined, headersB)).toMatchObject({
-					status: 200,
-					body: { revision: 0, draft: { status: "empty" } },
-				})
-				expect(
-					yield* call(
-						"POST",
-						"/v1/automations/test",
-						{ ...graph(http), trigger: { body: {} } },
-						headersB,
-					),
-				).toMatchObject(credentialProblem("lookup"))
-				expect(
-					yield* call("POST", "/v1/automations/test_tools", graph(tool), headersB),
-				).toMatchObject(credentialProblem("lookup"))
-				expect(
-					yield* call(
-						"POST",
-						"/v1/automations",
-						{ ...definitionA, ...graph(http), polling },
-						headersA,
-					),
-				).toMatchObject({ status: 201 })
-				expect(
-					yield* call(
-						"POST",
-						"/v1/automations/test",
-						{ ...graph(http), trigger: { body: {} } },
-						headersA,
-					),
-				).toMatchObject({ status: 200, body: { verdict: "waiting" } })
+				expect(agentARes.status).toBe(201)
+				const agentA = decodeId(agentARes.body).id
 
-				// Cross-workspace inbound binding to another workspace's automation is refused.
+				const agentBRes = yield* call(
+					"POST",
+					"/v1/agents",
+					{ name: "Beta Agent", model: "gpt-4o-mini", system: "Helpful" },
+					headersB,
+				)
+				expect(agentBRes.status).toBe(201)
+				const agentB = decodeId(agentBRes.body).id
+
+				// Cross-workspace channel bound to another workspace's agent is refused.
 				expect(
 					(yield* call(
 						"POST",
-						"/v1/inbound_bindings",
-						{ type: "webhook", automation_id: automationA },
+						"/v1/channels",
+						{ channel_type: "http", name: "Hijack", agent_id: agentA },
 						headersB,
 					)).status,
 				).toBe(404)
 
-				const inbARes = yield* call(
+				const chnARes = yield* call(
 					"POST",
-					"/v1/inbound_bindings",
-					{ type: "webhook", automation_id: automationA },
+					"/v1/channels",
+					{ channel_type: "http", name: "Alpha Hook", agent_id: agentA },
 					headersA,
 				)
-				expect(inbARes.status).toBe(201)
-				const inbA = decodeId(inbARes.body).id
+				expect(chnARes.status).toBe(201)
+				const chnA = decodeId(chnARes.body).id
 
-				const inbBRes = yield* call(
+				const chnBRes = yield* call(
 					"POST",
-					"/v1/inbound_bindings",
-					{ type: "webhook", automation_id: automationB },
+					"/v1/channels",
+					{ channel_type: "http", name: "Beta Hook", agent_id: agentB },
 					headersB,
 				)
-				expect(inbBRes.status).toBe(201)
-				const inbB = decodeId(inbBRes.body).id
+				expect(chnBRes.status).toBe(201)
+				const chnB = decodeId(chnBRes.body).id
 
 				expect(
-					decodeListIds(
-						(yield* call("GET", "/v1/inbound_bindings", undefined, headersA)).body,
-					).data.map((b) => b.id),
-				).toEqual([inbA])
+					decodeListIds((yield* call("GET", "/v1/channels", undefined, headersA)).body).data.map(
+						(c) => c.id,
+					),
+				).toEqual([chnA])
 				expect(
-					decodeListIds(
-						(yield* call("GET", "/v1/inbound_bindings", undefined, headersB)).body,
-					).data.map((b) => b.id),
-				).toEqual([inbB])
+					decodeListIds((yield* call("GET", "/v1/channels", undefined, headersB)).body).data.map(
+						(c) => c.id,
+					),
+				).toEqual([chnB])
+				expect((yield* call("GET", `/v1/channels/${chnA}`, undefined, headersB)).status).toBe(404)
 				expect(
-					(yield* call("GET", `/v1/inbound_bindings/${inbA}`, undefined, headersB)).status,
+					(yield* call("PATCH", `/v1/channels/${chnA}`, { name: "Hijack" }, headersB)).status,
 				).toBe(404)
-				expect(
-					(yield* call(
-						"POST",
-						`/v1/inbound_bindings/${inbA}`,
-						{ metadata: { pwn: "yes" } },
-						headersB,
-					)).status,
-				).toBe(404)
-				expect(
-					(yield* call("DELETE", `/v1/inbound_bindings/${inbA}`, undefined, headersB)).status,
-				).toBe(404)
-				expect(
-					(yield* call("DELETE", `/v1/inbound_bindings/${inbA}`, undefined, headersA)).status,
-				).toBe(200)
-				expect(
-					(yield* call("DELETE", `/v1/inbound_bindings/${inbA}`, undefined, headersB)).status,
-				).toBe(404)
+				expect((yield* call("DELETE", `/v1/channels/${chnA}`, undefined, headersB)).status).toBe(
+					404,
+				)
+				expect((yield* call("DELETE", `/v1/channels/${chnA}`, undefined, headersA)).status).toBe(
+					200,
+				)
 			}),
 		)
 	})

@@ -62,25 +62,18 @@ describe("MCP tool projection", () => {
 		expect(tools.map((tool) => tool.name)).toEqual([...byName.keys()].toSorted())
 		expect(tools.some((tool) => tool.path.endsWith("/events/stream"))).toBe(false)
 		expect(tools.some((tool) => tool.path === "/health")).toBe(false)
-		expect(tools.filter((tool) => tool.path.startsWith("/v1/inbound_bindings"))).toMatchObject([
-			{
-				name: "inbound_bindings_createMcpEventSubscription",
-				method: "POST",
-				readOnly: false,
-				destructive: false,
-			},
-			{ name: "inbound_bindings_discoverMcpEvents", method: "POST", readOnly: true },
-			{ name: "inbound_bindings_getBinding", method: "GET", readOnly: true },
-			{ name: "inbound_bindings_getMcpEventSubscription", method: "GET", readOnly: true },
-			{ name: "inbound_bindings_listBindings", method: "GET", readOnly: true },
-			{ name: "inbound_bindings_listMcpEventProfiles", method: "GET", readOnly: true },
-			{ name: "inbound_bindings_listMcpEventSubscriptions", method: "GET", readOnly: true },
-			{
-				name: "inbound_bindings_revokeMcpEventSubscription",
-				method: "DELETE",
-				readOnly: false,
-				destructive: true,
-			},
+		expect(tools.filter((tool) => tool.path.startsWith("/v1/channels"))).toMatchObject([
+			{ name: "channels_deleteChannel", method: "DELETE", readOnly: false, destructive: true },
+			{ name: "channels_getChannel", method: "GET", readOnly: true },
+			{ name: "channels_listChannels", method: "GET", readOnly: true },
+		])
+		expect(tools.filter((tool) => tool.path.includes("/schedules"))).toMatchObject([
+			{ name: "sessions_createSchedule", method: "POST", readOnly: false, destructive: false },
+			{ name: "sessions_deleteSchedule", method: "DELETE", readOnly: false, destructive: true },
+			{ name: "sessions_getSchedule", method: "GET", readOnly: true },
+			{ name: "sessions_listSchedules", method: "GET", readOnly: true },
+			{ name: "sessions_triggerSchedule", method: "POST", readOnly: false, destructive: false },
+			{ name: "sessions_updateSchedule", method: "PATCH", readOnly: false, destructive: true },
 		])
 
 		expect(byName.get("agents_createAgent")).toMatchObject({
@@ -103,19 +96,16 @@ describe("MCP tool projection", () => {
 		).toEqual([
 			"agents_archiveAgent",
 			"artifacts_deleteArtifact",
-			"automationRuns_deleteDelivery",
-			"automations_archiveAutomation",
-			"automations_clearDecisionLabels",
-			"automations_updateSample",
+			"channels_deleteChannel",
 			"environments_archiveEnvironment",
 			"environments_deleteEnvironment",
 			"environments_deleteRunnerKey",
 			"files_deleteFile",
-			"inbound_bindings_revokeMcpEventSubscription",
 			"memoryStores_archiveMemoryStore",
 			"memoryStores_deleteMemoryStore",
 			"providerCredentials_deleteProviderCredential",
 			"sessions_archiveSession",
+			"sessions_deleteSchedule",
 			"sessions_deleteSession",
 			"vaults_archiveCredential",
 			"vaults_archiveVault",
@@ -130,11 +120,7 @@ describe("MCP tool projection", () => {
 		])
 		expect(
 			tools.filter((tool) => tool.readOnly && !tool.idempotent).map(({ name }) => name),
-		).toEqual([
-			"automations_testAutomation",
-			"automations_testTools",
-			"inbound_bindings_discoverMcpEvents",
-		])
+		).toEqual([])
 
 		expect(
 			tools.filter((tool) => !tool.readOnly && !tool.destructive).map((tool) => tool.name),
@@ -142,18 +128,16 @@ describe("MCP tool projection", () => {
 			"agents_createAgent",
 			"artifacts_createArtifact",
 			"artifacts_createArtifactVersion",
-			"automations_createAutomation",
-			"automations_restoreDraft",
-			"automations_saveDraft",
 			"environments_createEnvironment",
-			"inbound_bindings_createMcpEventSubscription",
 			"memoryStores_createMemory",
 			"memoryStores_createMemoryStore",
 			"sessions_addResource",
 			"sessions_createRun",
+			"sessions_createSchedule",
 			"sessions_createSession",
 			"sessions_createToken",
 			"sessions_forkSession",
+			"sessions_triggerSchedule",
 			"vaults_createVault",
 			"webhooks_createWebhook",
 			"workspaces_createWorkspace",

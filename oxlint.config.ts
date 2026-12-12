@@ -36,8 +36,6 @@ const OWNED = [
 	},
 ]
 
-const automationActivities = "packages/domain/src/Automation/AutomationRunActivities.ts"
-
 const DOMAIN = "packages/domain/src/"
 const HARNESS_INTERNAL_IMPORT = {
 	group: ["@checkfu/pi/internal/**"],
@@ -51,8 +49,6 @@ const SEALED_MODELS = [
 	"ApiKeys",
 	"Artifact",
 	"Audit",
-	"Automation",
-	"AutomationRuns",
 	"Budgets",
 	"Bytes",
 	"Environment",
@@ -99,14 +95,7 @@ const confined = ({
 	readonly pkg?: boolean
 	readonly src?: boolean
 } = {}): NonNullable<OxlintConfig["rules"]> => {
-	const enforced = OWNED.filter(
-		({ owner }) =>
-			owner !== exempt &&
-			!(
-				owner === "packages/domain/src/Session/RunTurnActivities.ts" &&
-				exempt === automationActivities
-			),
-	)
+	const enforced = OWNED.filter(({ owner }) => owner !== exempt)
 	return {
 		"no-restricted-imports": [
 			"error",
@@ -394,10 +383,6 @@ export default defineConfig({
 						},
 					],
 		),
-		{
-			files: [automationActivities],
-			rules: confined({ exempt: automationActivities, domain: true, pkg: true, src: true }),
-		},
 		{
 			files: ["**/*.story.{test,spec}.ts"],
 			rules: {

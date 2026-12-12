@@ -110,9 +110,6 @@ const SessionInspectorSummary = Component.lazy("SessionInspectorSummary", () =>
 const SessionUsage = Component.lazy("SessionUsage", () =>
 	loadSessionInspector().then(({ SessionUsage }) => SessionUsage),
 )
-const SessionAutomation = Component.lazy("SessionAutomation", () =>
-	loadSessionInspector().then(({ SessionAutomation }) => SessionAutomation),
-)
 
 const desktop = "@media (min-width: 62rem)"
 const wideEvents = "@media (min-width: 86rem)"
@@ -1001,7 +998,6 @@ export const SessionDetail = Html.component({
 					fallback: () => h.p.attr("role", "status").children("Loading session details…"),
 				})
 			const environmentName = valueOf(h.queries.environment)
-			const scheduleHref = hrefWith("/automations/new", { from_session: session.id })
 			const reuseHref = hrefWith("/sessions/new", { from_session: session.id })
 			const statuses = {
 				archived: ["Archived", "gray"],
@@ -1023,7 +1019,6 @@ export const SessionDetail = Html.component({
 					: null
 			const matches = transcriptMatches(events, model.search)
 			const index = matchIndex(matches, model.selectedMatch)
-			const automation = session.automation_run
 			const draftError =
 				lengthError(model.draft, MAX_MESSAGE_TEXT_LENGTH) ??
 				(imageDraftTooLarge(model.draft, model.images) ? imageDraftSizeError : undefined)
@@ -1098,9 +1093,6 @@ export const SessionDetail = Html.component({
 							routeLink(h, reuseHref, to(reuseHref))
 								.attrs(sx(ui.underlined, styles.workspaceAction))
 								.children("Reuse workspace"),
-							routeLink(h, scheduleHref, to(scheduleHref))
-								.attrs(sx(ui.underlined, styles.workspaceAction))
-								.children("Schedule this session"),
 							archived
 								? null
 								: h.div.attrs(sx(styles.lifecycleActions)).children(
@@ -1388,16 +1380,6 @@ export const SessionDetail = Html.component({
 							...sx(styles.inspector, showingEvents && styles.eventSettings),
 						})
 						.children(
-							automation === undefined
-								? null
-								: SessionAutomation(h, {
-										props: {
-											automationId: automation.automation_id,
-											runId: automation.run_id,
-											origin: origin.href,
-										},
-										onEmit: { Link: ({ href }) => to(href) },
-									}),
 							h.div.children(
 								Button(h, { size: "sm", variant: "outline" })
 									.attr("aria-expanded", details ? "true" : "false")

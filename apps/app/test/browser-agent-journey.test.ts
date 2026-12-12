@@ -1803,10 +1803,7 @@ it.skipIf(!required && !chrome)(
 						let pausedTranscript:
 							| { readonly path: string; readonly release: Promise<void>; requested: boolean }
 							| undefined
-						let limitEnvironmentList = false
 						let browserEnvironmentWrites = 0
-						let failingEnvironment: string | undefined
-						const environmentPages: Array<string | null> = []
 						const versionPages: Array<string | null> = []
 						let refuseOlderVersions = true
 						const dashboardFetch: typeof fetch = async (input, init) => {
@@ -1837,30 +1834,6 @@ it.skipIf(!required && !chrome)(
 							if (queued !== undefined && url.pathname === queued.path) {
 								queued.requested = true
 								await queued.release
-							}
-							if (
-								limitEnvironmentList &&
-								request.method === "GET" &&
-								url.pathname === "/v1/environments"
-							) {
-								environmentPages.push(url.searchParams.get("page"))
-								url.searchParams.set("limit", "1")
-								return apiFetch(new Request(url, request))
-							}
-							if (
-								request.method === "GET" &&
-								failingEnvironment !== undefined &&
-								url.pathname === `/v1/environments/${failingEnvironment}`
-							) {
-								return Response.json(
-									{
-										error: {
-											type: "service_unavailable",
-											message: "Environment lookup is temporarily unavailable.",
-										},
-									},
-									{ status: 503 },
-								)
 							}
 							return apiFetch(request)
 						}
@@ -2317,149 +2290,6 @@ it.skipIf(!required && !chrome)(
 									description,
 									config: expectedConfig,
 								})
-								await send("Page.navigate", { url: origin + path })
-								await view(path, "Schedule this session")
-								const firstEnvironmentPage = await other.environments.list({
-									limit: 1,
-									order: "desc",
-								})
-								expect(firstEnvironmentPage.data.map(({ id }) => id)).toEqual([environment.id])
-								expect(firstEnvironmentPage.next_page).toBeTruthy()
-								limitEnvironmentList = true
-								failingEnvironment = originalEnvironment.id
-								await click("a", "Schedule this session")
-								await view("/automations/new", "Each run starts a new workspace.")
-								await until(
-									() =>
-										evaluate<boolean>(`(() => {
-										const buttons = [...document.querySelectorAll("main button")]
-										return buttons.some(button => button.textContent === "Retry selected environment") &&
-											buttons.some(button => button.textContent === "Load more environments" && !button.disabled)
-									})()`),
-									"independent inventory paging while the saved Environment lookup fails",
-								)
-								failingEnvironment = undefined
-								await click("button", "Retry selected environment")
-								const selectedEnvironment = () =>
-									evaluate<boolean>(`(() => {
-									const field = document.getElementById("workspace-environment")
-									return field?.value === ${JSON.stringify(originalEnvironment.id)} &&
-										field.selectedOptions[0]?.textContent === ${JSON.stringify(originalEnvironment.name)} &&
-										[...field.options].some(option => option.value === ${JSON.stringify(environment.id)})
-								})()`)
-								await until(
-									selectedEnvironment,
-									"the saved Environment from outside the first page",
-								)
-								expect((await other.automations.list()).data).toHaveLength(0)
-								await click("button", "Resources and credentials")
-								await view("/automations/new", "Application tools")
-								await evaluate(
-									"(() => { const field = document.querySelector('#automation-tools'); field.value = 'wait'; field.dispatchEvent(new Event('change', { bubbles: true })); })()",
-								)
-								await click("button", "Create automation")
-								const automation = await until(
-									async () => (await other.automations.list()).data[0],
-									"the automation created from the session",
-								)
-								await view("/automations/" + automation.id, "Schedule")
-								await send("Emulation.setDeviceMetricsOverride", {
-									width: 784,
-									height: 1047,
-									deviceScaleFactor: 1,
-									mobile: false,
-								})
-								const clipped = await evaluate<Array<string>>(`(() => {
-									const actions = ["Export as code", "Run now", "Connect endpoint", "Pause", "Edit", "Archive"]
-									const controls = [...document.querySelectorAll("main header :is(a, button), [aria-label='Automation actions'] :is(a, button)")]
-									return actions.filter(label => {
-										const control = controls.find(element => element.textContent.trim() === label)
-										if (!control) return true
-										const bounds = control.getBoundingClientRect()
-										return bounds.width === 0 || bounds.left < 0 || bounds.right > innerWidth
-									})
-								})()`)
-								expect(clipped, "automation actions clipped in a narrow desktop window").toEqual([])
-								await send("Emulation.clearDeviceMetricsOverride")
-								expect(await other.automations.retrieve(automation.id)).toMatchObject({
-									agent: { id: session.agent.id, version: session.agent.version },
-									environment_id: session.environment_id,
-									initial_events: [
-										{ type: "user.message", content: [{ type: "text", text: task }] },
-									],
-									resources: [],
-									vault_ids: [],
-									mcp_server_credentials: [],
-									custom_tools: "wait",
-								})
-
-								await click("button", "Pause")
-								await until(
-									async () => (await other.automations.retrieve(automation.id)).status === "paused",
-									"the paused automation",
-								)
-								await click("button", "Resume")
-								await until(
-									async () => (await other.automations.retrieve(automation.id)).status === "active",
-									"the resumed automation",
-								)
-								await click("button", "Edit")
-								await until(selectedEnvironment, "the saved Environment in the automation editor")
-								await until(
-									() =>
-										evaluate<boolean>(
-											"Array.from(document.querySelectorAll('label')).some(label => { if (label.textContent !== 'Description' || !label.control) return false; label.control.focus(); return true })",
-										),
-									"automation description editor",
-								)
-								await send("Input.insertText", { text: "Scheduled source review" })
-								await view("/automations/" + automation.id, "Application tools")
-								await evaluate<void>(
-									"(() => { const field = document.querySelector('#automation-tools'); field.value = 'refuse'; field.dispatchEvent(new Event('change', { bubbles: true })); })()",
-								)
-								await click("button", "Save")
-								await until(async () => {
-									const edited = await other.automations.retrieve(automation.id)
-									return (
-										edited.description === "Scheduled source review" &&
-										edited.custom_tools === "refuse"
-									)
-								}, "the saved automation edit")
-								expect((await other.automations.retrieve(automation.id)).environment_id).toBe(
-									originalEnvironment.id,
-								)
-								expect(environmentPages.length).toBeGreaterThan(0)
-								expect(environmentPages.every((page) => page === null)).toBe(true)
-								limitEnvironmentList = false
-
-								const automationPath = "/automations/" + automation.id
-								const beforeRepin = await other.automations.retrieve(automation.id)
-								await click("button", "Use v3")
-								await view(automationPath, "pinned to v3")
-								const repinned = await other.automations.retrieve(automation.id)
-								expect(repinned).toMatchObject({
-									revision: beforeRepin.revision + 1,
-									agent: { id: agent.id, version: 3 },
-									environment_id: beforeRepin.environment_id,
-								})
-								await click("button", "Archive")
-								await view(
-									automationPath,
-									`Archive ${repinned.name} (revision ${repinned.revision})?`,
-								)
-								expect(await other.automations.retrieve(automation.id)).toEqual(repinned)
-								await click("button", "Archive automation")
-								await view(automationPath, "Archived")
-								expect(await other.automations.retrieve(automation.id)).toMatchObject({
-									status: "archived",
-									agent: repinned.agent,
-								})
-								expect(
-									await evaluate<boolean>(
-										"[...document.querySelectorAll('main button')].some(button => button.textContent.trim() === 'Run now')",
-									),
-								).toBe(false)
-
 								await send("Page.navigate", { url: origin + detail })
 								await view(detail, "v3")
 								const verifyCliExample = async (revision: number) => {

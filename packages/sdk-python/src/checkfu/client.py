@@ -152,84 +152,6 @@ class Checkfu:
     def audit_verify(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("audit.verify", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
 
-    # automation_runs operations (12)
-    def automation_runs_cancel(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.cancel", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_delete_delivery(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.deleteDelivery", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_delivery(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.delivery", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_label_decision(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.labelDecision", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_recover(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.recover", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_rerun(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.rerun", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_resolve_approval(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.resolveApproval", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_resume(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.resume", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_signal_token(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.signalToken", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automation_runs_step_output(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automationRuns.stepOutput", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-
-    # automations operations (25)
-    def automations_archive(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.archive", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_calibration(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.calibration", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_clear_decision_labels(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.clearDecisionLabels", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.create", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_discard_draft(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.discardDraft", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_pause(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.pause", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_publish_draft(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.publishDraft", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_reset_state(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.resetState", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_restore_draft(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.restoreDraft", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_retrieve_draft(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.retrieveDraft", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_retrieve_sample(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.retrieveSample", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_retrieve_state(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.retrieveState", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_retrieve_version(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.retrieveVersion", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_run(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.run", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_run_with_input(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.runWithInput", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_save_draft(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.saveDraft", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_test(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.test", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_test_tools(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.testTools", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_unpause(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.unpause", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.update", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_update_sample(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.updateSample", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_runs_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.runs.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def automations_runs_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("automations.runs.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-
     # budgets operations (7)
     def budgets_archive(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("budgets.archive", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
@@ -245,6 +167,18 @@ class Checkfu:
         return self.request("budgets.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def budgets_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("budgets.update", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+
+    # channels operations (5)
+    def channels_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("channels.create", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def channels_delete(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("channels.delete", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def channels_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("channels.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def channels_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("channels.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def channels_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("channels.update", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
 
     # environments operations (8)
     def environments_archive(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
@@ -271,46 +205,6 @@ class Checkfu:
         return self.request("files.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def files_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("files.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-
-    # inbound_bindings operations (15)
-    def inbound_bindings_confirm(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.confirm", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.create", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_create_mcp_event_subscription(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.createMcpEventSubscription", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_discover_mcp_events(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.discoverMcpEvents", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_list_mcp_event_profiles(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.listMcpEventProfiles", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_list_mcp_event_subscriptions(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.listMcpEventSubscriptions", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_register_subscription(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.registerSubscription", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_retrieve_mcp_event_subscription(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.retrieveMcpEventSubscription", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_revoke(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.revoke", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_revoke_mcp_event_subscription(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.revokeMcpEventSubscription", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_set_signing_secret(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.setSigningSecret", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_setup(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.setup", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_bindings_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundBindings.update", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-
-    # inbound_channels operations (3)
-    def inbound_channels_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundChannels.create", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_channels_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundChannels.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
-    def inbound_channels_revoke(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
-        return self.request("inboundChannels.revoke", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
 
     # memory_stores operations (11)
     def memory_stores_archive(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
@@ -354,7 +248,7 @@ class Checkfu:
     def provider_credentials_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("providerCredentials.update", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
 
-    # sessions operations (22)
+    # sessions operations (28)
     def sessions_archive(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("sessions.archive", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def sessions_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
@@ -395,6 +289,18 @@ class Checkfu:
         return self.request("sessions.resources.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def sessions_resources_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("sessions.resources.update", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def sessions_schedules_create(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("sessions.schedules.create", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def sessions_schedules_delete(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("sessions.schedules.delete", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def sessions_schedules_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("sessions.schedules.list", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def sessions_schedules_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("sessions.schedules.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def sessions_schedules_trigger(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("sessions.schedules.trigger", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
+    def sessions_schedules_update(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
+        return self.request("sessions.schedules.update", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def sessions_usage_retrieve(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:
         return self.request("sessions.usage.retrieve", path_params=path_params, query=query, body=body, idempotency_key=idempotency_key)
     def sessions_usage_requests_list(self, *, path_params: dict[str, str] | None = None, query: dict[str, Any] | None = None, body: Any = None, idempotency_key: str | None = None) -> Any:

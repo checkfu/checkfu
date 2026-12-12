@@ -695,7 +695,6 @@ const Memory = Html.component({
 				const list = value(h.queries.rows)
 				const cursor = list?.pages.at(-1)?.next
 				const sessionHref = hrefWith("/sessions/new", { memory_store: store.id })
-				const automationHref = hrefWith("/automations/new", { memory_store: store.id })
 				return frame.children(
 					reviewExit,
 					PageHeader(h, {
@@ -713,12 +712,6 @@ const Memory = Html.component({
 											MemoryMessage.ClickedLink({ href: sessionHref }),
 											"default",
 										).children("Use in new session"),
-										actionLink(
-											h,
-											automationHref,
-											MemoryMessage.ClickedLink({ href: automationHref }),
-											"outline",
-										).children("Use in new automation"),
 										Button(h, { variant: "outline", size: "sm" })
 											.disabled(blocked)
 											.on("click", MemoryMessage.ClickedNewMemory())
@@ -740,7 +733,7 @@ const Memory = Html.component({
 						? ConfirmAction(h, {
 								id: archiveConfirmationId,
 								label: blocked ? "Archiving…" : "Archive store",
-								description: `Archive ${store.name}? Its files become read-only, and new Sessions and Automations can’t use this store.`,
+								description: `Archive ${store.name}? Its files become read-only, and new Sessions can’t use this store.`,
 								...(model.error === null ? {} : { status: model.error }),
 								pending: blocked,
 								confirm: MemoryMessage.ConfirmedArchive(),

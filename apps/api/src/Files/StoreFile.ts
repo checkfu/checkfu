@@ -8,7 +8,6 @@ import * as Option from "effect/Option"
 import type * as Stream from "effect/Stream"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantFileRecord, TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
-import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import { FileStore } from "./FileStore.ts"
 import type { FileStoreError, StoredBytes } from "./FileStore.ts"
 
@@ -66,9 +65,6 @@ export const makeStoreFile = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const store = yield* FileStore
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
-	const automationExecutor = Option.getOrUndefined(
-		yield* Effect.serviceOption(AutomationRunExecutor),
-	)
 
 	return Effect.fn("Files.store")(function* <E = never>(
 		file: NewFile,
@@ -166,17 +162,6 @@ export const makeStoreFile = Effect.gen(function* () {
 								occurred_at: created.file.created_at,
 							})
 							.pipe(Effect.ignore)
-					}
-					if (automationExecutor !== undefined) {
-						yield* automationExecutor.dispatchPlatformEvent({
-							workspaceId,
-							eventId,
-							eventType: "file.created",
-							resourceId: id,
-							resourceType: "file",
-							occurredAt: created.file.created_at,
-							...(origin === null ? {} : { originSessionId: origin.session_id }),
-						})
 					}
 				}
 			}

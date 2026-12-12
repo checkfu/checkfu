@@ -1,61 +1,22 @@
 // @vitest-environment happy-dom
 import { waitFor } from "@testing-library/dom"
 import { describe, expect, it, vi } from "vitest"
-import { automationLinks } from "../src/automation-catalog-navigation.ts"
-import { automationRunPathOf } from "../src/automation-run-path.ts"
 import { returnTo } from "../src/return-to.ts"
 import { selection } from "../src/selection.ts"
 import { sessionOrigin } from "../src/session-origin.ts"
 import { sessionTitle } from "../src/session-summary.ts"
 import { mountRoute, refreshFromVisibility, stubApi } from "./native-dom.ts"
 
-it("links Session provenance to its own canonical Automation run", () => {
-	const automation_id = "auto_team_report"
-	expect(automationRunPathOf({ automation_id, run_id: "arun_auto_team_report_15" })).toBe(
-		"/automations/auto_team_report/runs/15",
-	)
-	expect(
-		automationRunPathOf({ automation_id, run_id: "arun_auto_other_report_15" }),
-	).toBeUndefined()
-	expect(
-		automationRunPathOf({ automation_id, run_id: "arun_auto_team_report_015" }),
-	).toBeUndefined()
-})
-
-it("keeps the exact step or saved files when a Session links back to a filtered run", () => {
-	const run = "/automations/auto_team_report/runs/15"
-	const branch = `wfbranch_${"a".repeat(64)}`
-	const nested = `wfbranch_${"b".repeat(64)}`
-	for (const anchor of [
-		"run-step-3",
-		"run-files-sess_team_report_15_draft",
-		`${branch}-${nested}-run-step-2`,
-	]) {
-		const href = `${run}?runs=completed&page=previous#${anchor}`
-		expect(sessionOrigin(href)).toEqual({ href, label: "Run #15" })
-		expect(sessionOrigin(`//outside.invalid${href}`)).toBeUndefined()
-	}
-	expect(sessionOrigin(`${run}#run-step-0`)).toBeUndefined()
-	expect(sessionOrigin(`${run}#${branch}-run-step-0`)).toBeUndefined()
-	expect(sessionOrigin(`${run}#unrelated`)).toBeUndefined()
-})
-
-it("carries the reviewed Automation catalog through a Session return without accepting other destinations", () => {
-	const id = "auto_team_report"
-	const catalog = "/automations?page=older&include_archived=true&name=Reading+list"
-	const run = automationLinks(id, catalog).run(15, "completed", "previous")
-	const href = sessionOrigin(run)?.href
-	expect(href).toBe(run)
-	const from = new URL(run, "https://dashboard.test").searchParams.get("from")
-	expect(automationLinks(id, from ?? undefined).catalog).toBe(`${catalog}#${id}`)
-	for (const input of [
-		"//outside.invalid/automations?name=Report",
-		"/files?name=Report",
-		"/automations/another?name=Report",
-	]) {
-		expect(automationLinks(id, input).detail()).toBe("/automations/auto_team_report")
-		expect(automationLinks(id, input).catalog).toBe("/automations")
-	}
+it("accepts only dashboard-local Session return origins", () => {
+	expect(sessionOrigin("/sessions?status=running", "sess_1")).toEqual({
+		href: "/sessions?status=running#session-history-sess_1",
+		label: "Sessions",
+	})
+	expect(sessionOrigin("/agents/agent_1?view=sessions&title=report", "sess_1")).toEqual({
+		href: "/agents/agent_1?view=sessions&title=report#session-history-sess_1",
+		label: "Agent sessions",
+	})
+	expect(sessionOrigin("//outside.invalid/sessions")).toBeUndefined()
 })
 
 describe("returning after sign-in", () => {

@@ -106,12 +106,11 @@ describe("errors for a non-2xx response", () => {
 		expect(isApiErrorEnvelope({ type: "error", error: { ...error, code: "other" } })).toBe(false)
 	})
 
-	it("preserves the Automation blocking a reviewed archive in the SDK error body", async () => {
+	it("preserves the error code in the SDK conflict error body", async () => {
 		const error = {
 			type: "conflict_error",
 			message: "The archive was refused.",
-			code: ERROR_CODES.automationDependencyInUse,
-			automation_id: "auto_1",
+			code: ERROR_CODES.idempotencyKeyReused,
 		}
 		const envelope = { type: "error", error, request_id: "req_1" }
 		const client = new Checkfu({

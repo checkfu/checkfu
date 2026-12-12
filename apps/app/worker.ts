@@ -9,7 +9,6 @@ import {
 } from "./sessions.ts"
 import {
 	AGENT_SCOPE_CHANGED,
-	AUTOMATION_SCOPE_CHANGED,
 	DASHBOARD_SCOPE_CHANGED,
 	DASHBOARD_SCOPE_HEADER,
 	DASHBOARD_SCOPE_RELOAD,
@@ -19,14 +18,8 @@ import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 import { makeRpcStub } from "@alchemy.run/cloudflare/Workers/Rpc"
 import { CatalogCredentialRequest } from "@checkfu/api/Connection/CatalogCredentialPreview"
-import { UPCOMING_FIRINGS, upcomingOccurrences } from "@checkfu/domain/Automation"
 import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
-import {
-	AutomationCronSchedule,
-	DEFAULT_WORKSPACE_ID,
-	WORKSPACE_HEADER,
-	WorkspaceId,
-} from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as FindMyWay from "effect/http/FindMyWay"
@@ -53,29 +46,11 @@ const webhookScopeRoutes = FindMyWay.make<"detail" | "rotation">({
 })
 webhookScopeRoutes.on("GET", "/v1/webhooks/:webhook_id", "detail")
 webhookScopeRoutes.on(["POST", "HEAD"], "/v1/webhooks/:webhook_id/rotate_secret", "rotation")
-const writeScopeRoutes = FindMyWay.make<"automation-scoped" | "automation-write" | "agent">({
+const writeScopeRoutes = FindMyWay.make<"agent">({
 	maxParamLength: Number.MAX_SAFE_INTEGER,
 })
-writeScopeRoutes.on(["GET", "POST"], "/v1/automations/:automation_id", "automation-scoped")
-writeScopeRoutes.on("GET", "/v1/automations/:automation_id/runs/:run", "automation-scoped")
-writeScopeRoutes.on("POST", "/v1/automations", "automation-write")
-writeScopeRoutes.on("POST", "/v1/automations/:automation_id/run", "automation-write")
-writeScopeRoutes.on("POST", "/v1/automation_runs/:automation_run_id/rerun", "automation-write")
-writeScopeRoutes.on("GET", "/v1/automation_runs/:automation_run_id/delivery", "automation-scoped")
-writeScopeRoutes.on("DELETE", "/v1/automation_runs/:automation_run_id/delivery", "automation-write")
-writeScopeRoutes.on(
-	"GET",
-	"/v1/automations/:automation_id/nodes/:node/calibration",
-	"automation-scoped",
-)
-writeScopeRoutes.on(
-	"DELETE",
-	"/v1/automations/:automation_id/nodes/:node/feedback",
-	"automation-write",
-)
 writeScopeRoutes.on("POST", "/v1/agents", "agent")
 writeScopeRoutes.on(["GET", "POST"], "/v1/agents/:agent_id", "agent")
-const validSchedule = Schema.is(AutomationCronSchedule)
 const isWorkspaceId = Schema.is(WorkspaceId)
 const WORKSPACE_COOKIE = "checkfu_workspace"
 const openApiPreviewInput = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
@@ -140,11 +115,11 @@ const signedIn = async (request: Request, env: Env, now: number): Promise<boolea
 const webhookScope = (url: URL, env: Env, endpoint: string): string =>
 	JSON.stringify(["webhook-rotation", url.origin, env.CHECKFU_PUBLIC_API_URL, endpoint])
 
-const automationScope = (url: URL, env: Env): string | undefined => {
+const dashboardWriteScope = (url: URL, env: Env): string | undefined => {
 	const apiUrl = env.CHECKFU_PUBLIC_API_URL
 	return apiUrl === undefined || apiUrl === ""
 		? undefined
-		: JSON.stringify(["automation-write", url.origin, apiUrl])
+		: JSON.stringify(["dashboard-write", url.origin, apiUrl])
 }
 
 const signInLimit = (apiKey: string): number =>
@@ -218,8 +193,7 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 		route?.handler === "rotation" &&
 		(request.method === "POST" || (request.method === "HEAD" && scope !== null))
 	const writeRoute = writeScopeRoutes.find(request.method, request.url)?.handler
-	const scopedWrite =
-		writeRoute === "automation-write" || (writeRoute !== undefined && scope !== null)
+	const scopedWrite = writeRoute !== undefined && scope !== null
 	const key = env.CHECKFU_API_KEY
 	const authenticated = key !== undefined && (await signedIn(request, env, now))
 	const cookieWorkspace = headers.has(WORKSPACE_HEADER)
@@ -236,7 +210,9 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 		if (!authenticated) {
 			return new Response(null, { status: 401, headers: NO_STORE })
 		}
-		const expected = scopedRotation ? webhookScope(url, env, endpoint) : automationScope(url, env)
+		const expected = scopedRotation
+			? webhookScope(url, env, endpoint)
+			: dashboardWriteScope(url, env)
 		if (
 			scope === null ||
 			expected === undefined ||
@@ -246,11 +222,7 @@ const proxy = async (request: Request, url: URL, env: Env, now: number): Promise
 				{
 					error: {
 						type: DASHBOARD_SCOPE_CHANGED,
-						message: scopedRotation
-							? DASHBOARD_SCOPE_RELOAD
-							: writeRoute === "agent"
-								? AGENT_SCOPE_CHANGED
-								: AUTOMATION_SCOPE_CHANGED,
+						message: scopedRotation ? DASHBOARD_SCOPE_RELOAD : AGENT_SCOPE_CHANGED,
 					},
 				},
 				{ status: 409, headers: NO_STORE },
@@ -343,33 +315,13 @@ export default {
 		if (url.pathname.startsWith("/v1/")) {
 			return proxy(request, url, env, now)
 		}
-		if (url.pathname === "/dashboard/automation-schedule") {
-			if (request.method !== "GET") {
-				return new Response(null, { status: 405, headers: { ...NO_STORE, allow: "GET" } })
-			}
-			if (!(await signedIn(request, env, now))) {
-				return new Response(null, { status: 401, headers: NO_STORE })
-			}
-			const schedule = {
-				type: "cron",
-				expression: url.searchParams.get("expression"),
-				timezone: url.searchParams.get("timezone"),
-			}
-			const firings = validSchedule(schedule)
-				? upcomingOccurrences(schedule.expression, schedule.timezone, now, UPCOMING_FIRINGS)
-				: []
-			return Response.json(
-				firings.map((at) => new Date(at).toISOString()),
-				{ headers: NO_STORE },
-			)
-		}
 		if (url.pathname === "/auth/session" && request.method === "GET") {
 			const key = env.CHECKFU_API_KEY
 			if (key === undefined || !(await signedIn(request, env, now))) {
 				return new Response(null, { status: 401, headers: NO_STORE })
 			}
 			if (request.headers.get(DASHBOARD_SCOPE_HEADER) === DASHBOARD_SCOPE_REQUEST) {
-				const scope = automationScope(url, env)
+				const scope = dashboardWriteScope(url, env)
 				return scope === undefined
 					? new Response(null, { status: 503, headers: NO_STORE })
 					: new Response(null, {

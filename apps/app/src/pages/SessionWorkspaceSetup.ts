@@ -5,7 +5,6 @@ import * as stylex from "@stylexjs/stylex"
 import { Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Effect, Schema, Stream } from "effect"
-import { automationRunOrigin } from "../automation-run-origin.ts"
 import { CollectionError, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith } from "../effect-ui/Navigation.ts"
 import { Workspace } from "../effect-ui/WorkspaceData.ts"
@@ -401,9 +400,7 @@ export const SessionDraftReturn = Html.component({
 	update: ($, message) => $.emit(message),
 	view: (h) => {
 		const { from } = h.props
-		const origin = from.startsWith("/files?")
-			? { href: from, label: "Files" }
-			: automationRunOrigin(from)
+		const origin = from.startsWith("/files?") ? { href: from, label: "Files" } : undefined
 		const href = origin?.href ?? "/sessions"
 		return routeLink(h, href, DraftReturn.Open({ href })).children(origin?.label ?? "Sessions")
 	},

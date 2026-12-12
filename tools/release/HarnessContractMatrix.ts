@@ -158,13 +158,9 @@ export const HARNESS_CONTRACT_MATRIX: ReadonlyArray<HarnessContractEntry> = [
 	},
 	{
 		id: "C14",
-		title: "Unattended and automation execution policy",
-		groups: ["harness-automations"],
-		files: [
-			"apps/api/test/workerd/HarnessAutomations.workerd.ts",
-			"apps/api/test/workerd/SessionAutomationFollowUps.workerd.ts",
-			"apps/api/test/workerd/HarnessAutomationTriggers.workerd.ts",
-		],
+		title: "Session-attached schedules and thin channel routing",
+		groups: ["api"],
+		files: ["apps/api/test/Api.schedules.test.ts", "apps/api/test/Api.channels.test.ts"],
 	},
 	{
 		id: "C15",

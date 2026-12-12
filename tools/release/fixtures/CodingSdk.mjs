@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { Checkfu, secret } from "@checkfu/sdk"
+import { Checkfu } from "@checkfu/sdk"
 
 const [baseUrl, apiKey, operation] = process.argv.slice(2)
 const chunks = []
@@ -55,24 +55,7 @@ const operations = {
 		input.target === "vault"
 			? client.vaults.archive(input.vault)
 			: client.vaults.credentials.archive(input.credential, { vault_id: input.vault }),
-	createAutomation: () =>
-		client.automations.create(input.body, { idempotencyKey: input.idempotencyKey }),
-	listAutomations: () => client.automations.list(input),
 	listArtifacts: () => client.artifacts.list(input),
-	editAutomation: () => client.automations.update(input.id, input.body),
-	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
-	checkWorkflowTools: () => client.automations.testTools(input),
-	previewWorkflow: () => client.automations.test(input),
-	runWorkflow: () => client.automations.runWithInput(input.id, { input: input.delivery }),
-	deleteDelivery: () => client.automationRuns.deleteDelivery(input.id),
-	cancelWorkflow: () => client.automationRuns.cancel(input.id),
-	replayWorkflow: () =>
-		client.automationRuns.rerun(input.id, { start: input.start }, { idempotencyKey: input.key }),
-	listAutomationRuns: () => client.automations.runs.list(input.id, { outcome: input.outcome }),
-	automationRun: () => client.automationRuns.retrieve(input.id),
-	createInboundBinding: () => client.inboundBindings.create(input),
-	setInboundSigningSecret: () =>
-		client.inboundBindings.setSigningSecret(input.id, { signing_secret: secret(input.value) }),
 }
 if (operation === "stream") {
 	try {

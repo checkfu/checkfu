@@ -1,12 +1,7 @@
 import { providers } from "@checkfu/integrations/providers"
-import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
+import { TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
 import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
-import {
-	DEFAULT_WORKSPACE_ID,
-	isDecisionCredentialProvider,
-	ProviderCredential,
-	ResourceMetadata,
-} from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, ProviderCredential, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import type {
 	CredentialSecret,
 	ProviderCredentialId,
@@ -15,7 +10,6 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
-import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import {
@@ -30,7 +24,6 @@ import type {
 } from "./CustodyCipher.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
-import { storedJudgmentRequest } from "../Judgment/StoredJudgmentRequest.ts"
 
 type InferenceRoute = {
 	readonly base_url: string
@@ -413,35 +406,6 @@ export const makeProviderCredentials = (
 				: Promise.resolve(
 						new Response("This address cannot use a provider credential.", { status: 403 }),
 					)
-		},
-		dispatchWorkflowModel: (
-			workspaceId: WorkspaceId,
-			id: ProviderCredentialId,
-			body: string,
-		): Promise<ProviderDispatch> => {
-			if (get(id, workspaceId)?.provider !== "openrouter") {
-				return Promise.resolve({ response: new Response(null, { status: 403 }) })
-			}
-			const request = new Request(openRouterChat.url, {
-				method: "POST",
-				redirect: "manual",
-				headers: { "content-type": "application/json" },
-				body,
-				signal: AbortSignal.timeout(90_000),
-			})
-			return dispatchWithCredential(id, "openrouter", request, openRouterChat.send)
-		},
-		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
-			const provider = get(id)?.provider
-			if (!isDecisionCredentialProvider(provider)) {
-				return Promise.resolve(
-					new Response("The decision credential is unavailable.", { status: 403 }),
-				)
-			}
-			const request = storedJudgmentRequest(provider, body)
-			return Result.isFailure(request)
-				? Promise.resolve(request.failure)
-				: forwardWithCredential(id, provider, request.success, BEARER_SEND)
 		},
 	}
 }

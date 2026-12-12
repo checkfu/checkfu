@@ -7,8 +7,6 @@ import * as Option from "effect/Option"
 import { ApiWorker } from "./Api.ts"
 import { TURN_WORKER_PROPS } from "./Compatibility.ts"
 import { customDomains } from "./CustomDomain.ts"
-import { INBOUND_REGISTRATION_ORIGIN_ENV } from "./Incoming/Inbound.ts"
-import { optionalSecret } from "./Secrets.ts"
 
 const apiPublicDir = import.meta.url.endsWith(".ts") ? "../public" : "../../public"
 
@@ -34,17 +32,11 @@ export const apiWorkerProps = Effect.gen(function* () {
 		() => import("./Webhooks/WebhookEgressConfig.ts"),
 	)
 	const webhookEgressProps = yield* apiWorkerWebhookEgressProps
-	const { SYSTEM_ONE_KEY_ENV } = yield* Effect.promise(() => import("./Judgment/SystemOne.ts"))
-	const systemOneKey = yield* optionalSecret(SYSTEM_ONE_KEY_ENV)
 	const mergedEnv = {
-		...(typeof api.domain === "string"
-			? { [INBOUND_REGISTRATION_ORIGIN_ENV]: "https://" + api.domain }
-			: {}),
 		...(Option.isSome(revision) ? { CHECKFU_DEPLOY_SOURCE_REVISION: revision.value } : {}),
 		...customCatalogProps.env,
 		...(yield* apiWorkerConfiguredProvidersEnv),
 		...webhookEgressProps.env,
-		...(systemOneKey === null ? {} : { [SYSTEM_ONE_KEY_ENV]: systemOneKey }),
 	}
 	return {
 		...API_WORKER_PROPS,

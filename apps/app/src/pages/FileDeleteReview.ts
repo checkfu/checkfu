@@ -34,7 +34,7 @@ export const FileDeleteReview = Html.component({
 			ConfirmAction(h, {
 				id: "file-delete-confirmation",
 				label: problem === null ? "Delete file" : "Retry delete",
-				description: `Permanently delete ${filename}? New Sessions and Automation runs that use this File will need a replacement. Existing Artifact copies keep their files.`,
+				description: `Permanently delete ${filename}? New Sessions that use this File will need a replacement. Existing Artifact copies keep their files.`,
 				...(pending ? { status: "Deleting File…" } : {}),
 				pending,
 				confirm: Action.Confirm(),

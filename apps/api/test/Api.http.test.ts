@@ -474,12 +474,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 	})
 
 	it("rejects missing and wrong credentials on every operation that uses the API key", async () => {
-		const noApiKeyOperations = [
-			"GET /health",
-			"GET /v1/incoming/{binding_id}",
-			"POST /v1/incoming/{binding_id}",
-			"POST /v1/incoming/{binding_id}/{kind}/{nonce}",
-		]
+		const noApiKeyOperations = ["GET /health", "POST /v1/channels/{channel_id}/ingress"]
 		const spec = openApiDocument<{
 			readonly paths: Record<
 				string,
@@ -797,42 +792,14 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/audit/export",
 						"/v1/audit/verify",
 						"/v1/auth/verify",
-						"/v1/automation_runs",
-						"/v1/automation_runs/{automation_run_id}",
-						"/v1/automation_runs/{automation_run_id}/approval",
-						"/v1/automation_runs/{automation_run_id}/cancel",
-						"/v1/automation_runs/{automation_run_id}/delivery",
-						"/v1/automation_runs/{automation_run_id}/recover",
-						"/v1/automation_runs/{automation_run_id}/rerun",
-						"/v1/automation_runs/{automation_run_id}/resume",
-						"/v1/automation_runs/{automation_run_id}/signal_token",
-						"/v1/automation_runs/{automation_run_id}/steps/{node}/feedback",
-						"/v1/automation_runs/{automation_run_id}/steps/{position}/output",
-						"/v1/automations",
-						"/v1/automations/test",
-						"/v1/automations/test_tools",
-						"/v1/automations/{automation_id}",
-						"/v1/automations/{automation_id}/archive",
-						"/v1/automations/{automation_id}/draft",
-						"/v1/automations/{automation_id}/draft/discard",
-						"/v1/automations/{automation_id}/draft/publish",
-						"/v1/automations/{automation_id}/draft/restore",
-						"/v1/automations/{automation_id}/nodes/{node}/calibration",
-						"/v1/automations/{automation_id}/nodes/{node}/feedback",
-						"/v1/automations/{automation_id}/pause",
-						"/v1/automations/{automation_id}/run",
-						"/v1/automations/{automation_id}/run_with_input",
-						"/v1/automations/{automation_id}/runs",
-						"/v1/automations/{automation_id}/runs/{run}",
-						"/v1/automations/{automation_id}/sample",
-						"/v1/automations/{automation_id}/state",
-						"/v1/automations/{automation_id}/unpause",
-						"/v1/automations/{automation_id}/versions/{revision}",
 						"/v1/budgets",
 						"/v1/budgets/{budget_id}",
 						"/v1/budgets/{budget_id}/archive",
 						"/v1/budgets/{budget_id}/pause",
 						"/v1/budgets/{budget_id}/resume",
+						"/v1/channels",
+						"/v1/channels/{channel_id}",
+						"/v1/channels/{channel_id}/ingress",
 						"/v1/environments",
 						"/v1/environments/{environment_id}",
 						"/v1/environments/{environment_id}/archive",
@@ -845,20 +812,6 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/files",
 						"/v1/files/{file_id}",
 						"/v1/files/{file_id}/content",
-						"/v1/inbound_bindings",
-						"/v1/inbound_bindings/mcp_events",
-						"/v1/inbound_bindings/mcp_events/profiles",
-						"/v1/inbound_bindings/mcp_events/subscriptions",
-						"/v1/inbound_bindings/mcp_events/subscriptions/{binding_id}",
-						"/v1/inbound_bindings/{binding_id}",
-						"/v1/inbound_bindings/{binding_id}/confirm",
-						"/v1/inbound_bindings/{binding_id}/setup",
-						"/v1/inbound_bindings/{binding_id}/signing_secret",
-						"/v1/inbound_bindings/{binding_id}/subscription",
-						"/v1/inbound_channels",
-						"/v1/inbound_channels/{channel_id}",
-						"/v1/incoming/{binding_id}",
-						"/v1/incoming/{binding_id}/{kind}/{nonce}",
 						"/v1/memory_stores",
 						"/v1/memory_stores/{memory_store_id}",
 						"/v1/memory_stores/{memory_store_id}/archive",
@@ -880,6 +833,9 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions/{session_id}/resources/{resource_id}",
 						"/v1/sessions/{session_id}/runs",
 						"/v1/sessions/{session_id}/runtime",
+						"/v1/sessions/{session_id}/schedules",
+						"/v1/sessions/{session_id}/schedules/{schedule_id}",
+						"/v1/sessions/{session_id}/schedules/{schedule_id}/trigger",
 						"/v1/sessions/{session_id}/token",
 						"/v1/sessions/{session_id}/usage",
 						"/v1/sessions/{session_id}/usage/requests",
@@ -1928,7 +1884,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		}
 	})
 
-	it("traces HTTP requests once and skips health and query verification requests", async () => {
+	it("traces HTTP requests once and skips health requests", async () => {
 		const spans: Array<Tracer.NativeSpan> = []
 		const captureTracer = Tracer.make({
 			span(options) {
@@ -1975,11 +1931,6 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 
 					const healthRes = yield* dispatch({ method: "GET", path: "/health" })
 					expect(healthRes.status).toBe(200)
-					const challenge = yield* dispatch({
-						method: "GET",
-						path: "/v1/incoming/inc_123456789012345678901234?fixture_token=callback-secret",
-					})
-					expect(challenge.status).toBe(503)
 					expect(spans.filter((span) => span.kind === "server")).toHaveLength(0)
 
 					const agentRes = yield* dispatch({

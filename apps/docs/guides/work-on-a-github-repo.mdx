@@ -53,9 +53,9 @@ The Session's Environment must allow `github.com`. The default `unrestricted` ne
 
 Checkfu attaches the token only to HTTPS requests targeting the mounted repository on `github.com`. Other repositories and `api.github.com` do not receive it, so the agent cannot open a pull request with it. Open the PR from your app after the push, or attach a GitHub MCP server to the Agent.
 
-## Automations and vault credentials
+## Vault credentials for private repositories
 
-An [Automation](/concepts/automations) stores no secrets, so its repository resources have no `authorization_token`. To mount a private repository there, keep the token in a Vault instead. Create a prefix-scoped Credential for the repository's URL that sends it as HTTP Basic authentication with the username `x-access-token`:
+To avoid passing raw repository tokens on every Session create request, keep the token in a [Vault](/concepts/vaults) instead. Create a prefix-scoped Credential for the repository's URL that sends it as HTTP Basic authentication with the username `x-access-token`:
 
 ```ts
 import Checkfu, { secret } from "@checkfu/sdk"
@@ -73,17 +73,19 @@ const credential = await client.vaults.credentials.create(vault.id, {
 })
 ```
 
-Then list the Vault in the Automation's `vault_ids`, bind the Credential in `machine_credentials`, and mount the repository without a token:
+Then list the Vault in the Session's `vault_ids`, bind the Credential in `machine_credentials`, and mount the repository without a token:
 
 ```ts
-await client.automations.update(process.env.AUTOMATION_ID!, {
+await client.sessions.create({
+	agent: process.env.AGENT_ID!,
+	environment_id: process.env.ENVIRONMENT_ID!,
 	vault_ids: [vault.id],
 	machine_credentials: [{ credential_id: credential.id }],
 	resources: [{ type: "github_repository", url: "https://github.com/acme/reports" }],
 })
 ```
 
-Each run clones, fetches, and pushes through the Credential, and the token never enters the machine. Write the target exactly as the resource's `url`: scope matching is case-sensitive. `access: "read_only"` still refuses pushes. A repository mounted with its own `authorization_token` always uses that token, even when a machine Credential covers its URL. Only one machine Credential may cover an address, so an `environment_variable` Credential whose `allowed_hosts` include `github.com` conflicts with this one.
+The Session clones, fetches, and pushes through the Credential, and the token never enters the machine. Write the target exactly as the resource's `url`: scope matching is case-sensitive. `access: "read_only"` still refuses pushes. A repository mounted with its own `authorization_token` always uses that token, even when a machine Credential covers its URL. Only one machine Credential may cover an address, so an `environment_variable` Credential whose `allowed_hosts` include `github.com` conflicts with this one.
 
 ## Rotate the token
 

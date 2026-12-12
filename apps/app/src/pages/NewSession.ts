@@ -205,7 +205,7 @@ export const ListState = Schema.Struct({
 })
 const Choice = Schema.Struct({ id: Schema.String, name: Schema.String, version: Schema.Finite })
 const draftReturn = (from: string | undefined) =>
-	from?.startsWith("/files?") || from?.startsWith("/automations/") ? returnTo(from) : undefined
+	from?.startsWith("/files?") ? returnTo(from) : undefined
 const sessionHref = (search: Search) => hrefWith("/sessions/new", search)
 const UserMessage = Schema.Struct({
 	type: Schema.Literal("user.message"),

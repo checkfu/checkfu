@@ -52,16 +52,6 @@ export default defineConfig({
 						codeSplitting: {
 							groups: [
 								{
-									name: "automation-form",
-									test: /[/\\](?:AutomationForm|NewAutomation|SessionSchedule|automation-form-draft|automation-form-messages|session-schedule)\.ts$/u,
-									includeDependenciesRecursively: false,
-								},
-								{
-									name: "automation-reads",
-									test: /[/\\](?:AutomationReads|AutomationRuns|AutomationTriggers|automation-run-filter|automation-run-label|workflow-overview)\.ts$/u,
-									includeDependenciesRecursively: false,
-								},
-								{
 									name: "session-reads",
 									test: /[/\\]src[/\\](?:effect-ui[/\\]SessionData|event-tail|session-details-api)\.ts$/u,
 									includeDependenciesRecursively: false,
