@@ -16,6 +16,7 @@ import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
 import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Config from "effect/Config"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Mac from "effect/crypto/Mac"
@@ -25,7 +26,11 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import { TRACE_SAMPLING_RATE } from "./Compatibility.ts"
+import { customDomains } from "./CustomDomain.ts"
+import { INBOUND_REGISTRATION_ORIGIN_ENV } from "./Incoming/Inbound.ts"
 import { MetricsLive } from "./Metrics.ts"
+import { optionalSecret } from "./Secrets.ts"
+import { turnTelemetryWorkerEnv } from "./Sqlite/TurnTelemetry.ts"
 import {
 	CredentialSecretsLive,
 	credentialAccessInVault,
@@ -48,7 +53,7 @@ import { makeApiWorkerCalls } from "./ApiWorkerCalls.ts"
 import { makeWorkBodies } from "./SelfHosted/WorkBodies.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import { SessionInputsLive } from "./Http/SessionInputs.ts"
-import { SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
+import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { AutomationDOLive, AutomationScheduleDriver } from "./Workflow/Automation.do.ts"
 import { AutomationRunDOLive, AutomationRunDriver } from "./Workflow/AutomationRun.do.ts"
 import { AutomationClientLive } from "./Workflow/AutomationClient.ts"
@@ -295,6 +300,35 @@ const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 
 const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(Layer.provide(ArtifactStoreLive))
 const FileBytesRuntimeLive = FileBytesLive.pipe(Layer.provide(FileStoreLive))
+
+export const apiWorkerEnvProps = Effect.gen(function* () {
+	const { api } = yield* customDomains
+	const revision = yield* Config.option(Config.String("CHECKFU_DEPLOY_SOURCE_REVISION"))
+	const { apiWorkerConfiguredProvidersEnv, apiWorkerCustomProvidersProps } = yield* Effect.promise(
+		() => import("./Pi/PiCatalog.ts"),
+	)
+	const customCatalogProps = yield* apiWorkerCustomProvidersProps
+	const { apiWorkerWebhookEgressProps } = yield* Effect.promise(
+		() => import("./Webhooks/WebhookEgressConfig.ts"),
+	)
+	const webhookEgressProps = yield* apiWorkerWebhookEgressProps
+	const systemOneKey = yield* optionalSecret(SYSTEM_ONE_KEY_ENV)
+	const mergedEnv = {
+		...(typeof api.domain === "string"
+			? { [INBOUND_REGISTRATION_ORIGIN_ENV]: "https://" + api.domain }
+			: {}),
+		...(Option.isSome(revision) ? { CHECKFU_DEPLOY_SOURCE_REVISION: revision.value } : {}),
+		...customCatalogProps.env,
+		...(yield* apiWorkerConfiguredProvidersEnv),
+		...webhookEgressProps.env,
+		...(systemOneKey === null ? {} : { [SYSTEM_ONE_KEY_ENV]: systemOneKey }),
+		...(yield* turnTelemetryWorkerEnv),
+	}
+	return {
+		...api,
+		...(Object.keys(mergedEnv).length === 0 ? {} : { env: mergedEnv }),
+	}
+})
 
 export const ApiWorkerLive = Layer.mergeAll(
 	RepoClientLive,

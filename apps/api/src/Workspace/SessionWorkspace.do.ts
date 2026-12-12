@@ -14,7 +14,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
-import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
+import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { Connection } from "../Connection/Connection.do.ts"
 import { CustodyCipher, canSealCustody, rewrapCustodyValue } from "../Connection/CustodyCipher.ts"
 import type {
