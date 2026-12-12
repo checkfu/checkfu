@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import { ArtifactBucket } from "../Artifacts/ArtifactStore.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "./SessionState.ts"
 import type {
 	ContainerRebuildSeed,
@@ -183,8 +184,13 @@ export const SessionDOLive = SessionDO.make(
 			Effect.gen(function* () {
 				const runtime = yield* RuntimeContext
 				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
+				const telemetry = yield* readTurnTelemetryReporter
 				const { storage } = state.raw
-				const sql = wrapDurableObjectSql(storage)
+				const sql = wrapDurableObjectSql(
+					instrumentDurableObjectSql("SessionDO", storage, telemetry, (p) =>
+						state.raw.waitUntil(p),
+					),
+				)
 
 				let storeInstance: SessionStore | undefined
 				let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined

@@ -4,6 +4,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { placedStub, placement } from "../Placement.ts"
+import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemetry.ts"
 import { SessionDO } from "./Session.do.ts"
 import type { SessionObjectShape } from "./Session.do.ts"
 import type { SessionStore } from "./SessionStore.ts"
@@ -27,49 +28,70 @@ const makeSessionClientLayer = <E, R>(
 			const namespace = yield* resolveNamespace
 			const where = yield* Effect.orDie(placement)
 			const runtime = yield* Cloudflare.Worker
+			const telemetry = yield* readTurnTelemetryReporter
 			const stubs = placedStub(namespace, where)
 			const run = <A, E2>(effect: Effect.Effect<A, E2, RuntimeContext>): Effect.Effect<A> =>
 				effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 
 			const stubFor = (sessionId: string): SessionStub => {
 				const call = <A, E2>(
+					method: keyof SessionStub & string,
 					fn: (stub: ReturnType<typeof stubs>) => Effect.Effect<A, E2, RuntimeContext>,
-				): Effect.Effect<A> => Effect.suspend(() => run(fn(stubs(sessionId))))
+				): Effect.Effect<A> =>
+					traceRpcEffect(
+						telemetry,
+						"ApiWorker",
+						"SessionDO",
+						method,
+						Effect.suspend(() => run(fn(stubs(sessionId)))),
+					)
 				return {
-					init: (input) => call((s) => s.init(input)),
-					getMeta: () => call((s) => s.getMeta()),
-					getState: () => call((s) => s.getState()),
-					applyAction: (action) => call((s) => s.applyAction(action)),
-					appendEvent: (input) => call((s) => s.appendEvent(input)),
-					listEvents: (options) => call((s) => s.listEvents(options)),
-					getLatestSeq: () => call((s) => s.getLatestSeq()),
-					recordStep: (input) => call((s) => s.recordStep(input)),
+					init: (input) => call("init", (s) => s.init(input)),
+					getMeta: () => call("getMeta", (s) => s.getMeta()),
+					getState: () => call("getState", (s) => s.getState()),
+					applyAction: (action) => call("applyAction", (s) => s.applyAction(action)),
+					appendEvent: (input) => call("appendEvent", (s) => s.appendEvent(input)),
+					listEvents: (options) => call("listEvents", (s) => s.listEvents(options)),
+					getLatestSeq: () => call("getLatestSeq", (s) => s.getLatestSeq()),
+					recordStep: (input) => call("recordStep", (s) => s.recordStep(input)),
 					rebuildSeedForContainer: (maxRecentSteps) =>
-						call((s) => s.rebuildSeedForContainer(maxRecentSteps)),
-					exportForkSnapshot: (atSeq) => call((s) => s.exportForkSnapshot(atSeq)),
+						call("rebuildSeedForContainer", (s) => s.rebuildSeedForContainer(maxRecentSteps)),
+					exportForkSnapshot: (atSeq) =>
+						call("exportForkSnapshot", (s) => s.exportForkSnapshot(atSeq)),
 					importForkEvents: (events, headCommitId) =>
-						call((s) => s.importForkEvents(events, headCommitId)),
-					registerChild: (input) => call((s) => s.registerChild(input)),
+						call("importForkEvents", (s) => s.importForkEvents(events, headCommitId)),
+					registerChild: (input) => call("registerChild", (s) => s.registerChild(input)),
 					settleChild: (childSessionId, status) =>
-						call((s) => s.settleChild(childSessionId, status)),
-					listChildren: () => call((s) => s.listChildren()),
-					receiveTenantBudgetStop: () => call((s) => s.receiveTenantBudgetStop()),
-					getDetails: () => call((s) => s.getDetails()),
-					patchDetails: (patch) => call((s) => s.patchDetails(patch)),
-					putToolConfirmation: (input) => call((s) => s.putToolConfirmation(input)),
-					getToolConfirmation: (id) => call((s) => s.getToolConfirmation(id)),
-					resolveToolConfirmation: (input) => call((s) => s.resolveToolConfirmation(input)),
-					listPendingToolConfirmations: (turn) => call((s) => s.listPendingToolConfirmations(turn)),
-					putSessionOutputs: (input) => call((s) => s.putSessionOutputs(input)),
-					getSessionOutputs: (turn) => call((s) => s.getSessionOutputs(turn)),
-					listSessionOutputs: (options) => call((s) => s.listSessionOutputs(options)),
-					beginModelRequest: (input) => call((s) => s.beginModelRequest(input)),
-					settleModelRequest: (input) => call((s) => s.settleModelRequest(input)),
-					getModelRequest: (requestId) => call((s) => s.getModelRequest(requestId)),
-					listModelRequests: (options) => call((s) => s.listModelRequests(options)),
-					getUsageSummary: () => call((s) => s.getUsageSummary()),
-					claimIdempotency: (input) => call((s) => s.claimIdempotency(input)),
-					erase: () => call((s) => s.erase()),
+						call("settleChild", (s) => s.settleChild(childSessionId, status)),
+					listChildren: () => call("listChildren", (s) => s.listChildren()),
+					receiveTenantBudgetStop: () =>
+						call("receiveTenantBudgetStop", (s) => s.receiveTenantBudgetStop()),
+					getDetails: () => call("getDetails", (s) => s.getDetails()),
+					patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
+					putToolConfirmation: (input) =>
+						call("putToolConfirmation", (s) => s.putToolConfirmation(input)),
+					getToolConfirmation: (id) =>
+						call("getToolConfirmation", (s) => s.getToolConfirmation(id)),
+					resolveToolConfirmation: (input) =>
+						call("resolveToolConfirmation", (s) => s.resolveToolConfirmation(input)),
+					listPendingToolConfirmations: (turn) =>
+						call("listPendingToolConfirmations", (s) => s.listPendingToolConfirmations(turn)),
+					putSessionOutputs: (input) =>
+						call("putSessionOutputs", (s) => s.putSessionOutputs(input)),
+					getSessionOutputs: (turn) => call("getSessionOutputs", (s) => s.getSessionOutputs(turn)),
+					listSessionOutputs: (options) =>
+						call("listSessionOutputs", (s) => s.listSessionOutputs(options)),
+					beginModelRequest: (input) =>
+						call("beginModelRequest", (s) => s.beginModelRequest(input)),
+					settleModelRequest: (input) =>
+						call("settleModelRequest", (s) => s.settleModelRequest(input)),
+					getModelRequest: (requestId) =>
+						call("getModelRequest", (s) => s.getModelRequest(requestId)),
+					listModelRequests: (options) =>
+						call("listModelRequests", (s) => s.listModelRequests(options)),
+					getUsageSummary: () => call("getUsageSummary", (s) => s.getUsageSummary()),
+					claimIdempotency: (input) => call("claimIdempotency", (s) => s.claimIdempotency(input)),
+					erase: () => call("erase", (s) => s.erase()),
 				}
 			}
 
