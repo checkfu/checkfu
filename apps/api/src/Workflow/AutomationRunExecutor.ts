@@ -30,7 +30,6 @@ import {
 	WorkflowTool,
 	WorkflowToolRefused,
 	addRunUsage,
-	automationRunId,
 	criteriaArtifactRead,
 	decodeGraph,
 	decodePlatformAutomationConfig,
@@ -3403,11 +3402,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					return { status: "duplicate" as const, run_id: input.run_id }
 				}
 			}
-			const runNumber = details.runs_count + 1
-			const runId = input.run_id ?? automationRunId(input.automation_id, runNumber)
 			const scheduledAt = input.scheduled_at
 			const admission = yield* autoStub.admitRun({
-				runId,
+				...(input.run_id === undefined ? {} : { runId: input.run_id }),
 				slotId:
 					scheduledAt === undefined
 						? (input.slot_id ?? null)
@@ -3418,8 +3415,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				if (admission.reason === "paused") {
 					return { status: "paused" as const }
 				}
+				if (admission.reason === "duplicate") {
+					return { status: "duplicate" as const, run_id: admission.runId }
+				}
 				return { status: "at_capacity" as const, retry_at_ms: nowMs + 5000 }
 			}
+			const runId = admission.runId
+			const runNumber = admission.runNumber ?? details.runs_count + 1
 			// Claimed only once admitted, so a slot refused for capacity can be tried again.
 			if (scheduledAt !== undefined) {
 				const slot = yield* autoStub.claimScheduledSlot({ scheduledForMs: scheduledAt, runId })
@@ -3462,7 +3464,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				}
 			}
 
-			yield* autoStub.patchDetails({ runs_count: runNumber })
+			if (admission.runNumber === undefined) {
+				yield* autoStub.patchDetails({ runs_count: runNumber })
+			}
 			yield* patchAutomationStats(autoStub, (cur) => ({ ...cur, last_run_at: nowMs }))
 
 			const sessionId = sessionIdOfNextRun(input.automation_id, runNumber - 1)
