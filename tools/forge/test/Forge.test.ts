@@ -25,6 +25,7 @@ import * as OpenApi from "effect/http-api/OpenApi"
 import * as Schema from "effect/Schema"
 import { generateApplySchemas } from "../src/ApplySchemas.ts"
 import { generateCliFiles } from "../src/CliTransformer.ts"
+import { generateDocsTables } from "../src/DocsTables.ts"
 import { REPO_ROOT, runGenerate, runGenerateCommand } from "../src/Generate.ts"
 import { exportDeterministicOpenApiJson } from "../src/OpenApiExport.ts"
 import { generateSdkFiles } from "../src/SdkTransformer.ts"
@@ -1110,6 +1111,20 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(resourcesFile?.content).toContain("new EffectAgentsResource(effectRuntime).list(")
 		expect(bindingsFile?.content).toContain('operationId: "agents.list"')
 		expect(bindingsFile?.content).toContain('cliCommand: "agents list"')
+	})
+
+	it("writes the docs reference tables from the surface catalog, with hand-written CLI commands last", () => {
+		const [cli, sdk] = generateDocsTables(parse(exportDeterministicOpenApiJson()))
+		expect(cli?.path).toBe("cli-resource-commands.mdx")
+		expect(cli?.content).toContain("| `sessions:usage:requests` | `list` |\n")
+		expect(cli?.content).toContain(
+			"| `files` | `delete`, `list`, `retrieve`, `upload`, `download` |\n",
+		)
+		expect(sdk?.path).toBe("sdk-resources.mdx")
+		expect(sdk?.content).toContain(
+			"| `sessions` | `events`, `outputs`, `resources`, `usage`, `usage.requests` |\n",
+		)
+		expect(sdk?.content).toContain("| `environments` |  |\n")
 	})
 
 	it("makes a required query parameter a required CLI flag and carries a command's input bound", () => {

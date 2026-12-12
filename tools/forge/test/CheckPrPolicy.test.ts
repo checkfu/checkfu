@@ -3,6 +3,7 @@ import {
 	evaluatePrPolicy,
 	isGeneratedPath,
 	isKernelPath,
+	loadGeneratedPatterns,
 	parseGeneratedPatterns,
 	parseGitNumstat,
 } from "../src/CheckPrPolicy.ts"
@@ -61,6 +62,25 @@ describe("CheckPrPolicy", () => {
 			generatedPatterns,
 		})
 		expect(violations).toEqual([])
+	})
+
+	it("allows a contract change with the regenerated docs tables but not with a hand-written docs page", () => {
+		const files = [
+			{ path: "packages/sdk/src/Api.ts", added: 8, deleted: 0 },
+			{ path: "apps/docs/snippets/generated/cli-resource-commands.mdx", added: 33, deleted: 32 },
+			{ path: "apps/docs/snippets/generated/sdk-resources.mdx", added: 23, deleted: 22 },
+		]
+		const repositoryPatterns = loadGeneratedPatterns()
+		expect(evaluatePrPolicy({ files, generatedPatterns: repositoryPatterns })).toEqual([])
+		expect(
+			evaluatePrPolicy({
+				files: [...files, { path: "apps/docs/reference/cli.mdx", added: 1, deleted: 1 }],
+				generatedPatterns: repositoryPatterns,
+			}).map(({ rule }) => rule),
+		).toEqual(["kernel-separation"])
+		expect(evaluatePrPolicy({ files, generatedPatterns }).map(({ rule }) => rule)).toEqual([
+			"kernel-separation",
+		])
 	})
 
 	it("parses git diff --numstat including binary files and renames", () => {

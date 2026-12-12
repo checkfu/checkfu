@@ -3,6 +3,8 @@ title: "TypeScript SDK"
 description: "Install @checkfu/sdk and use its Promise and Effect clients."
 ---
 
+import SdkResources from "/snippets/generated/sdk-resources.mdx"
+
 ```sh
 npm install @checkfu/sdk
 ```
@@ -124,28 +126,7 @@ const credential = await client.vaults.credentials.retrieve(credentialId, { vaul
 await client.agents.archive(agentId, { version: 2 })
 ```
 
-| Property              | Subresources                                                |
-| :-------------------- | :---------------------------------------------------------- |
-| `agents`              | `versions`                                                  |
-| `environments`        |                                                             |
-| `sessions`            | `events`, `outputs`, `resources`, `usage`, `usage.requests` |
-| `memoryStores`        | `memories`                                                  |
-| `files`               |                                                             |
-| `artifacts`           | `versions`                                                  |
-| `vaults`              | `credentials`                                               |
-| `automations`         | `runs`                                                      |
-| `automationRuns`      |                                                             |
-| `models`              |                                                             |
-| `catalog`             |                                                             |
-| `providerCredentials` |                                                             |
-| `inboundBindings`     |                                                             |
-| `inboundChannels`     |                                                             |
-| `webhooks`            | `deliveries`                                                |
-| `workspaces`          |                                                             |
-| `apiKeys`             |                                                             |
-| `budgets`             |                                                             |
-| `usage`               |                                                             |
-| `audit`               |                                                             |
+<SdkResources />
 
 Use `client.inboundBindings` to manage incoming automation endpoints, `client.inboundChannels` to manage conversations bound to agents, and `client.webhooks` to manage outbound subscriptions. [Incoming integrations](/guides/incoming-integrations)
 
