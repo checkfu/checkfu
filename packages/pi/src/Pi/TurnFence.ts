@@ -40,4 +40,8 @@ export class SqliteTurnFence {
 			operationId,
 		)
 	}
+
+	reset(): void {
+		this.#created = false
+	}
 }

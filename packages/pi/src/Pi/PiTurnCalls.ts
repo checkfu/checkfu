@@ -13,7 +13,9 @@ const decodeCounted = Schema.decodeUnknownSync(Counted)
 const decodePlaced = Schema.decodeUnknownSync(Placed)
 
 /** Creates a SQLite-backed `TurnCalls` factory enforcing `MAX_TOOL_CALLS_PER_TURN` per turn. */
-export const turnCallLog = (sql: SqlExecutor): ((turn: number) => TurnCalls) => {
+export const turnCallLog = (
+	sql: SqlExecutor,
+): ((turn: number) => TurnCalls) & { readonly reset: () => void } => {
 	let created = false
 	const table = (): SqlExecutor => {
 		if (!created) {
@@ -22,7 +24,7 @@ export const turnCallLog = (sql: SqlExecutor): ((turn: number) => TurnCalls) => 
 		}
 		return sql
 	}
-	return (turn) => ({
+	const forTurn = (turn: number): TurnCalls => ({
 		admit: (taskId) => {
 			const placed = table().exec(
 				"SELECT task_id FROM checkfu_turn_calls WHERE turn = ? AND task_id = ?",
@@ -53,5 +55,10 @@ export const turnCallLog = (sql: SqlExecutor): ((turn: number) => TurnCalls) => 
 					turn,
 				),
 			].map((row) => decodePlaced(row).task_id),
+	})
+	return Object.assign(forTurn, {
+		reset: () => {
+			created = false
+		},
 	})
 }
