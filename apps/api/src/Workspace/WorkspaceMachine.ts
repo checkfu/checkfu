@@ -482,14 +482,47 @@ export const makeWorkspaceMachine = (options: {
 		}
 	}
 
+	const saveFailed = (mode: "sleep" | "checkpoint", startedAt: number, error: unknown): void => {
+		const finishedAt = clock()
+		const previous = storedSave()
+		const failedCount = (previous?.failedCount ?? 0) + 1
+		const cause = errorMessage(error)
+		options.store.put(SAVE_STATE, {
+			lastSavedAt: previous?.lastSavedAt ?? null,
+			failedCount,
+			noticePending: true,
+			lastFailure: cause,
+		} satisfies StoredSaveState)
+		emit({
+			level: "warning",
+			event: "workspace.save.failed",
+			fields: {
+				session_id: options.key,
+				mode,
+				attempt: failedCount,
+				duration_ms: Math.max(0, finishedAt - startedAt),
+				cause,
+			},
+		})
+	}
+
 	const saveWorkspace = async (
 		mode: "sleep" | "checkpoint",
 		signal?: AbortSignal,
 	): Promise<void> => {
 		attached = undefined
+		const enteredAt = clock()
 		await Promise.allSettled(calls)
-		signal?.throwIfAborted()
-		const { sandbox, fresh } = await settle(signal)
+		// A save that ran out of time left the changes unsaved, just as one that failed did.
+		const { sandbox, fresh } = await (async () => {
+			signal?.throwIfAborted()
+			return settle(signal)
+		})().catch((error: unknown) => {
+			if (signal?.aborted === true) {
+				saveFailed(mode, enteredAt, signal.reason)
+			}
+			throw error
+		})
 		if (!fresh) {
 			const startedAt = clock()
 			let bytes = 0
@@ -537,30 +570,7 @@ export const makeWorkspaceMachine = (options: {
 					},
 				})
 			} catch (error) {
-				if (signal?.aborted === true) {
-					throw error
-				}
-				const finishedAt = clock()
-				const previous = storedSave()
-				const failedCount = (previous?.failedCount ?? 0) + 1
-				const cause = errorMessage(error)
-				options.store.put(SAVE_STATE, {
-					lastSavedAt: previous?.lastSavedAt ?? null,
-					failedCount,
-					noticePending: true,
-					lastFailure: cause,
-				} satisfies StoredSaveState)
-				emit({
-					level: "warning",
-					event: "workspace.save.failed",
-					fields: {
-						session_id: options.key,
-						mode,
-						attempt: failedCount,
-						duration_ms: Math.max(0, finishedAt - startedAt),
-						cause,
-					},
-				})
+				saveFailed(mode, startedAt, signal?.aborted === true ? signal.reason : error)
 				throw error
 			}
 		}
