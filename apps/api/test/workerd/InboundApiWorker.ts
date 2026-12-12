@@ -148,13 +148,14 @@ export default ApiWorker.make(
 			const request = new Request(input, init)
 			const headers = new Headers(request.headers)
 			headers.set("x-fixture-provider-url", request.url)
-			return fetch(discord, {
+			const response = await fetch(discord, {
 				method: request.method,
 				headers,
 				...(request.body === null ? {} : { body: await request.arrayBuffer() }),
 				redirect: request.redirect,
 				signal: request.signal,
 			})
+			return new Response(response.body, response)
 		}
 		const implementation = yield* apiWorkerImplementation.pipe(
 			Effect.provideService(DiscordNetwork, network),

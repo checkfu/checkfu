@@ -39,6 +39,7 @@ import type {
 	ChannelResourceSubscriptionInput,
 } from "@checkfu/integrations/channel-messages"
 import { credentialBinding, matchesBinding, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
+import type { CredentialSend } from "@checkfu/sdk/CredentialTarget"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -78,11 +79,11 @@ interface ChannelTransport {
 		destination?: string,
 		options?: { readonly requirePrefix?: boolean; readonly reservedHeader?: string | undefined },
 	) => Effect.Effect<boolean>
-	readonly basicUser: (
+	readonly sendRule: (
 		workspaceId: string,
 		credential: WorkspaceCredential,
 		destination: string,
-	) => Effect.Effect<string | null>
+	) => Effect.Effect<CredentialSend | null>
 	readonly authorization: (
 		credential: WorkspaceCredential,
 	) => Effect.Effect<string | null, HarnessCallFailed>
@@ -610,8 +611,16 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			}
 			return { identity, authorization: bound.authorization }
 		}),
-		clientId: (scope: Scope, destination: string) =>
-			transport.basicUser(scope.workspaceId, scope.credential, destination),
+		tokenSigner: (scope: Scope, destination: string) =>
+			Effect.map(transport.sendRule(scope.workspaceId, scope.credential, destination), (send) =>
+				send?.type === "jwt_bearer"
+					? ({ type: "jwt_bearer" } as const)
+					: send?.type === "basic" &&
+						  send.password === TOKEN_PLACEHOLDER &&
+						  !send.username.includes(TOKEN_PLACEHOLDER)
+						? ({ type: "client_secret", clientId: send.username } as const)
+						: null,
+			),
 		grant: Effect.fnUntraced(function* (
 			scope: Scope,
 			request: Request,
@@ -780,16 +789,12 @@ export const InboundChannelVaultLive = Layer.effect(
 						matchesBinding(binding, destination)
 					)
 				}),
-			basicUser: (workspaceId, { vault_id, credential_id }, destination) =>
+			sendRule: (workspaceId, { vault_id, credential_id }, destination) =>
 				Effect.map(read(workspaceId, credential_id, vault_id), (credential) => {
 					const auth =
 						credential === null ? null : Option.getOrNull(decodeCredentialAuth(credential.auth))
-					return auth !== null &&
-						auth.send.type === "basic" &&
-						auth.send.password === TOKEN_PLACEHOLDER &&
-						!auth.send.username.includes(TOKEN_PLACEHOLDER) &&
-						matchesBinding(credentialBinding(auth), destination)
-						? auth.send.username
+					return auth !== null && matchesBinding(credentialBinding(auth), destination)
+						? auth.send
 						: null
 				}),
 			authorization: ({ vault_id, credential_id }) =>

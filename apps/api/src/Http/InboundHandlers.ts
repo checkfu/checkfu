@@ -369,7 +369,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								resource
 									? "Choose a Vault credential authorized for the resource subscription."
 									: token
-										? "Choose a Vault credential that sends the bot's app ID and password as Basic auth to the channel's token address, and that the token address accepts."
+										? "Choose a Vault credential scoped to the channel's token address that the address accepts: the bot's app ID and password as Basic auth, or a jwt_bearer service account key."
 										: input.type === "custom"
 											? "Choose a Vault credential scoped to the custom reply URL."
 											: input.identity_id === undefined
@@ -416,7 +416,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						if (created === "invalid_settings") {
 							return yield* reject(
 								400,
-								"Settings apply only to a channel proven by the vendor's signed token. Provide each setting its sign-in address names, such as the tenant.",
+								"Settings apply only to a channel proven by the vendor's signed token. Provide each setting its sign-in address names, such as the tenant, and the ID its tokens are addressed to when the credential does not name it, such as project_number, which space must then repeat.",
 							)
 						}
 						if (created === "invalid_verification_token") {

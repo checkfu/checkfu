@@ -1,5 +1,6 @@
 import { createHmac, generateKeyPairSync, sign } from "node:crypto"
 import quickbooks from "@checkfu/integrations/services/quickbooks"
+import googleChat from "@checkfu/integrations/services/google-chat"
 import teams from "@checkfu/integrations/services/microsoft-teams"
 import {
 	channelSigningKeys,
@@ -130,7 +131,7 @@ it(
 									replyForm: () => Effect.die("Unexpected form message reply."),
 									check: () => Effect.succeed(null),
 									checkCustom: () => Effect.succeed(null),
-									clientId: () => Effect.die("Unexpected client credentials lookup."),
+									tokenSigner: () => Effect.die("Unexpected token signer lookup."),
 									grant: () => Effect.die("Unexpected client credentials grant."),
 									checkPrivate: (_, __, { identity, space }) =>
 										Effect.succeed(
@@ -1699,7 +1700,7 @@ it(
 									}
 								}),
 							checkCustom: () => Effect.succeed(null),
-							clientId: () => Effect.die("Unexpected client credentials lookup."),
+							tokenSigner: () => Effect.die("Unexpected token signer lookup."),
 							grant: () => Effect.die("Unexpected client credentials grant."),
 							checkPrivate: () => Effect.succeed(null),
 							active: () => Effect.sync(() => access),
@@ -2112,7 +2113,7 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 								Layer.succeed(
 									InboundChannelVault,
 									makeInboundChannelVault({
-										basicUser: () => Effect.succeed(null),
+										sendRule: () => Effect.succeed(null),
 										hasCredential: () => Effect.succeed(true),
 										authorization: () => Effect.succeed("scoped-registration-fixture"),
 										send: (_, request) =>
@@ -2506,7 +2507,7 @@ it(
 				Effect.gen(function* () {
 					const host = yield* callbackHost
 					const vault = makeInboundChannelVault({
-						basicUser: () => Effect.succeed(null),
+						sendRule: () => Effect.succeed(null),
 						hasCredential: (_workspace, _credential, destination) =>
 							Effect.succeed(destination === undefined || destination === origin),
 						authorization: () => Effect.succeed("fixture-bridge-revision"),
@@ -2717,8 +2718,12 @@ it(
 				Effect.gen(function* () {
 					const host = yield* callbackHost
 					const vault = makeInboundChannelVault({
-						basicUser: (_workspace, _credential, destination) =>
-							Effect.succeed(destination === tokenUrl ? appId : null),
+						sendRule: (_workspace, _credential, destination) =>
+							Effect.succeed(
+								destination === tokenUrl
+									? { type: "basic", username: appId, password: "{token}" }
+									: null,
+							),
 						hasCredential: (_workspace, _credential, destination) =>
 							Effect.succeed(destination === undefined || destination === tokenUrl),
 						authorization: () => Effect.succeed("teams-revision"),
@@ -2942,6 +2947,189 @@ it(
 					Effect.provide(layer),
 					Effect.scoped,
 				),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
+it(
+	"binds Google Chat with a service account key and replies in the direct message's thread",
+	{ timeout: 120_000 },
+	async () => {
+		const projectNumber = "123456789012"
+		const tokenUrl = "https://oauth2.googleapis.com/token"
+		const keysUrl =
+			"https://www.googleapis.com/service_accounts/v1/metadata/x509/chat@system.gserviceaccount.com"
+		const keys = await channelSigningKeys("google-chat")
+		if (keys === null) {
+			throw new Error("Google Chat has no token proof.")
+		}
+		const minted = "minted-chat-bearer"
+		const service = fakeService(googleChat, {
+			credentials: { service_account: { access_token: minted } },
+		})
+		const grants: Array<Record<string, string>> = []
+		let signer: { readonly type: "jwt_bearer" } | { readonly type: "basic" } = {
+			type: "basic",
+		}
+		const network: typeof fetch = async (input, init) => {
+			const request = new Request(input, init)
+			return request.url === keysUrl
+				? new Response(keys.keyDocument, { headers: { "content-type": "application/json" } })
+				: service(request)
+		}
+		const messages: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			messages.push(text)
+			return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const vault = makeInboundChannelVault({
+						sendRule: (_workspace, _credential, destination) =>
+							Effect.succeed(
+								destination !== tokenUrl
+									? null
+									: signer.type === "jwt_bearer"
+										? signer
+										: { type: "basic", username: "client", password: "{token}" },
+							),
+						hasCredential: (_workspace, _credential, destination) =>
+							Effect.succeed(destination === undefined || destination === tokenUrl),
+						authorization: () => Effect.succeed("chat-revision"),
+						send: (_credential, request) =>
+							Effect.sync(() => {
+								expect(request).toMatchObject({ url: tokenUrl, method: "POST" })
+								grants.push(Object.fromEntries(new URLSearchParams(request.body)))
+								return {
+									ok: true,
+									status: 200,
+									body: JSON.stringify({
+										token_type: "Bearer",
+										expires_in: 3599,
+										access_token: minted,
+									}),
+									location: null,
+									content_type: "application/json",
+								}
+							}),
+						file: () => Effect.die("A token-proven delivery carries no files."),
+					})
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(ChannelNetwork, network),
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, vault),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+					const create = Effect.fnUntraced(function* (path: string, input: unknown) {
+						const response = yield* api("POST", path, input)
+						const body = yield* Effect.promise(() => response.json())
+						expect(response.status, JSON.stringify(body)).toBe(201)
+						return body as { id: string; path: string; bot_user_id: string }
+					})
+					const agent = yield* create("/v1/agents", { name: "Chat agent", model: "gpt-4o-mini" })
+					const environment = yield* create("/v1/environments", { name: "Chat environment" })
+					const input = {
+						type: "google-chat",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						space: projectNumber,
+						settings: { project_number: projectNumber },
+						credential: { vault_id: "vault-fixture", credential_id: "chat-key-fixture" },
+					}
+					const refusal = Effect.fnUntraced(function* (body: unknown) {
+						const response = yield* api("POST", "/v1/inbound_channels", body)
+						expect(response.status).toBe(400)
+						return yield* Effect.promise(() => response.text())
+					})
+					for (const refused of [
+						{ ...input, settings: undefined },
+						{ ...input, settings: { project_number: "my-project-id" } },
+						{ ...input, settings: { project_number: projectNumber, tenant: "fixture" } },
+						{ ...input, space: "987654321098" },
+					]) {
+						expect(yield* refusal(refused)).toContain("project_number")
+					}
+					expect(yield* refusal(input)).toContain("jwt_bearer service account key")
+					expect(grants).toHaveLength(0)
+					signer = { type: "jwt_bearer" }
+					const binding = yield* create("/v1/inbound_channels", input)
+					expect(binding.bot_user_id).toBe(projectNumber)
+					expect(grants).toEqual([
+						{
+							grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+							scope: "https://www.googleapis.com/auth/chat.bot",
+						},
+					])
+
+					const deliver = Effect.fnUntraced(function* (text: string, audience = projectNumber) {
+						const signed = yield* Effect.promise(() =>
+							signedChannelDelivery(
+								"google-chat",
+								{
+									text,
+									id: `spaces/dm-fixture/messages/${text}`,
+									space: "dm-fixture",
+									thread: "spaces/dm-fixture/threads/t1",
+								},
+								"",
+								{ jwt: { keys, audience } },
+							),
+						)
+						if (!signed.ok) {
+							return yield* Effect.die(new Error(signed.reason))
+						}
+						const response = yield* sendRequest(fetch, {
+							method: "POST",
+							path: binding.path,
+							rawBody: yield* Effect.promise(() => signed.request.text()),
+							headers: Object.fromEntries(signed.request.headers),
+						})
+						return response.status
+					})
+					expect(yield* deliver("Hello Chat", "987654321098")).toBe(401)
+					expect(yield* deliver("Hello Chat")).toBe(200)
+					for (let step = 0; step < 60 && service.calls.length < 1; step += 1) {
+						yield* host.fire
+						yield* Effect.sleep("50 millis")
+					}
+					expect(messages).toEqual(["Hello Chat"])
+					expect(service.calls).toEqual([
+						expect.objectContaining({
+							kind: "reply",
+							credential: "service_account",
+							method: "POST",
+							url: "https://chat.googleapis.com/v1/spaces/dm-fixture/messages?messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD",
+							body: {
+								text: "Reply to Hello Chat",
+								thread: { name: "spaces/dm-fixture/threads/t1" },
+							},
+						}),
+					])
+					expect(grants).toHaveLength(1)
+				}).pipe(Effect.provide(layer), Effect.scoped),
 			)
 		} finally {
 			await closeAll()
