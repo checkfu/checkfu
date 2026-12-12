@@ -1,4 +1,5 @@
 import { Command, Query } from "effect/ui"
+import { AgentTool } from "@checkfu/sdk/Schemas"
 import { Effect, Schema } from "effect"
 import { checkfu } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -122,7 +123,8 @@ export const Agent = Schema.Struct({
 	mcp_servers: Schema.Array(
 		Schema.Struct({ type: Schema.Literal("url"), name: Schema.String, url: Schema.String }),
 	),
-	tools: Schema.Array(Schema.Union([McpToolset, CustomTool, OpenApiToolset, AgentToolset])),
+	// The API's own tool schema, so a tool kind the dashboard has no editor for still reads and saves.
+	tools: Schema.Array(AgentTool),
 	skills: Schema.Array(
 		Schema.Struct({
 			type: Schema.Literal("skill"),

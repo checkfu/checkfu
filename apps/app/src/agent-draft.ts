@@ -100,13 +100,16 @@ export const toolKey = (
 	tool:
 		| { readonly type: "custom" | "openapi_toolset"; readonly name: string }
 		| { readonly type: "mcp_toolset"; readonly mcp_server_name: string }
-		| { readonly type: "agent_toolset" },
+		| { readonly type: "agent_toolset" }
+		| { readonly type: "browser_toolset" },
 ): string =>
 	tool.type === "agent_toolset"
 		? "builtin"
-		: tool.type === "mcp_toolset"
-			? `mcp:${tool.mcp_server_name}`
-			: `${tool.type === "openapi_toolset" ? "openapi" : "custom"}:${tool.name}`
+		: tool.type === "browser_toolset"
+			? "browser"
+			: tool.type === "mcp_toolset"
+				? `mcp:${tool.mcp_server_name}`
+				: `${tool.type === "openapi_toolset" ? "openapi" : "custom"}:${tool.name}`
 
 export const newServer = (): ServerDraft => ({
 	row: `new:${crypto.randomUUID()}`,
