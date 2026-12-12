@@ -17,6 +17,15 @@ import {
 	ResourceMetadata,
 	ReasoningEffort,
 } from "./AgentReads.ts"
+import { isOtherTool } from "../agent-draft.ts"
+import type { OtherTool } from "../agent-draft.ts"
+
+const isStoredOtherTool = (value: unknown): value is OtherTool =>
+	typeof value === "object" &&
+	value !== null &&
+	"type" in value &&
+	typeof value.type === "string" &&
+	isOtherTool({ type: value.type })
 
 const Policy = Schema.Literals(["", "always_allow", "always_ask", "allow_read_only"])
 const Override = Schema.Struct({
@@ -78,6 +87,7 @@ export const Draft = Schema.Struct({
 	customTools: Schema.Array(CustomToolDraft),
 	apis: Schema.optionalKey(Schema.Array(OpenApiInput)),
 	builtins: Schema.optionalKey(AgentToolset),
+	otherTools: Schema.optionalKey(Schema.Array(Schema.declare(isStoredOtherTool))),
 	toolOrder: Schema.Array(Schema.String),
 	savedName: Schema.optional(Schema.String),
 	savedModel: Schema.optional(Schema.String),

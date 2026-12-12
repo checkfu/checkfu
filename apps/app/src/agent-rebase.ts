@@ -510,6 +510,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 			}),
 			apis: apis.tools,
 			...(builtins === undefined ? {} : { builtins }),
+			...(current.otherTools === undefined ? {} : { otherTools: current.otherTools }),
 			toolOrder: [...orderedCustom].map((key) => {
 				const tool = customTools.get(key)
 				return tool === undefined ? key : toolKey(tool.stored ?? customToolFieldsOf(tool))

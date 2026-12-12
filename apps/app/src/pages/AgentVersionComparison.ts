@@ -8,6 +8,7 @@ import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
+import { toolKey } from "../agent-draft.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import type { Agent } from "../effect-ui/AgentReads.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -73,7 +74,9 @@ const fields: ReadonlyArray<readonly [string, (agent: Agent) => Setting]> = [
 						? tool.mcp_server_name
 						: tool.type === "agent_toolset"
 							? "built-in tools"
-							: tool.name,
+							: "name" in tool
+								? tool.name
+								: toolKey(tool),
 				)
 				.join(", "),
 			value: tools,

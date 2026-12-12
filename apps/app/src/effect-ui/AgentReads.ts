@@ -1,4 +1,5 @@
 import { Command, Query } from "effect/ui"
+import type { AgentTool } from "@checkfu/sdk/Schemas"
 import { Effect, Schema } from "effect"
 import { checkfu } from "../api.ts"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -104,6 +105,11 @@ export const OpenApiToolset = Schema.Struct({
 	default_config: Schema.optionalKey(Schema.Struct(ConnectorPermissionConfig)),
 	configs: ToolConfigs,
 })
+const isTool = (value: unknown): value is AgentTool =>
+	typeof value === "object" && value !== null && "type" in value && typeof value.type === "string"
+// The API validates an agent's tools and the SDK types them. Reading them by kind only keeps a
+// kind the dashboard has no editor for readable, without shipping the SDK's tool schemas.
+export const ApiAgentTool = Schema.declare(isTool)
 export const ReasoningEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"])
 export const ResourceMetadata = Schema.Record(Schema.String, Schema.String)
 export const Agent = Schema.Struct({
@@ -123,7 +129,7 @@ export const Agent = Schema.Struct({
 	mcp_servers: Schema.Array(
 		Schema.Struct({ type: Schema.Literal("url"), name: Schema.String, url: Schema.String }),
 	),
-	tools: Schema.Array(Schema.Union([McpToolset, CustomTool, OpenApiToolset, AgentToolset])),
+	tools: Schema.Array(ApiAgentTool),
 	skills: Schema.Array(
 		Schema.Struct({
 			type: Schema.Literal("skill"),

@@ -32,6 +32,7 @@ const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {
 		...draft.customTools.map((custom) => ({ tool: customToolOf(custom), saved: custom.stored })),
 		...(draft.apis ?? []).map((api) => ({ tool: api, saved: api })),
 		...(draft.builtins === undefined ? [] : [{ tool: draft.builtins, saved: draft.builtins }]),
+		...(draft.otherTools ?? []).map((tool) => ({ tool, saved: tool })),
 	]
 	const positions = new Map(draft.toolOrder.map((key, index) => [key, index]))
 	const position = ({ tool, saved }: (typeof candidates)[number]): number =>
