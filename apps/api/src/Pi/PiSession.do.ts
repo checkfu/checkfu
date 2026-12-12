@@ -37,6 +37,7 @@ import { SCRIPT_OUTPUT } from "../Workspace/WorkspacePolicy.ts"
 import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { checkCatalogProviderCredentials } from "./PiCatalog.ts"
 import { readBrowserBindings } from "./PiBrowserBindings.ts"
+import { readWebBindings } from "./PiWebBindings.ts"
 import { codemodeSandboxes } from "./PiCodemode.ts"
 import { toProviderRuntimeConfig } from "./PiModels.ts"
 import type { ProviderApiKeysInput } from "./PiModels.ts"
@@ -211,6 +212,7 @@ export const PiSessionLive = PiSession.make(
 					}
 		const sandboxes = yield* codemodeSandboxes
 		const browser = yield* readBrowserBindings
+		const web = yield* readWebBindings
 		const where = yield* Effect.orDie(placement)
 		const allowLoopback = yield* allowLoopbackMcp
 		const workspace = placedStub(workspaces, where)
@@ -225,6 +227,7 @@ export const PiSessionLive = PiSession.make(
 					state: instrumentedState,
 					providers,
 					...(browser === undefined ? {} : { browser }),
+					...(web === undefined ? {} : { web }),
 					scriptOutput: SCRIPT_OUTPUT,
 					modelCredentials: makeProviderCredentialClient(() =>
 						connection(PROVIDER_CREDENTIAL_REGISTRY),

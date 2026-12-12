@@ -67,6 +67,7 @@ import { machineTimeIn } from "../Workspace/PiWorkspace.ts"
 import { detailsWereCut } from "./PiResultBounds.ts"
 import { filteredTool } from "./PiBrands.ts"
 import { disabledBuiltinTools } from "../Protocol/BuiltinTools.ts"
+import { decodeAgentTools } from "../Protocol/Connectors.ts"
 import { rejectionIn } from "./PiRejection.ts"
 import {
 	beginTurnUsage,
@@ -1062,7 +1063,12 @@ const admitPiTurnUnderWay = (
 			request.repliesOnly === true
 				? []
 				: toolFilter([
-						...(request.builtins === undefined ? [] : disabledBuiltinTools(request.builtins)),
+						...disabledBuiltinTools(
+							request.builtins,
+							decodeAgentTools(request.tools ?? "[]").flatMap((tool) =>
+								tool.type === "custom" ? [tool.name] : [],
+							),
+						),
 						...(request.subagents === undefined ? [SUBAGENT_TOOL_NAME] : []),
 					]),
 		model: { provider: request.provider, modelId: request.modelId },

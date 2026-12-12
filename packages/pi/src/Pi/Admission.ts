@@ -1,4 +1,4 @@
-import { NonEmptyString, PositiveInt } from "../Protocol/ProtocolSchemas.ts"
+import { EnvironmentNetworking, NonEmptyString, PositiveInt } from "../Protocol/ProtocolSchemas.ts"
 import * as Schema from "effect/Schema"
 import { CredentialReference } from "../Providers/Credentials.ts"
 import { BuiltinTools } from "../Protocol/BuiltinTools.ts"
@@ -17,6 +17,7 @@ export const PiAdmittedExecution = Schema.Struct({
 	),
 	builtins: Schema.optionalKey(BuiltinTools),
 	subagents: Schema.optionalKey(Subagents),
+	networking: Schema.optionalKey(EnvironmentNetworking),
 })
 /** Decoded execution context for an admitted Pi turn. */
 export type PiAdmittedExecution = typeof PiAdmittedExecution.Type

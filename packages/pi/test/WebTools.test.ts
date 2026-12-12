@@ -1,0 +1,146 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { EnvironmentNetworking } from "../src/Protocol/ProtocolSchemas.ts"
+import {
+	builtinPermission,
+	builtinToolOf,
+	disabledBuiltinTools,
+} from "../src/Protocol/BuiltinTools.ts"
+import { loadWebTools, webExtension, webHostAllowed, webSearchAllowed } from "../src/Pi/PiWeb.ts"
+
+const limited = (allowed_hosts: ReadonlyArray<string>): EnvironmentNetworking => ({
+	type: "limited",
+	allow_mcp_servers: false,
+	allow_package_managers: false,
+	allowed_hosts: [...allowed_hosts],
+})
+
+describe("web tools are opt-in", () => {
+	it("stays off without an agent_toolset, under a default_config, or when named without enabled", () => {
+		expect(builtinPermission(undefined, "web_fetch")).toBeNull()
+		expect(builtinPermission(undefined, "bash")).toBe("allow")
+		expect(builtinPermission({ default: { enabled: true } }, "web_search")).toBeNull()
+		expect(
+			builtinPermission({ tools: { web_fetch: { policy: "always_ask" } } }, "web_fetch"),
+		).toBeNull()
+		expect(disabledBuiltinTools(undefined)).toEqual(["web_fetch", "web_search"])
+		expect(disabledBuiltinTools({})).toEqual(["web_fetch", "web_search"])
+	})
+
+	it("turns on when a named config says enabled: true, with its permission policy", () => {
+		const config = {
+			default: { policy: "always_ask" as const },
+			tools: {
+				web_fetch: { enabled: true },
+				web_search: { enabled: true, policy: "always_allow" as const },
+			},
+		}
+		expect(builtinPermission(config, "web_fetch")).toBe("ask")
+		expect(builtinPermission(config, "web_search")).toBe("allow")
+		expect(builtinToolOf(config, "web_fetch")).toEqual({
+			server: "builtin",
+			tool: "web_fetch",
+			permission: "ask",
+		})
+		expect(disabledBuiltinTools(config)).toEqual([])
+	})
+
+	it("never removes a name an agent's custom tool already uses", () => {
+		expect(disabledBuiltinTools(undefined, ["web_search"])).toEqual(["web_fetch"])
+		expect(webExtension(undefined, ["web_search"]).tools?.map(({ name }) => name)).toEqual([
+			"web_fetch",
+		])
+	})
+})
+
+describe("web tool networking", () => {
+	it("follows the environment's allowed_hosts and keeps search to unrestricted networking", () => {
+		expect(webHostAllowed(undefined, "example.com")).toBe(true)
+		expect(webHostAllowed({ type: "unrestricted" }, "example.com")).toBe(true)
+		expect(webHostAllowed(limited(["Example.com"]), "example.com")).toBe(true)
+		expect(webHostAllowed(limited(["example.com"]), "example.com:8443")).toBe(false)
+		expect(webHostAllowed(limited([]), "example.com")).toBe(false)
+		expect(webSearchAllowed(undefined)).toBe(true)
+		expect(webSearchAllowed(limited(["example.com"]))).toBe(false)
+	})
+
+	it("offers tools that say they are unavailable on a deployment without Workers AI", async () => {
+		for (const tool of webExtension(undefined, []).tools ?? []) {
+			const result = await tool.execute({}, {} as never, {} as never)
+			expect(result).toMatchObject({ isError: true })
+		}
+	})
+})
+
+describe("web tools over the bindings", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals()
+	})
+
+	const tools = async (networking: EnvironmentNetworking | undefined) => {
+		const websearch = vi.fn(async () => new Response("{}"))
+		const ai = { toMarkdown: async () => [], websearch } as never
+		const [fetchTool, searchTool] = await loadWebTools({ ai, gateway: "gw" }, () => networking)
+		if (fetchTool === undefined || searchTool === undefined) {
+			throw new Error("Expected both web tools.")
+		}
+		const run = (
+			tool: typeof fetchTool,
+			input: { readonly url: string } | { readonly query: string },
+		) => tool.execute(input, {} as never, {} as never)
+		return {
+			websearch,
+			fetch: (url: string) => run(fetchTool, { url }),
+			search: (query: string) => run(searchTool, { query }),
+		}
+	}
+
+	const textOf = (result: unknown): string => JSON.stringify(result)
+
+	it("fetches an allowed host and refuses others, redirects included", async () => {
+		const served = vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input)
+			return url === "https://docs.example.com/moved"
+				? new Response(null, { status: 302, headers: { location: "https://evil.test/" } })
+				: new Response("hello", { headers: { "content-type": "text/plain" } })
+		})
+		vi.stubGlobal("fetch", served)
+		const web = await tools(limited(["docs.example.com"]))
+
+		const ok = await web.fetch("https://docs.example.com/page")
+		expect(ok).not.toMatchObject({ isError: true })
+		expect(textOf(ok)).toContain("hello")
+
+		const refused = await web.fetch("https://other.example.com/")
+		expect(refused).toMatchObject({ isError: true })
+		expect(textOf(refused)).toContain("allowed_hosts")
+
+		const redirected = await web.fetch("https://docs.example.com/moved")
+		expect(redirected).toMatchObject({ isError: true })
+		expect(served.mock.calls.map(([input]) => String(input))).not.toContain("https://evil.test/")
+	})
+
+	it("always refuses private and local addresses", async () => {
+		const served = vi.fn(async () => new Response("secret"))
+		vi.stubGlobal("fetch", served)
+		const web = await tools(undefined)
+		expect(await web.fetch("http://169.254.169.254/latest/meta-data")).toMatchObject({
+			isError: true,
+		})
+		expect(await web.fetch("http://localhost:8080/")).toMatchObject({ isError: true })
+		expect(served).not.toHaveBeenCalled()
+	})
+
+	it("searches through the gateway only with unrestricted networking", async () => {
+		const blocked = await tools(limited(["example.com"]))
+		const refused = await blocked.search("checkfu")
+		expect(refused).toMatchObject({ isError: true })
+		expect(textOf(refused)).toContain("unrestricted networking")
+		expect(blocked.websearch).not.toHaveBeenCalled()
+
+		const open = await tools({ type: "unrestricted" })
+		await open.search("checkfu")
+		expect(open.websearch).toHaveBeenCalledWith(
+			expect.objectContaining({ gatewayId: "gw", query: "checkfu" }),
+		)
+	})
+})
