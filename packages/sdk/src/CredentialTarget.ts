@@ -1,3 +1,4 @@
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as SchemaGetter from "effect/SchemaGetter"
 import {
@@ -87,20 +88,31 @@ export const QuerySend = Schema.Struct({
 	}),
 })
 
+export const JwtBearerSend = Schema.Struct({
+	type: Schema.Literal("jwt_bearer"),
+}).annotate({
+	description:
+		"The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address.",
+})
+
 const SEND_DESCRIPTION =
-	"How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+	"How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 
 export const CredentialSend = Schema.Union([
 	HeaderSend,
 	BasicSend,
 	PathPrefixSend,
 	QuerySend,
+	JwtBearerSend,
 ]).annotate({
 	description: SEND_DESCRIPTION,
 })
 export type CredentialSend = typeof CredentialSend.Type
 
 export const sendProblem = (send: CredentialSend): string | undefined => {
+	if (send.type === "jwt_bearer") {
+		return undefined
+	}
 	if (send.type === "path_prefix") {
 		return PATH_PREFIX.test(send.prefix)
 			? undefined
@@ -213,7 +225,57 @@ export const credentialBinding = (auth: CredentialAuth): CredentialBinding => ({
 	send: auth.send,
 })
 
+const decodeServiceAccountKey = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			client_email: Schema.String.check(Schema.isPattern(/^[^\s@]{1,128}@[A-Za-z0-9.-]{1,253}$/u)),
+			private_key: Schema.String.check(
+				Schema.isPattern(
+					/^-----BEGIN PRIVATE KEY-----\n[A-Za-z0-9+/=\n]{1,8192}-----END PRIVATE KEY-----\n?$/u,
+				),
+			),
+			private_key_id: Schema.optionalKey(
+				Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,128}$/u)),
+			),
+		}),
+	),
+)
+
+interface ServiceAccountKey {
+	readonly text: string
+	readonly clientEmail: string
+	readonly privateKey: string
+	readonly keyId?: string
+}
+
+export const serviceAccountKey = (token: string): ServiceAccountKey | null => {
+	let text: string
+	try {
+		text = new TextDecoder("utf-8", { fatal: true }).decode(
+			Uint8Array.from(atob(token), (byte) => byte.charCodeAt(0)),
+		)
+	} catch {
+		return null
+	}
+	const key = Option.getOrNull(decodeServiceAccountKey(text))
+	if (key === null) {
+		return null
+	}
+	const { client_email, private_key, private_key_id } = key
+	return {
+		text,
+		clientEmail: client_email,
+		privateKey: private_key,
+		...(private_key_id === undefined ? {} : { keyId: private_key_id }),
+	}
+}
+
 export const tokenProblem = (send: CredentialSend, token: string): string | undefined => {
+	if (send.type === "jwt_bearer") {
+		return serviceAccountKey(token) === null
+			? "A jwt_bearer credential's token is a service account key file, base64 encoded, with client_email and private_key."
+			: undefined
+	}
 	if (send.type === "path_prefix" && !/^[A-Za-z0-9:_-]+$/u.test(token)) {
 		return "A path credential token may contain letters, digits, colons, underscores and hyphens."
 	}
@@ -273,6 +335,19 @@ const decodedBasicSecrets = (header: string): ReadonlyArray<string> => {
 }
 
 export const sentSecrets = (send: CredentialSend, token: string): ReadonlyArray<string> => {
+	if (send.type === "jwt_bearer") {
+		const key = serviceAccountKey(token)
+		return key === null
+			? [token]
+			: [
+					token,
+					key.text,
+					key.privateKey,
+					...key.privateKey
+						.split("\n")
+						.filter((line) => line.length >= 16 && !line.startsWith("-")),
+				]
+	}
 	if (send.type === "query") {
 		return [token]
 	}
@@ -293,7 +368,7 @@ export const sendHeaders = (
 	send: CredentialSend,
 	token: string,
 ): ReadonlyArray<readonly [string, string]> => {
-	if (send.type === "path_prefix" || send.type === "query") {
+	if (send.type === "path_prefix" || send.type === "query" || send.type === "jwt_bearer") {
 		return []
 	}
 	if (send.type === "header") {

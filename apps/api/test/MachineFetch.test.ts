@@ -1,5 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
+import * as Base64Url from "effect/encoding/Base64Url"
+import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
@@ -405,5 +408,142 @@ describe("a machine request sent with a vault credential", () => {
 		const received = await (await run(asked("https://api.github.com/user"))).text()
 		expect(performance.now() - started).toBeLessThan(2000)
 		expect(received).toBe(text.replaceAll(TOKEN, "[redacted]"))
+	})
+})
+
+describe("a token request signed with a jwt_bearer service account key", () => {
+	const tokenUrl = "https://oauth2.googleapis.com/token"
+	const jwtAuth: CredentialAuth = {
+		type: "static_secret",
+		scope: { match: "exact", targets: [tokenUrl] },
+		send: { type: "jwt_bearer" },
+	}
+	const keyFile = async () => {
+		const pair = await crypto.subtle.generateKey(
+			{
+				name: "RSASSA-PKCS1-v1_5",
+				modulusLength: 2048,
+				publicExponent: new Uint8Array([1, 0, 1]),
+				hash: "SHA-256",
+			},
+			true,
+			["sign", "verify"],
+		)
+		const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey))
+		const body =
+			btoa(String.fromCharCode(...der))
+				.match(/.{1,64}/gu)
+				?.join("\n") ?? ""
+		const privateKey = `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----\n`
+		const text = JSON.stringify(
+			{
+				type: "service_account",
+				private_key_id: "key-fixture-1",
+				private_key: privateKey,
+				client_email: "chat-app@fixture-project.iam.gserviceaccount.com",
+				token_uri: "https://elsewhere.example.com/token",
+			},
+			null,
+			2,
+		)
+		return { publicKey: pair.publicKey, privateKey, token: btoa(text) }
+	}
+	const tokenRequest = (
+		form: Record<string, string>,
+		{ method = "POST", url = tokenUrl, type = "application/x-www-form-urlencoded" } = {},
+	) => asked(url, { "content-type": type }, { method, body: new URLSearchParams(form).toString() })
+	const grant = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+	const scope = "https://www.googleapis.com/auth/chat.bot"
+	const AssertionHeader = Schema.Struct({
+		alg: Schema.String,
+		typ: Schema.String,
+		kid: Schema.String,
+	})
+	const AssertionClaims = Schema.Struct({
+		iss: Schema.String,
+		scope: Schema.String,
+		aud: Schema.String,
+		iat: Schema.Int,
+		exp: Schema.Int,
+	})
+	const strict = { onExcessProperty: "error" } as const
+	const text = (part: string) => Result.getOrThrow(Base64Url.decodeString(part))
+	const decodeHeader = Schema.decodeUnknownSync(Schema.fromJsonString(AssertionHeader))
+	const decodeClaims = Schema.decodeUnknownSync(Schema.fromJsonString(AssertionClaims))
+
+	it("signs an RS256 assertion for the token address and never sends the key", async () => {
+		const key = await keyFile()
+		let assertion = ""
+		const { sent, fetch } = recording(() =>
+			Response.json({ access_token: "minted", echoed: assertion, key: key.privateKey }),
+		)
+		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth: jwtAuth, token: key.token } }), fetch)
+		const before = Math.floor(Date.now() / 1000)
+		const response = await run(tokenRequest({ grant_type: grant, scope }))
+		expect(response.status).toBe(200)
+		expect(sent).toHaveLength(1)
+		const outgoing = sent[0]!
+		expect(outgoing.url).toBe(tokenUrl)
+		expect(outgoing.headers.get("authorization")).toBeNull()
+		const body = await outgoing.text()
+		const form = new URLSearchParams(body)
+		expect([...form.keys()]).toEqual(["grant_type", "assertion"])
+		expect(form.get("grant_type")).toBe(grant)
+		assertion = form.get("assertion") ?? ""
+		const [header, claims, signature] = assertion.split(".")
+		expect(decodeHeader(text(header!), strict)).toEqual({
+			alg: "RS256",
+			typ: "JWT",
+			kid: "key-fixture-1",
+		})
+		const { iat, exp, ...read } = decodeClaims(text(claims!), strict)
+		expect(read).toEqual({
+			iss: "chat-app@fixture-project.iam.gserviceaccount.com",
+			scope,
+			aud: tokenUrl,
+		})
+		expect(iat).toBeGreaterThanOrEqual(before)
+		expect(exp).toBe(iat + 3600)
+		const signatureBytes = Uint8Array.from(
+			atob(signature!.replaceAll("-", "+").replaceAll("_", "/")),
+			(char) => char.charCodeAt(0),
+		)
+		expect(
+			await crypto.subtle.verify(
+				"RSASSA-PKCS1-v1_5",
+				key.publicKey,
+				signatureBytes,
+				new TextEncoder().encode(`${header}.${claims}`),
+			),
+		).toBe(true)
+		for (const secret of [key.token, "BEGIN PRIVATE KEY", key.privateKey.split("\n")[1]!]) {
+			expect(body).not.toContain(secret)
+		}
+		const answered = await response.text()
+		expect(answered).toContain("minted")
+		expect(answered).not.toContain(key.privateKey.split("\n")[1]!)
+	})
+
+	it("refuses any request that is not a plain jwt-bearer token request, and sends nothing", async () => {
+		const key = await keyFile()
+		const { sent, fetch } = recording()
+		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth: jwtAuth, token: key.token } }), fetch)
+		for (const request of [
+			tokenRequest({ grant_type: "client_credentials", scope }),
+			tokenRequest({ grant_type: grant, scope, assertion: "caller.made.assertion" }),
+			tokenRequest({ grant_type: grant, client_id: "someone" }),
+			tokenRequest({ grant_type: grant, scope }, { method: "PUT" }),
+			tokenRequest({ grant_type: grant, scope }, { type: "application/json" }),
+			tokenRequest({ grant_type: grant, scope }, { url: `${tokenUrl}/other` }),
+			asked(tokenUrl),
+		]) {
+			expect((await run(request)).status).toBe(403)
+		}
+		const unusable = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: jwtAuth, token: btoa('{"client_email":"a@b.example"}') } }),
+			fetch,
+		)
+		expect((await unusable(tokenRequest({ grant_type: grant, scope }))).status).toBe(403)
+		expect(sent).toHaveLength(0)
 	})
 })

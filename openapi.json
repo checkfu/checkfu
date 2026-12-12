@@ -14155,9 +14155,21 @@
 																									},
 																									"required": ["type", "name"],
 																									"additionalProperties": false
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"type": {
+																											"type": "string",
+																											"enum": ["jwt_bearer"]
+																										}
+																									},
+																									"required": ["type"],
+																									"additionalProperties": false,
+																									"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -15731,9 +15743,21 @@
 																								},
 																								"required": ["type", "name"],
 																								"additionalProperties": false
+																							},
+																							{
+																								"type": "object",
+																								"properties": {
+																									"type": {
+																										"type": "string",
+																										"enum": ["jwt_bearer"]
+																									}
+																								},
+																								"required": ["type"],
+																								"additionalProperties": false,
+																								"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																							}
 																						],
-																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																					}
 																				},
 																				"required": ["type", "scope", "send"],
@@ -16938,9 +16962,21 @@
 																												},
 																												"required": ["type", "name"],
 																												"additionalProperties": false
+																											},
+																											{
+																												"type": "object",
+																												"properties": {
+																													"type": {
+																														"type": "string",
+																														"enum": ["jwt_bearer"]
+																													}
+																												},
+																												"required": ["type"],
+																												"additionalProperties": false,
+																												"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																											}
 																										],
-																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																									}
 																								},
 																								"required": ["type", "scope", "send"],
@@ -18387,9 +18423,21 @@
 																									},
 																									"required": ["type", "name"],
 																									"additionalProperties": false
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"type": {
+																											"type": "string",
+																											"enum": ["jwt_bearer"]
+																										}
+																									},
+																									"required": ["type"],
+																									"additionalProperties": false,
+																									"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -19793,9 +19841,21 @@
 																									},
 																									"required": ["type", "name"],
 																									"additionalProperties": false
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"type": {
+																											"type": "string",
+																											"enum": ["jwt_bearer"]
+																										}
+																									},
+																									"required": ["type"],
+																									"additionalProperties": false,
+																									"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -21389,9 +21449,21 @@
 																								},
 																								"required": ["type", "name"],
 																								"additionalProperties": false
+																							},
+																							{
+																								"type": "object",
+																								"properties": {
+																									"type": {
+																										"type": "string",
+																										"enum": ["jwt_bearer"]
+																									}
+																								},
+																								"required": ["type"],
+																								"additionalProperties": false,
+																								"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																							}
 																						],
-																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																					}
 																				},
 																				"required": ["type", "scope", "send"],
@@ -22566,9 +22638,21 @@
 																												},
 																												"required": ["type", "name"],
 																												"additionalProperties": false
+																											},
+																											{
+																												"type": "object",
+																												"properties": {
+																													"type": {
+																														"type": "string",
+																														"enum": ["jwt_bearer"]
+																													}
+																												},
+																												"required": ["type"],
+																												"additionalProperties": false,
+																												"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																											}
 																										],
-																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																									}
 																								},
 																								"required": ["type", "scope", "send"],
@@ -24017,9 +24101,21 @@
 																									},
 																									"required": ["type", "name"],
 																									"additionalProperties": false
+																								},
+																								{
+																									"type": "object",
+																									"properties": {
+																										"type": {
+																											"type": "string",
+																											"enum": ["jwt_bearer"]
+																										}
+																									},
+																									"required": ["type"],
+																									"additionalProperties": false,
+																									"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -46759,9 +46855,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -47841,9 +47949,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -49688,9 +49808,21 @@
 																														},
 																														"required": ["type", "name"],
 																														"additionalProperties": false
+																													},
+																													{
+																														"type": "object",
+																														"properties": {
+																															"type": {
+																																"type": "string",
+																																"enum": ["jwt_bearer"]
+																															}
+																														},
+																														"required": ["type"],
+																														"additionalProperties": false,
+																														"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																													}
 																												],
-																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																											}
 																										},
 																										"required": ["type", "scope", "send"],
@@ -51396,9 +51528,21 @@
 																														},
 																														"required": ["type", "name"],
 																														"additionalProperties": false
+																													},
+																													{
+																														"type": "object",
+																														"properties": {
+																															"type": {
+																																"type": "string",
+																																"enum": ["jwt_bearer"]
+																															}
+																														},
+																														"required": ["type"],
+																														"additionalProperties": false,
+																														"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																													}
 																												],
-																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																											}
 																										},
 																										"required": ["type", "scope", "send"],
@@ -52485,9 +52629,21 @@
 																														},
 																														"required": ["type", "name"],
 																														"additionalProperties": false
+																													},
+																													{
+																														"type": "object",
+																														"properties": {
+																															"type": {
+																																"type": "string",
+																																"enum": ["jwt_bearer"]
+																															}
+																														},
+																														"required": ["type"],
+																														"additionalProperties": false,
+																														"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																													}
 																												],
-																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																											}
 																										},
 																										"required": ["type", "scope", "send"],
@@ -54208,9 +54364,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -55290,9 +55458,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -56967,9 +57147,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -58049,9 +58241,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -59872,9 +60076,21 @@
 																										},
 																										"required": ["type", "name"],
 																										"additionalProperties": false
+																									},
+																									{
+																										"type": "object",
+																										"properties": {
+																											"type": {
+																												"type": "string",
+																												"enum": ["jwt_bearer"]
+																											}
+																										},
+																										"required": ["type"],
+																										"additionalProperties": false,
+																										"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																									}
 																								],
-																								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																							}
 																						},
 																						"required": ["type", "scope", "send"],
@@ -61434,9 +61650,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -62516,9 +62744,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -65988,9 +66228,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -67070,9 +67322,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -68877,9 +69141,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -69959,9 +70235,21 @@
 																											},
 																											"required": ["type", "name"],
 																											"additionalProperties": false
+																										},
+																										{
+																											"type": "object",
+																											"properties": {
+																												"type": {
+																													"type": "string",
+																													"enum": ["jwt_bearer"]
+																												}
+																											},
+																											"required": ["type"],
+																											"additionalProperties": false,
+																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -119570,9 +119858,21 @@
 																},
 																"required": ["type", "name"],
 																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["jwt_bearer"]
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false,
+																"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 															}
 														],
-														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"token": {
 														"type": "string",
@@ -119829,9 +120129,21 @@
 																},
 																"required": ["type", "name"],
 																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["jwt_bearer"]
+																	}
+																},
+																"required": ["type"],
+																"additionalProperties": false,
+																"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 															}
 														],
-														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"token": {
 														"type": "string",
@@ -139486,9 +139798,21 @@
 										},
 										"required": ["type", "name"],
 										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["jwt_bearer"]
+											}
+										},
+										"required": ["type"],
+										"additionalProperties": false,
+										"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 									}
 								],
-								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 							}
 						},
 						"required": ["type", "scope", "send"],
@@ -139676,9 +140000,21 @@
 										},
 										"required": ["type", "name"],
 										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["jwt_bearer"]
+											}
+										},
+										"required": ["type"],
+										"additionalProperties": false,
+										"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
 									}
 								],
-								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, or a query parameter. In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 							}
 						},
 						"required": ["type", "name", "allowed_hosts", "send"],
