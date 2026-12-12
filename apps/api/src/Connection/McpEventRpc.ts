@@ -1,4 +1,3 @@
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import * as Schema from "effect/Schema"
 
 const PROTOCOL_VERSION = "2026-07-28"
@@ -96,6 +95,7 @@ export const sendMcpEventRpc = async (
 	let streaming = false
 	const outcome = Promise.withResolvers<McpEventRpcResult>()
 	const stop = () => outcome.resolve(sent ? uncertain : refused)
+	const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/client")
 	const transport = new StreamableHTTPClientTransport(url, {
 		requestInit: { redirect: "manual" },
 		redirectPolicy: "follow",

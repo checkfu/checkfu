@@ -36,7 +36,6 @@ import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import type { Unattended } from "@checkfu/pi/session-protocol"
 import {
-	AgentId,
 	MAX_AGENT_SYSTEM_LENGTH,
 	SessionId as SdkSessionId,
 	WorkspaceId,
@@ -63,11 +62,7 @@ import {
 import { RepoClient } from "../Repo/RepoClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
-import {
-	UsageStore,
-	enforceRunawaySpendAbort,
-	isBlockedByWorkspaceBudget,
-} from "../Usage/UsageStore.ts"
+import { enforceRunawaySpendAbort, isBlockedByWorkspaceBudget } from "../Usage/UsageStore.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { SessionRecoveryTickMs } from "./Session.do.ts"
 import { SessionClient } from "./SessionClient.ts"
@@ -439,7 +434,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const repoClientOpt = yield* Effect.serviceOption(RepoClient)
 	const harnessOpt = yield* Effect.serviceOption(Harness)
 	const outputsSaverOpt = yield* Effect.serviceOption(OutputsSaver)
-	const usageStoreOpt = yield* Effect.serviceOption(UsageStore)
 	const webhookEventsOpt = yield* Effect.serviceOption(WebhookEvents)
 	const randomOpt = yield* Effect.serviceOption(SecureRandom.SecureRandom)
 	const scope = yield* Effect.scope
@@ -759,7 +753,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						},
 					}))
 					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
-					yield* syncTenantIndex(workspaceId, sessionId, "idle", turn, false, LISTED)
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
 					return {
 						stopReason,
@@ -835,7 +828,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 							},
 						}))
 						yield* publishSessionWebhook(meta.tenantId, sessionId, idleRow, "session.status_idled")
-						yield* syncTenantIndex(meta.tenantId, sessionId, "idle", turn, false, LISTED)
 						activeTurnInputs.delete(`${sessionId}:${turn}`)
 						return null
 					}
@@ -1035,7 +1027,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 								idleRow,
 								"session.status_idled",
 							)
-							yield* syncTenantIndex(meta.tenantId, sessionId, "idle", turn, false, LISTED)
 							activeTurnInputs.delete(`${sessionId}:${turn}`)
 							return { kind: "interrupted" as const, stopReason }
 						}
@@ -1237,7 +1228,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						},
 					}))
 					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
-					yield* syncTenantIndex(workspaceId, sessionId, "idle", turn, false, LISTED)
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
 					return { stopReason }
 				}),
@@ -1348,7 +1338,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						},
 					}))
 					yield* publishSessionWebhook(workspaceId, sessionId, idleRow, "session.status_idled")
-					yield* syncTenantIndex(workspaceId, sessionId, "idle", turn, false, LISTED)
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
 					return { stopReason }
 				}),
@@ -1485,14 +1474,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						sessionId,
 						endRow,
 						terminal ? "session.status_terminated" : "session.status_idled",
-					)
-					yield* syncTenantIndex(
-						workspaceId,
-						sessionId,
-						terminal ? "terminated" : "idle",
-						turn,
-						false,
-						LISTED,
 					)
 					activeTurnInputs.delete(`${sessionId}:${turn}`)
 					return {
@@ -1657,7 +1638,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 							runRow,
 							"session.status_run_started",
 						)
-						yield* syncTenantIndex(workspaceId, sessionId, "running", drained.turn, false, LISTED)
 						return {
 							kind: "drain" as const,
 							turn: drained.turn,
@@ -1725,7 +1705,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						},
 					})
 					yield* publishSessionWebhook(workspaceId, sessionId, runRow, "session.status_run_started")
-					yield* syncTenantIndex(workspaceId, sessionId, "running", nextTurn, false, LISTED)
 					return { nextTurn, batch: drained.inputs }
 				}),
 			)
@@ -1915,14 +1894,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						runRow,
 						"session.status_run_started",
 					)
-					yield* syncTenantIndex(
-						input.workspace_id,
-						input.session_id,
-						"running",
-						turn,
-						false,
-						LISTED,
-					)
 					return { alreadyStarted: false as const, turn, batch }
 				}),
 			)
@@ -2074,14 +2045,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						input.session_id,
 						runRow,
 						"session.status_run_started",
-					)
-					yield* syncTenantIndex(
-						input.workspace_id,
-						input.session_id,
-						"running",
-						turn,
-						false,
-						LISTED,
 					)
 					if (runnerKey !== undefined && input.event_id !== undefined) {
 						yield* stub.claimIdempotency({
@@ -2945,23 +2908,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				type: "model_settled",
 				costMicroUsd: input.priced ? input.cost_micro_usd : null,
 			})
-			const usageStore = Option.getOrUndefined(usageStoreOpt)
-			if (usageStore !== undefined) {
-				yield* usageStore
-					.record({
-						id: input.request_id,
-						workspace_id: input.workspace_id,
-						session_id: SdkSessionId.make(input.session_id),
-						agent_id: AgentId.make(input.agent_id),
-						model: input.model,
-						input_tokens: input.input_tokens,
-						output_tokens: input.output_tokens,
-						total_tokens: input.total_tokens,
-						cost_micro_usd: input.cost_micro_usd,
-						occurred_at_ms: nowMs,
-					})
-					.pipe(Effect.ignore)
-			}
 			const abortedByBudget = yield* enforceRunawaySpendAbort({
 				sessionId: SdkSessionId.make(input.session_id),
 				workspaceId: input.workspace_id,

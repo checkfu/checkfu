@@ -169,6 +169,28 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				["plain_turn", plain, budget.scenarios.plain_turn],
 				["tool_call_turn", toolCall, budget.scenarios.tool_call_turn],
 			] as const) {
+				const limitEdgeSum = Object.values(limit.rpcByEdge).reduce((acc, count) => acc + count, 0)
+				expect(
+					limitEdgeSum,
+					`${name}: turn-budget.json sum(rpcByEdge) (${limitEdgeSum}) must equal totalRpcCalls (${limit.totalRpcCalls})`,
+				).toBe(limit.totalRpcCalls)
+				const measuredEdgeSum = Object.values(measured.rpcByEdge).reduce(
+					(acc, count) => acc + count,
+					0,
+				)
+				expect(
+					measuredEdgeSum,
+					`${name}: measured sum(rpcByEdge) (${measuredEdgeSum}) must equal totalRpcCalls (${measured.totalRpcCalls})`,
+				).toBe(measured.totalRpcCalls)
+				expect(
+					measured.rpcByEdge["ApiWorker->TenantDO.recordListingRows"] ?? 0,
+					`${name}: turn hot path must not issue synchronous TenantDO.recordListingRows (SessionDO outbox owns it)`,
+				).toBe(0)
+				expect(
+					measured.rpcByEdge["ApiWorker->TenantDO.recordUsageLedgerRow"] ?? 0,
+					`${name}: turn hot path must not issue synchronous TenantDO.recordUsageLedgerRow (SessionDO outbox owns it)`,
+				).toBe(0)
+
 				// Sanity check: real telemetry must actually record rows and calls (never silent zeros).
 				expect(measured.totalRpcCalls, `${name}: totalRpcCalls must be > 0`).toBeGreaterThan(0)
 				expect(
