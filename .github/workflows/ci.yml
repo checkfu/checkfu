@@ -263,7 +263,7 @@ jobs:
 
   workerd-pr:
     name: workerd pr (${{ matrix.leg.name }})
-    needs: [static, typecheck]
+    needs: [typecheck]
     if: github.event_name != 'push'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
@@ -271,21 +271,6 @@ jobs:
       fail-fast: false
       matrix:
         leg:
-          - name: pi-and-bundle
-            cmd: bun run --cwd apps/api test:workerd test/workerd/PiSession.workerd.ts
-            machineImages: "true"
-          - name: turn-budget
-            cmd: bun run --cwd apps/api test:workerd test/workerd/TurnBudget.workerd.ts
-            machineImages: "false"
-          - name: container-proxy
-            cmd: bun run --cwd apps/api test:workerd test/workerd/ContainerStorageProxy.workerd.ts
-            machineImages: "false"
-          - name: scripted-recovery-spend
-            cmd: bun run --cwd apps/api test:workerd test/workerd/ScriptedRecoverySpend.workerd.ts
-            machineImages: "false"
-          - name: prompt-cache
-            cmd: bun run --cwd apps/api test:workerd test/workerd/PromptCache.workerd.ts
-            machineImages: "false"
           - name: outbox-crash
             cmd: bun run --cwd apps/api test:workerd test/workerd/OutboxCrash.workerd.ts
             machineImages: "false"

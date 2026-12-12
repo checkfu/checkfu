@@ -161,13 +161,13 @@ export const makeRepoLineageController = (options: {
 			Effect.promise(async () => {
 				const currentStore = store()
 				const currentAlarms = alarms()
-				console.log("DIAG alarm fired", nowMs, JSON.stringify(options.sql.exec("SELECT * FROM r2_outbox").toArray()), JSON.stringify(options.sql.exec("SELECT job_id,due_at,attempts FROM alarm_jobs").toArray()))
+				console.log("DIAG alarm fired", nowMs, JSON.stringify(Array.from(options.sql.exec("SELECT * FROM r2_outbox"))), JSON.stringify(Array.from(options.sql.exec("SELECT job_id,due_at,attempts FROM alarm_jobs"))))
 				try {
 					await currentAlarms.runDue(nowMs, {
 						[OUTBOX_FLUSH_JOB_KIND]: async (job) => {
 							activeOutboxJobDueAt = job.dueAt
 							const report = await currentStore.flushR2Outbox(nowMs)
-							console.log("DIAG flush report", Date.now(), JSON.stringify(report), JSON.stringify(options.sql.exec("SELECT sha256,attempts,next_attempt_at,last_error FROM r2_outbox").toArray()))
+							console.log("DIAG flush report", Date.now(), JSON.stringify(report), JSON.stringify(Array.from(options.sql.exec("SELECT sha256,attempts,next_attempt_at,last_error FROM r2_outbox"))))
 							if (report.remaining > 0) {
 								const nextAttemptAt = currentStore.nextR2OutboxAttemptAt()
 								const retryDueAt = Math.floor(
@@ -221,7 +221,7 @@ export const makeRepoLineageController = (options: {
 				}),
 			),
 		getBlob: (sha256) => Effect.promise(async () => (await store().getBlob(sha256))?.bytes ?? null),
-		hasBlobs: (shas) => Effect.sync(() => { console.log("DIAG hasBlobs", Date.now(), JSON.stringify(options.sql.exec("SELECT * FROM r2_outbox").toArray()), JSON.stringify(options.sql.exec("SELECT job_id,due_at,attempts,last_error FROM alarm_jobs").toArray())); return store().hasBlobs(shas) }),
+		hasBlobs: (shas) => Effect.sync(() => { console.log("DIAG hasBlobs", Date.now(), JSON.stringify(Array.from(options.sql.exec("SELECT * FROM r2_outbox"))), JSON.stringify(Array.from(options.sql.exec("SELECT job_id,due_at,attempts,last_error FROM alarm_jobs")))); return store().hasBlobs(shas) }),
 		createTree: (entries) => Effect.promise(() => store().createTree(entries)),
 		getTree: (treeId) => Effect.sync(() => store().getTree(treeId)),
 		getCommit: (commitId) => Effect.sync(() => store().getCommit(commitId)),
@@ -293,8 +293,8 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 				void Promise.resolve(storage.getAlarm()).then((a) => {
 					let rows = "n/a"
 					let jobs = "n/a"
-					try { rows = JSON.stringify(storage.sql.exec("SELECT * FROM r2_outbox").toArray()) } catch (e) { rows = String(e) }
-					try { jobs = JSON.stringify(storage.sql.exec("SELECT job_id,due_at,attempts,last_error FROM alarm_jobs").toArray()) } catch (e) { jobs = String(e) }
+					try { rows = JSON.stringify(Array.from(storage.sql.exec("SELECT * FROM r2_outbox"))) } catch (e) { rows = String(e) }
+					try { jobs = JSON.stringify(Array.from(storage.sql.exec("SELECT job_id,due_at,attempts,last_error FROM alarm_jobs"))) } catch (e) { jobs = String(e) }
 					console.log("DIAG construct", Date.now(), "alarm=", a, "outbox=", rows, "jobs=", jobs)
 				})
 				const r2Port: RepoR2Port = {
