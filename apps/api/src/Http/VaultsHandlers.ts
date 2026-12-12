@@ -536,6 +536,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					),
 				)
 				if (erased) {
+					yield* Effect.logInfo("Credential secret erased", id)
 					yield* tenant.confirmCredentialErased({ vault_id: vaultId, credential_id: id })
 				}
 				return erased
@@ -561,6 +562,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					),
 				)
 				if (sealed) {
+					yield* Effect.logInfo("Vault secrets erased", id)
 					yield* tenant.confirmVaultSealed(id)
 				}
 				return sealed
