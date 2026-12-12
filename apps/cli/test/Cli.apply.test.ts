@@ -1941,6 +1941,109 @@ describe("YAML projects", () => {
 			),
 		))
 
+	it("applies Environment browser changes when networking is unspecified and clears browser on replacement", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const file = path.join(root, "cloud.yaml")
+					const lock = path.join(root, "checkfu-lock.json")
+					const apply = (...flags: Array<string>) =>
+						cli.run(["apply", "--lock-file", lock, ...flags, file], {
+							fileSystem: NodeFileSystem.layer,
+						})
+					const write = (name: string, config?: Schema.JsonObject) =>
+						fs.writeFileString(file, stringify({ type: "environment", name, config }))
+					const unrestricted = { type: "cloud", networking: { type: "unrestricted" } }
+					const browser = { type: "cloud" }
+					const setup = { script: "printf ready" }
+					const limited = {
+						type: "cloud",
+						networking: {
+							type: "limited",
+							allowed_hosts: ["docs.example.test"],
+							allow_mcp_servers: false,
+							allow_package_managers: false,
+						},
+					}
+
+					yield* write("Cloud", unrestricted)
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "create" }])
+					const listed = yield* cli.run(["environments", "list"])
+					expect(listed.exitCode, listed.stderr).toBe(0)
+					const { data } = JSON.parse(listed.stdout) as { data: ReadonlyArray<JsonEnvironment> }
+					const environment = data[0]
+					if (environment === undefined) {
+						throw new Error("The applied Environment is missing.")
+					}
+					const read = () =>
+						Effect.gen(function* () {
+							const result = yield* cli.run([
+								"environments",
+								"retrieve",
+								"--environment-id",
+								environment.id,
+							])
+							expect(result.exitCode, result.stderr).toBe(0)
+							return JSON.parse(result.stdout) as JsonEnvironment
+						})
+					expect((yield* read()).config).toEqual(unrestricted)
+
+					yield* write("Cloud", { type: "cloud", browser })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{
+							action: "update",
+							fields: ["config"],
+							changes: { config: { to: { ...unrestricted, browser } } },
+						},
+					])
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
+					expect((yield* read()).config).toEqual({ ...unrestricted, browser })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
+
+					yield* write("Cloud", { type: "cloud", setup })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{
+							action: "update",
+							fields: ["config"],
+							changes: { config: { to: { ...unrestricted, browser, setup } } },
+						},
+					])
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
+					expect((yield* read()).config).toEqual({ ...unrestricted, browser, setup })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
+
+					yield* write("Cloud", limited)
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{
+							action: "update",
+							fields: ["config"],
+							changes: { config: { to: limited } },
+						},
+					])
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
+					expect((yield* read()).config).toEqual(limited)
+					expect((yield* read()).config.browser).toBeUndefined()
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
+
+					yield* write("Cloud", { type: "cloud", browser })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{
+							action: "update",
+							fields: ["config"],
+							changes: { config: { to: { ...limited, browser } } },
+						},
+					])
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
+					expect((yield* read()).config).toEqual({ ...limited, browser })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it("qualifies a saved Environment definition with its exact network policy and deployment binding", () =>
 		Effect.runPromise(
 			Effect.scoped(

@@ -205,8 +205,10 @@ export const desiredBody = (
 					? materializeEnvironmentConfig(config)
 					: {
 							...currentConfig,
+							...(config?.type === undefined ? {} : { type: config.type }),
 							...(config?.packages === undefined ? {} : { packages: config.packages }),
 							...(config?.setup === undefined ? {} : { setup: config.setup }),
+							...(config?.browser === undefined ? {} : { browser: config.browser }),
 						}
 			return {
 				kind: "environment",
