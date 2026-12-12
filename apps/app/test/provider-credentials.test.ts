@@ -1,17 +1,26 @@
 // @vitest-environment happy-dom
 
+import { CATALOG_PROVIDERS } from "@checkfu/pi/catalog-providers"
 import type { JsonAgent } from "@checkfu/sdk/client"
+import { HOST_CREDENTIAL_PROVIDER } from "@checkfu/sdk/Schemas"
 import { BrowserHost } from "effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
 import { DASHBOARD_SCOPE_HEADER, DASHBOARD_SCOPE_REQUEST } from "../session-scope.ts"
 import { listProviderCredentials } from "../src/model-provider-credentials.ts"
+import { providerNames } from "../src/model-provider-names.ts"
 import { AgentForm } from "../src/pages/AgentForm.ts"
 import { ProviderCredentialsPanel } from "../src/pages/VaultsIndex.ts"
 import { choose, click, mountView, stubApi, submit, type } from "./native-dom.ts"
 
 afterEach(() => vi.unstubAllGlobals())
+
+it("offers exactly the providers the API saves a key for", () => {
+	expect([...providerNames.keys()].sort()).toEqual(
+		[...CATALOG_PROVIDERS.keys(), HOST_CREDENTIAL_PROVIDER].sort(),
+	)
+})
 
 const providers = [
 	{ provider: "openai", providerLabel: "OpenAI", model: "fixture-model" },

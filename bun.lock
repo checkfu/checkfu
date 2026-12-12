@@ -74,7 +74,6 @@
         "@checkfu/authoring": "workspace:*",
         "@checkfu/domain": "workspace:*",
         "@checkfu/integrations": "catalog:",
-        "@checkfu/pi": "workspace:*",
         "@checkfu/sdk": "workspace:*",
         "@checkfu/ui": "workspace:*",
         "@stylexjs/stylex": "0.19.2",
@@ -83,6 +82,7 @@
       },
       "devDependencies": {
         "@checkfu/mcp": "workspace:*",
+        "@checkfu/pi": "workspace:*",
         "@stylexjs/unplugin": "0.19.2",
         "@testing-library/dom": "10.4.2",
         "eventsource": "3.0.7",
