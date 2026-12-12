@@ -148,6 +148,7 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 						jobId: OUTBOX_FLUSH_JOB_ID,
 						kind: OUTBOX_FLUSH_JOB_KIND,
 						dueAt: nowMs + 1000,
+						policy: "retry",
 					})
 
 				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
@@ -163,6 +164,7 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 											jobId: OUTBOX_FLUSH_JOB_ID,
 											kind: OUTBOX_FLUSH_JOB_KIND,
 											dueAt: nowMs + 5000,
+											policy: "retry",
 										})
 									}
 								},

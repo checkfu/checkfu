@@ -152,6 +152,7 @@ export const AutomationDOLive = AutomationDO.make(
 						jobId: SCHEDULE_TICK_JOB_ID,
 						kind: SCHEDULE_TICK_JOB_KIND,
 						dueAt: nextDueAtMs,
+						policy: "retry",
 					})
 				}),
 			armNextPoll: (nextDueAtMs, cursorKey) =>
@@ -161,6 +162,7 @@ export const AutomationDOLive = AutomationDO.make(
 						jobId: `${POLL_TICK_JOB_ID}:${cursorKey}`,
 						kind: POLL_TICK_JOB_KIND,
 						dueAt: nextDueAtMs,
+						policy: "retry",
 						payload: { cursorKey },
 					})
 				}),
