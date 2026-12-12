@@ -264,6 +264,83 @@ describe("checkfu runner", () => {
 		),
 	)
 
+	it.live(
+		"assigns unique per-session proxy tokens when starting containers for multiple sessions",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const sigint = makeSigintController()
+					const dockerRunArgs: Array<ReadonlyArray<string>> = []
+					let leases = 0
+					let reported = 0
+					const cli = yield* makeTestServer()
+					const outcome = yield* cli.run(
+						["runner", "--environment", "env_1", "--image", "sandbox:test", "--runner-id", "r1"],
+						{
+							env: {
+								CHECKFU_RUNNER_KEY: "ckr_test_key",
+								CHECKFU_BASE_URL: "http://localhost:1337",
+							},
+							sigintController: sigint,
+							spawn: (args) => {
+								if (args[0] === "run") {
+									dockerRunArgs.push(args)
+								}
+								return { exitCode: args[0] === "inspect" ? 1 : 0, stdout: "" }
+							},
+							interceptFetch: async (_next, request) => {
+								const path = new URL(request.url).pathname
+								if (path.endsWith("/work/lease")) {
+									leases += 1
+									const items =
+										leases === 1
+											? [
+													item("work_a", "start", { session_id: "sesn_a" }),
+													item("work_b", "start", { session_id: "sesn_b" }),
+												]
+											: []
+									if (leases > 1) {
+										await new Promise((resolve) => {
+											setTimeout(resolve, 20)
+										})
+									}
+									return Response.json({ type: "work_lease", items })
+								}
+								if (path.includes("/result")) {
+									reported += 1
+									if (reported === 2) {
+										setTimeout(() => {
+											sigint.handleSigint()
+											sigint.handleSigint()
+										}, 0)
+									}
+									return Response.json({
+										type: "work_result",
+										item_id: reported === 1 ? "work_a" : "work_b",
+										result: { exit_code: 0, stdout: "", stderr: "" },
+									})
+								}
+								return Response.json({ type: "work_heartbeat", cancel: [], expired: [] })
+							},
+						},
+					)
+					expect(outcome.exitCode, outcome.stderr).toBe(0)
+					expect(dockerRunArgs).toHaveLength(2)
+					const proxyUrls = dockerRunArgs.map((args) => {
+						const envArg = args.find((arg) => arg.startsWith("HTTP_PROXY="))
+						expect(envArg).toBeDefined()
+						return new URL(envArg!.slice("HTTP_PROXY=".length))
+					})
+					const byUser = Object.fromEntries(proxyUrls.map((u) => [u.username, u.password]))
+					expect(byUser.sesn_a).toBeDefined()
+					expect(byUser.sesn_b).toBeDefined()
+					expect(byUser.sesn_a).not.toBe(byUser.sesn_b)
+					expect(byUser.sesn_a!.length).toBeGreaterThanOrEqual(32)
+					expect(byUser.sesn_b!.length).toBeGreaterThanOrEqual(32)
+				}),
+			),
+	)
+
 	it.live("refuses to start without a runner key", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

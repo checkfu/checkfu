@@ -1,0 +1,242 @@
+import type { RunnerWorkItem, RunnerWorkResult } from "@checkfu/sdk/Schemas"
+import { describe, expect, it } from "@effect/vitest"
+import * as Deferred from "effect/Deferred"
+import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Redacted from "effect/Redacted"
+import * as Sink from "effect/Sink"
+import * as Stream from "effect/Stream"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
+import { dockerMachines } from "../src/SelfHosted/Docker.ts"
+import type { Machines } from "../src/SelfHosted/Docker.ts"
+import { startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
+import { serve } from "../src/SelfHosted/Serve.ts"
+import type { WorkClient } from "../src/SelfHosted/Work.ts"
+
+const utf8 = new TextEncoder()
+
+const makeFakeHandle = (options: {
+	readonly exitCode: number
+	readonly stdoutChunks?: ReadonlyArray<Uint8Array>
+	readonly stderrChunks?: ReadonlyArray<Uint8Array>
+}) => {
+	const code = ChildProcessSpawner.ExitCode(options.exitCode)
+	return ChildProcessSpawner.makeHandle({
+		pid: ChildProcessSpawner.ProcessId(1),
+		exitCode: Effect.succeed(code),
+		exitStatus: Effect.succeed({ _tag: "Exited", code }),
+		isRunning: Effect.succeed(false),
+		kill: () => Effect.void,
+		stdin: Sink.drain,
+		stdout:
+			options.stdoutChunks === undefined ? Stream.empty : Stream.fromIterable(options.stdoutChunks),
+		stderr:
+			options.stderrChunks === undefined ? Stream.empty : Stream.fromIterable(options.stderrChunks),
+		all: Stream.empty,
+		getInputFd: () => Sink.drain,
+		getOutputFd: () => Stream.empty,
+		unref: Effect.succeed(Effect.void),
+	})
+}
+
+describe("dockerMachines bounded output and per-session proxy tokens", () => {
+	it.effect(
+		"caps stdout (head) and stderr (tail) buffering without retaining chunks beyond the cap",
+		() =>
+			Effect.gen(function* () {
+				const stdoutPayload = new Uint8Array(2500)
+				for (let i = 0; i < stdoutPayload.byteLength; i += 1) {
+					stdoutPayload[i] = 65 + (i % 26)
+				}
+				const stderrPayload = new Uint8Array(2500)
+				for (let i = 0; i < stderrPayload.byteLength; i += 1) {
+					stderrPayload[i] = 97 + (i % 26)
+				}
+
+				const chunk = (data: Uint8Array, size: number): Array<Uint8Array> => {
+					const out: Array<Uint8Array> = []
+					for (let offset = 0; offset < data.byteLength; offset += size) {
+						out.push(data.subarray(offset, Math.min(data.byteLength, offset + size)))
+					}
+					return out
+				}
+
+				const fakeSpawner = ChildProcessSpawner.make((command) => {
+					if (command._tag !== "StandardCommand") {
+						return Effect.die(new Error("Expected StandardCommand"))
+					}
+					return Effect.succeed(
+						makeFakeHandle({
+							exitCode: 0,
+							stdoutChunks: chunk(stdoutPayload, 137),
+							stderrChunks: chunk(stderrPayload, 149),
+						}),
+					)
+				})
+
+				const machines = yield* dockerMachines({
+					image: "ghcr.io/checkfu/sandbox:test",
+					environmentId: "env_1",
+					runnerId: "runner_1",
+					maxStdoutBytes: 1024,
+					maxStderrBytes: 512,
+				}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fakeSpawner))
+
+				const ran = yield* machines.exec("ses_noisy", {
+					argv: ["cat"],
+					cwd: null,
+					env: {},
+					stdin: undefined,
+				})
+
+				expect(ran.exitCode).toBe(0)
+				expect(ran.stdout.byteLength).toBe(1024)
+				expect(ran.stdoutTruncated).toBe(true)
+				expect(ran.stdout).toEqual(stdoutPayload.subarray(0, 1024))
+
+				expect(ran.stderr.byteLength).toBe(512)
+				expect(ran.stderrTruncated).toBe(true)
+				expect(ran.stderr).toEqual(stderrPayload.subarray(stderrPayload.byteLength - 512))
+			}),
+	)
+
+	it.effect("assigns distinct per-session proxy tokens on start and revokes them on remove", () =>
+		Effect.gen(function* () {
+			const proxy = yield* Effect.promise(() =>
+				startRunnerEgressProxy({
+					baseUrl: "https://api.checkfu.example",
+					environmentId: "env_1",
+					runnerKey: Redacted.make("ckr_secret"),
+					allowedHosts: () => [],
+					requireSessionTokens: true,
+				}),
+			)
+			try {
+				const runCalls: Array<ReadonlyArray<string>> = []
+				const fakeSpawner = ChildProcessSpawner.make((command) => {
+					if (command._tag !== "StandardCommand") {
+						return Effect.die(new Error("Expected StandardCommand"))
+					}
+					const args = command.args.map((arg) =>
+						typeof arg === "string" ? arg : Redacted.value(arg),
+					)
+					if (args[0] === "run") {
+						runCalls.push(args)
+					}
+					return Effect.succeed(makeFakeHandle({ exitCode: args[0] === "inspect" ? 1 : 0 }))
+				})
+
+				const machines = yield* dockerMachines({
+					image: "ghcr.io/checkfu/sandbox:test",
+					environmentId: "env_1",
+					runnerId: "runner_1",
+					proxy: {
+						url: proxy.containerUrl,
+						urlForSession: proxy.sessionContainerUrl,
+						onSessionRemoved: proxy.revokeSession,
+						onRemoveAll: proxy.clearSessionTokens,
+					},
+				}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fakeSpawner))
+
+				yield* machines.start("ses_A")
+				yield* machines.start("ses_B")
+
+				const proxyEnvA = runCalls[0]?.find((arg) => arg.startsWith("HTTP_PROXY="))
+				const proxyEnvB = runCalls[1]?.find((arg) => arg.startsWith("HTTP_PROXY="))
+				expect(proxyEnvA).toBeDefined()
+				expect(proxyEnvB).toBeDefined()
+
+				const urlA = new URL(proxyEnvA!.slice("HTTP_PROXY=".length))
+				const urlB = new URL(proxyEnvB!.slice("HTTP_PROXY=".length))
+				expect(urlA.username).toBe("ses_A")
+				expect(urlB.username).toBe("ses_B")
+				expect(urlA.password.length).toBeGreaterThanOrEqual(32)
+				expect(urlB.password.length).toBeGreaterThanOrEqual(32)
+				expect(urlA.password).not.toBe(urlB.password)
+
+				// Removing ses_A revokes its token so starting ses_A again mints a fresh token.
+				yield* machines.remove("ses_A")
+				yield* machines.start("ses_A")
+				const proxyEnvA2 = runCalls[2]?.find((arg) => arg.startsWith("HTTP_PROXY="))
+				const urlA2 = new URL(proxyEnvA2!.slice("HTTP_PROXY=".length))
+				expect(urlA2.password).not.toBe(urlA.password)
+			} finally {
+				yield* Effect.promise(() => proxy.close())
+			}
+		}),
+	)
+
+	it.live("serve reports an error instead of uploading truncated stdout", () =>
+		Effect.gen(function* () {
+			const reports: Array<{ readonly id: string; readonly result: RunnerWorkResult }> = []
+			let uploads = 0
+			let leased = false
+			const work: WorkClient = {
+				lease: () => {
+					if (leased) {
+						return Effect.as(Effect.sleep("20 millis"), [])
+					}
+					leased = true
+					return Effect.succeed([
+						{
+							id: "work_trunc",
+							session_id: "ses_1",
+							op: "exec",
+							argv: ["yes"],
+							cwd: null,
+							env: {},
+							stdin_base64: null,
+							stdin_file: null,
+						} satisfies RunnerWorkItem,
+					])
+				},
+				heartbeat: () => Effect.succeed({ cancel: [], expired: [] }),
+				report: (id, result) => Effect.sync(() => void reports.push({ id, result })),
+				input: () => Effect.succeed(new Uint8Array()),
+				output: () =>
+					Effect.sync(() => {
+						uploads += 1
+						return "file_should_not_upload"
+					}),
+			}
+			const machines: Machines = {
+				start: () =>
+					Effect.succeed({ exitCode: 0, stdout: new Uint8Array(), stderr: new Uint8Array() }),
+				exec: () =>
+					Effect.succeed({
+						exitCode: 0,
+						stdout: utf8.encode("truncated"),
+						stderr: new Uint8Array(),
+						stdoutTruncated: true,
+					}),
+				remove: () =>
+					Effect.succeed({ exitCode: 0, stdout: new Uint8Array(), stderr: new Uint8Array() }),
+				removeAll: Effect.void,
+			}
+
+			const stop = yield* Deferred.make<void>()
+			const fiber = yield* Effect.forkChild(
+				serve({
+					work,
+					machines,
+					capacity: 1,
+					heartbeatEvery: "1 hour",
+					retryAfter: "5 millis",
+					stop: Deferred.await(stop),
+					log: () => Effect.void,
+				}),
+			)
+			while (reports.length === 0) {
+				yield* Effect.sleep("5 millis")
+			}
+			yield* Deferred.succeed(stop, undefined)
+			yield* Fiber.join(fiber)
+
+			expect(uploads).toBe(0)
+			expect(reports).toHaveLength(1)
+			expect(reports[0]?.result).toEqual({
+				error: expect.stringContaining("wrote more than"),
+			})
+		}),
+	)
+})

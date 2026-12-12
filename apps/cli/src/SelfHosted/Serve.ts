@@ -52,13 +52,17 @@ export const serve = (options: ServeOptions): Effect.Effect<void, CliFailure> =>
 
 		const answer = (item: RunnerWorkItem, ran: Ran) =>
 			Effect.gen(function* () {
-				const stderr = text.decode(tail(ran.stderr))
-				if (ran.stdout.byteLength > MAX_WORK_BODY_BYTES) {
+				const stderrBytes = tail(ran.stderr)
+				const stderr = text.decode(stderrBytes)
+				if (ran.stdoutTruncated === true || ran.stdout.byteLength > MAX_WORK_BODY_BYTES) {
 					return {
-						error: `The command wrote ${ran.stdout.byteLength} bytes to stdout; a runner returns at most ${MAX_WORK_BODY_BYTES}.`,
+						error:
+							ran.stdoutTruncated === true
+								? `The command wrote more than ${MAX_WORK_BODY_BYTES} bytes to stdout; a runner returns at most ${MAX_WORK_BODY_BYTES}.`
+								: `The command wrote ${ran.stdout.byteLength} bytes to stdout; a runner returns at most ${MAX_WORK_BODY_BYTES}.`,
 					}
 				}
-				if (ran.stdout.byteLength + ran.stderr.byteLength <= INLINE_WORK_BYTES) {
+				if (ran.stdout.byteLength + stderrBytes.byteLength <= INLINE_WORK_BYTES) {
 					return { exit_code: ran.exitCode, stdout: text.decode(ran.stdout), stderr }
 				}
 				const stdout_file = yield* work.output(item.id, ran.stdout)
