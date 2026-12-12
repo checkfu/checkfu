@@ -72,8 +72,8 @@ const automationResource = (
 					now,
 					UPCOMING_FIRINGS,
 				)
-			: domainSchedule?.type === "once" && domainSchedule.at > now
-				? [domainSchedule.at]
+			: domainSchedule?.type === "once"
+				? [details.schedule_retry_at ?? domainSchedule.at].filter((at) => at > now)
 				: []
 	const sessionInputsText =
 		details.session_inputs_json === "" || details.session_inputs_json === "{}"

@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { SCHEDULE_EXHAUSTED } from "@checkfu/domain/Automation"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -129,6 +130,22 @@ const automationObjectInit = Effect.gen(function* () {
 	return { state, driver }
 })
 
+// An Automation whose schedule has no upcoming firing and nothing else to fire it pauses.
+const exhaustSchedule = (current: AutomationStore) => {
+	const config = current.getConfig()
+	const details = current.getDetails()
+	if (
+		config === null ||
+		config.status !== "active" ||
+		details.polling_json !== null ||
+		details.platform_config_json !== null
+	) {
+		return
+	}
+	current.upsertConfig({ ...config, status: "paused" })
+	current.patchDetails({ pause_reason: SCHEDULE_EXHAUSTED })
+}
+
 export const AutomationDOLive = AutomationDO.make(
 	Effect.map(automationObjectInit, ({ state, driver }) => {
 		const { storage } = state.raw
@@ -194,8 +211,13 @@ export const AutomationDOLive = AutomationDO.make(
 			if (rearm.type === "retry") {
 				throw new Error("The scheduled run did not start.")
 			}
+			const retrying = rearm.type === "arm" && rearm.dueAt !== rearm.scheduledAt
+			current.patchDetails({ schedule_retry_at: retrying ? rearm.dueAt : null })
 			if (rearm.type === "arm") {
 				await armSchedule(rearm.dueAt, rearm.scheduledAt)
+			}
+			if (rearm.type === "exhausted") {
+				exhaustSchedule(current)
 			}
 		}
 
