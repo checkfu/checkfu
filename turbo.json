@@ -41,7 +41,7 @@
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/package.json",
 				"$TURBO_ROOT$/bunfig.toml",
-				"$TURBO_ROOT$/apps/docs/reference/cli.mdx"
+				"$TURBO_ROOT$/apps/docs/snippets/generated/cli-resource-commands.mdx"
 			]
 		},
 		"@checkfu/release#test:docs": {

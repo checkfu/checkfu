@@ -130,8 +130,10 @@ const renderHelp = (args: ReadonlyArray<string>): Effect.Effect<string> =>
 describe("CLI documentation parity", () => {
 	it.effect("the resource table lists every registered resource command exactly once", () =>
 		Effect.gen(function* () {
-			const reference = readFileSync(resolve(repoRoot, "apps/docs/reference/cli.mdx"), "utf8")
-			const table = reference.split("## Resource commands\n")[1]?.split("\n## ")[0] ?? ""
+			const table = readFileSync(
+				resolve(repoRoot, "apps/docs/snippets/generated/cli-resource-commands.mdx"),
+				"utf8",
+			)
 			const documented = Array.from(
 				table.matchAll(/^\|\s*`([^`]+)`\s*\|([^|]+)\|\s*$/gmu),
 				([, group, verbs]) => ({

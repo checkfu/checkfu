@@ -18,6 +18,7 @@ import { parse } from "@cloudflare/forge"
 import * as Schema from "effect/Schema"
 import { generateApplySchemas } from "./ApplySchemas.ts"
 import { generateCliFiles } from "./CliTransformer.ts"
+import { generateDocsTables } from "./DocsTables.ts"
 import { generateMcpFiles } from "./McpTransformer.ts"
 import { exportDeterministicOpenApiJson } from "./OpenApiExport.ts"
 import { generateSdkFiles } from "./SdkTransformer.ts"
@@ -29,6 +30,7 @@ const generatedDirectories = {
 	cli: "apps/cli/src/generated",
 	sdk: "packages/sdk/src/generated",
 	mcp: "apps/mcp/src/generated",
+	docs: "apps/docs/snippets/generated",
 }
 
 export interface EmittedArtifact {
@@ -114,6 +116,10 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		})),
 		...mcpFiles.map((file) => ({
 			relativePath: `${generatedDirectories.mcp}/${file.path}`,
+			content: file.content,
+		})),
+		...generateDocsTables(forge).map((file) => ({
+			relativePath: `${generatedDirectories.docs}/${file.path}`,
 			content: file.content,
 		})),
 	]
