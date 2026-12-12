@@ -55,6 +55,7 @@ import {
 } from "./HttpHelpers.ts"
 import type { RetryHintState } from "./HttpHelpers.ts"
 import { CatalogLive } from "./CatalogHandlers.ts"
+import { ConnectSessionsLive } from "./ConnectSessionsHandlers.ts"
 import { ModelsLive } from "./ModelsHandlers.ts"
 import { ProviderCredentialsLive } from "./ProviderCredentialsHandlers.ts"
 import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
@@ -122,6 +123,7 @@ export const ProjectHandlersLive = Layer.mergeAll(
 	ArtifactsLive,
 	FilesLive,
 	VaultsLive,
+	ConnectSessionsLive,
 	WebhooksLive,
 	MemoryStoresLive,
 	RunnerLive,

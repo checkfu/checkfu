@@ -2041,6 +2041,53 @@ export const CreateCredentialBody = Schema.Struct({
 /** Decoded request body type for creating a vault credential. */
 export type CreateCredentialBody = typeof CreateCredentialBody.Type
 
+/** Request body schema for creating a connect session. */
+export const CreateConnectSessionBody = Schema.Struct({
+	end_user: Schema.optionalKey(
+		EndUser.annotate({
+			description:
+				"Your own identifier for the end user. Their vault is created when there is none. Send this or vault_id, not both.",
+		}),
+	),
+	vault_id: Schema.optionalKey(
+		VaultId.annotate({ description: "Vault the credential is saved into, instead of end_user" }),
+	),
+	services: Schema.optionalKey(
+		Schema.Array(CatalogReference).check(Schema.isMinLength(1), Schema.isMaxLength(32)).annotate({
+			description:
+				"Catalog entry IDs the end user may connect. Each needs a checkable API credential. Defaults to every such curated entry.",
+		}),
+	),
+	return_url: Schema.optionalKey(
+		Schema.String.check(Schema.isMaxLength(2048)).annotate({
+			description:
+				"Public HTTPS URL the browser is sent to after a credential is saved, with status=connected and service added to its query.",
+		}),
+	),
+	expires_in: Schema.optionalKey(
+		Schema.Int.check(Schema.isGreaterThanOrEqualTo(60), Schema.isLessThanOrEqualTo(3600)).annotate({
+			description: "Lifetime of the link in seconds (60 to 3600, default 900).",
+		}),
+	),
+})
+/** Decoded request body type for creating a connect session. */
+export type CreateConnectSessionBody = typeof CreateConnectSessionBody.Type
+
+/** Response schema for a connect session: a short-lived link that saves into one vault. */
+export const ConnectSession = Schema.Struct({
+	type: Schema.Literal("connect_session"),
+	token: Schema.String.annotate({
+		description:
+			"Signed capability prefixed with cns_tok_. It can only add a credential to vault_id.",
+	}),
+	url: Schema.String.annotate({ description: "Page to open in the end user's browser" }),
+	vault_id: VaultId,
+	end_user: Schema.NullOr(EndUser),
+	expires_at: Schema.DateTimeUtcFromString,
+}).annotate({ identifier: "ConnectSession" })
+/** Decoded response type for a connect session. */
+export type ConnectSession = typeof ConnectSession.Type
+
 /** Request body schema for rotating secrets or updating metadata on a vault credential. */
 export const UpdateCredentialBody = Schema.Struct({
 	token: Schema.optionalKey(
@@ -7353,6 +7400,23 @@ const webhookListQuery = {
 	}),
 }
 
+const ConnectSessions = HttpApiGroup.make("connect_sessions")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/connect_sessions", {
+			payload: CreateConnectSessionBody,
+			success: ConnectSession.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a connect session")
+			.annotate(
+				OpenApi.Description,
+				"Create a short-lived link for one end user. The page behind it asks for a service's key, checks it with the service and saves it into the vault. Your API key never reaches the browser.",
+			)
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.middleware(WorkspaceScope)
+	.middleware(Authentication)
+
 const Webhooks = HttpApiGroup.make("webhooks")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/webhooks", {
@@ -8203,6 +8267,7 @@ type CheckfuApiGroup =
 	| typeof Artifacts
 	| typeof Files
 	| typeof Vaults
+	| typeof ConnectSessions
 	| typeof Webhooks
 	| typeof MemoryStores
 	| typeof Runner
@@ -8233,6 +8298,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Artifacts,
 		Files,
 		Vaults,
+		ConnectSessions,
 		Webhooks,
 		MemoryStores,
 		Runner,

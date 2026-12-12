@@ -2609,6 +2609,7 @@ describe("@checkfu/sdk", () => {
 				"artifacts.getFileContent",
 				"artifacts.uploadBlob",
 				"files.content",
+				"connect_sessions.create",
 				"files.upload",
 				"inbound_deliveries.challenge",
 				"inbound_deliveries.receive",

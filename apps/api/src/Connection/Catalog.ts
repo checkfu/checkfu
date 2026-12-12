@@ -169,6 +169,20 @@ export const catalogEntry = (id: string) => {
 	}
 }
 
+export const connectableService = (id: string) => {
+	const summary = summaries.get(id)
+	const api = summary?.tier === "curated" ? apiSetup(id) : null
+	if (summary === undefined || api === null) {
+		return null
+	}
+	const credentials = api.credentials.flatMap(({ id: credential, label }) =>
+		catalogCredentialCheckable(id, credential) ? [{ id: credential, label }] : [],
+	)
+	return credentials.length === 0
+		? null
+		: { id, name: summary.name, settings: api.settings.map(setting), credentials }
+}
+
 const displayName = (name: string, account: string | null) => {
 	if (account === null) {
 		return name
