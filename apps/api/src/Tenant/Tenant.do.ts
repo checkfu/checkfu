@@ -11,7 +11,6 @@ import type {
 	AgentRecord,
 	ApiKeyRecord,
 	AuditEventRecord,
-	BudgetRecord,
 	EnvironmentRecord,
 	PageResult,
 	SessionIndexRecord,
@@ -98,8 +97,6 @@ import type {
 	TenantWorkspaceMutationResult,
 	TenantWorkspacePage,
 	TenantWorkspaceRecord,
-	UsageSettlementItem,
-	UsageSettlementOutcome,
 } from "./TenantStore.ts"
 
 const AUDIT_PRUNE_JOB_ID = "tenant:audit-retention-prune"
@@ -173,23 +170,6 @@ export type TenantObjectShape = {
 		readonly limit?: number
 		readonly cursor?: string
 	}) => Effect.Effect<PageResult<SessionIndexRecord>>
-	readonly putBudget: (input: {
-		readonly id: string
-		readonly scopeKind: BudgetRecord["scopeKind"]
-		readonly scopeResourceId: string
-		readonly metric: BudgetRecord["metric"]
-		readonly windowKind: BudgetRecord["windowKind"]
-		readonly hardLimit: number
-		readonly action: BudgetRecord["action"]
-		readonly status?: BudgetRecord["status"]
-	}) => Effect.Effect<BudgetRecord>
-	readonly isBlockedByBudget: (input: {
-		readonly agentId: string
-		readonly sessionId: string
-	}) => Effect.Effect<boolean>
-	readonly settleUsageBatch: (
-		items: ReadonlyArray<UsageSettlementItem>,
-	) => Effect.Effect<UsageSettlementOutcome>
 	readonly appendAuditEvent: (input: {
 		readonly id: string
 		readonly actor: string
@@ -1081,9 +1061,6 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().findActiveSessionByReuseKey(reuseKey)),
 				syncSessionStatus: (input) => Effect.sync(() => store().syncSessionStatus(input)),
 				listSessionsIndex: (options) => Effect.sync(() => store().listSessionsIndex(options)),
-				putBudget: (input) => Effect.sync(() => store().putBudget(input)),
-				isBlockedByBudget: (input) => Effect.sync(() => store().isBlockedByBudget(input)),
-				settleUsageBatch: (items) => Effect.sync(() => store().settleUsageBatch(items)),
 				appendAuditEvent: (input) =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.promise(async () => {
