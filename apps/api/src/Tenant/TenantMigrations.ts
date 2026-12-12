@@ -150,4 +150,19 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE UNIQUE INDEX IF NOT EXISTS vaults_active_end_user_idx ON vaults (workspace_id, end_user) WHERE status = 'active' AND end_user IS NOT NULL",
 		],
 	},
+	{
+		version: 8,
+		name: "drop_dead_v1_metadata_tables",
+		statements: [
+			"DROP TABLE IF EXISTS artifacts_meta",
+			"DROP TABLE IF EXISTS artifact_versions",
+			"DROP TABLE IF EXISTS site_access",
+			"DROP TABLE IF EXISTS vaults_meta",
+			"DROP TABLE IF EXISTS webhooks",
+			"DROP TABLE IF EXISTS files_meta",
+			"DROP TABLE IF EXISTS memory_stores_meta",
+			"DROP TABLE IF EXISTS automations_meta",
+			"DROP TABLE IF EXISTS erasure_jobs",
+		],
+	},
 ]

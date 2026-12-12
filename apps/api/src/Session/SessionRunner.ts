@@ -503,9 +503,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const nowMs = yield* Clock.currentTimeMillis
 			const tenant = tenants.forTenant(workspaceId)
 			yield* tenant
-				.syncSessionStatus({ sessionId, status, turn, syncedAt: nowMs })
-				.pipe(Effect.ignore)
-			yield* tenant
 				.recordListingRows(
 					[
 						makeSessionListingRow({
@@ -1798,14 +1795,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 						: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
 			})
 			const tenant = tenants.forTenant(input.workspace_id)
-			yield* tenant.createSessionIndex({
-				id: input.session_id,
-				agentId: input.agent_id,
-				environmentId: input.environment_id,
-				title: input.title,
-				reuseKey: input.reuse_key ?? null,
-				metadataJson: input.metadata_json,
-			})
 			yield* tenants.directory.registerSessionDirectory({
 				session_id: input.session_id,
 				workspace_id: input.workspace_id,
