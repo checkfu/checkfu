@@ -12,7 +12,6 @@ import {
 } from "@checkfu/domain/Vault"
 import { EMPTY_RESOURCE_METADATA } from "@checkfu/domain/ResourceMetadata"
 import { BEARER_SEND, credentialBinding } from "@checkfu/sdk/CredentialTarget"
-import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -29,6 +28,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import { isCatalogMcpServer } from "./CatalogMcpServers.ts"
 import { credentialAccessInVault } from "./CredentialCustody.ts"
 import type { McpPreview, McpPreviewRequest } from "./McpPreview.ts"
+import type { ApiSignIn } from "./ApiOAuthSignIn.ts"
 import { oauthEndpoint } from "./OAuthHttp.ts"
 import type { OAuthStartRequest, OAuthStartResult, OwnerOAuthStatus } from "./OAuthCalls.ts"
 
@@ -48,6 +48,7 @@ const safe = <A, E, R>(call: Effect.Effect<A, E, R>, fallback: () => A) =>
 			Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.sync(fallback),
 		),
 	)
+type SignIn = Omit<ApiSignIn, "api"> & { readonly api: ApiSignIn["api"] | null }
 const readList = Schema.decodeUnknownOption(McpListOutcome)
 const previewUnavailable = (): McpPreview => ({ status: "unavailable" })
 const schemaUnavailable = (): McpPreview => ({ status: "schema_unavailable" })
@@ -130,21 +131,55 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 				if (vault === null || vault.status !== "active") {
 					return refused("unavailable", credentialId)
 				}
-				const server = yield* Effect.try({
-					try: () => oauthEndpoint(request.server_url).href,
-					catch: () => ({ _tag: "InvalidMcpServer" as const }),
-				}).pipe(Effect.orElseSucceed(() => null))
-				if (server === null) {
+				const target = yield* "service" in request
+					? Effect.map(
+							Effect.promise(() => import("./ApiOAuthSignIn.ts")),
+							({ apiSignIn }) => apiSignIn(request.service, request.settings),
+						)
+					: Effect.try({
+							try: (): SignIn => {
+								const server = oauthEndpoint(request.server_url).href
+								return {
+									name: "",
+									auth: {
+										type: "static_secret",
+										scope: { match: "exact", targets: [server] },
+										send: BEARER_SEND,
+									},
+									api: null,
+								}
+							},
+							catch: () => ({ _tag: "InvalidMcpServer" as const }),
+						}).pipe(Effect.orElseSucceed(() => null))
+				if (target === null) {
 					return refused("invalid_server", credentialId)
 				}
+				const { auth, api } = target
+				if (api !== null && request.client === undefined) {
+					const redirect = yield* Effect.promise(async () =>
+						(await import("./OAuthAuthorization.ts")).oauthRedirect(
+							oauthEndpoint(request.origin).origin,
+							new URL(api.authorization_endpoint).origin,
+							false,
+						),
+					)
+					return { ...refused("client_required", credentialId), redirect_uri: redirect }
+				}
 				if (credentialId === null) {
-					const auth: CredentialAuth = {
-						type: "static_secret",
-						scope: { match: "exact", targets: [server] },
-						send: BEARER_SEND,
-					}
 					const key = `oauth:${request.attempt}`
-					const body = { vault_id: vaultId, server_url: server, display_name: request.display_name }
+					const body =
+						"service" in request
+							? {
+									vault_id: vaultId,
+									service: request.service,
+									settings: request.settings,
+									display_name: request.display_name,
+								}
+							: {
+									vault_id: vaultId,
+									server_url: auth.scope.targets[0],
+									display_name: request.display_name,
+								}
 					const identity = yield* createIdentity(digest, random, {
 						resource: "vault_credential",
 						key,
@@ -161,8 +196,12 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 						id,
 						workspace_id: vault.workspace_id,
 						vault_id: vaultId,
-						auth_json: encodeCredentialAuth({ type: "mcp_oauth", mcp_server_url: server }),
-						display_name: request.display_name,
+						auth_json: encodeCredentialAuth(
+							auth.scope.match === "prefix"
+								? { type: "api_oauth", scope: auth.scope, send: auth.send }
+								: { type: "mcp_oauth", mcp_server_url: auth.scope.targets[0] },
+						),
+						display_name: request.display_name ?? (target.name || null),
 						url_claim: claimId,
 						metadata_json: EMPTY_RESOURCE_METADATA,
 						max_credentials: MAX_VAULT_CREDENTIALS,
@@ -195,9 +234,10 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 				}
 				const binding = credentialBinding(decoded.value)
 				if (
-					binding.match !== "exact" ||
-					binding.targets.length !== 1 ||
-					binding.targets[0] !== server
+					binding.match !== auth.scope.match ||
+					binding.targets.length !== auth.scope.targets.length ||
+					binding.targets.some((value, index) => value !== auth.scope.targets[index]) ||
+					(api !== null && JSON.stringify(binding.send) !== JSON.stringify(auth.send))
 				) {
 					return refused("changed", id)
 				}
@@ -211,6 +251,7 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 					origin: request.origin,
 					scope: request.scope,
 					...(request.client === undefined ? {} : { client: request.client }),
+					...(api === null ? {} : { api }),
 				})
 				if (result.type !== "redirect") {
 					return { ...result, credential_id: id }

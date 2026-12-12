@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema"
 import type { OAuthClientInformationMixed } from "@modelcontextprotocol/client"
 import { oauthEndpoint, oauthFetch, oauthScopes, refreshAt } from "./OAuthHttp.ts"
 import type { OAuthProfile, OAuthTokenPair } from "./OAuthGrantStore.ts"
+import type { ApiAuthorization } from "./OAuthCalls.ts"
 
 export class OAuthClientRequired extends Schema.TaggedError<
 	OAuthClientRequired,
@@ -201,10 +202,47 @@ export const prepareOAuthAuthorization = async (settings: {
 	}
 }
 
+export const prepareApiAuthorization = async (settings: {
+	readonly target: string
+	readonly origin: string
+	readonly api: ApiAuthorization
+	readonly client?: { readonly id: string; readonly secret: string | null }
+}): Promise<PreparedOAuthAuthorization> => {
+	const origin = oauthEndpoint(settings.origin)
+	if (origin.href !== origin.origin + "/") {
+		throw new Error("The dashboard origin is invalid.")
+	}
+	const authorization = oauthEndpoint(settings.api.authorization_endpoint)
+	const endpoint = oauthEndpoint(settings.api.token_endpoint)
+	const issuer = authorization.origin
+	const redirect = await oauthRedirect(origin.origin, issuer, false)
+	const clientAuth =
+		settings.api.client_auth ?? (settings.client?.secret ? "client_secret_basic" : "none")
+	if (settings.client === undefined || (clientAuth !== "none" && settings.client.secret === null)) {
+		throw new OAuthClientRequired({ redirect })
+	}
+	return {
+		profile: {
+			server_url: oauthEndpoint(settings.target).href,
+			issuer,
+			resource: null,
+			authorization_endpoint: authorization.href,
+			token_endpoint: endpoint.href,
+			client_id: settings.client.id,
+			client_secret: clientAuth === "none" ? null : settings.client.secret,
+			client_auth: clientAuth,
+		},
+		scope: oauthScopes(settings.api.scope).join(" "),
+		issParameterSupported: false,
+		redirect,
+	}
+}
+
 export const startOAuthAuthorization = async (
 	prepared: PreparedOAuthAuthorization,
 	state: string,
 	redirect: string,
+	params: Readonly<Record<string, string>> = {},
 ) => {
 	if (redirect !== prepared.redirect) {
 		throw new Error("The authorization callback changed.")
@@ -223,7 +261,7 @@ export const startOAuthAuthorization = async (
 		prepared.profile.issuer,
 		prepared.profile.authorization_endpoint,
 	)
-	for (const [key, value] of Object.entries(options ?? {})) {
+	for (const [key, value] of Object.entries({ ...params, ...options })) {
 		if (!start.authorizationUrl.searchParams.has(key)) {
 			start.authorizationUrl.searchParams.set(key, value)
 		}

@@ -13,19 +13,37 @@ const SetupFields = {
 	scope: Text,
 	client: Schema.optionalKey(Schema.Struct({ id: Text, secret: Schema.NullOr(Text) })),
 }
+export const ApiAuthorization = Schema.Struct({
+	authorization_endpoint: Text,
+	token_endpoint: Text,
+	client_auth: Schema.NullOr(
+		Schema.Literals(["none", "client_secret_basic", "client_secret_post"]),
+	),
+	scope: Text,
+	params: Schema.Record(Schema.String, Text),
+})
+export type ApiAuthorization = typeof ApiAuthorization.Type
 export const OAuthConnectionStart = Schema.Struct({
 	...SetupFields,
 	credential: Id,
 	auth: CredentialAuth,
+	api: Schema.optionalKey(ApiAuthorization),
 })
 export type OAuthConnectionStart = typeof OAuthConnectionStart.Type
-export const OAuthStartRequest = Schema.Struct({
+const StartFields = {
 	...SetupFields,
 	vault_id: Id,
 	credential_id: Schema.NullOr(Id),
-	server_url: Text,
 	display_name: Schema.NullOr(Text),
-})
+}
+export const OAuthStartRequest = Schema.Union([
+	Schema.Struct({ ...StartFields, server_url: Text }),
+	Schema.Struct({
+		...StartFields,
+		service: Id,
+		settings: Schema.Record(Schema.String, Text),
+	}),
+])
 export type OAuthStartRequest = typeof OAuthStartRequest.Type
 const failureCodes = ["unavailable", "changed", "client_required", "reconnect", "failed"] as const
 const Failure = Schema.Literals(failureCodes)

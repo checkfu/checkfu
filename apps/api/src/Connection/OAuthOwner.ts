@@ -4,11 +4,16 @@ import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import {
 	exchangeOAuthCode,
 	OAuthClientRequired,
+	prepareApiAuthorization,
 	prepareOAuthAuthorization,
 	startOAuthAuthorization,
 } from "./OAuthAuthorization.ts"
 import { makeOAuthAuthorizations } from "./OAuthAuthorizations.ts"
-import type { OAuthConnectionStartResult, OAuthOwnerResult } from "./OAuthCalls.ts"
+import type {
+	ApiAuthorization,
+	OAuthConnectionStartResult,
+	OAuthOwnerResult,
+} from "./OAuthCalls.ts"
 import { liveGrant, makeOAuthGrantStore } from "./OAuthGrantStore.ts"
 import type { CredentialAccess } from "../Api.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
@@ -60,6 +65,7 @@ export const makeOAuthOwner = (
 			readonly origin: string
 			readonly scope: string
 			readonly client?: { readonly id: string; readonly secret: string | null }
+			readonly api?: ApiAuthorization
 		}): Promise<OAuthConnectionStartResult> => {
 			try {
 				attempts.expire()
@@ -67,12 +73,14 @@ export const makeOAuthOwner = (
 				const before = stamp(request.credential)
 				const target = binding.targets[0]
 				if (
-					binding.match !== "exact" ||
-					binding.targets.length !== 1 ||
+					(request.api === undefined
+						? binding.match !== "exact" ||
+							binding.targets.length !== 1 ||
+							binding.send.type !== "header" ||
+							binding.send.name.toLowerCase() !== BEARER_SEND.name.toLowerCase() ||
+							binding.send.value.toLowerCase() !== BEARER_SEND.value.toLowerCase()
+						: binding.match !== "prefix") ||
 					target === undefined ||
-					binding.send.type !== "header" ||
-					binding.send.name.toLowerCase() !== BEARER_SEND.name.toLowerCase() ||
-					binding.send.value.toLowerCase() !== BEARER_SEND.value.toLowerCase() ||
 					custody.ended(request.credential) ||
 					custody.locked(request.credential) ||
 					grants.read(request.credential).type === "locked" ||
@@ -80,15 +88,29 @@ export const makeOAuthOwner = (
 				) {
 					return refused("unavailable")
 				}
-				const prepared = await prepareOAuthAuthorization({
-					server: target,
-					origin: request.origin,
-					scope: request.scope,
-					fetch: options.fetch,
-					...(request.client === undefined ? {} : { client: request.client }),
-				})
+				const client = request.client === undefined ? {} : { client: request.client }
+				const prepared =
+					request.api === undefined
+						? await prepareOAuthAuthorization({
+								server: target,
+								origin: request.origin,
+								scope: request.scope,
+								fetch: options.fetch,
+								...client,
+							})
+						: await prepareApiAuthorization({
+								target,
+								origin: request.origin,
+								api: request.api,
+								...client,
+							})
 				const redirect = prepared.redirect
-				const start = await startOAuthAuthorization(prepared, request.state, redirect)
+				const start = await startOAuthAuthorization(
+					prepared,
+					request.state,
+					redirect,
+					request.api?.params,
+				)
 				if ((await options.access(request.credential)) === "ended") {
 					return refused("unavailable")
 				}

@@ -445,6 +445,62 @@ describe(
 	},
 )
 
+it("starts a catalog API sign-in with the service and its settings, and binds the attempt cookie", async () => {
+	const f = fixture()
+	const session = await f.signIn()
+	const callback = `${origin}/connections/callback/${"a".repeat(64)}`
+	f.env.OWNER_API.startMcpAuthorization = async (request: OAuthStartRequest) => {
+		f.starts.push(request)
+		const url = new URL("https://github.com/login/oauth/authorize")
+		url.searchParams.set("redirect_uri", callback)
+		return { type: "redirect", url: url.href, credential_id: "vcrd_github" }
+	}
+	const post = (fields: ReadonlyArray<readonly [string, string]>) =>
+		worker.fetch(
+			new Request(origin + "/connections/start", {
+				method: "POST",
+				headers: { origin, cookie: session },
+				body: new URLSearchParams([["vault_id", "vlt_tools"], ...fields.map(([k, v]) => [k, v])]),
+			}),
+			f.env,
+		)
+	const started = await post([
+		["service", "github"],
+		["setting.region", "eu"],
+		["client_id", "Iv1.fixture"],
+		["client_secret", "private-client-secret"],
+	])
+	expect(started.status).toBe(200)
+	expect(started.headers.get("set-cookie")).toContain("__Host-checkfu_oauth_")
+	expect(f.starts).toMatchObject([
+		{
+			vault_id: "vlt_tools",
+			service: "github",
+			settings: { region: "eu" },
+			client: { id: "Iv1.fixture", secret: "private-client-secret" },
+		},
+	])
+	expect(f.starts[0]).not.toHaveProperty("server_url")
+	for (const refused of [
+		[
+			["service", "github"],
+			["server_url", f.provider.server],
+		],
+		[["service", "GitHub"]],
+		[
+			["server_url", f.provider.server],
+			["setting.region", "eu"],
+		],
+		[
+			["service", "github"],
+			["setting.Region", "eu"],
+		],
+	] as const) {
+		expect((await post(refused)).status).toBe(400)
+	}
+	expect(f.starts).toHaveLength(1)
+})
+
 it("refuses a malformed OAuth start form before contacting the provider", async () => {
 	const f = fixture()
 	const session = await f.signIn()
