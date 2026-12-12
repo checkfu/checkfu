@@ -344,4 +344,111 @@ describe("prompt cache stability and cached-token share ratchet under workerd", 
 			`Compaction ratchet: compaction_model_calls=${compactionCalls.length}, compactions=1 (min=${baseline.compactions}), api_user_events=${userEvents.length}\n`,
 		)
 	}, 180_000)
+
+	it("enforces run stop validation, length continuation, and stream loop guards under workerd", async () => {
+		const { apiJson, createSession, listAllEvents, waitForSession } = helpers()
+		const session = await createSession()
+
+		const sendTurn = async (text: string, expectedTurn: number) => {
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage(text)] },
+			})
+			expect(sent.status).toBe(200)
+			await waitForSession(
+				session.id,
+				(current) => current.status === "idle" && current.turn === expectedTurn,
+				60_000,
+			)
+		}
+
+		// 1. Empty non-length stop is rejected before settling as final.
+		fakeOpenAI.setHandler(() => ({
+			kind: "reply",
+			text: "",
+			inputTokens: 20,
+			outputTokens: 0,
+		}))
+		await sendTurn("Return an empty stop.", 1)
+		const eventsAfterEmpty = await listAllEvents(session.id)
+		const emptyErrors = eventsAfterEmpty.filter((event) => event.type === "session.error")
+		expect(emptyErrors.length).toBeGreaterThanOrEqual(1)
+		expect(JSON.stringify(emptyErrors.at(-1))).toContain("no text, thinking, or tool calls")
+		expect(eventsAfterEmpty.filter((event) => event.type === "agent.message")).toHaveLength(0)
+
+		// 2. Empty output-limit (max_output_tokens) stop with no tool calls continues automatically.
+		let lengthCalls = 0
+		fakeOpenAI.setHandler(() => {
+			lengthCalls += 1
+			if (lengthCalls === 1) {
+				return {
+					kind: "reply",
+					text: "",
+					incomplete: "max_output_tokens",
+					inputTokens: 30,
+					outputTokens: 0,
+				}
+			}
+			return {
+				kind: "reply",
+				text: "Continued cleanly after output limit.",
+				inputTokens: 45,
+				outputTokens: 12,
+			}
+		})
+		await sendTurn("Hit max output tokens before speaking.", 2)
+		expect(lengthCalls).toBe(2)
+		const eventsAfterContinue = await listAllEvents(session.id)
+		const agentMessagesAfterContinue = eventsAfterContinue.filter(
+			(event) => event.type === "agent.message",
+		)
+		expect(agentMessagesAfterContinue).toHaveLength(1)
+		expect(JSON.stringify(agentMessagesAfterContinue[0])).toContain(
+			"Continued cleanly after output limit.",
+		)
+
+		// 3. Repetitive text stream is aborted by the stream loop guard.
+		fakeOpenAI.setHandler(() => ({
+			kind: "reply",
+			text: "Wait, let me reconsider this exact reasoning step again. ".repeat(12),
+			inputTokens: 50,
+			outputTokens: 120,
+		}))
+		await sendTurn("Enter a repetitive text loop.", 3)
+		const eventsAfterLoop = await listAllEvents(session.id)
+		const loopErrors = eventsAfterLoop.filter((event) => event.type === "session.error")
+		expect(loopErrors.length).toBeGreaterThanOrEqual(2)
+		expect(JSON.stringify(loopErrors.at(-1))).toContain("aborted after repeating itself")
+		expect(eventsAfterLoop.filter((event) => event.type === "agent.message")).toHaveLength(1)
+
+		// 4. Repetitive tool-call argument stream is exempt from loop detection.
+		let toolStep = 0
+		fakeOpenAI.setHandler(() => {
+			toolStep += 1
+			if (toolStep === 1) {
+				return {
+					kind: "tool_call",
+					name: "write",
+					arguments: {
+						path: "/workspace/repeated.json",
+						content: '{"entry":"identical_payload_record_repeated","ok":true}\n'.repeat(16),
+					},
+				}
+			}
+			return {
+				kind: "reply",
+				text: "Wrote repetitive tool arguments cleanly.",
+				inputTokens: 80,
+				outputTokens: 14,
+			}
+		})
+		await sendTurn("Write a repetitive JSON file.", 4)
+		expect(toolStep).toBe(2)
+		const eventsAfterTool = await listAllEvents(session.id)
+		const finalAgentMessages = eventsAfterTool.filter((event) => event.type === "agent.message")
+		expect(finalAgentMessages).toHaveLength(2)
+		expect(JSON.stringify(finalAgentMessages.at(-1))).toContain(
+			"Wrote repetitive tool arguments cleanly.",
+		)
+	}, 180_000)
 })
