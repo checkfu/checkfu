@@ -1,17 +1,18 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import * as Config from "effect/Config"
-import { SourceError } from "effect/ConfigProvider"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import type { ByteRange } from "../Files/ByteRange.ts"
-import { JURISDICTION_ENV, placement, storageScope } from "../Placement.ts"
+import { storageScope } from "../Placement.ts"
+import { ArtifactBucket } from "./ArtifactBucket.ts"
 import { ArtifactManifestJson } from "./ArtifactFiles.ts"
 import type { ArtifactManifest, BuiltArtifactVersion } from "./ArtifactFiles.ts"
 import type { ArtifactPurged, ArtifactReservationStale } from "./ArtifactOwnership.ts"
+
+export { ARTIFACT_BUCKET_PROPS, ArtifactBucket, artifactBucketProps } from "./ArtifactBucket.ts"
 
 export class ArtifactStoreError extends Schema.TaggedError<
 	ArtifactStoreError,
@@ -82,26 +83,6 @@ export const artifactBlobKey = (scope: string, artifactId: string, sha256: strin
 	`${artifactPrefix(scope, artifactId)}blobs/${sha256}`
 export const artifactManifestKey = (scope: string, artifactId: string, manifestHash: string) =>
 	`${artifactPrefix(scope, artifactId)}manifests/${manifestHash}.json`
-
-export const ARTIFACT_BUCKET_PROPS = { forceDestroy: true } as const
-
-export const artifactBucketProps: Config.Config<Cloudflare.R2.BucketProps> = Config.flatMap(
-	placement,
-	({ jurisdiction }): Config.Config<Cloudflare.R2.BucketProps> =>
-		jurisdiction === undefined
-			? Config.succeed(ARTIFACT_BUCKET_PROPS)
-			: jurisdiction === "fedramp-high"
-				? Config.fail(
-						new SourceError({
-							message: `${JURISDICTION_ENV}=${jurisdiction} places Durable Objects there, but R2 cannot keep artifact files in that jurisdiction. Use eu, fedramp or us, or leave it empty.`,
-						}),
-					)
-				: Config.succeed({ ...ARTIFACT_BUCKET_PROPS, jurisdiction }),
-)
-
-export const ArtifactBucket = Effect.gen(function* () {
-	return yield* Cloudflare.R2.Bucket("ArtifactBucket", yield* artifactBucketProps)
-})
 
 export const deleteUntilEmpty = <E, R>(
 	firstPage: Effect.Effect<Array<string>, E, R>,

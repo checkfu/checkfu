@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import type * as SchemaAST from "effect/SchemaAST"
 import { describe, expect, it } from "vitest"
-import { ApiCalls } from "../src/Api.ts"
+import { ApiCalls } from "../src/ApiCalls.ts"
 import { SessionHostCalls } from "../src/Harness/SessionHostCalls.ts"
 import {
 	SessionDeletionMarkerPayload,

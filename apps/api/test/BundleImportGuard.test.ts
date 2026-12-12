@@ -165,6 +165,35 @@ const collectImportGraph = (entryRelPath: string): ImportGraphResult => {
 	}
 }
 
+const collectStaticValueGraph = (entryRelPath: string) => {
+	const entryFile = path.resolve(API_SRC_ROOT, entryRelPath)
+	const visited = new Set<string>()
+	const packages = new Set<string>()
+	const queue: Array<string> = [entryFile]
+	while (queue.length > 0) {
+		const current = queue.shift()
+		if (current === undefined || visited.has(current)) {
+			continue
+		}
+		visited.add(current)
+		const source = fs.readFileSync(current, "utf8")
+		for (const specifier of extractStaticValueImportSpecifiers(source)) {
+			if (specifier.startsWith(".")) {
+				const resolved = resolveRelativeFile(current, specifier)
+				if (resolved !== null && !visited.has(resolved)) {
+					queue.push(resolved)
+				}
+			} else {
+				packages.add(specifier)
+			}
+		}
+	}
+	return {
+		visitedFiles: [...visited].map((file) => toPosixRelative(API_SRC_ROOT, file)).toSorted(),
+		packages: [...packages].toSorted(),
+	}
+}
+
 describe("Lean Worker bundle import guard", () => {
 	it("keeps TenantWorker strictly isolated from Session/Pi/Harness/Http/Workspace and heavy runtime deps", () => {
 		const graph = collectImportGraph("Tenant/TenantWorker.ts")
@@ -182,34 +211,40 @@ describe("Lean Worker bundle import guard", () => {
 	})
 
 	it("keeps SessionHostWorker entry statically isolated from SessionHostRuntime, DOs, and provider SDKs", () => {
-		const entryFile = path.resolve(API_SRC_ROOT, "Harness/SessionHostWorker.ts")
-		const visited = new Set<string>()
-		const packages = new Set<string>()
-		const queue: Array<string> = [entryFile]
-		while (queue.length > 0) {
-			const current = queue.shift()
-			if (current === undefined || visited.has(current)) {
-				continue
-			}
-			visited.add(current)
-			const source = fs.readFileSync(current, "utf8")
-			for (const specifier of extractStaticValueImportSpecifiers(source)) {
-				if (specifier.startsWith(".")) {
-					const resolved = resolveRelativeFile(current, specifier)
-					if (resolved !== null && !visited.has(resolved)) {
-						queue.push(resolved)
-					}
-				} else {
-					packages.add(specifier)
-				}
-			}
-		}
-		const visitedRel = [...visited].map((file) => toPosixRelative(API_SRC_ROOT, file)).toSorted()
-		expect(visitedRel).toEqual([
+		const graph = collectStaticValueGraph("Harness/SessionHostWorker.ts")
+		expect(graph.visitedFiles).toEqual([
 			"Compatibility.ts",
 			"Harness/SessionHost.ts",
 			"Harness/SessionHostWorker.ts",
 		])
-		expect([...packages].toSorted()).toEqual(["@alchemy.run/cloudflare", "effect/Effect"])
+		expect(graph.packages).toEqual(["@alchemy.run/cloudflare", "effect/Effect"])
+	})
+
+	it("keeps ApiWorker entry statically isolated from ApiCalls, heavy schemas, and runtime modules", () => {
+		const graph = collectStaticValueGraph("ApiWorker.ts")
+		expect(graph.visitedFiles).toEqual(["Api.ts", "ApiWorker.ts", "Compatibility.ts"])
+		expect(graph.packages).toEqual([
+			"@alchemy.run/cloudflare",
+			"effect/Effect",
+			"effect/Layer",
+			"effect/Struct",
+			"node:url",
+		])
+	})
+
+	it("keeps RepoWorker and RepoLineageDO statically isolated from ArtifactStore, ArtifactFiles, and heavy SDK/effect modules", () => {
+		const forbiddenFiles = ["Artifacts/ArtifactStore.ts", "Artifacts/ArtifactFiles.ts"]
+		const forbiddenPackages = [
+			"@checkfu/sdk/Schemas",
+			"effect/http/Mime",
+			"effect/encoding/Base64",
+			"effect/crypto/Digest",
+		]
+		for (const entry of ["Repo/RepoWorker.ts", "Repo/RepoLineage.do.ts"]) {
+			const graph = collectStaticValueGraph(entry)
+			expect(forbiddenFiles.filter((file) => graph.visitedFiles.includes(file))).toEqual([])
+			expect(forbiddenPackages.filter((pkg) => graph.packages.includes(pkg))).toEqual([])
+			expect(graph.visitedFiles).toContain("Artifacts/ArtifactBucket.ts")
+		}
 	})
 })
