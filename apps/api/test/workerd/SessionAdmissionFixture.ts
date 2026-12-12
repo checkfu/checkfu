@@ -137,11 +137,9 @@ export default SessionAdmissionTestWorker.make(
 					if (!retired || sessionId === undefined) {
 						return response
 					}
-					const metaResult = yield* Effect.result(sessions.forSession(sessionId).getMeta())
+					const snapshot = yield* sessions.forSession(sessionId).getSnapshot()
 					const stateTag =
-						metaResult._tag === "Failure" || metaResult.success.tenantId === ""
-							? "Uninitialized"
-							: "Initialized"
+						snapshot === null || snapshot.meta.tenantId === "" ? "Uninitialized" : "Initialized"
 					return HttpServerResponse.setHeaders(response, {
 						"x-checkfu-fixture-session": sessionId,
 						"x-checkfu-fixture-session-state": stateTag,
