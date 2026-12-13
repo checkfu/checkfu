@@ -616,6 +616,26 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{ group: "models", name: "list", httpMethod: "GET", path: "/v1/models" },
 			{ group: "models", name: "retrieve", httpMethod: "GET", path: "/v1/models/{model_id}" },
+			{ group: "oauth-clients", name: "create", httpMethod: "POST", path: "/v1/oauth_clients" },
+			{
+				group: "oauth-clients",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/oauth_clients/{oauth_client_id}",
+			},
+			{ group: "oauth-clients", name: "list", httpMethod: "GET", path: "/v1/oauth_clients" },
+			{
+				group: "oauth-clients",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/oauth_clients/{oauth_client_id}",
+			},
+			{
+				group: "oauth-clients",
+				name: "update",
+				httpMethod: "POST",
+				path: "/v1/oauth_clients/{oauth_client_id}",
+			},
 			{
 				group: "provider-credentials",
 				name: "create",

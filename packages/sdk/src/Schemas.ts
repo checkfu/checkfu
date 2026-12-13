@@ -2439,6 +2439,57 @@ export const ProviderCredentialDeleted = Schema.Struct({
 })
 export type ProviderCredentialDeleted = typeof ProviderCredentialDeleted.Type
 
+export const OAuthClientId = Schema.String.check(Schema.isPattern(/^oac_[0-9a-f]{32}$/u))
+export type OAuthClientId = typeof OAuthClientId.Type
+
+export const OAuthClientService = Schema.String.check(
+	Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u),
+).annotate({ description: "Catalog entry ID of the service, such as github" })
+
+export const OAuthClientSettings = Schema.Record(
+	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,79}$/u)),
+	Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+)
+	.check(Schema.isMaxProperties(16))
+	.annotate({
+		description:
+			"The catalog entry's settings the service's OAuth addresses are built from, such as host",
+	})
+
+export const OAuthClientScopes = Schema.Array(
+	Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(256),
+		Schema.isPattern(/^[!#-+\--[\]-~]+$/u),
+	),
+)
+	.check(Schema.isMaxLength(100))
+	.annotate({ description: "Scopes to request. Null requests the service's default scopes." })
+
+export const OAuthClient = Schema.Struct({
+	id: OAuthClientId,
+	type: Schema.Literal("oauth_client"),
+	service: OAuthClientService,
+	client_id: Schema.String,
+	settings: Schema.Record(Schema.String, Schema.String),
+	scopes: Schema.NullOr(Schema.Array(Schema.String)),
+	display_name: Schema.NullOr(Schema.String),
+	redirect_uri: Schema.String.annotate({
+		description:
+			"The callback address to register with the service for this client. The connect page sends end users back here.",
+	}),
+	metadata: ResourceMetadata,
+	created_at: Schema.String.annotate({ format: "date-time" }),
+	updated_at: Schema.String.annotate({ format: "date-time" }),
+}).annotate({ identifier: "OAuthClient" })
+export type OAuthClient = typeof OAuthClient.Type
+
+export const OAuthClientDeleted = Schema.Struct({
+	id: OAuthClientId,
+	type: Schema.Literal("oauth_client_deleted"),
+})
+export type OAuthClientDeleted = typeof OAuthClientDeleted.Type
+
 export const CredentialCustody = Schema.Literals(["storing", "held", "erasing", "erased"]).annotate(
 	{
 		description:

@@ -6836,6 +6836,331 @@ const modelsRetrieveCommand = CommandMake(
 	),
 )
 
+const oauthClientsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "oauth-clients create",
+	apiGroup: "oauth_clients",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "service",
+			flagName: "service",
+			wireName: "service",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "clientId",
+			flagName: "client-id",
+			wireName: "client_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "settings",
+			flagName: "settings",
+			wireName: "settings",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "scopes",
+			flagName: "scopes",
+			wireName: "scopes",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "displayName",
+			flagName: "display-name",
+			wireName: "display_name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const oauthClientsCreateCommand = CommandMake(
+	"create",
+	{
+		service: FlagString("service").pipe(
+			FlagWithDescription("Catalog entry ID of a service whose API accepts OAuth, such as github"),
+			FlagOptional,
+		),
+		clientId: FlagString("client-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("The client ID the service issued"),
+			FlagOptional,
+		),
+		settings: FlagString("settings").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"The catalog entry's settings the service's OAuth addresses are built from, such as host (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		scopes: FlagString("scopes").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field scopes (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		displayName: FlagString("display-name").pipe(
+			FlagWithDescription("Human-readable name"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the client. (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(oauthClientsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Register your app's own OAuth client for a catalog service. Connect pages then offer end users sign-in with the service, and save the tokens in their vault. A workspace holds one OAuth client per service; a second is refused with 409. The client secret is never returned. (accepts flags and/or JSON/YAML on stdin; client_secret is read only from stdin because it carries a secret)",
+	),
+)
+
+const oauthClientsDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "oauth-clients delete",
+	apiGroup: "oauth_clients",
+	apiEndpoint: "delete",
+	hasBody: false,
+	flags: [
+		{
+			propName: "oauthClientId",
+			flagName: "oauth-client-id",
+			wireName: "oauth_client_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const oauthClientsDeleteCommand = CommandMake(
+	"delete",
+	{
+		oauthClientId: FlagString("oauth-client-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("OAuth client ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(oauthClientsDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Delete an OAuth client and erase its client secret. Connect pages stop offering sign-in with its service. The ID is never reused. Sending the delete again is safe.",
+	),
+)
+
+const oauthClientsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "oauth-clients list",
+	apiGroup: "oauth_clients",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "service",
+			flagName: "service",
+			wireName: "service",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const oauthClientsListCommand = CommandMake(
+	"list",
+	{
+		service: FlagString("service").pipe(
+			FlagWithDescription("Only the client for this service"),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(oauthClientsListCommandSpec, flags),
+).pipe(CommandWithDescription("List OAuth clients, newest first. Deleted clients are left out."))
+
+const oauthClientsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "oauth-clients retrieve",
+	apiGroup: "oauth_clients",
+	apiEndpoint: "get",
+	hasBody: false,
+	flags: [
+		{
+			propName: "oauthClientId",
+			flagName: "oauth-client-id",
+			wireName: "oauth_client_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const oauthClientsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		oauthClientId: FlagString("oauth-client-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("OAuth client ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(oauthClientsRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription("Retrieve an OAuth client by ID. Its client secret is never returned."),
+)
+
+const oauthClientsUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "oauth-clients update",
+	apiGroup: "oauth_clients",
+	apiEndpoint: "update",
+	hasBody: true,
+	flags: [
+		{
+			propName: "oauthClientId",
+			flagName: "oauth-client-id",
+			wireName: "oauth_client_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "clientId",
+			flagName: "client-id",
+			wireName: "client_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "settings",
+			flagName: "settings",
+			wireName: "settings",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "scopes",
+			flagName: "scopes",
+			wireName: "scopes",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "displayName",
+			flagName: "display-name",
+			wireName: "display_name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const oauthClientsUpdateCommand = CommandMake(
+	"update",
+	{
+		oauthClientId: FlagString("oauth-client-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("OAuth client ID"),
+		),
+		clientId: FlagString("client-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Replacement client ID"),
+			FlagOptional,
+		),
+		settings: FlagString("settings").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"The catalog entry's settings the service's OAuth addresses are built from, such as host (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		scopes: FlagString("scopes").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field scopes (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		displayName: FlagString("display-name").pipe(FlagWithDescription("Updated name"), FlagOptional),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(oauthClientsUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Change an OAuth client's ID, settings, scopes, name or metadata, or rotate its client secret. The service cannot change. New sign-ins use the change; credentials already saved keep refreshing with the client they were signed in with. (accepts flags and/or JSON/YAML on stdin; client_secret is read only from stdin because it carries a secret)",
+	),
+)
+
 const providerCredentialsCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "provider-credentials create",
 	apiGroup: "provider_credentials",
@@ -10667,6 +10992,7 @@ export const buildGeneratedResourceCommands = <
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const OauthClientsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ProviderCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsBrowserExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -10703,6 +11029,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
 	readonly models?: ModelsExtras
+	readonly "oauth-clients"?: OauthClientsExtras
 	readonly "provider-credentials"?: ProviderCredentialsExtras
 	readonly sessions?: SessionsExtras
 	readonly "sessions:browser"?: SessionsBrowserExtras
@@ -10943,6 +11270,17 @@ export const buildGeneratedResourceCommands = <
 				modelsListCommand,
 				modelsRetrieveCommand,
 				...(extras?.["models"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("oauth-clients").pipe(
+			CommandWithDescription("Manage oauth-clients"),
+			CommandWithSubcommands([
+				oauthClientsCreateCommand,
+				oauthClientsDeleteCommand,
+				oauthClientsListCommand,
+				oauthClientsRetrieveCommand,
+				oauthClientsUpdateCommand,
+				...(extras?.["oauth-clients"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("provider-credentials").pipe(

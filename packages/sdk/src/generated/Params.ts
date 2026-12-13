@@ -186,6 +186,12 @@ export type MemoryStoreMemoriesUpdateParams = {
 } & RequestBody<"memory_stores", "updateMemory">
 /** Parameters for `models.list`. */
 export type ModelListParams = RelaxOptionalProps<EndpointQuery<"models", "list">>
+/** Parameters for `oauthClients.create`. */
+export type OauthClientCreateParams = RequestBody<"oauth_clients", "create">
+/** Parameters for `oauthClients.list`. */
+export type OauthClientListParams = RelaxOptionalProps<EndpointQuery<"oauth_clients", "list">>
+/** Parameters for `oauthClients.update`. */
+export type OauthClientUpdateParams = RequestBody<"oauth_clients", "update">
 /** Parameters for `providerCredentials.create`. */
 export type ProviderCredentialCreateParams = RequestBody<"provider_credentials", "create">
 /** Parameters for `providerCredentials.list`. */
@@ -366,6 +372,9 @@ export interface ParamsByOperation {
 	readonly "memoryStores.memories.list": MemoryStoreMemoriesListParams
 	readonly "memoryStores.memories.update": MemoryStoreMemoriesUpdateParams
 	readonly "models.list": ModelListParams
+	readonly "oauthClients.create": OauthClientCreateParams
+	readonly "oauthClients.list": OauthClientListParams
+	readonly "oauthClients.update": OauthClientUpdateParams
 	readonly "providerCredentials.create": ProviderCredentialCreateParams
 	readonly "providerCredentials.list": ProviderCredentialListParams
 	readonly "providerCredentials.update": ProviderCredentialUpdateParams

@@ -11,6 +11,9 @@ import {
 } from "./ProviderCredentialRegistry.ts"
 import type { StoredProviderDefinition } from "./ProviderCredentialRegistry.ts"
 import { makeProviderCredentials } from "./ProviderCredentials.ts"
+import { OAUTH_CLIENT_REGISTRY } from "./OAuthClientRegistry.ts"
+import type { ConnectSignIn, OAuthClientChange, OAuthClientInput } from "./OAuthClientRegistry.ts"
+import { makeConnectSignIns, makeOAuthClients } from "./OAuthClients.ts"
 import type { ProviderCredentialChange } from "./ProviderCredentials.ts"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -51,6 +54,7 @@ import { supplyOAuthGrant, suppliedOAuthSummary } from "./SuppliedOAuth.ts"
 import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
 import type {
 	CredentialAuth,
+	OAuthClientId,
 	ProviderCredentialProvider,
 	ResourceMetadata,
 	WorkspaceId,
@@ -119,6 +123,19 @@ export const rewrapPlaintextProviderCredentials = (
 		const flat: CustodySql = { exec: sql.exec, transaction: (run) => run() }
 		const store = makeProviderCredentials(flat, fetch, Date.now, encryption)
 		return store.rewrap("seal")
+	})
+}
+
+export const rewrapPlaintextOAuthClients = (
+	sql: CustodySql,
+	encryption: CustodyEncryption,
+): CustodyRewrapResult => {
+	if (!canSealCustody(encryption.cipher)) {
+		return { updated: 0, skipped: 0, locked: 0 }
+	}
+	return sql.transaction(() => {
+		const flat: CustodySql = { exec: sql.exec, transaction: (run) => run() }
+		return makeOAuthClients(flat, Date.now, encryption).rewrap("seal")
 	})
 }
 
@@ -326,6 +343,34 @@ const makeConnection = connectionInit.pipe(
 			}
 			return openProviders()
 		}
+		let oauthClientStore: ReturnType<typeof makeOAuthClients> | undefined
+		let oauthClientsRewrapped = false
+		const openOAuthClients = () => {
+			if (state.raw.id.name !== OAUTH_CLIENT_REGISTRY) {
+				throw new Error("OAuth clients require their own connection object.")
+			}
+			return (oauthClientStore ??= makeOAuthClients(sql, Date.now, encryption()))
+		}
+		const oauthClients = () => {
+			const store = openOAuthClients()
+			if (!oauthClientsRewrapped) {
+				rewrapPlaintextOAuthClients(sql, encryption())
+				oauthClientsRewrapped = true
+			}
+			return store
+		}
+		let signInsMade: ReturnType<typeof makeConnectSignIns> | undefined
+		const signIns = () => {
+			const name = state.raw.id.name
+			if (
+				name === undefined ||
+				name === OAUTH_CLIENT_REGISTRY ||
+				name === PROVIDER_CREDENTIAL_REGISTRY
+			) {
+				throw new Error("Connect sign-ins belong to a vault's connection object.")
+			}
+			return (signInsMade ??= makeConnectSignIns(sql, Date.now, encryption()))
+		}
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 			runAttemptExpiryAlarm(attempts(), storage)
 		return Effect.succeed({
@@ -408,6 +453,29 @@ const makeConnection = connectionInit.pipe(
 					})
 					return read.ok ? { status: 200, text: read.body } : { status: 502, text: "" }
 				}),
+			listOAuthClients: (
+				workspaceId: WorkspaceId,
+				cursor: string | null,
+				limit: number,
+				service: string | null,
+			) => Effect.sync(() => oauthClients().list(workspaceId, cursor, limit, service)),
+			getOAuthClient: (workspaceId: WorkspaceId, id: OAuthClientId) =>
+				Effect.sync(() => oauthClients().get(workspaceId, id)),
+			createOAuthClient: (
+				workspaceId: WorkspaceId,
+				id: OAuthClientId,
+				input: OAuthClientInput,
+				fingerprint: string | null,
+			) => Effect.sync(() => oauthClients().create(workspaceId, id, input, fingerprint)),
+			updateOAuthClient: (workspaceId: WorkspaceId, id: OAuthClientId, change: OAuthClientChange) =>
+				Effect.sync(() => oauthClients().update(workspaceId, id, change)),
+			deleteOAuthClient: (workspaceId: WorkspaceId, id: OAuthClientId) =>
+				Effect.sync(() => oauthClients().remove(workspaceId, id)),
+			oauthClientForService: (workspaceId: WorkspaceId, service: string) =>
+				Effect.sync(() => oauthClients().forService(workspaceId, service)),
+			beginConnectSignIn: (attempt: ConnectSignIn) => Effect.sync(() => signIns().begin(attempt)),
+			takeConnectSignIn: (id: string, nonce: string) =>
+				Effect.sync(() => signIns().take(id, nonce)),
 			startMcpAuthorization: (request: OAuthConnectionStart) =>
 				Effect.promise(() => owner().begin(request)),
 			stageMcpAuthorization: (
@@ -437,6 +505,13 @@ const makeConnection = connectionInit.pipe(
 						const result = openProviders().rewrap(direction)
 						if (direction !== "open") {
 							providersRewrapped = true
+						}
+						return result
+					}
+					if (state.raw.id.name === OAUTH_CLIENT_REGISTRY) {
+						const result = openOAuthClients().rewrap(direction)
+						if (direction !== "open") {
+							oauthClientsRewrapped = true
 						}
 						return result
 					}

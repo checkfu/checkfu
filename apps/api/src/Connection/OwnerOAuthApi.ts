@@ -48,7 +48,7 @@ const safe = <A, E, R>(call: Effect.Effect<A, E, R>, fallback: () => A) =>
 			Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.sync(fallback),
 		),
 	)
-type SignIn = Omit<ApiSignIn, "api"> & { readonly api: ApiSignIn["api"] | null }
+type SignIn = Pick<ApiSignIn, "name" | "auth"> & { readonly api: ApiSignIn["api"] | null }
 const readList = Schema.decodeUnknownOption(McpListOutcome)
 const previewUnavailable = (): McpPreview => ({ status: "unavailable" })
 const schemaUnavailable = (): McpPreview => ({ status: "schema_unavailable" })
@@ -134,7 +134,10 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 				const target = yield* "service" in request
 					? Effect.map(
 							Effect.promise(() => import("./ApiOAuthSignIn.ts")),
-							({ apiSignIn }) => apiSignIn(request.service, request.settings),
+							({ apiSignIn }) => {
+								const signIn = apiSignIn(request.service, request.settings)
+								return signIn === null || signIn.separator !== " " ? null : signIn
+							},
 						)
 					: Effect.try({
 							try: (): SignIn => {

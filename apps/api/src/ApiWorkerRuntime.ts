@@ -39,6 +39,7 @@ import {
 	requireCredentialReconnect,
 } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
+import { OAuthClientRegistry } from "./Connection/OAuthClientRegistry.ts"
 import { VaultCustodySettlerLive } from "./Connection/VaultCustodySettler.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
 import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
@@ -121,6 +122,11 @@ const FileStoreLive = FileStoreR2.pipe(
 
 const ProviderCredentialRegistryLive = Layer.effect(
 	ProviderCredentialRegistry,
+	Cloudflare.Workers.bindWorker(SessionHostWorker),
+)
+
+const OAuthClientRegistryLive = Layer.effect(
+	OAuthClientRegistry,
 	Cloudflare.Workers.bindWorker(SessionHostWorker),
 )
 
@@ -442,6 +448,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	ModelImageSupportLive,
 	OpenApiImporterLive,
 	ProviderCredentialRegistryLive,
+	OAuthClientRegistryLive,
 	CloudflareDecisionGatewayLive,
 	AutomationToolCatalogLive,
 	WorkflowCodeLive,

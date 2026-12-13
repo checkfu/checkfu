@@ -18,6 +18,7 @@ import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOut
 import { HeldSecret, PutMode, PutOutcome } from "../Connection/SecretCustody.ts"
 import { SuppliedOAuthGrant, SuppliedOAuthSummary } from "../Connection/SuppliedOAuth.ts"
 import { ProviderCredentialCalls } from "../Connection/ProviderCredentialRegistry.ts"
+import { OAuthClientCalls } from "../Connection/OAuthClientRegistry.ts"
 import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
 import { OpenApiImportOptions, OpenApiImportOutcome } from "@checkfu/pi/openapi"
@@ -30,6 +31,7 @@ const PutSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, Pu
 export const SessionHostCalls = {
 	...OAuthHarnessCalls,
 	...ProviderCredentialCalls,
+	...OAuthClientCalls,
 	...CloudflareDecisionCalls,
 	dispatchWorkflowModel: {
 		args: Schema.Tuple([WorkspaceId, ProviderCredentialId, Schema.String]),

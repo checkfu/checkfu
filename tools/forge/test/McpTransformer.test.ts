@@ -114,6 +114,7 @@ describe("MCP tool projection", () => {
 			"inbound_bindings_revokeMcpEventSubscription",
 			"memoryStores_archiveMemoryStore",
 			"memoryStores_deleteMemoryStore",
+			"oauthClients_deleteOAuthClient",
 			"providerCredentials_deleteProviderCredential",
 			"sessions_archiveSession",
 			"sessions_deleteSession",
