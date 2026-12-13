@@ -176,6 +176,7 @@ jobs:
       # 95th percentile passes two thirds of its step limit. A leg whose 95th percentile passes 20
       # minutes is split. Last set 2026-12-11: pi-session ran 25 minutes, of which WorkflowTools took
       # 13, so it has its own leg; harness-automations ran 21, and its recipe files moved out.
+      # 2026-12-13: rest passed its 22 minutes with four new files, so crash-recovery has its own leg.
       matrix:
         leg:
           - name: self-hosted
@@ -228,6 +229,10 @@ jobs:
           - name: harness-connections
             group: harness-connections
             mode: --full
+          - name: crash-recovery
+            group: crash-recovery
+            mode: --full
+            timeout: 16
           - name: rest
             group: workerd-rest
             mode: --full
