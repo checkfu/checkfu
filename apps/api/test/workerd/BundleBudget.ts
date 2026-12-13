@@ -248,6 +248,8 @@ export const WORKER_LIMITS = {
 	baselineByteGrowthRatio: 1.1,
 	baselineCpuGrowthRatio: 2.5,
 	baselineCpuHeadroomMs: 120,
+	baseCpuGrowthRatio: 1.5,
+	baseCpuHeadroomMs: 40,
 } as const
 
 export const maxAllowedStartupCpuMs = (baselineCpuMs: number): number =>
@@ -333,6 +335,47 @@ export const evaluateWorkerBudget = (
 	if (measured.totalBytes > maxTotalBytes) {
 		violations.push(
 			`${worker}: totalBytes ${measured.totalBytes} regressed past baseline budget ${maxTotalBytes} (baseline ${baseline.total_bytes}).`,
+		)
+	}
+	return violations
+}
+
+/** Start-up CPU a Worker may use over the base commit's bundle measured on the same runner. */
+export const maxStartupCpuOverBaseMs = (baseCpuMs: number): number =>
+	Math.max(
+		Math.ceil(baseCpuMs * WORKER_LIMITS.baseCpuGrowthRatio),
+		Math.ceil(baseCpuMs + WORKER_LIMITS.baseCpuHeadroomMs),
+	)
+
+/**
+ * Compares a Worker's bundle with the base commit's, measured on the same runner. Runner noise
+ * cancels out, so start-up CPU is held far tighter than against the committed baseline.
+ */
+export const evaluateAgainstBase = (
+	worker: string,
+	measured: BundleMeasurement,
+	base: WorkerBaselineMetric | undefined,
+): Array<string> => {
+	if (base === undefined) {
+		return []
+	}
+	const violations: Array<string> = []
+	const maxCpuMs = maxStartupCpuOverBaseMs(base.startup_cpu_ms)
+	if (measured.startupCpuMs > maxCpuMs) {
+		violations.push(
+			`${worker}: startupCpuMs ${measured.startupCpuMs.toFixed(1)}ms regressed past ${maxCpuMs}ms (the base commit's bundle took ${base.startup_cpu_ms}ms on this runner).\n${describeEager(worker, measured)}`,
+		)
+	}
+	const maxEagerBytes = Math.ceil(base.eager_bytes * WORKER_LIMITS.baselineByteGrowthRatio)
+	if (measured.eagerBytes > maxEagerBytes) {
+		violations.push(
+			`${worker}: eagerBytes ${measured.eagerBytes} grew past ${maxEagerBytes} (the base commit's bundle loads ${base.eager_bytes}).\n${describeEager(worker, measured)}`,
+		)
+	}
+	const maxTotalBytes = Math.ceil(base.total_bytes * WORKER_LIMITS.baselineByteGrowthRatio)
+	if (measured.totalBytes > maxTotalBytes) {
+		violations.push(
+			`${worker}: totalBytes ${measured.totalBytes} grew past ${maxTotalBytes} (the base commit's bundle is ${base.total_bytes}).`,
 		)
 	}
 	return violations
