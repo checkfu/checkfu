@@ -7778,15 +7778,16 @@ const ConnectPages = HttpApiGroup.make("connect_pages").add(
 		.annotate(OpenApi.Override, {
 			"x-forge-skip": true,
 			description:
-				"Checks the submitted key with the service, then saves it into the link's vault. The token in the path is the only authorization.",
+				"Checks the submitted key with the service, then saves it into the link's vault. With intent=sign_in, starts the service's OAuth sign-in with the workspace's OAuth client for it instead. The token in the path is the only authorization.",
 			requestBody: {
 				required: true,
-				description: "The page's form, up to 16,384 bytes. Each setting is sent as setting.<id>.",
+				description:
+					"The page's form, up to 16,384 bytes. Each setting is sent as setting.<id>. A sign-in form sends only service and intent=sign_in.",
 				content: {
 					"application/x-www-form-urlencoded": {
 						schema: {
 							type: "object",
-							required: ["service", "credential", "token"],
+							required: ["service"],
 							additionalProperties: { type: "string" },
 						},
 					},
@@ -7794,11 +7795,37 @@ const ConnectPages = HttpApiGroup.make("connect_pages").add(
 			},
 			responses: {
 				200: connectHtml("The key was saved and the link has no return_url."),
-				303: { description: "The key was saved. Location is return_url with status and service." },
+				303: {
+					description:
+						"The key was saved, and Location is return_url with status and service. For a sign-in, Location is the service's authorization endpoint.",
+				},
 				400: connectHtml("The service refused the key. The form is shown again."),
 				...connectRefusals,
 				413: connectHtml("The form exceeds 16,384 bytes."),
 				415: connectHtml("The body is not a URL-encoded form."),
+			},
+		}),
+	HttpApiEndpoint.get("callback", "/connect/callback/:issuer", {
+		params: Schema.Struct({ issuer: Schema.String }),
+		success: Schema.String.pipe(HttpApiSchema.asText()),
+	})
+		.annotate(OpenApi.Summary, "Finish a connect page sign-in")
+		.annotate(OpenApi.Override, {
+			"x-forge-skip": true,
+			description:
+				"Where a service sends the end user back after OAuth sign-in. The path names the authorization server. The signed state, bound to the connect link, its vault, the service and a single-use attempt, is the only authorization. The code is exchanged with the OAuth client's secret and the tokens are saved in the link's vault as an api_oauth credential.",
+			responses: {
+				200: connectHtml("The credential was saved and the link has no return_url."),
+				303: {
+					description: "The credential was saved. Location is return_url with status and service.",
+				},
+				400: connectHtml(
+					"The state is forged or was already used, the attempt expired, or the service returned an error.",
+				),
+				410: connectHtml(
+					"The link has expired, its vault no longer accepts credentials, or the OAuth client changed.",
+				),
+				502: connectHtml("The service did not issue tokens."),
 			},
 		}),
 )

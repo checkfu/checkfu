@@ -1,35 +1,90 @@
+import type { VaultId } from "@checkfu/domain/Vault"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { connectSigningSecret, readConnectToken } from "../Connection/ConnectToken.ts"
+import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { CheckfuApi, CreateCatalogCredentialBody, statusOf } from "./Api.ts"
+import { CheckfuApi, CreateCatalogCredentialBody, CreateCredentialBody, statusOf } from "./Api.ts"
 import { CONNECT_PAGE_STYLE, formPage, messagePage, servicesPage } from "./ConnectPage.ts"
 import { handled } from "./HttpHelpers.ts"
-import { CredentialCreator } from "./VaultsHandlers.ts"
+import { connectCallbackUrl } from "./OAuthClientsHandlers.ts"
+import { CatalogCredentialNetwork, CredentialCreator } from "./VaultsHandlers.ts"
 
 const loadCatalog = Effect.promise(() => import("../Connection/Catalog.ts"))
+const loadSignIn = Effect.promise(async () => {
+	const [{ apiSignIn }, connect] = await Promise.all([
+		import("../Connection/ApiOAuthSignIn.ts"),
+		import("../Connection/ConnectSignIn.ts"),
+	])
+	return { apiSignIn, connect }
+})
 
 const MAX_CONNECT_FORM_BYTES = 16 * 1024
+const MAX_CALLBACK_VALUE_LENGTH = 8192
 const decodeCredentialBody = Schema.decodeUnknownOption(
 	Schema.toCodecJson(CreateCatalogCredentialBody),
+)
+const decodeOAuthCredentialBody = Schema.decodeUnknownOption(
+	Schema.toCodecJson(CreateCredentialBody),
 )
 const unavailable = messagePage("Link not available", "This link is not valid or has expired.")
 const notAccepted = messagePage("Form not accepted", "Send the form from this page.")
 const noService = messagePage("Service not available", "This link cannot connect that service.")
+const noSignIn = messagePage("Sign-in not available", "This link cannot sign in to that service.")
+const signInRefused = messagePage(
+	"Sign-in not accepted",
+	"This sign-in is not valid, was already used, or has expired. Start again from the link.",
+)
+const signInChanged = messagePage(
+	"Sign-in not available",
+	"This sign-in can no longer finish. Start again from the link.",
+)
+const signInDenied = messagePage(
+	"Not connected",
+	"The service did not finish the sign-in. Start again from the link.",
+)
+
+const noStore = { "referrer-policy": "no-referrer", "cache-control": "no-store" }
+const seeOther = (location: string) =>
+	HttpServerResponse.empty({ status: 303, headers: { location, ...noStore } })
+
+const connected = (returnUrl: string, service: string) => {
+	const target = new URL(returnUrl)
+	target.searchParams.set("status", "connected")
+	target.searchParams.set("service", service)
+	return seeOther(target.href)
+}
+
+// One value of a callback parameter: null when absent, undefined when repeated or too long.
+const single = (params: URLSearchParams, name: string) => {
+	const values = params.getAll(name)
+	if (values.length === 0) {
+		return null
+	}
+	const [value] = values
+	return values.length === 1 && value !== undefined && value.length <= MAX_CALLBACK_VALUE_LENGTH
+		? value
+		: undefined
+}
 
 export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const signingSecret = yield* connectSigningSecret
 		const credentials = yield* CredentialCreator
+		const registry = yield* OAuthClientRegistry
+		const network = yield* CatalogCredentialNetwork
 		const styleHash = Base64.encode(
 			new Uint8Array(
 				yield* Effect.promise(() =>
@@ -37,19 +92,35 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				),
 			),
 		)
-		const page = (status: number, body: string, returnUrl: string | null = null) =>
-			HttpServerResponse.text(body, {
+		const page = (status: number, body: string, formTargets: ReadonlyArray<string | null> = []) => {
+			const origins = new Set(
+				formTargets.flatMap((url) => (url === null ? [] : [new URL(url).origin])),
+			)
+			return HttpServerResponse.text(body, {
 				status,
 				contentType: "text/html; charset=utf-8",
 				headers: {
-					"content-security-policy": `default-src 'none'; style-src 'sha256-${styleHash}'; form-action 'self'${
-						returnUrl === null ? "" : ` ${new URL(returnUrl).origin}`
-					}; frame-ancestors 'none'; base-uri 'none'`,
-					"referrer-policy": "no-referrer",
-					"cache-control": "no-store",
+					"content-security-policy": `default-src 'none'; style-src 'sha256-${styleHash}'; form-action 'self'${[
+						...origins,
+					]
+						.map((origin) => ` ${origin}`)
+						.join("")}; frame-ancestors 'none'; base-uri 'none'`,
 					"x-content-type-options": "nosniff",
+					...noStore,
 				},
 			})
+		}
+
+		const activeVault = Effect.fnUntraced(function* (workspaceId: WorkspaceId, vaultId: string) {
+			const workspace =
+				workspaceId === DEFAULT_WORKSPACE_ID
+					? "active"
+					: (yield* tenants.directory.getWorkspace(workspaceId))?.status
+			const vault = yield* tenants.forTenant(workspaceId).getVault(vaultId)
+			return (
+				workspace === "active" && vault?.status === "active" && vault.workspace_id === workspaceId
+			)
+		})
 
 		const opened = Effect.fnUntraced(function* (token: string) {
 			const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
@@ -58,15 +129,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			if (claims === null || claims === "expired") {
 				return page(claims === null ? 401 : 410, unavailable)
 			}
-			const workspace =
-				claims.workspace_id === DEFAULT_WORKSPACE_ID
-					? "active"
-					: (yield* tenants.directory.getWorkspace(claims.workspace_id))?.status
-			if (workspace !== "active") {
-				return page(410, unavailable)
-			}
-			const vault = yield* tenants.forTenant(claims.workspace_id).getVault(claims.vault_id)
-			if (vault?.status !== "active" || vault.workspace_id !== claims.workspace_id) {
+			if (!(yield* activeVault(claims.workspace_id, claims.vault_id))) {
 				return page(410, unavailable)
 			}
 			const { connectableServices } = yield* loadCatalog
@@ -76,6 +139,204 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 					? connectableServices()
 					: connectableServices().filter(({ id }) => services.includes(id))
 			return { ...claims, offered, service: (id: string) => offered.find((s) => s.id === id) }
+		})
+
+		const offeredSignIn = Effect.fnUntraced(function* (workspaceId: WorkspaceId, service: string) {
+			if (registry === null) {
+				return null
+			}
+			const client = (yield* registry.listOAuthClients(workspaceId, null, 1, service)).data[0]
+			if (client === undefined) {
+				return null
+			}
+			const { apiSignIn } = yield* loadSignIn
+			return apiSignIn(service, client.settings)?.api.authorization_endpoint ?? null
+		})
+
+		const requestUrl = Effect.gen(function* () {
+			const request = yield* HttpServerRequest.HttpServerRequest
+			return URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+		})
+
+		const startSignIn = Effect.fnUntraced(function* (
+			token: string,
+			session: {
+				readonly workspace_id: WorkspaceId
+				readonly vault_id: VaultId
+				readonly return_url: string | null
+				readonly exp: number
+			},
+			service: string,
+		) {
+			const found =
+				registry === null
+					? null
+					: yield* registry.oauthClientForService(session.workspace_id, service)
+			const { apiSignIn, connect } = yield* loadSignIn
+			const signIn = found === null ? null : apiSignIn(service, found.client.settings)
+			const url = yield* requestUrl
+			if (registry === null || found === null || signIn === null || url === null) {
+				return page(404, noSignIn)
+			}
+			const now = yield* Clock.currentTimeMillis
+			const redirect_uri = yield* connectCallbackUrl(url.origin, signIn.api.authorization_endpoint)
+			const fresh = yield* Effect.promise(() => connect.newConnectSignIn())
+			const tokenHash = yield* Effect.promise(() => connect.connectTokenHash(token))
+			const connectExpiresAt = session.exp * 1000
+			const begun = yield* registry.beginConnectSignIn(session.vault_id, {
+				id: fresh.attempt,
+				nonce: fresh.nonce,
+				verifier: fresh.verifier,
+				workspace_id: session.workspace_id,
+				service,
+				oauth_client_id: found.client.id,
+				token_hash: tokenHash,
+				return_url: session.return_url,
+				redirect_uri,
+				connect_expires_at: connectExpiresAt,
+				expires_at: Math.min(now + connect.CONNECT_SIGN_IN_TTL_MS, connectExpiresAt),
+			})
+			if (!begun) {
+				return page(429, signInChanged)
+			}
+			const secret = yield* signingSecret()
+			const state = yield* Effect.promise(() =>
+				connect.signConnectState(
+					{
+						attempt: fresh.attempt,
+						vault_id: session.vault_id,
+						service,
+						nonce: fresh.nonce,
+						token: tokenHash,
+						exp: session.exp,
+					},
+					secret,
+				),
+			)
+			return seeOther(
+				connect.connectAuthorizationUrl(signIn, {
+					client_id: found.client.client_id,
+					scopes: found.client.scopes,
+					redirect_uri,
+					state,
+					challenge: fresh.challenge,
+				}).href,
+			)
+		})
+
+		const finishSignIn = Effect.fnUntraced(function* (url: URL) {
+			const query = url.searchParams
+			const stateText = single(query, "state")
+			const code = single(query, "code")
+			const denial = single(query, "error")
+			if (
+				typeof stateText !== "string" ||
+				code === undefined ||
+				denial === undefined ||
+				(code === null) === (denial === null)
+			) {
+				return page(400, signInRefused)
+			}
+			const { apiSignIn, connect } = yield* loadSignIn
+			const secret = yield* signingSecret()
+			const state = yield* Effect.promise(() => connect.readConnectState(stateText, secret))
+			if (state === null || registry === null) {
+				return page(400, signInRefused)
+			}
+			const now = yield* Clock.currentTimeMillis
+			if (state.exp * 1000 <= now) {
+				return page(410, unavailable)
+			}
+			const attempt = yield* registry.takeConnectSignIn(state.vault_id, state.attempt, state.nonce)
+			if (
+				attempt === null ||
+				attempt.token_hash !== state.token ||
+				attempt.service !== state.service ||
+				attempt.redirect_uri !== `${url.origin}${url.pathname}`
+			) {
+				return page(400, signInRefused)
+			}
+			if (denial !== null) {
+				return page(400, signInDenied)
+			}
+			if (!(yield* activeVault(attempt.workspace_id, state.vault_id))) {
+				return page(410, unavailable)
+			}
+			const found = yield* registry.oauthClientForService(attempt.workspace_id, attempt.service)
+			const signIn = found === null ? null : apiSignIn(attempt.service, found.client.settings)
+			if (
+				found === null ||
+				signIn === null ||
+				found.client.id !== attempt.oauth_client_id ||
+				(yield* connectCallbackUrl(url.origin, signIn.api.authorization_endpoint)) !==
+					attempt.redirect_uri
+			) {
+				return page(410, signInChanged)
+			}
+			const tokens = yield* Effect.tryPromise({
+				try: () =>
+					connect.exchangeConnectCode(
+						signIn,
+						{
+							client_id: found.client.client_id,
+							client_secret: found.client_secret,
+							code: code ?? "",
+							verifier: attempt.verifier,
+							redirect_uri: attempt.redirect_uri,
+						},
+						{ fetch: network, now: () => now },
+					),
+				catch: () => "exchange_failed" as const,
+			}).pipe(Effect.option)
+			if (Option.isNone(tokens)) {
+				return page(502, signInDenied)
+			}
+			const { access_token, refresh_token, expires_at } = tokens.value
+			const auth = connect.connectClientAuth(signIn, found.client_secret)
+			const body = decodeOAuthCredentialBody({
+				display_name: signIn.name,
+				auth: {
+					type: "api_oauth",
+					scope: signIn.auth.scope,
+					send: signIn.auth.send,
+					access_token,
+					expires_at:
+						expires_at === null ? null : DateTime.formatIso(DateTime.makeUnsafe(expires_at)),
+					refresh:
+						refresh_token === null
+							? null
+							: {
+									refresh_token,
+									token_endpoint: signIn.api.token_endpoint,
+									client_id: found.client.client_id,
+									client_secret: auth === "none" ? null : found.client_secret,
+									token_endpoint_auth: auth,
+								},
+				},
+			})
+			if (Option.isNone(body)) {
+				return page(502, signInDenied)
+			}
+			const failure = yield* credentials
+				.create(attempt.workspace_id, state.vault_id, body.value)
+				.pipe(
+					handled,
+					Effect.as(null),
+					Effect.catch((error) => Effect.succeed(error)),
+				)
+			if (failure !== null) {
+				return page(
+					statusOf(failure),
+					messagePage(
+						"Not connected",
+						"The sign-in could not be saved. Start again from the link.",
+					),
+				)
+			}
+			const name = signIn.name
+			return attempt.return_url === null
+				? page(200, messagePage("Connected", `${name} is connected. You can close this page.`))
+				: connected(attempt.return_url, attempt.service)
 		})
 
 		return handlers
@@ -91,9 +352,14 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 						return page(200, servicesPage(session.offered))
 					}
 					const service = session.service(id)
-					return service === undefined
-						? page(404, noService)
-						: page(200, formPage(service, {}), session.return_url)
+					if (service === undefined) {
+						return page(404, noService)
+					}
+					const authorization = yield* offeredSignIn(session.workspace_id, service.id)
+					return page(200, formPage(service, {}, undefined, authorization !== null), [
+						session.return_url,
+						authorization,
+					])
 				}),
 			)
 			.handleRaw("submit", ({ params, request }) =>
@@ -122,14 +388,21 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 					if (service === undefined) {
 						return page(404, noService)
 					}
+					if (form.get("intent") === "sign_in") {
+						return yield* startSignIn(params.token, session, service.id)
+					}
 					const values = Object.fromEntries(
 						service.settings.flatMap(({ id }) => {
 							const value = form.get(`setting.${id}`)?.trim() ?? ""
 							return value === "" ? [] : [[id, value] as const]
 						}),
 					)
+					const authorization = yield* offeredSignIn(session.workspace_id, service.id)
 					const again = (status: number, message: string) =>
-						page(status, formPage(service, values, message), session.return_url)
+						page(status, formPage(service, values, message, authorization !== null), [
+							session.return_url,
+							authorization,
+						])
 					const credential = form.get("credential") ?? ""
 					const body = decodeCredentialBody({
 						service: service.id,
@@ -160,17 +433,13 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 							messagePage("Connected", `${service.name} is connected. You can close this page.`),
 						)
 					}
-					const target = new URL(session.return_url)
-					target.searchParams.set("status", "connected")
-					target.searchParams.set("service", service.id)
-					return HttpServerResponse.empty({
-						status: 303,
-						headers: {
-							location: target.href,
-							"referrer-policy": "no-referrer",
-							"cache-control": "no-store",
-						},
-					})
+					return connected(session.return_url, service.id)
+				}),
+			)
+			.handleRaw("callback", () =>
+				Effect.gen(function* () {
+					const url = yield* requestUrl
+					return url === null ? page(400, signInRefused) : yield* finishSignIn(url)
 				}),
 			)
 	}),

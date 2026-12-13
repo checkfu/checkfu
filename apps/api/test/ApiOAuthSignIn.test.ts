@@ -2,6 +2,7 @@ import github from "@checkfu/integrations/services/github"
 import { fakeService } from "@checkfu/integrations/testing"
 import { afterEach, describe, expect, it } from "vitest"
 import { apiSignIn } from "../src/Connection/ApiOAuthSignIn.ts"
+import { connectAuthorizationUrl } from "../src/Connection/ConnectSignIn.ts"
 import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.ts"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
@@ -123,7 +124,17 @@ describe("API sign-in for a catalog service", () => {
 		})
 		expect(apiSignIn("no-such-service", {})).toBeNull()
 		expect(apiSignIn("gitlab", {})).toBeNull()
-		expect(apiSignIn("slack", {})).toMatchObject({ separator: "," })
+		const slack = apiSignIn("slack", {})
+		expect(slack).toMatchObject({ separator: "," })
+		const url = connectAuthorizationUrl(slack!, {
+			client_id: "client",
+			scopes: ["chat:write", "channels:read"],
+			redirect_uri: "https://api.example/connect/callback/key",
+			state: "state",
+			challenge: "challenge",
+		})
+		expect(url.searchParams.get("scope")).toBe("chat:write,channels:read")
+		expect(url.searchParams.get("state")).toBe("state")
 	})
 
 	it("signs in with PKCE and state, stores the tokens and sends them to the API, then refreshes", async () => {

@@ -479,6 +479,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 			"GET /health",
 			"GET /connect/{token}",
 			"POST /connect/{token}",
+			"GET /connect/callback/{issuer}",
 			"GET /v1/incoming/{binding_id}",
 			"POST /v1/incoming/{binding_id}",
 			"POST /v1/incoming/{binding_id}/{kind}/{nonce}",
@@ -781,6 +782,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						>
 					}>()
 					expect(Object.keys(spec.paths).toSorted()).toEqual([
+						"/connect/callback/{issuer}",
 						"/connect/{token}",
 						"/health",
 						"/v1/agents",
