@@ -94,6 +94,7 @@ While paused, these return `409` with the code [`workspace_paused`](/reference/e
 
 - Creating a Session with `initial_events`, sending a `user.message`, and `POST /v1/sessions/{session_id}/runs`.
 - Running, testing, rerunning, or recovering an Automation, and resuming or deciding a waiting run.
+- Opening a connect link's page, submitting its form, or finishing its sign-in. The page shows `workspace_paused` and saves no credential.
 
 An incoming delivery that would start an Automation run gets `409` with the error `workspace_paused`, and a channel message to a Session is dropped. A turn that tries to start the Session's Linux machine gets a `workspace_paused` tool error.
 
@@ -114,6 +115,6 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
 Every workspace has two limits. Only the root `CHECKFU_API_KEY` can change them; a named key gets `403`. A field you leave out keeps its value.
 
 - `requests_per_minute` is `3000` (the default), `15000`, or `60000`. A request past it gets `429` with the code [`workspace_rate_limited`](/reference/errors#error-codes) and a `Retry-After` header. The default workspace always uses `3000`; create a workspace to choose another rate.
-- `max_running_sessions` is how many Sessions may run a turn at once, from `1` to `10000`, and defaults to `100`. Sending a `user.message`, calling `POST /v1/sessions/{session_id}/runs`, or creating a Session with `initial_events` that would start one more turn gets `429` with the code [`workspace_concurrency_limited`](/reference/errors#error-codes). A refused create still makes the Session; retry with the same `Idempotency-Key`, or send the events to the Session, once a running Session goes idle. A channel message is retried.
+- `max_running_sessions` is how many Sessions may run a turn at once, from `1` to `10000`, and defaults to `100`. Sending a `user.message`, calling `POST /v1/sessions/{session_id}/runs`, or creating a Session with `initial_events` that would start one more turn gets `429` with the code [`workspace_concurrency_limited`](/reference/errors#error-codes). A refused create still makes the Session; retry with the same `Idempotency-Key`, or send the events to the Session, once a running Session goes idle. A channel message is retried. An Automation run's agent step waits for a free slot, up to the step's `timeout`, and then fails with `workspace_concurrency_limited`.
 
 Messages queued behind a turn that is already running, turns resumed after a tool call is answered, and Automation runs are not refused, but they count while they run. A Session stops counting a few seconds after it goes idle.
