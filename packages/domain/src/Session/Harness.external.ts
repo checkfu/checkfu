@@ -67,6 +67,8 @@ export interface HarnessReply extends ModelUsage {
 	readonly text: string
 	readonly text_block_lengths?: typeof ModelReplyBlockLengths.Type
 	readonly stop_reason: ModelStopReason
+	/** Operations of the messages sent to steer the turn that it ended without answering. */
+	readonly late_steers?: ReadonlyArray<string>
 	readonly truncated?: true
 	readonly replies_only?: true
 }

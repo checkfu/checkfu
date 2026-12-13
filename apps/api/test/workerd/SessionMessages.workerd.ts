@@ -18,18 +18,23 @@ interface SessionEvent {
 const PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
-const held = new Map<string, PromiseWithResolvers<void>>()
-const holdOn = (text: string) => {
-	const hold = Promise.withResolvers<void>()
-	held.set(text, hold)
-	return hold
+interface Held {
+	readonly released: PromiseWithResolvers<void>
+	readonly then: FakeOpenAIAction | undefined
+}
+const held = new Map<string, Held>()
+/** Holds the model's first call for `text` until released, then answers it, or does `then` first. */
+const holdOn = (text: string, then?: FakeOpenAIAction) => {
+	const released = Promise.withResolvers<void>()
+	held.set(text, { released, then })
+	return released
 }
 
 const answer = async (request: RecordedOpenAIRequest): Promise<FakeOpenAIAction> => {
 	const hold = held.get(request.lastUserText)
-	if (hold !== undefined) {
-		await hold.promise
-		return { kind: "reply", text: `First answer to ${request.lastUserText}` }
+	if (hold !== undefined && request.toolOutputs.length === 0) {
+		await hold.released.promise
+		return hold.then ?? { kind: "reply", text: `First answer to ${request.lastUserText}` }
 	}
 	return { kind: "reply", text: `Answer after: ${request.userTexts.join(" | ")}` }
 }
@@ -107,7 +112,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	for (const hold of held.values()) {
-		hold.resolve()
+		hold.released.resolve()
 	}
 	try {
 		await worker?.stop()
@@ -120,9 +125,13 @@ describe(
 	"messages sent to a session on the whole stack",
 	{ timeout: 300_000, tags: ["acceptance"] },
 	() => {
-		it("answers a text message sent while a turn runs within that turn", async () => {
+		it("answers a text message sent before a turn's next model call within that turn", async () => {
 			const session = await created("/v1/sessions", { agent, environment_id })
-			const hold = holdOn("Find the report")
+			const hold = holdOn("Find the report", {
+				kind: "tool_call",
+				name: "write",
+				arguments: { path: "/workspace/notes/report.txt", content: "found" },
+			})
 			expect((await send(session, userMessage("Find the report"))).status).toBe(200)
 			await model.waitForRequest((request) => request.lastUserText === "Find the report", 120_000)
 			expect((await send(session, userMessage("Only the March one"))).status).toBe(200)
@@ -134,12 +143,36 @@ describe(
 			)
 			expect(answered).toHaveLength(1)
 			expect(answered[0]?.userTexts).toEqual(["Find the report", "Only the March one"])
-			expect(answered[0]?.assistantTexts).toEqual(["First answer to Find the report"])
-			// A turn publishes one answer; the reply before the steer stays in the model's context only.
 			expect(await messages(session)).toEqual([
 				"user.message: Find the report",
 				"user.message: Only the March one",
 				"agent.message: Answer after: Find the report | Only the March one",
+			])
+		})
+
+		it("answers a text message sent after a turn's last model call in a turn of its own", async () => {
+			const session = await created("/v1/sessions", { agent, environment_id })
+			const hold = holdOn("Summarize the quarter")
+			expect((await send(session, userMessage("Summarize the quarter"))).status).toBe(200)
+			await model.waitForRequest(
+				(request) => request.lastUserText === "Summarize the quarter",
+				120_000,
+			)
+			expect((await send(session, userMessage("And compare it to last year"))).status).toBe(200)
+			hold.resolve()
+
+			await settled(session, 2)
+			// The turn keeps the answer it had already produced; the message is asked once, after that answer.
+			const next = model.requests.findLast(
+				(request) => request.lastUserText === "And compare it to last year",
+			)
+			expect(next?.userTexts).toEqual(["Summarize the quarter", "And compare it to last year"])
+			expect(next?.assistantTexts).toEqual(["First answer to Summarize the quarter"])
+			expect(await messages(session)).toEqual([
+				"user.message: Summarize the quarter",
+				"user.message: And compare it to last year",
+				"agent.message: First answer to Summarize the quarter",
+				"agent.message: Answer after: Summarize the quarter | And compare it to last year",
 			])
 		})
 
@@ -174,18 +207,22 @@ describe(
 			const sent = await Promise.all(texts.map((text) => send(session, userMessage(text))))
 			expect(sent.map((res) => res.status)).toEqual([200, 200, 200, 200, 200])
 
+			// The session is idle for a moment between two turns, so it is done only once an answer covers
+			// every message: each answer lists the messages the model was shown.
 			await expect
 				.poll(
 					async () => {
 						const status = await read(session)
-						const recorded = await messages(session)
-						return status.status === "idle" && recorded.at(-1)?.includes("agent.message")
-							? recorded
-							: null
+						const answer = (await messages(session)).at(-1) ?? ""
+						return (
+							status.status === "idle" &&
+							answer.startsWith("agent.message") &&
+							texts.every((text) => answer.includes(text))
+						)
 					},
 					{ timeout: 120_000, interval: 500 },
 				)
-				.not.toBeNull()
+				.toBe(true)
 			const { turn } = await read(session)
 			const recorded = await messages(session)
 			// Each message is recorded once, every turn ends with one answer, and turns never overlap.

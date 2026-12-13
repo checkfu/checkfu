@@ -134,21 +134,26 @@ it(
 			expect(await (await post(example.body, example.headers["x-line-signature"])).json()).toEqual({
 				status: "ignored",
 			})
+			// The second message reaches the session while the first is being answered. Sent before the model is
+			// called, it joins that turn and one reply answers both; sent after, it gets a turn and a reply of its own.
+			await expect
+				.poll(() => model.requests.at(-1)?.userTexts, { timeout: 45_000 })
+				.toEqual([first.message.text, second.message.text])
+			const turns = model.requests.length
+			expect([1, 2]).toContain(turns)
 			await expect
 				.poll(() => replies, { timeout: 45_000 })
-				.toEqual([
-					{ to: user, messages: [{ type: "text", text: "Batch reply" }] },
-					{ to: user, messages: [{ type: "text", text: "Batch reply" }] },
-				])
-			expect(model.requests.map((request) => request.lastUserText)).toEqual([
-				first.message.text,
-				second.message.text,
-			])
+				.toEqual(
+					Array.from({ length: turns }, () => ({
+						to: user,
+						messages: [{ type: "text", text: "Batch reply" }],
+					})),
+				)
+			expect(model.requests).toHaveLength(turns)
 			expect(paths).toEqual([
 				"/v2/bot/info",
 				`/v2/bot/profile/${user}`,
-				"/v2/bot/message/push",
-				"/v2/bot/message/push",
+				...Array.from({ length: turns }, () => "/v2/bot/message/push"),
 			])
 			expect(
 				(await api.apiFetch(`/v1/inbound_channels/${binding.id}`, { method: "DELETE", signal }))

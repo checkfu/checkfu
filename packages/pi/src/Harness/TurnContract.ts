@@ -107,6 +107,8 @@ export const HarnessTurnReply = Schema.Struct({
 	...ModelUsage.fields,
 	endpoint_reported_usage: Schema.optionalKey(ModelUsage),
 	stop_reason: ModelStopReason,
+	/** Operations of the messages sent to steer the turn that it ended without answering. */
+	late_steers: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 const HarnessTurnFailed = Schema.TaggedStruct("TurnFailed", {

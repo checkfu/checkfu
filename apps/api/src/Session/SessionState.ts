@@ -194,7 +194,12 @@ export type SessionAction =
 	| { readonly type: "tenant_budget_stop" }
 	| { readonly type: "spend_refused"; readonly reason: "budget_reached" | "budget_unavailable" }
 	| { readonly type: "recovery_strike"; readonly atMs: number }
-	| { readonly type: "complete_turn"; readonly stopReason: SessionStopReason }
+	| {
+			readonly type: "complete_turn"
+			readonly stopReason: SessionStopReason
+			/** Messages that were sent to steer the turn and that it ended without answering. */
+			readonly lateInputs?: ReadonlyArray<string>
+	  }
 	| { readonly type: "interrupt_turn" }
 	| { readonly type: "archive" }
 
