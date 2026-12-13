@@ -176,6 +176,7 @@ export const makeAutomationClientMemory = (
 				initRun: (input) => withCapturedClock(Effect.suspend(() => c().initRun(input))),
 				getRun: () => withCapturedClock(Effect.suspend(() => c().getRun())),
 				keepRunAlive: () => withCapturedClock(Effect.suspend(() => c().keepRunAlive())),
+				armDrive: (delayMs) => withCapturedClock(Effect.suspend(() => c().armDrive(delayMs))),
 				recordStep: (input) => withCapturedClock(Effect.suspend(() => c().recordStep(input))),
 				listSteps: (limit) => withCapturedClock(Effect.suspend(() => c().listSteps(limit))),
 				getWait: (waitId) => withCapturedClock(Effect.suspend(() => c().getWait(waitId))),

@@ -27,6 +27,10 @@ export const RUN_RECOVERY_JOB_ID = "automation-run:recovery"
 export const RUN_RECOVERY_JOB_KIND = "automation_run_recovery"
 /** Stable `alarm_jobs.kind` for an automation run's per-wait timeout/delay alarm. */
 export const WAIT_TIMEOUT_JOB_KIND = "automation_run_wait_timeout"
+/** Stable `alarm_jobs.job_id` for the alarm that drives an automation run's next piece. */
+export const RUN_DRIVE_JOB_ID = "automation-run:drive"
+/** Stable `alarm_jobs.kind` for the alarm that drives an automation run's next piece. */
+export const RUN_DRIVE_JOB_KIND = "automation_run_drive"
 
 /** Strict zero-default payload stored in `alarm_jobs.payload_json` for wait timeout/delay jobs. */
 export const AutomationWaitTimeoutPayload = Schema.Struct({
@@ -79,7 +83,21 @@ export interface AutomationRunDriverService {
 	readonly resumeAfterWait: (input: AutomationRunWaitResumeInput) => Effect.Effect<void>
 	/** Resumes a running run whose executor fell silent mid-action, as after a Worker crash. */
 	readonly resumeInterruptedRun?: (input: { readonly runId: string }) => Effect.Effect<void>
+	/**
+	 * Drives one piece of a run from where it stands, inside its run object's alarm. A piece that
+	 * leaves the run waiting on an agent's turn rings the alarm again with `armDrive`.
+	 */
+	readonly drivePiece?: (input: { readonly runId: string }) => Effect.Effect<void>
 }
+
+/**
+ * The run object a drive runs inside, which it calls directly: a call through the object's own
+ * stub nests another subrequest, and the platform refuses one nested a few deep.
+ */
+export const LocalAutomationRun = Context.Reference<{
+	readonly runId: string
+	readonly run: AutomationRunObjectShape
+} | null>("@checkfu/api/Workflow/LocalAutomationRun", { defaultValue: () => null })
 
 /** Effect service tag providing alarm-driven automation run re-drive to `AutomationRunDO`. */
 export class AutomationRunDriver extends Context.Service<
@@ -99,6 +117,11 @@ export type AutomationRunObjectShape = {
 	readonly getRun: () => Effect.Effect<AutomationRunMeta | null>
 	/** Called by the executor while it works on the run, more often than the recovery interval. */
 	readonly keepRunAlive: () => Effect.Effect<void>
+	/**
+	 * Rings the run's alarm after `delayMs` to drive its next piece; false when this object has no
+	 * driver for pieces, and the caller drives the run itself.
+	 */
+	readonly armDrive: (delayMs: number) => Effect.Effect<boolean>
 	readonly recordStep: (input: {
 		readonly nodeId: string
 		readonly status: "running" | "completed" | "failed"
@@ -223,20 +246,24 @@ export const makeAutomationRunObjectController = (
 	}
 
 	const runDriver = async (
+		runId: string,
 		drive: (driver: AutomationRunDriverService) => Effect.Effect<void> | undefined,
 	): Promise<void> => {
 		const effect = options.driver === undefined ? undefined : drive(options.driver)
 		if (effect === undefined) {
 			return
 		}
+		const local = effect.pipe(Effect.provideService(LocalAutomationRun, { runId, run: shape }))
 		const retained =
 			options.waitUntil === undefined
-				? effect
-				: effect.pipe(Effect.provideService(BackgroundWaitUntil, options.waitUntil))
+				? local
+				: local.pipe(Effect.provideService(BackgroundWaitUntil, options.waitUntil))
 		await runEffect(retained)
 	}
 	const invokeDriver = (input: AutomationRunWaitResumeInput) =>
-		runDriver((driver) => driver.resumeAfterWait(input))
+		runDriver(input.runId, (driver) => driver.resumeAfterWait(input))
+	const scheduleDrive = (dueAt: number) =>
+		alarms().schedule({ jobId: RUN_DRIVE_JOB_ID, kind: RUN_DRIVE_JOB_KIND, dueAt, policy: "retry" })
 
 	const fireAlarm = async (atMs?: number): Promise<void> => {
 		const nowMs = atMs ?? (options.now !== undefined ? options.now() : Date.now())
@@ -254,9 +281,18 @@ export const makeAutomationRunObjectController = (
 					return
 				}
 				await syncRecoveryAlarm(nowMs)
+				// a run driven in pieces resumes at its next piece, which this rings if none is due
+				if (unresumed === null && options.driver?.drivePiece !== undefined) {
+					if (!currentAlarms.list().some((job) => job.kind === RUN_DRIVE_JOB_KIND)) {
+						await scheduleDrive(nowMs + 1)
+					}
+					return
+				}
 				try {
 					await (unresumed === null
-						? runDriver((driver) => driver.resumeInterruptedRun?.({ runId: meta.runId }))
+						? runDriver(meta.runId, (driver) =>
+								driver.resumeInterruptedRun?.({ runId: meta.runId }),
+							)
 						: invokeDriver({
 								runId: meta.runId,
 								waitId: unresumed.wait.waitId,
@@ -266,6 +302,15 @@ export const makeAutomationRunObjectController = (
 				} catch {
 					// Recovery alarm remains armed for bounded retry.
 				}
+			},
+			[RUN_DRIVE_JOB_KIND]: async () => {
+				const meta = currentStore.getRun()
+				if (meta === null || meta.status !== "running") {
+					return
+				}
+				// a piece is the run at work, so its recovery alarm moves on
+				await syncRecoveryAlarm(nowMs)
+				await runDriver(meta.runId, (driver) => driver.drivePiece?.({ runId: meta.runId }))
 			},
 			[WAIT_TIMEOUT_JOB_KIND]: async (job) => {
 				const payload = Option.getOrUndefined(decodeWaitTimeoutPayload(job.payloadJson))
@@ -316,6 +361,16 @@ export const makeAutomationRunObjectController = (
 		keepRunAlive: () =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(() => syncRecoveryAlarm(nowMs)),
+			),
+		armDrive: (delayMs) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					if (options.driver?.drivePiece === undefined) {
+						return false
+					}
+					await scheduleDrive(nowMs + delayMs)
+					return true
+				}),
 			),
 		recordStep: (input) => Effect.sync(() => store().recordStep(input)),
 		listSteps: (limit) => Effect.sync(() => store().listSteps(limit)),
@@ -425,6 +480,7 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					initRun: controller.initRun,
 					getRun: controller.getRun,
 					keepRunAlive: controller.keepRunAlive,
+					armDrive: controller.armDrive,
 					recordStep: controller.recordStep,
 					listSteps: controller.listSteps,
 					getWait: controller.getWait,

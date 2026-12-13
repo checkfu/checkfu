@@ -236,6 +236,12 @@ const AutomationRunDriverLive = Layer.succeed(AutomationRunDriver, {
 					)
 				: automationRunDriverExecutor.resumeInterruptedRun(input),
 		),
+	drivePiece: (input) =>
+		Effect.suspend(() =>
+			automationRunDriverExecutor === undefined
+				? Effect.die(new Error("AutomationRunExecutor is not initialized yet for a run's piece."))
+				: automationRunDriverExecutor.drivePiece(input),
+		),
 })
 
 const AutomationScheduleDriverLive = Layer.succeed(AutomationScheduleDriver, {

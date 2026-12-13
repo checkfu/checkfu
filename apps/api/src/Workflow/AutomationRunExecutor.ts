@@ -105,7 +105,8 @@ import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "./AutomationClient.ts"
 import { POLL_STATE_KEY, decodePollState, makeAutomationPoll } from "./AutomationPolling.ts"
 import type { PollState } from "./AutomationPolling.ts"
-import type { AutomationStub } from "./AutomationClient.ts"
+import type { AutomationClientService, AutomationStub } from "./AutomationClient.ts"
+import { LocalAutomationRun } from "./AutomationRun.do.ts"
 import { AutomationRunExecutor } from "./AutomationRunExecutorService.ts"
 import type {
 	AutomationRunExecutorService,
@@ -376,6 +377,7 @@ export const StoredRunPositionSchema = Schema.Struct({
 				node: Schema.optionalKey(Schema.String),
 				visit: Schema.optionalKey(Schema.Finite),
 				agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
+				since: Schema.optionalKey(Schema.Finite),
 			}),
 		),
 	),
@@ -567,6 +569,8 @@ export interface StoredRunPosition {
 		readonly node?: string
 		readonly visit?: number
 		readonly agent?: { readonly id: string; readonly version: number }
+		/** When the turn was sent, which its step's timeout counts from. */
+		readonly since?: number
 	} | null
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
 	/** The node whose action was last sent; a run re-driven after a Worker crash resumes here. */
@@ -1065,7 +1069,25 @@ const runDeliveryFromInput = (input: StartAutomationRunInput): AutomationDeliver
 }
 
 export const makeAutomationRunExecutor = Effect.gen(function* () {
-	const automations = yield* AutomationClient
+	const remoteAutomations = yield* AutomationClient
+	// A drive inside a run's own object calls the object directly, never through its stub.
+	const automations: AutomationClientService = {
+		forAutomation: (automationId) => remoteAutomations.forAutomation(automationId),
+		forRun: (runId) => {
+			const remote = remoteAutomations.forRun(runId)
+			return new Proxy(remote, {
+				get:
+					(target, key: keyof typeof remote) =>
+					(...args: ReadonlyArray<never>) =>
+						Effect.gen(function* () {
+							const local = yield* LocalAutomationRun
+							const run = local?.runId === runId ? local.run : target
+							const method: (...a: ReadonlyArray<never>) => Effect.Effect<unknown> = run[key]
+							return yield* method(...args)
+						}),
+			})
+		},
+	}
 	const makePoll = yield* makeAutomationPoll
 	const tenants = yield* TenantClient
 	const sessions = yield* SessionClient
@@ -1617,13 +1639,18 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		agent: { readonly id: string; readonly version: number },
 		timeoutSeconds: number,
 		workspaceId: WorkspaceId,
+		/** only asks whether the turn has settled; undefined while it runs and is not yet overdue */
+		ask?: { readonly overdue: boolean },
 	) {
 		const settled = yield* sessionRunner.waitForTurnSettlement(
 			sessionId,
 			turn,
-			Duration.seconds(timeoutSeconds),
+			ask === undefined ? Duration.seconds(timeoutSeconds) : Duration.zero,
 		)
 		if (!settled.settled) {
+			if (ask?.overdue === false) {
+				return undefined
+			}
 			yield* sessionRunner
 				.sendUserInterrupt({ session_id: sessionId, workspace_id: workspaceId })
 				.pipe(Effect.ignore)
@@ -1695,6 +1722,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	// The run's recovery alarm strikes a run that is silent for a whole interval. A third of that
 	// interval lets two reports be lost before a working run is struck.
 	const RUN_KEEP_ALIVE_MS = 10_000
+	// How soon a run whose agent step's turn still runs asks after it again.
+	const AGENT_TURN_RING_MS = 2000
 	// When each run driven in this isolate last kept itself alive, and by which drive. A drive whose
 	// Worker request ran out of time stops without ending, so a run is driven here only while its
 	// drive keeps beating: one silent for a recovery interval no longer holds recovery off.
@@ -2243,6 +2272,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 											session_id: SessionId.make(sent.session_id),
 											turn: sent.turn,
 											agent: sent.agent,
+											since: sent.since,
 										}
 									: undefined
 							const sessionPrefix = params.isInlineBranch
@@ -2280,6 +2310,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							const trace: Array<CriteriaAttemptRecord> = []
 							let attempt = 1
 							for (;;) {
+								const nowMs = yield* Clock.currentTimeMillis
+								const since = (trace.length === 0 ? resumed?.since : undefined) ?? nowMs
 								yield* patchPosition((cur) => ({
 									...cur,
 									active_session: {
@@ -2288,15 +2320,27 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										node: id,
 										visit,
 										agent: opened.agent,
+										since,
 									},
 								}))
+								// in a piece driven inside the run's object, a step asks after its turn and
+								// rings the object again while it runs; a revision's turn is waited on
+								const timeoutSeconds = node.timeout ?? 3600
+								const pieced =
+									(yield* LocalAutomationRun)?.runId === params.runId && trace.length === 0
 								const reply = yield* readSettledAgentTurn(
 									sessionId,
 									turn,
 									opened.agent,
-									node.timeout ?? 3600,
+									timeoutSeconds,
 									params.workspaceId,
+									pieced ? { overdue: nowMs - since >= timeoutSeconds * 1000 } : undefined,
 								)
+								if (reply === undefined) {
+									yield* runStub.armDrive(AGENT_TURN_RING_MS)
+									parkedForWait = true
+									return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
+								}
 								yield* patchPosition((cur) => ({ ...cur, active_session: null }))
 								if (reply.exit !== "done" || criteria === undefined) {
 									return {
@@ -3995,15 +4039,19 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				),
 			)
 
+			// A plain start rings its run object's alarm, which drives the run in pieces; a run its
+			// object cannot drive so is driven here.
 			const forkWork = () =>
-				forkBackground(work, scope).pipe(
-					Effect.tap((fiber) =>
-						Effect.sync(() => {
-							activeRunFibers.set(runId, fiber)
-						}),
-					),
-					Effect.asVoid,
-				)
+				Effect.gen(function* () {
+					if (
+						priorSteps === undefined &&
+						extra?.recovery === undefined &&
+						(yield* automations.forRun(runId).armDrive(0))
+					) {
+						return
+					}
+					activeRunFibers.set(runId, yield* forkBackground(work, scope))
+				})
 
 			return { status: "started" as const, run_id: runId, run_number: runNumber, forkWork }
 		})
@@ -4493,59 +4541,68 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			) {
 				return
 			}
+			const resume = yield* continueRun(runId, false)
+			if (resume !== undefined) {
+				const work = resume.work.pipe(
+					Effect.ensuring(Effect.sync(() => activeRunFibers.delete(runId))),
+				)
+				activeRunFibers.set(runId, yield* forkBackground(work, scope))
+			}
+		})
+
+	// One piece of a run, driven inside its run object's alarm: the run goes on until it ends, parks
+	// on a wait, or parks on an agent's turn, which rings the alarm again.
+	const drivePiece: AutomationRunExecutorService["drivePiece"] = ({ runId }) =>
+		Effect.flatMap(continueRun(runId, true), (resume) => resume?.work ?? Effect.void)
+
+	// The drive that takes a running run on from the node it had in flight, or from its start when
+	// `fresh` allows one not yet begun. Undefined when the run is parked, ended or between nodes.
+	const continueRun = (runId: string, fresh: boolean) =>
+		Effect.gen(function* () {
 			const runStub = automations.forRun(runId)
 			const meta = yield* runStub.getRun()
 			if (meta === null || meta.status !== "running") {
-				return
+				return undefined
 			}
 			const details = yield* runStub.getDetails()
 			const position = parseRunPosition(details.position_json)
 			const inFlight = position.in_flight
+			const progress = parseRunProgress(details.progress_json)
+			const begun = inFlight !== undefined || progress.steps.length > 0
 			if (
 				details.cancel_requested ||
-				inFlight === undefined ||
+				(inFlight === undefined && (begun || !fresh)) ||
 				(position.active_wait !== undefined && position.active_wait !== null) ||
-				(position.pending_join !== undefined && position.pending_join !== null)
-			) {
-				return
-			}
-			const progress = parseRunProgress(details.progress_json)
-			if (
+				(position.pending_join !== undefined && position.pending_join !== null) ||
 				progress.steps.some(
-					(step) => step.node === inFlight.node && (step.visit ?? 1) === inFlight.visit,
+					(step) => step.node === inFlight?.node && (step.visit ?? 1) === inFlight.visit,
 				)
 			) {
-				return
+				return undefined
 			}
 			const trigger = parseRunTrigger(meta.triggerJson)
 			const autoStub = automations.forAutomation(meta.automationId)
 			const config = yield* autoStub.getConfig()
 			if (trigger === null || config === null) {
-				return
+				return undefined
 			}
 			const autoDetails = yield* autoStub.getDetails()
-			const resumeWork = executeGraphRun({
+			const work = executeGraphRun({
 				runId,
 				rootRunId: trigger.root_run_id ?? runId,
 				automationId: AutomationId.make(meta.automationId),
 				workspaceId: WorkspaceId.make(meta.tenantId),
 				config,
 				details: autoDetails,
-				trigger: { ...trigger, start_node: inFlight.node },
+				trigger: inFlight === undefined ? trigger : { ...trigger, start_node: inFlight.node },
 				graphJson: meta.graphJson,
 				createdAt: meta.createdAt,
 				isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
 				...(progress.inherited_steps === undefined
 					? {}
 					: { inheritedInputs: progress.inherited_steps }),
-			}).pipe(
-				Effect.ensuring(
-					Effect.sync(() => {
-						activeRunFibers.delete(runId)
-					}),
-				),
-			)
-			activeRunFibers.set(runId, yield* forkBackground(resumeWork, scope))
+			})
+			return { work }
 		})
 
 	const resolveWait: AutomationRunExecutorService["resolveWait"] = (input) =>
@@ -5032,6 +5089,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		resolveWait,
 		resumeAfterWait,
 		resumeInterruptedRun,
+		drivePiece,
 		requestCancel,
 		recoverRun,
 		findRecoverableStep,

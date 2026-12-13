@@ -19,6 +19,8 @@ import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import { AutomationClient } from "../src/Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../src/Workflow/AutomationClient.ts"
 import {
+	LocalAutomationRun,
+	RUN_DRIVE_JOB_KIND,
 	RUN_RECOVERY_JOB_ID,
 	WAIT_TIMEOUT_JOB_KIND,
 	makeAutomationRunObjectController,
@@ -26,6 +28,7 @@ import {
 import type {
 	AutomationRunDriverService,
 	AutomationRunObjectController,
+	AutomationRunObjectShape,
 } from "../src/Workflow/AutomationRun.do.ts"
 import {
 	AutomationRunExecutorLive,
@@ -110,11 +113,17 @@ interface SharedRunEntry {
 	}>
 }
 
-const makeSharedAutomationCluster = (readNow: () => number) => {
+const makeSharedAutomationCluster = (
+	readNow: () => number,
+	/** run objects whose alarm drives their runs in pieces */
+	options?: { readonly pieces?: boolean },
+) => {
 	const autoDbs = new Map<string, DatabaseSync>()
 	const autoStores = new Map<string, AutomationStore>()
 	const runEntries = new Map<string, SharedRunEntry>()
 	let activeDriver: AutomationRunDriverService | undefined
+	// stands between a piece and the run object it drives, as a cut Worker would
+	let wrapRun = (run: AutomationRunObjectShape) => run
 
 	const getAutomationStore = (automationId: string): AutomationStore => {
 		let store = autoStores.get(automationId)
@@ -151,6 +160,24 @@ const makeSharedAutomationCluster = (readNow: () => number) => {
 						activeDriver?.resumeInterruptedRun === undefined
 							? Effect.void
 							: activeDriver.resumeInterruptedRun(input),
+					...(options?.pieces === true
+						? {
+								drivePiece: (input: { readonly runId: string }) =>
+									Effect.gen(function* () {
+										const local = yield* LocalAutomationRun
+										if (activeDriver?.drivePiece !== undefined) {
+											yield* activeDriver
+												.drivePiece(input)
+												.pipe(
+													Effect.provideService(
+														LocalAutomationRun,
+														local === null ? null : { ...local, run: wrapRun(local.run) },
+													),
+												)
+										}
+									}),
+							}
+						: {}),
 				},
 				runEffect: <A>(effect: Effect.Effect<A>) =>
 					Effect.runPromise(withVirtualClock(effect, readNow)),
@@ -227,6 +254,9 @@ const makeSharedAutomationCluster = (readNow: () => number) => {
 	const setDriver = (driver: AutomationRunDriverService | undefined) => {
 		activeDriver = driver
 	}
+	const setRunWrapper = (wrap: (run: AutomationRunObjectShape) => AutomationRunObjectShape) => {
+		wrapRun = wrap
+	}
 
 	const close = () => {
 		for (const db of autoDbs.values()) {
@@ -246,6 +276,7 @@ const makeSharedAutomationCluster = (readNow: () => number) => {
 		getAutomationStore,
 		getRunEntry,
 		setDriver,
+		setRunWrapper,
 		close,
 	}
 }
@@ -801,6 +832,50 @@ describe("Automation waits and alarm re-drive correctness", () => {
 	})
 })
 
+/** Seeds the agent and the environment an agent step opens its session with. */
+const seedAgent = (
+	tenantMem: ReturnType<typeof makeTenantClientMemory>,
+	nowMs: number,
+	agentId: string,
+	environmentId: string,
+) => {
+	const tenant = tenantMem.storeFor(WORKSPACE_ID)
+	const directory = tenantMem.storeFor(DEFAULT_WORKSPACE_ID)
+	tenant.createAgentV2({
+		id: agentId,
+		workspace_id: WORKSPACE_ID,
+		version_id: `agtv_${agentId}_1`,
+		name: "Agent",
+		harness: "pi",
+		replies_only: false,
+		model_id: "gpt-4o-mini",
+		provider_credential_id: "",
+		model_effort: "",
+		has_system: false,
+		system: "",
+		has_description: false,
+		description: "",
+		mcp_servers: "[]",
+		tools: "[]",
+		skills: "[]",
+		skill_history: "[]",
+		subagents: "",
+		metadata_json: "{}",
+		now_ms: nowMs,
+	})
+	directory.registerAgentDirectory(agentId, WORKSPACE_ID)
+	tenant.createEnvironmentV2({
+		id: environmentId,
+		workspace_id: WORKSPACE_ID,
+		name: "Env",
+		description: null,
+		config_json: JSON.stringify({ type: "cloud", networking: { type: "unrestricted" } }),
+		metadata_json: "{}",
+		now_ms: nowMs,
+	})
+	directory.registerEnvironmentDirectory(environmentId, WORKSPACE_ID)
+}
+
 /**
  * A client whose handles go silent for ever once the first call `silencesAfter` says so has landed,
  * as every call does from a drive whose Worker request ran out of time: the drive stops mid-step,
@@ -847,6 +922,7 @@ const silencingClient = (
 	}
 	return {
 		layer: Layer.succeed(AutomationClient, wrapped),
+		hold: hang,
 		silenced: () => silentUpTo >= 0,
 		speak: () => {
 			generation += 1
@@ -900,41 +976,7 @@ describe("Automation run recovery after its driver goes silent", () => {
 				withVirtualClock(
 					Effect.gen(function* () {
 						const iso = yield* makeIsolatedExecutor(client.layer, () => clockMs, harness)
-						const tenant = iso.tenantMem.storeFor(WORKSPACE_ID)
-						const directory = iso.tenantMem.storeFor(DEFAULT_WORKSPACE_ID)
-						tenant.createAgentV2({
-							id: "agnt_silent",
-							workspace_id: WORKSPACE_ID,
-							version_id: "agtv_agnt_silent_1",
-							name: "Silent Agent",
-							harness: "pi",
-							replies_only: false,
-							model_id: "gpt-4o-mini",
-							provider_credential_id: "",
-							model_effort: "",
-							has_system: false,
-							system: "",
-							has_description: false,
-							description: "",
-							mcp_servers: "[]",
-							tools: "[]",
-							skills: "[]",
-							skill_history: "[]",
-							subagents: "",
-							metadata_json: "{}",
-							now_ms: clockMs,
-						})
-						directory.registerAgentDirectory("agnt_silent", WORKSPACE_ID)
-						tenant.createEnvironmentV2({
-							id: "env_silent",
-							workspace_id: WORKSPACE_ID,
-							name: "Silent Env",
-							description: null,
-							config_json: JSON.stringify({ type: "cloud", networking: { type: "unrestricted" } }),
-							metadata_json: "{}",
-							now_ms: clockMs,
-						})
-						directory.registerEnvironmentDirectory("env_silent", WORKSPACE_ID)
+						seedAgent(iso.tenantMem, clockMs, "agnt_silent", "env_silent")
 						cluster.setDriver(iso.executor)
 						try {
 							const started = yield* iso.executor.startRun({
@@ -968,6 +1010,198 @@ describe("Automation run recovery after its driver goes silent", () => {
 								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
 							).toMatchObject({ public_status: "succeeded", result: "KIR-2 is the only issue." })
 							expect(turns).toBe(1)
+						} finally {
+							cluster.setDriver(undefined)
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	})
+})
+
+/** Lists a run's issues in one agent step and posts them in another, as a bot's automation does. */
+const registerListAndPost = (store: AutomationStore, automationId: AutomationId) => {
+	const agent = { type: "agent" as const, id: "agnt_pieces", version: 1 }
+	registerAutomation(store, automationId, "List and post", {
+		start: "list_issues",
+		nodes: {
+			list_issues: {
+				type: "agent",
+				agent,
+				environment_id: "env_pieces",
+				prompt: "List the issues.",
+				then: { done: "post_list", needs_action: null, error: null },
+			},
+			post_list: {
+				type: "agent",
+				agent,
+				environment_id: "env_pieces",
+				prompt: "Post this: {{nodes.list_issues.output.text}}",
+				then: { done: "done", needs_action: null, error: null },
+			},
+			done: { type: "end", result: "{{nodes.post_list.output.text}}" },
+		},
+	})
+}
+
+/** A harness counting each step's turns; the listing turn runs until `gate` settles. */
+const listAndPostHarness = (gate: Promise<void>) => {
+	const turns = { list_issues: 0, post_list: 0 }
+	const reply = (text: string) => ({
+		thinking: null,
+		text,
+		stop_reason: { type: "end_turn" as const },
+		input_tokens: 1,
+		output_tokens: 1,
+	})
+	const harness: Harness["Service"] = {
+		...noopHarness,
+		runTurn: (args) =>
+			args.session_id.endsWith("_list_issues")
+				? Effect.sync(() => {
+						turns.list_issues += 1
+					}).pipe(
+						Effect.andThen(Effect.promise(() => gate)),
+						Effect.as(reply("KIR-2 is the only issue.")),
+					)
+				: Effect.sync(() => {
+						turns.post_list += 1
+						return reply("Posted KIR-2.")
+					}),
+	}
+	return { harness, turns }
+}
+
+describe("Automation runs driven in pieces by their run object's alarm", () => {
+	it("drives a run whose agent step outlasts two pieces to the end, with one turn and one post", async () => {
+		let clockMs = 1_700_006_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_pieces")
+		registerListAndPost(cluster.getAutomationStore(automationId), automationId)
+		let finishListing = () => {}
+		const { harness, turns } = listAndPostHarness(
+			new Promise<void>((resolve) => {
+				finishListing = resolve
+			}),
+		)
+
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
+						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+						cluster.setDriver(iso.executor)
+						try {
+							const started = yield* iso.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (started.status !== "started") {
+								throw new Error("Expected run to start")
+							}
+							const runEntry = cluster.getRunEntry(started.run_id)
+							const status = () => runEntry.controller.store.getRun()?.status
+							const driveDueAt = () =>
+								runEntry.listAlarmJobs().find((job) => job.kind === RUN_DRIVE_JOB_KIND)?.due_at
+							// each ring is one invocation of the run object's alarm, and returns
+							const ring = () =>
+								Effect.promise(() => {
+									clockMs = Math.max(clockMs, driveDueAt() ?? clockMs)
+									return runEntry.controller.fireAlarm(clockMs)
+								})
+
+							// the start request only rings the run's alarm
+							expect(driveDueAt()).toBe(clockMs)
+							expect(turns.list_issues).toBe(0)
+
+							// two pieces return while the listing turn runs on
+							yield* ring()
+							yield* waitUntil(() => turns.list_issues === 1, "the listing turn to start")
+							yield* ring()
+							expect(status()).toBe("running")
+							expect(driveDueAt()).toBeGreaterThan(clockMs)
+
+							finishListing()
+							for (let piece = 0; piece < 20 && status() === "running"; piece += 1) {
+								yield* ring()
+								yield* Effect.sleep("10 millis")
+							}
+							expect(status()).toBe("completed")
+							expect(
+								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
+							).toMatchObject({ public_status: "succeeded", result: "Posted KIR-2." })
+							expect(turns).toEqual({ list_issues: 1, post_list: 1 })
+						} finally {
+							cluster.setDriver(undefined)
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	})
+
+	it("resumes a piece cut mid-step at the run's next ring, starting no second turn", async () => {
+		let clockMs = 1_700_007_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_cut_piece")
+		registerListAndPost(cluster.getAutomationStore(automationId), automationId)
+		const { harness, turns } = listAndPostHarness(Promise.resolve())
+		// the piece's Worker is cut as soon as it has recorded the turn its step sent
+		const cut = silencingClient(
+			cluster.client,
+			(method, args) =>
+				method === "patchDetails" &&
+				JSON.stringify(args[0] ?? null).includes(String.raw`\"active_session\":{`),
+		)
+		cluster.setRunWrapper(cut.hold)
+
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
+						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+						cluster.setDriver(iso.executor)
+						try {
+							const started = yield* iso.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (started.status !== "started") {
+								throw new Error("Expected run to start")
+							}
+							const runEntry = cluster.getRunEntry(started.run_id)
+							const status = () => runEntry.controller.store.getRun()?.status
+
+							// the first piece never returns
+							void runEntry.controller.fireAlarm(clockMs)
+							yield* waitUntil(cut.silenced, "the piece to send its turn and be cut")
+							yield* waitUntil(() => turns.list_issues === 1, "the listing turn to run")
+
+							// the platform rings the alarm whose invocation was cut again
+							cut.speak()
+							for (let piece = 0; piece < 20 && status() === "running"; piece += 1) {
+								clockMs += 2000
+								yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+								yield* Effect.sleep("10 millis")
+							}
+							expect(status()).toBe("completed")
+							expect(
+								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
+							).toMatchObject({ public_status: "succeeded", result: "Posted KIR-2." })
+							expect(turns).toEqual({ list_issues: 1, post_list: 1 })
 						} finally {
 							cluster.setDriver(undefined)
 							yield* iso.close()
