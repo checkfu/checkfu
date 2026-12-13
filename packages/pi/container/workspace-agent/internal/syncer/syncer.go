@@ -835,6 +835,12 @@ func placeSymlink(root *os.Root, relPath, target string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("syncer: lstat %q: %w", relPath, err)
 	}
+	// A directory that holds only links was empty, and so removed, until now.
+	if parent := path.Dir(relPath); parent != "." {
+		if err := ensureDirInRoot(root, parent); err != nil {
+			return err
+		}
+	}
 	if err := verifyNoSymlinkParents(root, relPath); err != nil {
 		return err
 	}

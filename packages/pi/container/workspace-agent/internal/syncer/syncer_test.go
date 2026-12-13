@@ -999,6 +999,8 @@ func TestCommitThenHydrateRoundTripsModesLinksAndEmptyDirs(t *testing.T) {
 	link(outside, "outside-link")
 	link("does/not/exist", "dangling")
 	link("bin", "bin-link")
+	mkdir("only-links", 0o755)
+	link("../README.md", "only-links/readme")
 	mkdir("empty", 0o755)
 	mkdir("nested/empty/deep", 0o755)
 	mkdir("locked", 0o700)
