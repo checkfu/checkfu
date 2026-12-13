@@ -28,7 +28,7 @@ import {
 	Vault,
 	WriteVault,
 } from "../effect-ui/VaultData.ts"
-import { VaultOAuth } from "../effect-ui/VaultOAuth.ts"
+import { VaultApiOAuth, VaultOAuth } from "../effect-ui/VaultOAuth.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
@@ -659,9 +659,8 @@ export const VaultDetail = Html.component({
 															Message.Inspect({ id: credential.id, target, mode: "agent" }),
 														)
 														.children("Use with an Agent"),
-												server === undefined
-													? null
-													: VaultOAuth(h, {
+												server !== undefined
+													? VaultOAuth(h, {
 															key: credential.id + ":" + server,
 															props: {
 																vaultId: vault.id,
@@ -670,7 +669,17 @@ export const VaultDetail = Html.component({
 																serverUrl: server,
 															},
 															onEmit: { ChangedConnection: () => refresh },
-														}),
+														})
+													: writable && credential.archived_at === null && credential.oauth
+														? VaultApiOAuth(h, {
+																key: credential.id,
+																props: {
+																	vaultId: vault.id,
+																	credentialId: credential.id,
+																	auth: credential.auth,
+																},
+															})
+														: null,
 												VaultCredentialActions(h, {
 													key: credential.id,
 													props: {

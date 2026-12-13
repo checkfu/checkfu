@@ -1,4 +1,4 @@
-import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
+import { Button, ButtonLink, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -17,6 +17,8 @@ import {
 } from "../mcp-connection-api.ts"
 import { defaultMcpOAuthScopes, hasMcpOAuth, mcpConnectors } from "../mcp-connectors.ts"
 import { canonicalServerUrl } from "../mcp-url.ts"
+import { hrefWith } from "./Navigation.ts"
+import { Credential } from "./VaultData.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", rowGap: space.lg, textAlign: "left" },
@@ -151,6 +153,28 @@ class OpenAuthorization extends Command.Service<OpenAuthorization>()(
 ) {
 	static readonly layer = this.toLayer(({ url }) => Effect.sync(() => window.location.assign(url)))
 }
+
+const managedByApiStatus = <M>(h: Html.H<M>, status: string) =>
+	h.div
+		.attrs(sx(styles.stack))
+		.children(
+			h.span
+				.attrs(sx(ui.caption))
+				.children(
+					status === "connected" || status === "refreshing"
+						? "Connected · Managed through the Vault API"
+						: "Managed through the Vault API",
+				),
+			status === "reconnect"
+				? h.p.attrs(sx(ui.controlHint)).children("Update its OAuth tokens to reconnect.")
+				: null,
+		)
+
+const pendingStatus = <M>(h: Html.H<M>, failed: boolean) =>
+	h.p
+		.attr("role", "status")
+		.attrs(sx(ui.controlHint))
+		.children(failed ? "Connection status unavailable." : "Checking connection status…")
 
 const Redirect = Html.ref("VaultOAuth.redirect", "input")
 const Server = Html.ref("VaultOAuth.server", "input")
@@ -320,30 +344,10 @@ export const VaultOAuth = Html.component({
 			const connection = Option.getOrUndefined(AsyncResult.value(h.queries.status))
 			const status = connection?.state ?? ""
 			if (connection?.managedByApi === true) {
-				return h.div
-					.attrs(sx(styles.stack))
-					.children(
-						h.span
-							.attrs(sx(ui.caption))
-							.children(
-								status === "connected" || status === "refreshing"
-									? "Connected · Managed through the Vault API"
-									: "Managed through the Vault API",
-							),
-						status === "reconnect"
-							? h.p.attrs(sx(ui.controlHint)).children("Update its OAuth tokens to reconnect.")
-							: null,
-					)
+				return managedByApiStatus(h, status)
 			}
 			if (credentialIsOAuth === true && connection === undefined) {
-				return h.p
-					.attr("role", "status")
-					.attrs(sx(ui.controlHint))
-					.children(
-						AsyncResult.isFailure(h.queries.status)
-							? "Connection status unavailable."
-							: "Checking connection status…",
-					)
+				return pendingStatus(h, AsyncResult.isFailure(h.queries.status))
 			}
 			const label =
 				status === "connected" || status === "refreshing" || status === "reconnect"
@@ -508,3 +512,80 @@ export const VaultOAuth = Html.component({
 		},
 	})
 	.pipe(Component.provide([OAuthStatus.layer, StartOAuth.layer, OpenAuthorization.layer]))
+
+class ApiSignInService extends Query.Service<ApiSignInService>()(
+	"dashboard/VaultApiSignInService",
+	{
+		args: { target: Schema.String, header: Schema.String, value: Schema.String },
+		success: Schema.NullOr(Schema.String),
+		error: Schema.String,
+		staleTime: "Infinity",
+	},
+) {
+	static readonly layer = this.toLayer((binding) =>
+		Effect.tryPromise({
+			try: () => import("../api-sign-in.ts").then(({ signInService }) => signInService(binding)),
+			catch: errorMessage,
+		}),
+	)
+}
+
+const signInBinding = ({ scope, send }: Credential["auth"]) => {
+	const [target, ...more] = scope.targets
+	return scope.match === "prefix" &&
+		target !== undefined &&
+		more.length === 0 &&
+		send.type === "header"
+		? { target, header: send.name, value: send.value }
+		: undefined
+}
+
+export const VaultApiOAuth = Html.component({
+	name: "VaultApiOAuth",
+	props: Schema.Struct({
+		vaultId: Schema.String,
+		credentialId: Schema.String,
+		auth: Credential.fields.auth,
+	}),
+	model: Schema.Null,
+	message: Schema.Never,
+	restore: false,
+	queries: {
+		status: {
+			query: OAuthStatus,
+			args: ({ props }) => ({ vaultId: props.vaultId, credentialId: props.credentialId }),
+		},
+		service: { query: ApiSignInService, args: ({ props }) => signInBinding(props.auth) },
+	},
+})
+	.make({
+		init: () => null,
+		update: {},
+		view: (h) => {
+			const connection = Option.getOrUndefined(AsyncResult.value(h.queries.status))
+			if (connection === undefined) {
+				return pendingStatus(h, AsyncResult.isFailure(h.queries.status))
+			}
+			const { state, managedByApi, reason } = connection
+			if (managedByApi) {
+				return managedByApiStatus(h, state)
+			}
+			const service = Option.getOrNull(AsyncResult.value(h.queries.service))
+			const failure = oauthFailureSentence(state, reason)
+			return h.div.attrs(sx(styles.stack)).children(
+				h.div.attrs(sx(styles.row)).children(
+					oauthStatusLabels.has(state)
+						? h.span.attrs(sx(ui.caption)).children(oauthStatusLabels.get(state))
+						: null,
+					service === null
+						? null
+						: ButtonLink(h, hrefWith("/agents/new", { api: service }), {
+								size: "sm",
+								variant: "ghost",
+							}).children("Sign in again"),
+				),
+				failure === null ? null : h.p.attrs(sx(ui.controlHint)).children(failure),
+			)
+		},
+	})
+	.pipe(Component.provide([OAuthStatus.layer, ApiSignInService.layer]))
