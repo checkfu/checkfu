@@ -524,7 +524,7 @@ it(
 				holdNextReply = false
 				await githubReply.promise
 			}
-			const issue = request.lastUserText.match(/^Read issue ([1-9][0-9]*)\.$/u)?.[1]
+			const issue = request.lastUserText.match(/(?:^|\s)Read issue ([1-9][0-9]*)\.$/u)?.[1]
 			if (issue !== undefined) {
 				const result = request.toolOutputs.at(-1)
 				return result === undefined
@@ -1232,6 +1232,9 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				vault_ids: [vault.id],
 				mcp_server_credentials: [{ mcp_server_name: "issues", credential_id: credential.id }],
 			})
+			expect(connector.calls).toMatchObject([
+				{ tool: "get_issue", arguments: { id: String(openedIssue.number) }, token: connectorToken },
+			])
 			const expectedIssueContext = `Linear issue ID: ${incomingIssue}`
 			const contextualHistory = await api.listAllEvents(contextualSession)
 			expect(
