@@ -28,6 +28,7 @@
 	},
 	"dependencies": {
 		"@checkfu/integrations": "catalog:",
+		"@cloudflare/codemode": "catalog:",
 		"@cloudflare/computer": "catalog:",
 		"@earendil-works/chord": "catalog:",
 		"@earendil-works/pi-ai": "catalog:",

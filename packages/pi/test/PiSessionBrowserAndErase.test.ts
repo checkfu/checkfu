@@ -24,6 +24,7 @@ interface BrowserRunCall {
 const mockState = vi.hoisted(() => ({
 	browserRunCalls: [] as Array<BrowserRunCall>,
 	browserCtorCalls: [] as Array<unknown>,
+	browserRunError: undefined as unknown,
 	browserCloseCalls: 0,
 	browserLiveViewCalls: 0,
 	browserCloseError: undefined as unknown,
@@ -43,6 +44,9 @@ vi.mock("agents/browser", () => {
 
 	const browserRun = (binding: unknown, options?: unknown) => {
 		mockState.browserRunCalls.push({ binding, options })
+		if (mockState.browserRunError !== undefined) {
+			throw mockState.browserRunError
+		}
 		return { kind: "browser-run", binding, options }
 	}
 
@@ -540,6 +544,7 @@ const buildSession = (
 beforeEach(() => {
 	mockState.browserRunCalls = []
 	mockState.browserCtorCalls = []
+	mockState.browserRunError = undefined
 	mockState.browserCloseCalls = 0
 	mockState.browserLiveViewCalls = 0
 	mockState.browserCloseError = undefined
@@ -707,6 +712,50 @@ describe("PiSession lazy browser guardrails and eraseConversation cleanup", () =
 			expect(turn2.ok).toBe(true)
 			expect(mockState.browserRunCalls).toHaveLength(0)
 			expect(mockState.browserCtorCalls).toHaveLength(0)
+		} finally {
+			fakeDo.close()
+		}
+	})
+
+	it("runs the turn without a browser when the browser fails to open, and opens it once it can", async () => {
+		const fakeDo = createFakeDoState("sess_browser_unopened")
+		const bindings = fakeBrowserBindings()
+		const session = await buildSession(fakeDo, { browser: bindings })
+		const turn = (number: number) =>
+			Effect.runPromise(
+				session.runTurn({
+					operationId: `turn:${number}`,
+					unpublishedOperationIds: [],
+					turn: number,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "browse",
+					tools: browserToolsJson,
+					// a changed policy makes the session install its tools again
+					networking:
+						number === 1
+							? { type: "unrestricted" }
+							: {
+									type: "limited",
+									allow_mcp_servers: false,
+									allow_package_managers: false,
+									allowed_hosts: ["allowed.example"],
+								},
+				}),
+			)
+
+		try {
+			mockState.browserRunError = new Error("Module not found")
+			expect((await turn(1)).ok).toBe(true)
+			expect(mockState.browserRunCalls).toHaveLength(1)
+			expect(mockState.browserCtorCalls).toHaveLength(0)
+			expect(mockState.installedBrowserTool).toBeUndefined()
+
+			mockState.browserRunError = undefined
+			expect((await turn(2)).ok).toBe(true)
+			expect(mockState.browserCtorCalls).toHaveLength(1)
+			expect(mockState.installedBrowserTool?.name).toBe("browser")
 		} finally {
 			fakeDo.close()
 		}

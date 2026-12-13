@@ -77,7 +77,7 @@ import { interruptPiRequestsOnOpen } from "./PiRequestRecovery.ts"
 import { turnCallLog } from "./PiTurnCalls.ts"
 import type { PiProviderRuntimeService } from "./Providers.ts"
 import { withStreamLoopGuard } from "./RunValidation.ts"
-import { browserExtension } from "./PiBrowser.ts"
+import { BROWSER_NOT_OPENED, browserExtension } from "./PiBrowser.ts"
 import type { PiBrowserBindings } from "./PiBrowser.ts"
 import { loadWebTools, webExtension } from "./PiWeb.ts"
 import type { PiWebBindings } from "./PiWeb.ts"
@@ -598,11 +598,14 @@ export const makePiSession = (
 			let browserExtensions: ReadonlyArray<Extension> = []
 			if (browserToolset !== undefined) {
 				const policy = readBrowserNetworking() ?? { type: "blocked" as const }
-				const handle = await ensureSessionBrowser(policy)
+				// A browser that fails to open must not take the session's other tools with it.
+				const handle = await ensureSessionBrowser(policy).catch(() => null)
 				const unavailableReason =
-					browserBindings !== undefined && policy.type === "blocked"
-						? BROWSER_NETWORKING_BLOCKED
-						: undefined
+					handle === null
+						? BROWSER_NOT_OPENED
+						: browserBindings !== undefined && policy.type === "blocked"
+							? BROWSER_NETWORKING_BLOCKED
+							: undefined
 				browserExtensions = [
 					browserExtension(enabledBrowserTools(browserToolset), handle?.tool, unavailableReason),
 				]

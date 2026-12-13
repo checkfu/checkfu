@@ -18,6 +18,10 @@ export interface PiBrowserBindings {
 const NO_BROWSER =
 	"This deployment has no browser. Tell the user the browser tools are not available here."
 
+/** What the browser tools answer when the session's browser failed to open. */
+export const BROWSER_NOT_OPENED =
+	"The browser could not be started for this session. Tell the user the browser tools are not available right now."
+
 const BROWSER_PROMPT = `You have a real web browser. Its tabs, cookies and sign-ins carry over between calls for as long as the browser lives. When a page needs something only a person can do (signing in, a second factor, a CAPTCHA), open that page first and then call ${BROWSER_HANDOFF_TOOL}. Never ask the user to type a password into the chat.`
 
 const unavailable = (name: string, description: string, message: string): ToolRegistration => ({
