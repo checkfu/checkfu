@@ -160,13 +160,18 @@ func New(httpClient *http.Client) *Client {
 	return NewWithConfig(Config{HTTPClient: httpClient})
 }
 
+// NewHTTPClient returns the client a Client uses when Config.HTTPClient is nil.
+func NewHTTPClient() *http.Client {
+	return &http.Client{
+		Timeout: 10 * time.Minute,
+	}
+}
+
 // NewWithConfig creates a new dependency cache Client with explicit configuration.
 func NewWithConfig(cfg Config) *Client {
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{
-			Timeout: 10 * time.Minute,
-		}
+		httpClient = NewHTTPClient()
 	}
 	baseURL := cfg.StorageBaseURL
 	if baseURL == "" {

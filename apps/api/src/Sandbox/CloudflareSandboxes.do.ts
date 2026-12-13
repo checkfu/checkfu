@@ -4,6 +4,7 @@ import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Hex from "effect/encoding/Hex"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
@@ -12,6 +13,8 @@ import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
 import { sandboxContainerImage } from "@checkfu/pi/container-image"
 import { placedStub, placement } from "../Placement.ts"
+import { WORKSPACE_STORAGE_ORIGIN } from "../Workspace/MachineEgress.ts"
+import { requireMachineToken } from "../Workspace/WorkspaceStorageProxy.ts"
 import {
 	SANDBOX_TURN_TIMEOUT_MS,
 	SandboxError,
@@ -65,6 +68,44 @@ export const TRUST_EGRESS_SCRIPT = [
 	'		ln -sf cloudflare-containers-ca.pem "$certs_dir/$hash.0"',
 	"	fi",
 	"fi",
+].join("\n")
+
+/** Where the workspace agent's binary sits in the sandbox image. */
+export const WORKSPACE_AGENT_BINARY = "/usr/local/bin/checkfu-workspace-agent"
+/** The per-boot token the workspace agent presents to host-served internal origins. */
+export const MACHINE_TOKEN_PATH = "/run/checkfu-workspace-agent/storage-token"
+
+/**
+ * The machine's entrypoint: keeps the workspace agent running as its own UID, restarting it when it
+ * exits, and stays up itself. An image without the agent only sleeps.
+ */
+export const MACHINE_ENTRYPOINT_SCRIPT = [
+	`agent=${WORKSPACE_AGENT_BINARY}`,
+	'if [ -x "$agent" ]; then',
+	"	(",
+	"		while :; do",
+	'			setpriv --reuid=workspace-agent --regid=workspace-agent --init-groups --no-new-privs -- "$agent"',
+	"			sleep 1",
+	"		done",
+	"	) &",
+	"fi",
+	"exec sleep infinity",
+].join("\n")
+
+/**
+ * Run as root with the token on stdin: stores it where only root and the workspace agent's UID can
+ * read it. `mktemp` and `mv` never follow a link planted in the agent's directory.
+ */
+export const MACHINE_TOKEN_SCRIPT = [
+	"set -eu",
+	`token=${MACHINE_TOKEN_PATH}`,
+	'dir=$(dirname "$token")',
+	'[ -d "$dir" ] || { cat >/dev/null; exit 0; }',
+	'staged=$(mktemp "$dir/.storage-token.XXXXXX")',
+	'cat > "$staged"',
+	'chown workspace-agent:workspace-agent "$staged"',
+	'chmod 0400 "$staged"',
+	'mv -f "$staged" "$token"',
 ].join("\n")
 
 const TRUST_EGRESS = ["sh", "-c", TRUST_EGRESS_SCRIPT]
@@ -226,19 +267,28 @@ export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 					if (entrypoint === undefined) {
 						return yield* Effect.die(new Error("The Worker hosting a sandbox has no entrypoint."))
 					}
+					// A fresh token each boot: the egress admits storage requests that carry it.
+					const token = Hex.encode(crypto.getRandomValues(new Uint8Array(32)))
 					yield* machine.start({
-						entrypoint: ["sleep", "infinity"],
+						entrypoint: ["sh", "-c", MACHINE_ENTRYPOINT_SCRIPT],
 						enableInternet: false,
 						instance: "standard-1",
 					})
-					const egress = yield* entrypoint({ props: { sandbox } })
+					const egress = yield* entrypoint({ props: { sandbox, token } })
 					yield* machine.interceptAllOutboundHttp(egress)
 					yield* machine.interceptOutboundHttps("*", egress)
-					const set = yield* run(machine, TRUST_EGRESS)
-					if (set.exitCode !== 0) {
-						return yield* Effect.die(
-							new Error(`The machine could not be set up: ${new TextDecoder().decode(set.stderr)}`),
-						)
+					for (const [argv, stdin] of [
+						[TRUST_EGRESS, undefined],
+						[["sh", "-c", MACHINE_TOKEN_SCRIPT], new TextEncoder().encode(token)],
+					] as const) {
+						const set = yield* run(machine, argv, stdin === undefined ? {} : { stdin })
+						if (set.exitCode !== 0) {
+							return yield* Effect.die(
+								new Error(
+									`The machine could not be set up: ${new TextDecoder().decode(set.stderr)}`,
+								),
+							)
+						}
 					}
 				})
 
@@ -415,9 +465,20 @@ export const sandboxEgress = <R>(
 ) =>
 	Effect.map(Cloudflare.WorkerExecutionContext, (ctx) =>
 		Effect.gen(function* () {
-			const { sandbox } = yield* ctx.props
-			return typeof sandbox === "string"
-				? yield* egress(sandbox, yield* HttpServerRequest.HttpServerRequest)
-				: HttpServerResponse.empty({ status: 404 })
+			const { sandbox, token } = yield* ctx.props
+			if (typeof sandbox !== "string") {
+				return HttpServerResponse.empty({ status: 404 })
+			}
+			const request = yield* HttpServerRequest.HttpServerRequest
+			if (new URL(request.originalUrl).origin !== WORKSPACE_STORAGE_ORIGIN) {
+				return yield* egress(sandbox, request)
+			}
+			const checked = requireMachineToken(
+				yield* Effect.orDie(HttpServerRequest.toWeb(request)),
+				typeof token === "string" ? token : undefined,
+			)
+			return "refused" in checked
+				? HttpServerResponse.fromWeb(checked.refused)
+				: yield* egress(sandbox, HttpServerRequest.fromWeb(checked.admitted))
 		}),
 	)

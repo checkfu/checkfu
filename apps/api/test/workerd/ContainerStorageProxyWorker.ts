@@ -23,6 +23,7 @@ import { SandboxError, Sandboxes } from "../../src/Sandbox/Sandboxes.ts"
 import { SelfHostedSandboxesLive } from "../../src/SelfHosted/SelfHostedSandboxes.ts"
 import { WORKSPACE_STORAGE_ORIGIN } from "../../src/Workspace/MachineEgress.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../../src/Workspace/SessionWorkspace.do.ts"
+import { machineToken } from "./ContainerStorageProxyToken.ts"
 
 const SeedLineageSchema = Schema.Struct({
 	tenantId: Schema.String,
@@ -204,7 +205,9 @@ const containerStorageProxyImplementation = Effect.gen(function* () {
 					new Error("ContainerStorageProxyWorker has no default loopback entrypoint."),
 				)
 			}
-			const egress = yield* Effect.orDie(entrypoint({ props: { sandbox: sessionId } }))
+			const egress = yield* Effect.orDie(
+				entrypoint({ props: { sandbox: sessionId, token: machineToken(sessionId) } }),
+			)
 			const forwardedHeaders = new Headers(request.headers)
 			forwardedHeaders.delete("host")
 			const hasBody = request.method !== "GET" && request.method !== "HEAD"
