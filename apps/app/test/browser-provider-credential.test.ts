@@ -28,7 +28,7 @@ it.skipIf(!required && !chrome)(
 		const rejected = "Check the list with a key the provider has rejected."
 		const provider = await startFakeOpenAIResponsesServer(({ lastUserText }) =>
 			lastUserText === rejected
-				? { kind: "http_error", status: 401, message: "Private provider diagnostics" }
+				? { kind: "http_error", status: 401, message: `Revoked key Bearer ${agentKey}` }
 				: { kind: "reply", text: answer },
 		)
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
@@ -499,17 +499,26 @@ it.skipIf(!required && !chrome)(
 
 						await fill('document.querySelector("textarea[aria-label=Message]")', rejected)
 						await click("button", "Send")
-						await contains("The model provider rejected the credential.")
+						const rejection = "OpenAI returned 401: Revoked key Bearer [redacted]"
+						await contains(rejection)
 						await contains(answer)
 						expect(
 							await evaluate<boolean>(
-								'document.body.innerText.includes("Private provider diagnostics")',
+								`document.body.innerText.includes(${JSON.stringify(agentKey)})`,
 							),
 						).toBe(false)
 						await waitForSession(session, (state) => state.status === "idle" && state.turn === 2)
 						expect(
 							(await listAllEvents(session)).filter(({ type }) => type === "session.error"),
-						).toMatchObject([{ error: { type: "model_credential_rejected" } }])
+						).toMatchObject([
+							{
+								error: {
+									type: "model_authentication_error",
+									message: rejection,
+									retry_status: { type: "exhausted" },
+								},
+							},
+						])
 						expect(
 							provider.requests.filter(({ lastUserText }) => lastUserText === rejected),
 						).toHaveLength(1)

@@ -28,15 +28,7 @@ it.skipIf(!required && !chrome)(
 		const recalled = "The shelf label is Marigold."
 		const provider = await startScriptedMessagesServer(({ body }) => ({
 			text: body.includes(followup) && body.includes(first) ? recalled : saved,
-			usageFrames: {
-				start: { input_tokens: 19, output_tokens: 0, cache_read_input_tokens: null },
-				delta: {
-					input_tokens: 19,
-					output_tokens: 7,
-					cache_creation_input_tokens: null,
-					cost: 0.0000015,
-				},
-			},
+			chatUsage: { prompt_tokens: 19, completion_tokens: 7, cost: 0.0000015, is_byok: false },
 		}))
 		const logs: Array<string> = []
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
@@ -128,9 +120,9 @@ it.skipIf(!required && !chrome)(
 							await until(
 								() =>
 									evaluate<boolean>(
-										`[...document.querySelectorAll('#agent-model-suggestions option')].some(option => option.value === ${JSON.stringify(model)})`,
+										`[...document.querySelectorAll('#agent-model-suggestions option')].some(option => option.value.startsWith("openrouter/"))`,
 									),
-								"the routed model in the catalog",
+								"the deployment's OpenRouter models in the catalog",
 							)
 							await fill("#agent-model", model)
 							await click("Create agent")
@@ -171,7 +163,7 @@ it.skipIf(!required && !chrome)(
 							expect(provider.calls).toHaveLength(2)
 							for (const request of provider.calls) {
 								expect(request).toMatchObject({
-									path: "/v1/messages",
+									path: "/chat/completions",
 									model: providerModel,
 									authorization: `Bearer ${TEST_OPENROUTER_KEY}`,
 								})

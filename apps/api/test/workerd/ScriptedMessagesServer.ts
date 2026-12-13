@@ -27,6 +27,7 @@ type ModelAnswer =
 				readonly start: Schema.JsonObject
 				readonly delta: Schema.JsonObject
 			}
+			readonly chatUsage?: Schema.JsonObject
 	  } & (
 			| {
 					readonly text: string
@@ -111,7 +112,7 @@ const answerChat = async (
 			return
 		}
 	}
-	write([], { prompt_tokens: 19, completion_tokens: 7 })
+	write([], reply.chatUsage ?? { prompt_tokens: 19, completion_tokens: 7 })
 	res.end("tool" in reply || !reply.closeChatAtEof ? "data: [DONE]\n\n" : undefined)
 }
 
