@@ -174,6 +174,7 @@ describe("OAuth tokens supplied through the vault API", () => {
 			refused:
 				"This credential's OAuth tokens no longer work. Update the credential with new tokens through the API.",
 			kind: "authentication",
+			reconnect: true,
 		})
 		expect(failing.sent).toHaveLength(1)
 		expect(failing.grants.read(credential)).toMatchObject({
