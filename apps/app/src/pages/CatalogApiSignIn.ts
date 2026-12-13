@@ -1,5 +1,4 @@
-import { apiOAuth, apiSetup } from "@checkfu/integrations/api"
-import type { ApiOAuthOption } from "@checkfu/integrations/api"
+import { apiSetup } from "@checkfu/integrations/api"
 import { Button, ButtonLink, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -8,6 +7,7 @@ import { Html } from "effect/ui/html"
 import { Effect, Redacted, Schema } from "effect"
 import { errorMessage } from "../api.ts"
 import { toolStyles as styles } from "../agent-tool-styles.ts"
+import { defaultSettings, signInOption } from "../api-sign-in.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems, ReloadWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
 import { oauthReasons, startOAuthConnection } from "../mcp-connection-api.ts"
@@ -18,23 +18,6 @@ const Outcome = UiSchema.TaggedEnum({
 	Refused: { reason: Schema.String, redirect: Schema.NullOr(Schema.String) },
 	Failed: { message: Schema.String },
 })
-
-export const signInOption = (
-	service: string,
-	settings: Readonly<Record<string, string>>,
-): ApiOAuthOption | undefined => {
-	try {
-		return apiOAuth(service, settings).find(
-			(option): option is ApiOAuthOption =>
-				option.ready &&
-				option.send.headers === undefined &&
-				option.scopeSeparator === " " &&
-				(option.refresh?.url === undefined || option.refresh.url === option.tokenUrl),
-		)
-	} catch {
-		return undefined
-	}
-}
 
 class StartSignIn extends Command.Service<StartSignIn>()("dashboard/StartCatalogApiSignIn", {
 	args: {
@@ -57,7 +40,15 @@ class StartSignIn extends Command.Service<StartSignIn>()("dashboard/StartCatalog
 				body.set("client_secret", Redacted.value(secret))
 			}
 			try {
-				const result = await startOAuthConnection(body)
+				const first = await startOAuthConnection(body)
+				const result =
+					first.type === "refused" &&
+					first.reason === "already_exists" &&
+					first.credential !== undefined
+						? await startOAuthConnection(
+								new URLSearchParams([...body, ["credential_id", first.credential]]),
+							)
+						: first
 				return result.type === "redirect"
 					? Outcome.Authorized({ url: result.url })
 					: Outcome.Refused({ reason: result.reason, redirect: result.redirect ?? null })
@@ -103,9 +94,7 @@ export const CatalogApiSignIn = Html.component({
 	.make({
 		init: ({ props }) => ({
 			vault: "",
-			settings: Object.fromEntries(
-				apiSetup(props.service)?.settings.map(({ id, default: value }) => [id, value ?? ""]) ?? [],
-			),
+			settings: defaultSettings(props.service),
 			client: "",
 			starting: false,
 			callback: null,

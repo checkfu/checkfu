@@ -57,7 +57,7 @@ export const credentialView = (entry: JsonVaultCredential): Credential => {
 		id: entry.id,
 		display_name: entry.display_name,
 		custody: entry.custody,
-		oauth: entry.auth.type === "mcp_oauth",
+		oauth: entry.auth.type === "mcp_oauth" || entry.auth.type === "api_oauth",
 		...(entry.auth.type === "environment_variable"
 			? { environmentVariable: { name: entry.auth.name, hosts: entry.auth.allowed_hosts } }
 			: {}),

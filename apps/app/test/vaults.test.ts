@@ -941,6 +941,67 @@ describe("vault pages", () => {
 		await page.unmount()
 	})
 
+	it.each([
+		{
+			target: "https://api.github.com/",
+			status: { state: "reconnect", reason: "no_refresh_token" },
+			shows: ["Sign-in required", "This sign-in expired and the provider gave no way to renew it."],
+			signIn: "/agents/new?api=github",
+		},
+		{
+			target: "https://graph.microsoft.com/",
+			status: { state: "connected", reason: null },
+			shows: ["Connected"],
+			signIn: null,
+		},
+		{
+			target: "https://api.github.com/",
+			status: { state: "connected", reason: null, managed_by: "api" },
+			shows: ["Connected · Managed through the Vault API"],
+			signIn: null,
+		},
+	])(
+		"shows an API sign-in's OAuth status at $target and signs in again from its service",
+		async ({ target, status, shows, signIn }) => {
+			const signedIn: JsonVaultCredential = {
+				...credential,
+				auth: {
+					type: "api_oauth",
+					scope: { match: "prefix", targets: [target] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					expires_at: null,
+					refresh: null,
+				},
+			}
+			const sent = stubApi((request) =>
+				request.path.startsWith("/connections/status?")
+					? { body: { ...status, issuer: null, server_url: null, expires_at: null } }
+					: { body: pageOf([]) },
+			)
+			const page = await openVault(vault, [signedIn])
+			const row = within(page.container).getByRole("row", { name: /GitHub/u })
+			await waitFor(() => {
+				for (const text of shows) {
+					expect(row.textContent).toContain(text)
+				}
+			})
+			await waitFor(() =>
+				expect(
+					within(row).queryByRole("link", { name: "Sign in again" })?.getAttribute("href") ?? null,
+				).toBe(signIn),
+			)
+			expect(sent.map(({ path }) => path)).toContain(
+				`/connections/status?vault=${vault.id}&credential=${signedIn.id}`,
+			)
+			expect(within(row).queryByText("Replace token")).toBeNull()
+			expect(within(row).queryByLabelText("Server URL")).toBeNull()
+			expect(
+				within(row).queryByRole("button", { name: /Reconnect|Connect with OAuth/u }),
+			).toBeNull()
+			await page.unmount()
+		},
+	)
+
 	it("offers only deletion for an archived credential", async () => {
 		stubApi(() => ({ body: pageOf([]) }))
 		const archived = { ...credential, archived_at: AT, custody: "erased" as const }
