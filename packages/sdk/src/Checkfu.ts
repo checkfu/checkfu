@@ -1,37 +1,3 @@
-import { ArtifactsWithContent } from "./ArtifactContent.ts"
-import { secret } from "./Secret.ts"
-import { Files } from "./FileTransfer.ts"
-import { Webhooks } from "./Webhooks.ts"
-import type { MemorySnapshot, MemoryStoreSnapshot } from "./Schemas.ts"
-import type { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
-import * as Duration from "effect/Duration"
-import * as Effect from "effect/Effect"
-import * as ManagedRuntime from "effect/ManagedRuntime"
-import * as Option from "effect/Option"
-import * as Redacted from "effect/Redacted"
-import * as Result from "effect/Result"
-import * as Schema from "effect/Schema"
-import type {
-	Agent,
-	Artifact,
-	ArtifactSummary,
-	ArtifactVersion,
-	Automation,
-	Environment,
-	ListSessionEventsResponse,
-	Session,
-	SessionEvent,
-	SessionEventPreview,
-	SessionStreamEvent,
-	Vault,
-	VaultCredential,
-} from "./Api.ts"
-import {
-	CheckfuClient,
-	INTERNAL_EFFECT_RUNTIME,
-	makeNormalizedCheckfuClientLayer,
-} from "./Client.ts"
-import type { CheckfuClientConfig } from "./Client.ts"
 import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
@@ -52,41 +18,71 @@ import {
 	UnexpectedStatusError,
 	UnprocessableEntityError,
 	UnsupportedMediaTypeError,
-} from "./Errors.ts"
-import { PromiseResources } from "./generated/Resources.ts"
-import { isBrowser } from "./Platform.ts"
+} from "./ErrorClasses.ts"
+import type {
+	Agent,
+	Artifact,
+	ArtifactSummary,
+	ArtifactVersion,
+	Automation,
+	Environment,
+	ListSessionEventsResponse,
+	Session,
+	SessionEvent,
+	SessionEventPreview,
+	SessionStreamEvent,
+	Vault,
+	VaultCredential,
+} from "./Api.ts"
+import { PromiseResources } from "./generated/FetchBindings.ts"
+import { isJsonObject } from "./JsonParse.ts"
+import type { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
+import { isBrowser, platformHeaders } from "./Platform.ts"
+import { ArtifactsWithContent, Files, Webhooks } from "./PromiseContent.ts"
 import {
 	APIPromise,
 	CursorPage,
 	EventStream,
 	EventStreamPromise,
 	PagePromise,
-	executeUnaryPromise,
-	makePromiseSdkRuntime,
+	requestOperation,
 } from "./PromiseRuntime.ts"
 import type {
+	APIRequest,
 	PromiseRequestOptions,
-	PromiseSdkRuntime,
 	PromiseStreamOptions,
 	PromiseWithResponse,
+	RequestQuery,
 } from "./PromiseRuntime.ts"
-import { executeRequestEffect, snapshotRequestOptions } from "./Runtime.ts"
-import type { APIRequest, IsoDateTimes, RequestQuery } from "./Runtime.ts"
+import { makePromiseSdkRuntime } from "./PromiseTransport.ts"
+import type { PromiseSdkRuntime } from "./PromiseTransport.ts"
+import type { IsoDateTimes } from "./Runtime.ts"
+import type { MemorySnapshot, MemoryStoreSnapshot } from "./Schemas.ts"
+import { secret } from "./SecretValue.ts"
+import { durationMillis } from "./TimeoutInput.ts"
+import type { DurationInput } from "./TimeoutInput.ts"
 import {
 	DEFAULT_API_URL,
 	DEFAULT_MAX_RETRIES,
 	DEFAULT_TIMEOUT_MS,
+	checkDefaultHeaders,
+	checkWorkspaceId,
+	makeLogger,
 	mergeHeaderMaps,
-	normalizeWorkspaceId,
 	parseNormalizedApiUrl,
-	resolveDefaultHeaders,
-	resolveLogger,
-} from "./Transport.ts"
-import type { FetchRequestOptions, HeaderMap, HeadersLike, LogLevel, Logger } from "./Transport.ts"
+	withWorkspaceHeader,
+} from "./TransportCore.ts"
+import type {
+	FetchRequestOptions,
+	HeaderMap,
+	HeadersLike,
+	LogLevel,
+	Logger,
+} from "./TransportCore.ts"
 
 export { APIPromise, CursorPage, EventStream, EventStreamPromise, PagePromise }
 export type { IsoDateTimes, PromiseRequestOptions, PromiseStreamOptions, PromiseWithResponse }
-export type { APIRequest, RequestMethod, RequestQuery } from "./Runtime.ts"
+export type { APIRequest, RequestMethod, RequestQuery } from "./PromiseRuntime.ts"
 
 export type JsonAgent = IsoDateTimes<Agent>
 export type JsonEnvironment = IsoDateTimes<Environment>
@@ -120,7 +116,7 @@ export interface CheckfuOptions {
 	readonly baseURL?: string | undefined
 	readonly allowInsecureHttp?: boolean | undefined
 	readonly maxRetries?: number | undefined
-	readonly timeout?: Duration.Input | null | undefined
+	readonly timeout?: DurationInput | null | undefined
 	/**
 	 * Headers applied to each request. Set Idempotency-Key to null to disable automatic keys.
 	 * Pass idempotencyKey in the options for an individual request.
@@ -142,35 +138,25 @@ export interface CheckfuOptions {
 	readonly dangerouslyAllowBrowser?: boolean | undefined
 }
 
-const CheckfuProcessEnvSchema = Schema.Struct({
-	process: Schema.optional(
-		Schema.Struct({
-			env: Schema.optional(
-				Schema.Struct({
-					CHECKFU_API_KEY: Schema.optional(Schema.String),
-					CHECKFU_BASE_URL: Schema.optional(Schema.String),
-					CHECKFU_WEBHOOK_SECRET: Schema.optional(Schema.String),
-					CHECKFU_WORKSPACE: Schema.optional(Schema.String),
-				}),
-			),
-		}),
-	),
-})
-const decodeCheckfuProcessEnv = Schema.decodeUnknownOption(CheckfuProcessEnvSchema)
-
 const readEnvVar = (
 	name: "CHECKFU_API_KEY" | "CHECKFU_BASE_URL" | "CHECKFU_WEBHOOK_SECRET" | "CHECKFU_WORKSPACE",
 ): string | undefined => {
-	const decoded = decodeCheckfuProcessEnv(globalThis)
-	if (Option.isNone(decoded)) {
-		return undefined
-	}
-	const raw = decoded.value.process?.env?.[name]
-	if (raw === undefined) {
+	const globals: unknown = globalThis
+	const runtime = isJsonObject(globals) ? globals["process"] : undefined
+	const env = isJsonObject(runtime) ? runtime["env"] : undefined
+	const raw = isJsonObject(env) ? env[name] : undefined
+	if (typeof raw !== "string") {
 		return undefined
 	}
 	const trimmed = raw.trim()
 	return trimmed.length > 0 ? trimmed : undefined
+}
+
+const orThrow = <A>(result: { readonly ok: true; readonly value: A } | CheckfuConfigError): A => {
+	if (result instanceof CheckfuConfigError) {
+		throw result
+	}
+	return result.value
 }
 
 interface ResolvedCheckfuOptions {
@@ -178,7 +164,8 @@ interface ResolvedCheckfuOptions {
 	readonly baseURL: string
 	readonly allowInsecureHttp: boolean
 	readonly maxRetries: number
-	readonly timeout: Duration.Duration | null
+	/** Milliseconds; null waits forever. */
+	readonly timeout: number | null
 	readonly defaultHeaders: HeaderMap | undefined
 	readonly fetch: typeof globalThis.fetch | undefined
 	readonly fetchOptions: FetchRequestOptions | undefined
@@ -230,34 +217,26 @@ const resolveConstructorOptions = (
 	}
 
 	const timeoutInput = options?.timeout
-	let timeout: Duration.Duration | null = null
+	let timeout: number | null = null
 	if (timeoutInput !== null) {
-		const parsedTimeout = Duration.fromInput(timeoutInput ?? DEFAULT_TIMEOUT_MS)
-		if (Option.isNone(parsedTimeout)) {
+		const millis = durationMillis(timeoutInput ?? DEFAULT_TIMEOUT_MS)
+		if (millis === undefined) {
 			throw new CheckfuConfigError({ message: "Invalid timeout duration." })
 		}
-		const parsed = parsedTimeout.value
-		const duration =
-			parsed === timeoutInput
-				? Duration.fromInputUnsafe(snapshotRequestOptions({ timeout: parsed })?.timeout ?? parsed)
-				: parsed
-		if (Duration.isFinite(duration) && Duration.toMillis(duration) <= 0) {
+		if (Number.isFinite(millis) && millis <= 0) {
 			throw new CheckfuConfigError({
 				message: "Timeout must be a positive duration or null.",
 			})
 		}
-		timeout = duration
+		timeout = Number.isFinite(millis) ? millis : null
 	}
 
-	const workspace = Result.getOrThrowWith(
-		normalizeWorkspaceId(options?.workspace ?? readEnvVar("CHECKFU_WORKSPACE")),
-		(error) => error,
-	)
-	const defaultHeaders = Result.getOrThrowWith(
-		resolveDefaultHeaders(options?.defaultHeaders),
-		(error) => error,
-	)
-	Result.getOrThrowWith(resolveLogger(options?.logLevel, options?.logger), (error) => error)
+	const workspace = orThrow(checkWorkspaceId(options?.workspace ?? readEnvVar("CHECKFU_WORKSPACE")))
+	const defaultHeaders = orThrow(checkDefaultHeaders(options?.defaultHeaders))
+	const logger = makeLogger(options?.logLevel, options?.logger)
+	if (logger instanceof CheckfuConfigError) {
+		throw logger
+	}
 	return {
 		apiKey,
 		baseURL: parsedUrl.url,
@@ -296,7 +275,7 @@ export class Checkfu extends PromiseResources {
 	static readonly APIUserAbortError = APIUserAbortError
 	static readonly PaginationCursorCycleError = PaginationCursorCycleError
 	static readonly CheckfuConfigError = CheckfuConfigError
-	/** Wrap a `Redacted` request field (a vault credential's `auth.token`). See `secret`. */
+	/** Wrap a secret request field (a vault credential's `auth.token`) so it never prints. See `secret`. */
 	static readonly secret = secret
 
 	override readonly artifacts: ArtifactsWithContent
@@ -307,45 +286,42 @@ export class Checkfu extends PromiseResources {
 	readonly baseURL: string
 	readonly #config: ResolvedCheckfuOptions
 	readonly #runtime: PromiseSdkRuntime
-	readonly #dispose: () => Promise<void>
+	readonly #lifecycle: AbortController
 
 	constructor(options?: CheckfuOptions) {
 		const stripApiVersionSuffix = options === undefined || !preNormalizedOptions.has(options)
 		const resolved = resolveConstructorOptions(options, stripApiVersionSuffix)
-		const layerConfig: CheckfuClientConfig & {
-			readonly baseURL: string
-			readonly fetch?: typeof globalThis.fetch | undefined
-		} = {
-			apiKey: resolved.apiKey,
-			baseURL: resolved.baseURL,
-			allowInsecureHttp: resolved.allowInsecureHttp,
-			maxRetries: resolved.maxRetries,
-			timeout: resolved.timeout,
-			defaultHeaders: resolved.defaultHeaders,
-			workspace: resolved.workspace,
-			autoIdempotencyKey: resolved.autoIdempotencyKey,
-			fetch: resolved.fetch,
-			fetchOptions: resolved.fetchOptions,
-			logLevel: resolved.logLevel,
-			logger: resolved.logger,
-		}
-		const managed = ManagedRuntime.make(makeNormalizedCheckfuClientLayer(layerConfig))
+		const logger = makeLogger(resolved.logLevel, resolved.logger)
+		const lifecycle = new AbortController()
 		const promiseRuntime = makePromiseSdkRuntime(
-			managed,
-			Effect.map(CheckfuClient, (client) => client[INTERNAL_EFFECT_RUNTIME]),
+			{
+				apiKey: resolved.apiKey,
+				baseURL: resolved.baseURL,
+				maxRetries: resolved.maxRetries,
+				timeoutMs: resolved.timeout,
+				defaultHeaders: orThrow(
+					checkDefaultHeaders(withWorkspaceHeader(resolved.defaultHeaders, resolved.workspace)),
+				),
+				platformHeaders: platformHeaders(),
+				autoIdempotencyKey: resolved.autoIdempotencyKey,
+				fetch: resolved.fetch,
+				fetchOptions: resolved.fetchOptions,
+				logger: logger instanceof CheckfuConfigError ? globalThis.console : logger,
+			},
+			lifecycle.signal,
 		)
 		super(promiseRuntime)
 		this.files = new Files(promiseRuntime)
 		const webhookSecret = resolved.webhookSecret?.trim() ?? ""
 		this.webhooks = new Webhooks(
 			promiseRuntime,
-			webhookSecret.length > 0 ? Option.some(Redacted.make(webhookSecret)) : Option.none(),
+			webhookSecret.length > 0 ? webhookSecret : undefined,
 		)
 		this.artifacts = new ArtifactsWithContent(promiseRuntime)
 		this.#config = resolved
 		this.baseURL = resolved.baseURL
 		this.#runtime = promiseRuntime
-		this.#dispose = promiseRuntime.dispose
+		this.#lifecycle = lifecycle
 	}
 
 	/** Call an API endpoint by method and path, with the same auth, retries, timeouts and errors as resource methods. */
@@ -353,9 +329,7 @@ export class Checkfu extends PromiseResources {
 		request: APIRequest & Omit<PromiseAPIRequestOptions, "query" | "body">,
 	): APIPromise<unknown> {
 		const { method, path, query, body, ...options } = request
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			executeRequestEffect(effectRuntime, { method, path, query, body }, effectOpts),
-		)
+		return requestOperation(this.#runtime, { method, path, query, body }, options)
 	}
 
 	get(path: string, options?: Omit<PromiseAPIRequestOptions, "body">): APIPromise<unknown> {
@@ -406,8 +380,10 @@ export class Checkfu extends PromiseResources {
 		return new Checkfu(nextOptions)
 	}
 
+	/** Aborts the client's requests and streams in flight. */
 	close(): Promise<void> {
-		return this.#dispose()
+		this.#lifecycle.abort()
+		return Promise.resolve()
 	}
 
 	[Symbol.asyncDispose](): Promise<void> {

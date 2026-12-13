@@ -1,5 +1,6 @@
 import type { Forge } from "@cloudflare/forge"
 import { file, module } from "@cloudflare/forge/ts"
+import { generateResponseDefaultsFile } from "./ResponseDefaults.ts"
 import { buildSurfaceCatalog, cleanGeneratedHeader } from "./SurfaceCatalog.ts"
 import type {
 	GeneratedFile,
@@ -59,9 +60,11 @@ const fetchFlags = {
 	noContent: 32,
 } as const
 
-const generateFetchBindingsFile = (operations: ReadonlyArray<SurfaceOperation>): GeneratedFile => {
-	const out = file("FetchBindings.ts")
-	out("// The fetch client only loads the metadata needed to send an HTTP request.")
+const emitFetchRoutes = (
+	out: ReturnType<typeof file>,
+	operations: ReadonlyArray<SurfaceOperation>,
+): void => {
+	out("// The route of every operation, and the Promise client's resources that send them.")
 	out("export const SdkFetchFlags = ", JSON.stringify(fetchFlags), " as const")
 	out("export type SdkFetchBinding = readonly [")
 	out.indent(() => {
@@ -100,11 +103,7 @@ const generateFetchBindingsFile = (operations: ReadonlyArray<SurfaceOperation>):
 		}
 	})
 	out("]")
-
-	return {
-		path: "FetchBindings.ts",
-		content: cleanGeneratedHeader(out.content),
-	}
+	out()
 }
 
 const generateOperationBindingsFile = (
@@ -205,7 +204,6 @@ const generateResourcesFile = (
 	const streamMod = module("effect/Stream")
 	const errorsMod = module("../Errors.ts")
 	const runtimeMod = module("../Runtime.ts")
-	const promiseRuntimeMod = module("../PromiseRuntime.ts")
 	const SessionEvent = module("../Api.ts").ident("SessionEvent").ty()
 	const SessionStreamEvent = module("../Api.ts").ident("SessionStreamEvent").ty()
 
@@ -220,14 +218,12 @@ const generateResourcesFile = (
 	const AnySessionEventsStreamOptions = runtimeMod.ident("AnySessionEventsStreamOptions").ty()
 	const EffectSdkRuntime = runtimeMod.ident("EffectSdkRuntime").ty()
 	const EndpointJsonSuccess = runtimeMod.ident("EndpointJsonSuccess").ty()
-	const EndpointJsonResult = runtimeMod.ident("EndpointJsonResult").ty()
 	const EndpointJsonBody = runtimeMod.ident("EndpointJsonBody").ty()
 	const EndpointParams = runtimeMod.ident("EndpointParams").ty()
 	const PathParam = runtimeMod.ident("PathParam").ty()
 	const EndpointQuery = runtimeMod.ident("EndpointQuery").ty()
 	const EndpointSseEvent = runtimeMod.ident("EndpointSseEvent").ty()
 	const EndpointSuccess = runtimeMod.ident("EndpointSuccess").ty()
-	const IsoDateTimes = runtimeMod.ident("IsoDateTimes").ty()
 	const ItemOf = runtimeMod.ident("ItemOf").ty()
 	const OperationShape = runtimeMod.ident("OperationShape").ty()
 	const RelaxOptionalProps = runtimeMod.ident("RelaxOptionalProps").ty()
@@ -252,19 +248,6 @@ const generateResourcesFile = (
 	const resolveRequiredIdempotencyKey = runtimeMod.ident("resolveRequiredIdempotencyKey")
 	const unwrapResponse = runtimeMod.ident("unwrapResponse")
 	const withResolvedIdempotencyKey = runtimeMod.ident("withResolvedIdempotencyKey")
-
-	const APIPromise = promiseRuntimeMod.ident("APIPromise").ty()
-	const AnyPromiseStreamOptions = promiseRuntimeMod.ident("AnyPromiseStreamOptions").ty()
-	const CursorPage = promiseRuntimeMod.ident("CursorPage").ty()
-	const EventStreamPromise = promiseRuntimeMod.ident("EventStreamPromise").ty()
-	const PagePromise = promiseRuntimeMod.ident("PagePromise").ty()
-	const PromiseRequestOptions = promiseRuntimeMod.ident("PromiseRequestOptions").ty()
-	const PromiseSdkRuntime = promiseRuntimeMod.ident("PromiseSdkRuntime").ty()
-	const PromiseStreamOptions = promiseRuntimeMod.ident("PromiseStreamOptions").ty()
-
-	const executePaginatedPromise = promiseRuntimeMod.ident("executePaginatedPromise")
-	const executeSseStreamPromise = promiseRuntimeMod.ident("executeSseStreamPromise")
-	const executeUnaryPromise = promiseRuntimeMod.ident("executeUnaryPromise")
 
 	const out = file("Resources.ts")
 
@@ -853,278 +836,6 @@ const generateResourcesFile = (
 		}
 	}
 
-	const emitPromiseOperation = (op: SurfaceOperation, effectClsName: string): void => {
-		const g = JSON.stringify(op.apiGroup)
-		const e = JSON.stringify(op.apiEndpoint)
-		const keyType = op.supportsIdempotencyKey ? "" : "<never>"
-		const docText = formatJsDocComment(op.description || op.summary || op.operationId)
-		const pathArgs = op.pathParams.map((p) => ({
-			argName: safeParamArgName(p),
-			wireName: p.wireName,
-		}))
-
-		if (op.kind === "sse") {
-			if (op.operationId === "sessions.events.stream") {
-				for (const kind of ["events", "previews", "unknown"] as const) {
-					out(op.methodName, "(")
-					out.indent(() => {
-						out("sessionId: ", PathParam, "<", g, ", ", e, ', "session_id">,')
-						out(
-							"params?: ",
-							SessionEventsStreamParams,
-							kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
-						)
-						out(
-							"options?: ",
-							kind === "unknown" ? AnyPromiseStreamOptions : PromiseStreamOptions,
-							",",
-						)
-					})
-					out(
-						"): ",
-						EventStreamPromise,
-						"<",
-						IsoDateTimes,
-						"<",
-						kind === "unknown"
-							? EndpointSseEvent
-							: kind === "previews"
-								? SessionStreamEvent
-								: SessionEvent,
-						...(kind === "unknown" ? ["<", g, ", ", e, ">"] : []),
-						">>",
-					)
-				}
-			}
-			out("/** ", docText, " */")
-			out(op.methodName, "(")
-			out.indent(() => {
-				for (const pa of pathArgs) {
-					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
-				}
-				if (op.queryParams.length > 0 || op.sse?.cursorParam !== undefined) {
-					if (op.operationId === "sessions.events.stream") {
-						out("params?: ", SessionEventsStreamParams, ",")
-					} else if (op.sse?.cursorParam !== undefined) {
-						out(
-							"params?: { readonly ",
-							JSON.stringify(op.sse.cursorParam),
-							"?: ",
-							op.sse.cursorType,
-							" | undefined },",
-						)
-					} else {
-						out("params?: ", RelaxOptionalProps, "<", EndpointQuery, "<", g, ", ", e, ">>,")
-					}
-				}
-				out("options?: ", AnyPromiseStreamOptions, ",")
-			})
-			out(
-				"): ",
-				EventStreamPromise,
-				"<",
-				IsoDateTimes,
-				"<",
-				EndpointSseEvent,
-				"<",
-				g,
-				", ",
-				e,
-				">>> {",
-			)
-			out.indent(() => {
-				out(
-					"return ",
-					executeSseStreamPromise,
-					"(this.#runtime, options, (effectRuntime, effectStreamOpts) =>",
-				)
-				out.indent(() => {
-					out("new ", effectClsName, "(effectRuntime).", op.methodName, "(")
-					out.indent(() => {
-						for (const pa of pathArgs) {
-							out(pa.argName, ",")
-						}
-						if (op.queryParams.length > 0 || op.sse?.cursorParam !== undefined) {
-							out("params,")
-						}
-						out("effectStreamOpts,")
-					})
-					out("),")
-				})
-				out(")")
-			})
-			out("}")
-			out()
-			return
-		}
-
-		if (op.kind === "paginated") {
-			out("/** ", docText, " */")
-			out(op.methodName, "(")
-			out.indent(() => {
-				for (const pa of pathArgs) {
-					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
-				}
-				out(
-					"params",
-					op.hasRequiredQuery ? "" : "?",
-					": ",
-					RelaxOptionalProps,
-					"<",
-					EndpointQuery,
-					"<",
-					g,
-					", ",
-					e,
-					">>",
-					",",
-				)
-				out("options?: ", PromiseRequestOptions, keyType, ",")
-			})
-			out(
-				"): ",
-				PagePromise,
-				"<",
-				CursorPage,
-				"<",
-				ItemOf,
-				"<",
-				EndpointJsonSuccess,
-				"<",
-				g,
-				", ",
-				e,
-				">>>, ",
-				ItemOf,
-				"<",
-				EndpointJsonSuccess,
-				"<",
-				g,
-				", ",
-				e,
-				">>> {",
-			)
-			out.indent(() => {
-				out("const query = snapshotPaginationQuery(params)")
-				out("return ", executePaginatedPromise, "(")
-				out.indent(() => {
-					out("this.#runtime,")
-					out("query?.page,")
-					out("options,")
-					out("(effectRuntime, page, effectOpts) =>")
-					out.indent(() => {
-						out("new ", effectClsName, "(effectRuntime).", op.methodName, "(")
-						out.indent(() => {
-							for (const pa of pathArgs) {
-								out(pa.argName, ",")
-							}
-							out("{")
-							out.indent(() => {
-								out("...query,")
-								out("...(page === undefined ? {} : { page }),")
-							})
-							out("},")
-							out("{ ...effectOpts, withResponse: true },")
-						})
-						out("),")
-					})
-				})
-				out(")")
-			})
-			out("}")
-			out()
-			return
-		}
-
-		const hasQueryOnly = !op.hasBody && op.queryParams.length > 0
-		const hasBodyOnly = op.hasBody && op.queryParams.length === 0
-		const hasBodyAndQuery = op.hasBody && op.queryParams.length > 0
-
-		const nested = nestedOwner(op)
-		const emitSignature = () => {
-			if (nested !== undefined) {
-				nestedArguments(op, nested, false)
-			} else {
-				for (const pa of pathArgs) {
-					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
-				}
-			}
-			if (hasBodyOnly && nested === undefined) {
-				out("params", op.bodyRequired ? "" : "?", ": ", RequestBody, "<", g, ", ", e, ">,")
-			} else if (hasQueryOnly) {
-				out(
-					"params",
-					op.hasRequiredQuery ? "" : "?",
-					": ",
-					RelaxOptionalProps,
-					"<",
-					EndpointQuery,
-					"<",
-					g,
-					", ",
-					e,
-					">>",
-					",",
-				)
-			} else if (hasBodyAndQuery) {
-				out("body", op.bodyRequired ? "" : "?", ": ", RequestBody, "<", g, ", ", e, ">,")
-				out(
-					"query",
-					op.hasRequiredQuery ? "" : "?",
-					": ",
-					RelaxOptionalProps,
-					"<",
-					EndpointQuery,
-					"<",
-					g,
-					", ",
-					e,
-					">>,",
-				)
-			}
-			if (op.requiresIdempotencyKey) {
-				out("options: ", PromiseRequestOptions, " & { readonly idempotencyKey: string },")
-			} else {
-				out("options?: ", PromiseRequestOptions, keyType, ",")
-			}
-		}
-		out("/** ", docText, " */")
-		out(op.methodName, "(")
-		out.indent(() => emitSignature())
-		out("): ", APIPromise, "<", EndpointJsonResult, "<", g, ", ", e, ">> {")
-		out.indent(() => {
-			out("return ", executeUnaryPromise, "(this.#runtime, options, (effectRuntime, effectOpts) =>")
-			out.indent(() => {
-				out("new ", effectClsName, "(effectRuntime).", op.methodName, "(")
-				out.indent(() => {
-					if (nested !== undefined) {
-						out(safeParamArgName(nested.child), ",")
-						out("params,")
-					} else {
-						for (const pa of pathArgs) {
-							out(pa.argName, ",")
-						}
-					}
-					if (nested === undefined && (hasBodyOnly || hasQueryOnly)) {
-						out("params,")
-					} else if (hasBodyAndQuery) {
-						out("body,")
-						out("query,")
-					}
-					out(
-						op.requiresIdempotencyKey
-							? "{ ...effectOpts, idempotencyKey: options?.idempotencyKey, withResponse: true },"
-							: "{ ...effectOpts, withResponse: true },",
-					)
-				})
-				out("),")
-			})
-			out(")")
-		})
-		out("}")
-		out()
-	}
-
 	const groupNodes: Array<SurfaceGroupNode> = []
 	collectGroupsBottomUp(root, groupNodes)
 
@@ -1187,10 +898,246 @@ const generateResourcesFile = (
 	out("}")
 	out()
 
-	for (const node of groupNodes) {
-		const clsName = promiseClassName(node)
-		const effectClsName = effectClassName(node)
-		out("export class ", clsName, " {")
+	return {
+		path: "Resources.ts",
+		content: cleanGeneratedHeader(out.content),
+	}
+}
+
+const operationSpec = (op: SurfaceOperation): string =>
+	`{ ${[
+		`id: ${JSON.stringify(op.operationId)}`,
+		`method: ${JSON.stringify(op.httpMethod)}`,
+		`path: ${JSON.stringify(op.path)}`,
+		`safety: ${JSON.stringify(op.retrySafety)}`,
+		...(op.supportsIdempotencyKey
+			? [`key: ${JSON.stringify(op.requiresIdempotencyKey ? "required" : "optional")}`]
+			: []),
+		...(op.queryParams.length > 0
+			? [`query: ${JSON.stringify(op.queryParams.map((param) => param.wireName))}`]
+			: []),
+	].join(", ")} }`
+
+// The Promise client sends requests with fetch alone, so this file imports no package at runtime.
+// One dependency-free file holds the route table and the Promise resources that bind those routes.
+const generateFetchBindingsFile = (
+	operations: ReadonlyArray<SurfaceOperation>,
+	root: SurfaceGroupNode,
+): GeneratedFile => {
+	const runtimeMod = module("../Runtime.ts")
+	const promiseRuntimeMod = module("../PromiseRuntime.ts")
+	const SessionEvent = module("../Api.ts").ident("SessionEvent").ty()
+	const SessionStreamEvent = module("../Api.ts").ident("SessionStreamEvent").ty()
+
+	const EndpointJsonResult = runtimeMod.ident("EndpointJsonResult").ty()
+	const EndpointJsonSuccess = runtimeMod.ident("EndpointJsonSuccess").ty()
+	const EndpointSseEvent = runtimeMod.ident("EndpointSseEvent").ty()
+	const IsoDateTimes = runtimeMod.ident("IsoDateTimes").ty()
+	const ItemOf = runtimeMod.ident("ItemOf").ty()
+	const PathParam = runtimeMod.ident("PathParam").ty()
+	const PromiseBody = runtimeMod.ident("PromiseBody").ty()
+	const PromiseQuery = runtimeMod.ident("PromiseQuery").ty()
+	const SessionEventsStreamParams = runtimeMod.ident("StreamSessionEventsParams").ty()
+
+	const APIPromise = promiseRuntimeMod.ident("APIPromise").ty()
+	const AnyPromiseStreamOptions = promiseRuntimeMod.ident("AnyPromiseStreamOptions").ty()
+	const CursorPage = promiseRuntimeMod.ident("CursorPage").ty()
+	const EventStreamPromise = promiseRuntimeMod.ident("EventStreamPromise").ty()
+	const PagePromise = promiseRuntimeMod.ident("PagePromise").ty()
+	const PromiseRequestOptions = promiseRuntimeMod.ident("PromiseRequestOptions").ty()
+	const PromiseSdkRuntime = promiseRuntimeMod.ident("PromiseSdkRuntime").ty()
+	const PromiseStreamOptions = promiseRuntimeMod.ident("PromiseStreamOptions").ty()
+	const callOperation = promiseRuntimeMod.ident("callOperation")
+	const listOperation = promiseRuntimeMod.ident("listOperation")
+	const streamSessionEventsPromise = promiseRuntimeMod.ident("streamSessionEventsPromise")
+
+	const out = file("FetchBindings.ts")
+	emitFetchRoutes(out, operations)
+
+	const emitOperation = (op: SurfaceOperation): void => {
+		const g = JSON.stringify(op.apiGroup)
+		const e = JSON.stringify(op.apiEndpoint)
+		const keyType = op.supportsIdempotencyKey ? "" : "<never>"
+		const docText = formatJsDocComment(op.description || op.summary || op.operationId)
+		const pathArgs = op.pathParams.map((p) => ({
+			argName: safeParamArgName(p),
+			wireName: p.wireName,
+		}))
+		const pathParamType = (wireName: string) =>
+			[PathParam, "<", g, ", ", e, ", ", JSON.stringify(wireName), ">"] as const
+		const pathObject =
+			pathArgs.length === 0 ? undefined : `{ ${pathArgs.map(pathArgEntry).join(", ")} }`
+
+		if (op.kind === "sse") {
+			if (op.operationId !== "sessions.events.stream") {
+				throw new Error(`No Promise binding for the event stream ${op.operationId}.`)
+			}
+			for (const kind of ["events", "previews", "unknown"] as const) {
+				out(op.methodName, "(")
+				out.indent(() => {
+					out("sessionId: ", ...pathParamType("session_id"), ",")
+					out(
+						"params?: ",
+						SessionEventsStreamParams,
+						kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
+					)
+					out(
+						"options?: ",
+						kind === "unknown" ? AnyPromiseStreamOptions : PromiseStreamOptions,
+						",",
+					)
+				})
+				out(
+					"): ",
+					EventStreamPromise,
+					"<",
+					IsoDateTimes,
+					"<",
+					kind === "unknown"
+						? EndpointSseEvent
+						: kind === "previews"
+							? SessionStreamEvent
+							: SessionEvent,
+					...(kind === "unknown" ? ["<", g, ", ", e, ">"] : []),
+					">>",
+				)
+			}
+			out("/** ", docText, " */")
+			out(op.methodName, "(")
+			out.indent(() => {
+				out("sessionId: ", ...pathParamType("session_id"), ",")
+				out("params?: ", SessionEventsStreamParams, ",")
+				out("options?: ", AnyPromiseStreamOptions, ",")
+			})
+			out(
+				"): ",
+				EventStreamPromise,
+				"<",
+				IsoDateTimes,
+				"<",
+				EndpointSseEvent,
+				"<",
+				g,
+				", ",
+				e,
+				">>> {",
+			)
+			out.indent(() => {
+				out("return ", streamSessionEventsPromise, "(this.#runtime, sessionId, params, options)")
+			})
+			out("}")
+			out()
+			return
+		}
+
+		if (op.kind === "paginated") {
+			out("/** ", docText, " */")
+			out(op.methodName, "(")
+			out.indent(() => {
+				for (const pa of pathArgs) {
+					out(pa.argName, ": ", ...pathParamType(pa.wireName), ",")
+				}
+				out("params", op.hasRequiredQuery ? "" : "?", ": ", PromiseQuery, "<", g, ", ", e, ">,")
+				out("options?: ", PromiseRequestOptions, keyType, ",")
+			})
+			const item = [ItemOf, "<", EndpointJsonSuccess, "<", g, ", ", e, ">>"] as const
+			out("): ", PagePromise, "<", CursorPage, "<", ...item, ">, ", ...item, "> {")
+			out.indent(() => {
+				out("return ", listOperation, "(")
+				out.indent(() => {
+					out("this.#runtime,")
+					out(operationSpec(op), ",")
+					out(
+						pathObject === undefined
+							? "{ query: params },"
+							: `{ path: ${pathObject}, query: params },`,
+					)
+					out("options,")
+				})
+				out(")")
+			})
+			out("}")
+			out()
+			return
+		}
+
+		const hasQueryOnly = !op.hasBody && op.queryParams.length > 0
+		const hasBodyOnly = op.hasBody && op.queryParams.length === 0
+		const hasBodyAndQuery = op.hasBody && op.queryParams.length > 0
+		const nested = nestedOwner(op)
+
+		out("/** ", docText, " */")
+		out(op.methodName, "(")
+		out.indent(() => {
+			if (nested !== undefined) {
+				out(safeParamArgName(nested.child), ": ", ...pathParamType(nested.child.wireName), ",")
+				out(
+					"params: { readonly ",
+					nested.owner.wireName,
+					": ",
+					...pathParamType(nested.owner.wireName),
+					" }",
+					...(op.hasBody ? [" & ", PromiseBody, "<", g, ", ", e, ">"] : []),
+					",",
+				)
+			} else {
+				for (const pa of pathArgs) {
+					out(pa.argName, ": ", ...pathParamType(pa.wireName), ",")
+				}
+				if (hasBodyOnly) {
+					out("params", op.bodyRequired ? "" : "?", ": ", PromiseBody, "<", g, ", ", e, ">,")
+				} else if (hasQueryOnly) {
+					out("params", op.hasRequiredQuery ? "" : "?", ": ", PromiseQuery, "<", g, ", ", e, ">,")
+				}
+			}
+			if (hasBodyAndQuery) {
+				out("body", op.bodyRequired ? "" : "?", ": ", PromiseBody, "<", g, ", ", e, ">,")
+				out("query", op.hasRequiredQuery ? "" : "?", ": ", PromiseQuery, "<", g, ", ", e, ">,")
+			}
+			if (op.requiresIdempotencyKey) {
+				out("options: ", PromiseRequestOptions, " & { readonly idempotencyKey: string },")
+			} else {
+				out("options?: ", PromiseRequestOptions, keyType, ",")
+			}
+		})
+		out("): ", APIPromise, "<", EndpointJsonResult, "<", g, ", ", e, ">> {")
+		out.indent(() => {
+			let input: string
+			if (nested !== undefined) {
+				const owner = safeParamArgName(nested.owner)
+				const child = safeParamArgName(nested.child)
+				const path = `{ ${pathArgEntry({ wireName: nested.owner.wireName, argName: owner })}, ${pathArgEntry({ wireName: nested.child.wireName, argName: child })} }`
+				out("const ", owner, " = params.", nested.owner.wireName)
+				input = op.hasBody
+					? `{ path: ${path}, body: params, omit: ${JSON.stringify(nested.owner.wireName)} }`
+					: `{ path: ${path} }`
+			} else {
+				const fields = [
+					...(pathObject === undefined ? [] : [`path: ${pathObject}`]),
+					...(hasQueryOnly ? ["query: params"] : []),
+					...(hasBodyOnly ? ["body: params"] : []),
+					...(hasBodyAndQuery ? ["body", "query"] : []),
+				]
+				input = fields.length === 0 ? "{}" : `{ ${fields.join(", ")} }`
+			}
+			out(
+				"return ",
+				callOperation,
+				"(this.#runtime, ",
+				operationSpec(op),
+				", ",
+				input,
+				", options)",
+			)
+		})
+		out("}")
+		out()
+	}
+
+	const groupNodes: Array<SurfaceGroupNode> = []
+	collectGroupsBottomUp(root, groupNodes)
+	const emitClass = (name: string, node: SurfaceGroupNode): void => {
+		out("export class ", name, " {")
 		out.indent(() => {
 			if (node.operations.length > 0) {
 				out("readonly #runtime: ", PromiseSdkRuntime)
@@ -1209,45 +1156,23 @@ const generateResourcesFile = (
 				}
 			})
 			out("}")
-			out()
-			for (const op of node.operations) {
-				emitPromiseOperation(op, effectClsName)
+			if (node.operations.length > 0) {
+				out()
+				for (const op of node.operations) {
+					emitOperation(op)
+				}
 			}
 		})
 		out("}")
 		out()
 	}
-
-	out("export class PromiseResources {")
-	out.indent(() => {
-		if (root.operations.length > 0) {
-			out("readonly #runtime: ", PromiseSdkRuntime)
-		}
-		for (const child of root.children) {
-			out("readonly ", child.name, ": ", promiseClassName(child))
-		}
-		out()
-		out("constructor(runtime: ", PromiseSdkRuntime, ") {")
-		out.indent(() => {
-			if (root.operations.length > 0) {
-				out("this.#runtime = runtime")
-			}
-			for (const child of root.children) {
-				out("this.", child.name, " = new ", promiseClassName(child), "(runtime)")
-			}
-		})
-		out("}")
-		if (root.operations.length > 0) {
-			out()
-			for (const op of root.operations) {
-				emitPromiseOperation(op, "EffectResources")
-			}
-		}
-	})
-	out("}")
+	for (const node of groupNodes) {
+		emitClass(promiseClassName(node), node)
+	}
+	emitClass("PromiseResources", root)
 
 	return {
-		path: "Resources.ts",
+		path: "FetchBindings.ts",
 		content: cleanGeneratedHeader(out.content),
 	}
 }
@@ -1273,10 +1198,9 @@ const paramsTypeStem = (operationId: string): string => {
 const generateParamsFile = (operations: ReadonlyArray<SurfaceOperation>): GeneratedFile => {
 	const out = file("Params.ts")
 	const runtimeMod = module("../Runtime.ts")
-	const EndpointQuery = runtimeMod.ident("EndpointQuery").ty()
 	const PathParam = runtimeMod.ident("PathParam").ty()
-	const RelaxOptionalProps = runtimeMod.ident("RelaxOptionalProps").ty()
-	const RequestBody = runtimeMod.ident("RequestBody").ty()
+	const PromiseBody = runtimeMod.ident("PromiseBody").ty()
+	const PromiseQuery = runtimeMod.ident("PromiseQuery").ty()
 	const StreamSessionEventsParams = runtimeMod.ident("StreamSessionEventsParams").ty()
 
 	const named: Array<SurfaceOperation> = []
@@ -1287,8 +1211,8 @@ const generateParamsFile = (operations: ReadonlyArray<SurfaceOperation>): Genera
 		if (op.hasBody || op.queryParams.length > 0) {
 			named.push(op)
 		}
-		const body = [RequestBody, "<", g, ", ", e, ">"] as const
-		const query = [RelaxOptionalProps, "<", EndpointQuery, "<", g, ", ", e, ">>"] as const
+		const body = [PromiseBody, "<", g, ", ", e, ">"] as const
+		const query = [PromiseQuery, "<", g, ", ", e, ">"] as const
 		const nested = nestedOwner(op)
 		const doc = `/** Parameters for \`${op.operationId}\`. */`
 		if (op.operationId === "sessions.events.stream") {
@@ -1351,8 +1275,15 @@ export const generateSdkFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 	const catalog = buildSurfaceCatalog(forge)
 	return [
 		generateOperationBindingsFile(catalog.operations),
-		generateFetchBindingsFile(catalog.operations),
+		generateFetchBindingsFile(catalog.operations, catalog.root),
 		generateResourcesFile(catalog.root, catalog.operations),
 		generateParamsFile(catalog.operations),
+		{
+			path: "ResponseDefaults.ts",
+			content: generateResponseDefaultsFile(
+				catalog.operations,
+				"// Code generated by @cloudflare/forge. DO NOT EDIT.\n",
+			),
+		},
 	]
 }

@@ -2,9 +2,9 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import { text } from "node:stream/consumers"
 import { setTimeout as sleep } from "node:timers/promises"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { AutomationId } from "@checkfu/sdk/Schemas"
-import { Redacted, Schema } from "effect"
+import { Schema } from "effect"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { openApiEachPreviewGraph } from "../helpers/OpenApiPreviewGraph.ts"
 import { startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
@@ -155,7 +155,7 @@ it(
 		const credential = await root.vaults.credentials.create(vault.id, {
 			auth: {
 				type: "static_secret",
-				token: Redacted.make(token),
+				token: secret(token),
 				scope: { match: "prefix", targets: [orderOrigin] },
 				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 			},
@@ -230,7 +230,7 @@ it(
 			const credential = await sdk.providerCredentials.create({
 				provider: "openrouter",
 				display_name: "Workflow model fixture",
-				key: Redacted.make("workflow-provider-fixture"),
+				key: secret("workflow-provider-fixture"),
 			})
 			const outputSchema = {
 				type: "object",
@@ -350,7 +350,7 @@ it(
 			const credential = await sdk.providerCredentials.create({
 				provider: "openrouter",
 				display_name: "Interrupted model fixture",
-				key: Redacted.make("workflow-provider-fixture"),
+				key: secret("workflow-provider-fixture"),
 			})
 			const automation = await sdk.automations.create({
 				name: "Verify incomplete dispatch",
@@ -392,7 +392,7 @@ it(
 			const credential = await sdk.providerCredentials.create({
 				provider: "openrouter",
 				display_name: "Slow workflow fixture",
-				key: Redacted.make("workflow-provider-fixture"),
+				key: secret("workflow-provider-fixture"),
 			})
 			const slow = {
 				type: "model",
@@ -443,7 +443,7 @@ it(
 		const credential = await sdk.providerCredentials.create({
 			provider: "openrouter",
 			display_name: "Workflow restart fixture",
-			key: Redacted.make("workflow-provider-fixture"),
+			key: secret("workflow-provider-fixture"),
 		})
 		const automation = await sdk.automations.create({
 			name: "Read an external report",

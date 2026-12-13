@@ -1,0 +1,219 @@
+import { CheckfuConfigError } from "./ErrorClasses.ts"
+import { MAX_ARTIFACT_CONTENT_TYPE_LENGTH, MAX_FILE_BYTES } from "./Limits.ts"
+import { makeReadPacer } from "./TransportCore.ts"
+import type { EndpointQuery } from "./Runtime.ts"
+
+/**
+ * A file body to upload: a `File` or `Blob`, a fetch `Response`, a `ReadableStream`, any async iterable of
+ * bytes (such as a Node `fs.ReadStream`), a `Uint8Array` or an `ArrayBuffer`.
+ */
+export type Uploadable =
+	| Blob
+	| Response
+	| ReadableStream<Uint8Array>
+	| AsyncIterable<Uint8Array | ArrayBuffer>
+	| Uint8Array
+	| ArrayBuffer
+
+export interface UploadFileParams {
+	/** The file's bytes. A file never changes after upload. */
+	readonly body: Uploadable
+	/** Inferred from a `File` name, a read stream's path or a `Response` URL when omitted. */
+	readonly filename?: NonNullable<EndpointQuery<"files", "upload">["filename"]> | undefined
+	/** Media type; taken from a `File` or `Blob` type, else inferred from the filename extension, when omitted. */
+	readonly content_type?: EndpointQuery<"files", "upload">["content_type"]
+	/** Seconds until the file is deleted automatically (1 hour to 365 days); kept until deleted when omitted. */
+	readonly expires_in_seconds?: EndpointQuery<"files", "upload">["expires_in_seconds"]
+}
+
+export const fileTooLarge = () =>
+	new CheckfuConfigError({ message: `File uploads may be at most ${MAX_FILE_BYTES} bytes.` })
+
+export const unreadable = (cause?: unknown) =>
+	new CheckfuConfigError({ message: "Could not read the file upload body.", cause })
+
+export const missingFilename = () =>
+	new CheckfuConfigError({
+		message:
+			"Pass a filename: it could not be inferred from the upload body (a File name, a read stream path or a Response URL).",
+	})
+
+const tagOf = (value: unknown): string => Object.prototype.toString.call(value)
+
+const isArrayBuffer = <Value>(value: Value): value is Value & ArrayBuffer =>
+	tagOf(value) === "[object ArrayBuffer]"
+
+export const isBlob = (value: Uploadable): value is Blob =>
+	tagOf(value) === "[object Blob]" || tagOf(value) === "[object File]"
+
+const isResponse = (value: Uploadable): value is Response => tagOf(value) === "[object Response]"
+
+const isReadableStream = (value: Uploadable): value is ReadableStream<Uint8Array> =>
+	tagOf(value) === "[object ReadableStream]"
+
+const lastSegment = (path: string): string | undefined => {
+	const name = path.replaceAll("\\", "/").split("/").pop()
+	return name === undefined || name.length === 0 ? undefined : name
+}
+
+export const inferFilename = (body: Uploadable): string | undefined => {
+	if (isBlob(body)) {
+		return "name" in body && typeof body.name === "string" && body.name.length > 0
+			? body.name
+			: undefined
+	}
+	if (isResponse(body)) {
+		if (body.url.length === 0) {
+			return undefined
+		}
+		try {
+			return lastSegment(decodeURIComponent(new URL(body.url).pathname))
+		} catch {
+			return undefined
+		}
+	}
+	return "path" in body && typeof body.path === "string" ? lastSegment(body.path) : undefined
+}
+
+const CONTENT_TYPE =
+	/^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*(?:; ?[ -~]+)?$/u
+
+/** Whether a media type is one the API accepts for a file or artifact. */
+export const isContentType = (value: string): boolean => {
+	const codePoints = Array.from(value).length
+	return (
+		codePoints >= 3 && codePoints <= MAX_ARTIFACT_CONTENT_TYPE_LENGTH && CONTENT_TYPE.test(value)
+	)
+}
+
+export const inferContentType = (body: Uploadable): string | undefined =>
+	isBlob(body) && isContentType(body.type) ? body.type : undefined
+
+const readBlob = (blob: Blob): Promise<ArrayBuffer> =>
+	typeof blob.arrayBuffer === "function" ? blob.arrayBuffer() : new Response(blob).arrayBuffer()
+
+const snapshotBlob = async (body: Blob): Promise<Uint8Array<ArrayBuffer>> => {
+	if (typeof body.size !== "number" || !Number.isSafeInteger(body.size) || body.size < 0) {
+		throw unreadable()
+	}
+	if (body.size > MAX_FILE_BYTES) {
+		throw fileTooLarge()
+	}
+	let source: ArrayBuffer
+	try {
+		source = await readBlob(body)
+	} catch (error) {
+		throw unreadable(error)
+	}
+	if (source.byteLength !== body.size) {
+		throw unreadable()
+	}
+	return new Uint8Array(new Uint8Array(source))
+}
+
+const collectCapped = async (chunks: AsyncIterable<unknown>): Promise<Uint8Array<ArrayBuffer>> => {
+	const parts: Array<Uint8Array> = []
+	let size = 0
+	const pace = makeReadPacer()
+	try {
+		for await (const chunk of chunks) {
+			await pace()
+			const bytes = ArrayBuffer.isView(chunk)
+				? new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+				: isArrayBuffer(chunk)
+					? new Uint8Array(chunk)
+					: undefined
+			if (bytes === undefined) {
+				throw unreadable()
+			}
+			if (bytes.byteLength > MAX_FILE_BYTES - size) {
+				throw fileTooLarge()
+			}
+			parts.push(bytes.slice())
+			size += bytes.byteLength
+		}
+	} catch (error) {
+		throw error instanceof CheckfuConfigError ? error : unreadable(error)
+	}
+	const bytes = new Uint8Array(size)
+	let offset = 0
+	for (const part of parts) {
+		bytes.set(part, offset)
+		offset += part.byteLength
+	}
+	return bytes
+}
+
+async function* readStream(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+	const reader = stream.getReader()
+	let finished = false
+	try {
+		for (;;) {
+			const next = await reader.read()
+			if (next.done) {
+				finished = true
+				return
+			}
+			yield next.value
+		}
+	} finally {
+		if (!finished) {
+			await reader.cancel().catch(() => undefined)
+		}
+		reader.releaseLock()
+	}
+}
+
+const snapshotResponse = async (body: Response): Promise<Uint8Array<ArrayBuffer>> => {
+	const declared = Number(body.headers.get("content-length") ?? "0")
+	if (Number.isFinite(declared) && declared > MAX_FILE_BYTES) {
+		await (body.body?.cancel().catch(() => undefined) ?? Promise.resolve())
+		throw fileTooLarge()
+	}
+	if (body.bodyUsed) {
+		throw unreadable()
+	}
+	const stream = body.body
+	return stream === null ? new Uint8Array(0) : collectCapped(readStream(stream))
+}
+
+/** Read an upload body into memory, failing closed past the file size limit. */
+export const snapshotUploadBytes = async (body: Uploadable): Promise<Uint8Array<ArrayBuffer>> => {
+	if (ArrayBuffer.isView(body) || isArrayBuffer(body)) {
+		if (body.byteLength > MAX_FILE_BYTES) {
+			throw fileTooLarge()
+		}
+		return new Uint8Array(ArrayBuffer.isView(body) ? body : new Uint8Array(body))
+	}
+	if (isBlob(body)) {
+		return snapshotBlob(body)
+	}
+	if (isResponse(body)) {
+		return snapshotResponse(body)
+	}
+	if (isReadableStream(body)) {
+		return collectCapped(readStream(body))
+	}
+	if (typeof body[Symbol.asyncIterator] === "function") {
+		return collectCapped(body)
+	}
+	throw unreadable()
+}
+
+/**
+ * Read any `Uploadable` into a `File`. The name defaults to the body's own (a `File` name, a read stream
+ * path or a `Response` URL) and the type to a `Blob`'s type.
+ */
+export const toFile = async (
+	value: Uploadable,
+	name?: string,
+	options?: { readonly type?: string | undefined },
+): Promise<File> => {
+	const filename = name ?? inferFilename(value)
+	if (filename === undefined) {
+		throw missingFilename()
+	}
+	const bytes = await snapshotUploadBytes(value)
+	const type = options?.type ?? (isBlob(value) ? value.type : "")
+	return new File([bytes], filename, { type })
+}

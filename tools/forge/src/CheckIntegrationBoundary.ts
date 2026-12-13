@@ -113,7 +113,7 @@ const firstPartyUrls = new Map<string, ReadonlyArray<string>>([
 ])
 const firstPartyProtocolFiles = new Set([
 	"apps/api/src/Webhooks/WebhookSigning.ts",
-	"packages/sdk/src/WebhookVerification.ts",
+	"packages/sdk/src/WebhookSignature.ts",
 ])
 const cliCommands = "apps/cli/src/generated/Commands.ts"
 

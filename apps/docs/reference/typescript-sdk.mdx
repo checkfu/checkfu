@@ -9,7 +9,7 @@ import SdkResources from "/snippets/generated/sdk-resources.mdx"
 npm install @checkfu/sdk
 ```
 
-Set `CHECKFU_MODEL_ID` to a model configured on your deployment for the examples below. The SDK requires Node.js 22.0.0 or later and also runs in Cloudflare Workers and browsers. It exports both a Promise client and an [Effect](https://effect.website) client.
+Set `CHECKFU_MODEL_ID` to a model configured on your deployment for the examples below. The SDK requires Node.js 22.0.0 or later and also runs in Cloudflare Workers and browsers. It exports a Promise client with no runtime dependencies and an [Effect](https://effect.website) client. Install `effect` only if you use the Effect client.
 
 <CodeGroup>
 
@@ -42,7 +42,7 @@ for await (const event of await client.sessions.events.stream(session.id)) {
 ```
 
 ```ts Effect
-import { CheckfuClient } from "@checkfu/sdk"
+import { CheckfuClient } from "@checkfu/sdk/effect"
 import * as Effect from "effect/Effect"
 
 const program = Effect.gen(function* () {
@@ -65,7 +65,7 @@ Promise results are plain JSON with ISO 8601 timestamp strings. Effect results d
 
 ## Compatibility
 
-The SDK exports its Promise client at `@checkfu/sdk` and its Effect client at both `@checkfu/sdk` and `@checkfu/sdk/effect` (see the package's `exports` map for all public entry points). Keep `@checkfu/sdk` and `checkfu` aligned with your deployed [server revision](/self-hosting/deploy#update). `VERSION` is the installed SDK version.
+The SDK exports its Promise client at `@checkfu/sdk` and its Effect client at `@checkfu/sdk/effect` (see the package's `exports` map for all public entry points). Keep `@checkfu/sdk` and `checkfu` aligned with your deployed [server revision](/self-hosting/deploy#update). `VERSION` is the installed SDK version.
 
 Every request identifies the SDK with `User-Agent: Checkfu/JS <VERSION>` (browsers keep their own) and the headers `x-checkfu-lang`, `x-checkfu-package-version`, `x-checkfu-os`, `x-checkfu-arch`, `x-checkfu-runtime`, and `x-checkfu-runtime-version`.
 
@@ -243,7 +243,7 @@ const query: SessionEventsListParams = { limit: 50 }
 type JsonAgent = JsonResultOf<Op<"agents.retrieve">>
 ```
 
-Credential secret fields such as `auth.token` take a plain string, which the SDK keeps out of logs and error messages. `secret(value)` from `@checkfu/sdk` is optional: it wraps a value using the SDK's own Effect instance so it never prints. See the [Vault credential example](/concepts/vaults).
+Credential secret fields such as `auth.token` take a plain string, which the SDK keeps out of logs and error messages. `secret(value)` from `@checkfu/sdk` is optional: it wraps a value so it never prints. The Promise client refuses an Effect `Redacted` value; pass a string or `secret(value)`. See the [Vault credential example](/concepts/vaults).
 
 A few request body/query IDs (`ArtifactId`, `FileId`, `VaultId`) are branded types exported from `@checkfu/sdk` with a `.make(value)` constructor when passing strings returned by the Promise client.
 

@@ -57,6 +57,14 @@ let cliVersion: string
 let sdkVersion: string
 let recordPath: string
 let recordIntegrity: string
+let sdkTarball: string
+const effectVersion = Schema.decodeSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			workspaces: Schema.Struct({ catalog: Schema.Struct({ effect: Schema.String }) }),
+		}),
+	),
+)(await readFile(join(repoRoot, "package.json"), "utf8")).workspaces.catalog.effect
 const env = (extra: Readonly<Record<string, string>> = {}) => ({
 	...Object.fromEntries(
 		Object.entries(process.env).filter(
@@ -97,7 +105,9 @@ beforeAll(async () => {
 	recordIntegrity = candidate.integrity
 	cliVersion = packages[0].metadata.version
 	sdkVersion = packages[1].metadata.version
-	installTarballs(consumer, paths)
+	sdkTarball = paths[1]
+	// The SDK's Effect entries need effect, an optional peer dependency the user installs.
+	installTarballs(consumer, [...paths, `effect@${effectVersion}`])
 	cli = join(consumer, "node_modules", "checkfu", "bin", "checkfu.mjs")
 	await copyFile(
 		fileURLToPath(new URL("fixtures/Types.ts", import.meta.url)),
@@ -506,7 +516,12 @@ it(
 			Schema.fromJsonString(
 				Schema.Struct({
 					version: Schema.String,
-					dependencies: Schema.Record(Schema.String, Schema.String),
+					dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+					peerDependencies: Schema.Record(Schema.String, Schema.String),
+					peerDependenciesMeta: Schema.Record(
+						Schema.String,
+						Schema.Struct({ optional: Schema.Boolean }),
+					),
 					engines: Schema.Struct({ node: Schema.String }),
 					exports: Schema.Record(
 						Schema.String,
@@ -544,9 +559,9 @@ it(
 			Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),
 		)(await readFile(join(consumer, "node_modules", "checkfu", "package.json"), "utf8"))
 		expect(cliManifest.engines.node).toBe(">=22.0.0")
-		expect(
-			Object.values(sdk.dependencies).some((value) => /^(workspace|catalog|file):/.test(value)),
-		).toBe(false)
+		expect(sdk.dependencies).toBeUndefined()
+		expect(sdk.peerDependencies).toEqual({ effect: effectVersion })
+		expect(sdk.peerDependenciesMeta).toEqual({ effect: { optional: true } })
 		await writeInstalledReadmeExamples(installedSdk)
 		execFileSync(
 			"bun",
@@ -1880,5 +1895,57 @@ it(
 			"GET /articles/article-42",
 			"GET /articles/article-42",
 		])
+	},
+)
+
+it(
+	"runs the Promise client from an install without effect or any other package",
+	{ timeout: 45_000, tags: ["acceptance"] },
+	async () => {
+		const bare = join(scratch, "bare")
+		await mkdir(bare)
+		await writeFile(
+			join(bare, "package.json"),
+			'{"name":"checkfu-bare-user","private":true,"type":"module"}',
+		)
+		installTarballs(bare, [sdkTarball])
+		await expect(stat(join(bare, "node_modules", "effect"))).rejects.toMatchObject({
+			code: "ENOENT",
+		})
+		const { stdout } = await execute(
+			consumerNode,
+			[
+				"--input-type=module",
+				"--eval",
+				`import Checkfu, { NotFoundError } from "@checkfu/sdk"
+const seen = []
+const client = new Checkfu({
+	apiKey: "ck_bare",
+	baseURL: "http://127.0.0.1:9",
+	maxRetries: 0,
+	fetch: async (input, init) => {
+		const request = new Request(input, init)
+		seen.push(request.method + " " + new URL(request.url).pathname)
+		if (request.url.endsWith("/v1/agents/agent_missing")) {
+			return Response.json(
+				{ type: "error", error: { type: "not_found_error", message: "No such agent." } },
+				{ status: 404 },
+			)
+		}
+		return Response.json({ data: [{ id: "agent_1" }], next_page: null })
+	},
+})
+const ids = []
+for await (const agent of client.agents.list()) ids.push(agent.id)
+const missing = await client.agents.retrieve("agent_missing").catch((error) => error instanceof NotFoundError)
+console.log(JSON.stringify({ ids, missing, seen }))`,
+			],
+			{ cwd: bare, env: env(), timeout: 10_000 },
+		)
+		expect(JSON.parse(stdout)).toEqual({
+			ids: ["agent_1"],
+			missing: true,
+			seen: ["GET /v1/agents", "GET /v1/agents/agent_missing"],
+		})
 	},
 )

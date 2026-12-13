@@ -1,3 +1,5 @@
+export const MAX_AUTOMATION_ID_LENGTH = 128
+export const MAX_WORKSPACE_ID_LENGTH = 128
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
 export const MIN_FILE_LIFETIME_SECONDS = 60 * 60
 export const MAX_FILE_LIFETIME_SECONDS = 365 * 24 * 60 * 60
@@ -38,3 +40,4 @@ export type WorkspaceRequestsPerMinute = (typeof WORKSPACE_REQUESTS_PER_MINUTE)[
 export const DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE: WorkspaceRequestsPerMinute = 3000
 export const MAX_WORKSPACE_RUNNING_SESSIONS = 10_000
 export const DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS = 100
+export const MAX_CUSTOM_TOOL_RESULT_LENGTH = 16_384

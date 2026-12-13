@@ -1165,7 +1165,9 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(resourcesFile?.content).toContain('"agents.list"')
 		expect(resourcesFile?.content).toContain('EndpointSuccess<"agents", "list">')
 		expect(resourcesFile?.content).toContain('EndpointJsonSuccess<"agents", "list">')
-		expect(resourcesFile?.content).toContain("new EffectAgentsResource(effectRuntime).list(")
+		const promiseFile = sdkFiles.find((f) => f.path === "FetchBindings.ts")
+		expect(promiseFile?.content).toContain('id: "agents.list"')
+		expect(promiseFile?.content).toContain("listOperation(")
 		expect(bindingsFile?.content).toContain('operationId: "agents.list"')
 		expect(bindingsFile?.content).toContain('cliCommand: "agents list"')
 	})
@@ -1316,6 +1318,7 @@ describe("Cloudflare Forge pipeline", () => {
 		const sdkFiles = generateSdkFiles(forge)
 		const sdkResources = sdkFiles.find((f) => f.path === "Resources.ts")?.content ?? ""
 		const sdkBindings = sdkFiles.find((f) => f.path === "OperationBindings.ts")?.content ?? ""
+		const sdkPromiseResources = sdkFiles.find((f) => f.path === "FetchBindings.ts")?.content ?? ""
 
 		const safety = (group: string, endpoint: string) =>
 			catalog.operations.find((op) => op.apiGroup === group && op.apiEndpoint === endpoint)
@@ -1354,7 +1357,17 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(sdkResources).not.toMatch(/from\s+["']\.{1,2}\/[^"']+\.js["']/)
 		expect(cliCommands).not.toMatch(/from\s+["']\.{1,2}\/[^"']+\.js["']/)
 		expect(sdkResources).toContain('from "../Runtime.ts"')
-		expect(sdkResources).toContain('from "../PromiseRuntime.ts"')
+		expect(sdkPromiseResources).toContain('from "../PromiseRuntime.ts"')
+		expect(sdkPromiseResources).not.toMatch(/from\s+["']effect/)
+		const promiseOperationIds = Array.from(
+			sdkPromiseResources.matchAll(/\bid:\s*"([^"]+)"/g),
+			(m) => m[1] ?? "",
+		)
+		// The one SSE operation goes through the hand-written stream follower instead of an inline spec.
+		expect(sdkPromiseResources).toContain("streamSessionEventsPromise(this.#runtime, sessionId")
+		expect(sortUnique([...promiseOperationIds, "sessions.events.stream"])).toEqual(
+			expectedOperationIds,
+		)
 		expect(cliCommands).toContain('from "../GeneratedRuntime.ts"')
 
 		expect(sdkResources).not.toContain("beta")

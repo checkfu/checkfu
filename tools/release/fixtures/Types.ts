@@ -1,4 +1,5 @@
-import Checkfu, { CheckfuClient, NotFoundError, secret } from "@checkfu/sdk"
+import Checkfu, { NotFoundError, secret } from "@checkfu/sdk"
+import { CheckfuClient } from "@checkfu/sdk/effect"
 import type { BodyOf, JsonAgent, JsonSession, JsonSessionEvent, Op } from "@checkfu/sdk"
 import { CheckfuApi } from "@checkfu/sdk/Api"
 import { createFetchClient } from "@checkfu/sdk/fetch"
@@ -41,7 +42,7 @@ const sessionHistory = async (
 	return { session, events: history.data }
 }
 const error = new NotFoundError({ status: 404, message: "Missing" })
-const yielded: Effect.Effect<never, NotFoundError> = error
+const failed: Effect.Effect<never, NotFoundError> = Effect.fail(error)
 type PromiseRedeliveryOptions = NonNullable<
 	Parameters<typeof client.webhooks.deliveries.redeliver>[2]
 >
@@ -186,7 +187,7 @@ export {
 	CheckfuApi,
 	created,
 	sessionHistory,
-	yielded,
+	failed,
 	program,
 	promiseWaits,
 	effectWaits,

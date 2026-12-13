@@ -30,7 +30,7 @@
 	},
 	"scripts": {
 		"typecheck": "effect-tsgo tsc --noEmit",
-		"test": "vitest run --pool=threads --no-allowOnly && node test/NodeEsm.smoke.mjs"
+		"test": "vitest run --pool=threads --no-allowOnly && node test/NodeEsm.smoke.mjs && node test/ZeroDependency.smoke.mjs"
 	},
 	"dependencies": {
 		"effect": "catalog:"

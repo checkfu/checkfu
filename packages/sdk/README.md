@@ -8,7 +8,7 @@ Requires Node.js 22.0.0 or later. The published package contains JavaScript and 
 
 Use `@checkfu/sdk/provenance.json` to identify the package version, source commit, and OpenAPI SHA-256. The tarball includes that schema at `@checkfu/sdk/openapi.json`. Compare its bytes with `GET /openapi.json` on the Checkfu deployment when you need to verify an exact wire match. Candidate builds record whether they used a commit or a working tree.
 
-Effect-native TypeScript SDK for the Checkfu API, with a thin Promise / `AsyncIterable` client built on top of the same core.
+TypeScript SDK for the Checkfu API: a Promise / `AsyncIterable` client at `@checkfu/sdk` with no runtime dependencies, and an Effect-native client at `@checkfu/sdk/effect` (install `effect` to use it).
 
 Create an agent and an environment, then create a session that references both. Use `client.sessions.events` to send a `user.message` event, list the session's event history, or follow its live event stream.
 
@@ -24,7 +24,7 @@ Use a model ID configured for your deployment in the examples below.
 ## Effect-native usage
 
 ```ts
-import { CheckfuClient } from "@checkfu/sdk"
+import { CheckfuClient } from "@checkfu/sdk/effect"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 

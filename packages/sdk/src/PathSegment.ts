@@ -66,3 +66,10 @@ export const isArtifactMountName = (value: string): boolean =>
 	Array.from(value).length <= MAX_ARTIFACT_MOUNT_NAME_CODE_POINTS &&
 	value.isWellFormed() &&
 	ARTIFACT_FILE_NAME.test(value)
+
+/** Whether a value is a file path inside an artifact version, such as `docs/index.html`. */
+export const isArtifactPath = (value: string): boolean =>
+	value.length > 0 &&
+	Array.from(value).length <= MAX_ARTIFACT_PATH_LENGTH &&
+	value.isWellFormed() &&
+	ARTIFACT_PATH.test(value)

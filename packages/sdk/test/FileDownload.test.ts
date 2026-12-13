@@ -461,7 +461,9 @@ describe("conditional file downloads", () => {
 					_tag: "CheckfuConfigError",
 				})
 				await expect(
-					effectContent(fetch, (client) => client.files.content(id, unchecked)),
+					effectContent(fetch, (client) =>
+						client.files.content(id, options as Parameters<typeof client.files.content>[1]),
+					),
 				).rejects.toMatchObject({
 					_tag: "CheckfuConfigError",
 				})

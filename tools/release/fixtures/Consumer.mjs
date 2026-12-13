@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
-import Checkfu, { CheckfuClient, NotFoundError } from "@checkfu/sdk"
+import Checkfu, { NotFoundError, secret } from "@checkfu/sdk"
+import { CheckfuClient } from "@checkfu/sdk/effect"
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 
 const [baseUrl, apiKey, cliAgentId, cliSessionId] = process.argv.slice(2)
 const client = new Checkfu({ baseURL: baseUrl, apiKey, maxRetries: 0 })
@@ -100,7 +100,7 @@ try {
 		send: { type: "header", name: "X-Api-Key", value: "{token}" },
 	}
 	const credential = await client.vaults.credentials.create(vault.id, {
-		auth: { ...scopedAuth, token: Redacted.make("fixture-installed-sdk-secret") },
+		auth: { ...scopedAuth, token: secret("fixture-installed-sdk-secret") },
 	})
 	assert.deepEqual(credential.auth, scopedAuth)
 	const effectCredential = await Effect.runPromise(
@@ -129,7 +129,7 @@ try {
 			type: "static_secret",
 			scope: { match: "exact", targets: [bearerUrl] },
 			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-			token: Redacted.make("fixture-installed-sdk-bearer"),
+			token: secret("fixture-installed-sdk-bearer"),
 		},
 	})
 	assert.deepEqual(bearer.auth, bearerAuth)
@@ -147,7 +147,7 @@ try {
 	const rotated = await client.vaults.credentials.update(credential.id, {
 		vault_id: vault.id,
 		display_name: "Installed SDK credential rotated",
-		token: Redacted.make(replacementSecret),
+		token: secret(replacementSecret),
 	})
 	assert.equal(rotated.display_name, "Installed SDK credential rotated")
 	assert.equal(rotated.custody, "held")

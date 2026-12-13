@@ -41,13 +41,6 @@ import {
 	MAX_SESSION_INITIAL_EVENTS,
 	isSinglePathSegment,
 } from "../src/Schemas.ts"
-import { INTERNAL_EFFECT_RUNTIME } from "../src/Client.ts"
-import {
-	executePaginatedPromise,
-	executeSseStreamPromise,
-	executeUnaryPromise,
-	makePromiseSdkRuntime,
-} from "../src/PromiseRuntime.ts"
 import { accumulateSessionEvent } from "../src/SessionEventPreview.ts"
 import type { StreamSseOptions } from "../src/Sse.ts"
 import {
@@ -66,13 +59,9 @@ import {
 	AuthenticationError,
 	BadRequestError,
 	Checkfu,
-	CheckfuApi,
-	CheckfuClient,
 	CheckfuConfigError,
 	CheckfuError,
 	ConflictError,
-	EffectAgentsResource,
-	EffectSessionsEventsResource,
 	EventStream,
 	EventStreamPromise,
 	InternalServerError,
@@ -88,11 +77,15 @@ import {
 	UnsupportedMediaTypeError,
 	VERSION,
 	isAPIStatusError,
-	normalizeApiUrl,
 	resumeToolCalls,
+} from "../src/index.ts"
+import {
+	CheckfuApi,
+	CheckfuClient,
+	normalizeApiUrl,
 	streamApiSse,
 	streamSessionEvents,
-} from "../src/index.ts"
+} from "../src/Effect.ts"
 import type {
 	AgentCreateParams,
 	ApplicationToolStore,
@@ -3434,11 +3427,13 @@ describe("@checkfu/sdk", () => {
 							},
 						}),
 				)
-				const onOpen = vi.fn(() =>
-					ending === "abort"
-						? Effect.sync(() => entered.resolve()).pipe(Effect.andThen(Effect.never))
-						: Effect.die(defect),
-				)
+				const onOpen = vi.fn(async () => {
+					if (ending !== "abort") {
+						throw defect
+					}
+					entered.resolve()
+					await new Promise<never>(() => {})
+				})
 				const client = new Checkfu({ apiKey: "ck_test_key", fetch })
 				try {
 					const opening = client.sessions.events.stream("sess_1", undefined, {
@@ -3484,12 +3479,10 @@ describe("@checkfu/sdk", () => {
 					headers: { "content-type": "text/event-stream" },
 				})
 			}
-			const onOpen = vi.fn(() =>
-				Effect.sync(() => {
-					expect(firstBody.locked).toBe(false)
-					expect(pull).not.toHaveBeenCalled()
-				}),
-			)
+			const onOpen = vi.fn(() => {
+				expect(firstBody.locked).toBe(false)
+				expect(pull).not.toHaveBeenCalled()
+			})
 			const client = new Checkfu({ apiKey: "ck_test_key", fetch })
 			try {
 				const stream = await client.sessions.events.stream("sess_1", undefined, { onOpen })
@@ -3583,7 +3576,7 @@ describe("@checkfu/sdk", () => {
 			}
 		})
 
-		it("settles Promise stream open and iteration cleanly when the producer fiber defects", async () => {
+		it("settles Promise stream open and iteration cleanly when the producer fails", async () => {
 			const mockFetch = async () =>
 				new Response(sseFrame(sampleUserMessageEvent(1)), {
 					status: 200,
@@ -3598,44 +3591,26 @@ describe("@checkfu/sdk", () => {
 			try {
 				await expect(
 					client.sessions.events.stream("sess_defect_open", undefined, {
-						onOpen: () => Effect.die(new Error("onOpen boom")),
+						onOpen: () => {
+							throw new Error("onOpen boom")
+						},
 					}),
 				).rejects.toThrow("onOpen boom")
 			} finally {
 				await client.close()
 			}
 
-			const managed = ManagedRuntime.make(
-				CheckfuClient.layerFetch({
-					apiKey: "ck_test_key",
-					baseURL: "http://localhost:1337",
-					fetch: mockFetch,
-				}),
-			)
+			const failing = new Checkfu({
+				apiKey: "ck_test_key",
+				baseURL: "http://localhost:1337",
+				fetch: async () =>
+					new Response(sseFrame(sampleUserMessageEvent(1)) + "data: {not json\n\n", {
+						status: 200,
+						headers: { "content-type": "text/event-stream" },
+					}),
+			})
 			try {
-				const promiseRuntime = makePromiseSdkRuntime(
-					managed,
-					Effect.map(CheckfuClient, (c) => c[INTERNAL_EFFECT_RUNTIME]),
-				)
-				const stream = await executeSseStreamPromise(promiseRuntime, undefined, (_rt, opts) =>
-					Stream.unwrap(
-						Effect.gen(function* () {
-							if (opts.onOpen !== undefined) {
-								yield* opts.onOpen(
-									200,
-									HttpClientResponse.fromWeb(
-										HttpClientRequest.get("http://localhost:1337"),
-										new Response(null),
-									),
-								)
-							}
-							return Stream.concat(
-								Stream.make(sampleUserMessageEvent(1)),
-								Stream.fromEffect(Effect.die(new Error("post-open defect"))),
-							)
-						}),
-					),
-				)
+				const stream = await failing.sessions.events.stream("sess_defect_open")
 				const seen: Array<number> = []
 				await expect(
 					(async () => {
@@ -3643,10 +3618,10 @@ describe("@checkfu/sdk", () => {
 							seen.push(ev.seq)
 						}
 					})(),
-				).rejects.toThrow("post-open defect")
+				).rejects.toThrow("Invalid SSE event payload")
 				expect(seen).toEqual([1])
 			} finally {
-				await managed.dispose()
+				await failing.close()
 			}
 		})
 
@@ -3941,7 +3916,10 @@ describe("@checkfu/sdk", () => {
 			const client = new Checkfu({ apiKey: "ck_test", fetch })
 			try {
 				const request = client.sessions.events.stream("sess_1", undefined, {
-					onOpen: () => Effect.sync(() => entered.resolve()).pipe(Effect.andThen(Effect.never)),
+					onOpen: async () => {
+						entered.resolve()
+						await new Promise<never>(() => {})
+					},
 				})
 				await entered.promise
 				const iterator = request[Symbol.asyncIterator]()
@@ -4023,10 +4001,10 @@ describe("@checkfu/sdk", () => {
 				try {
 					const request = client.sessions.events.stream("sess_1", undefined, {
 						idleTimeoutMs: 0,
-						onOpen: () =>
-							Effect.sync(() => entered.resolve()).pipe(
-								Effect.andThen(Effect.promise(() => release.promise)),
-							),
+						onOpen: async () => {
+							entered.resolve()
+							await release.promise
+						},
 					})
 					const observe = () => {
 						switch (observation) {
@@ -4864,7 +4842,7 @@ describe("@checkfu/sdk", () => {
 				}
 				class AllowedStreamOptions {
 					get onOpen() {
-						return (status: number) => Effect.sync(() => void opened.push(status))
+						return (status: number) => void opened.push(status)
 					}
 				}
 				try {
@@ -5799,74 +5777,53 @@ describe("@checkfu/sdk", () => {
 				})
 			}) as typeof globalThis.fetch
 
-			const managed = ManagedRuntime.make(
-				CheckfuClient.layerFetch({
-					apiKey: "ck_test_key",
-					baseURL: "http://localhost:1337",
-					fetch: mockFetch,
-				}),
-			)
-			try {
-				let responseBodyCopies = 0
-				const baseRuntime = makePromiseSdkRuntime(
-					managed,
-					Effect.map(CheckfuClient, (c) => c[INTERNAL_EFFECT_RUNTIME]),
-				)
-				const spyRuntime = {
-					...baseRuntime,
-					runPromise: <A>(effect: Effect.Effect<A>): Promise<A> => {
-						responseBodyCopies += 1
-						return baseRuntime.runPromise(effect)
-					},
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseURL: "http://localhost:1337",
+				fetch: mockFetch,
+			})
+			const WebResponse = globalThis.Response
+			let responseBodyCopies = 0
+			class CountingResponse extends WebResponse {
+				constructor(body?: BodyInit | null, init?: ResponseInit) {
+					super(body, init)
+					responseBodyCopies += 1
 				}
-
-				const agent = await executeUnaryPromise(spyRuntime, undefined, (effectRuntime, opts) =>
-					new EffectAgentsResource(effectRuntime).retrieve("agent_lazy", undefined, {
-						...opts,
-						withResponse: true,
-					}),
-				)
+			}
+			const counted = async <A>(run: () => Promise<A>): Promise<A> => {
+				vi.stubGlobal("Response", CountingResponse)
+				try {
+					return await run()
+				} finally {
+					vi.stubGlobal("Response", WebResponse)
+				}
+			}
+			try {
+				const agent = await client.agents.retrieve("agent_lazy")
 				expect(agent.id).toBe("agent_lazy")
-				expect(responseBodyCopies).toBe(0)
 
 				const seenSeqs: Array<number> = []
-				const pagePromise = executePaginatedPromise(
-					spyRuntime,
-					undefined,
-					undefined,
-					(effectRuntime, token: string | undefined, opts) =>
-						new EffectSessionsEventsResource(effectRuntime).list(
-							"sess_lazy",
-							token === undefined ? {} : { page: token },
-							{ ...opts, withResponse: true },
-						),
-				)
-				for await (const ev of pagePromise) {
+				for await (const ev of client.sessions.events.list("sess_lazy")) {
 					seenSeqs.push(ev.seq)
 				}
 				expect(seenSeqs).toEqual([1, 2, 3])
-				expect(responseBodyCopies).toBe(0)
 
 				const callsBefore = fetchCalls
-				const pendingUnary = executeUnaryPromise(spyRuntime, undefined, (effectRuntime, opts) =>
-					new EffectAgentsResource(effectRuntime).retrieve("agent_lazy", undefined, {
-						...opts,
-						withResponse: true,
-					}),
-				)
+				const pendingUnary = client.agents.retrieve("agent_lazy")
 				const dataOnly = await pendingUnary
 				expect(dataOnly.id).toBe("agent_lazy")
-				expect(responseBodyCopies).toBe(0)
 
-				const withRes = await pendingUnary.withResponse()
-				const asRes = await pendingUnary.asResponse()
+				const copiesBefore = responseBodyCopies
+				const withRes = await counted(() => pendingUnary.withResponse())
+				const asRes = await counted(() => pendingUnary.asResponse())
 				expect(fetchCalls).toBe(callsBefore + 1)
-				expect(responseBodyCopies).toBe(1)
+				expect(responseBodyCopies - copiesBefore).toBe(1)
 				expect(asRes).toBe(withRes.response)
 				expect(asRes.bodyUsed).toBe(false)
 				expect(((await asRes.json()) as { readonly id: string }).id).toBe("agent_lazy")
 			} finally {
-				await managed.dispose()
+				vi.unstubAllGlobals()
+				await client.close()
 			}
 		})
 	})
@@ -6386,52 +6343,66 @@ describe("requests the SDK sends", () => {
 		}
 	})
 
+	// Checking input before sending is the Effect client's job; the Promise client sends what it is
+	// given and the API answers with the same rule.
+	const recordingEffectClient = () => {
+		const requests: Array<Request> = []
+		const layer = CheckfuClient.layerFetch({
+			apiKey: "ck_test",
+			baseURL: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: async (input, init) => {
+				requests.push(new Request(input, init))
+				return jsonResponse({})
+			},
+		})
+		const run = <A, E>(use: (client: typeof CheckfuClient.Service) => Effect.Effect<A, E>) =>
+			Effect.runPromise(Effect.flatMap(CheckfuClient, use).pipe(Effect.provide(layer)))
+		return { run, requests }
+	}
+
 	it("says when the SDK refused input before sending", async () => {
-		const { client, requests } = recordingClient(() => jsonResponse({}))
-		try {
-			await expect(client.agents.list({ limit: "5" as unknown as number })).rejects.toMatchObject({
-				status: 400,
-				message:
-					'Invalid request parameters (checked before sending): Expected number\n  at ["limit"]',
-			})
-			expect(requests).toEqual([])
-		} finally {
-			await client.close()
-		}
+		const { run, requests } = recordingEffectClient()
+		await expect(
+			run((client) => client.agents.list({ limit: "5" as unknown as number })),
+		).rejects.toMatchObject({
+			status: 400,
+			message:
+				'Invalid request parameters (checked before sending): Expected number\n  at ["limit"]',
+		})
+		expect(requests).toEqual([])
 	})
 
 	it("reports only the openapi_toolset form chosen by its key", async () => {
-		const { client, requests } = recordingClient(() => jsonResponse({}))
+		const { run, requests } = recordingEffectClient()
 		const create = (source: {
 			readonly operations?: ReadonlyArray<never>
 			readonly document?: Readonly<Record<string, never>>
 			readonly document_url?: string
 		}) =>
-			client.agents.create({
-				name: "Billing",
-				model: "test-model",
-				tools: [{ type: "openapi_toolset", name: "billing", ...source } as never],
-			})
-		try {
-			await expect(create({ document_url: "" })).rejects.toMatchObject({
+			run((client) =>
+				client.agents.create({
+					name: "Billing",
+					model: "test-model",
+					tools: [{ type: "openapi_toolset", name: "billing", ...source } as never],
+				}),
+			)
+		await expect(create({ document_url: "" })).rejects.toMatchObject({
+			message:
+				'Invalid request parameters (checked before sending): A document_url is a public HTTPS address with a server and path, without a query or fragment.\n  at ["tools"][0]["document_url"]',
+		})
+		for (const source of [
+			{},
+			{ document: {}, document_url: "https://billing.example.com/o.json" },
+		]) {
+			await expect(create(source)).rejects.toMatchObject({
 				message:
-					'Invalid request parameters (checked before sending): A document_url is a public HTTPS address with a server and path, without a query or fragment.\n  at ["tools"][0]["document_url"]',
+					'Invalid request parameters (checked before sending): An openapi_toolset needs exactly one of operations, document or document_url.\n  at ["tools"][0]',
 			})
-			for (const source of [
-				{},
-				{ document: {}, document_url: "https://billing.example.com/o.json" },
-			]) {
-				await expect(create(source)).rejects.toMatchObject({
-					message:
-						'Invalid request parameters (checked before sending): An openapi_toolset needs exactly one of operations, document or document_url.\n  at ["tools"][0]',
-				})
-			}
-			await expect(create({ operations: [] })).rejects.toMatchObject({
-				message: expect.stringContaining('at ["tools"][0]["operations"]'),
-			})
-			expect(requests).toEqual([])
-		} finally {
-			await client.close()
 		}
+		await expect(create({ operations: [] })).rejects.toMatchObject({
+			message: expect.stringContaining('at ["tools"][0]["operations"]'),
+		})
+		expect(requests).toEqual([])
 	})
 })
