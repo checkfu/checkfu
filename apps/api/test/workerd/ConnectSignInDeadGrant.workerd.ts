@@ -21,7 +21,7 @@ interface Shown {
 }
 
 it(
-	"refuses API calls once the service ends a sign-in's grant and works again after a new sign-in",
+	"refuses API calls once the service ends a sign-in's grant and repairs the credential on a new sign-in",
 	{ tags: ["acceptance"], timeout: 300_000 },
 	async ({ signal }) => {
 		const origin = "https://gitlab.com"
@@ -51,7 +51,7 @@ it(
 				origin,
 				CLIENT,
 			)
-			const dead = { vault_id: vaultId, credential_id: credentialId }
+			const pair = { vault_id: vaultId, credential_id: credentialId }
 			const shown = async (id: string, live = true) => {
 				const read = await stack.apiJson<Shown>(`/v1/vaults/${vaultId}/credentials/${id}`)
 				expect(read.status, JSON.stringify(read.body)).toBe(200)
@@ -60,7 +60,7 @@ it(
 				return read.body
 			}
 			const user = { method: "GET", url: userUrl }
-			expect((await runCall(stack, signal, user, dead)).run.status).toBe("succeeded")
+			expect((await runCall(stack, signal, user, pair)).run.status).toBe("succeeded")
 			expect(seen.at(-1)).toEqual({
 				url: userUrl,
 				authorization: `Bearer ${issued[0]?.access_token}`,
@@ -74,18 +74,25 @@ it(
 			revoked = true
 			await expired()
 			const sent = seen.length
-			const refused = await runCall(stack, signal, user, dead)
+			const refused = await runCall(stack, signal, user, pair)
 			expect(refused.run, refused.text).toMatchObject({
 				status: "failed",
-				steps: [{ node: "call", exit: "error", error: { type: "http_failed" } }],
+				steps: [
+					{
+						node: "call",
+						exit: "error",
+						error: { type: "http_credential_reconnect_required" },
+					},
+				],
 			})
+			expect(refused.text).toContain(`Credential ${credentialId} needs to be reconnected`)
 			expect(seen.slice(sent)).toMatchObject([
 				{
 					url: tokenUrl,
 					form: { grant_type: "refresh_token", refresh_token: issued[0]?.refresh_token },
 				},
 			])
-			expect((await runCall(stack, signal, user, dead)).run.status).toBe("failed")
+			expect((await runCall(stack, signal, user, pair)).run.status).toBe("failed")
 			expect(seen).toHaveLength(sent + 1)
 			expect(await shown(credentialId, false)).toMatchObject({
 				custody: "held",
@@ -94,24 +101,17 @@ it(
 
 			revoked = false
 			const again = await connect(stack, vendor, "gitlab", origin, vaultId, redirectUri)
-			expect(again.credentials.map(({ auth }) => auth.type)).toEqual(["api_oauth", "api_oauth"])
-			const fresh = again.credentials.find(({ id }) => id !== credentialId)?.id ?? ""
-			expect(await shown(fresh)).toMatchObject({
+			expect(again.credentials.map(({ id }) => id)).toEqual([credentialId])
+			expect(await shown(credentialId)).toMatchObject({
 				custody: "held",
 				auth: { type: "api_oauth", refresh: { token_endpoint: tokenUrl } },
 			})
-			expect(
-				(await runCall(stack, signal, user, { vault_id: vaultId, credential_id: fresh })).run
-					.status,
-			).toBe("succeeded")
+			expect((await runCall(stack, signal, user, pair)).run.status).toBe("succeeded")
 			expect(seen.at(-1)).toEqual({
 				url: userUrl,
 				authorization: `Bearer ${issued[1]?.access_token}`,
 				form: {},
 			})
-			const before = seen.length
-			expect((await runCall(stack, signal, user, dead)).run.status).toBe("failed")
-			expect(seen).toHaveLength(before)
 		} finally {
 			const text = await stack.stop()
 			expect(text).not.toContain(CLIENT.clientSecret)

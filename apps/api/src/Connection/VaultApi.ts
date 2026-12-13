@@ -89,7 +89,11 @@ export const makeVaultApi = (
 				}
 				return answered.status === 502
 					? uncertainApiAnswer(request.method, answered.refused)
-					: ({ ok: false, message: answered.refused } satisfies ApiAnswer)
+					: ({
+							ok: false,
+							message: answered.refused,
+							...(answered.reconnect === true ? { reconnect: true as const } : {}),
+						} satisfies ApiAnswer)
 			}
 			const reply = await openApiAnswerOf(
 				answered.response,

@@ -326,6 +326,50 @@ describe("Connect page OAuth sign-in", () => {
 		)
 	})
 
+	it("replaces the tokens of the vault's credential when the end user signs in again", async () => {
+		await world(
+			(send, vendor, _sent, grantOf) =>
+				Effect.gen(function* () {
+					yield* registerClient(send, "gitlab", ["api"])
+					const { vault, path } = yield* setup(send, ["gitlab"])
+					const other = yield* setup(send, ["gitlab"])
+					const finish = (from: string) =>
+						Effect.gen(function* () {
+							const authorization = yield* signIn(send, from, "gitlab")
+							const callback = new URL(
+								vendor.authorize("app", authorization.searchParams).redirectUrl ?? "",
+							)
+							const done = yield* html(send, "GET", `${callback.pathname}${callback.search}`)
+							expect(done.status).toBe(200)
+						})
+					const accessOf = (id: string) => {
+						const current = grantOf(id)
+						return current?.type === "held" ? current.grant.access_token : null
+					}
+					yield* finish(path)
+					const [first] = yield* credentialsOf(send, vault)
+					const id = first?.id ?? ""
+					const before = accessOf(id)
+					expect(before).toEqual(expect.any(String))
+					yield* finish(path)
+					const again = yield* credentialsOf(send, vault)
+					expect(again.map((credential) => credential.id)).toEqual([id])
+					expect(grantOf(id)).toMatchObject({
+						type: "held",
+						grant: { lifecycle: { phase: "ready" }, profile: { supplied: true } },
+					})
+					expect(accessOf(id)).toEqual(expect.any(String))
+					expect(accessOf(id)).not.toBe(before)
+					yield* finish(other.path)
+					const elsewhere = yield* credentialsOf(send, other.vault)
+					expect(elsewhere).toHaveLength(1)
+					expect(elsewhere[0]?.id).not.toBe(id)
+					expect(yield* credentialsOf(send, vault)).toHaveLength(1)
+				}),
+			gitlab,
+		)
+	})
+
 	it("refuses forged state, a provider error, and a callback that does not match the sign-in", async () => {
 		await world((send, vendor, sent) =>
 			Effect.gen(function* () {

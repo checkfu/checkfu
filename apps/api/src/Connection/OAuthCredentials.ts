@@ -1,7 +1,7 @@
 import type { CredentialResolution, CredentialResolver } from "./CredentialResolver.ts"
 import {
 	APPROVAL_AUTHORIZATION_CHANGED,
-	credentialRefused,
+	credentialRefused as refusedWith,
 	staticCredential,
 } from "./CredentialResolver.ts"
 import { CREDENTIAL_LOCKED_MESSAGE } from "./CustodyCipher.ts"
@@ -24,6 +24,8 @@ const reauthorize = (grant: StoredOAuthGrant | null): string =>
 const CHANGED = "The connection changed before the request could be sent. Try again."
 const RETRY_REFRESH = "The connection could not be refreshed. Try again."
 const REJECTED = "The server rejected a fresh token. Try again shortly."
+const credentialRefused = (refused: string) =>
+	refusedWith(refused, refused === AUTHORIZE || refused === ROTATE)
 export const REJECTION_REFRESH_INTERVAL_MS = 30_000
 
 const waiting = <A>(promise: Promise<A>, signal?: AbortSignal): Promise<A> => {
