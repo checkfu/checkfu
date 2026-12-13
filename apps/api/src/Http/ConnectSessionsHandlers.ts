@@ -1,4 +1,5 @@
 import type { VaultId } from "@checkfu/domain/Vault"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
@@ -40,6 +41,10 @@ const decodeOAuthCredentialBody = Schema.decodeUnknownOption(
 )
 const unavailable = messagePage("Link not available", "This link is not valid or has expired.")
 const notAccepted = messagePage("Form not accepted", "Send the form from this page.")
+const paused = messagePage(
+	"Workspace paused",
+	`This workspace is not accepting new connections right now (${ERROR_CODES.workspacePaused}). Try again later.`,
+)
 const noService = messagePage("Service not available", "This link cannot connect that service.")
 const noSignIn = messagePage("Sign-in not available", "This link cannot sign in to that service.")
 const signInRefused = messagePage(
@@ -111,15 +116,18 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			})
 		}
 
-		const activeVault = Effect.fnUntraced(function* (workspaceId: WorkspaceId, vaultId: string) {
-			const workspace =
-				workspaceId === DEFAULT_WORKSPACE_ID
-					? "active"
-					: (yield* tenants.directory.getWorkspace(workspaceId))?.status
+		// A link into a paused workspace saves nothing, like any other new work there.
+		const vaultRefusal = Effect.fnUntraced(function* (workspaceId: WorkspaceId, vaultId: string) {
+			const workspace = yield* tenants.directory.getWorkspace(workspaceId)
 			const vault = yield* tenants.forTenant(workspaceId).getVault(vaultId)
-			return (
-				workspace === "active" && vault?.status === "active" && vault.workspace_id === workspaceId
-			)
+			const active =
+				(workspaceId === DEFAULT_WORKSPACE_ID || workspace?.status === "active") &&
+				vault?.status === "active" &&
+				vault.workspace_id === workspaceId
+			if (!active) {
+				return page(410, unavailable)
+			}
+			return workspace?.paused === true ? page(409, paused) : null
 		})
 
 		const opened = Effect.fnUntraced(function* (token: string) {
@@ -129,8 +137,9 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			if (claims === null || claims === "expired") {
 				return page(claims === null ? 401 : 410, unavailable)
 			}
-			if (!(yield* activeVault(claims.workspace_id, claims.vault_id))) {
-				return page(410, unavailable)
+			const refused = yield* vaultRefusal(claims.workspace_id, claims.vault_id)
+			if (refused !== null) {
+				return refused
 			}
 			const { connectableServices } = yield* loadCatalog
 			const { services } = claims
@@ -259,8 +268,9 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			if (denial !== null) {
 				return page(400, signInDenied)
 			}
-			if (!(yield* activeVault(attempt.workspace_id, state.vault_id))) {
-				return page(410, unavailable)
+			const refused = yield* vaultRefusal(attempt.workspace_id, state.vault_id)
+			if (refused !== null) {
+				return refused
 			}
 			const found = yield* registry.oauthClientForService(attempt.workspace_id, attempt.service)
 			const signIn = found === null ? null : apiSignIn(attempt.service, found.client.settings)

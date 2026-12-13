@@ -304,6 +304,28 @@ describe("Connect page OAuth sign-in", () => {
 		)
 	})
 
+	it("refuses to finish a sign-in while the workspace is paused", async () => {
+		await world((send, vendor, sent) =>
+			Effect.gen(function* () {
+				yield* registerClient(send)
+				const { vault, path } = yield* setup(send, ["github"])
+				const authorization = yield* signIn(send, path)
+				const callback = new URL(
+					vendor.authorize("app", authorization.searchParams).redirectUrl ?? "",
+				)
+				const pause = yield* send("POST", "/v1/workspaces/ws_default", {
+					admission: { new_work: "paused" },
+				})
+				expect(pause.status).toBe(200)
+				const refused = yield* html(send, "GET", `${callback.pathname}${callback.search}`)
+				expect(refused.status).toBe(409)
+				expect(refused.body).toContain("workspace_paused")
+				expect(sent).toEqual([])
+				expect(yield* credentialsOf(send, vault)).toEqual([])
+			}),
+		)
+	})
+
 	it("refuses forged state, a provider error, and a callback that does not match the sign-in", async () => {
 		await world((send, vendor, sent) =>
 			Effect.gen(function* () {

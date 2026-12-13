@@ -7746,6 +7746,7 @@ const connectHtml = (description: string) => ({
 const connectRefusals = {
 	401: connectHtml("The link is not valid."),
 	404: connectHtml("The link cannot connect that service."),
+	409: connectHtml("The workspace is paused (workspace_paused) and saves no new credentials."),
 	410: connectHtml("The link has expired, or its vault no longer accepts credentials."),
 }
 const connectParams = Schema.Struct({ token: Schema.String })
@@ -7822,6 +7823,7 @@ const ConnectPages = HttpApiGroup.make("connect_pages").add(
 				400: connectHtml(
 					"The state is forged or was already used, the attempt expired, or the service returned an error.",
 				),
+				409: connectRefusals[409],
 				410: connectHtml(
 					"The link has expired, its vault no longer accepts credentials, or the OAuth client changed.",
 				),
