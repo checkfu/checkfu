@@ -1,9 +1,8 @@
 import assert from "node:assert/strict"
 import { DEFAULT_AUTOMATION_RUN_DEADLINE_SECONDS } from "@checkfu/domain/Automation"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { AutomationId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 import { expect, it } from "vitest"
 import { AutomationToolCatalog } from "../../api/src/Workflow/AutomationTool.ts"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
@@ -55,7 +54,7 @@ it.skipIf(!required && !chrome)(
 							type: "static_secret",
 							scope: { match: "exact", targets: [toolUrl] },
 							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-							token: Redacted.make("review-tool-fixture"),
+							token: secret("review-tool-fixture"),
 						},
 					})
 					const automation = await client.automations.create(
@@ -847,7 +846,7 @@ it.skipIf(!required && !chrome)(
 										targets: ["https://api.github.com/repos/fixture/sample/issues"],
 									},
 									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-									token: Redacted.make("catalog-poll-browser-fixture"),
+									token: secret("catalog-poll-browser-fixture"),
 								},
 							})
 							const catalogPoll = {

@@ -2,10 +2,9 @@ import assert from "node:assert/strict"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
@@ -272,7 +271,7 @@ it.skipIf(!required && !chrome)(
 								type: "static_secret",
 								scope: { match: "exact", targets: [server] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-								token: Redacted.make("catalog-fixture-token"),
+								token: secret("catalog-fixture-token"),
 							},
 						})
 						let agentCreateRequests = 0

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
-import { Checkfu } from "@checkfu/sdk"
-import { Redacted } from "effect"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { expect, it } from "vitest"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "../../api/test/workerd/WorkerdStack.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -87,7 +86,7 @@ it.skipIf(!required && !chrome)(
 							type: "static_secret",
 							scope: { match: "exact", targets: [url] },
 							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-							token: Redacted.make(token),
+							token: secret(token),
 						},
 					})
 				const account = await makeCredential("Receipt publisher", target)

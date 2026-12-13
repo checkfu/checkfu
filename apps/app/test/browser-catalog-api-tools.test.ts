@@ -1,9 +1,8 @@
 import assert from "node:assert/strict"
 import { actionDocument, apiSetup, openApi } from "@checkfu/integrations/api"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 import type { JsonObject } from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { OpenApiDocumentFetch, previewOpenApiToolset } from "../../api/src/Http/OpenApiTools.ts"
@@ -414,7 +413,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked", "linked Swagger", "con
 						const credential = await client.vaults.credentials.create(vault.id, {
 							auth: {
 								type: "static_secret",
-								token: Redacted.make("catalog-workflow-fixture"),
+								token: secret("catalog-workflow-fixture"),
 								scope: { match: "prefix", targets: [target] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 							},
@@ -724,7 +723,7 @@ it.skipIf(!required && !chrome)(
 						const credential = await client.vaults.credentials.create(vault.id, {
 							auth: {
 								type: "static_secret",
-								token: Redacted.make("inventory-fixture-key"),
+								token: secret("inventory-fixture-key"),
 								scope: { match: "prefix", targets: [baseUrl] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 							},
@@ -829,7 +828,7 @@ it.skipIf(!required && !chrome)(
 						const credential = await client.vaults.credentials.create(vault.id, {
 							auth: {
 								type: "static_secret",
-								token: Redacted.make("script-catalog-fixture"),
+								token: secret("script-catalog-fixture"),
 								scope: { match: "prefix", targets: [`https://${host}/`] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 							},
@@ -973,7 +972,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 						type: "static_secret",
 						scope: { match: "prefix", targets: [base + github.repositoryPath + "/"] },
 						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-						token: Redacted.make(github.token),
+						token: secret(github.token),
 					},
 				})
 				const automation = await client.automations.create({
@@ -1126,7 +1125,7 @@ it.skipIf(!required && !chrome).for(["curated", "linked"] as const)(
 							type: "static_secret",
 							scope: { match: "prefix", targets: [base + github.repositoryPath + "/"] },
 							send: { type: "header", name: "X-Api-Version", value: "{token}" },
-							token: Redacted.make("fixture-v1"),
+							token: secret("fixture-v1"),
 						},
 					})
 					const collidingWorkflow = await client.automations.create({

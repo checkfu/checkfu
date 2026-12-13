@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { AutomationGraph } from "@checkfu/sdk/Schemas"
-import { Redacted, Schema } from "effect"
+import { Schema } from "effect"
 import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "../../api/test/workerd/WorkerdStack.ts"
@@ -51,7 +51,7 @@ it.skipIf(!required && !chrome)(
 							type: "static_secret",
 							scope: { match: "exact", targets: [fixture.provider.server] },
 							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-							token: Redacted.make(token),
+							token: secret(token),
 						},
 					})
 					const prefixCredential = await client.vaults.credentials.create(vault.id, {
@@ -60,7 +60,7 @@ it.skipIf(!required && !chrome)(
 							type: "static_secret",
 							scope: { match: "prefix", targets: [fixture.provider.server] },
 							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-							token: Redacted.make(crypto.randomUUID()),
+							token: secret(crypto.randomUUID()),
 						},
 					})
 					const automation = await client.automations.create({
@@ -361,7 +361,7 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 									? { match: "prefix", targets: ["https://mcp.example.com/"] }
 									: { match: "exact", targets: [url] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-								token: Redacted.make("order-tool-test-token"),
+								token: secret("order-tool-test-token"),
 							},
 						})
 						const wrong = await client.vaults.credentials.create(vault.id, {
@@ -370,7 +370,7 @@ it.skipIf(!required && !chrome).for(["direct", "named"] as const)(
 								type: "static_secret",
 								scope: { match: "exact", targets: ["https://other.example.com/mcp"] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-								token: Redacted.make("other-tool-test-token"),
+								token: secret("other-tool-test-token"),
 							},
 						})
 						const server = named ? "connection:orders" : url

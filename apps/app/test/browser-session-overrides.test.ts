@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { CredentialId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
-import { Effect, Redacted } from "effect"
+import { Effect } from "effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { expect, it } from "vitest"
@@ -237,7 +237,7 @@ it.skipIf(!required && !chrome)(
 									type: "static_secret",
 									scope: { match: "exact", targets: [url] },
 									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-									token: Redacted.make("test-reading-account-" + name),
+									token: secret("test-reading-account-" + name),
 								},
 							})
 							return { mcp_server_name: name, credential_id: CredentialId.make(saved.id) }

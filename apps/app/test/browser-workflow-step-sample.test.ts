@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
-import { Effect, Redacted } from "effect"
+import { Checkfu, secret } from "@checkfu/sdk"
+import { Effect } from "effect"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
 import { ProviderCredentialRegistry } from "../../api/src/Connection/ProviderCredentialRegistry.ts"
@@ -472,7 +472,7 @@ it.skipIf(!required && !chrome)(
 								type: "static_secret",
 								scope: { match: "prefix", targets: [base] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-								token: Redacted.make("order-fixture-key"),
+								token: secret("order-fixture-key"),
 							},
 						})
 						const { id } = await client.automations.create({
@@ -647,7 +647,7 @@ it.skipIf(!required && !chrome)(
 								type: "static_secret",
 								scope: { match: "exact", targets: [`${base}/review`] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-								token: Redacted.make("order-fixture-key"),
+								token: secret("order-fixture-key"),
 							},
 						})
 						await withDashboard(
@@ -1076,7 +1076,7 @@ it.skipIf(!required && !chrome)(
 						const credential = await client.providerCredentials.create({
 							provider: "openrouter",
 							display_name: "Review models",
-							key: Redacted.make("fixture-model-key"),
+							key: secret("fixture-model-key"),
 						})
 						const prepare = {
 							type: "transform",

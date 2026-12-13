@@ -1,9 +1,8 @@
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -76,7 +75,7 @@ it.skipIf(!required && !chrome)(
 										type: "static_secret",
 										scope: { match: "exact", targets: [target] },
 										send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-										token: Redacted.make("fixture-token"),
+										token: secret("fixture-token"),
 									},
 								})
 							const other = await saveAccount("Shared calendar account", calendar)

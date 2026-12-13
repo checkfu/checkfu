@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 import { expect, it } from "vitest"
 import type { McpPreview, McpPreviewRequest } from "../../api/src/Connection/McpPreview.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
@@ -37,7 +36,7 @@ it.skipIf(!required && !chrome)(
 									type: "static_secret",
 									scope: { match: "exact", targets: [server] },
 									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-									token: Redacted.make("fixture-shelf-credential"),
+									token: secret("fixture-shelf-credential"),
 								},
 							})
 							const other = await owner.vaults.credentials.create(vault.id, {
@@ -46,7 +45,7 @@ it.skipIf(!required && !chrome)(
 									type: "static_secret",
 									scope: { match: "exact", targets: [server + "/other"] },
 									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-									token: Redacted.make("fixture-other-shelf-credential"),
+									token: secret("fixture-other-shelf-credential"),
 								},
 							})
 							const credentialLists: Array<string> = []
