@@ -738,6 +738,13 @@ it.skipIf(!required && !chrome)(
 										],
 										resources: [{ type: "artifact", artifact_id: artifact.id, version: 1 }],
 									})
+									await until(
+										() =>
+											evaluate<boolean>(
+												`location.pathname === ${JSON.stringify(`/automations/${automation.id}`)}`,
+											),
+										"the dashboard on the saved Automation",
+									)
 									await send("Page.navigate", { url: origin + draftLink.replace(/=1$/u, "=0") })
 									await contains("Choose an Artifact and a positive version number.")
 									expect(
