@@ -215,7 +215,7 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		category: "runtime",
 		workers: ["PiHarnessWorker"],
 		description:
-			"Set to true to save session workspaces through the machine's workspace agent (default false).",
+			"Set to false to save session workspaces on cloud machines as archives instead of through the machine's workspace agent (default true).",
 	},
 	{
 		name: "CHECKFU_MACHINE_IDLE",

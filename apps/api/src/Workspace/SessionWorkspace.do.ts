@@ -852,7 +852,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							runObject(artifactBucket.put(key, bytes).pipe(Effect.asVoid)),
 					},
 				})
-				// Until saving through the workspace agent is on, the workspace saves without it.
+				// With saving through the workspace agent turned off, the workspace saves archives.
 				const bindStorage = (): Promise<boolean> =>
 					agentSaves
 						? bindWorkspaceStorage({
