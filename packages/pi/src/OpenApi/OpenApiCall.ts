@@ -31,6 +31,7 @@ export const ApiAnswer = Schema.Union([
 		ok: Schema.Literal(false),
 		message: Schema.String,
 		too_large: Schema.optionalKey(Schema.Literal(true)),
+		reconnect: Schema.optionalKey(Schema.Literal(true)),
 	}),
 ])
 export type ApiAnswer = typeof ApiAnswer.Type

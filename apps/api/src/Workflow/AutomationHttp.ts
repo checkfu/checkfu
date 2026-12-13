@@ -115,6 +115,14 @@ export const makeAutomationHttp = Effect.fnUntraced(function* (credentialed?: {
 					return yield* Effect.fail(networkFailure)
 				}
 				answer = decoded.value
+				if (!answer.ok && answer.reconnect === true) {
+					return yield* Effect.fail(
+						refuse(
+							"http_credential_reconnect_required",
+							`Credential ${credential_id} needs to be reconnected: its sign-in no longer works. Sign in again or replace its tokens, then run again.`,
+						),
+					)
+				}
 			} else {
 				if (isLocal && network === fetch) {
 					return yield* Effect.fail(

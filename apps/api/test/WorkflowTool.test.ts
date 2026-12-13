@@ -59,6 +59,32 @@ it.effect("does not dispatch workflow requests without an available workspace cr
 	}).pipe(Effect.provide(TestRuntimeContext)),
 )
 
+it.effect("names the credential to reconnect when its sign-in no longer works", () =>
+	Effect.gen(function* () {
+		const credential = { vault_id: "vault_fixture", credential_id: "cred_fixture" }
+		const refusal = "This credential's OAuth tokens no longer work."
+		let reconnect = true
+		const http = yield* makeAutomationHttp({
+			hasCredential: () => Effect.succeed(true),
+			send: () =>
+				Effect.succeed({ ok: false, message: refusal, ...(reconnect ? { reconnect } : {}) }),
+		})
+		const send = Effect.flip(
+			http.send({
+				call_id: "run/http",
+				workspace_id: WorkspaceId.make("ws_workflow"),
+				request: { url: "https://tools.example.com/", method: "GET", headers: [], credential },
+			}),
+		)
+		const ended = yield* send
+		expect(ended.error_type).toBe("http_credential_reconnect_required")
+		expect(ended.message).toContain("Credential cred_fixture needs to be reconnected")
+		expect(ended.retryable).toBeUndefined()
+		reconnect = false
+		expect(yield* send).toMatchObject({ error_type: "http_failed", retryable: true })
+	}).pipe(Effect.provide(TestRuntimeContext)),
+)
+
 it.effect(
 	"preserves uncertainty for a dispatched MCP write and keeps explicit refusals distinct",
 	() =>

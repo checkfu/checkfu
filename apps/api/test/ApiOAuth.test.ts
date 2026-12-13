@@ -179,7 +179,12 @@ describe("api_oauth credentials", () => {
 			refused:
 				"This credential's OAuth tokens no longer work. Update the credential with new tokens through the API.",
 			kind: "authentication",
+			reconnect: true,
 		})
+		const unsent = () => Promise.reject(new Error("Unexpected request"))
+		expect(
+			await makeVaultApi(f.custody, unsent, f.credentials.resolve)(credential, getUser),
+		).toMatchObject({ ok: false, reconnect: true })
 		expect(f.grants.read(credential)).toMatchObject({
 			type: "held",
 			grant: { lifecycle: { phase: "reauthorize" }, access_token: null },

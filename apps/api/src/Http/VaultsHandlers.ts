@@ -237,12 +237,44 @@ export const CredentialCreator = Effect.gen(function* () {
 	const digest = yield* Digest.Digest
 	const random = yield* SecureRandom.SecureRandom
 	const catalogNetwork = yield* CatalogCredentialNetwork
-	const create = Effect.fnUntraced(function* (
+	const replaceSecret = Effect.fnUntraced(function* (
+		workspaceId: WorkspaceId,
+		vault_id: VaultId,
+		id: CredentialId,
+		replacement: ReturnType<typeof connections.put>,
+	) {
+		const put = yield* replacement.pipe(
+			Effect.catchTag("ConnectionCallFailed", (error) =>
+				Effect.andThen(
+					Effect.logError("Credential secret not put", id, error.cause),
+					reject(503, "Credential storage is unavailable. Send the token again."),
+				),
+			),
+		)
+		if (put.refused !== null) {
+			return yield* reject(409, `Credential ${id} no longer holds a secret.`)
+		}
+		yield* tenants.forTenant(workspaceId).confirmCredentialStored({ vault_id, credential_id: id })
+		const rotated = yield* tenants
+			.forTenant(workspaceId)
+			.rotateCredential({ vault_id, credential_id: id })
+		if (rotated.status === "not_found") {
+			return yield* reject(404, `Credential ${id} not found.`)
+		}
+		if (rotated.status === "credential_archived") {
+			return yield* reject(409, "Credential is archived and cannot be modified.")
+		}
+		if (rotated.status === "vault_archived") {
+			return yield* reject(409, "Vault is archived and cannot be modified.")
+		}
+	})
+	const store = Effect.fnUntraced(function* (
 		workspaceId: WorkspaceId,
 		vaultId: VaultId,
 		payload: CreateCredentialBody,
-		idempotencyKey?: string,
-		refreshRedirectUri?: string,
+		idempotencyKey: string | undefined,
+		refreshRedirectUri: string | undefined,
+		repair: boolean,
 	) {
 		const input = payload.auth
 		const display_name = payload.display_name ?? null
@@ -297,6 +329,29 @@ export const CredentialCreator = Effect.gen(function* () {
 			kind = { type: "api_oauth", scope: input.scope, send, refresh: settings }
 			stored_auth = encodeCredentialAuth(kind)
 			secret = JSON.stringify(supplied)
+			if (repair) {
+				const binding = stored_auth
+				const existing = (yield* tenants
+					.forTenant(workspaceId)
+					.listActiveCredentialsInVault(vaultId)).find(
+					(held) =>
+						held.workspace_id === workspaceId &&
+						(held.custody === "held" || held.custody === "storing") &&
+						Option.getOrNull(
+							Option.map(decodeStoredCredentialAuth(held.auth_json), encodeCredentialAuth),
+						) === binding,
+				)
+				if (existing !== undefined) {
+					const id = CredentialId.make(existing.id)
+					yield* replaceSecret(
+						workspaceId,
+						vaultId,
+						id,
+						connections.putOAuth(vaultId, id, auth, supplied, "replace"),
+					)
+					return id
+				}
+			}
 		} else if (input.type === "environment_variable") {
 			const { token, ...variable } = input
 			kind = { ...variable, send: variable.send ?? BEARER_SEND }
@@ -413,6 +468,12 @@ export const CredentialCreator = Effect.gen(function* () {
 		}
 		return id
 	})
+	const create = (
+		workspaceId: WorkspaceId,
+		vaultId: VaultId,
+		payload: CreateCredentialBody,
+		idempotencyKey?: string,
+	) => store(workspaceId, vaultId, payload, idempotencyKey, undefined, false)
 	const createFromCatalog = Effect.fnUntraced(function* (
 		workspaceId: WorkspaceId,
 		vaultId: VaultId,
@@ -437,7 +498,14 @@ export const CredentialCreator = Effect.gen(function* () {
 			idempotencyKey,
 		)
 	})
-	return { create, createFromCatalog }
+	// Replaces the tokens of the vault's credential for the same sign-in, or creates one.
+	const signIn = (
+		workspaceId: WorkspaceId,
+		vaultId: VaultId,
+		payload: CreateCredentialBody,
+		refreshRedirectUri?: string,
+	) => store(workspaceId, vaultId, payload, undefined, refreshRedirectUri, true)
+	return { create, createFromCatalog, signIn, replaceSecret }
 })
 
 export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) =>
@@ -982,32 +1050,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						} else {
 							return yield* reject(400, "Send a replacement token.")
 						}
-						const put = yield* replacement.pipe(
-							Effect.catchTag("ConnectionCallFailed", (error) =>
-								Effect.andThen(
-									Effect.logError("Credential secret not put", id, error.cause),
-									reject(503, "Credential storage is unavailable. Send the token again."),
-								),
-							),
-						)
-						if (put.refused !== null) {
-							return yield* reject(409, `Credential ${id} no longer holds a secret.`)
-						}
-						yield* tenants
-							.forTenant(workspaceId)
-							.confirmCredentialStored({ vault_id, credential_id: id })
-						const rotated = yield* tenants
-							.forTenant(workspaceId)
-							.rotateCredential({ vault_id, credential_id: id })
-						if (rotated.status === "not_found") {
-							return yield* reject(404, `Credential ${id} not found.`)
-						}
-						if (rotated.status === "credential_archived") {
-							return yield* reject(409, "Credential is archived and cannot be modified.")
-						}
-						if (rotated.status === "vault_archived") {
-							return yield* reject(409, "Vault is archived and cannot be modified.")
-						}
+						yield* credentials.replaceSecret(workspaceId, vault_id, id, replacement)
 					}
 					const updated = yield* tenants.forTenant(workspaceId).updateCredential({
 						vault_id,

@@ -38,6 +38,7 @@ export interface Refused {
 	readonly status: 403 | 502
 	readonly outcome_unconfirmed?: true
 	readonly fixed_header_refused?: true
+	readonly reconnect?: true
 }
 
 const fixedHeaderConflict: Refused = {
@@ -76,7 +77,11 @@ export const makeCredentialedFetch =
 		}
 		const lease = await resolve?.(credentialId, request.url, request.signal, expectedAuthorization)
 		if (lease !== undefined && "refused" in lease) {
-			return { refused: lease.refused, status: 403 }
+			return {
+				refused: lease.refused,
+				status: 403,
+				...(lease.reconnect === true ? { reconnect: true as const } : {}),
+			}
 		}
 		const held = lease?.held ?? custody.read(credentialId)
 		if (held === null) {
