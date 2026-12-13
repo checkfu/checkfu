@@ -130,6 +130,12 @@ export const nodeVisitKey = (node: string, visit: number): string =>
 
 const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`
 
+/** The inline paths that recorded steps joined. */
+const branchesOf = (steps: ReadonlyArray<AutomationRunStep>): ReadonlyArray<string> =>
+	steps.flatMap(({ branch_runs }) =>
+		Object.values(branch_runs ?? {}).filter((id) => id.startsWith("wfbranch_")),
+	)
+
 const PublicRunStatusSchema = Schema.Union([
 	Schema.Literal("queued"),
 	Schema.Literal("running"),
@@ -1046,7 +1052,40 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 								: "failed",
 				...(parsed?.result === undefined ? {} : { result: parsed.result }),
 				...(errorMessage === undefined ? {} : { error: errorMessage }),
+				...(runId.startsWith("wfbranch_") && parsed?.error?.type !== undefined
+					? { error_type: parsed.error.type }
+					: {}),
 			}
+		})
+
+	// Every step recorded by the inline paths a run joined, including paths nested inside them.
+	const readInlineBranchSteps = (
+		steps: ReadonlyArray<AutomationRunStep>,
+		embedded: ReadonlyMap<string, ReadonlyArray<AutomationRunStep>>,
+	): Effect.Effect<ReadonlyArray<AutomationRunStep>> =>
+		Effect.gen(function* () {
+			const known = new Map(embedded)
+			const pending = new Set(branchesOf(steps))
+			const found: Array<AutomationRunStep> = []
+			for (const id of pending) {
+				let branchSteps = known.get(id)
+				if (branchSteps === undefined) {
+					const progress = parseRunProgress(
+						(yield* automations.forRun(id).getDetails()).progress_json,
+					)
+					branchSteps = progress.steps
+					for (const [nested, nestedSteps] of Object.entries(progress.branch_steps ?? {})) {
+						if (!known.has(nested)) {
+							known.set(nested, nestedSteps)
+						}
+					}
+				}
+				found.push(...branchSteps)
+				for (const nested of branchesOf(branchSteps)) {
+					pending.add(nested)
+				}
+			}
+			return found
 		})
 
 	const notifyParentOfSettlement = (
@@ -3083,6 +3122,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return
 			}
 
+			const joinedBranchSteps = yield* readInlineBranchSteps(recordedSteps, recordedBranchSteps)
+			if (joinedBranchSteps.some((step) => step.stored_output !== undefined)) {
+				anyStoredOutputs = true
+			}
+			const meteredSteps = [...recordedSteps, ...joinedBranchSteps]
 			const latestDetails = yield* runStub.getDetails()
 			if (latestDetails.cancel_requested || outcome.kind === "cancelled") {
 				yield* settleRunOutcome(
@@ -3129,7 +3173,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						},
 						opened.message,
 						{
-							steps: recordedSteps,
+							steps: meteredSteps,
 							...(opened.unrecoverable ? { unrecoverableErrorType: opened.error_type } : {}),
 						},
 					)
@@ -3152,7 +3196,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						...(anyStoredOutputs ? { stored_outputs: true } : {}),
 					},
 					null,
-					{ steps: recordedSteps },
+					{ steps: meteredSteps },
 				)
 				return
 			}
@@ -3168,7 +3212,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						...(anyStoredOutputs ? { stored_outputs: true } : {}),
 					},
 					null,
-					{ steps: recordedSteps },
+					{ steps: meteredSteps },
 				)
 				return
 			}
@@ -3189,7 +3233,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						...(anyStoredOutputs ? { stored_outputs: true } : {}),
 					},
 					null,
-					{ steps: recordedSteps },
+					{ steps: meteredSteps },
 				)
 				return
 			}
@@ -3212,7 +3256,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 				failureError.message,
 				{
-					steps: recordedSteps,
+					steps: meteredSteps,
 					...(outcome.kind === "failed" && outcome.unrecoverable
 						? { unrecoverableErrorType: outcome.error_type }
 						: {}),
@@ -3504,6 +3548,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							: doStatus,
 				...(outcome.result === undefined ? {} : { result: outcome.result }),
 				...(outcome.error?.message === undefined ? {} : { error: outcome.error.message }),
+				// An inline path fails its join with its own error, as a step of the parent would.
+				...(params.isInlineBranch && outcome.error?.type !== undefined
+					? { error_type: outcome.error.type }
+					: {}),
+				...(params.isInlineBranch && metaOptions?.unrecoverableErrorType !== undefined
+					? { unrecoverable: true }
+					: {}),
 			})
 		})
 
