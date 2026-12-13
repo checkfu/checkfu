@@ -121,7 +121,19 @@ const errorArgs = new WeakMap<Error, TaggedErrorArgs>()
  * An `Error` with a `_tag` and a JSON form that keeps the fields it was made with. Subclasses
  * declare the fields they read.
  */
-export const TaggedError = <const Tag extends string>(tag: Tag) => {
+/** An error made by {@link TaggedError}. */
+export interface TaggedErrorInstance<Tag extends string> extends Error {
+	readonly _tag: Tag
+	/** The fields the error was made with, and its own. */
+	toJSON(): TaggedErrorArgs & { readonly _tag: Tag }
+}
+
+/** The class {@link TaggedError} returns; subclasses pass the fields they take. */
+export interface TaggedErrorConstructor<Tag extends string> {
+	new <Args extends TaggedErrorArgs>(args: Args): TaggedErrorInstance<Tag>
+}
+
+export const TaggedError = <const Tag extends string>(tag: Tag): TaggedErrorConstructor<Tag> => {
 	class Base<Args extends TaggedErrorArgs> extends Error {
 		readonly _tag: Tag = tag
 
@@ -151,10 +163,27 @@ export interface ApiStatusErrorFields<Status extends number = number> {
 	readonly unconfirmedIndex?: number | undefined
 }
 
+/** An error for an HTTP status the API answered with. */
+export interface ApiStatusErrorInstance<Tag extends string, Status extends number>
+	extends TaggedErrorInstance<Tag>, ApiStatusErrorFields<Status> {
+	readonly message: string
+	/** The same as `requestId`. */
+	readonly requestID: string | undefined
+	/** The same as `body`. */
+	readonly error: ApiErrorBody
+	/** Whether sending the request again may succeed. */
+	readonly retryable: boolean
+}
+
+/** The class an API status error extends. */
+export interface ApiStatusErrorConstructor<Tag extends string, Status extends number> {
+	new (args: ApiStatusErrorFields<Status>): ApiStatusErrorInstance<Tag, Status>
+}
+
 const ApiStatusError = <const Tag extends string, Status extends number>(
 	tag: Tag,
 	retryable: (status: Status) => boolean,
-) =>
+): ApiStatusErrorConstructor<Tag, Status> =>
 	class extends TaggedError(tag)<ApiStatusErrorFields<Status>> {
 		declare readonly status: Status
 		declare readonly message: string

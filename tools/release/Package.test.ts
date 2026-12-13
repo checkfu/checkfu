@@ -36,7 +36,8 @@ import {
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
 import type { File as FileResource } from "@checkfu/sdk/Api"
-import type { IsoDateTimes, JsonAgent, JsonEnvironment, JsonSession } from "@checkfu/sdk/client"
+import type { JsonAgent, JsonEnvironment, JsonSession } from "@checkfu/sdk/client"
+import type { IsoDateTimes } from "@checkfu/sdk/Runtime"
 import { VaultId } from "@checkfu/sdk/Schemas"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
 import { CONFLICT_EXIT_CODE, USAGE_EXIT_CODE } from "../../apps/cli/src/Errors.ts"
@@ -1947,5 +1948,59 @@ console.log(JSON.stringify({ ids, missing, seen }))`,
 			missing: true,
 			seen: ["GET /v1/agents", "GET /v1/agents/agent_missing"],
 		})
+		// The Promise client's declarations must compile without effect installed.
+		await writeFile(join(bare, "Consumer.ts"), bareTypeConsumer)
+		await writeFile(
+			join(bare, "tsconfig.json"),
+			JSON.stringify({
+				compilerOptions: {
+					strict: true,
+					noEmit: true,
+					module: "NodeNext",
+					moduleResolution: "NodeNext",
+					target: "ES2022",
+					lib: ["ES2024", "DOM"],
+					types: [],
+					skipLibCheck: false,
+					exactOptionalPropertyTypes: true,
+				},
+				include: ["Consumer.ts"],
+			}),
+		)
+		execFileSync("bun", ["x", "effect-tsgo", "tsc", "-p", join(bare, "tsconfig.json")], {
+			cwd: repoRoot,
+			stdio: "inherit",
+			timeout: 30_000,
+		})
 	},
 )
+
+const bareTypeConsumer = `import Checkfu, { NotFoundError, secret } from "@checkfu/sdk"
+import type { SessionEvent } from "@checkfu/sdk"
+
+export const run = async (client: Checkfu): Promise<string> => {
+	const agent = await client.agents.create({ name: "Typed", model: "model-id" })
+	const environment = await client.environments.create({ name: "Typed" })
+	const session = await client.sessions.create({ agent: agent.id, environment_id: environment.id })
+	await client.vaults.credentials.create("vlt_1", {
+		auth: {
+			type: "static_secret",
+			token: secret("token-value"),
+			scope: { match: "exact", targets: ["https://example.com/mcp"] },
+			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+		},
+	})
+	const seen: Array<SessionEvent["type"]> = []
+	for await (const event of client.sessions.events.stream(session.id, {}, { onOpen: () => {} })) {
+		seen.push(event.type)
+		if (event.type === "session.status_idle") break
+	}
+	for await (const each of client.agents.list({ limit: 5 })) seen.length += each.name.length
+	try {
+		await client.agents.retrieve("agent_missing")
+	} catch (error) {
+		if (error instanceof NotFoundError) return error.message
+	}
+	return seen.join(",")
+}
+`

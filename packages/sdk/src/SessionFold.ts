@@ -1,5 +1,9 @@
-import type { SessionEvent } from "./Api.ts"
-import type { PermissionSource, ToolAnnotations, ToolRejection } from "./Schemas.ts"
+import type {
+	JsonPermissionSource as PermissionSource,
+	JsonSessionEvent as SessionEvent,
+	JsonToolAnnotations as ToolAnnotations,
+	JsonToolRejection as ToolRejection,
+} from "./generated/FetchBindings.ts"
 
 type Body<E> = E extends unknown
 	? Omit<E, "id" | "seq" | "created_at" | "processed_at" | "stop_details" | "machine"> &

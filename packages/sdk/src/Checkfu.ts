@@ -1,3 +1,4 @@
+/// <reference lib="esnext.disposable" preserve="true" />
 import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
@@ -19,24 +20,19 @@ import {
 	UnprocessableEntityError,
 	UnsupportedMediaTypeError,
 } from "./ErrorClasses.ts"
-import type {
-	Agent,
-	Artifact,
-	ArtifactSummary,
-	ArtifactVersion,
-	Automation,
-	Environment,
-	ListSessionEventsResponse,
-	Session,
-	SessionEvent,
-	SessionEventPreview,
-	SessionStreamEvent,
-	Vault,
-	VaultCredential,
-} from "./Api.ts"
 import { PromiseResources } from "./generated/FetchBindings.ts"
+import type {
+	JsonListSessionEventsResponse,
+	JsonMemorySnapshot,
+	JsonMemoryStoreSnapshot,
+	JsonModelRequestUsage,
+	JsonSessionEvent,
+	JsonSessionEventPreview,
+	JsonSessionStreamEvent,
+	JsonSessionUsage,
+	PromiseOperationTypes,
+} from "./generated/FetchBindings.ts"
 import { isJsonObject } from "./JsonParse.ts"
-import type { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
 import { isBrowser, platformHeaders } from "./Platform.ts"
 import { ArtifactsWithContent, Files, Webhooks } from "./PromiseContent.ts"
 import {
@@ -49,6 +45,7 @@ import {
 } from "./PromiseRuntime.ts"
 import type {
 	APIRequest,
+	ItemOf,
 	PromiseRequestOptions,
 	PromiseStreamOptions,
 	PromiseWithResponse,
@@ -56,8 +53,6 @@ import type {
 } from "./PromiseRuntime.ts"
 import { makePromiseSdkRuntime } from "./PromiseTransport.ts"
 import type { PromiseSdkRuntime } from "./PromiseTransport.ts"
-import type { IsoDateTimes } from "./Runtime.ts"
-import type { MemorySnapshot, MemoryStoreSnapshot } from "./Schemas.ts"
 import { secret } from "./SecretValue.ts"
 import { durationMillis } from "./TimeoutInput.ts"
 import type { DurationInput } from "./TimeoutInput.ts"
@@ -81,26 +76,37 @@ import type {
 } from "./TransportCore.ts"
 
 export { APIPromise, CursorPage, EventStream, EventStreamPromise, PagePromise }
-export type { IsoDateTimes, PromiseRequestOptions, PromiseStreamOptions, PromiseWithResponse }
+export type { PromiseRequestOptions, PromiseStreamOptions, PromiseWithResponse }
 export type { APIRequest, RequestMethod, RequestQuery } from "./PromiseRuntime.ts"
 
-export type JsonAgent = IsoDateTimes<Agent>
-export type JsonEnvironment = IsoDateTimes<Environment>
-export type JsonSession = IsoDateTimes<Session>
-export type JsonSessionUsage = IsoDateTimes<SessionUsage>
-export type JsonModelRequestUsage = IsoDateTimes<ModelRequestUsage>
-export type JsonAutomation = IsoDateTimes<Automation>
-export type JsonArtifact = IsoDateTimes<Artifact>
-export type JsonArtifactSummary = IsoDateTimes<ArtifactSummary>
-export type JsonArtifactVersion = IsoDateTimes<ArtifactVersion>
-export type JsonMemoryStore = IsoDateTimes<MemoryStoreSnapshot>
-export type JsonMemory = IsoDateTimes<MemorySnapshot>
-export type JsonVault = IsoDateTimes<Vault>
-export type JsonVaultCredential = IsoDateTimes<VaultCredential>
-export type JsonSessionEvent = IsoDateTimes<SessionEvent>
-export type JsonSessionEventPreview = IsoDateTimes<SessionEventPreview>
-export type JsonSessionStreamEvent = IsoDateTimes<SessionStreamEvent>
-export type JsonListSessionEventsResponse = IsoDateTimes<ListSessionEventsResponse>
+type ResultOf<Operation extends keyof PromiseOperationTypes> =
+	PromiseOperationTypes[Operation]["result"]
+
+export type JsonAgent = ResultOf<"agents.retrieve">
+export type JsonEnvironment = ResultOf<"environments.retrieve">
+export type JsonSession = ResultOf<"sessions.retrieve">
+export type JsonAutomation = ResultOf<"automations.retrieve">
+export type JsonArtifact = ResultOf<"artifacts.retrieve">
+export type JsonArtifactSummary = ItemOf<ResultOf<"artifacts.list">>
+export type JsonArtifactVersion = ResultOf<"artifacts.versions.retrieve">
+export type JsonMemoryStore = JsonMemoryStoreSnapshot
+export type JsonMemory = JsonMemorySnapshot
+export type JsonVault = ResultOf<"vaults.retrieve">
+export type JsonVaultCredential = ResultOf<"vaults.credentials.retrieve">
+export type JsonAutomationRun = ResultOf<"automationRuns.retrieve">
+export type JsonWebhook = ResultOf<"webhooks.retrieve">
+export type JsonWebhookCreated = ResultOf<"webhooks.create">
+export type JsonWebhookDeleted = ResultOf<"webhooks.delete">
+export type JsonWebhookDelivery = ResultOf<"webhooks.deliveries.retrieve">
+export type JsonWebhookSecretRotated = ResultOf<"webhooks.rotateSecret">
+export type {
+	JsonListSessionEventsResponse,
+	JsonModelRequestUsage,
+	JsonSessionEvent,
+	JsonSessionEventPreview,
+	JsonSessionStreamEvent,
+	JsonSessionUsage,
+}
 export type EventsPage = CursorPage<JsonSessionEvent>
 export type EventPagePromise = PagePromise<CursorPage<JsonSessionEvent>, JsonSessionEvent>
 

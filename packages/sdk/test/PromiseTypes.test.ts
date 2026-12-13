@@ -1,0 +1,125 @@
+import { describe, expectTypeOf, it } from "@effect/vitest"
+import type * as Api from "../src/Api.ts"
+import type * as Client from "../src/Checkfu.ts"
+import type * as Root from "../src/index.ts"
+import type * as Schemas from "../src/Schemas.ts"
+import type { PromiseOperationTypes } from "../src/generated/FetchBindings.ts"
+import type { SDK_OPERATION_BINDINGS } from "../src/generated/OperationBindings.ts"
+import type { UploadFileParams } from "../src/UploadBody.ts"
+import type {
+	EndpointJsonSuccess,
+	EndpointQuery,
+	IsoDateTimes,
+	PromiseBody,
+	PromiseQuery,
+} from "../src/Runtime.ts"
+
+type Binding = (typeof SDK_OPERATION_BINDINGS)[number]
+type Operation = keyof PromiseOperationTypes
+type Group<O> = Extract<Binding, { readonly operationId: O }>["apiGroup"]
+type Endpoint<O> = Extract<Binding, { readonly operationId: O }>["apiEndpoint"]
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+
+// Operations whose generated plain type differs from the schema-derived one.
+type Drift<Side extends "result" | "body" | "query"> = {
+	// An event stream has no JSON result; its events are compared below.
+	[O in Operation]: Side extends "result"
+		? Extract<Binding, { readonly operationId: O }>["kind"] extends "sse"
+			? never
+			: Compare<O, Side>
+		: Compare<O, Side>
+}[Operation]
+
+type Compare<O extends Operation, Side extends "result" | "body" | "query"> =
+	Group<O> extends infer G extends keyof typeof Api.CheckfuApi.groups
+		? Same<
+				PromiseOperationTypes[O][Side],
+				Side extends "result"
+					? EndpointJsonSuccess<
+							G,
+							Endpoint<O> & keyof (typeof Api.CheckfuApi.groups)[G]["endpoints"]
+						>
+					: Side extends "body"
+						? PromiseBody<G, Endpoint<O> & keyof (typeof Api.CheckfuApi.groups)[G]["endpoints"]>
+						: PromiseQuery<G, Endpoint<O> & keyof (typeof Api.CheckfuApi.groups)[G]["endpoints"]>
+			> extends true
+			? never
+			: O
+		: O
+
+describe("plain Promise types", () => {
+	it("match the schema-derived result, body and query of every operation", () => {
+		expectTypeOf<Drift<"result">>().toEqualTypeOf<never>()
+		expectTypeOf<Drift<"body">>().toEqualTypeOf<never>()
+		expectTypeOf<Drift<"query">>().toEqualTypeOf<never>()
+	})
+
+	it("match the schema-derived event and resource types", () => {
+		expectTypeOf<
+			Same<Client.JsonSessionEvent, IsoDateTimes<Api.SessionEvent>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonSessionStreamEvent, IsoDateTimes<Api.SessionStreamEvent>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonListSessionEventsResponse, IsoDateTimes<Api.ListSessionEventsResponse>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<Same<Client.JsonAgent, IsoDateTimes<Api.Agent>>>().toEqualTypeOf<true>()
+		expectTypeOf<Same<Client.JsonSession, IsoDateTimes<Api.Session>>>().toEqualTypeOf<true>()
+		expectTypeOf<Same<Client.JsonAutomation, IsoDateTimes<Api.Automation>>>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonEnvironment, IsoDateTimes<Api.Environment>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<Same<Client.JsonArtifact, IsoDateTimes<Api.Artifact>>>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonArtifactSummary, IsoDateTimes<Api.ArtifactSummary>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonArtifactVersion, IsoDateTimes<Api.ArtifactVersion>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<Same<Client.JsonVault, IsoDateTimes<Api.Vault>>>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonVaultCredential, IsoDateTimes<Api.VaultCredential>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<
+				PromiseOperationTypes["files.retrieve"]["result"],
+				EndpointJsonSuccess<"files", "upload">
+			>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonAutomationRun, IsoDateTimes<Api.AutomationRun>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<Same<Client.JsonWebhook, IsoDateTimes<Api.Webhook>>>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonWebhookCreated, IsoDateTimes<Api.WebhookCreated>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonWebhookDeleted, IsoDateTimes<Api.WebhookDeleted>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonWebhookDelivery, IsoDateTimes<Api.WebhookDelivery>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonWebhookSecretRotated, IsoDateTimes<Api.WebhookSecretRotated>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<
+				{ [K in Exclude<keyof UploadFileParams, "body">]-?: NonNullable<UploadFileParams[K]> },
+				{
+					[K in keyof EndpointQuery<"files", "upload">]-?: NonNullable<
+						EndpointQuery<"files", "upload">[K]
+					>
+				}
+			>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<Same<Root.WebhookEventType, Schemas.WebhookEventType>>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonSessionUsage, IsoDateTimes<Api.SessionUsage>>
+		>().toEqualTypeOf<true>()
+		expectTypeOf<
+			Same<Client.JsonModelRequestUsage, IsoDateTimes<Api.ModelRequestUsage>>
+		>().toEqualTypeOf<true>()
+	})
+})

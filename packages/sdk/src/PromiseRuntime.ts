@@ -641,6 +641,20 @@ const withoutKey = (body: JsonObject, key: string): JsonObject => {
 	return rest
 }
 
+/** A result with the request ID the response carried, when it is an object. */
+export type WithRequestId<T> = T extends ReadonlyArray<unknown> | Uint8Array
+	? T
+	: T extends object
+		? T & { readonly _request_id?: string | null | undefined }
+		: T
+
+/** The item type of a page result. */
+export type ItemOf<R> = R extends { readonly data: ReadonlyArray<infer T> }
+	? T
+	: R extends { readonly items: ReadonlyArray<infer T> }
+		? T
+		: never
+
 /** Request options frozen at call time; a timeout is milliseconds, null, or marked invalid. */
 export type RequestOptionsSnapshot<Options extends PromiseRequestOptions> = Omit<
 	Options,

@@ -13,7 +13,7 @@ TypeScript SDK for the Checkfu API: a Promise / `AsyncIterable` client at `@chec
 Create an agent and an environment, then create a session that references both. Use `client.sessions.events` to send a `user.message` event, list the session's event history, or follow its live event stream.
 
 - **Single-source contract:** shares `CheckfuApi` (`effect/http-api/HttpApi`) and Effect `Schema` definitions directly with the Checkfu API server.
-- **Forge-generated resources:** resource classes (`EffectResources` / `PromiseResources`), `CheckfuOperations` (`Op<Id>` / `BodyOf` / `QueryOf` / `ResultOf`), and `SDK_OPERATION_BINDINGS` are generated directly from `openapi.json` via `@cloudflare/forge` in lockstep with the CLI.
+- **Forge-generated resources:** resource classes (`EffectResources` / `PromiseResources`), `CheckfuOperations` (`Op<Id>` / `BodyOf` / `QueryOf` / `ResultOf`, from `@checkfu/sdk/effect`), the plain `PromiseOperationTypes` and named params types, and `SDK_OPERATION_BINDINGS` are generated directly from `openapi.json` via `@cloudflare/forge` in lockstep with the CLI.
 - **Core clients:** use `effect` and standard Web APIs (`fetch`, `ReadableStream`, `AbortController`, WebCrypto).
 - **Resources:** `agents`, `environments`, `sessions`, `automations`, `automationRuns`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Creates, updates and archives return the saved resource.
 
@@ -281,13 +281,23 @@ Deleting returns `{ id, type: "vault_deleted" }` for a vault and `{ id, type: "v
 
 ## Operation type helpers
 
-```ts
-import type { BodyOf, JsonResultOf, Op, QueryOf, ResultOf } from "@checkfu/sdk"
+The default entry's types are plain JSON shapes, so they compile without `effect` installed:
 
-type CreateAgentInput = BodyOf<Op<"agents.create">>
-type ListEventsQuery = QueryOf<Op<"sessions.events.list">>
+```ts
+import type { AgentCreateParams, PromiseOperationTypes, SessionEventsListParams } from "@checkfu/sdk"
+
+type CreateAgentInput = AgentCreateParams
+type ListEventsQuery = SessionEventsListParams
+type JsonAgent = PromiseOperationTypes["agents.retrieve"]["result"]
+```
+
+The schema-derived helpers, whose results carry `DateTime` values, come from the Effect entry:
+
+```ts
+import type { BodyOf, Op, ResultOf } from "@checkfu/sdk/effect"
+
 type EffectAgent = ResultOf<Op<"agents.retrieve">>
-type JsonAgent = JsonResultOf<Op<"agents.retrieve">>
+type CreateAgentBody = BodyOf<Op<"agents.create">>
 ```
 
 ## Retries, idempotency, and errors

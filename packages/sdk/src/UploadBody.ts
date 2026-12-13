@@ -1,7 +1,6 @@
 import { CheckfuConfigError } from "./ErrorClasses.ts"
 import { MAX_ARTIFACT_CONTENT_TYPE_LENGTH, MAX_FILE_BYTES } from "./Limits.ts"
 import { makeReadPacer } from "./TransportCore.ts"
-import type { EndpointQuery } from "./Runtime.ts"
 
 /**
  * A file body to upload: a `File` or `Blob`, a fetch `Response`, a `ReadableStream`, any async iterable of
@@ -19,11 +18,11 @@ export interface UploadFileParams {
 	/** The file's bytes. A file never changes after upload. */
 	readonly body: Uploadable
 	/** Inferred from a `File` name, a read stream's path or a `Response` URL when omitted. */
-	readonly filename?: NonNullable<EndpointQuery<"files", "upload">["filename"]> | undefined
+	readonly filename?: string | undefined
 	/** Media type; taken from a `File` or `Blob` type, else inferred from the filename extension, when omitted. */
-	readonly content_type?: EndpointQuery<"files", "upload">["content_type"]
+	readonly content_type?: string | undefined
 	/** Seconds until the file is deleted automatically (1 hour to 365 days); kept until deleted when omitted. */
-	readonly expires_in_seconds?: EndpointQuery<"files", "upload">["expires_in_seconds"]
+	readonly expires_in_seconds?: number | undefined
 }
 
 export const fileTooLarge = () =>
