@@ -182,6 +182,16 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 			if (!claimed.claimed) {
 				return
 			}
+			yield* removeRemote(workspaceId, subscriptionId, configuration, remoteId)
+		})
+
+	const removeRemote = (
+		workspaceId: string,
+		subscriptionId: string,
+		configuration: TenantMcpEventConfiguration,
+		remoteId: string,
+	): Effect.Effect<void> =>
+		Effect.gen(function* () {
 			const { removed } = yield* Option.match(remote, {
 				onNone: () => Effect.succeed({ removed: false }),
 				onSome: (registration) =>
@@ -193,11 +203,27 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 						}),
 					).pipe(Effect.orElseSucceed(() => ({ removed: false }))),
 			})
-			yield* tenant.settleMcpEventCleanup({
+			yield* tenants.forTenant(workspaceId).settleMcpEventCleanup({
 				id: subscriptionId,
 				remote_id: remoteId,
 				removed,
 			})
+		})
+
+	// A claim outlives the process that made it only until it expires; recovery then removes the lease again.
+	const takeOverCleanup = (
+		workspaceId: string,
+		subscriptionId: string,
+		configuration: TenantMcpEventConfiguration,
+		remoteId: string,
+	): Effect.Effect<void> =>
+		Effect.gen(function* () {
+			const expired = yield* tenants
+				.forTenant(workspaceId)
+				.expireMcpEventCleanup({ id: subscriptionId, remote_id: remoteId })
+			if (expired?.cleanup === "uncertain") {
+				yield* removeRemote(workspaceId, subscriptionId, configuration, remoteId)
+			}
 		})
 
 	const expireLease = (
@@ -370,6 +396,18 @@ export const makeMcpEventRunner = Effect.gen(function* () {
 				binding.lease !== null
 			) {
 				yield* later(target, 0, runCleanup(workspaceId, subscriptionId))
+				return
+			}
+			if (binding.status === "revoked" && binding.cleanup === "claimed" && binding.lease !== null) {
+				if (nowMs < binding.cleanup_settle_by) {
+					yield* armRecovery(target, binding.cleanup_settle_by)
+					return
+				}
+				yield* later(
+					target,
+					0,
+					takeOverCleanup(workspaceId, subscriptionId, configuration, binding.lease.remote_id),
+				)
 			}
 		})
 
