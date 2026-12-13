@@ -28,7 +28,7 @@ import {
 	LinearWebhookEvents,
 	NotionWebhookEvents,
 } from "./InboundSources.ts"
-import { ERROR_CODES } from "./ErrorCodes.ts"
+import { ERROR_CODES, ERROR_TYPES, HANDLER_ERROR_TYPES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
 import {
@@ -275,26 +275,6 @@ const ErrorAccepted = Schema.Array(Schema.Unknown)
 const ErrorIndex = Schema.Finite
 const isErrorIndex = Schema.is(ErrorIndex)
 
-/** Mapping from handler-produced HTTP error status codes to API error type strings. */
-export const HANDLER_ERROR_TYPES = {
-	400: "invalid_request_error",
-	404: "not_found_error",
-	409: "conflict_error",
-	429: "rate_limit_error",
-	500: "internal_error",
-	503: "service_unavailable",
-} as const
-
-/** Mapping from all API HTTP error status codes to API error type strings. */
-export const ERROR_TYPES = {
-	...HANDLER_ERROR_TYPES,
-	406: "not_acceptable",
-	401: "authentication_error",
-	403: "permission_error",
-	413: "payload_too_large",
-	415: "unsupported_media_type",
-} as const
-
 /** Union of HTTP status codes returned by endpoint handlers. */
 export type HandlerErrorStatus = keyof typeof HANDLER_ERROR_TYPES
 /** Union of all HTTP error status codes returned by the API. */
@@ -304,7 +284,7 @@ export type HandlerErrorType = (typeof HANDLER_ERROR_TYPES)[HandlerErrorStatus]
 /** Union of all API error type strings across every HTTP error status. */
 export type ApiErrorType = (typeof ERROR_TYPES)[ErrorStatus]
 
-export { ERROR_CODES } from "./ErrorCodes.ts"
+export { ERROR_CODES, ERROR_TYPES, HANDLER_ERROR_TYPES } from "./ErrorCodes.ts"
 export type { ErrorCode } from "./ErrorCodes.ts"
 
 const ErrorCodeSchema: Schema.Literals<ReadonlyArray<ErrorCode>> = Schema.Literals(
