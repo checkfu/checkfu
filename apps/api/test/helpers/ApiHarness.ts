@@ -20,7 +20,7 @@ import { makeSessionMcp } from "@checkfu/pi/mcp"
 import { decodeAgentTools } from "@checkfu/pi/session-protocol"
 import type { HarnessTurnRequest } from "@checkfu/pi/session-protocol"
 import type { TurnFailed } from "@checkfu/domain/Session"
-import { OutputsSaver, OutputsUnsaved, FILE_MOUNT_ROOT } from "@checkfu/domain/Session"
+import { Harness, OutputsSaver, OutputsUnsaved, FILE_MOUNT_ROOT } from "@checkfu/domain/Session"
 import type { Api, AssistantMessage, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import type { JsonObject, Registry } from "@earendil-works/pi-durable"
 import { expect } from "@effect/vitest"
@@ -63,6 +63,7 @@ import type { CustomTool } from "@checkfu/domain/Mcp"
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server"
 import type { Tool } from "@modelcontextprotocol/server"
 import { SessionHarnessLive } from "../../src/Harness/SessionHarness.ts"
+import type { SessionTeardownService } from "../../src/Session/Session.do.ts"
 import { makeTurnExecutorLayer } from "./TurnExecutorLayer.ts"
 import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/HarnessCall.ts"
 import { makeSessionOutputs, SESSION_OUTPUTS_PATH } from "../../src/Workspace/SessionOutputs.ts"
@@ -253,24 +254,55 @@ export const recordingCustodyRewrapper = () => {
 	return { layer, rewraps }
 }
 
+// Session objects stop and erase runtimes through the harness built after them; this hands it over.
+const lateTeardown = (limits?: (typeof HarnessLimits)["Service"]) => {
+	let harness: Harness["Service"] | undefined
+	const limited = <A, E>(call: (harness: Harness["Service"]) => Effect.Effect<A, E>) =>
+		Effect.suspend(() => {
+			const effect = harness === undefined ? Effect.void : call(harness)
+			return limits === undefined
+				? effect
+				: effect.pipe(Effect.provideService(HarnessLimits, limits))
+		})
+	const teardown: SessionTeardownService = {
+		interrupt: (args) => limited((h) => h.interrupt(args)),
+		eraseSession: (args) => limited((h) => h.eraseSession(args)),
+		discardWorkspace: (args) => limited((h) => h.discardWorkspace(args)),
+	}
+	const capture = <E, R>(layer: Layer.Layer<Harness, E, R>) =>
+		layer.pipe(
+			Layer.tap((context) =>
+				Effect.sync(() => {
+					harness = Context.get(context, Harness)
+				}),
+			),
+		)
+	return { teardown, capture }
+}
+
 export const checkfuWithHarness = <E, R>(
 	executor: Layer.Layer<TurnExecutor | SessionWorkspaces, E, R>,
 	harness = SessionHarnessLive,
 ) => {
 	const tenantClient = makeTenantClientMemory()
 	const repoClient = makeRepoClientMemory()
+	const late = lateTeardown()
+	const automationClient = makeAutomationClientMemory()
 	const sessionClient = makeSessionClientMemory(undefined, {
 		tenants: tenantClient.service,
 		repos: repoClient.service,
+		teardown: late.teardown,
+		automations: automationClient.service,
 	})
-	const automationClient = makeAutomationClientMemory()
 	const fileStore = makeFileStoreMemory()
 	const artifactStore = makeArtifactStoreMemory()
 	const usageStore = makeUsageStoreMemory()
 	const auditStore = makeAuditStoreMemory()
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
-	const harnessLayer = harness.pipe(
-		Layer.provide([executor, tenantClient.layer, sessionClient.layer, fileStore.layer]),
+	const harnessLayer = late.capture(
+		harness.pipe(
+			Layer.provide([executor, tenantClient.layer, sessionClient.layer, fileStore.layer]),
+		),
 	)
 	const sessionRunnerLayer = SessionRunnerLive.pipe(
 		Layer.provide([
@@ -958,11 +990,19 @@ export const makePiDurableTestLayer = (
 	const fileStore = makeFileStoreMemory()
 	const tenantClient = makeTenantClientMemory()
 	const repoClient = makeRepoClientMemory()
+	const late = lateTeardown({
+		attempts: 2,
+		baseDelay: "1 millis",
+		interruptTimeout,
+		settleMargin: "50 millis",
+	})
+	const automationClient = makeAutomationClientMemory()
 	const sessionClientMem = makeSessionClientMemory(undefined, {
 		tenants: tenantClient.service,
 		repos: repoClient.service,
+		teardown: late.teardown,
+		automations: automationClient.service,
 	})
-	const automationClient = makeAutomationClientMemory()
 	const usageStore = makeUsageStoreMemory()
 	const auditStore = makeAuditStoreMemory()
 	const listingStore = TenantListingStore.pipe(Layer.provide(tenantClient.layer))
@@ -1024,8 +1064,10 @@ export const makePiDurableTestLayer = (
 			WebhookEventsRuntimeLive,
 		]),
 	)
-	const HarnessLive = SessionHarnessLive.pipe(
-		Layer.provide([executorLayer, tenantClient.layer, sessionClientLayer, fileStore.layer]),
+	const HarnessLive = late.capture(
+		SessionHarnessLive.pipe(
+			Layer.provide([executorLayer, tenantClient.layer, sessionClientLayer, fileStore.layer]),
+		),
 	)
 	const SessionRunnerRuntimeLive = SessionRunnerLive.pipe(
 		Layer.provide([

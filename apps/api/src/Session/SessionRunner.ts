@@ -70,6 +70,7 @@ import {
 } from "../Webhooks/WebhookEventsLive.ts"
 import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
+import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService } from "./SessionClient.ts"
 import { SessionEventBus } from "./SessionEventBus.ts"
@@ -2938,6 +2939,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const archiveSession = (
 		sessionId: SessionId,
 		workspaceId: WorkspaceId,
+		teardown = true,
 	): Effect.Effect<SessionViewSnapshot | null> =>
 		Effect.gen(function* () {
 			const archived = yield* withSessionLock(
@@ -3006,51 +3008,33 @@ export const makeSessionRunner = Effect.gen(function* () {
 							},
 						}))
 					}
-					yield* publishSessionWebhook(workspaceId, sessionId, termRow, "session.status_terminated")
 					yield* appendAndPublish(sessionId, {
 						eventId: submittedSessionEventId(sessionId, `archived:${nowMs}`),
 						turn: state.turn,
 						type: "session.archived",
 						payload: { type: "session.archived" },
 					})
-					yield* syncTenantIndex(workspaceId, sessionId, "terminated", state.turn, false, ARCHIVED)
 					activeTurnInputs.delete(`${sessionId}:${state.turn}`)
-					return {
-						found: true as const,
-						justArchived: true as const,
-						wasActive,
-						turn: state.turn,
-						runtime: decodeSessionRuntimeJson(details.runtime_json),
-					}
+					yield* lifecycleBoundary("archive.webhook", sessionId)
+					yield* publishSessionWebhook(workspaceId, sessionId, termRow, "session.status_terminated")
+					yield* lifecycleBoundary("archive.tenant_index", sessionId)
+					yield* syncTenantIndex(workspaceId, sessionId, "terminated", state.turn, false, ARCHIVED)
+					return { found: true as const, justArchived: true as const }
 				}),
 			)
 			if (!archived.found) {
 				return null
 			}
-			if (archived.justArchived) {
+			if (archived.justArchived && teardown) {
 				const outputSaveFiber = activeOutputSaves.get(sessionId)
 				if (outputSaveFiber !== undefined) {
 					yield* Fiber.await(outputSaveFiber).pipe(Effect.ignore)
 				}
-				const harness = Option.getOrUndefined(harnessOpt)
-				if (harness !== undefined && archived.wasActive) {
-					const interruptRes = yield* Effect.result(
-						harness.interrupt({
-							session_id: sessionId,
-							turn: archived.turn,
-							...(archived.runtime === undefined ? {} : { runtime: archived.runtime }),
-						}),
-					)
-					if (Result.isFailure(interruptRes)) {
-						yield* updateExtendedContext(sessionId, (cur) => ({
-							...cur,
-							unstopped_turn: archived.turn,
-						}))
-					}
-				}
-				if (harness !== undefined) {
-					yield* harness.discardWorkspace({ session_id: sessionId }).pipe(Effect.ignore)
-				}
+				// A failure stays queued as the session's archive teardown alarm, which retries it.
+				yield* sessions
+					.forSession(sessionId)
+					.driveArchiveTeardown()
+					.pipe(Effect.catchDefect(() => Effect.succeed(false)))
 			}
 			return yield* readSnapshot(sessionId, workspaceId)
 		})
@@ -3067,12 +3051,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 				yield* Fiber.interrupt(retryFiber).pipe(Effect.ignore)
 				activeInterruptRetries.delete(sessionId)
 			}
-			yield* archiveSession(sessionId, workspaceId)
+			if (!(yield* stub.requestDeletion({ workspaceId }))) {
+				return false
+			}
+			yield* lifecycleBoundary("delete.archive", sessionId)
+			yield* archiveSession(sessionId, workspaceId, false)
 			const begun = yield* stub.beginDeletion({ workspaceId })
 			sessionLocks.delete(sessionId)
 			if (begun.status === "not_found") {
 				return false
 			}
+			// A failed step stays queued as the deletion alarm, which retries it until cleanup finishes.
 			yield* stub.driveDeletionCleanup().pipe(
 				Effect.catchDefect(() => Effect.void),
 				Effect.asVoid,

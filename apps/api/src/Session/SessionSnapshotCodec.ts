@@ -58,7 +58,6 @@ export interface SessionExtendedContext {
 	readonly last_context_turn?: number
 	readonly published?: ReadonlyArray<PublishedTurn>
 	readonly turn_completed_at?: Readonly<Record<string, number>>
-	readonly unstopped_turn?: number
 }
 
 /** Zero-initialized model token usage baseline. */
@@ -149,7 +148,6 @@ const StoredExtendedContextSchema = Schema.Struct({
 	last_context_turn: Schema.optionalKey(Schema.Finite),
 	published: Schema.optionalKey(Schema.Array(StoredPublishedTurnSchema)),
 	turn_completed_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
-	unstopped_turn: Schema.optionalKey(Schema.Finite),
 })
 
 const decodeSessionResourcesOpt = Schema.decodeUnknownOption(
@@ -217,7 +215,6 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		...(record.turn_completed_at === undefined
 			? {}
 			: { turn_completed_at: record.turn_completed_at }),
-		...(record.unstopped_turn === undefined ? {} : { unstopped_turn: record.unstopped_turn }),
 	}
 }
 
