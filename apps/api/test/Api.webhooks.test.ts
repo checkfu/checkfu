@@ -552,6 +552,104 @@ describe("Webhooks HTTP API", () => {
 		}
 	})
 
+	it("delivers an automation's lifecycle and its runs' outcomes to subscribed webhooks", async () => {
+		const harness = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const json = <T>(response: Response) =>
+						Effect.promise(() => response.json() as Promise<T>)
+					const send = (method: string, path: string, body?: unknown) =>
+						sendRequest(apiFetch, {
+							method,
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+					const hook = yield* json<WebhookJson>(
+						yield* send("POST", "/v1/webhooks", {
+							url: "https://hooks.example.com/automations",
+							event_types: [
+								"automation.created",
+								"automation.updated",
+								"automation.paused",
+								"automation.unpaused",
+								"automation.archived",
+								"automation_run.started",
+								"automation_run.waiting",
+								"automation_run.succeeded",
+							],
+						}),
+					)
+					const automation = yield* json<{ readonly id: string }>(
+						yield* send("POST", "/v1/automations", {
+							name: "Nightly check",
+							start: "done",
+							nodes: { done: { type: "end", result: "Finished" } },
+						}),
+					)
+					const queued = yield* json<{ readonly id: string }>(
+						yield* send("POST", `/v1/automations/${automation.id}/run`),
+					)
+					const delivered = (wanted: ReadonlyArray<string>) =>
+						Effect.gen(function* () {
+							let deliveries: ReadonlyArray<WebhookDeliveryJson> = []
+							for (let attempt = 0; attempt < 200; attempt++) {
+								deliveries = (yield* json<{
+									readonly data: ReadonlyArray<WebhookDeliveryJson>
+								}>(yield* send("GET", `/v1/webhooks/${hook.id}/deliveries`))).data
+								if (wanted.every((type) => deliveries.some((d) => d.event_type === type))) {
+									break
+								}
+								yield* Effect.sleep("10 millis")
+							}
+							return deliveries
+						})
+					const runEvents = yield* delivered([
+						"automation.created",
+						"automation_run.started",
+						"automation_run.succeeded",
+					])
+					expect(
+						runEvents
+							.filter((d) => d.event_type.startsWith("automation_run."))
+							.map((d) => d.event_id)
+							.toSorted(),
+					).toEqual([`evt_${queued.id}_started`, `evt_${queued.id}_succeeded`])
+					const updated = yield* send("POST", `/v1/automations/${automation.id}`, {
+						name: "Weekly check",
+					})
+					expect(updated.status, yield* Effect.promise(() => updated.clone().text())).toBe(200)
+					expect((yield* send("POST", `/v1/automations/${automation.id}/pause`)).status).toBe(200)
+					expect((yield* send("POST", `/v1/automations/${automation.id}/unpause`)).status).toBe(200)
+					expect((yield* send("POST", `/v1/automations/${automation.id}/archive`)).status).toBe(200)
+					const lifecycle = yield* delivered([
+						"automation.updated",
+						"automation.paused",
+						"automation.unpaused",
+						"automation.archived",
+					])
+					for (const type of [
+						"automation.created",
+						"automation.updated",
+						"automation.paused",
+						"automation.unpaused",
+						"automation.archived",
+					]) {
+						const events = lifecycle.filter((d) => d.event_type === type)
+						expect(events, type).toHaveLength(1)
+						expect(events[0]?.event_id, type).toMatch(`evt_automation_${automation.id}_`)
+					}
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
+		}
+	})
+
 	it("applies partial updates atomically and makes deletion cleanup retryable after tombstoning", async () => {
 		const harness = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 5, 3),

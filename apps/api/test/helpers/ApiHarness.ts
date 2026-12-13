@@ -1052,6 +1052,7 @@ export const makePiDurableTestLayer = (
 			SystemOneJudgmentLive,
 			WorkflowHttpRuntimeLive,
 			AutomationResourcesRuntimeLive,
+			WebhookEventsRuntimeLive,
 			SecureRandom.layerWebCrypto,
 		]),
 	)
