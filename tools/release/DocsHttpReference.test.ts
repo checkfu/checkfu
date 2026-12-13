@@ -103,16 +103,7 @@ it("describes the raw provider route separately from endpoint management", () =>
 				},
 			},
 		},
-		{
-			required: ["type", "data"],
-			properties: {
-				type: { const: 5 },
-				data: {
-					required: ["flags"],
-					properties: { flags: { const: 64 } },
-				},
-			},
-		},
+		{ required: ["type"], properties: { type: { const: 5 } } },
 	])
 	const description = Schema.decodeUnknownSync(Schema.String)(delivery["description"])
 	for (const header of [

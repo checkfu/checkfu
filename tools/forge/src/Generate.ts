@@ -50,11 +50,7 @@ const inboundSourceNames = (): string => {
 	const names = Object.fromEntries(
 		InboundBindingType.literals.map((source) => [
 			source,
-			source === "webhook"
-				? "Signed webhook"
-				: source === "discord"
-					? channels.discord.name
-					: webhooks[source].name,
+			source === "webhook" ? "Signed webhook" : webhooks[source].name,
 		]),
 	)
 	return `// Generated from the installed Integrations catalog and the Checkfu inbound binding types.\nexport const inboundSourceNames = ${JSON.stringify(names, null, "\t")} as const\n`

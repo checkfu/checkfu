@@ -3847,7 +3847,7 @@ const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 	.middleware(WorkspaceScope)
 	.middleware(Authentication)
 
-const DiscordSnowflake = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))
+const NumericId = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))
 const InboundBindingParams = Schema.Struct({ binding_id: InboundBindingId })
 const InboundAccountId = Schema.String.check(
 	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
@@ -3899,7 +3899,7 @@ const inboundChannelTarget = {
 	}),
 	space: Schema.Union([channelResource, channelPhone]).annotate({
 		description:
-			"The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID.",
+			"The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID; every channel and direct message that uses its commands becomes a conversation.",
 	}),
 	recipient: Schema.optionalKey(channelPhone).annotate({
 		description: "Receiving number for a catalog channel using a credentialed message lookup.",
@@ -3926,7 +3926,10 @@ export const CreateInboundChannel = Schema.Struct({
 	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
 	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
 	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
-	signing_secret: Schema.optionalKey(InboundSigningSecret),
+	signing_secret: Schema.optionalKey(InboundSigningSecret).annotate({
+		description:
+			"The secret that proves deliveries came from the vendor. For Discord, the application's public key in hex.",
+	}),
 	resource_subscription: Schema.optionalKey(
 		Schema.Struct({
 			tenant: channelCoordinate,
@@ -4129,19 +4132,10 @@ export const InboundBindingInput = Schema.Union([
 		source_account: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u))),
 	}),
 	Schema.Struct({
-		type: Schema.Literal("discord"),
-		automation_id: AutomationId,
-		metadata: InboundBindingMetadata,
-		application_id: DiscordSnowflake,
-		guild_id: DiscordSnowflake,
-		channel_id: DiscordSnowflake,
-		public_key: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/iu)),
-	}),
-	Schema.Struct({
 		type: Schema.Literal("github"),
 		automation_id: AutomationId,
 		metadata: InboundBindingMetadata,
-		repository_id: DiscordSnowflake,
+		repository_id: NumericId,
 		event: Schema.Literals(GitHubWebhookEvents),
 	}),
 	Schema.Struct({
@@ -4662,11 +4656,7 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 											},
 										},
 									}),
-									discordAck(5, {
-										type: "object",
-										required: ["flags"],
-										properties: { flags: discordReplyFlags },
-									}),
+									discordAck(5),
 								],
 							},
 						},

@@ -621,11 +621,12 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 						? ({ type: "client_secret", clientId: send.username } as const)
 						: null,
 			),
-		grant: Effect.fnUntraced(function* (
+		call: Effect.fnUntraced(function* (
 			scope: Scope,
 			request: Request,
 			callId: string,
 			expected?: string,
+			responseLimit?: number,
 		) {
 			const current = yield* revision(scope, request.url)
 			if (
@@ -638,6 +639,8 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 				{ ...scope, authorization: current.authorization },
 				request,
 				callId,
+				[200],
+				responseLimit,
 			)
 			return response === null ? null : { authorization: current.authorization, response }
 		}),

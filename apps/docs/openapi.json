@@ -29705,7 +29705,6 @@
 														"type": "string",
 														"enum": [
 															"webhook",
-															"discord",
 															"github",
 															"linear",
 															"notion",
@@ -30230,7 +30229,6 @@
 											"type": "string",
 											"enum": [
 												"webhook",
-												"discord",
 												"github",
 												"linear",
 												"notion",
@@ -30878,57 +30876,6 @@
 										"properties": {
 											"type": {
 												"type": "string",
-												"enum": ["discord"]
-											},
-											"automation_id": {
-												"type": "string",
-												"minLength": 1,
-												"maxLength": 128
-											},
-											"metadata": {
-												"type": "object",
-												"additionalProperties": {
-													"type": "string",
-													"maxLength": 512
-												},
-												"propertyNames": {
-													"minLength": 1,
-													"maxLength": 64
-												},
-												"maxProperties": 16,
-												"description": "Key-value metadata for the incoming endpoint."
-											},
-											"application_id": {
-												"type": "string",
-												"pattern": "^[0-9]{1,20}$"
-											},
-											"guild_id": {
-												"type": "string",
-												"pattern": "^[0-9]{1,20}$"
-											},
-											"channel_id": {
-												"type": "string",
-												"pattern": "^[0-9]{1,20}$"
-											},
-											"public_key": {
-												"type": "string"
-											}
-										},
-										"required": [
-											"type",
-											"automation_id",
-											"application_id",
-											"guild_id",
-											"channel_id",
-											"public_key"
-										],
-										"additionalProperties": false
-									},
-									{
-										"type": "object",
-										"properties": {
-											"type": {
-												"type": "string",
 												"enum": ["github"]
 											},
 											"automation_id": {
@@ -31125,7 +31072,6 @@
 											"type": "string",
 											"enum": [
 												"webhook",
-												"discord",
 												"github",
 												"linear",
 												"notion",
@@ -31645,7 +31591,6 @@
 											"type": "string",
 											"enum": [
 												"webhook",
-												"discord",
 												"github",
 												"linear",
 												"notion",
@@ -33186,7 +33131,6 @@
 											"type": "string",
 											"enum": [
 												"webhook",
-												"discord",
 												"github",
 												"linear",
 												"notion",
@@ -33822,7 +33766,6 @@
 											"type": "string",
 											"enum": [
 												"webhook",
-												"discord",
 												"github",
 												"linear",
 												"notion",
@@ -37587,7 +37530,6 @@
 											"type": "string",
 											"enum": [
 												"webhook",
-												"discord",
 												"github",
 												"linear",
 												"notion",
@@ -38291,7 +38233,7 @@
 													"pattern": "^\\+[1-9][0-9]{1,14}$"
 												}
 											],
-											"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID."
+											"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID; every channel and direct message that uses its commands becomes a conversation."
 										},
 										"recipient": {
 											"type": "string",
@@ -38867,7 +38809,7 @@
 												"pattern": "^\\+[1-9][0-9]{1,14}$"
 											}
 										],
-										"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID."
+										"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID; every channel and direct message that uses its commands becomes a conversation."
 									},
 									"recipient": {
 										"type": "string",
@@ -39073,7 +39015,7 @@
 													"pattern": "^\\+[1-9][0-9]{1,14}$"
 												}
 											],
-											"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID."
+											"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID; every channel and direct message that uses its commands becomes a conversation."
 										},
 										"recipient": {
 											"type": "string",
@@ -41936,19 +41878,10 @@
 										},
 										{
 											"type": "object",
-											"required": ["type", "data"],
+											"required": ["type"],
 											"properties": {
 												"type": {
 													"const": 5
-												},
-												"data": {
-													"type": "object",
-													"required": ["flags"],
-													"properties": {
-														"flags": {
-															"const": 64
-														}
-													}
 												}
 											}
 										}
@@ -83049,7 +82982,6 @@
 																"type": "string",
 																"enum": [
 																	"webhook",
-																	"discord",
 																	"github",
 																	"linear",
 																	"notion",
@@ -85090,7 +85022,6 @@
 																			"type": "string",
 																			"enum": [
 																				"webhook",
-																				"discord",
 																				"github",
 																				"linear",
 																				"notion",
@@ -86381,7 +86312,6 @@
 																"type": "string",
 																"enum": [
 																	"webhook",
-																	"discord",
 																	"github",
 																	"linear",
 																	"notion",
@@ -87645,7 +87575,6 @@
 																"type": "string",
 																"enum": [
 																	"webhook",
-																	"discord",
 																	"github",
 																	"linear",
 																	"notion",
@@ -94661,7 +94590,6 @@
 																"type": "string",
 																"enum": [
 																	"webhook",
-																	"discord",
 																	"github",
 																	"linear",
 																	"notion",
@@ -95927,7 +95855,6 @@
 																"type": "string",
 																"enum": [
 																	"webhook",
-																	"discord",
 																	"github",
 																	"linear",
 																	"notion",
@@ -97203,7 +97130,6 @@
 																"type": "string",
 																"enum": [
 																	"webhook",
-																	"discord",
 																	"github",
 																	"linear",
 																	"notion",
@@ -99230,7 +99156,6 @@
 																"type": "string",
 																"enum": [
 																	"webhook",
-																	"discord",
 																	"github",
 																	"linear",
 																	"notion",
@@ -100147,7 +100072,6 @@
 													"type": "string",
 													"enum": [
 														"webhook",
-														"discord",
 														"github",
 														"linear",
 														"notion",
@@ -101038,7 +100962,6 @@
 													"type": "string",
 													"enum": [
 														"webhook",
-														"discord",
 														"github",
 														"linear",
 														"notion",
@@ -107922,7 +107845,6 @@
 																"type": "string",
 																"enum": [
 																	"webhook",
-																	"discord",
 																	"github",
 																	"linear",
 																	"notion",

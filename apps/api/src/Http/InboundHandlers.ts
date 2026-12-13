@@ -378,11 +378,13 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 									? "Choose a Vault credential authorized for the resource subscription."
 									: token
 										? "Choose a Vault credential scoped to the channel's token address that the address accepts: the bot's app ID and password as Basic auth, or a jwt_bearer service account key."
-										: input.type === "custom"
-											? "Choose a Vault credential scoped to the custom reply URL."
-											: input.identity_id === undefined
-												? "Choose a bot credential for the specified team in this workspace."
-												: "Choose a bot credential for the specified private conversation in this workspace.",
+										: input.type === "discord"
+											? "Choose the Discord application's bot token, scoped to https://discord.com/api/ and sent as Bot {token}, for the application in space with the public key in signing_secret."
+											: input.type === "custom"
+												? "Choose a Vault credential scoped to the custom reply URL."
+												: input.identity_id === undefined
+													? "Choose a bot credential for the specified team in this workspace."
+													: "Choose a bot credential for the specified private conversation in this workspace.",
 							)
 						}
 						if (created === "unsupported_channel") {
@@ -406,7 +408,15 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						if (created === "invalid_coordinates") {
 							return yield* reject(
 								400,
-								"Choose either an application and team or a private conversation identity.",
+								input.type === "discord"
+									? "A Discord channel takes only its application ID as space."
+									: "Choose either an application and team or a private conversation identity.",
+							)
+						}
+						if (created === "invalid_public_key") {
+							return yield* reject(
+								400,
+								"Provide the Discord application's public key, 64 hex characters, as signing_secret.",
 							)
 						}
 						if (created === "invalid_custom_options") {

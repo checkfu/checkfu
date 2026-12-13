@@ -1,5 +1,4 @@
-import { createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto"
-import { createServer } from "node:http"
+import { createHmac, randomBytes } from "node:crypto"
 import type { AutomationRunResource, InboundBindingPage } from "@checkfu/sdk/Api"
 import { MAX_AUTOMATION_STORED_OUTPUT_BYTES } from "@checkfu/sdk/Schemas"
 import type { JsonObject } from "effect/Schema"
@@ -12,65 +11,9 @@ import { startGitHubEmulator } from "./GitHubEmulator.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev, stripAnsi } from "./WorkerdStack.ts"
 
-const fakeDiscord = async () => {
-	const replies: Array<{ readonly path: string; readonly method: string; readonly body: unknown }> =
-		[]
-	const attempts: Array<number> = []
-	let rateLimitedAt: number | undefined
-	const server = createServer((request, response) => {
-		request.setEncoding("utf8")
-		let text = ""
-		request.on("data", (chunk: string) => {
-			text += chunk
-		})
-		request.on("end", () => {
-			const path = request.url ?? ""
-			const retryFixture = path.includes("/fake_interaction_token/")
-			if (retryFixture) {
-				attempts.push(Date.now())
-			}
-			replies.push({
-				path,
-				method: request.method ?? "",
-				body: JSON.parse(text),
-			})
-			if (retryFixture && attempts.length === 1) {
-				setTimeout(() => {
-					rateLimitedAt = Date.now()
-					response.writeHead(429, { "retry-after": "1.25" }).end()
-				}, 1650)
-			} else {
-				response.writeHead(retryFixture && attempts.length === 2 ? 503 : 200).end()
-			}
-		})
-	})
-	await new Promise<void>((ready) => {
-		server.listen(0, "127.0.0.1", ready)
-	})
-	const address = server.address()
-	if (address === null || typeof address === "string") {
-		throw new Error("Missing Discord fixture port")
-	}
-	return {
-		url: `http://127.0.0.1:${address.port}`,
-		replies,
-		attempts,
-		rateLimitedAt: () => rateLimitedAt,
-		close: () =>
-			new Promise<void>((done) => {
-				server.close(() => done())
-			}),
-	}
-}
-
-const startInbound = (
-	providerUrl: string,
-	discordUrl: string,
-	signal: AbortSignal,
-	stage?: string,
-) =>
+const startInbound = (providerUrl: string, signal: AbortSignal, stage?: string) =>
 	startAlchemyDev(providerUrl, providerUrl, stage, {
-		oauthProviderUrl: discordUrl,
+		oauthProviderUrl: providerUrl,
 		signal,
 		fixture: {
 			config: "apps/api/test/workerd/InboundFixture.stack.ts",
@@ -79,24 +22,6 @@ const startInbound = (
 			harness: true,
 		},
 	})
-
-const signedDiscord = (
-	post: (path: string, body: string, headers: HeadersInit) => Promise<Response>,
-) => {
-	const { publicKey, privateKey } = generateKeyPairSync("ed25519")
-	const signedInteraction = (path: string, payload: unknown) => {
-		const body = JSON.stringify(payload)
-		const timestamp = String(Math.floor(Date.now() / 1000))
-		return post(path, body, {
-			"x-signature-timestamp": timestamp,
-			"x-signature-ed25519": sign(null, Buffer.from(timestamp + body), privateKey).toString("hex"),
-		})
-	}
-	return {
-		publicKey: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex"),
-		signedInteraction,
-	}
-}
 
 const automationCreator =
 	(api: ReturnType<typeof piSessionHelpers>) => async (key: string, body: JsonObject) => {
@@ -202,7 +127,7 @@ it(
 		}))
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
-			worker = await startInbound(provider.baseUrl, provider.baseUrl, signal)
+			worker = await startInbound(provider.baseUrl, signal)
 			const baseUrl = worker.baseUrl
 			const api = piSessionHelpers({
 				baseUrl: () => baseUrl,
@@ -485,7 +410,7 @@ it(
 	"fires each added native webhook once with its own imported secret",
 	{ timeout: 480_000, tags: ["acceptance"] },
 	async ({ signal }) => {
-		const worker = await startInbound("http://127.0.0.1:1", "http://127.0.0.1:1", signal)
+		const worker = await startInbound("http://127.0.0.1:1", signal)
 		try {
 			const api = piSessionHelpers({
 				baseUrl: () => worker.baseUrl,
@@ -592,7 +517,6 @@ it(
 		timeout: 480_000,
 	},
 	async ({ signal }) => {
-		const discord = await fakeDiscord()
 		const githubReply = Promise.withResolvers<void>()
 		let holdNextReply = false
 		const provider = await startFakeOpenAIResponsesServer(async (request) => {
@@ -625,7 +549,7 @@ it(
 		let issueConnector: Awaited<ReturnType<typeof startFakeMcpServer>> | undefined
 		let installed: Awaited<ReturnType<typeof installCodingClients>> | undefined
 		try {
-			worker = await startInbound(provider.baseUrl, discord.url, signal)
+			worker = await startInbound(provider.baseUrl, signal)
 			const baseUrl = worker.baseUrl
 			const mcpAddress = () =>
 				stripAnsi(worker?.logs.join("") ?? "").match(
@@ -743,7 +667,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			const bindings = "/v1/inbound_bindings"
 			const post = (path: string, body: string, headers: HeadersInit) =>
 				fetch(baseUrl + path, { method: "POST", body, headers, signal })
-			const { publicKey, signedInteraction } = signedDiscord(post)
 			const revoke = async (id: string) => {
 				expect((await api.apiFetch(`${bindings}/${id}`, { method: "DELETE" })).status).toBe(200)
 			}
@@ -888,35 +811,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			expect(revokedWebhook.status).toBe(404)
 			expect(await revokedWebhook.json()).toEqual({ error: "Inbound endpoint not found." })
 
-			const channel = await api.createResource<{ readonly id: string; readonly path: string }>(
-				bindings,
-				{
-					type: "discord",
-					automation_id: automation.id,
-					application_id: "123",
-					guild_id: "456",
-					channel_id: "789",
-					public_key: publicKey,
-				},
-			)
-			const interaction = (payload: unknown) => signedInteraction(channel.path, payload)
-			expect((await post(channel.path, '{"type":1}', {})).status).toBe(401)
-			expect(await (await interaction({ type: 1 })).json()).toEqual({ type: 1 })
-			const command = {
-				type: 2,
-				id: "987",
-				application_id: "123",
-				guild_id: "456",
-				channel_id: "789",
-				token: "fake_interaction_token",
-				data: { name: "checkfu", type: 1 },
-			}
-			expect(await (await interaction({ ...command, channel_id: "foreign" })).json()).toMatchObject(
-				{ type: 4 },
-			)
-			const [ack, replay] = await Promise.all([interaction(command), interaction(command)])
-			expect(await ack.json()).toEqual({ type: 5, data: { flags: 64 } })
-			expect(await replay.json()).toEqual({ type: 5, data: { flags: 64 } })
 			const listRuns = () =>
 				api.apiJson<{
 					readonly data: ReadonlyArray<
@@ -925,37 +819,8 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 						}
 					>
 				}>(`/v1/automation_runs?automation_id=${automation.id}&status=started`)
-			await expect
-				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
-				.toBe(2)
-			const deliveryReplies = () =>
-				discord.replies.filter(({ path }) => path.includes("/fake_interaction_token/"))
-			await expect.poll(() => deliveryReplies().length, { timeout: 30_000 }).toBe(3)
-			const rateLimitedAt = discord.rateLimitedAt()
-			const retriedAt = discord.attempts[1]
-			if (rateLimitedAt === undefined || retriedAt === undefined) {
-				throw new Error("The Discord receiver did not record its rate limit and retry.")
-			}
-			expect(retriedAt - rateLimitedAt).toBeGreaterThanOrEqual(1250)
-			expect(deliveryReplies()).toEqual(
-				Array.from({ length: 3 }, () => ({
-					path: "/api/v10/webhooks/123/fake_interaction_token/messages/@original",
-					method: "PATCH",
-					body: { content: "Echo: @everyone fixture", allowed_mentions: { parse: [] } },
-				})),
-			)
-			expect(provider.requests).toHaveLength(2)
 			const listed = await listRuns()
-			expect(listed.body.data).toHaveLength(2)
-			expect(listed.body.data.some((run) => run.session_id === result.session_id)).toBe(true)
-			const discordRun = listed.body.data.find((run) => run.session_id !== result.session_id)
-			expect(discordRun).toBeDefined()
-			const discordDelivery = await api.apiJson(`/v1/automation_runs/${discordRun?.id}/delivery`)
-			expect(discordDelivery).toMatchObject({
-				status: 200,
-				body: { source: "discord", event: "checkfu" },
-			})
-			expect(JSON.stringify(discordDelivery.body)).not.toContain("fake_interaction_token")
+			expect(listed.body.data.map((run) => run.session_id)).toEqual([result.session_id])
 
 			const account = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
 			const anotherAccount = "7a748c43-156f-456a-ab8e-461b4def544b"
@@ -1018,7 +883,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			})
 			await expect
 				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
-				.toBe(3)
+				.toBe(2)
 			const runFromIssue = (runs: Awaited<ReturnType<typeof listRuns>>) =>
 				runs.body.data.find((run) => listed.body.data.every((previous) => previous.id !== run.id))
 			await expect
@@ -1028,7 +893,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			if (githubRun === undefined) {
 				throw new Error("Checkfu did not start a run for the emulated issue.")
 			}
-			await expect.poll(() => provider.requests.length, { timeout: 20_000 }).toBe(3)
+			await expect.poll(() => provider.requests.length, { timeout: 20_000 }).toBe(2)
 			const beforeRedelivery = (await listRuns()).body.data
 			expect(await emulatedGitHub.redeliver(firstIssueDelivery.id)).toMatchObject({
 				status_code: 200,
@@ -1069,7 +934,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				status_code: 200,
 			})
 			expect((await listRuns()).body.data).toEqual(settledGitHubRuns.body.data)
-			expect(provider.requests).toHaveLength(3)
+			expect(provider.requests).toHaveLength(2)
 
 			const linear = await endpoint({
 				type: "linear",
@@ -1163,7 +1028,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			}>(bindings)
 			expect(listing.status).toBe(200)
 			expect(listing.body.data.map(({ type }) => type).sort()).toEqual([
-				"discord",
 				"github",
 				"linear",
 				"notion",
@@ -1190,8 +1054,8 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				expect(events).not.toContain(notionEvent.data.title)
 				expect(events).not.toContain(privateIssueText)
 			}
-			expect(provider.requests).toHaveLength(5)
-			expect((await listRuns()).body.data).toHaveLength(5)
+			expect(provider.requests).toHaveLength(4)
+			expect((await listRuns()).body.data).toHaveLength(4)
 			const rotated = randomBytes(32).toString("base64url")
 			expect(
 				(await api.apiFetch(linearSecretPath, { method: "PUT", body: { signing_secret: rotated } }))
@@ -1206,7 +1070,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				"another-organization",
 			)
 			expect(await otherOrganization.json()).toEqual({ status: "ignored" })
-			expect((await listRuns()).body.data).toHaveLength(5)
+			expect((await listRuns()).body.data).toHaveLength(4)
 			const malformed = "x".repeat(36)
 			const withoutContext = await linearPost(Date.now(), rotated, malformed)
 			expect(withoutContext.status).toBe(200)
@@ -1337,49 +1201,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 					},
 				],
 			})
-			const connectedChannel = await api.createResource<{
-				readonly id: string
-				readonly path: string
-			}>(bindings, {
-				type: "discord",
-				automation_id: connectedAutomation.id,
-				application_id: command.application_id,
-				guild_id: command.guild_id,
-				channel_id: command.channel_id,
-				public_key: publicKey,
-			})
-			const connectedCommand = { ...command, id: "988", token: "issue_interaction_token" }
-			const outcomes = await Promise.all([
-				signedInteraction(connectedChannel.path, connectedCommand),
-				signedInteraction(connectedChannel.path, connectedCommand),
-			])
-			for (const response of outcomes) {
-				expect(await response.json()).toEqual({ type: 5, data: { flags: 64 } })
-			}
-			const replyPath = "/api/v10/webhooks/123/issue_interaction_token/messages/@original"
-			const connectedReplies = () => discord.replies.filter(({ path }) => path === replyPath)
-			await expect.poll(() => connectedReplies().length, { timeout: 45_000 }).toBe(1)
-			const [reply] = connectedReplies()
-			expect(reply).toMatchObject({ method: "PATCH", body: { allowed_mentions: { parse: [] } } })
-			if (typeof reply?.body !== "object" || reply.body === null || !("content" in reply.body)) {
-				throw new Error("The reply did not contain a message.")
-			}
-			expect(reply.body.content).toContain(issueTitle)
-			expect(connector.calls).toMatchObject([
-				{ tool: "get_issue", arguments: { id: String(openedIssue.number) }, token: connectorToken },
-			])
-			const channelRuns = await api.apiJson<{
-				readonly data: ReadonlyArray<{ readonly session_id: string }>
-			}>(`/v1/automation_runs?automation_id=${connectedAutomation.id}`)
-			expect(channelRuns.body.data).toHaveLength(1)
-			const [connectedRun] = channelRuns.body.data
-			if (connectedRun === undefined) {
-				throw new Error("The channel did not start a run.")
-			}
-			expect(JSON.stringify(await api.listAllEvents(connectedRun.session_id))).not.toContain(
-				connectorToken,
-			)
-
 			const connectedLinear = await consumers.createInboundBinding("sdk", {
 				type: "linear",
 				automation_id: connectedAutomation.id,
@@ -1422,6 +1243,7 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 				`Read issue ${openedIssue.number}.`,
 			])
 			expect(JSON.stringify(contextualHistory)).not.toContain(privateIssueText)
+			expect(JSON.stringify(contextualHistory)).not.toContain(connectorToken)
 			expect(provider.requests.at(-1)?.lastUserText).toContain(expectedIssueContext)
 			expect(provider.requests.at(-1)?.lastUserText).not.toContain(privateIssueText)
 		} finally {
@@ -1431,166 +1253,6 @@ return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
 			await worker?.stop()
 			await issueConnector?.close()
 			await provider.close()
-			await discord.close()
-		}
-	},
-)
-
-it(
-	"resumes a signed Discord approval with its recorded agent answer after the Worker crashes",
-	{ tags: ["acceptance"], timeout: 480_000 },
-	async ({ signal }) => {
-		const discord = await fakeDiscord()
-		const assignment = "Review the proposed assignment."
-		const approval = `Approval required. Open Workflow approvals in Checkfu.\n\n${assignment}`
-		const approved = `Assignment approved. ${assignment}`
-		const provider = await startFakeOpenAIResponsesServer(() => ({
-			kind: "reply",
-			text: assignment,
-		}))
-		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
-		try {
-			worker = await startInbound(provider.baseUrl, discord.url, signal)
-			const baseUrl = () => {
-				if (worker === undefined) {
-					throw new Error("The inbound Worker did not start.")
-				}
-				return worker.baseUrl
-			}
-			const api = piSessionHelpers({ baseUrl, agentId: () => "", environmentId: () => "" })
-			const [agent, env] = await Promise.all([
-				api.createResource("/v1/agents", { name: "Review agent", model: "gpt-4o-mini" }),
-				api.createResource("/v1/environments", { name: "Review environment" }),
-			])
-			const createAutomation = automationCreator(api)
-			const bindings = "/v1/inbound_bindings"
-			const { publicKey, signedInteraction } = signedDiscord((path, body, headers) =>
-				fetch(baseUrl() + path, { method: "POST", body, headers, signal }),
-			)
-
-			const review = await createAutomation("discord-workflow-review", {
-				name: "Review in Discord",
-				agent: agent.id,
-				environment_id: env.id,
-				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Review." }] }],
-				start: "ask",
-				nodes: {
-					ask: {
-						type: "agent",
-						then: { done: "review", needs_action: null, error: null },
-					},
-					review: {
-						type: "approve",
-						message: "{{nodes.ask.output.text}}",
-						then: { approved: "done", declined: null, timed_out: null },
-					},
-					done: { type: "end", result: "Assignment approved. {{nodes.ask.output.text}}" },
-				},
-			})
-			const reviewChannel = await api.createResource<{
-				readonly id: string
-				readonly path: string
-			}>(bindings, {
-				type: "discord",
-				automation_id: review.id,
-				application_id: "123",
-				guild_id: "456",
-				channel_id: "789",
-				public_key: publicKey,
-			})
-			const reviewToken = "approval_fixture_token"
-			const reviewAck = await signedInteraction(reviewChannel.path, {
-				type: 2,
-				id: "988",
-				application_id: "123",
-				guild_id: "456",
-				channel_id: "789",
-				token: reviewToken,
-				data: { name: "checkfu", type: 1 },
-			})
-			expect(await reviewAck.json()).toEqual({ type: 5, data: { flags: 64 } })
-			const approvalReplies = () =>
-				discord.replies.filter(({ path }) => path.includes(`/${reviewToken}/`))
-			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
-				{
-					method: "PATCH",
-					body: {
-						content: approval,
-						allowed_mentions: { parse: [] },
-					},
-				},
-			])
-			const pendingReview = await api.apiJson<{
-				readonly data: ReadonlyArray<{ readonly id: string }>
-			}>(`/v1/automation_runs?automation_id=${review.id}&wait_kind=approval&has_error=false`)
-			const reviewRun = pendingReview.body.data[0]
-			if (reviewRun === undefined) {
-				throw new Error("The Discord approval was not listed in the workflow inbox.")
-			}
-			const runPath = `/v1/automation_runs/${reviewRun.id}`
-			const readRun = () => api.apiJson<typeof AutomationRunResource.Encoded>(runPath)
-			const waiting = await readRun()
-			const [agentStep] = waiting.body.steps ?? []
-			expect(agentStep).toMatchObject({ node: "ask", exit: "done", output: { text: assignment } })
-			if (typeof agentStep?.session_id !== "string") {
-				throw new Error("The completed agent step has no Session.")
-			}
-			const waitingApproval = {
-				status: 200,
-				body: {
-					status: "waiting",
-					wait: { node: "review", kind: "approval" },
-					steps: [agentStep, { node: "review", type: "approve", exit: null }],
-				},
-			}
-			expect(waiting).toMatchObject(waitingApproval)
-			const sessionPath = `/v1/sessions/${agentStep.session_id}`
-			const ownedSession = {
-				status: 200,
-				body: {
-					status: "idle",
-					turn: 1,
-					automation_run: { automation_id: review.id, run_id: reviewRun.id, node: "ask" },
-				},
-			}
-			expect(await api.apiJson(sessionPath)).toMatchObject(ownedSession)
-
-			const stage = worker.stage
-			await worker.crash()
-			worker = await startInbound(provider.baseUrl, discord.url, signal, stage)
-			expect(await readRun()).toMatchObject(waitingApproval)
-			expect(await api.apiJson(sessionPath)).toMatchObject(ownedSession)
-			expect(
-				(
-					await api.apiJson(`${runPath}/approval`, {
-						method: "POST",
-						body: { node: "review", resolution: "approved" },
-					})
-				).status,
-			).toBe(200)
-			await expect.poll(readRun, { timeout: 30_000 }).toMatchObject({
-				status: 200,
-				body: {
-					status: "succeeded",
-					result: approved,
-					steps: [agentStep, { node: "review", exit: "approved" }, { node: "done" }],
-				},
-			})
-			await expect.poll(approvalReplies, { timeout: 30_000 }).toMatchObject([
-				{
-					method: "PATCH",
-					body: {
-						content: approval,
-					},
-				},
-				{ method: "PATCH", body: { content: approved } },
-			])
-			expect(provider.requests).toHaveLength(1)
-			expect(
-				(await api.apiFetch(`${bindings}/${reviewChannel.id}`, { method: "DELETE" })).status,
-			).toBe(200)
-		} finally {
-			await Promise.all([worker?.stop(), provider.close(), discord.close()])
 		}
 	},
 )
