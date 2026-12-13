@@ -193,7 +193,7 @@ export default LifecycleKillWorker.make(
 					} else {
 						return HttpServerResponse.empty({ status: 400 })
 					}
-					return HttpServerResponse.text("done")
+					return HttpServerResponse.jsonUnsafe({ done: true })
 				}
 
 				// Reading each object also wakes it, so an alarm it held across a restart fires.
