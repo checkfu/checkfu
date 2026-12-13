@@ -95,7 +95,7 @@ const vaults = {
 		list: (vault_id: string, includeArchived: boolean, token?: string, signal?: AbortSignal) =>
 			request("vaults.credentials.list", {
 				path: { vault_id },
-				query: { ...newestFirst(token), ...(includeArchived ? { include_archived: true } : {}) },
+				query: catalogPage(token, includeArchived),
 				...withSignal(signal),
 			}),
 		retrieve: retrieveCredential,
