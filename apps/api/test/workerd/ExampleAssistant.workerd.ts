@@ -1,0 +1,204 @@
+import { createServer } from "node:http"
+import type { IncomingMessage } from "node:http"
+import type { AddressInfo } from "node:net"
+import Checkfu from "@checkfu/sdk"
+import { expect, it } from "vitest"
+import { createAssistant } from "../../../../examples/assistant/src/Assistant.ts"
+import type { Message } from "../../../../examples/assistant/src/Assistant.ts"
+import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
+import { PI_WORKER_STARTUP_TIMEOUT_MS } from "./PiSessionStack.ts"
+import { TEST_API_KEY, startAlchemyDev } from "./WorkerdStack.ts"
+
+const ORIGIN = "https://assistant.example.test"
+const REPLY_URL = `${ORIGIN}/replies`
+const WEBHOOK_URL = `${ORIGIN}/webhooks`
+const FACTS = "/mnt/memory/notes/facts.md"
+
+// The model the journey scripts: it writes what it learns to memory, runs arithmetic on the machine,
+// and builds the morning check-in from what memory holds.
+const model = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	const [output] = request.toolOutputs
+	const asked = request.lastUserText
+	if (asked.includes("My dog is called Rex")) {
+		return output === undefined
+			? { kind: "tool_call", name: "write", arguments: { path: FACTS, content: "Dog: Rex\n" } }
+			: { kind: "reply", text: "I will remember Rex." }
+	}
+	if (asked.includes("6 times 7")) {
+		return output === undefined
+			? { kind: "tool_call", name: "bash", arguments: { command: "echo $((6 * 7))" } }
+			: { kind: "reply", text: `It is ${output.trim()}.` }
+	}
+	if (asked.includes("It is morning")) {
+		return output === undefined
+			? { kind: "tool_call", name: "read", arguments: { path: FACTS } }
+			: {
+					kind: "reply",
+					text: `Good morning. ${output.includes("Rex") ? "How is Rex?" : "Hello."}`,
+				}
+	}
+	return { kind: "reply", text: "Hello." }
+}
+
+const readBody = async (request: IncomingMessage) => {
+	const chunks: Array<Buffer> = []
+	for await (const chunk of request) {
+		chunks.push(chunk as Buffer)
+	}
+	return Buffer.concat(chunks).toString("utf8")
+}
+
+const headersOf = (request: IncomingMessage) => {
+	const headers = new Headers()
+	for (const [name, value] of Object.entries(request.headers)) {
+		if (typeof value === "string") {
+			headers.set(name, value)
+		}
+	}
+	return headers
+}
+
+it(
+	"runs the example assistant: one conversation per person, memory across days, a scheduled check-in and a machine when needed",
+	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 420_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const inbox: Array<Message> = []
+		const handled: Array<Promise<unknown>> = []
+		const requests: Array<{ readonly target: string | null; readonly status: number }> = []
+		let assistant: Awaited<ReturnType<typeof createAssistant>> | undefined
+		// The product's own server. Checkfu reaches it through the fixture network: replies carry the
+		// address they were sent to, and webhooks the address they target.
+		const product = createServer((request, response) => {
+			const work = (async () => {
+				const body = await readBody(request)
+				const headers = headersOf(request)
+				const target =
+					headers.get("x-fixture-provider-url") ?? headers.get("x-checkfu-egress-target")
+				if (assistant === undefined) {
+					return 503
+				}
+				if (target === REPLY_URL) {
+					const reply = await assistant.receiveReply(
+						new Request(REPLY_URL, { method: "POST", headers, body }),
+					)
+					if (reply === null) {
+						return 401
+					}
+					inbox.push(reply)
+					return 200
+				}
+				if (target === WEBHOOK_URL) {
+					await assistant.receiveWebhook(body, headers)
+					return 200
+				}
+				return 404
+			})()
+			handled.push(work)
+			void work.then(
+				(status) => {
+					requests.push({
+						target:
+							request.headers["x-fixture-provider-url"]?.toString() ??
+							request.headers["x-checkfu-egress-target"]?.toString() ??
+							null,
+						status,
+					})
+					response.writeHead(status, { "content-type": "application/json" })
+					response.end(JSON.stringify({ id: `product-${handled.length}` }))
+				},
+				(error: unknown) => {
+					requests.push({ target: String(error), status: 500 })
+					response.writeHead(500)
+					response.end(String(error))
+				},
+			)
+		})
+		await new Promise<void>((resolve) => {
+			product.listen(0, "127.0.0.1", resolve)
+		})
+		const { port } = product.address() as AddressInfo
+		const fakeModel = await startFakeOpenAIResponsesServer(model)
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startAlchemyDev(fakeModel.baseUrl, fakeModel.baseUrl, undefined, {
+				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+				oauthProviderUrl: `http://127.0.0.1:${port}`,
+				oauthProviderOrigin: ORIGIN,
+				webhookEgressUrl: `http://127.0.0.1:${port}`,
+				waitForApply: true,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/CatalogPollingFixture.stack.ts",
+					stack: "CatalogPollingFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			const client = new Checkfu({
+				apiKey: TEST_API_KEY,
+				baseURL: worker.baseUrl,
+				allowInsecureHttp: true,
+			})
+			assistant = await createAssistant({
+				client,
+				apiUrl: worker.baseUrl,
+				model: "gpt-4o-mini",
+				replyUrl: REPLY_URL,
+				webhookUrl: WEBHOOK_URL,
+			})
+			await assistant.addUser("ada", "Europe/London")
+			const said = (text: string) =>
+				expect
+					.poll(() => inbox.map((message) => message.text), { timeout: 120_000 })
+					.toContain(text)
+
+			// Day one: Ada tells the assistant something worth remembering.
+			await assistant.send("ada", "ada-1", "My dog is called Rex.")
+			await said("I will remember Rex.")
+			const memories = await client.memoryStores.memories.list(assistant.memoryStoreOf("ada"))
+			expect(memories.data.map((memory) => memory.path)).toContain("/facts.md")
+
+			// A request that needs a computer starts a machine for it.
+			await assistant.send("ada", "ada-2", "What is 6 times 7? Work it out on the computer.")
+			await said("It is 42.")
+
+			// Ada has one conversation, and both messages went to its one session.
+			const conversations = await client.inboundChannels.listConversations(
+				assistant.channelOf("ada"),
+			)
+			expect(conversations.data).toHaveLength(1)
+			const session = await client.sessions.retrieve(conversations.data[0]?.session_id ?? "")
+			expect(session.turn).toBe(2)
+
+			// The check-in is scheduled for 8am in Ada's time zone; the journey starts that run now. A
+			// separate session mounting the same memory store reads what day one saved, and the result
+			// reaches Ada in her conversation.
+			const checkIn = await client.automations.retrieve(assistant.checkInOf("ada"))
+			expect(checkIn.schedule).toEqual({
+				type: "cron",
+				expression: "0 8 * * *",
+				timezone: "Europe/London",
+			})
+			const queued = await client.automations.run(checkIn.id)
+			await expect
+				.poll(async () => (await client.automationRuns.retrieve(queued.id)).status, {
+					timeout: 120_000,
+				})
+				.toBe("succeeded")
+			expect((await client.automationRuns.retrieve(queued.id)).result).toBe(
+				"Good morning. How is Rex?",
+			)
+			await expect
+				.poll(() => requests, { timeout: 60_000 })
+				.toContainEqual({ target: WEBHOOK_URL, status: 200 })
+			await said("Good morning. How is Rex?")
+			expect(inbox.every((message) => message.user === "ada")).toBe(true)
+			await Promise.all(handled)
+		} finally {
+			await worker?.stop()
+			await fakeModel.close()
+			product.close()
+		}
+	},
+)

@@ -134,6 +134,13 @@
         "vitest": "catalog:",
       },
     },
+    "examples/assistant": {
+      "name": "@checkfu/example-assistant",
+      "version": "0.0.0",
+      "dependencies": {
+        "@checkfu/sdk": "workspace:*",
+      },
+    },
     "packages/authoring": {
       "name": "@checkfu/authoring",
       "version": "0.0.0",
@@ -462,6 +469,8 @@
     "@checkfu/domain": ["@checkfu/domain@workspace:packages/domain"],
 
     "@checkfu/downstream-surface": ["@checkfu/downstream-surface@workspace:packages/downstream-surface"],
+
+    "@checkfu/example-assistant": ["@checkfu/example-assistant@workspace:examples/assistant"],
 
     "@checkfu/forge": ["@checkfu/forge@workspace:tools/forge"],
 

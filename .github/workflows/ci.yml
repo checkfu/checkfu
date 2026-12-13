@@ -192,6 +192,8 @@ jobs:
             group: workflow-long-delay
             timeout: 24
             jobTimeout: 40
+          - name: example-assistant
+            group: examples
           - name: provider-turns
             group: provider-turns
             mode: --full

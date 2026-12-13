@@ -65,6 +65,8 @@ const workerdGroups = {
 	]),
 	"workflow-restarts": workerd("acceptance", ["AutomationWorkflowRestarts"]),
 	"workflow-long-delay": workerd("acceptance", ["AutomationLongDelay"]),
+	// Products built on the public SDK, run against the whole stack.
+	examples: workerd("acceptance", ["ExampleAssistant"]),
 	sandboxes: workerd("acceptance", [
 		"Sandboxes",
 		"PlatformSandboxes",

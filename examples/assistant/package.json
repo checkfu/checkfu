@@ -1,0 +1,16 @@
+{
+	"name": "@checkfu/example-assistant",
+	"version": "0.0.0",
+	"private": true,
+	"license": "Apache-2.0",
+	"type": "module",
+	"exports": {
+		".": "./src/Assistant.ts"
+	},
+	"scripts": {
+		"typecheck": "effect-tsgo tsc --noEmit"
+	},
+	"dependencies": {
+		"@checkfu/sdk": "workspace:*"
+	}
+}
