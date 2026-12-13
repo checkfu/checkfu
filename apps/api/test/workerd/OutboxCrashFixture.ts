@@ -89,7 +89,7 @@ export default OutboxCrashWorker.make(
 						model: "openai/gpt-5.4-mini",
 					})
 					yield* session.applyAction({ type: "start_turn", runId: "run_crash_1" })
-					yield* session.beginModelRequest({
+					yield* session.admitModelRequest({
 						request_id: REQUEST_ID,
 						turn: 1,
 						provider: "openai",

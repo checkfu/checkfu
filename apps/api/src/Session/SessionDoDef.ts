@@ -7,6 +7,7 @@ import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
 import type {
 	ContainerRebuildSeed,
 	JournalStepSummary,
+	ModelAdmission,
 	OpenSessionInput,
 	SessionAction,
 	SessionCoreState,
@@ -289,13 +290,15 @@ export type SessionObjectShape = {
 		readonly data: ReadonlyArray<SessionOutputRecord>
 		readonly next_cursor: string | null
 	}>
-	readonly beginModelRequest: (input: {
+	/** Admits one model request into the running turn under the spend guards and counts it once. */
+	readonly admitModelRequest: (input: {
 		readonly request_id: string
 		readonly turn: number
 		readonly provider: string
 		readonly model: string
 		readonly pricing_json?: string
-	}) => Effect.Effect<SessionModelRequestRecord>
+		readonly workspace_budget?: "open" | "guarded"
+	}) => Effect.Effect<ModelAdmission>
 	readonly settleModelRequest: (input: {
 		readonly request_id: string
 		readonly status: "settled" | "failed"

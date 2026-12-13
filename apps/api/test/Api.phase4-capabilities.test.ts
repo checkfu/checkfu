@@ -16,7 +16,7 @@ import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	budgetPeriodKey,
 	getSettlementBudgetTargets,
-	isBlockedByWorkspaceBudget,
+	workspaceBudgetAdmission,
 	recordSpendAgainstWorkspaceBudgets,
 } from "../src/Usage/UsageStore.ts"
 import {
@@ -165,13 +165,13 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 
 					const nowMs = yield* Clock.currentTimeMillis
 					expect(
-						yield* isBlockedByWorkspaceBudget({
+						yield* workspaceBudgetAdmission({
 							workspaceId: wsA,
 							agentId: agentAId,
 							sessionId: sessAId,
 							nowMs,
 						}),
-					).toBe(false)
+					).toBe("guarded")
 
 					// Record usage + spend against budget
 					yield* harness.usageStore.service.record({
@@ -327,26 +327,26 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 
 					// Hard limit reached -> now blocked!
 					expect(
-						yield* isBlockedByWorkspaceBudget({
+						yield* workspaceBudgetAdmission({
 							workspaceId: wsA,
 							agentId: agentAId,
 							sessionId: sessAId,
 							nowMs,
 						}),
-					).toBe(true)
+					).toBe("blocked")
 
-					// Pause budget -> no longer blocked
+					// Pause budget -> no longer blocked; the budget created after settlement still applies.
 					const paused = yield* call("POST", `/v1/budgets/${budgetId}/pause`, undefined, wsAHeaders)
 					expect(paused.status).toBe(200)
 					expect((paused.body as { readonly status: string }).status).toBe("paused")
 					expect(
-						yield* isBlockedByWorkspaceBudget({
+						yield* workspaceBudgetAdmission({
 							workspaceId: wsA,
 							agentId: agentAId,
 							sessionId: sessAId,
 							nowMs,
 						}),
-					).toBe(false)
+					).toBe("guarded")
 
 					// Query /v1/usage and /v1/usage/series
 					const usageRes = yield* call("GET", "/v1/usage", undefined, wsAHeaders)

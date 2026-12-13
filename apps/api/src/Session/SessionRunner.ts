@@ -63,7 +63,7 @@ import type {
 	TenantListingUpsertRow,
 	TenantWebhookPage,
 } from "../Tenant/TenantStore.ts"
-import { isBlockedByWorkspaceBudget, shouldAbortRunawaySpend } from "../Usage/UsageStore.ts"
+import { shouldAbortRunawaySpend, workspaceBudgetAdmission } from "../Usage/UsageStore.ts"
 import {
 	PreloadedWebhookFirstPage,
 	WEBHOOK_FANOUT_PAGE_SIZE,
@@ -878,11 +878,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const runtime = decodeSessionRuntimeJson(details.runtime_json)
 					const resources = decodeSessionResourcesJson(details.resources_json)
 					const spendAdmission = checkSpendAdmission(state.spend)
-					const preTurnSpendStop = !spendAdmission.ok
-						? spendAdmission.stopReason
-						: details.model_spend_stop === "budget_reached"
-							? ("budget_reached" as const)
-							: null
+					const preTurnSpendStop = !spendAdmission.ok ? spendAdmission.stopReason : null
 					if (preTurnSpendStop !== null) {
 						const stopReason: StopReason = { type: preTurnSpendStop }
 						yield* stub.patchDetails({
@@ -1533,8 +1529,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 						? ("budget_reached" as const)
 						: errorType === "billing_error" && !spendAdmission.ok
 							? spendAdmission.stopReason
-							: errorType === "billing_error" && details.model_spend_stop === "budget_reached"
-								? ("budget_reached" as const)
+							: errorType === "billing_error"
+								? (state.spend.turnSpendStop ?? null)
 								: null
 					const cancelledIds = yield* cancelPendingConfirmations(stub, turn)
 					yield* appendAndPublish(sessionId, {
@@ -3096,36 +3092,27 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (currentState.status !== "running" || currentState.turn !== input.turn) {
 				return { allowed: false as const, reason: "turn_ended" as const }
 			}
-			// A repeated begin for a request already started is admitted without counting it again.
-			const existing = yield* stub.getModelRequest(input.request_id)
-			if (existing !== null) {
-				return existing.status === "started" && existing.turn === input.turn
-					? { allowed: true as const }
-					: { allowed: false as const, reason: "turn_ended" as const }
-			}
-			const blocked = yield* isBlockedByWorkspaceBudget({
+			const budget = yield* workspaceBudgetAdmission({
 				workspaceId: input.workspace_id,
 				agentId: meta.agentId,
 				sessionId: input.session_id,
 				nowMs,
 			})
-			if (blocked) {
-				yield* stub.receiveTenantBudgetStop()
-				return { allowed: false as const, reason: "budget_reached" as const }
+			if (budget === "blocked" || budget === "unavailable") {
+				// Refusing the call ends the turn through its failure; calls already sent finish.
+				const reason = budget === "blocked" ? "budget_reached" : "budget_unavailable"
+				yield* stub.applyAction({ type: "spend_refused", reason })
+				return { allowed: false as const, reason }
 			}
-			const admission = checkSpendAdmission(currentState.spend)
-			if (!admission.ok) {
-				return { allowed: false as const, reason: admission.stopReason }
-			}
-			yield* stub.applyAction({ type: "model_started" })
-			yield* stub.beginModelRequest({
+			// Admission is checked again with the request recorded in one step, after the await above.
+			return yield* stub.admitModelRequest({
 				request_id: input.request_id,
 				turn: input.turn,
 				provider: input.provider,
 				model: input.model,
 				...(input.pricing_json === undefined ? {} : { pricing_json: input.pricing_json }),
+				workspace_budget: budget,
 			})
-			return { allowed: true as const }
 		})
 
 	const settleModelUsage: SessionRunnerService["settleModelUsage"] = (input) =>
@@ -3185,7 +3172,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 			const abortedByBudget = isRunning && (runawaySession || budgetSettlement.runaway)
 			if (abortedByBudget) {
 				yield* stub.receiveTenantBudgetStop().pipe(Effect.ignore)
-				yield* stub.patchDetails({ model_spend_stop: "budget_reached" }).pipe(Effect.ignore)
 			}
 			const abortRunaway = transition.abortedForRunawaySpend || abortedByBudget
 			if (abortRunaway) {

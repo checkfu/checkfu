@@ -180,7 +180,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				putSessionOutputs: w1("putSessionOutputs", c.putSessionOutputs),
 				getSessionOutputs: w1("getSessionOutputs", c.getSessionOutputs),
 				listSessionOutputs: w1("listSessionOutputs", c.listSessionOutputs),
-				beginModelRequest: w1("beginModelRequest", c.beginModelRequest),
+				admitModelRequest: w1("admitModelRequest", c.admitModelRequest),
 				settleModelRequest: w1("settleModelRequest", c.settleModelRequest),
 				getModelRequest: w1("getModelRequest", c.getModelRequest),
 				listModelRequests: w1("listModelRequests", c.listModelRequests),
@@ -350,7 +350,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						expect(remoteRpc.countOf("getMeta")).toBe(0)
 						expect(remoteRpc.countOf("getSnapshot")).toBe(0)
 						expect(remoteRpc.countOf("applyAction")).toBe(0)
-						expect(remoteRpc.countOf("beginModelRequest")).toBe(0)
+						expect(remoteRpc.countOf("admitModelRequest")).toBe(0)
 
 						const settled = yield* callerRunner.settleModelUsage({
 							session_id: sessionId,
@@ -408,7 +408,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							"listEvents",
 							"recordStep",
 							"claimIdempotency",
-							"beginModelRequest",
+							"admitModelRequest",
 							"settleModelRequest",
 							"getToolConfirmation",
 							"resolveToolConfirmation",
@@ -435,7 +435,7 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							reason: "turn_ended",
 						})
 						expect(remoteRpc.countOf("runnerBeginModelUsage")).toBe(1)
-						expect(remoteRpc.countOf("beginModelRequest")).toBe(0)
+						expect(remoteRpc.countOf("admitModelRequest")).toBe(0)
 						expect(
 							yield* callerRunner.settleModelUsage({
 								...late,
@@ -635,5 +635,263 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			tenantMem.close()
 			repoMem.close()
 		}
+	})
+})
+
+describe("Spend hard guards on a running in-DO turn", () => {
+	const runWithHeldTurns = async (
+		sessionId: SessionId,
+		body: (ctx: {
+			readonly runner: SessionRunner["Service"]
+			readonly controller: ReturnType<typeof makeSessionObjectController>
+			readonly tenants: ReturnType<typeof makeTenantClientMemory>["service"]
+			readonly startTurn: (text: string) => Effect.Effect<number>
+			readonly finishTurn: Effect.Effect<void>
+			readonly holdNextTenantCall: Effect.Effect<{
+				readonly entered: Latch.Latch
+				readonly release: Latch.Latch
+			}>
+		}) => Effect.Effect<void>,
+		limitMicroUsd?: number,
+	) => {
+		const db = new DatabaseSync(":memory:")
+		const clockMs = 1_700_700_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		let hold: { readonly entered: Latch.Latch; readonly release: Latch.Latch } | undefined
+		const heldTenants: typeof tenantMem.service = {
+			...tenantMem.service,
+			forTenant: (workspaceId) => {
+				const tenant = tenantMem.service.forTenant(workspaceId)
+				return {
+					...tenant,
+					workspaceBudgetAdmission: (input) => {
+						const current = hold
+						hold = undefined
+						const asked = tenant.workspaceBudgetAdmission(input)
+						return current === undefined
+							? asked
+							: Effect.andThen(Effect.andThen(current.entered.open, current.release.await), asked)
+					},
+				}
+			},
+		}
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		let started = Latch.makeUnsafe(false)
+		let release = Latch.makeUnsafe(false)
+		const controller = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: heldTenants,
+			repos: repoMem.service,
+			harness: makeStubHarness(() =>
+				Effect.gen(function* () {
+					const held = release
+					yield* started.open
+					yield* held.await
+					return makeReply("done")
+				}),
+			),
+		})
+		const remoteRpc = makeSimulatedDoRpcClient(() => controller)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const runner = yield* buildRemoteRunner(remoteRpc.layer, repoMem.layer, scope)
+					try {
+						yield* runner.openSession({
+							...makeOpenSessionInput(sessionId),
+							...(limitMicroUsd === undefined
+								? {}
+								: { model_spend_limit_micro_usd: limitMicroUsd }),
+						})
+						const holdNextTenantCall = Effect.sync(() => {
+							const next = { entered: Latch.makeUnsafe(false), release: Latch.makeUnsafe(false) }
+							hold = next
+							return next
+						})
+						const startTurn = (text: string) =>
+							Effect.gen(function* () {
+								started = Latch.makeUnsafe(false)
+								release = Latch.makeUnsafe(false)
+								const sent = yield* runner.sendUserMessage({
+									session_id: sessionId,
+									workspace_id: WORKSPACE_ID,
+									text,
+								})
+								if (sent.status !== "ok") {
+									throw new Error("Expected the message to start a turn")
+								}
+								yield* started.await
+								return sent.turn
+							})
+						const finishTurn = Effect.gen(function* () {
+							const turn = (yield* controller.getState()).turn
+							yield* release.open
+							const waited = yield* runner.waitForTurnSettlement(sessionId, turn, 2000)
+							expect(waited.settled).toBe(true)
+						})
+						yield* body({
+							runner,
+							controller,
+							tenants: tenantMem.service,
+							startTurn,
+							finishTurn,
+							holdNextTenantCall,
+						})
+					} finally {
+						yield* release.open
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	}
+
+	const workspaceBudget = (hardLimit: number) => ({
+		id: "bdg_spend_guard",
+		workspace_id: WORKSPACE_ID,
+		name: "Workspace spend",
+		scope_kind: "workspace" as const,
+		scope_resource_id: "",
+		metric: "total_spend_micro_usd" as const,
+		window_kind: "lifetime" as const,
+		soft_limit: 0,
+		hard_limit: hardLimit,
+		action: "block" as const,
+		period_key: "",
+	})
+
+	const request = (sessionId: SessionId, requestId: string, turn: number) => ({
+		session_id: sessionId,
+		workspace_id: WORKSPACE_ID,
+		request_id: requestId,
+		turn,
+		provider: "openai",
+		model: "gpt-4o-mini",
+	})
+
+	const settlement = (sessionId: SessionId, requestId: string, cost: number | null) => ({
+		session_id: sessionId,
+		workspace_id: WORKSPACE_ID,
+		agent_id: "agnt_in_do",
+		request_id: requestId,
+		model: "gpt-4o-mini",
+		status: "settled" as const,
+		input_tokens: 10,
+		output_tokens: 10,
+		total_tokens: 20,
+		cost_micro_usd: cost ?? 0,
+		priced: cost !== null,
+		record_workspace_budgets: cost !== null,
+	})
+
+	it("refuses a new call at a spent workspace budget without ending the turn, and admits the next turn once the limit is raised", async () => {
+		const sessionId = SessionId.make("sesn_spend_guard_raise")
+		await runWithHeldTurns(sessionId, ({ runner, controller, tenants, startTurn, finishTurn }) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(WORKSPACE_ID)
+				expect((yield* tenant.createWorkspaceBudget(workspaceBudget(1000))).ok).toBe(true)
+				const turn = yield* startTurn("spend past the budget")
+				expect(yield* runner.beginModelUsage(request(sessionId, "req_first", turn))).toEqual({
+					allowed: true,
+				})
+				expect(yield* runner.beginModelUsage(request(sessionId, "req_parallel", turn))).toEqual({
+					allowed: true,
+				})
+				expect(
+					yield* runner.settleModelUsage(settlement(sessionId, "req_first", 1500)),
+				).toMatchObject({ ok: true, abortRunaway: false })
+
+				expect(yield* runner.beginModelUsage(request(sessionId, "req_refused", turn))).toEqual({
+					allowed: false,
+					reason: "budget_reached",
+				})
+				// At 1x the turn keeps running so the request already sent can finish and settle.
+				expect((yield* controller.getState()).status).toBe("running")
+				expect(
+					yield* runner.settleModelUsage(settlement(sessionId, "req_parallel", 100)),
+				).toMatchObject({ ok: true, abortRunaway: false })
+				expect((yield* controller.getModelRequest("req_parallel"))?.status).toBe("settled")
+				expect(yield* controller.getModelRequest("req_refused")).toBeNull()
+				yield* finishTurn
+
+				const raised = yield* tenant.updateWorkspaceBudget({
+					id: "bdg_spend_guard",
+					workspace_id: WORKSPACE_ID,
+					name: "Workspace spend",
+					soft_limit: 0,
+					hard_limit: 100_000,
+					action: "block",
+				})
+				expect(raised.ok).toBe(true)
+				const next = yield* startTurn("continue after the raise")
+				expect(yield* runner.beginModelUsage(request(sessionId, "req_after_raise", next))).toEqual({
+					allowed: true,
+				})
+				yield* finishTurn
+			}),
+		)
+	})
+
+	it("refuses a new call after an unpriced request while only a workspace budget applies", async () => {
+		const sessionId = SessionId.make("sesn_spend_guard_unpriced")
+		await runWithHeldTurns(sessionId, ({ runner, controller, tenants, startTurn, finishTurn }) =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(WORKSPACE_ID)
+				expect((yield* tenant.createWorkspaceBudget(workspaceBudget(1_000_000))).ok).toBe(true)
+				const turn = yield* startTurn("call an unpriced model")
+				expect(yield* runner.beginModelUsage(request(sessionId, "req_unpriced", turn))).toEqual({
+					allowed: true,
+				})
+				expect(
+					yield* runner.settleModelUsage(settlement(sessionId, "req_unpriced", null)),
+				).toMatchObject({ ok: true })
+				expect((yield* controller.getState()).spend.limitMicroUsd).toBeUndefined()
+				expect(yield* runner.beginModelUsage(request(sessionId, "req_after", turn))).toEqual({
+					allowed: false,
+					reason: "budget_unavailable",
+				})
+				expect((yield* controller.getState()).status).toBe("running")
+				yield* finishTurn
+			}),
+		)
+	})
+
+	it("refuses a call whose admission saw the limit reached while it waited on the workspace", async () => {
+		const sessionId = SessionId.make("sesn_spend_guard_race")
+		await runWithHeldTurns(
+			sessionId,
+			({ runner, controller, startTurn, finishTurn, holdNextTenantCall }) =>
+				Effect.gen(function* () {
+					const turn = yield* startTurn("race the settlement")
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_spends", turn))).toEqual({
+						allowed: true,
+					})
+					const held = yield* holdNextTenantCall
+					const racing = yield* Effect.forkChild(
+						runner.beginModelUsage(request(sessionId, "req_racing", turn)),
+					)
+					yield* held.entered.await
+					expect(
+						yield* runner.settleModelUsage({
+							...settlement(sessionId, "req_spends", 1500),
+							record_workspace_budgets: false,
+						}),
+					).toMatchObject({ ok: true, abortRunaway: false })
+					yield* held.release.open
+					expect(yield* Fiber.join(racing)).toEqual({ allowed: false, reason: "budget_reached" })
+					expect(yield* controller.getModelRequest("req_racing")).toBeNull()
+					expect((yield* controller.getState()).spend.requestsStarted).toBe(1)
+					expect((yield* controller.getState()).status).toBe("running")
+					yield* finishTurn
+				}),
+			1000,
+		)
 	})
 })

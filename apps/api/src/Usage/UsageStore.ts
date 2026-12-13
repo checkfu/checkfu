@@ -15,6 +15,7 @@ import * as Option from "effect/Option"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { computeBudgetPeriodKey, computeCalendarPeriodOrder } from "../Tenant/TenantStore.ts"
+import type { WorkspaceBudgetAdmission } from "../Tenant/TenantStore.ts"
 
 export interface UsageLedgerRow {
 	readonly id: string
@@ -240,24 +241,31 @@ export const shouldAbortRunawaySpend = (
 	limitUnits !== undefined &&
 	(limitUnits <= 0 ? settledUnits > 0 : settledUnits >= limitUnits * RUNAWAY_SPEND_ABORT_MULTIPLIER)
 
-export const isBlockedByWorkspaceBudget = (input: {
+/**
+ * Asks the workspace how its blocking budgets stand for a session. A workspace that cannot answer
+ * is `unavailable`: a spend guard does not admit work it cannot account for.
+ */
+export const workspaceBudgetAdmission = (input: {
 	readonly workspaceId: WorkspaceId
 	readonly agentId: string
 	readonly sessionId: string
 	readonly nowMs: number
-}) =>
+}): Effect.Effect<WorkspaceBudgetAdmission | "unavailable"> =>
 	Effect.gen(function* () {
 		const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
 		if (tenants === undefined) {
-			return false
+			return "open" as const
 		}
-		return yield* tenants.forTenant(input.workspaceId).isBlockedByWorkspaceBudget({
+		return yield* tenants.forTenant(input.workspaceId).workspaceBudgetAdmission({
 			workspace_id: input.workspaceId,
 			agent_id: input.agentId,
 			session_id: input.sessionId,
 			now_ms: input.nowMs,
 		})
-	}).pipe(Effect.orElseSucceed(() => false))
+	}).pipe(
+		Effect.catchDefect(() => Effect.succeed("unavailable" as const)),
+		Effect.orElseSucceed(() => "unavailable" as const),
+	)
 
 export const isRunawayOverWorkspaceBudget = (input: {
 	readonly workspaceId: WorkspaceId
@@ -311,7 +319,6 @@ export const enforceRunawaySpendAbort = (input: {
 			return false
 		}
 		yield* stub.receiveTenantBudgetStop().pipe(Effect.ignore)
-		yield* stub.patchDetails({ model_spend_stop: "budget_reached" }).pipe(Effect.ignore)
 		if (input.onAbort !== undefined) {
 			yield* input.onAbort(input.sessionId, state.turn).pipe(Effect.ignore)
 		}

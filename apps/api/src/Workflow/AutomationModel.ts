@@ -172,11 +172,14 @@ export const AutomationModelLive = WorkflowModel.toLayer(
 				? {}
 				: {
 						isBudgetBlocked: (workspaceId) =>
-							tenant.forTenant(workspaceId).isBlockedByWorkspaceBudget({
-								workspace_id: workspaceId,
-								agent_id: "",
-								session_id: "",
-							}),
+							Effect.map(
+								tenant.forTenant(workspaceId).workspaceBudgetAdmission({
+									workspace_id: workspaceId,
+									agent_id: "",
+									session_id: "",
+								}),
+								(admission) => admission === "blocked",
+							),
 					}),
 		})
 	}),

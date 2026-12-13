@@ -898,7 +898,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 	)
 
 	it(
-		"triggers post-debit 2x runaway abort in settleWorkspaceBudgets and blocks subsequent calls via live isBlockedByWorkspaceBudget",
+		"triggers post-debit 2x runaway abort in settleWorkspaceBudgets and blocks subsequent calls via live workspaceBudgetAdmission",
 		{ timeout: 60_000 },
 		async () => {
 			const wsCreated = await apiJson<{ readonly id: string }>("/v1/workspaces", {
@@ -1004,7 +1004,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			expect(budgetAfter.status).toBe(200)
 			expect(budgetAfter.body.spent_units).toBeGreaterThanOrEqual(10)
 
-			// Subsequent turn on a fresh session in the same workspace is blocked immediately by live isBlockedByWorkspaceBudget.
+			// Subsequent turn on a fresh session in the same workspace is blocked immediately by live workspaceBudgetAdmission.
 			const blockedSession = await apiJson<{ readonly id: string }>("/v1/sessions", {
 				method: "POST",
 				headers: wsHeaders,
@@ -1051,7 +1051,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			const idleEvent = blockedEvents.body.data.find((ev) => ev.type === "session.status_idle")
 			expect(idleEvent?.stop_reason?.type).toBe("budget_reached")
 			expect(
-				collector.snapshot().rpcByEdge["SessionDO->TenantDO.isBlockedByWorkspaceBudget"] ?? 0,
+				collector.snapshot().rpcByEdge["SessionDO->TenantDO.workspaceBudgetAdmission"] ?? 0,
 			).toBeGreaterThanOrEqual(1)
 		},
 	)

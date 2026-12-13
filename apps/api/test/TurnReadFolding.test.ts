@@ -456,7 +456,7 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					const kept = [
 						"readTurnContext",
 						"settleWorkspaceBudgets",
-						"isBlockedByWorkspaceBudget",
+						"workspaceBudgetAdmission",
 						"listWebhookEndpoints",
 					]
 					expect(kept.map((m) => counted.countOf(m))).toEqual([1, 1, 1, 1])

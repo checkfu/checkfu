@@ -92,7 +92,10 @@ import type { FileStoreService } from "../Files/FileStore.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { PreloadedTurnReads } from "../Session/SessionRunner.ts"
-import { buildSessionViewSnapshot } from "../Session/SessionSnapshotCodec.ts"
+import {
+	buildSessionViewSnapshot,
+	decodeSessionRuntimeJson,
+} from "../Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import {
@@ -479,6 +482,17 @@ export const SessionHarnessLive = boundedHarness(
 				}
 				return buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details)
 			}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
+
+		const storedRuntime = (sessionId: SessionId) =>
+			sessionClient
+				.forSession(sessionId)
+				.getSnapshot()
+				.pipe(
+					Effect.map((snapshot) =>
+						snapshot === null ? undefined : decodeSessionRuntimeJson(snapshot.details.runtime_json),
+					),
+					Effect.catchDefect(() => Effect.undefined),
+				)
 
 		const pinnedVersion = Effect.fn("TurnExecutor.pinnedVersion")(function* (
 			agentId: string,
@@ -1238,12 +1252,14 @@ export const SessionHarnessLive = boundedHarness(
 						[
 							Effect.result(
 								Effect.gen(function* () {
-									if (args.runtime !== undefined) {
+									// A runtime switch moves the turn to a later conversation generation.
+									const runtime = args.runtime ?? (yield* storedRuntime(args.session_id))
+									if (runtime !== undefined) {
 										return yield* withRetry(
 											executor.abortTurn(
-												conversationName(args.session_id, args.runtime.generation),
+												conversationName(args.session_id, runtime.generation),
 												turnOperationId(args.turn),
-												args.runtime.harness,
+												runtime.harness,
 											),
 										)
 									}

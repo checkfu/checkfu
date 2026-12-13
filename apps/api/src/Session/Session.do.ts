@@ -963,7 +963,10 @@ export const makeSessionObjectController = (
 		putSessionOutputs: (input) => Effect.sync(() => store().putSessionOutputs(input)),
 		getSessionOutputs: (turn) => Effect.sync(() => store().getSessionOutputs(turn)),
 		listSessionOutputs: (opts) => Effect.sync(() => store().listSessionOutputs(opts)),
-		beginModelRequest: (input) => Effect.sync(() => store().beginModelRequest(input)),
+		admitModelRequest: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.sync(() => store().admitModelRequest(input, nowMs)),
+			),
 		settleModelRequest: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -1330,7 +1333,7 @@ export const SessionDOLive = SessionDO.make(
 					putSessionOutputs: controller.putSessionOutputs,
 					getSessionOutputs: controller.getSessionOutputs,
 					listSessionOutputs: controller.listSessionOutputs,
-					beginModelRequest: controller.beginModelRequest,
+					admitModelRequest: controller.admitModelRequest,
 					settleModelRequest: controller.settleModelRequest,
 					getModelRequest: controller.getModelRequest,
 					listModelRequests: controller.listModelRequests,

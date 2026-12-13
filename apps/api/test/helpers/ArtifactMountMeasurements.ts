@@ -109,7 +109,6 @@ export const mountReadFixture = (size: number, manifestFiles: number, backing?: 
 			paused: false,
 			asked_calls: 0,
 			interrupted: false,
-			model_spend_stop: null,
 		}
 		const current: TenantArtifactRecord = {
 			id: mountFixtureArtifactId,

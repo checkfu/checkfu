@@ -282,7 +282,7 @@ describe("TenantDO SQLite store", () => {
 				})
 
 			expect(settle(0, 25, 30, 100, 50, baseNow + 10).every(Boolean)).toBe(true)
-			expect(store.isBlockedByWorkspaceBudget(scope)).toBe(false)
+			expect(store.workspaceBudgetAdmission(scope)).toBe("guarded")
 			expect(settle(0, 25, 30, 100, 50, baseNow + 50).some(Boolean)).toBe(false)
 			expect(settle(25, 25, 60, 200, 100, baseNow + 100).every(Boolean)).toBe(true)
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_fanin" }).totals).toEqual({
@@ -292,7 +292,7 @@ describe("TenantDO SQLite store", () => {
 				total_tokens: 11_250,
 				cost_micro_usd: 2250,
 			})
-			expect(store.isBlockedByWorkspaceBudget(scope)).toBe(true)
+			expect(store.workspaceBudgetAdmission(scope)).toBe("blocked")
 			expect(store.isRunawayOverWorkspaceBudget(scope)).toBe(true)
 		} finally {
 			close()
@@ -341,7 +341,7 @@ describe("TenantDO SQLite store", () => {
 				now_ms: at,
 			})
 			expect(settled).toEqual({ recorded_budget_ids: ["bdg_ws"], runaway: true })
-			expect(store.isBlockedByWorkspaceBudget(scope)).toBe(true)
+			expect(store.workspaceBudgetAdmission(scope)).toBe("blocked")
 			expect(store.isRunawayOverWorkspaceBudget(scope)).toBe(true)
 		} finally {
 			close()
