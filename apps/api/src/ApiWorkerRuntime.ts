@@ -97,6 +97,7 @@ import {
 } from "./Tenant/TenantDataStores.ts"
 import { ApiTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { previewOpenApiToolset } from "./Http/OpenApiTools.ts"
+import { WorkspaceRateLimiterLive } from "./Http/WorkspaceRateLimit.ts"
 import { SessionHarnessLive } from "./Harness/SessionHarness.ts"
 import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
 import { SessionHostWorker } from "./Harness/SessionHost.ts"
@@ -474,6 +475,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 		]),
 	),
 	HarnessLive,
+	WorkspaceRateLimiterLive,
 	Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
 	Alchemy.Telemetry.layer(ApiTracerDisabledWhen),
 	Mac.layerWebCrypto,

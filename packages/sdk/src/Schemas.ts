@@ -2083,6 +2083,8 @@ import {
 	MAX_MACHINE_CREDENTIALS,
 	MAX_TITLE_LENGTH as TITLE_LENGTH_LIMIT,
 	MAX_DENY_MESSAGE_LENGTH as DENY_MESSAGE_LENGTH_LIMIT,
+	MAX_WORKSPACE_RUNNING_SESSIONS,
+	WORKSPACE_REQUESTS_PER_MINUTE,
 } from "./Limits.ts"
 
 export {
@@ -3152,6 +3154,25 @@ export const WorkspaceAdmission = Schema.Struct({
 	}),
 })
 
+export const WorkspaceRequestsPerMinute = Schema.Literals(WORKSPACE_REQUESTS_PER_MINUTE)
+export type WorkspaceRequestsPerMinute = typeof WorkspaceRequestsPerMinute.Type
+
+export const WorkspaceMaxRunningSessions = Schema.Int.check(
+	Schema.isBetween({ minimum: 1, maximum: MAX_WORKSPACE_RUNNING_SESSIONS }),
+)
+
+export const WorkspaceLimits = Schema.Struct({
+	requests_per_minute: WorkspaceRequestsPerMinute.annotate({
+		description:
+			"API requests the workspace may make per minute before calls are refused with workspace_rate_limited. The default workspace always uses 3000.",
+	}),
+	max_running_sessions: WorkspaceMaxRunningSessions.annotate({
+		description:
+			"Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited.",
+	}),
+})
+export type WorkspaceLimits = typeof WorkspaceLimits.Type
+
 export const Workspace = Schema.Struct({
 	id: WorkspaceId,
 	type: Schema.Literal("workspace"),
@@ -3160,6 +3181,7 @@ export const Workspace = Schema.Struct({
 	status: WorkspaceStatus,
 	is_default: Schema.Boolean,
 	admission: WorkspaceAdmission,
+	limits: WorkspaceLimits,
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,

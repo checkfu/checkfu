@@ -10585,6 +10585,14 @@ const workspacesUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "limits",
+			flagName: "limits",
+			wireName: "limits",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -10611,6 +10619,13 @@ const workspacesUpdateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone. An omitted reason is cleared. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		limits: FlagString("limits").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

@@ -1,9 +1,12 @@
+import { DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE } from "@checkfu/sdk/Limits"
+import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
 import {
 	DEFAULT_WORKSPACE_ID,
 	SINGLE_PATH_SEGMENT_MESSAGE,
 	WORKSPACE_HEADER,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
+import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -11,9 +14,10 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { WorkspaceScope } from "./Api.ts"
+import { ERROR_CODES, WorkspaceScope } from "./Api.ts"
 import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"
-import { reject, requestPath } from "./HttpHelpers.ts"
+import { rateLimited, reject, requestPath } from "./HttpHelpers.ts"
+import { WorkspaceRateLimiter } from "./WorkspaceRateLimit.ts"
 
 export interface WorkspaceContextService {
 	readonly workspaceId: WorkspaceId
@@ -62,6 +66,31 @@ const workspacePathTarget = (path: string): string | null => {
 	}
 }
 
+const RATE_WINDOW_MS = 60_000
+
+const admitted = <A, E, R>(
+	httpEffect: Effect.Effect<A, E, R>,
+	workspaceId: WorkspaceId,
+	requestsPerMinute: WorkspaceRequestsPerMinute,
+) =>
+	Effect.gen(function* () {
+		const limiter = yield* WorkspaceRateLimiter
+		if (!(yield* limiter.admit(workspaceId, requestsPerMinute))) {
+			const now = yield* Clock.currentTimeMillis
+			return yield* rateLimited(
+				`Workspace ${workspaceId} made more than ${requestsPerMinute} requests in the last minute.`,
+				now + RATE_WINDOW_MS,
+				ERROR_CODES.workspaceRateLimited,
+			)
+		}
+		return yield* Effect.provideService(httpEffect, CurrentWorkspace, workspaceId)
+	})
+
+/**
+ * Resolves the request's workspace and counts the request against that workspace's
+ * per-minute ceiling. A workspace injected by an embedding host is not counted: the host
+ * owns its own limits.
+ */
 export const WorkspaceScopeLive = Layer.effect(
 	WorkspaceScope,
 	Effect.gen(function* () {
@@ -109,7 +138,7 @@ export const WorkspaceScopeLive = Layer.effect(
 						)
 					}
 					if (keyWorkspace === DEFAULT_WORKSPACE_ID) {
-						return yield* Effect.provideService(httpEffect, CurrentWorkspace, keyWorkspace)
+						return yield* admitted(httpEffect, keyWorkspace, DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE)
 					}
 					const state = yield* directory.getWorkspace(keyWorkspace)
 					if (state === null || state.status === "erased") {
@@ -128,10 +157,14 @@ export const WorkspaceScopeLive = Layer.effect(
 							`Workspace ${keyWorkspace} is archived and cannot be mutated until restored.`,
 						)
 					}
-					return yield* Effect.provideService(httpEffect, CurrentWorkspace, keyWorkspace)
+					return yield* admitted(httpEffect, keyWorkspace, state.requests_per_minute)
 				}
 				if (trimmed.length === 0) {
-					return yield* Effect.provideService(httpEffect, CurrentWorkspace, DEFAULT_WORKSPACE_ID)
+					return yield* admitted(
+						httpEffect,
+						DEFAULT_WORKSPACE_ID,
+						DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
+					)
 				}
 				if (!isWorkspaceId(trimmed)) {
 					return yield* reject(
@@ -141,7 +174,7 @@ export const WorkspaceScopeLive = Layer.effect(
 				}
 				const workspaceId = WorkspaceId.make(trimmed)
 				if (workspaceId === DEFAULT_WORKSPACE_ID) {
-					return yield* Effect.provideService(httpEffect, CurrentWorkspace, workspaceId)
+					return yield* admitted(httpEffect, workspaceId, DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE)
 				}
 				const state = yield* directory.getWorkspace(workspaceId)
 				if (state === null || state.status === "erased") {
@@ -161,7 +194,7 @@ export const WorkspaceScopeLive = Layer.effect(
 						`Workspace ${workspaceId} is archived and cannot be mutated until restored.`,
 					)
 				}
-				return yield* Effect.provideService(httpEffect, CurrentWorkspace, workspaceId)
+				return yield* admitted(httpEffect, workspaceId, state.requests_per_minute)
 			})
 	}),
 )

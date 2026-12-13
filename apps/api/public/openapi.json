@@ -404,6 +404,54 @@
 							}
 						}
 					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
 					"500": {
 						"description": "Error",
 						"content": {
@@ -607,6 +655,24 @@
 											"required": ["new_work", "reason", "changed_at"],
 											"additionalProperties": false
 										},
+										"limits": {
+											"type": "object",
+											"properties": {
+												"requests_per_minute": {
+													"type": "number",
+													"enum": [3000, 15000, 60000],
+													"description": "API requests the workspace may make per minute before calls are refused with workspace_rate_limited. The default workspace always uses 3000."
+												},
+												"max_running_sessions": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 10000,
+													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+												}
+											},
+											"required": ["requests_per_minute", "max_running_sessions"],
+											"additionalProperties": false
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -644,6 +710,7 @@
 										"status",
 										"is_default",
 										"admission",
+										"limits",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -1336,6 +1403,24 @@
 														"required": ["new_work", "reason", "changed_at"],
 														"additionalProperties": false
 													},
+													"limits": {
+														"type": "object",
+														"properties": {
+															"requests_per_minute": {
+																"type": "number",
+																"enum": [3000, 15000, 60000],
+																"description": "API requests the workspace may make per minute before calls are refused with workspace_rate_limited. The default workspace always uses 3000."
+															},
+															"max_running_sessions": {
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 10000,
+																"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+															}
+														},
+														"required": ["requests_per_minute", "max_running_sessions"],
+														"additionalProperties": false
+													},
 													"metadata": {
 														"type": "object",
 														"additionalProperties": {
@@ -1373,6 +1458,7 @@
 													"status",
 													"is_default",
 													"admission",
+													"limits",
 													"metadata",
 													"created_at",
 													"updated_at",
@@ -1905,6 +1991,24 @@
 											"required": ["new_work", "reason", "changed_at"],
 											"additionalProperties": false
 										},
+										"limits": {
+											"type": "object",
+											"properties": {
+												"requests_per_minute": {
+													"type": "number",
+													"enum": [3000, 15000, 60000],
+													"description": "API requests the workspace may make per minute before calls are refused with workspace_rate_limited. The default workspace always uses 3000."
+												},
+												"max_running_sessions": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 10000,
+													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+												}
+											},
+											"required": ["requests_per_minute", "max_running_sessions"],
+											"additionalProperties": false
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -1942,6 +2046,7 @@
 										"status",
 										"is_default",
 										"admission",
+										"limits",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -2448,6 +2553,24 @@
 											"required": ["new_work", "reason", "changed_at"],
 											"additionalProperties": false
 										},
+										"limits": {
+											"type": "object",
+											"properties": {
+												"requests_per_minute": {
+													"type": "number",
+													"enum": [3000, 15000, 60000],
+													"description": "API requests the workspace may make per minute before calls are refused with workspace_rate_limited. The default workspace always uses 3000."
+												},
+												"max_running_sessions": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 10000,
+													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+												}
+											},
+											"required": ["requests_per_minute", "max_running_sessions"],
+											"additionalProperties": false
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -2485,6 +2608,7 @@
 										"status",
 										"is_default",
 										"admission",
+										"limits",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -3058,6 +3182,22 @@
 										"required": ["new_work"],
 										"additionalProperties": false,
 										"description": "Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone. An omitted reason is cleared."
+									},
+									"limits": {
+										"type": "object",
+										"properties": {
+											"requests_per_minute": {
+												"type": "number",
+												"enum": [3000, 15000, 60000]
+											},
+											"max_running_sessions": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 10000
+											}
+										},
+										"additionalProperties": false,
+										"description": "Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change."
 									}
 								},
 								"additionalProperties": false
@@ -3622,6 +3762,24 @@
 											"required": ["new_work", "reason", "changed_at"],
 											"additionalProperties": false
 										},
+										"limits": {
+											"type": "object",
+											"properties": {
+												"requests_per_minute": {
+													"type": "number",
+													"enum": [3000, 15000, 60000],
+													"description": "API requests the workspace may make per minute before calls are refused with workspace_rate_limited. The default workspace always uses 3000."
+												},
+												"max_running_sessions": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 10000,
+													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+												}
+											},
+											"required": ["requests_per_minute", "max_running_sessions"],
+											"additionalProperties": false
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -3659,6 +3817,7 @@
 										"status",
 										"is_default",
 										"admission",
+										"limits",
 										"metadata",
 										"created_at",
 										"updated_at",
@@ -4168,6 +4327,24 @@
 											"required": ["new_work", "reason", "changed_at"],
 											"additionalProperties": false
 										},
+										"limits": {
+											"type": "object",
+											"properties": {
+												"requests_per_minute": {
+													"type": "number",
+													"enum": [3000, 15000, 60000],
+													"description": "API requests the workspace may make per minute before calls are refused with workspace_rate_limited. The default workspace always uses 3000."
+												},
+												"max_running_sessions": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 10000,
+													"description": "Sessions that may run a turn at once. A message that would start one more turn is refused with workspace_concurrency_limited."
+												}
+											},
+											"required": ["requests_per_minute", "max_running_sessions"],
+											"additionalProperties": false
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -4205,6 +4382,7 @@
 										"status",
 										"is_default",
 										"admission",
+										"limits",
 										"metadata",
 										"created_at",
 										"updated_at",

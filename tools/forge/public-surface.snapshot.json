@@ -2136,6 +2136,10 @@
 						"contentTypes": ["application/json"],
 						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
 					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
 					"500": {
 						"contentTypes": ["application/json"],
 						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
@@ -6475,7 +6479,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "597ee49682069809fc0771c68fd3dc1f3ad7018915ea91ed4665c2f55c907358"
+						"schemaHash": "e476dcc1439b41a12c912e7704c0953d8da3e77cc35fd492ae215d5578f9dac0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -6531,6 +6535,7 @@
 							"description",
 							"id",
 							"is_default",
+							"limits",
 							"metadata",
 							"name",
 							"status",
@@ -6544,13 +6549,14 @@
 							"description",
 							"id",
 							"is_default",
+							"limits",
 							"metadata",
 							"name",
 							"status",
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "28e353d88f7639b3286bce7e6c1b8566e41e2a385605a8d96f14c28fabdc3d4c"
+						"schemaHash": "0a80b4ba810832628fa91a1866f8446026f4e2a826839c09aab4a63340d74ba9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13361,6 +13367,7 @@
 							"description",
 							"id",
 							"is_default",
+							"limits",
 							"metadata",
 							"name",
 							"status",
@@ -13374,13 +13381,14 @@
 							"description",
 							"id",
 							"is_default",
+							"limits",
 							"metadata",
 							"name",
 							"status",
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "28e353d88f7639b3286bce7e6c1b8566e41e2a385605a8d96f14c28fabdc3d4c"
+						"schemaHash": "0a80b4ba810832628fa91a1866f8446026f4e2a826839c09aab4a63340d74ba9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13437,9 +13445,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["admission", "description", "metadata", "name"],
+					"fields": ["admission", "description", "limits", "metadata", "name"],
 					"requiredFields": [],
-					"schemaHash": "e771197b6b0e3f554547a06d7a8a9a993583f4297469fac6f720e8ed4bb6c27d"
+					"schemaHash": "00b2ea09c826362f1821f2d8a4fd78d4d43e652abce2d6d523258b71ad880a7c"
 				},
 				"responses": {
 					"200": {
@@ -13451,6 +13459,7 @@
 							"description",
 							"id",
 							"is_default",
+							"limits",
 							"metadata",
 							"name",
 							"status",
@@ -13464,13 +13473,14 @@
 							"description",
 							"id",
 							"is_default",
+							"limits",
 							"metadata",
 							"name",
 							"status",
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "28e353d88f7639b3286bce7e6c1b8566e41e2a385605a8d96f14c28fabdc3d4c"
+						"schemaHash": "0a80b4ba810832628fa91a1866f8446026f4e2a826839c09aab4a63340d74ba9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13534,6 +13544,7 @@
 							"description",
 							"id",
 							"is_default",
+							"limits",
 							"metadata",
 							"name",
 							"status",
@@ -13547,13 +13558,14 @@
 							"description",
 							"id",
 							"is_default",
+							"limits",
 							"metadata",
 							"name",
 							"status",
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "28e353d88f7639b3286bce7e6c1b8566e41e2a385605a8d96f14c28fabdc3d4c"
+						"schemaHash": "0a80b4ba810832628fa91a1866f8446026f4e2a826839c09aab4a63340d74ba9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13609,6 +13621,7 @@
 							"description",
 							"id",
 							"is_default",
+							"limits",
 							"metadata",
 							"name",
 							"status",
@@ -13622,13 +13635,14 @@
 							"description",
 							"id",
 							"is_default",
+							"limits",
 							"metadata",
 							"name",
 							"status",
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "28e353d88f7639b3286bce7e6c1b8566e41e2a385605a8d96f14c28fabdc3d4c"
+						"schemaHash": "0a80b4ba810832628fa91a1866f8446026f4e2a826839c09aab4a63340d74ba9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15707,8 +15721,11 @@
 					"WorkspaceAdmissionReason",
 					"WorkspaceDescription",
 					"WorkspaceId",
+					"WorkspaceLimits",
+					"WorkspaceMaxRunningSessions",
 					"WorkspaceName",
 					"WorkspaceNewWork",
+					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WritePrecondition"
 				],
@@ -16117,7 +16134,9 @@
 					"Workspace",
 					"WorkspaceCreateParams",
 					"WorkspaceId",
+					"WorkspaceLimits",
 					"WorkspaceListParams",
+					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WorkspaceUpdateParams",
 					"WritePrecondition"
@@ -17416,8 +17435,11 @@
 					"WorkspaceAdmissionReason",
 					"WorkspaceDescription",
 					"WorkspaceId",
+					"WorkspaceLimits",
+					"WorkspaceMaxRunningSessions",
 					"WorkspaceName",
 					"WorkspaceNewWork",
+					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WritePrecondition"
 				],
@@ -17779,7 +17801,9 @@
 					"Workspace",
 					"WorkspaceCreateParams",
 					"WorkspaceId",
+					"WorkspaceLimits",
 					"WorkspaceListParams",
+					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WorkspaceUpdateParams",
 					"WritePrecondition"
@@ -17845,6 +17869,8 @@
 			"./Limits": {
 				"values": [
 					"DEFAULT_MODEL_USAGE_PAGE_SIZE",
+					"DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS",
+					"DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE",
 					"IMAGE_MEDIA_TYPES",
 					"MAX_AGENT_SYSTEM_LENGTH",
 					"MAX_ARTIFACT_CONTENT_TYPE_LENGTH",
@@ -17875,9 +17901,11 @@
 					"MAX_TOOL_CALLS_PER_TURN",
 					"MAX_TOOL_INPUT_JSON_LENGTH",
 					"MAX_WORK_BODY_BYTES",
-					"MIN_FILE_LIFETIME_SECONDS"
+					"MAX_WORKSPACE_RUNNING_SESSIONS",
+					"MIN_FILE_LIFETIME_SECONDS",
+					"WORKSPACE_REQUESTS_PER_MINUTE"
 				],
-				"types": []
+				"types": ["WorkspaceRequestsPerMinute"]
 			},
 			"./lite": {
 				"values": [
@@ -18495,8 +18523,11 @@
 					"WorkspaceAdmissionReason",
 					"WorkspaceDescription",
 					"WorkspaceId",
+					"WorkspaceLimits",
+					"WorkspaceMaxRunningSessions",
 					"WorkspaceName",
 					"WorkspaceNewWork",
+					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WritePrecondition"
 				],
@@ -18679,6 +18710,8 @@
 					"WorkflowSessionLink",
 					"Workspace",
 					"WorkspaceId",
+					"WorkspaceLimits",
+					"WorkspaceRequestsPerMinute",
 					"WorkspaceStatus",
 					"WritePrecondition"
 				]
@@ -24677,6 +24710,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "limits",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				},
 				{
 					"name": "metadata",

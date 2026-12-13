@@ -1026,6 +1026,7 @@ const channelObject = Effect.gen(function* () {
 					text,
 					...(image === null ? {} : { images: [image] }),
 					event_id: commandId,
+					enforce_running_limit: true,
 				})
 				if (
 					sent.status === "not_found" ||
@@ -1034,7 +1035,7 @@ const channelObject = Effect.gen(function* () {
 				) {
 					return null
 				}
-				if (sent.status === "queue_full") {
+				if (sent.status === "queue_full" || sent.status === "concurrency_limited") {
 					return "retry"
 				}
 				return {

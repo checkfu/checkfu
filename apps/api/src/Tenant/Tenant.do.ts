@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -113,6 +114,13 @@ export const TenantTurnContextInputSchema = Schema.Struct({
 	environment_id: Schema.String,
 	include_workspace_paused: Schema.Boolean,
 	webhook_limit: Schema.NullOr(Schema.Finite),
+	claim_running: Schema.optionalKey(
+		Schema.Struct({
+			session_id: Schema.String,
+			seq: Schema.Finite,
+			limit: Schema.NullOr(Schema.Finite),
+		}),
+	),
 	now_ms: Schema.optionalKey(Schema.Finite),
 })
 
@@ -209,6 +217,10 @@ export type TenantObjectShape = {
 		readonly description: string | null
 		readonly metadata_json: string | null
 		readonly admission?: { readonly paused: boolean; readonly reason: string }
+		readonly limits?: {
+			readonly requests_per_minute?: WorkspaceRequestsPerMinute
+			readonly max_running_sessions?: number
+		}
 	}) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly archiveWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly restoreWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
@@ -324,6 +336,11 @@ export type TenantObjectShape = {
 	readonly readTurnContext: (
 		input: TenantTurnContextInput,
 	) => Effect.Effect<TenantTurnContextResult>
+	/** Stops counting a session as running when the turn it claimed for never started. */
+	readonly releaseRunningClaim: (input: {
+		readonly session_id: string
+		readonly seq: number
+	}) => Effect.Effect<void>
 
 	readonly getErasureJob: (id: string) => Effect.Effect<TenantErasureJobRecord | null>
 	readonly openErasureJob: (input: {
@@ -1149,6 +1166,7 @@ export const TenantDOLive = TenantDO.make(
 						}),
 					),
 
+				releaseRunningClaim: (input) => Effect.sync(() => store().releaseRunningClaim(input)),
 				getErasureJob: (id) => Effect.sync(() => store().getErasureJob(id)),
 				openErasureJob: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>

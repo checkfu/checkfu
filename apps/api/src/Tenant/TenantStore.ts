@@ -1,6 +1,14 @@
 import type { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
-import { rowNullableNumber, rowNumber, rowString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
+import {
+	rowNullableNumber,
+	rowNullableString,
+	rowNumber,
+	rowString,
+	sqlAll,
+	sqlOne,
+} from "../Sqlite/SqlStorage.ts"
+import { DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 import {
 	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
@@ -203,7 +211,36 @@ export interface TenantTurnContextInput {
 	readonly environment_id: string
 	readonly include_workspace_paused: boolean
 	readonly webhook_limit: number | null
+	/** Counts this session as running unless the workspace already runs its limit of sessions. */
+	readonly claim_running?: TenantRunningClaimInput
 	readonly now_ms?: number
+}
+
+/**
+ * How long a claim counts a session as running before its own status sync must have
+ * arrived. Status syncs are delivered within seconds; an expired claim stops counting.
+ */
+const RUNNING_CLAIM_TTL_MS = 60_000
+
+interface RunningClaimOutcome {
+	readonly ok: boolean
+	readonly seq: number | null
+}
+
+interface PendingRunningClaim {
+	readonly session_id: string
+	readonly workspace_id: string
+	readonly seq: number
+	readonly expires_at: number
+}
+
+/** A session asking to be counted as running before its turn starts. */
+export interface TenantRunningClaimInput {
+	readonly session_id: string
+	/** Status sequence of the claim, on the same clock as the session's later status syncs. */
+	readonly seq: number
+	/** The workspace's running-session limit, or null to read it from this object's workspace row. */
+	readonly limit: number | null
 }
 
 /** Combined turn-start metadata returned by `TenantDO.readTurnContext`. */
@@ -212,6 +249,10 @@ export interface TenantTurnContextResult {
 	readonly agent_version: TenantAgentVersionRecord | null
 	readonly environment: TenantEnvironmentRecord | null
 	readonly webhooks: TenantWebhookPage | null
+	/** The running-session limit when the claim was refused because the workspace runs that many, else null. */
+	readonly concurrency_limited: number | null
+	/** Status sequence the session was counted running at, or null when it already was or no claim was made. */
+	readonly running_claim_seq: number | null
 }
 
 /** Cursor-paginated page of workspace audit hash chain rows. */
@@ -1297,17 +1338,105 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	const vaults = makeTenantVaultStore(sql, now)
 	const resources = makeTenantResourceStore(sql, now)
 
+	const runningClaims = new Map<string, PendingRunningClaim>()
+
+	const claimRunning = (
+		workspaceId: string,
+		claim: TenantRunningClaimInput,
+		limit: number,
+		nowMs: number,
+	): RunningClaimOutcome => {
+		runningClaims.delete(claim.session_id)
+		const pending = [...runningClaims.values()].filter(
+			(entry) => entry.workspace_id === workspaceId && entry.expires_at > nowMs,
+		)
+		const ids = [claim.session_id, ...pending.map((entry) => entry.session_id)]
+		const rows = sqlAll(
+			sql,
+			`SELECT id, session_status, session_status_seq FROM listing INDEXED BY listing_sessions_by_status WHERE kind = 'session' AND status <= 1 AND session_status = 'running' AND workspace_id = ?
+			UNION ALL SELECT id, session_status, session_status_seq FROM listing WHERE kind = 'session' AND status <= 1 AND id IN (${ids.map(() => "?").join(", ")})`,
+			workspaceId,
+			...ids,
+		)
+		const listed = new Map(
+			rows.map((row) => [
+				rowString(row, "id"),
+				{
+					running: rowNullableString(row, "session_status") === "running",
+					seq: rowNullableNumber(row, "session_status_seq") ?? 0,
+				},
+			]),
+		)
+		for (const [id, entry] of runningClaims) {
+			const row = listed.get(id)
+			if (entry.expires_at <= nowMs || row === undefined || row.running || row.seq > entry.seq) {
+				runningClaims.delete(id)
+			}
+		}
+		const own = listed.get(claim.session_id)
+		if (own === undefined || own.running) {
+			return { ok: true, seq: null }
+		}
+		const running =
+			[...listed.values()].filter((row) => row.running).length +
+			[...runningClaims.values()].filter((entry) => entry.workspace_id === workspaceId).length
+		if (running >= limit) {
+			return { ok: false, seq: null }
+		}
+		runningClaims.set(claim.session_id, {
+			session_id: claim.session_id,
+			workspace_id: workspaceId,
+			seq: claim.seq,
+			expires_at: nowMs + RUNNING_CLAIM_TTL_MS,
+		})
+		return { ok: true, seq: claim.seq }
+	}
+
+	const releaseRunningClaim = (input: { readonly session_id: string; readonly seq: number }) => {
+		if (runningClaims.get(input.session_id)?.seq === input.seq) {
+			runningClaims.delete(input.session_id)
+		}
+	}
+
 	const readTurnContext = (input: TenantTurnContextInput): TenantTurnContextResult => {
-		if (input.include_workspace_paused) {
-			const workspace = controlPlane.getWorkspace(input.workspace_id)
-			if (workspace?.paused === true) {
+		const localWorkspace =
+			input.include_workspace_paused ||
+			(input.claim_running !== undefined && input.claim_running.limit === null)
+				? controlPlane.getWorkspace(input.workspace_id)
+				: null
+		if (input.include_workspace_paused && localWorkspace?.paused === true) {
+			return {
+				workspace_paused: true,
+				agent_version: null,
+				environment: null,
+				webhooks: null,
+				concurrency_limited: null,
+				running_claim_seq: null,
+			}
+		}
+		let runningClaimSeq: number | null = null
+		if (input.claim_running !== undefined) {
+			const limit =
+				input.claim_running.limit ??
+				localWorkspace?.max_running_sessions ??
+				DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS
+			const claimed = claimRunning(
+				input.workspace_id,
+				input.claim_running,
+				limit,
+				input.now_ms ?? now(),
+			)
+			if (!claimed.ok) {
 				return {
-					workspace_paused: true,
+					workspace_paused: false,
 					agent_version: null,
 					environment: null,
 					webhooks: null,
+					concurrency_limited: limit,
+					running_claim_seq: null,
 				}
 			}
+			runningClaimSeq = claimed.seq
 		}
 		const agentVersion = resources.getAgentVersionV2(input.agent_id, input.agent_version)
 		const environment = resources.getEnvironmentV2(input.environment_id)
@@ -1325,6 +1454,8 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			agent_version: agentVersion,
 			environment,
 			webhooks,
+			concurrency_limited: null,
+			running_claim_seq: runningClaimSeq,
 		}
 	}
 
@@ -1333,6 +1464,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		...vaults,
 		...resources,
 		readTurnContext,
+		releaseRunningClaim,
 		migrationReport,
 		createApiKey,
 		verifyApiKeyHash,

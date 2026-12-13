@@ -40,7 +40,11 @@ const tenantsOf = (admission: "readable" | "unreadable") =>
 			const tenants = yield* TenantClient
 			return admission === "readable"
 				? tenants
-				: { ...tenants, workspacePaused: () => Effect.die(new Error("Unreadable workspace.")) }
+				: {
+						...tenants,
+						workspacePaused: () => Effect.die(new Error("Unreadable workspace.")),
+						workspaceAdmission: () => Effect.die(new Error("Unreadable workspace.")),
+					}
 		}),
 	)
 
