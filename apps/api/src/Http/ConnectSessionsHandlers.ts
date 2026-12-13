@@ -318,7 +318,13 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 				return page(502, signInDenied)
 			}
 			const failure = yield* credentials
-				.create(attempt.workspace_id, state.vault_id, body.value)
+				.create(
+					attempt.workspace_id,
+					state.vault_id,
+					body.value,
+					undefined,
+					signIn.api.refresh_redirect === true ? attempt.redirect_uri : undefined,
+				)
 				.pipe(
 					handled,
 					Effect.as(null),

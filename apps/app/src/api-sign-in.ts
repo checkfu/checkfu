@@ -16,7 +16,7 @@ export const signInOption = (
 			(option): option is ApiOAuthOption =>
 				option.ready &&
 				option.send.headers === undefined &&
-				option.scopeSeparator === " " &&
+				[" ", ","].includes(option.scopeSeparator) &&
 				(option.refresh?.url === undefined || option.refresh.url === option.tokenUrl),
 		)
 	} catch {

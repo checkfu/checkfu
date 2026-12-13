@@ -24,6 +24,7 @@ export const SuppliedOAuthGrant = Schema.Struct({
 			client_auth: ClientAuth,
 			scope: Scope,
 			resource: Schema.NullOr(PrivateText),
+			redirect_uri: Schema.optionalKey(PrivateText),
 		}),
 	),
 })
@@ -57,6 +58,7 @@ const profileOf = ({ server_url, refresh }: SuppliedOAuthGrant): OAuthProfile =>
 		client_secret: refresh?.client_secret ?? null,
 		client_auth: refresh?.client_auth ?? "none",
 		supplied: true,
+		...(refresh?.redirect_uri === undefined ? {} : { refresh_redirect_uri: refresh.redirect_uri }),
 	}
 }
 

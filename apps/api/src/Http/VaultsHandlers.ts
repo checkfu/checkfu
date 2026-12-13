@@ -223,6 +223,9 @@ const suppliedGrant = (
 							client_auth: settings.token_endpoint_auth,
 							scope: settings.scope ?? "",
 							resource: settings.resource,
+							...(settings.redirect_uri === undefined
+								? {}
+								: { redirect_uri: settings.redirect_uri }),
 						},
 		} satisfies SuppliedOAuthGrant
 	})
@@ -239,6 +242,7 @@ export const CredentialCreator = Effect.gen(function* () {
 		vaultId: VaultId,
 		payload: CreateCredentialBody,
 		idempotencyKey?: string,
+		refreshRedirectUri?: string,
 	) {
 		const input = payload.auth
 		const display_name = payload.display_name ?? null
@@ -277,7 +281,11 @@ export const CredentialCreator = Effect.gen(function* () {
 			stored_auth = encodeCredentialAuth(kind)
 			secret = JSON.stringify(supplied)
 		} else if (input.type === "api_oauth") {
-			const settings = yield* refreshSettings(input.refresh)
+			const requested = yield* refreshSettings(input.refresh)
+			const settings: OAuthRefreshSettings | null =
+				requested === null || refreshRedirectUri === undefined
+					? requested
+					: { ...requested, redirect_uri: refreshRedirectUri }
 			const send = input.send ?? BEARER_SEND
 			supplied = yield* suppliedGrant(input.scope.targets[0] ?? "", send, settings, {
 				access_token: input.access_token,
@@ -465,9 +473,19 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 								)
 						: null
 				const held = summary?.refresh ?? null
-				const refresh =
-					oauth.refresh !== undefined
+				const stored =
+					oauth.refresh === undefined || oauth.refresh === null
 						? oauth.refresh
+						: {
+								token_endpoint: oauth.refresh.token_endpoint,
+								client_id: oauth.refresh.client_id,
+								token_endpoint_auth: oauth.refresh.token_endpoint_auth,
+								scope: oauth.refresh.scope,
+								resource: oauth.refresh.resource,
+							}
+				const refresh =
+					stored !== undefined
+						? stored
 						: held === null
 							? null
 							: {

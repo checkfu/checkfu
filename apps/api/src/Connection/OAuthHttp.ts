@@ -1,6 +1,6 @@
 import * as Data from "effect/Data"
 import * as Predicate from "effect/Predicate"
-import type { OAuthTokenPair, StoredOAuthGrant } from "./OAuthGrantStore.ts"
+import type { OAuthProfile, OAuthTokenPair, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 
 const MAX_RESPONSE_BYTES = 128 * 1024
@@ -35,6 +35,34 @@ export const oauthScopes = (value: string): ReadonlyArray<string> => {
 		throw new Error("The authorization server returned invalid permissions.")
 	}
 	return [...new Set(value.split(" ").filter(Boolean))]
+}
+
+/** Reads the scopes a token answer names, which some services separate with commas. */
+export const grantedScopes = (
+	value: string,
+	profile: Pick<OAuthProfile, "scope_separator">,
+): ReadonlyArray<string> =>
+	oauthScopes(
+		profile.scope_separator === undefined ? value : value.replaceAll(profile.scope_separator, " "),
+	)
+
+const refreshForm = async (
+	endpoint: URL,
+	init: RequestInit | undefined,
+	profile: OAuthProfile,
+): Promise<RequestInit> => {
+	if (profile.refresh_redirect_uri === undefined && profile.scope_separator === undefined) {
+		return init ?? {}
+	}
+	const form = new URLSearchParams(await new Request(endpoint, init).text())
+	const scope = form.get("scope")
+	if (scope !== null && profile.scope_separator !== undefined) {
+		form.set("scope", oauthScopes(scope).join(profile.scope_separator))
+	}
+	if (profile.refresh_redirect_uri !== undefined) {
+		form.set("redirect_uri", profile.refresh_redirect_uri)
+	}
+	return { ...init, body: form }
 }
 
 /** The callback path segment that names one authorization server, so a response cannot be replayed from another. */
@@ -183,7 +211,7 @@ export const refreshOAuthTokens = async (
 			sentAt = options.now()
 			const response = await bounded(
 				await options.fetch(input, {
-					...acceptJson(init),
+					...acceptJson(await refreshForm(endpoint, init, profile)),
 					redirect: "manual",
 					signal: AbortSignal.any([options.signal, AbortSignal.timeout(HTTP_TIMEOUT_MS)]),
 				}),
@@ -195,9 +223,10 @@ export const refreshOAuthTokens = async (
 			return response
 		},
 	})
+	const granted = grantedScopes(tokens.scope ?? grant.scope, profile)
 	if (
 		tokens.token_type.toLowerCase() !== "bearer" ||
-		(scopeBound && oauthScopes(tokens.scope ?? grant.scope).some((scope) => !approved.has(scope)))
+		(scopeBound && granted.some((scope) => !approved.has(scope)))
 	) {
 		throw new OAuthRefreshRefused({ status: 200, error: "grant_changed", retryAfter: null })
 	}
@@ -214,6 +243,6 @@ export const refreshOAuthTokens = async (
 		refresh_token: tokens.refresh_token ?? grant.refresh_token,
 		expires_at: expiresAt,
 		refresh_at: refreshAt(sentAt, expiresAt),
-		scope: oauthScopes(tokens.scope ?? grant.scope).join(" "),
+		scope: granted.join(" "),
 	}
 }

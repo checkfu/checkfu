@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import github from "@checkfu/integrations/services/github"
+import gitlab from "@checkfu/integrations/services/gitlab"
 import { fakeService } from "@checkfu/integrations/testing"
 import { VaultId } from "@checkfu/domain/Vault"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -40,15 +41,18 @@ const world = async <A, E>(
 		send: Send,
 		vendor: ReturnType<typeof fakeService>,
 		sent: ReadonlyArray<Request>,
+		grantOf: ReturnType<typeof makeVaultsTestLayer>["grantOf"],
 	) => Effect.Effect<A, E>,
+	definition: Parameters<typeof fakeService>[0] = github,
 ) => {
-	const vendor = fakeService(github, { credentials: {}, oauth: { app: CLIENT } })
+	const vendor = fakeService(definition, { credentials: {}, oauth: { app: CLIENT } })
 	const sent: Array<Request> = []
 	const store = makeOAuthClientTestStore()
 	const transcript: Array<string> = []
+	const vaults = makeVaultsTestLayer()
 	const base = makePiDurableTestLayer(
 		async (model) => makeAssistantReply(model, null, "unused", 1, 1),
-		{ vaults: makeVaultsTestLayer().layer },
+		{ vaults: vaults.layer },
 	)
 	try {
 		const result = await Effect.runPromise(
@@ -83,6 +87,7 @@ const world = async <A, E>(
 						),
 					vendor,
 					sent,
+					vaults.grantOf,
 				)
 			}).pipe(
 				Effect.scoped,
@@ -114,13 +119,13 @@ const setup = (send: Send, services: ReadonlyArray<string>, returnUrl?: string) 
 		return { vault, path: new URL(session.url).pathname }
 	})
 
-const registerClient = (send: Send) =>
+const registerClient = (send: Send, service = "github", scopes = ["repo", "read:user"]) =>
 	Effect.gen(function* () {
 		const response = yield* send("POST", "/v1/oauth_clients", {
-			service: "github",
+			service,
 			client_id: CLIENT.clientId,
 			client_secret: CLIENT.clientSecret,
-			scopes: ["repo", "read:user"],
+			scopes,
 		})
 		expect(response.status).toBe(201)
 		return yield* json<{ id: string; redirect_uri: string }>(response)
@@ -156,15 +161,19 @@ const html = (send: Send, method: string, path: string, form?: Record<string, st
 
 const credentialsOf = (send: Send, vault: string) =>
 	Effect.gen(function* () {
-		const page = yield* json<{ data: ReadonlyArray<{ readonly display_name: string }> }>(
-			yield* send("GET", `/v1/vaults/${vault}/credentials`),
-		)
+		const page = yield* json<{
+			data: ReadonlyArray<{
+				readonly id: string
+				readonly display_name: string
+				readonly auth: { readonly refresh?: unknown }
+			}>
+		}>(yield* send("GET", `/v1/vaults/${vault}/credentials`))
 		return page.data
 	})
 
-const signIn = (send: Send, path: string) =>
+const signIn = (send: Send, path: string, service = "github") =>
 	Effect.gen(function* () {
-		const started = yield* html(send, "POST", path, { service: "github", intent: "sign_in" })
+		const started = yield* html(send, "POST", path, { service, intent: "sign_in" })
 		expect(started.status).toBe(303)
 		return new URL(started.location ?? "")
 	})
@@ -264,6 +273,35 @@ describe("Connect page OAuth sign-in", () => {
 		expect(text).not.toContain(CLIENT.clientSecret)
 		expect(text).not.toContain("access_fixture_1")
 		expect(text).not.toContain("refresh_fixture_1")
+	})
+
+	it("keeps the callback with the grant, and out of the credential, for a service that wants it on refresh", async () => {
+		await world(
+			(send, vendor, _sent, grantOf) =>
+				Effect.gen(function* () {
+					const client = yield* registerClient(send, "gitlab", ["api"])
+					const { vault, path } = yield* setup(send, ["gitlab"])
+					const authorization = yield* signIn(send, path, "gitlab")
+					const callback = new URL(
+						vendor.authorize("app", authorization.searchParams).redirectUrl ?? "",
+					)
+					const done = yield* html(send, "GET", `${callback.pathname}${callback.search}`)
+					expect(done.status).toBe(200)
+					const [saved] = yield* credentialsOf(send, vault)
+					expect(saved?.auth.refresh).toEqual({
+						token_endpoint: "https://gitlab.com/oauth/token",
+						client_id: CLIENT.clientId,
+						token_endpoint_auth: "client_secret_post",
+						scope: null,
+						resource: null,
+					})
+					expect(grantOf(saved?.id ?? "")).toMatchObject({
+						type: "held",
+						grant: { profile: { supplied: true, refresh_redirect_uri: client.redirect_uri } },
+					})
+				}),
+			gitlab,
+		)
 	})
 
 	it("refuses forged state, a provider error, and a callback that does not match the sign-in", async () => {
