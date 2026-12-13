@@ -4448,7 +4448,11 @@ export type JsonOpenApiSignInCredential = {
 			| { readonly type: "basic"; readonly username: string; readonly password: string }
 			| { readonly type: "path_prefix"; readonly prefix: string }
 			| { readonly type: "query"; readonly name: string }
-			| { readonly type: "jwt_bearer" }
+			| {
+					readonly type: "jwt_bearer"
+					readonly token_url?: string
+					readonly scopes?: ReadonlyArray<string>
+			  }
 	}
 	readonly supported: boolean
 	readonly reason?: string
@@ -4600,7 +4604,11 @@ export type JsonOpenApiSignInCredentialInput = {
 					| { readonly type: "basic"; readonly username: string; readonly password: string }
 					| { readonly type: "path_prefix"; readonly prefix: string }
 					| { readonly type: "query"; readonly name: string }
-					| { readonly type: "jwt_bearer" }
+					| {
+							readonly type: "jwt_bearer"
+							readonly token_url?: string | undefined
+							readonly scopes?: ReadonlyArray<string> | undefined
+					  }
 		  }
 		| undefined
 	readonly supported: boolean
@@ -6937,7 +6945,11 @@ export type JsonCredentialAuth = {
 		| { readonly type: "basic"; readonly username: string; readonly password: string }
 		| { readonly type: "path_prefix"; readonly prefix: string }
 		| { readonly type: "query"; readonly name: string }
-		| { readonly type: "jwt_bearer" }
+		| {
+				readonly type: "jwt_bearer"
+				readonly token_url?: string
+				readonly scopes?: ReadonlyArray<string>
+		  }
 }
 export type JsonCreateVaultConnectSessionBodyInput = {
 	readonly services?: ReadonlyArray<string> | undefined
@@ -12006,7 +12018,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string
+									readonly scopes?: ReadonlyArray<string>
+							  }
 						readonly expires_at: string | null
 						readonly refresh: {
 							readonly token_endpoint: string
@@ -12036,7 +12052,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string
+									readonly scopes?: ReadonlyArray<string>
+							  }
 					}
 					readonly display_name: string | null
 					readonly metadata: JsonResourceMetadata
@@ -12108,7 +12128,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string
+									readonly scopes?: ReadonlyArray<string>
+							  }
 						readonly expires_at: string | null
 						readonly refresh: {
 							readonly token_endpoint: string
@@ -12138,7 +12162,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string
+									readonly scopes?: ReadonlyArray<string>
+							  }
 					}
 					readonly display_name: string | null
 					readonly metadata: JsonResourceMetadata
@@ -12175,7 +12203,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string | undefined
+									readonly scopes?: ReadonlyArray<string> | undefined
+							  }
 						readonly token: JsonSecretInput
 				  }
 				| {
@@ -12205,7 +12237,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string | undefined
+									readonly scopes?: ReadonlyArray<string> | undefined
+							  }
 							| undefined
 						readonly token: JsonSecretInput
 				  }
@@ -12217,7 +12253,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string | undefined
+									readonly scopes?: ReadonlyArray<string> | undefined
+							  }
 							| undefined
 						readonly access_token: JsonSecretInput
 						readonly expires_at?: string | null | undefined
@@ -12273,7 +12313,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string
+									readonly scopes?: ReadonlyArray<string>
+							  }
 						readonly expires_at: string | null
 						readonly refresh: {
 							readonly token_endpoint: string
@@ -12303,7 +12347,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string
+									readonly scopes?: ReadonlyArray<string>
+							  }
 					}
 					readonly display_name: string | null
 					readonly metadata: JsonResourceMetadata
@@ -12377,7 +12425,11 @@ export interface PromiseOperationTypes {
 								| { readonly type: "basic"; readonly username: string; readonly password: string }
 								| { readonly type: "path_prefix"; readonly prefix: string }
 								| { readonly type: "query"; readonly name: string }
-								| { readonly type: "jwt_bearer" }
+								| {
+										readonly type: "jwt_bearer"
+										readonly token_url?: string
+										readonly scopes?: ReadonlyArray<string>
+								  }
 							readonly expires_at: string | null
 							readonly refresh: {
 								readonly token_endpoint: string
@@ -12407,7 +12459,11 @@ export interface PromiseOperationTypes {
 								| { readonly type: "basic"; readonly username: string; readonly password: string }
 								| { readonly type: "path_prefix"; readonly prefix: string }
 								| { readonly type: "query"; readonly name: string }
-								| { readonly type: "jwt_bearer" }
+								| {
+										readonly type: "jwt_bearer"
+										readonly token_url?: string
+										readonly scopes?: ReadonlyArray<string>
+								  }
 						}
 						readonly display_name: string | null
 						readonly metadata: JsonResourceMetadata
@@ -12472,7 +12528,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string
+									readonly scopes?: ReadonlyArray<string>
+							  }
 						readonly expires_at: string | null
 						readonly refresh: {
 							readonly token_endpoint: string
@@ -12502,7 +12562,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string
+									readonly scopes?: ReadonlyArray<string>
+							  }
 					}
 					readonly display_name: string | null
 					readonly metadata: JsonResourceMetadata
@@ -12577,7 +12641,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string
+									readonly scopes?: ReadonlyArray<string>
+							  }
 						readonly expires_at: string | null
 						readonly refresh: {
 							readonly token_endpoint: string
@@ -12607,7 +12675,11 @@ export interface PromiseOperationTypes {
 							| { readonly type: "basic"; readonly username: string; readonly password: string }
 							| { readonly type: "path_prefix"; readonly prefix: string }
 							| { readonly type: "query"; readonly name: string }
-							| { readonly type: "jwt_bearer" }
+							| {
+									readonly type: "jwt_bearer"
+									readonly token_url?: string
+									readonly scopes?: ReadonlyArray<string>
+							  }
 					}
 					readonly display_name: string | null
 					readonly metadata: JsonResourceMetadata

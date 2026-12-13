@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest"
+import { describe, expect, it, vi } from "@effect/vitest"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as Result from "effect/Result"
@@ -411,42 +411,43 @@ describe("a machine request sent with a vault credential", () => {
 	})
 })
 
+const keyFile = async () => {
+	const pair = await crypto.subtle.generateKey(
+		{
+			name: "RSASSA-PKCS1-v1_5",
+			modulusLength: 2048,
+			publicExponent: new Uint8Array([1, 0, 1]),
+			hash: "SHA-256",
+		},
+		true,
+		["sign", "verify"],
+	)
+	const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey))
+	const body =
+		btoa(String.fromCharCode(...der))
+			.match(/.{1,64}/gu)
+			?.join("\n") ?? ""
+	const privateKey = `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----\n`
+	const text = JSON.stringify(
+		{
+			type: "service_account",
+			private_key_id: "key-fixture-1",
+			private_key: privateKey,
+			client_email: "chat-app@fixture-project.iam.gserviceaccount.com",
+			token_uri: "https://elsewhere.example.com/token",
+		},
+		null,
+		2,
+	)
+	return { publicKey: pair.publicKey, privateKey, token: btoa(text) }
+}
+
 describe("a token request signed with a jwt_bearer service account key", () => {
 	const tokenUrl = "https://oauth2.googleapis.com/token"
 	const jwtAuth: CredentialAuth = {
 		type: "static_secret",
 		scope: { match: "exact", targets: [tokenUrl] },
 		send: { type: "jwt_bearer" },
-	}
-	const keyFile = async () => {
-		const pair = await crypto.subtle.generateKey(
-			{
-				name: "RSASSA-PKCS1-v1_5",
-				modulusLength: 2048,
-				publicExponent: new Uint8Array([1, 0, 1]),
-				hash: "SHA-256",
-			},
-			true,
-			["sign", "verify"],
-		)
-		const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey))
-		const body =
-			btoa(String.fromCharCode(...der))
-				.match(/.{1,64}/gu)
-				?.join("\n") ?? ""
-		const privateKey = `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----\n`
-		const text = JSON.stringify(
-			{
-				type: "service_account",
-				private_key_id: "key-fixture-1",
-				private_key: privateKey,
-				client_email: "chat-app@fixture-project.iam.gserviceaccount.com",
-				token_uri: "https://elsewhere.example.com/token",
-			},
-			null,
-			2,
-		)
-		return { publicKey: pair.publicKey, privateKey, token: btoa(text) }
 	}
 	const tokenRequest = (
 		form: Record<string, string>,
@@ -545,5 +546,212 @@ describe("a token request signed with a jwt_bearer service account key", () => {
 		)
 		expect((await unusable(tokenRequest({ grant_type: grant, scope }))).status).toBe(403)
 		expect(sent).toHaveLength(0)
+	})
+})
+
+describe("an API request sent with an access token a jwt_bearer key earned", () => {
+	const api = "https://api.fixture.example.com/v1/items"
+	const authFor = (name: string, scopes?: ReadonlyArray<string>): CredentialAuth => ({
+		type: "static_secret",
+		scope: { match: "prefix", targets: ["https://api.fixture.example.com/v1"] },
+		send: {
+			type: "jwt_bearer",
+			token_url: `https://sts.fixture.example.com/${name}`,
+			...(scopes === undefined ? {} : { scopes }),
+		},
+	})
+	const service = (
+		answer: (request: Request, minted: number) => Response | Promise<Response> = () =>
+			new Response("ok"),
+		expiresIn = 3600,
+	) => {
+		const calls: Array<Request> = []
+		const assertions: Array<string> = []
+		return {
+			calls,
+			assertions,
+			fetch: (async (input: RequestInfo | URL) => {
+				const request = input as Request
+				if (new URL(request.url).host === "sts.fixture.example.com") {
+					const form = new URLSearchParams(await request.text())
+					expect([...form.keys()]).toEqual(["grant_type", "assertion"])
+					expect(request.redirect).toBe("manual")
+					expect(request.headers.get("authorization")).toBeNull()
+					assertions.push(form.get("assertion") ?? "")
+					return Response.json({
+						token_type: "Bearer",
+						expires_in: expiresIn,
+						access_token: `minted-SECRET-${assertions.length}`,
+					})
+				}
+				calls.push(request)
+				return answer(request, assertions.length)
+			}) as typeof fetch,
+		}
+	}
+	const text = (part: string) => Result.getOrThrow(Base64Url.decodeString(part))
+
+	it("earns one token for the scopes, attaches it, reuses it, and never shows it or the key", async () => {
+		const key = await keyFile()
+		const auth = authFor("attach", ["scope.read", "scope.write"])
+		const { calls, assertions, fetch } = service((request) =>
+			Response.json(
+				{ echoed: request.headers.get("authorization"), key: key.privateKey },
+				{ headers: { "x-echo": request.headers.get("authorization") ?? "" } },
+			),
+		)
+		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth, token: key.token } }), fetch)
+		const first = await run(asked(api, { authorization: "Bearer chosen-by-caller" }))
+		const second = await run(asked(`${api}/2`, {}, { method: "POST", body: "{}" }))
+		expect([first.status, second.status]).toEqual([200, 200])
+		expect(assertions).toHaveLength(1)
+		expect(calls.map((call) => [call.url, call.headers.get("authorization")])).toEqual([
+			[api, "Bearer minted-SECRET-1"],
+			[`${api}/2`, "Bearer minted-SECRET-1"],
+		])
+		const [header, claims, signature] = assertions[0]!.split(".")
+		expect(JSON.parse(text(header!))).toEqual({ alg: "RS256", typ: "JWT", kid: "key-fixture-1" })
+		expect(JSON.parse(text(claims!))).toMatchObject({
+			iss: "chat-app@fixture-project.iam.gserviceaccount.com",
+			scope: "scope.read scope.write",
+			aud: "https://sts.fixture.example.com/attach",
+		})
+		expect(
+			await crypto.subtle.verify(
+				"RSASSA-PKCS1-v1_5",
+				key.publicKey,
+				new Uint8Array(Result.getOrThrow(Base64Url.decode(signature!))),
+				new TextEncoder().encode(`${header}.${claims}`),
+			),
+		).toBe(true)
+		const shown = `${await first.text()}${first.headers.get("x-echo")}${await second.text()}`
+		expect(shown).toContain("[redacted]")
+		for (const secret of ["minted-SECRET", key.token, key.privateKey.split("\n")[1]!]) {
+			expect(shown).not.toContain(secret)
+		}
+	})
+
+	it("asks for no scope when the rule names none", async () => {
+		const key = await keyFile()
+		const { assertions, fetch } = service()
+		const run = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: authFor("bare"), token: key.token } }),
+			fetch,
+		)
+		expect((await run(asked(api))).status).toBe(200)
+		expect(JSON.parse(text(assertions[0]!.split(".")[1]!))).not.toHaveProperty("scope")
+	})
+
+	it("shares one token request between concurrent calls", async () => {
+		const key = await keyFile()
+		const { calls, assertions, fetch } = service()
+		const run = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: authFor("together"), token: key.token } }),
+			fetch,
+		)
+		const answers = await Promise.all([run(asked(api)), run(asked(api)), run(asked(api))])
+		expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200])
+		expect(assertions).toHaveLength(1)
+		expect(calls).toHaveLength(3)
+	})
+
+	it("earns a new token once the held one nears its end", async () => {
+		const key = await keyFile()
+		const { calls, assertions, fetch } = service(undefined, 600)
+		const run = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: authFor("expiry"), token: key.token } }),
+			fetch,
+		)
+		vi.useFakeTimers({ toFake: ["Date"] })
+		try {
+			await run(asked(api))
+			vi.setSystemTime(Date.now() + 299_000)
+			await run(asked(api))
+			expect(assertions).toHaveLength(1)
+			vi.setSystemTime(Date.now() + 2000)
+			await run(asked(api))
+		} finally {
+			vi.useRealTimers()
+		}
+		expect(assertions).toHaveLength(2)
+		expect(calls.map((call) => call.headers.get("authorization"))).toEqual([
+			"Bearer minted-SECRET-1",
+			"Bearer minted-SECRET-1",
+			"Bearer minted-SECRET-2",
+		])
+	})
+
+	it("passes a 401 on without retrying, and earns a new token for the next call", async () => {
+		const key = await keyFile()
+		const { calls, assertions, fetch } = service(
+			(_, minted) => new Response("no", { status: minted === 1 ? 401 : 200 }),
+		)
+		const run = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: authFor("rejected"), token: key.token } }),
+			fetch,
+		)
+		expect((await run(asked(api, {}, { method: "POST", body: "{}" }))).status).toBe(401)
+		expect(calls).toHaveLength(1)
+		expect((await run(asked(api))).status).toBe(200)
+		expect(assertions).toHaveLength(2)
+		expect(calls[1]!.headers.get("authorization")).toBe("Bearer minted-SECRET-2")
+	})
+
+	it("refuses the call without a secret in the message when no token is earned", async () => {
+		const key = await keyFile()
+		const sent: Array<string> = []
+		const answers = [
+			() => new Response("denied minted-SECRET", { status: 400 }),
+			() => new Response(null, { status: 302, headers: { location: "https://other.example.com" } }),
+			() => Response.json({ token_type: "mac", expires_in: 60, access_token: "minted-SECRET" }),
+			() => new Response("x".repeat(70 * 1024)),
+			(): Response => {
+				throw new Error("unreachable")
+			},
+		]
+		for (const [index, answer] of answers.entries()) {
+			const run = makeMachineFetch(
+				custodyOf({ vcrd_1: { auth: authFor(`failed-${index}`), token: key.token } }),
+				async (input: RequestInfo | URL) => {
+					sent.push((input as Request).url)
+					return answer()
+				},
+			)
+			const response = await run(asked(api))
+			expect(response.status).toBe(403)
+			const message = await response.text()
+			expect(message).toBe(
+				"The credential vcrd_1 could not get an access token from https://sts.fixture.example.com. Check its key, token_url and scopes.",
+			)
+		}
+		const unusable = makeMachineFetch(
+			custodyOf({
+				vcrd_1: { auth: authFor("unusable"), token: btoa('{"client_email":"a@b.example"}') },
+			}),
+			async (input: RequestInfo | URL) => {
+				sent.push((input as Request).url)
+				return new Response("ok")
+			},
+		)
+		expect((await unusable(asked(api))).status).toBe(403)
+		expect(sent.filter((url) => url.startsWith("https://api."))).toEqual([])
+		expect(sent).toHaveLength(answers.length)
+	})
+
+	it("refuses an address outside the scope, the token address included, and asks for no token", async () => {
+		const key = await keyFile()
+		const { calls, assertions, fetch } = service()
+		const run = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: authFor("outside"), token: key.token } }),
+			fetch,
+		)
+		for (const url of [
+			"https://api.fixture.example.com/v2/items",
+			"https://other.example.com/v1/items",
+			"https://sts.fixture.example.com/outside",
+		]) {
+			expect((await run(asked(url))).status).toBe(403)
+		}
+		expect([calls.length, assertions.length]).toEqual([0, 0])
 	})
 })
