@@ -89,6 +89,7 @@ import {
 	syncMemoryMountsBack,
 } from "./MountMaterializer.ts"
 import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
+import { makeWorkspaceAgentClient, sandboxAgentTransport } from "./WorkspaceAgentBridge.ts"
 import { purgeTables } from "./WorkspaceStorage.ts"
 import {
 	makeKvUploadedBlobStore,
@@ -711,6 +712,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const machine = makeWorkspaceMachine({
 					sandboxes,
 					key: sessionId,
+					// A self-hosted machine has no route to the storage proxy; it keeps saving archives.
+					workspaceAgent: () => {
+						const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
+						return scope === null || environmentConfig()?.type === "self_hosted"
+							? undefined
+							: {
+									client: (sandbox) => makeWorkspaceAgentClient(sandboxAgentTransport(sandbox)),
+									refName: scope.refName,
+									depCache: {},
+								}
+					},
 					store: {
 						get: (key) => storage.kv.get(key),
 						put: (key, value) => storage.kv.put(key, value),
