@@ -31,6 +31,7 @@ import {
 	startPiSessionStack,
 } from "./PiSessionStack.ts"
 import { codingJourney } from "./CodingJourney.ts"
+import { machineStartBudgets } from "./MachineStartBudget.ts"
 import { scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
 import { sessionInterruptionJourney } from "./SessionInterruptionJourney.ts"
 
@@ -1906,6 +1907,75 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const archived = await apiFetch(`/v1/sessions/${session.id}/archive`, { method: "POST" })
 		expect(archived.status).toBe(200)
 		expect(await within(60_000, "Machine removed")).toBe(true)
+	}, 900_000)
+
+	const firstCommand = async (session: string, turn: number) => {
+		const sent = Date.now()
+		expect(
+			(
+				await apiJson(`/v1/sessions/${session}/events`, {
+					method: "POST",
+					body: { events: [userMessage(`Count them ${turn}.`)] },
+				})
+			).status,
+		).toBe(200)
+		await waitForSession(session, (s) => s.status === "idle" && s.turn === turn, 300_000)
+		const result = (await listAllEvents(session))
+			.filter((event) => event.type === "agent.tool_result")
+			.at(-1)
+		expect(result?.content?.[0]?.text?.trim().split("\n").at(-1)).toBe("10")
+		return Date.parse(result?.processed_at ?? "") - sent
+	}
+
+	it("times a ten-package environment's first command for a new layer, a restored machine and a woken one", async () => {
+		const packages = [
+			"is-number@7.0.0",
+			"left-pad@1.3.0",
+			"ms@2.1.3",
+			"kleur@4.1.5",
+			"picocolors@1.1.1",
+			"nanoid@5.0.9",
+			"dotenv@16.4.7",
+			"semver@7.6.3",
+			"minimist@1.2.8",
+			"uuid@11.0.3",
+		]
+		const count =
+			"ls $(npm root -g) | grep -cE '^(is-number|left-pad|ms|kleur|picocolors|nanoid|dotenv|semver|minimist|uuid)$'"
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length === 0
+				? { kind: "tool_call", name: "bash", arguments: { command: count } }
+				: { kind: "reply", text: `Done: ${req.toolOutputs.at(-1) ?? ""}` },
+		)
+		const environment = await createResource<{ readonly id: string }>("/v1/environments", {
+			name: "Workerd Ten Packages",
+			config: { type: "cloud", packages: { npm: packages } },
+		})
+		const sessionOn = () =>
+			createResource<SessionResource>("/v1/sessions", {
+				agent: agentId,
+				environment_id: environment.id,
+			})
+
+		const built = await firstCommand((await sessionOn()).id, 1)
+		const restored = await sessionOn()
+		const cold = await firstCommand(restored.id, 1)
+		const asleep = () =>
+			stripAnsi(workerLogs.join(""))
+				.split("\n")
+				.some((entry) => entry.includes("Machine asleep") && entry.includes(restored.id))
+		const deadline = Date.now() + 180_000
+		while (!asleep() && Date.now() < deadline) {
+			await sleep(250)
+		}
+		expect(asleep()).toBe(true)
+		const woken = await firstCommand(restored.id, 2)
+		process.stderr.write(
+			`first command: ${built} ms building the layer, ${cold} ms on a restored machine, ${woken} ms after sleep\n`,
+		)
+		const budget = machineStartBudgets()
+		expect(cold).toBeLessThanOrEqual(budget.first_command_cold_budget_ms)
+		expect(woken).toBeLessThanOrEqual(budget.first_command_after_sleep_budget_ms)
 	}, 900_000)
 
 	it("holds a machine to the hosts its environment allows", async () => {

@@ -1,8 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import * as Effect from "effect/Effect"
-import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { Sandbox } from "../../src/Sandbox/Sandboxes.ts"
 import {
@@ -14,16 +11,7 @@ import {
 import type { LayerStore } from "../../src/Workspace/EnvironmentLayers.ts"
 import type { MachineSetupPlan } from "../../src/Workspace/MachineSetup.ts"
 import { IMAGE, containerSandbox, docker } from "./ContainerSandbox.ts"
-
-const restoredSetupBudgetMs = (): number =>
-	Schema.decodeSync(
-		Schema.fromJsonString(
-			Schema.Struct({
-				machine_start: Schema.Struct({ restored_setup_budget_ms: Schema.Finite }),
-			}),
-		),
-	)(readFileSync(resolve(import.meta.dirname, "../../../../benchmarks/baseline.json"), "utf8"))
-		.machine_start.restored_setup_budget_ms
+import { machineStartBudgets } from "./MachineStartBudget.ts"
 
 const memoryStore = () => {
 	const objects = new Map<string, Uint8Array>()
@@ -118,7 +106,7 @@ describe("environment layers in containers of the machine's image", () => {
 			process.stderr.write(
 				`environment layer: first machine ${firstMs} ms (build included), restored machine ${secondMs} ms\n`,
 			)
-			expect(secondMs).toBeLessThan(restoredSetupBudgetMs())
+			expect(secondMs).toBeLessThan(machineStartBudgets().restored_setup_budget_ms)
 
 			for (const restored of [first, second]) {
 				expect(await sh(restored, "checkfu-layer-proof")).toBe("layer-ok")

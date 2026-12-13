@@ -12,7 +12,7 @@ import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
-import { currentTurnSignal } from "./CallSignal.ts"
+import { currentTurnSignal, unmetered } from "./CallSignal.ts"
 import { COMMAND_MARK, runMachineCommand } from "./MachineCommand.ts"
 import { hasSetup, runSetup, setupNotice } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
@@ -818,40 +818,42 @@ export const makeWorkspaceMachine = (options: {
 		}
 		const lifetime = currentTurnSignal() ?? signal
 		const next = setupTurn.then(() =>
-			inMachine(
-				(sandbox) =>
-					Effect.gen(function* () {
-						if (storedSetup()?.incarnation === sandbox.incarnation) {
-							return
-						}
-						const setup = read()
-						const env = options.environment?.() ?? {}
-						const provision = options.provision
-						const outcome = !hasSetup(setup)
-							? null
-							: provision === undefined
-								? yield* runSetup(sandbox, setup, {
-										now: clock,
-										env,
-										...(lifetime === undefined ? {} : { signal: lifetime }),
-									})
-								: yield* Effect.promise(() =>
-										provision(sandbox, setup, {
+			unmetered(() =>
+				inMachine(
+					(sandbox) =>
+						Effect.gen(function* () {
+							if (storedSetup()?.incarnation === sandbox.incarnation) {
+								return
+							}
+							const setup = read()
+							const env = options.environment?.() ?? {}
+							const provision = options.provision
+							const outcome = !hasSetup(setup)
+								? null
+								: provision === undefined
+									? yield* runSetup(sandbox, setup, {
+											now: clock,
 											env,
 											...(lifetime === undefined ? {} : { signal: lifetime }),
-										}),
-									)
-						if (outcome === undefined) {
-							return
-						}
-						options.store.put(SETUP, {
-							incarnation: sandbox.incarnation,
-							outcome,
-							shown: outcome === null,
-						} satisfies StoredSetup)
-					}),
-				lifetime,
-				{ internal: true, retainOutcome: true },
+										})
+									: yield* Effect.promise(() =>
+											provision(sandbox, setup, {
+												env,
+												...(lifetime === undefined ? {} : { signal: lifetime }),
+											}),
+										)
+							if (outcome === undefined) {
+								return
+							}
+							options.store.put(SETUP, {
+								incarnation: sandbox.incarnation,
+								outcome,
+								shown: outcome === null,
+							} satisfies StoredSetup)
+						}),
+					lifetime,
+					{ internal: true, retainOutcome: true },
+				),
 			),
 		)
 		setupTurn = next.catch(() => undefined)
