@@ -58,4 +58,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE session_model_requests ADD COLUMN cost_reported INTEGER NOT NULL DEFAULT 0",
 		],
 	},
+	{
+		version: 7,
+		name: "session_steered_inputs",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS steered_inputs (seq INTEGER PRIMARY KEY AUTOINCREMENT, input_id TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+		],
+	},
 ]

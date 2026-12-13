@@ -28,6 +28,7 @@ import type {
 	ModelAdmission,
 	SessionAction,
 	SessionCoreState,
+	SessionStopReason,
 	SessionTransitionResult,
 } from "./SessionState.ts"
 
@@ -777,6 +778,17 @@ export const makeSessionStore = (
 		)
 	}
 
+	// Messages that steered a turn were answered when it ends with an answer. Otherwise they queue for the next
+	// turn, in the order they arrived, as if they had never steered it.
+	const settleSteeredInputs = (stopReason: SessionStopReason | null): void => {
+		if (stopReason !== "end_turn" && stopReason !== "refusal") {
+			sql.exec(
+				"INSERT INTO pending_inputs (input_id, payload_json, created_at) SELECT input_id, payload_json, created_at FROM steered_inputs ORDER BY seq ASC",
+			)
+		}
+		sql.exec("DELETE FROM steered_inputs")
+	}
+
 	interface StoredState {
 		readonly state: SessionCoreState
 		readonly sessionId: string
@@ -829,6 +841,13 @@ export const makeSessionStore = (
 						? "terminated"
 						: "completed"
 			recordRunFinished(before.activeRunId, runStatus, transition.state.lastStopReason, ts)
+		}
+		if (
+			before.status === "running" &&
+			transition.state.status !== "running" &&
+			transition.state.status !== "paused"
+		) {
+			settleSteeredInputs(transition.state.lastStopReason)
 		}
 		if (action.type === "archive" || transition.state.status === "terminated") {
 			sql.exec("DELETE FROM pending_inputs")
@@ -1732,6 +1751,17 @@ export const makeSessionStore = (
 					before.status === "running" &&
 					before.turn === input.steeredTurn
 				) {
+					sql.exec(
+						"INSERT INTO steered_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+						input.inputId,
+						encodeSessionPendingInputPayload({
+							event_id: input.inputId,
+							text: input.text,
+							images: input.images,
+							turn: before.turn + 1,
+						}),
+						ts,
+					)
 					return {
 						status: "steered" as const,
 						turn: before.turn,
@@ -1863,6 +1893,7 @@ export const makeSessionStore = (
 		sql.exec("DELETE FROM runs")
 		sql.exec("DELETE FROM steps")
 		sql.exec("DELETE FROM pending_inputs")
+		sql.exec("DELETE FROM steered_inputs")
 		sql.exec("DELETE FROM children")
 		sql.exec("DELETE FROM tenant_outbox")
 		sql.exec("DELETE FROM session_meta")

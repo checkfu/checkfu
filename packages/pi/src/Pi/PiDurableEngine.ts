@@ -1316,6 +1316,12 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 		}
 		return { settled: last, continuation: carried }
 	})
+	// A turn that ends unanswered leaves its steers to the session, which queues them for the next turn: none
+	// may stay in Pi's inbox to be answered a second time.
+	if (settled.status !== "done" && settled.status !== "paused") {
+		const steers = yield* Effect.promise(async () => turnSteers(await backend.pi(), operationId))
+		yield* Effect.forEach(steers, backend.abort, { discard: true })
+	}
 	return yield* Effect.uninterruptible(
 		Effect.gen(function* () {
 			const pi = yield* Effect.promise(() => backend.pi())
