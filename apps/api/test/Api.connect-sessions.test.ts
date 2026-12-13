@@ -319,6 +319,27 @@ describe("Connect pages", () => {
 		)
 	})
 
+	it("refuses the page and its form while the workspace is paused", async () => {
+		await world((send) =>
+			Effect.gen(function* () {
+				const vault = yield* vaultOf(send)
+				const path = pathOf(yield* created(send, vault, { services: ["stripe"] }))
+				const form = new URLSearchParams({ service: "stripe", credential: "api_key", token: TOKEN })
+				const admission = (new_work: string) =>
+					send("POST", "/v1/workspaces/ws_default", { admission: { new_work } })
+				expect((yield* admission("paused")).status).toBe(200)
+				const shown = yield* page(send, path)
+				const sent = yield* page(send, path, form)
+				expect([shown.status, sent.status]).toEqual([409, 409])
+				expect(shown.body).toContain("workspace_paused")
+				expect(yield* credentials(send, vault)).toEqual([])
+				expect((yield* admission("allowed")).status).toBe(200)
+				expect((yield* page(send, path, form)).status).toBe(200)
+				expect(yield* credentials(send, vault)).toEqual(["Stripe (acct_fixture)"])
+			}),
+		)
+	})
+
 	it("refuses a tampered, expired or misdirected link without saying why", async () => {
 		await world((send) =>
 			Effect.gen(function* () {
