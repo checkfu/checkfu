@@ -7,7 +7,6 @@
 	"sideEffects": false,
 	"exports": {
 		".": "./src/index.ts",
-		"./lite": "./src/ZeroDep.ts",
 		"./effect": "./src/Effect.ts",
 		"./client": "./src/Checkfu.ts",
 		"./api": "./src/Api.ts",

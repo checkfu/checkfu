@@ -9,11 +9,17 @@ import {
 	FilesResource,
 	WebhooksResource,
 } from "./generated/FetchBindings.ts"
+import type { PromiseOperationTypes } from "./generated/FetchBindings.ts"
 import { parseJsonAs } from "./JsonParse.ts"
 import { MAX_ARTIFACT_FILE_BYTES, MAX_FILE_BYTES } from "./Limits.ts"
 import { isArtifactPath } from "./PathSegment.ts"
 import { readOperation, responseOperation, snapshotRequestOptions } from "./PromiseRuntime.ts"
-import type { APIPromise, PromiseRequestOptions, PromiseSdkRuntime } from "./PromiseRuntime.ts"
+import type {
+	APIPromise,
+	PromiseRequestOptions,
+	PromiseSdkRuntime,
+	WithRequestId,
+} from "./PromiseRuntime.ts"
 import {
 	forbidIdempotencyKey,
 	readBodyText,
@@ -21,7 +27,6 @@ import {
 	withKeyHeader,
 } from "./PromiseTransport.ts"
 import type { PreparedRequest, ReadContext, TransportRequestOptions } from "./PromiseTransport.ts"
-import type { EndpointJsonResult, PathParam } from "./Runtime.ts"
 import {
 	lookupHeader,
 	makeReadPacer,
@@ -156,7 +161,9 @@ const pathSegment = (value: string | number, name: string): string => {
 const isFileContentStatus = (status: number): boolean =>
 	(status >= 200 && status < 300) || status === 304
 
-type FileId = PathParam<"files", "content", "file_id">
+// An upload returns the File that `files.retrieve` reads.
+type UploadedFile = WithRequestId<PromiseOperationTypes["files.retrieve"]["result"]>
+type FileId = string
 
 export class Files extends FilesResource {
 	readonly #runtime: PromiseSdkRuntime
@@ -167,10 +174,7 @@ export class Files extends FilesResource {
 	}
 
 	/** Upload one file. Pass `idempotencyKey` to make retries safe. */
-	upload(
-		params: UploadFileParams,
-		rawOptions?: PromiseRequestOptions,
-	): APIPromise<EndpointJsonResult<"files", "upload">> {
+	upload(params: UploadFileParams, rawOptions?: PromiseRequestOptions): APIPromise<UploadedFile> {
 		const runtime = this.#runtime
 		const options = snapshotRequestOptions(rawOptions)
 		return readOperation(
@@ -297,10 +301,10 @@ export class Files extends FilesResource {
 const readUploadResult = async (
 	response: Response,
 	{ signal }: ReadContext,
-): Promise<EndpointJsonResult<"files", "upload">> => {
+): Promise<UploadedFile> => {
 	const text = await readBodyText(response, signal)
 	try {
-		return parseJsonAs<EndpointJsonResult<"files", "upload">>(text)
+		return parseJsonAs<UploadedFile>(text)
 	} catch (error) {
 		throw new APIConnectionError({
 			message: `Response validation failed: the ${response.status} response body is not JSON.`,
@@ -309,8 +313,8 @@ const readUploadResult = async (
 	}
 }
 
-type ArtifactId = PathParam<"artifacts", "getFileContent", "artifact_id">
-type ArtifactVersion = PathParam<"artifacts", "getFileContent", "version">
+type ArtifactId = string
+type ArtifactVersion = number
 interface ArtifactContentQuery {
 	/** Path of the file inside the version. */
 	readonly file: string

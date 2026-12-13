@@ -1,7 +1,7 @@
 import { TaggedError } from "./ErrorClasses.ts"
 import { isJsonObject } from "./JsonParse.ts"
 import type { JsonObject } from "./JsonParse.ts"
-import type { WebhookEventType } from "./Schemas.ts"
+import type { JsonWebhookEventType as WebhookEventType } from "./generated/FetchBindings.ts"
 import { WEBHOOK_EVENT_TYPES } from "./WebhookEventTypes.ts"
 
 export const DEFAULT_WEBHOOK_TOLERANCE_SECONDS = 300

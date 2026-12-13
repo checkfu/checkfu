@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
-import type { SessionMessagePreview } from "@checkfu/sdk"
+import type { JsonSessionStreamEvent, SessionMessagePreview } from "@checkfu/sdk"
 import { SessionStreamEvent } from "@checkfu/sdk/Api"
 import type { CreateAgentBody } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
@@ -14,9 +14,14 @@ import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startToolPauseFixture, toolPauseExample } from "./ToolPauseFixture.ts"
 import { TEST_API_KEY } from "./WorkerdStack.ts"
 
-const readEvent = Schema.decodeUnknownSync(
+const checkEvent = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.toCodecJson(SessionStreamEvent)),
 )
+// The JSON a client prints: checked against the schema, kept as the Promise client reads it.
+const readEvent = (line: string): JsonSessionStreamEvent => {
+	checkEvent(line)
+	return JSON.parse(line) as JsonSessionStreamEvent
+}
 let installed: Awaited<ReturnType<typeof installCodingClients>>
 beforeAll(async () => {
 	installed = await installCodingClients()

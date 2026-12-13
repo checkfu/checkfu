@@ -1,5 +1,6 @@
 import type { Forge } from "@cloudflare/forge"
 import { file, module } from "@cloudflare/forge/ts"
+import { generatePromiseTypes } from "./PromiseTypes.ts"
 import { generateResponseDefaultsFile } from "./ResponseDefaults.ts"
 import { buildSurfaceCatalog, cleanGeneratedHeader } from "./SurfaceCatalog.ts"
 import type {
@@ -924,20 +925,7 @@ const generateFetchBindingsFile = (
 	operations: ReadonlyArray<SurfaceOperation>,
 	root: SurfaceGroupNode,
 ): GeneratedFile => {
-	const runtimeMod = module("../Runtime.ts")
 	const promiseRuntimeMod = module("../PromiseRuntime.ts")
-	const SessionEvent = module("../Api.ts").ident("SessionEvent").ty()
-	const SessionStreamEvent = module("../Api.ts").ident("SessionStreamEvent").ty()
-
-	const EndpointJsonResult = runtimeMod.ident("EndpointJsonResult").ty()
-	const EndpointJsonSuccess = runtimeMod.ident("EndpointJsonSuccess").ty()
-	const EndpointSseEvent = runtimeMod.ident("EndpointSseEvent").ty()
-	const IsoDateTimes = runtimeMod.ident("IsoDateTimes").ty()
-	const ItemOf = runtimeMod.ident("ItemOf").ty()
-	const PathParam = runtimeMod.ident("PathParam").ty()
-	const PromiseBody = runtimeMod.ident("PromiseBody").ty()
-	const PromiseQuery = runtimeMod.ident("PromiseQuery").ty()
-	const SessionEventsStreamParams = runtimeMod.ident("StreamSessionEventsParams").ty()
 
 	const APIPromise = promiseRuntimeMod.ident("APIPromise").ty()
 	const AnyPromiseStreamOptions = promiseRuntimeMod.ident("AnyPromiseStreamOptions").ty()
@@ -947,6 +935,11 @@ const generateFetchBindingsFile = (
 	const PromiseRequestOptions = promiseRuntimeMod.ident("PromiseRequestOptions").ty()
 	const PromiseSdkRuntime = promiseRuntimeMod.ident("PromiseSdkRuntime").ty()
 	const PromiseStreamOptions = promiseRuntimeMod.ident("PromiseStreamOptions").ty()
+	const ItemOf = promiseRuntimeMod.ident("ItemOf").ty()
+	const WithRequestId = promiseRuntimeMod.ident("WithRequestId").ty()
+	const UnknownSessionEventJson = module("../SseStream.ts").ident("UnknownSessionEventJson").ty()
+	const StreamParams = promiseRuntimeMod.ident("StreamSessionEventsParams").ty()
+	const Secret = module("../SecretValue.ts").ident("Secret").ty()
 	const callOperation = promiseRuntimeMod.ident("callOperation")
 	const listOperation = promiseRuntimeMod.ident("listOperation")
 	const streamSessionEventsPromise = promiseRuntimeMod.ident("streamSessionEventsPromise")
@@ -955,8 +948,10 @@ const generateFetchBindingsFile = (
 	emitFetchRoutes(out, operations)
 
 	const emitOperation = (op: SurfaceOperation): void => {
-		const g = JSON.stringify(op.apiGroup)
-		const e = JSON.stringify(op.apiEndpoint)
+		const types = `PromiseOperationTypes[${JSON.stringify(op.operationId)}]`
+		const query = `${types}["query"]`
+		const body = `${types}["body"]`
+		const result = `${types}["result"]`
 		const keyType = op.supportsIdempotencyKey ? "" : "<never>"
 		const docText = formatJsDocComment(op.description || op.summary || op.operationId)
 		const pathArgs = op.pathParams.map((p) => ({
@@ -964,7 +959,7 @@ const generateFetchBindingsFile = (
 			wireName: p.wireName,
 		}))
 		const pathParamType = (wireName: string) =>
-			[PathParam, "<", g, ", ", e, ", ", JSON.stringify(wireName), ">"] as const
+			[`${types}["path"][${JSON.stringify(wireName)}]`] as const
 		const pathObject =
 			pathArgs.length === 0 ? undefined : `{ ${pathArgs.map(pathArgEntry).join(", ")} }`
 
@@ -978,7 +973,7 @@ const generateFetchBindingsFile = (
 					out("sessionId: ", ...pathParamType("session_id"), ",")
 					out(
 						"params?: ",
-						SessionEventsStreamParams,
+						StreamParams,
 						kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
 					)
 					out(
@@ -991,37 +986,20 @@ const generateFetchBindingsFile = (
 					"): ",
 					EventStreamPromise,
 					"<",
-					IsoDateTimes,
-					"<",
-					kind === "unknown"
-						? EndpointSseEvent
-						: kind === "previews"
-							? SessionStreamEvent
-							: SessionEvent,
-					...(kind === "unknown" ? ["<", g, ", ", e, ">"] : []),
-					">>",
+					...(kind === "unknown"
+						? ["JsonSessionStreamEvent | ", UnknownSessionEventJson]
+						: [kind === "previews" ? "JsonSessionStreamEvent" : "JsonSessionEvent"]),
+					">",
 				)
 			}
 			out("/** ", docText, " */")
 			out(op.methodName, "(")
 			out.indent(() => {
 				out("sessionId: ", ...pathParamType("session_id"), ",")
-				out("params?: ", SessionEventsStreamParams, ",")
+				out("params?: ", StreamParams, ",")
 				out("options?: ", AnyPromiseStreamOptions, ",")
 			})
-			out(
-				"): ",
-				EventStreamPromise,
-				"<",
-				IsoDateTimes,
-				"<",
-				EndpointSseEvent,
-				"<",
-				g,
-				", ",
-				e,
-				">>> {",
-			)
+			out("): ", EventStreamPromise, "<JsonSessionStreamEvent | ", UnknownSessionEventJson, "> {")
 			out.indent(() => {
 				out("return ", streamSessionEventsPromise, "(this.#runtime, sessionId, params, options)")
 			})
@@ -1037,10 +1015,10 @@ const generateFetchBindingsFile = (
 				for (const pa of pathArgs) {
 					out(pa.argName, ": ", ...pathParamType(pa.wireName), ",")
 				}
-				out("params", op.hasRequiredQuery ? "" : "?", ": ", PromiseQuery, "<", g, ", ", e, ">,")
+				out("params", op.hasRequiredQuery ? "" : "?", ": ", query, ",")
 				out("options?: ", PromiseRequestOptions, keyType, ",")
 			})
-			const item = [ItemOf, "<", EndpointJsonSuccess, "<", g, ", ", e, ">>"] as const
+			const item = [ItemOf, "<", result, ">"] as const
 			out("): ", PagePromise, "<", CursorPage, "<", ...item, ">, ", ...item, "> {")
 			out.indent(() => {
 				out("return ", listOperation, "(")
@@ -1077,7 +1055,7 @@ const generateFetchBindingsFile = (
 					": ",
 					...pathParamType(nested.owner.wireName),
 					" }",
-					...(op.hasBody ? [" & ", PromiseBody, "<", g, ", ", e, ">"] : []),
+					...(op.hasBody ? [" & ", body] : []),
 					",",
 				)
 			} else {
@@ -1085,14 +1063,14 @@ const generateFetchBindingsFile = (
 					out(pa.argName, ": ", ...pathParamType(pa.wireName), ",")
 				}
 				if (hasBodyOnly) {
-					out("params", op.bodyRequired ? "" : "?", ": ", PromiseBody, "<", g, ", ", e, ">,")
+					out("params", op.bodyRequired ? "" : "?", ": ", body, ",")
 				} else if (hasQueryOnly) {
-					out("params", op.hasRequiredQuery ? "" : "?", ": ", PromiseQuery, "<", g, ", ", e, ">,")
+					out("params", op.hasRequiredQuery ? "" : "?", ": ", query, ",")
 				}
 			}
 			if (hasBodyAndQuery) {
-				out("body", op.bodyRequired ? "" : "?", ": ", PromiseBody, "<", g, ", ", e, ">,")
-				out("query", op.hasRequiredQuery ? "" : "?", ": ", PromiseQuery, "<", g, ", ", e, ">,")
+				out("body", op.bodyRequired ? "" : "?", ": ", body, ",")
+				out("query", op.hasRequiredQuery ? "" : "?", ": ", query, ",")
 			}
 			if (op.requiresIdempotencyKey) {
 				out("options: ", PromiseRequestOptions, " & { readonly idempotencyKey: string },")
@@ -1100,7 +1078,7 @@ const generateFetchBindingsFile = (
 				out("options?: ", PromiseRequestOptions, keyType, ",")
 			}
 		})
-		out("): ", APIPromise, "<", EndpointJsonResult, "<", g, ", ", e, ">> {")
+		out("): ", APIPromise, "<", WithRequestId, "<", result, ">> {")
 		out.indent(() => {
 			let input: string
 			if (nested !== undefined) {
@@ -1170,6 +1148,9 @@ const generateFetchBindingsFile = (
 		emitClass(promiseClassName(node), node)
 	}
 	emitClass("PromiseResources", root)
+	out("/** A secret field in a request body: a string, or `secret(value)`. */")
+	out("export type JsonSecretInput = string | ", Secret)
+	out(generatePromiseTypes(operations))
 
 	return {
 		path: "FetchBindings.ts",
@@ -1197,22 +1178,20 @@ const paramsTypeStem = (operationId: string): string => {
 
 const generateParamsFile = (operations: ReadonlyArray<SurfaceOperation>): GeneratedFile => {
 	const out = file("Params.ts")
-	const runtimeMod = module("../Runtime.ts")
-	const PathParam = runtimeMod.ident("PathParam").ty()
-	const PromiseBody = runtimeMod.ident("PromiseBody").ty()
-	const PromiseQuery = runtimeMod.ident("PromiseQuery").ty()
-	const StreamSessionEventsParams = runtimeMod.ident("StreamSessionEventsParams").ty()
+	const PromiseOperationTypes = module("FetchBindings.ts").ident("PromiseOperationTypes").ty()
+	const StreamSessionEventsParams = module("../PromiseRuntime.ts")
+		.ident("StreamSessionEventsParams")
+		.ty()
 
 	const named: Array<SurfaceOperation> = []
 	for (const op of operations) {
-		const g = JSON.stringify(op.apiGroup)
-		const e = JSON.stringify(op.apiEndpoint)
+		const types = [PromiseOperationTypes, "[", JSON.stringify(op.operationId), "]"] as const
 		const stem = paramsTypeStem(op.operationId)
 		if (op.hasBody || op.queryParams.length > 0) {
 			named.push(op)
 		}
-		const body = [PromiseBody, "<", g, ", ", e, ">"] as const
-		const query = [PromiseQuery, "<", g, ", ", e, ">"] as const
+		const body = [...types, '["body"]'] as const
+		const query = [...types, '["query"]'] as const
 		const nested = nestedOwner(op)
 		const doc = `/** Parameters for \`${op.operationId}\`. */`
 		if (op.operationId === "sessions.events.stream") {
@@ -1226,14 +1205,10 @@ const generateParamsFile = (operations: ReadonlyArray<SurfaceOperation>): Genera
 				"Params = { readonly ",
 				nested.owner.wireName,
 				": ",
-				PathParam,
-				"<",
-				g,
-				", ",
-				e,
-				", ",
+				...types,
+				'["path"][',
 				JSON.stringify(nested.owner.wireName),
-				"> }",
+				"] }",
 				...(op.hasBody ? [" & ", ...body] : []),
 			)
 		} else if (op.hasBody) {

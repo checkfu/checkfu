@@ -14,10 +14,11 @@ const decodeMeta = Schema.decodeUnknownSync(
 	),
 )
 
-describe("@checkfu/sdk/lite zero-Effect bundle invariant", () => {
-	it("bundles packages/sdk/src/ZeroDep.ts with ZERO Effect modules under 150 KiB", () => {
-		const entry = fileURLToPath(new URL("../../../packages/sdk/src/ZeroDep.ts", import.meta.url))
-		const dir = mkdtempSync(join(tmpdir(), "checkfu-sdk-lite-"))
+describe("@checkfu/sdk default entry bundle", () => {
+	it("bundles packages/sdk/src/index.ts from the SDK's own modules alone, under 200 KiB minified", () => {
+		const sdkSource = fileURLToPath(new URL("../../../packages/sdk/src/", import.meta.url))
+		const entry = join(sdkSource, "index.ts")
+		const dir = mkdtempSync(join(tmpdir(), "checkfu-sdk-default-"))
 		const outfile = join(dir, "bundle.mjs")
 		const metafile = join(dir, "meta.json")
 		try {
@@ -27,6 +28,7 @@ describe("@checkfu/sdk/lite zero-Effect bundle invariant", () => {
 					"build",
 					"--target=browser",
 					"--format=esm",
+					"--minify",
 					`--outfile=${outfile}`,
 					`--metafile=${metafile}`,
 					entry,
@@ -34,13 +36,12 @@ describe("@checkfu/sdk/lite zero-Effect bundle invariant", () => {
 				{ stdio: "pipe", timeout: 30_000 },
 			)
 			const meta = decodeMeta(readFileSync(metafile, "utf8"))
-			const effectModules = Object.keys(meta.inputs).filter(
-				(path) => path.includes("/effect/") || path.includes("node_modules/effect"),
-			)
-			expect(effectModules).toEqual([])
+			const inputs = Object.keys(meta.inputs)
+			expect(inputs.length).toBeGreaterThan(1)
+			expect(inputs.filter((path) => !join(process.cwd(), path).startsWith(sdkSource))).toEqual([])
 			const bundleBytes = readFileSync(outfile).byteLength
 			expect(bundleBytes).toBeGreaterThan(0)
-			expect(bundleBytes).toBeLessThan(150 * 1024)
+			expect(bundleBytes).toBeLessThan(200 * 1024)
 		} finally {
 			rmSync(dir, { recursive: true, force: true })
 		}

@@ -1,6 +1,7 @@
 import Checkfu, { NotFoundError, secret } from "@checkfu/sdk"
 import { CheckfuClient } from "@checkfu/sdk/effect"
-import type { BodyOf, JsonAgent, JsonSession, JsonSessionEvent, Op } from "@checkfu/sdk"
+import type { JsonAgent, JsonSession, JsonSessionEvent } from "@checkfu/sdk"
+import type { BodyOf, Op } from "@checkfu/sdk/effect"
 import { CheckfuApi } from "@checkfu/sdk/Api"
 import { createFetchClient } from "@checkfu/sdk/fetch"
 import { ArtifactId } from "@checkfu/sdk/Schemas"

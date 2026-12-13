@@ -1,6 +1,9 @@
-import type { SessionEventPreview, SessionStreamEvent } from "./Api.ts"
+import type {
+	JsonSessionEventPreview as SessionEventPreview,
+	JsonSessionStreamEvent as SessionStreamEvent,
+	JsonTextBlock as TextBlock,
+} from "./generated/FetchBindings.ts"
 import type { JsonSessionEvent, JsonSessionEventPreview } from "./Checkfu.ts"
-import type { TextBlock } from "./Schemas.ts"
 
 export interface SessionMessagePreview {
 	readonly id: string

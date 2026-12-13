@@ -130,11 +130,8 @@ export type EndpointJsonSuccess<
 	E extends ApiEndpointName<G>,
 > = IsoDateTimes<EndpointSuccess<G, E>>
 
-export type WithRequestId<T> = T extends ReadonlyArray<unknown> | Uint8Array
-	? T
-	: T extends object
-		? T & { readonly _request_id?: string | null | undefined }
-		: T
+import type { ItemOf, WithRequestId } from "./PromiseRuntime.ts"
+export type { ItemOf, WithRequestId }
 
 export type EndpointJsonResult<
 	G extends ApiGroupName,
@@ -188,12 +185,6 @@ export type ResultOf<O extends OperationShape<unknown, unknown, unknown, unknown
 	O["result"]
 export type JsonResultOf<O extends OperationShape<unknown, unknown, unknown, unknown, unknown>> =
 	O["jsonResult"]
-
-export type ItemOf<R> = R extends { readonly data: ReadonlyArray<infer T> }
-	? T
-	: R extends { readonly items: ReadonlyArray<infer T> }
-		? T
-		: never
 
 export interface PageEnvelope<Item> {
 	readonly data: ReadonlyArray<Item>
