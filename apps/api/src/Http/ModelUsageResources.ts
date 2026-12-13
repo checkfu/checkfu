@@ -82,7 +82,10 @@ export const modelUsageResource = (
 		cost: cancelled
 			? { type: "cancelled_before_dispatch", micro_usd: 0 }
 			: settled && state.priced
-				? { type: "catalog_estimate", micro_usd: state.cost_micro_usd }
+				? {
+						type: state.cost_reported ? "provider_reported" : "catalog_estimate",
+						micro_usd: state.cost_micro_usd,
+					}
 				: { type: "unknown", micro_usd: null },
 	}
 }

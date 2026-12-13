@@ -21,6 +21,7 @@ describe("KL-001 usage ledger cache_read_input_tokens", () => {
 			total_tokens: 1550,
 			cost_micro_usd: 100,
 			priced: true,
+			cost_reported: false,
 			started_at: 1_700_000_000_000,
 			settled_at: 1_700_000_001_000,
 		})

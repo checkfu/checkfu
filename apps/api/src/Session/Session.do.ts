@@ -873,6 +873,7 @@ export const makeSessionObjectController = (
 					total_tokens: input.total_tokens,
 					cost_micro_usd: input.cost_micro_usd,
 					priced: input.priced,
+					...(input.cost_reported === true ? { cost_reported: true } : {}),
 					record_workspace_budgets: input.record_workspace_budgets === true,
 					now_ms: nowMs,
 				})
@@ -1191,6 +1192,7 @@ export const makeSessionObjectController = (
 				total_tokens: inputTokens + input.output_tokens,
 				cost_micro_usd: input.cost.micro_usd ?? 0,
 				priced: input.cost.type !== "unknown",
+				...(input.cost.type === "provider_reported" ? { cost_reported: true } : {}),
 				record_workspace_budgets: input.usage_known,
 			}).pipe(Effect.map(({ ok }) => ({ ok })))
 		},

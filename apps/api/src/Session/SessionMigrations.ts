@@ -51,4 +51,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "session_spend_stop_in_turn_state",
 		statements: ["ALTER TABLE session_details DROP COLUMN model_spend_stop"],
 	},
+	{
+		version: 6,
+		name: "session_model_request_reported_cost",
+		statements: [
+			"ALTER TABLE session_model_requests ADD COLUMN cost_reported INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]
