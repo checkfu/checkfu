@@ -235,6 +235,13 @@ it.skipIf(!required && !chrome)(
 											return latest.version === 2 ? latest : undefined
 										}, "the saved Agent version")
 										expect(saved.name).toBe(name)
+										await until(
+											() =>
+												evaluate<boolean>(
+													`![...document.querySelectorAll("button")].some((button) => button.textContent.trim() === "Save new version")`,
+												),
+											"the Agent editor to close after saving",
+										)
 
 										const environment = await owner.environments.create({ name: "Library desk" })
 										const automation = await owner.automations.create({
