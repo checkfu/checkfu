@@ -1,0 +1,305 @@
+import { TaggedError } from "./ErrorClasses.ts"
+import { isJsonObject } from "./JsonParse.ts"
+import type { JsonObject } from "./JsonParse.ts"
+import type { WebhookEventType } from "./Schemas.ts"
+import { WEBHOOK_EVENT_TYPES } from "./WebhookEventTypes.ts"
+
+export const DEFAULT_WEBHOOK_TOLERANCE_SECONDS = 300
+
+export const STANDARD_WEBHOOK_HEADERS = {
+	id: "webhook-id",
+	timestamp: "webhook-timestamp",
+	signature: "webhook-signature",
+} as const
+
+const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set(WEBHOOK_EVENT_TYPES)
+
+const isWebhookEventType = (value: string): value is WebhookEventType =>
+	KNOWN_EVENT_TYPES.has(value)
+
+const isNonEmptyText = (value: unknown): value is string =>
+	typeof value === "string" && value.length > 0
+
+const isJson = (value: unknown): value is WebhookJson => {
+	if (value === null || typeof value === "string" || typeof value === "boolean") {
+		return true
+	}
+	if (typeof value === "number") {
+		return Number.isFinite(value)
+	}
+	if (Array.isArray(value)) {
+		return value.every(isJson)
+	}
+	return isJsonObject(value) && Object.values(value).every(isJson)
+}
+
+const optionalText = (data: JsonObject, key: string) => {
+	const value = data[key]
+	return value === undefined ? {} : typeof value === "string" ? { [key]: value } : undefined
+}
+
+/** The event a delivery carries; fields outside the envelope are dropped, and an unknown event keeps its `data` as sent. */
+const decodeEvent = (json: unknown): WebhookEvent | undefined => {
+	if (
+		!isJsonObject(json) ||
+		json["type"] !== "event" ||
+		!isNonEmptyText(json["id"]) ||
+		!isNonEmptyText(json["created_at"])
+	) {
+		return undefined
+	}
+	const data = json["data"]
+	if (!isJsonObject(data) || !isNonEmptyText(data["type"]) || !isNonEmptyText(data["id"])) {
+		return undefined
+	}
+	const { type } = data
+	const envelope = { type: "event", id: json["id"], created_at: json["created_at"] } as const
+	if (!isWebhookEventType(type)) {
+		if (!Object.values(data).every(isJson)) {
+			return undefined
+		}
+		return { ...envelope, data: { ...data, type, id: data["id"] } }
+	}
+	const vault = optionalText(data, "vault_id")
+	const automation = optionalText(data, "automation_id")
+	if (vault === undefined || automation === undefined) {
+		return undefined
+	}
+	return { ...envelope, data: { type, id: data["id"], ...vault, ...automation } }
+}
+
+const utf8 = new TextEncoder()
+
+export type WebhookHeaderBag =
+	| Headers
+	| Readonly<Record<string, string | ReadonlyArray<string> | undefined>>
+
+const isHeadersBag = (headers: WebhookHeaderBag): headers is Headers =>
+	"get" in headers && typeof headers.get === "function"
+
+const readHeader = (headers: WebhookHeaderBag, name: string): string | null => {
+	if (isHeadersBag(headers)) {
+		return headers.get(name)
+	}
+	const target = name.toLowerCase()
+	for (const [key, value] of Object.entries(headers)) {
+		if (key.toLowerCase() === target) {
+			if (typeof value === "string") {
+				return value
+			}
+			if (Array.isArray(value) && typeof value[0] === "string") {
+				return value[0]
+			}
+		}
+	}
+	return null
+}
+
+const decodeBase64 = (encoded: string): Uint8Array<ArrayBuffer> | null => {
+	try {
+		const binary = atob(encoded)
+		const out = new Uint8Array(new ArrayBuffer(binary.length))
+		for (let index = 0; index < binary.length; index++) {
+			out[index] = binary.charCodeAt(index)
+		}
+		return out
+	} catch {
+		return null
+	}
+}
+
+const decodeSecretKeyBytes = (secret: string): Uint8Array<ArrayBuffer> | null => {
+	const raw = secret.startsWith("whsec_") ? secret.slice("whsec_".length) : secret
+	if (raw.length === 0) {
+		return null
+	}
+	const bytes = decodeBase64(raw)
+	return bytes !== null && bytes.byteLength > 0 ? bytes : null
+}
+
+const signingBytes = (payload: string | Uint8Array, id: string, timestamp: string) => {
+	const prefix = utf8.encode(`${id}.${timestamp}.`)
+	const body = typeof payload === "string" ? utf8.encode(payload) : payload
+	const result = new Uint8Array(new ArrayBuffer(prefix.byteLength + body.byteLength))
+	result.set(prefix)
+	result.set(body, prefix.byteLength)
+	return result
+}
+
+export const signWebhookBody = async (
+	payload: string,
+	id: string,
+	timestamp: number,
+	secret: string,
+): Promise<Headers> => {
+	const bytes = decodeSecretKeyBytes(secret)
+	if (
+		bytes === null ||
+		!secret.startsWith("whsec_") ||
+		bytes.byteLength < 24 ||
+		bytes.byteLength > 64 ||
+		!Number.isSafeInteger(timestamp) ||
+		timestamp < 1 ||
+		!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u.test(id)
+	) {
+		throw new TypeError("Choose a valid Standard Webhooks key, delivery ID and timestamp.")
+	}
+	const key = await crypto.subtle.importKey(
+		"raw",
+		bytes,
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	)
+	const mac = await crypto.subtle.sign("HMAC", key, signingBytes(payload, id, String(timestamp)))
+	return new Headers({
+		"content-type": "application/json",
+		[STANDARD_WEBHOOK_HEADERS.id]: id,
+		[STANDARD_WEBHOOK_HEADERS.timestamp]: String(timestamp),
+		[STANDARD_WEBHOOK_HEADERS.signature]: "v1," + btoa(String.fromCharCode(...new Uint8Array(mac))),
+	})
+}
+
+export interface VerifyWebhookOptions {
+	readonly secret: string
+	readonly nowSeconds?: number
+	readonly toleranceSeconds?: number
+}
+
+export type WebhookJson =
+	| string
+	| number
+	| boolean
+	| null
+	| ReadonlyArray<WebhookJson>
+	| { readonly [key: string]: WebhookJson }
+
+/** The body of a delivery whose event type this SDK version knows. */
+export interface KnownWebhookEvent {
+	readonly type: "event"
+	readonly id: string
+	readonly created_at: string
+	readonly data: {
+		readonly type: WebhookEventType
+		readonly id: string
+		readonly vault_id?: string
+		readonly automation_id?: string
+	}
+}
+
+export interface UnknownWebhookEvent {
+	readonly type: "event"
+	readonly id: string
+	readonly created_at: string
+	readonly data: {
+		readonly type: string
+		readonly id: string
+		readonly [key: string]: WebhookJson
+	}
+}
+
+/** A known event, or one added to the API after this SDK version, returned with its `data` as sent. */
+export type WebhookEvent = KnownWebhookEvent | UnknownWebhookEvent
+
+export class WebhookVerificationError extends TaggedError("WebhookVerificationError")<{
+	readonly message: string
+	readonly cause?: unknown
+}> {}
+
+/**
+ * Verifies a Standard Webhooks HMAC-SHA256 signature (`v1,<base64>`) and checks
+ * timestamp freshness (5-minute replay window by default). Supports multiple
+ * space-separated signatures emitted during signing secret rotation grace periods.
+ */
+export const verifyWebhookSignature = async (
+	payload: string | Uint8Array,
+	headers: WebhookHeaderBag,
+	options: VerifyWebhookOptions,
+): Promise<boolean> => {
+	const webhookId = readHeader(headers, STANDARD_WEBHOOK_HEADERS.id)
+	const timestampRaw = readHeader(headers, STANDARD_WEBHOOK_HEADERS.timestamp)
+	const signatureHeader = readHeader(headers, STANDARD_WEBHOOK_HEADERS.signature)
+	if (
+		webhookId === null ||
+		webhookId.length === 0 ||
+		timestampRaw === null ||
+		signatureHeader === null
+	) {
+		return false
+	}
+	const timestampText = timestampRaw.trim()
+	if (!/^\d+$/u.test(timestampText)) {
+		return false
+	}
+	const timestampSeconds = Number(timestampText)
+	const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000)
+	const toleranceSeconds = options.toleranceSeconds ?? DEFAULT_WEBHOOK_TOLERANCE_SECONDS
+	if (
+		!Number.isFinite(timestampSeconds) ||
+		!Number.isFinite(nowSeconds) ||
+		!Number.isFinite(toleranceSeconds) ||
+		toleranceSeconds < 0 ||
+		Math.abs(nowSeconds - timestampSeconds) > toleranceSeconds
+	) {
+		return false
+	}
+	const keyBytes = decodeSecretKeyBytes(options.secret)
+	if (keyBytes === null) {
+		return false
+	}
+	const signedBytes = signingBytes(payload, webhookId, timestampText)
+	const cryptoKey = await crypto.subtle.importKey(
+		"raw",
+		keyBytes,
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["verify"],
+	)
+	for (const token of signatureHeader.trim().split(/\s+/u)) {
+		if (!token.startsWith("v1,")) {
+			continue
+		}
+		const candidate = decodeBase64(token.slice(3))
+		if (candidate === null) {
+			continue
+		}
+		const valid = await crypto.subtle.verify("HMAC", cryptoKey, candidate, signedBytes)
+		if (valid) {
+			return true
+		}
+	}
+	return false
+}
+
+/**
+ * Verifies the Standard Webhooks signature and replay window, then decodes the event.
+ * Event types this SDK version does not know are returned with their `data` as sent.
+ */
+export const unwrapWebhookEvent = async (
+	payload: string | Uint8Array,
+	headers: WebhookHeaderBag,
+	options: VerifyWebhookOptions,
+): Promise<WebhookEvent> => {
+	const valid = await verifyWebhookSignature(payload, headers, options)
+	if (!valid) {
+		throw new WebhookVerificationError({
+			message: "Invalid webhook signature or expired timestamp.",
+		})
+	}
+	try {
+		const text =
+			typeof payload === "string"
+				? payload
+				: new TextDecoder("utf-8", { fatal: true }).decode(payload)
+		const event = decodeEvent(JSON.parse(text))
+		if (event === undefined) {
+			throw new TypeError("The event does not match the webhook envelope.")
+		}
+		return event
+	} catch (error) {
+		throw new WebhookVerificationError({
+			message: "Malformed webhook event payload.",
+			cause: error,
+		})
+	}
+}

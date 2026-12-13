@@ -26,7 +26,6 @@ export CHECKFU_WEBHOOK_FILE=".checkfu/webhook.json"
 ```ts registration.ts
 import { link, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { WebhookId } from "@checkfu/sdk"
 import type Checkfu from "@checkfu/sdk"
 
 const eventTypes = ["session.status_idled", "automation_run.failed"] as const
@@ -34,7 +33,7 @@ const eventTypes = ["session.status_idled", "automation_run.failed"] as const
 export class RegistrationError extends Error {}
 
 type Registration = {
-	id: WebhookId
+	id: string
 	base_url: string
 	key: string
 	url: string
@@ -63,7 +62,7 @@ async function readRegistration(path: string): Promise<Registration | undefined>
 				"The webhook file does not identify a Checkfu deployment. Verify its origin before using the signing secret.",
 			)
 		}
-		return { ...stored, id: WebhookId.make(stored.id) }
+		return stored
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
 		throw error
@@ -97,7 +96,7 @@ export async function register(
 		)
 		try {
 			await saveRegistration(path, {
-				id: WebhookId.make(created.id),
+				id: created.id,
 				base_url: client.baseURL,
 				url,
 				key,

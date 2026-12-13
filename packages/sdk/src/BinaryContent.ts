@@ -3,6 +3,7 @@ import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { APIConnectionError, CheckfuConfigError } from "./Errors.ts"
+import { byteCount, contentRange, matchesRange, requestedRange } from "./ByteRanges.ts"
 import { cancelResponseBody, streamResponseBody } from "./Transport.ts"
 
 export interface DownloadLimits {
@@ -35,65 +36,6 @@ export const downloadByteLimit = (maxBytes: number | undefined, ceiling: number)
 	return Effect.succeed(Math.min(requested, ceiling))
 }
 
-const byteCount = (value: string | undefined): bigint | undefined =>
-	value !== undefined && /^\d+$/u.test(value) ? BigInt(value) : undefined
-
-const contentRange = (value: string | undefined) => {
-	const match = value === undefined ? null : /^bytes (\d+)-(\d+)\/(\d+|\*)$/iu.exec(value)
-	if (match === null) {
-		return undefined
-	}
-	const start = byteCount(match[1])
-	const end = byteCount(match[2])
-	const total = byteCount(match[3])
-	if (
-		start === undefined ||
-		end === undefined ||
-		end < start ||
-		(match[3] !== "*" && (total === undefined || end >= total))
-	) {
-		return undefined
-	}
-	return { start, end, total }
-}
-
-const requestedRange = (value: string | undefined) => {
-	const match = value === undefined ? null : /^bytes=(\d*)-(\d*)$/iu.exec(value.trim())
-	if (match === null) {
-		return undefined
-	}
-	const start = byteCount(match[1])
-	const end = byteCount(match[2])
-	if (start === undefined) {
-		return end === undefined ? undefined : { type: "suffix" as const, length: end }
-	}
-	return end !== undefined && end < start ? undefined : { type: "from" as const, start, end }
-}
-
-const matchesRange = (
-	requested: NonNullable<ReturnType<typeof requestedRange>>,
-	received: NonNullable<ReturnType<typeof contentRange>>,
-): boolean => {
-	const { start, end, total } = received
-	if (requested.type === "suffix") {
-		if (total === undefined) {
-			const length = end - start + 1n
-			return length === requested.length || (start === 0n && length < requested.length)
-		}
-		return (
-			end === total - 1n && start === (total > requested.length ? total - requested.length : 0n)
-		)
-	}
-	if (start !== requested.start) {
-		return false
-	}
-	if (total === undefined) {
-		return requested.end === undefined || end <= requested.end
-	}
-	const stop = requested.end === undefined || requested.end >= total ? total - 1n : requested.end
-	return end === stop
-}
-
 export const checkFileContentRange = (response: HttpClientResponse.HttpClientResponse) =>
 	Effect.gen(function* () {
 		const requested = requestedRange(response.request.headers["range"])
@@ -103,10 +45,12 @@ export const checkFileContentRange = (response: HttpClientResponse.HttpClientRes
 		const received = contentRange(response.headers["content-range"])
 		if (received === undefined || !matchesRange(requested, received)) {
 			yield* cancelResponseBody(response)
-			return yield* new APIConnectionError({
-				message: "File content has a Content-Range that does not match the requested byte range.",
-				transient: false,
-			})
+			return yield* Effect.fail(
+				new APIConnectionError({
+					message: "File content has a Content-Range that does not match the requested byte range.",
+					transient: false,
+				}),
+			)
 		}
 	})
 
@@ -124,18 +68,22 @@ export const collectBinaryContent = (
 		const range = interval === undefined ? undefined : interval.end - interval.start + 1n
 		if (length !== undefined && range !== undefined && length !== range) {
 			yield* cancelResponseBody(response)
-			return yield* new APIConnectionError({
-				message: `${label} has conflicting Content-Length and Content-Range headers.`,
-				transient: false,
-			})
+			return yield* Effect.fail(
+				new APIConnectionError({
+					message: `${label} has conflicting Content-Length and Content-Range headers.`,
+					transient: false,
+				}),
+			)
 		}
 		const expected = range ?? length
 		if (expected !== undefined && expected > BigInt(maxBytes)) {
 			yield* cancelResponseBody(response)
-			return yield* new APIConnectionError({
-				message: `${label} exceeds ${maxBytes} bytes.`,
-				transient: false,
-			})
+			return yield* Effect.fail(
+				new APIConnectionError({
+					message: `${label} exceeds ${maxBytes} bytes.`,
+					transient: false,
+				}),
+			)
 		}
 		const expectedBytes = expected === undefined ? undefined : Number(expected)
 		let bytes = new Uint8Array(0)
@@ -156,16 +104,20 @@ export const collectBinaryContent = (
 					}
 					const nextSize = size + chunk.byteLength
 					if (nextSize > maxBytes) {
-						return yield* new APIConnectionError({
-							message: `${label} exceeds ${maxBytes} bytes.`,
-							transient: false,
-						})
+						return yield* Effect.fail(
+							new APIConnectionError({
+								message: `${label} exceeds ${maxBytes} bytes.`,
+								transient: false,
+							}),
+						)
 					}
 					if (expectedBytes !== undefined && nextSize > expectedBytes) {
-						return yield* new APIConnectionError({
-							message: `${label} exceeds the expected ${expectedBytes} bytes.`,
-							transient: false,
-						})
+						return yield* Effect.fail(
+							new APIConnectionError({
+								message: `${label} exceeds the expected ${expectedBytes} bytes.`,
+								transient: false,
+							}),
+						)
 					}
 					if (nextSize > bytes.byteLength) {
 						const next = new Uint8Array(

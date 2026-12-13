@@ -7,7 +7,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { buffer } from "node:stream/consumers"
 import { promisify } from "node:util"
-import Checkfu, { CheckfuClient, secret } from "@checkfu/sdk"
+import Checkfu, { secret } from "@checkfu/sdk"
+import { CheckfuClient } from "@checkfu/sdk/effect"
 import { createFetchClient } from "@checkfu/sdk/fetch"
 import openapi from "@checkfu/sdk/openapi.json" with { type: "json" }
 import provenance from "@checkfu/sdk/provenance.json" with { type: "json" }

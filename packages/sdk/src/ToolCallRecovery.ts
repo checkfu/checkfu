@@ -1,6 +1,6 @@
 import type { Checkfu, JsonSessionEvent } from "./Checkfu.ts"
-import { isAPIStatusError } from "./Errors.ts"
-import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Schemas.ts"
+import { isAPIStatusError } from "./ErrorClasses.ts"
+import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
 
 export type ApplicationToolOutcome =
 	| { readonly status: "succeeded" | "failed"; readonly text: string }

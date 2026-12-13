@@ -383,7 +383,6 @@ import { EventEmitter } from "node:events"
 import { createServer, get, type IncomingMessage } from "node:http"
 import { text } from "node:stream/consumers"
 import Checkfu from "@checkfu/sdk"
-import * as Effect from "effect/Effect"
 import { relaySession } from "./tools.ts"
 
 const sessionId = "sess_1"
@@ -448,7 +447,7 @@ for (const disconnect of [false, true]) {
 	const client = { sessions: { events: { stream: async (_session, params, options) => {
 		assert.equal(params.after, undefined)
 		signal = options.signal
-		await Effect.runPromise(options.onOpen(200))
+		await options.onOpen(200)
 		return { async *[Symbol.asyncIterator]() {
 			try {
 				for (const seq of [7, 8]) {

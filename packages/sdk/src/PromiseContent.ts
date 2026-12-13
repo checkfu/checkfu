@@ -1,0 +1,468 @@
+// Hand-written Promise methods that move raw bytes (file uploads and downloads, artifact file content)
+// and receive webhooks. They sit beside the generated methods with the same retry, idempotency and
+// error behavior.
+import { contentRange, byteCount, matchesRange, requestedRange } from "./ByteRanges.ts"
+import { APIConnectionError, BadRequestError, CheckfuConfigError } from "./ErrorClasses.ts"
+import {
+	ArtifactsResource,
+	ArtifactsVersionsResource,
+	FilesResource,
+	WebhooksResource,
+} from "./generated/FetchBindings.ts"
+import { parseJsonAs } from "./JsonParse.ts"
+import { MAX_ARTIFACT_FILE_BYTES, MAX_FILE_BYTES } from "./Limits.ts"
+import { isArtifactPath } from "./PathSegment.ts"
+import { readOperation, responseOperation, snapshotRequestOptions } from "./PromiseRuntime.ts"
+import type { APIPromise, PromiseRequestOptions, PromiseSdkRuntime } from "./PromiseRuntime.ts"
+import {
+	forbidIdempotencyKey,
+	readBodyText,
+	resolveCallIdempotencyKey,
+	withKeyHeader,
+} from "./PromiseTransport.ts"
+import type { PreparedRequest, ReadContext, TransportRequestOptions } from "./PromiseTransport.ts"
+import type { EndpointJsonResult, PathParam } from "./Runtime.ts"
+import {
+	lookupHeader,
+	makeReadPacer,
+	mergeHeaderMaps,
+	snapshotHeaders,
+	validatePathSegment,
+} from "./TransportCore.ts"
+import {
+	inferContentType,
+	inferFilename,
+	missingFilename,
+	snapshotUploadBytes,
+} from "./UploadBody.ts"
+import type { UploadFileParams } from "./UploadBody.ts"
+import { unwrapWebhookEvent, verifyWebhookSignature } from "./WebhookSignature.ts"
+import type { WebhookEvent, WebhookHeaderBag } from "./WebhookSignature.ts"
+
+export interface DownloadLimits {
+	/** Maximum response bytes to buffer. The SDK's file limit still applies. */
+	readonly maxBytes?: number | undefined
+}
+
+const downloadByteLimit = (maxBytes: number | undefined, ceiling: number): number => {
+	const requested = maxBytes === undefined ? ceiling : maxBytes
+	if (!Number.isSafeInteger(requested) || requested < 0) {
+		throw new CheckfuConfigError({ message: "maxBytes must be a non-negative safe integer." })
+	}
+	return Math.min(requested, ceiling)
+}
+
+const cancelBody = (response: Response): void => {
+	if (response.body !== null && !response.bodyUsed) {
+		void response.body.cancel().catch(() => undefined)
+	}
+}
+
+const permanent = (message: string) => new APIConnectionError({ message, transient: false })
+
+/** Reads a binary body into memory, checking it against its declared length and `maxBytes`. */
+const collectBinaryContent = async (
+	response: Response,
+	maxBytes: number,
+	label: string,
+	{ signal }: ReadContext,
+): Promise<Uint8Array> => {
+	const { headers, status } = response
+	const coding = headers.get("content-encoding")?.trim().toLowerCase()
+	const identity = coding === undefined || coding === "identity"
+	const length = identity ? byteCount(headers.get("content-length") ?? undefined) : undefined
+	const interval =
+		identity && status === 206 ? contentRange(headers.get("content-range") ?? undefined) : undefined
+	const range = interval === undefined ? undefined : interval.end - interval.start + 1n
+	if (length !== undefined && range !== undefined && length !== range) {
+		cancelBody(response)
+		throw permanent(`${label} has conflicting Content-Length and Content-Range headers.`)
+	}
+	const expected = range ?? length
+	if (expected !== undefined && expected > BigInt(maxBytes)) {
+		cancelBody(response)
+		throw permanent(`${label} exceeds ${maxBytes} bytes.`)
+	}
+	const expectedBytes = expected === undefined ? undefined : Number(expected)
+	let bytes = new Uint8Array(0)
+	let size = 0
+	const body = response.body
+	if (body !== null) {
+		const reader = body.getReader()
+		const pace = makeReadPacer()
+		const onAbort = () => void reader.cancel().catch(() => undefined)
+		signal.addEventListener("abort", onAbort, { once: true })
+		try {
+			for (;;) {
+				await pace()
+				if (signal.aborted) {
+					throw signal.reason
+				}
+				const next = await reader.read()
+				if (next.done) {
+					break
+				}
+				const chunk = next.value
+				if (chunk.byteLength === 0) {
+					continue
+				}
+				const nextSize = size + chunk.byteLength
+				if (nextSize > maxBytes) {
+					throw permanent(`${label} exceeds ${maxBytes} bytes.`)
+				}
+				if (expectedBytes !== undefined && nextSize > expectedBytes) {
+					throw permanent(`${label} exceeds the expected ${expectedBytes} bytes.`)
+				}
+				if (nextSize > bytes.byteLength) {
+					const grown = new Uint8Array(Math.min(maxBytes, Math.max(nextSize, bytes.byteLength * 2)))
+					grown.set(bytes.subarray(0, size))
+					bytes = grown
+				}
+				bytes.set(chunk, size)
+				size = nextSize
+			}
+		} catch (error) {
+			void reader.cancel().catch(() => undefined)
+			throw error
+		} finally {
+			signal.removeEventListener("abort", onAbort)
+			reader.releaseLock()
+		}
+	}
+	if (expectedBytes !== undefined && size !== expectedBytes) {
+		throw new APIConnectionError({
+			message: `Expected ${expectedBytes} bytes of ${label.toLowerCase()} and received ${size}.`,
+			transient: true,
+		})
+	}
+	return size === bytes.byteLength ? bytes : bytes.slice(0, size)
+}
+
+const invalidRequest = (message: string) =>
+	new BadRequestError({ status: 400, errorType: "invalid_request_error", message })
+
+const pathSegment = (value: string | number, name: string): string => {
+	if (typeof value === "number" && !(Number.isSafeInteger(value) && value > 0)) {
+		throw invalidRequest(`Invalid ${name}: expected a positive integer.`)
+	}
+	const text = String(value)
+	const error = validatePathSegment(text, name)
+	if (error !== undefined) {
+		throw invalidRequest(error)
+	}
+	return encodeURIComponent(text)
+}
+
+const isFileContentStatus = (status: number): boolean =>
+	(status >= 200 && status < 300) || status === 304
+
+type FileId = PathParam<"files", "content", "file_id">
+
+export class Files extends FilesResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		super(runtime)
+		this.#runtime = runtime
+	}
+
+	/** Upload one file. Pass `idempotencyKey` to make retries safe. */
+	upload(
+		params: UploadFileParams,
+		rawOptions?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonResult<"files", "upload">> {
+		const runtime = this.#runtime
+		const options = snapshotRequestOptions(rawOptions)
+		return readOperation(
+			runtime,
+			async (): Promise<PreparedRequest> => {
+				const { body, expires_in_seconds } = params
+				const key = resolveCallIdempotencyKey(runtime.config, options)
+				const filename = params.filename ?? inferFilename(body)
+				if (filename === undefined) {
+					throw missingFilename()
+				}
+				const content_type = params.content_type ?? inferContentType(body)
+				const bytes = await snapshotUploadBytes(body)
+				return {
+					method: "POST",
+					path: "/v1/files",
+					query: [
+						["filename", filename],
+						...(content_type === undefined ? [] : [["content_type", content_type] as const]),
+						...(expires_in_seconds === undefined
+							? []
+							: [["expires_in_seconds", String(expires_in_seconds)] as const]),
+					],
+					body: bytes,
+					contentType: "application/octet-stream",
+					headers: withKeyHeader(options?.headers, key),
+					label: "checkfu.files.upload",
+					safety: key === undefined ? "pre-commit-only" : "idempotent",
+				}
+			},
+			options,
+			readUploadResult,
+		)
+	}
+
+	/** Download a file as a streamable `Response`. An unchanged response has status 304 and no body. */
+	content(fileId: FileId, rawOptions?: PromiseRequestOptions<never>): APIPromise<Response> {
+		const runtime = this.#runtime
+		const options = snapshotRequestOptions(rawOptions)
+		return responseOperation(
+			runtime,
+			() => this.#prepareContent(fileId, options, undefined),
+			options,
+			isFileContentStatus,
+			(response) => this.#checkContent(response, options),
+		)
+	}
+
+	/** Download a file as a streamable `Response`. */
+	readonly download = this.content.bind(this)
+
+	/** Download a file's bytes into memory, at most `maxBytes`. */
+	bytes(
+		fileId: FileId,
+		rawOptions?: PromiseRequestOptions<never> & DownloadLimits,
+	): APIPromise<Uint8Array> {
+		const runtime = this.#runtime
+		const options = snapshotRequestOptions(rawOptions)
+		const maxBytes = options?.maxBytes
+		return readOperation(
+			runtime,
+			() => this.#prepareContent(fileId, options, maxBytes),
+			options,
+			async (response, context) => {
+				this.#checkContent(response, options)
+				if (response.status === 304) {
+					cancelBody(response)
+					return new Uint8Array(0)
+				}
+				return collectBinaryContent(
+					response,
+					downloadByteLimit(maxBytes, MAX_FILE_BYTES),
+					"File content",
+					context,
+				)
+			},
+			isFileContentStatus,
+		)
+	}
+
+	#prepareContent(
+		fileId: FileId,
+		options: TransportRequestOptions<never> | undefined,
+		maxBytes: number | undefined,
+	): PreparedRequest {
+		forbidIdempotencyKey("files.content", options)
+		downloadByteLimit(maxBytes, MAX_FILE_BYTES)
+		return {
+			method: "GET",
+			path: `/v1/files/${pathSegment(fileId, "file_id")}/content`,
+			headers: snapshotHeaders(options?.headers),
+			label: "checkfu.files.content",
+			safety: "idempotent",
+		}
+	}
+
+	#checkContent(response: Response, options: TransportRequestOptions<never> | undefined): void {
+		const { status } = response
+		if (status === 304) {
+			return
+		}
+		if (status !== 200 && status !== 206) {
+			cancelBody(response)
+			throw new CheckfuConfigError({ message: "Unexpected file download response." })
+		}
+		const range = lookupHeader(
+			mergeHeaderMaps(this.#runtime.config.defaultHeaders, options?.headers),
+			"range",
+		)
+		const requested = requestedRange(typeof range === "string" ? range : undefined)
+		if (requested === undefined || status !== 206) {
+			return
+		}
+		const received = contentRange(response.headers.get("content-range") ?? undefined)
+		if (received === undefined || !matchesRange(requested, received)) {
+			cancelBody(response)
+			throw permanent(
+				"File content has a Content-Range that does not match the requested byte range.",
+			)
+		}
+	}
+}
+
+const readUploadResult = async (
+	response: Response,
+	{ signal }: ReadContext,
+): Promise<EndpointJsonResult<"files", "upload">> => {
+	const text = await readBodyText(response, signal)
+	try {
+		return parseJsonAs<EndpointJsonResult<"files", "upload">>(text)
+	} catch (error) {
+		throw new APIConnectionError({
+			message: `Response validation failed: the ${response.status} response body is not JSON.`,
+			cause: error,
+		})
+	}
+}
+
+type ArtifactId = PathParam<"artifacts", "getFileContent", "artifact_id">
+type ArtifactVersion = PathParam<"artifacts", "getFileContent", "version">
+interface ArtifactContentQuery {
+	/** Path of the file inside the version. */
+	readonly file: string
+}
+
+const prepareArtifactContent = (
+	artifactId: ArtifactId,
+	version: ArtifactVersion,
+	query: ArtifactContentQuery,
+	options: TransportRequestOptions<never> | undefined,
+): PreparedRequest => {
+	forbidIdempotencyKey("artifacts.versions.content", options)
+	if (!isArtifactPath(query.file)) {
+		throw invalidRequest(
+			"Invalid file: expected a relative path inside the version, such as docs/index.html.",
+		)
+	}
+	return {
+		method: "GET",
+		path: `/v1/artifacts/${pathSegment(artifactId, "artifact_id")}/versions/${pathSegment(version, "version")}/content`,
+		query: [["file", query.file]],
+		headers: snapshotHeaders(options?.headers),
+		label: "checkfu.artifacts.versions.content",
+		safety: "idempotent",
+	}
+}
+
+class ArtifactFileVersions extends ArtifactsVersionsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		super(runtime)
+		this.#runtime = runtime
+	}
+
+	/** Download one file in the specified immutable version as a streamable `Response`. */
+	content(
+		artifactId: ArtifactId,
+		version: ArtifactVersion,
+		query: ArtifactContentQuery,
+		rawOptions?: PromiseRequestOptions<never>,
+	): APIPromise<Response> {
+		const options = snapshotRequestOptions(rawOptions)
+		const file = { file: query.file }
+		return responseOperation(
+			this.#runtime,
+			() => prepareArtifactContent(artifactId, version, file, options),
+			options,
+			(status) => status >= 200 && status < 300,
+		)
+	}
+
+	/** Download the bytes of one file in the specified immutable version, at most `maxBytes`. */
+	bytes(
+		artifactId: ArtifactId,
+		version: ArtifactVersion,
+		query: ArtifactContentQuery,
+		rawOptions?: PromiseRequestOptions<never> & DownloadLimits,
+	): APIPromise<Uint8Array> {
+		const options = snapshotRequestOptions(rawOptions)
+		const file = { file: query.file }
+		const maxBytes = options?.maxBytes
+		return readOperation(
+			this.#runtime,
+			() => {
+				const request = prepareArtifactContent(artifactId, version, file, options)
+				downloadByteLimit(maxBytes, MAX_ARTIFACT_FILE_BYTES)
+				return request
+			},
+			options,
+			(response, context) =>
+				collectBinaryContent(
+					response,
+					downloadByteLimit(maxBytes, MAX_ARTIFACT_FILE_BYTES),
+					"Artifact file content",
+					context,
+				),
+		)
+	}
+}
+
+export class ArtifactsWithContent extends ArtifactsResource {
+	override readonly versions: ArtifactFileVersions
+
+	constructor(runtime: PromiseSdkRuntime) {
+		super(runtime)
+		this.versions = new ArtifactFileVersions(runtime)
+	}
+}
+
+export interface WebhookReceiveOptions {
+	/** Overrides the client's `webhookSecret` (or `CHECKFU_WEBHOOK_SECRET`). */
+	readonly secret?: string | undefined
+	readonly toleranceSeconds?: number | undefined
+	readonly nowSeconds?: number | undefined
+}
+
+export const missingWebhookSecret = () =>
+	new CheckfuConfigError({
+		message:
+			"Missing webhook signing secret. Pass { webhookSecret } to the client, export CHECKFU_WEBHOOK_SECRET, or pass { secret }.",
+	})
+
+/** The secret and replay window a delivery is checked with, or undefined when no secret is set. */
+export const resolveWebhookOptions = (
+	configured: string | undefined,
+	options: WebhookReceiveOptions | undefined,
+) => {
+	const secret = (options?.secret ?? configured)?.trim()
+	if (secret === undefined || secret.length === 0) {
+		return undefined
+	}
+	return {
+		secret,
+		...(options?.toleranceSeconds === undefined
+			? {}
+			: { toleranceSeconds: options.toleranceSeconds }),
+		...(options?.nowSeconds === undefined ? {} : { nowSeconds: options.nowSeconds }),
+	}
+}
+
+export class Webhooks extends WebhooksResource {
+	readonly #secret: string | undefined
+
+	constructor(runtime: PromiseSdkRuntime, secret: string | undefined) {
+		super(runtime)
+		this.#secret = secret
+	}
+
+	/** Checks the signature and replay window of a delivery's raw body. */
+	async verifySignature(
+		body: string | Uint8Array,
+		headers: WebhookHeaderBag,
+		options?: WebhookReceiveOptions,
+	): Promise<boolean> {
+		const resolved = resolveWebhookOptions(this.#secret, options)
+		if (resolved === undefined) {
+			throw missingWebhookSecret()
+		}
+		return verifyWebhookSignature(body, headers, resolved)
+	}
+
+	/** Verifies a delivery's raw body and returns the event, including types newer than this SDK. */
+	async unwrap(
+		body: string | Uint8Array,
+		headers: WebhookHeaderBag,
+		options?: WebhookReceiveOptions,
+	): Promise<WebhookEvent> {
+		const resolved = resolveWebhookOptions(this.#secret, options)
+		if (resolved === undefined) {
+			throw missingWebhookSecret()
+		}
+		return unwrapWebhookEvent(body, headers, resolved)
+	}
+}

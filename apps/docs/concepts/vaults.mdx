@@ -181,14 +181,14 @@ Checkfu runs the authorization code flow with PKCE, binds it to your dashboard s
 ## Use a Vault in a Session
 
 ```ts
-import Checkfu, { VaultId } from "@checkfu/sdk"
+import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
 const session = await client.sessions.create({
 	agent: agentId,
 	environment_id: environmentId,
-	vault_ids: [VaultId.make(vault.id)],
+	vault_ids: [vault.id],
 })
 ```
 
@@ -211,7 +211,7 @@ const vault = await client.vaults.create({
 const session = await client.sessions.create({
 	agent: agentId,
 	environment_id: environmentId,
-	vault_ids: [VaultId.make(vault.id)],
+	vault_ids: [vault.id],
 })
 
 const theirs = await client.sessions.list({ vault_id: VaultId.make(vault.id) })

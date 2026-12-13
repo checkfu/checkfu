@@ -53,13 +53,13 @@ To give an agent an existing Artifact, mount it when you create the Session. It 
 A "type" is just another Artifact whose files act as a base layer so child Artifacts only need to provide content. The repository ships starter types in [`packages/domain/src/Artifact/types`](https://github.com/checkfu/checkfu/tree/main/packages/domain/src/Artifact/types). Upload a type once from its directory, then create Artifacts from it with `made_from`:
 
 ```ts
-import Checkfu, { ArtifactId } from "@checkfu/sdk"
+import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
 await client.artifacts.create({
 	name: "Release notes",
-	made_from: { artifact_id: ArtifactId.make(documentType.id), version: documentType.version },
+	made_from: { artifact_id: documentType.id, version: documentType.version },
 	files: [{ path: "content.md", content: "# Release notes\n\n- Faster uploads" }],
 })
 ```

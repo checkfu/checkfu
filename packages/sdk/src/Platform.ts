@@ -1,33 +1,57 @@
-import * as Option from "effect/Option"
-import * as Schema from "effect/Schema"
 import { VERSION } from "./generated/Version.ts"
+import { isJsonObject } from "./JsonParse.ts"
+import type { JsonValue } from "./JsonParse.ts"
 
-const OptionalString = Schema.optional(Schema.String)
+interface RuntimeGlobals {
+	readonly Bun?: { readonly version?: string | undefined } | undefined
+	readonly Deno?:
+		| {
+				readonly version?: { readonly deno?: string | undefined } | undefined
+				readonly build?: { readonly os?: string | undefined; readonly arch?: string | undefined }
+		  }
+		| undefined
+	readonly process?:
+		| {
+				readonly platform?: string | undefined
+				readonly arch?: string | undefined
+				readonly versions?: { readonly node?: string | undefined } | undefined
+		  }
+		| undefined
+	readonly navigator?: { readonly userAgent?: string | undefined } | undefined
+	readonly window?: unknown
+	readonly document?: unknown
+}
 
-const RuntimeGlobals = Schema.Struct({
-	Bun: Schema.optional(Schema.Struct({ version: OptionalString })),
-	Deno: Schema.optional(
-		Schema.Struct({
-			version: Schema.optional(Schema.Struct({ deno: OptionalString })),
-			build: Schema.optional(Schema.Struct({ os: OptionalString, arch: OptionalString })),
-		}),
-	),
-	process: Schema.optional(
-		Schema.Struct({
-			platform: OptionalString,
-			arch: OptionalString,
-			versions: Schema.optional(Schema.Struct({ node: OptionalString })),
-		}),
-	),
-	navigator: Schema.optional(Schema.Struct({ userAgent: OptionalString })),
-	window: Schema.optional(Schema.Unknown),
-	document: Schema.optional(Schema.Unknown),
-})
+// Reads a string at a path through the globals, such as Deno.version.deno.
+const text = (value: unknown, ...path: ReadonlyArray<string>): string | undefined => {
+	let found: JsonValue | undefined = isJsonObject(value) ? value : undefined
+	for (const key of path) {
+		found = isJsonObject(found) ? found[key] : undefined
+	}
+	return typeof found === "string" ? found : undefined
+}
 
-type RuntimeGlobals = typeof RuntimeGlobals.Type
-
-const readGlobals = (): RuntimeGlobals =>
-	Option.getOrElse(Schema.decodeOption(RuntimeGlobals)(globalThis), () => ({}))
+const readGlobals = (): RuntimeGlobals => {
+	const globals: unknown = globalThis
+	return {
+		Bun: { version: text(globals, "Bun", "version") },
+		Deno: {
+			version: { deno: text(globals, "Deno", "version", "deno") },
+			build: {
+				os: text(globals, "Deno", "build", "os"),
+				arch: text(globals, "Deno", "build", "arch"),
+			},
+		},
+		process: {
+			platform: text(globals, "process", "platform"),
+			arch: text(globals, "process", "arch"),
+			versions: { node: text(globals, "process", "versions", "node") },
+		},
+		navigator: { userAgent: text(globals, "navigator", "userAgent") },
+		window: isJsonObject(globals) ? globals["window"] : undefined,
+		document: isJsonObject(globals) ? globals["document"] : undefined,
+	}
+}
 
 const isBrowserGlobals = (globals: RuntimeGlobals): boolean =>
 	globals.window !== undefined && globals.document !== undefined

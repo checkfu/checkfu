@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
-import Checkfu, { CheckfuClient } from "@checkfu/sdk"
+import Checkfu from "@checkfu/sdk"
+import { CheckfuClient } from "@checkfu/sdk/effect"
 import * as Effect from "effect/Effect"
 
 const baseUrl = "https://downloads.example.test"

@@ -4,7 +4,8 @@ import { createReadStream } from "node:fs"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import Checkfu, { CheckfuClient, toFile } from "@checkfu/sdk"
+import Checkfu, { toFile } from "@checkfu/sdk"
+import { CheckfuClient } from "@checkfu/sdk/effect"
 import * as Effect from "effect/Effect"
 
 const [baseUrl, apiKey] = process.argv.slice(2)

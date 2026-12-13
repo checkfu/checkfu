@@ -10,7 +10,7 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { AutomationResource, AutomationRunQueued, CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
-import { Data, Redacted, Schema } from "effect"
+import { Data, Schema } from "effect"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { stringify } from "yaml"
 import { creationRecipes } from "../../../app/src/pages/AutomationWorkflowRecipes.ts"
@@ -374,7 +374,7 @@ const scopedCredentials = async (sdk: Checkfu) => {
 			type: "static_secret",
 			scope: { match: "exact", targets: [tracker] },
 			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-			token: Redacted.make(token),
+			token: Checkfu.secret(token),
 		},
 	})
 	return { vlt_recipe: vault.id, vcrd_recipe: credential.id }
@@ -642,7 +642,7 @@ const recipeTest = async (
 			sdk.providerCredentials.create({
 				provider: "typesafe",
 				display_name: "Recipe judgment fixture",
-				key: Redacted.make("recipe-judgment-fixture"),
+				key: Checkfu.secret("recipe-judgment-fixture"),
 			}),
 			sdk.agents.create({ name: "Observed Agent", harness, model: productModels[harness] }),
 			sdk.memoryStores.create({ name: "Lessons" }),

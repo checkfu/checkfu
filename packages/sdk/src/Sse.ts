@@ -461,7 +461,7 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 						loopState.pendingDelayMs = delayMs
 						return Stream.empty
 					}
-					return yield* mapSseError(rawErr, lastResponse?.headers)
+					return yield* Effect.fail(mapSseError(rawErr, lastResponse?.headers))
 				}
 
 				const response = outcome.success
@@ -489,17 +489,19 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 						loopState.pendingDelayMs = delayMs
 						return Stream.empty
 					}
-					return yield* yield* decodeHttpErrorBody(response, errorBodyTimeoutMs)
+					return yield* Effect.fail(yield* decodeHttpErrorBody(response, errorBodyTimeoutMs))
 				}
 
 				const contentType =
 					(response.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase() ?? ""
 				if (contentType !== "text/event-stream") {
 					yield* cancelResponseBody(response)
-					return yield* new APIConnectionError({
-						message: `Expected text/event-stream response, got "${contentType || "missing"}".`,
-						transient: false,
-					})
+					return yield* Effect.fail(
+						new APIConnectionError({
+							message: `Expected text/event-stream response, got "${contentType || "missing"}".`,
+							transient: false,
+						}),
+					)
 				}
 
 				unclaimedBody = response
@@ -687,7 +689,7 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 									loopState.noProgressCloses = 0
 								}
 								if (!(loopState.attempt < maxReconnects)) {
-									return yield* mapSseError(streamError, response.headers)
+									return yield* Effect.fail(mapSseError(streamError, response.headers))
 								}
 								const delayMs = retryDisconnectDelayMs(
 									baseDelayMs,
@@ -698,7 +700,7 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 								loopState.pendingDelayMs = delayMs
 								return Stream.empty
 							}
-							return yield* mapSseError(streamError, response.headers)
+							return yield* Effect.fail(mapSseError(streamError, response.headers))
 						}
 
 						if (progressed) {
@@ -712,10 +714,12 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 							loopState.pendingDelayMs = Math.max(loopState.retryDelayMs ?? 0, minIdleDelayMs)
 						} else {
 							if (!(loopState.attempt < maxReconnects)) {
-								return yield* new APIConnectionError({
-									message:
-										"The event stream closed without progress and exhausted its reconnect attempts.",
-								})
+								return yield* Effect.fail(
+									new APIConnectionError({
+										message:
+											"The event stream closed without progress and exhausted its reconnect attempts.",
+									}),
+								)
 							}
 							loopState.attempt += 1
 							const streak = loopState.noProgressCloses
@@ -804,11 +808,13 @@ export function streamSessionEvents(
 				),
 			)
 			if (after !== undefined && (!Number.isInteger(after) || after < 0)) {
-				return yield* new BadRequestError({
-					status: 400,
-					errorType: "invalid_request_error",
-					message: "after must be a non-negative integer.",
-				})
+				return yield* Effect.fail(
+					new BadRequestError({
+						status: 400,
+						errorType: "invalid_request_error",
+						message: "after must be a non-negative integer.",
+					}),
+				)
 			}
 			const effectiveInitialHeaders = mergeHeaderMaps(baseHeaders, options?.headers)
 			const rawHeaderLastEventId = lookupHeader(effectiveInitialHeaders, "last-event-id")

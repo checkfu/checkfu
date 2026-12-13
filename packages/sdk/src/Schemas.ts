@@ -4,6 +4,7 @@ import { InboundBindingType } from "./InboundSources.ts"
 import * as Struct from "effect/Struct"
 import * as Tuple from "effect/Tuple"
 import { secretText } from "./Secret.ts"
+import { WEBHOOK_EVENT_TYPES } from "./WebhookEventTypes.ts"
 import {
 	MAX_IDENTIFIER_LENGTH,
 	NonNegativeInt,
@@ -71,7 +72,6 @@ export const MAX_AGENT_DESCRIPTION_LENGTH = 2048
 export const MAX_ENVIRONMENT_NAME_LENGTH = 256
 export const MAX_ENVIRONMENT_DESCRIPTION_LENGTH = 1024
 
-export const MAX_AUTOMATION_ID_LENGTH = 128
 export const MAX_AUTOMATION_NAME_LENGTH = 256
 export const MAX_AUTOMATION_DESCRIPTION_LENGTH = 2048
 export const MAX_CRON_EXPRESSION_LENGTH = 256
@@ -1024,7 +1024,7 @@ export const CancelledEventIds = Schema.Array(Schema.String).annotate({
 })
 
 export const MAX_DENY_MESSAGE_LENGTH = DENY_MESSAGE_LENGTH_LIMIT
-export const MAX_CUSTOM_TOOL_RESULT_LENGTH = 16_384
+export { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "./Limits.ts"
 
 export const EvaluatedPermission = Schema.Literals(["allow", "ask"])
 export type EvaluatedPermission = typeof EvaluatedPermission.Type
@@ -2090,9 +2090,13 @@ import {
 	MAX_DENY_MESSAGE_LENGTH as DENY_MESSAGE_LENGTH_LIMIT,
 	MAX_WORKSPACE_RUNNING_SESSIONS,
 	WORKSPACE_REQUESTS_PER_MINUTE,
+	MAX_AUTOMATION_ID_LENGTH,
+	MAX_WORKSPACE_ID_LENGTH,
 } from "./Limits.ts"
 
 export {
+	MAX_AUTOMATION_ID_LENGTH,
+	MAX_WORKSPACE_ID_LENGTH,
 	MAX_AGENT_SYSTEM_LENGTH,
 	MAX_ARTIFACT_CONTENT_TYPE_LENGTH,
 	MAX_ARTIFACT_FILES,
@@ -2267,57 +2271,7 @@ export const WebhookDescription = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_WEBHOOK_DESCRIPTION_LENGTH),
 )
 
-const PROJECT_WEBHOOK_EVENT_TYPES = [
-	"agent.created",
-	"agent.updated",
-	"agent.archived",
-	"environment.created",
-	"environment.updated",
-	"environment.archived",
-	"environment.deleted",
-	"session.status_run_started",
-	"session.status_idled",
-	"session.status_terminated",
-	"session.outputs_recorded",
-	"automation.created",
-	"automation.updated",
-	"automation.paused",
-	"automation.unpaused",
-	"automation.archived",
-	"automation_run.started",
-	"automation_run.succeeded",
-	"automation_run.failed",
-	"automation_run.skipped",
-	"automation_run.waiting",
-	"automation_run.cancelled",
-	"artifact.created",
-	"artifact.version_added",
-	"artifact.deleted",
-	"vault.created",
-	"vault.archived",
-	"vault.deleted",
-	"vault_credential.created",
-	"vault_credential.archived",
-	"vault_credential.deleted",
-	"vault_credential.reconnect_required",
-	"memory_store.created",
-	"memory_store.archived",
-	"memory_store.deleted",
-	"file.created",
-	"file.deleted",
-] as const
-
-export const WEBHOOK_EVENT_TYPES = [
-	...PROJECT_WEBHOOK_EVENT_TYPES,
-	"workspace.created",
-	"workspace.archived",
-	"workspace.erased",
-	"api_key.created",
-	"api_key.archived",
-	"budget.threshold_reached",
-	"budget.exceeded",
-	"webhook.test",
-] as const
+export { WEBHOOK_EVENT_TYPES }
 
 export const WebhookEventType = Schema.Literals(WEBHOOK_EVENT_TYPES)
 export type WebhookEventType = typeof WebhookEventType.Type
@@ -3169,7 +3123,6 @@ export const InboundSetup = Schema.Struct({
 export type InboundSetup = typeof InboundSetup.Type
 
 export const WORKSPACE_HEADER = "x-checkfu-workspace"
-export const MAX_WORKSPACE_ID_LENGTH = 128
 export const MAX_WORKSPACE_NAME_LENGTH = 256
 export const MAX_WORKSPACE_DESCRIPTION_LENGTH = 1024
 

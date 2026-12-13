@@ -1,49 +1,62 @@
-import * as Cause from "effect/Cause"
-import * as DateTime from "effect/DateTime"
-import * as Deferred from "effect/Deferred"
-import * as Effect from "effect/Effect"
-import * as Exit from "effect/Exit"
-import * as Fiber from "effect/Fiber"
-import * as HttpClientResponse from "effect/http/HttpClientResponse"
-import type * as ManagedRuntime from "effect/ManagedRuntime"
-import * as Option from "effect/Option"
-import * as Predicate from "effect/Predicate"
-
-import * as Queue from "effect/Queue"
-import type * as Schema from "effect/Schema"
-import * as Stream from "effect/Stream"
-import { asIsoDateTimes, bytesAsIsoDateTimes } from "./Boundary.ts"
 import {
 	APIConnectionError,
 	APIUserAbortError,
+	BadRequestError,
 	CheckfuError,
 	PaginationCursorCycleError,
-	isCheckfuError,
-} from "./Errors.ts"
-import type { CheckfuConfigError, CheckfuSdkError } from "./Errors.ts"
-import { snapshotRequestOptions } from "./Runtime.ts"
+} from "./ErrorClasses.ts"
+import { RESPONSE_DEFAULTS } from "./generated/ResponseDefaults.ts"
+import { isJsonObject, jsonAs, parseJson } from "./JsonParse.ts"
+import type { JsonObject, JsonValue } from "./JsonParse.ts"
+import { applyDefaults } from "./ResponseDefaults.ts"
+import { revealSecret } from "./SecretValue.ts"
+import { streamSessionEvents } from "./SseStream.ts"
+import type { SseStreamOptions, StreamSessionEventsParams } from "./SseStream.ts"
+import { durationMillis } from "./TimeoutInput.ts"
+import {
+	abortedError,
+	forbidIdempotencyKey,
+	INVALID_TIMEOUT,
+	linkSignals,
+	readBodyText,
+	readBoundedText,
+	resolveCallIdempotencyKey,
+	resolveRequiredIdempotencyKey,
+	sendRequest,
+	withKeyHeader,
+} from "./PromiseTransport.ts"
 import type {
-	PageEnvelope,
-	EffectSdkRuntime,
-	IsoDateTimes,
-	RequestOptions,
-	AnySessionEventsStreamOptions,
-	SessionEventsStreamOptions,
-	WithResponse,
-} from "./Runtime.ts"
-import { snapshotSessionStreamOptions } from "./Sse.ts"
+	PreparedRequest,
+	PromiseRequestOptions,
+	TransportRequestOptions,
+	PromiseSdkRuntime,
+	ResponseReader,
+	SentResponse,
+} from "./PromiseTransport.ts"
+import { snapshotHeaders, validatePathSegment } from "./TransportCore.ts"
+import type { HeaderMap, RetrySafety } from "./TransportCore.ts"
 
-export interface PromiseRequestOptions<Key extends string = string> extends RequestOptions<Key> {
+export type { PromiseRequestOptions, PromiseSdkRuntime }
+
+/** Options for a session event stream. */
+export interface PromiseStreamOptions extends SseStreamOptions {
+	readonly allowUnknownEventTypes?: false | undefined
 	readonly signal?: AbortSignal | undefined
+	/** Called once when the stream first opens, before any event is read. */
+	readonly onOpen?:
+		| ((status: 200 | 204, response: Response) => void | PromiseLike<void>)
+		| undefined
 }
 
-export interface PromiseStreamOptions extends SessionEventsStreamOptions {
-	readonly signal?: AbortSignal | undefined
+type StreamOptionsSnapshot = Omit<PromiseStreamOptions, "allowUnknownEventTypes"> & {
+	readonly allowUnknownEventTypes?: boolean | undefined
 }
 
-export type AnyPromiseStreamOptions = AnySessionEventsStreamOptions & {
-	readonly signal?: AbortSignal | undefined
-}
+export type AnyPromiseStreamOptions =
+	| PromiseStreamOptions
+	| (Omit<PromiseStreamOptions, "allowUnknownEventTypes"> & {
+			readonly allowUnknownEventTypes: true
+	  })
 
 export interface PromiseWithResponse<T> {
 	readonly data: T
@@ -54,22 +67,12 @@ export interface PromiseWithResponse<T> {
 	readonly requestId: string | undefined
 }
 
-export interface PromiseSdkRuntime {
-	readonly runExit: <A>(
-		effect: (runtime: EffectSdkRuntime) => Effect.Effect<A, CheckfuSdkError>,
-		signal?: AbortSignal,
-	) => Promise<Exit.Exit<A, CheckfuSdkError | CheckfuConfigError>>
-	readonly runPromise: <A>(effect: Effect.Effect<A>) => Promise<A>
-	readonly runPromiseExit: <A, E>(
-		effect: Effect.Effect<A, E>,
-	) => Promise<Exit.Exit<A, E | CheckfuConfigError>>
-	readonly runFork: <A, E>(
-		effect: (runtime: EffectSdkRuntime) => Effect.Effect<A, E>,
-	) => Fiber.Fiber<A, E | CheckfuConfigError>
-	readonly dispose: () => Promise<void>
+export interface PageEnvelope<Item> {
+	readonly data: ReadonlyArray<Item>
+	readonly next_page: string | null
+	readonly prev_page?: string | null
 }
 
-const runtimeDisposal = new WeakMap<PromiseSdkRuntime, AbortSignal>()
 const streamDisposal = new WeakMap<AbortController, AbortSignal>()
 interface StreamOpening {
 	owner?: symbol
@@ -83,114 +86,8 @@ const streamResponses = new WeakMap<
 >()
 const awaitedStreamOwner = Symbol()
 
-export const makePromiseSdkRuntime = <R>(
-	managed: ManagedRuntime.ManagedRuntime<R, CheckfuConfigError>,
-	getEffectRuntime: Effect.Effect<EffectSdkRuntime, never, R>,
-): PromiseSdkRuntime => {
-	const lifecycle = new AbortController()
-	const runtime: PromiseSdkRuntime = {
-		runExit: (effect, signal) =>
-			managed.runPromiseExit(
-				Effect.flatMap(getEffectRuntime, effect),
-				signal === undefined ? undefined : { signal },
-			),
-		runPromise: (effect) => managed.runPromise(effect),
-		runPromiseExit: (effect) => managed.runPromiseExit(effect),
-		runFork: (effect) => managed.runFork(Effect.flatMap(getEffectRuntime, effect)),
-		dispose: () => {
-			lifecycle.abort()
-			return managed.dispose()
-		},
-	}
-	runtimeDisposal.set(runtime, lifecycle.signal)
-	return runtime
-}
-
-const normalizeDatesToJson = (value: unknown): Schema.Json => {
-	if (DateTime.isDateTime(value)) {
-		return DateTime.formatIso(value)
-	}
-	if (
-		value === null ||
-		typeof value === "string" ||
-		typeof value === "number" ||
-		typeof value === "boolean"
-	) {
-		return value
-	}
-	if (Array.isArray(value)) {
-		return value.map(normalizeDatesToJson)
-	}
-	if (typeof value === "object") {
-		const entries: Array<readonly [string, Schema.Json]> = []
-		for (const [key, entry] of Object.entries(value)) {
-			if (entry !== undefined) {
-				entries.push([key, normalizeDatesToJson(entry)])
-			}
-		}
-		return Object.fromEntries(entries)
-	}
-	return null
-}
-
-export const toIsoJson = <T>(value: T): IsoDateTimes<T> => {
-	if (value === undefined) {
-		return asIsoDateTimes<T>(undefined)
-	}
-	// Byte results (files.bytes) pass through untouched: walking a typed array's indices
-	// would turn the bytes into a plain object.
-	if (ArrayBuffer.isView(value)) {
-		return bytesAsIsoDateTimes<T>(value)
-	}
-	return asIsoDateTimes<T>(normalizeDatesToJson(value))
-}
-
 export const isSignalAborted = (signal: AbortSignal | undefined): boolean =>
 	signal?.aborted === true
-
-export const toEffectRequestOptions = <Key extends string>(
-	options: PromiseRequestOptions<Key> | undefined,
-): RequestOptions<Key> | undefined => {
-	if (options === undefined) {
-		return undefined
-	}
-	const { headers, timeout, maxRetries, idempotencyKey } = options
-	return snapshotRequestOptions({ headers, timeout, maxRetries, idempotencyKey })
-}
-
-const toWebResponse = async <A>(
-	runtime: PromiseSdkRuntime,
-	res: WithResponse<A>,
-	jsonData: unknown,
-): Promise<Response> => {
-	const web = HttpClientResponse.toWeb(res.response)
-	if (Option.isSome(web) && !web.value.bodyUsed) {
-		return web.value
-	}
-	const headers = Option.isSome(web) ? new Headers(web.value.headers) : toHeaders(res.headers)
-	const statusText = Option.isSome(web) ? web.value.statusText : ""
-	if (res.status === 204 || res.status === 205 || res.status === 304) {
-		return new Response(null, { status: res.status, statusText, headers })
-	}
-	headers.delete("content-encoding")
-	headers.delete("content-length")
-	if (Predicate.isUint8Array(jsonData)) {
-		return new Response(new Uint8Array(jsonData), { status: res.status, statusText, headers })
-	}
-	const rawBytes = await runtime.runPromise(Effect.option(res.response.arrayBuffer))
-	if (Option.isSome(rawBytes)) {
-		return new Response(rawBytes.value.slice(0), {
-			status: res.status,
-			statusText,
-			headers,
-		})
-	}
-	return new Response(JSON.stringify(jsonData), {
-		status: res.status,
-		statusText,
-		headers,
-	})
-}
 
 const toHeaders = (headers: Readonly<Record<string, string>>): Headers => {
 	const out = new Headers()
@@ -198,27 +95,6 @@ const toHeaders = (headers: Readonly<Record<string, string>>): Headers => {
 		out.set(key, value)
 	}
 	return out
-}
-
-export const unwrapPromiseExit = <A>(exit: Exit.Exit<A, CheckfuSdkError>, aborted: boolean): A => {
-	if (Exit.isSuccess(exit)) {
-		return exit.value
-	}
-	if (aborted || Cause.hasInterruptsOnly(exit.cause)) {
-		throw new APIUserAbortError({ message: "Request was aborted." })
-	}
-	const maybeError = Cause.findErrorOption(exit.cause)
-	if (Option.isSome(maybeError)) {
-		throw maybeError.value
-	}
-	const squashed = Cause.squash(exit.cause)
-	if (isCheckfuError(squashed)) {
-		throw squashed
-	}
-	if (squashed instanceof Error) {
-		throw squashed
-	}
-	throw new APIConnectionError({ message: String(squashed), cause: squashed })
 }
 
 export interface LazyPromiseResponse<T> {
@@ -719,41 +595,449 @@ export class EventStreamPromise<T> implements Promise<EventStream<T>>, AsyncIter
 	}
 }
 
-export const executeUnaryPromise = <A, Key extends string = never>(
+const settle = <T>(step: Promise<T>): Promise<void> =>
+	step.then(
+		() => undefined,
+		() => undefined,
+	)
+
+const isBytes = <T>(value: T): value is T & Uint8Array =>
+	Object.prototype.toString.call(value) === "[object Uint8Array]"
+
+// An Effect Redacted value prints as "<redacted>", so sending one would send that text instead.
+const isEffectRedacted = (value: unknown): boolean =>
+	typeof value === "object" && value !== null && "~effect/Redacted" in value
+
+/** JSON text for a request body; a `secret()` value is sent as the string it wraps. */
+export const encodeJsonBody = (body: unknown): Uint8Array<ArrayBuffer> => {
+	// Where each object sits in the body, so a refusal can name the field. The root holder has none.
+	const paths = new WeakMap<object, ReadonlyArray<string | number>>()
+	return new TextEncoder().encode(
+		JSON.stringify(body, function (this: unknown, key: string, value: unknown) {
+			const holder = typeof this === "object" && this !== null ? this : undefined
+			// The value before its toJSON ran: a secret's toJSON hides the value it wraps.
+			const descriptor =
+				holder === undefined ? undefined : Object.getOwnPropertyDescriptor(holder, key)
+			const original: unknown = descriptor === undefined ? value : descriptor.value
+			const parent = holder === undefined ? undefined : paths.get(holder)
+			const path =
+				parent === undefined ? [] : [...parent, Array.isArray(holder) ? Number(key) : key]
+			if (isEffectRedacted(original)) {
+				throw invalidRequest(
+					`Invalid request body: Expected a string or secret(value) from @checkfu/sdk\n  at ${path.map((part) => `[${JSON.stringify(part)}]`).join("")}`,
+				)
+			}
+			const sent = revealSecret(original) ?? value
+			if (typeof sent === "object" && sent !== null) {
+				paths.set(sent, path)
+			}
+			return sent
+		}),
+	)
+}
+
+const withoutKey = (body: JsonObject, key: string): JsonObject => {
+	const { [key]: _omitted, ...rest } = body
+	return rest
+}
+
+/** Request options frozen at call time; a timeout is milliseconds, null, or marked invalid. */
+export type RequestOptionsSnapshot<Options extends PromiseRequestOptions> = Omit<
+	Options,
+	"timeout"
+> & { readonly timeout?: number | null | typeof INVALID_TIMEOUT | undefined }
+
+/** Request options as given at call time, so later edits to the caller's objects change nothing. */
+export const snapshotRequestOptions = <Options extends PromiseRequestOptions>(
+	options: Options | undefined,
+): RequestOptionsSnapshot<Options> | undefined => {
+	if (options === undefined) {
+		return undefined
+	}
+	const { timeout } = options
+	const frozenTimeout =
+		timeout === undefined || timeout === null || typeof timeout === "number"
+			? timeout
+			: (durationMillis(timeout) ?? INVALID_TIMEOUT)
+	return {
+		...options,
+		headers: snapshotHeaders(options.headers),
+		idempotencyKey: options.idempotencyKey,
+		maxRetries: options.maxRetries,
+		signal: options.signal,
+		timeout: frozenTimeout,
+	}
+}
+
+const invalidRequest = (message: string) =>
+	new BadRequestError({ status: 400, errorType: "invalid_request_error", message })
+
+/** The operation a generated resource method calls. */
+export interface OperationSpec {
+	readonly id: string
+	readonly method: string
+	/** Path template such as `/v1/agents/{agent_id}`. */
+	readonly path: string
+	readonly safety: "idempotent" | "pre-commit-only" | "idempotency-key-gated"
+	/** Whether the operation takes an idempotency key; absent means it refuses one. */
+	readonly key?: "optional" | "required" | undefined
+	/** Query parameter names, in the order they are sent. */
+	readonly query?: ReadonlyArray<string> | undefined
+}
+
+type QueryScalar = string | number | boolean
+
+/** A query parameter value: a scalar, or a list sent as repeated parameters. */
+export type QueryValue = QueryScalar | null | ReadonlyArray<QueryScalar>
+
+/** Query parameters by name. */
+export type QueryInput = { readonly [name: string]: QueryValue | undefined }
+
+const isQueryList = (value: QueryValue | undefined): value is ReadonlyArray<QueryScalar> =>
+	Array.isArray(value)
+
+export interface OperationInput {
+	readonly path?: Readonly<Record<string, string | number>> | undefined
+	readonly query?: QueryInput | undefined
+	readonly body?: unknown
+	/** A body field that names the path instead, left out of the body sent. */
+	readonly omit?: string | undefined
+}
+
+const queryPairs = (
+	names: ReadonlyArray<string> | undefined,
+	query: QueryInput | undefined,
+): ReadonlyArray<readonly [string, string]> => {
+	if (names === undefined || query === undefined) {
+		return []
+	}
+	return names.flatMap((name) => {
+		const value = query[name]
+		if (value === undefined || value === null) {
+			return []
+		}
+		return (isQueryList(value) ? value : [value]).map((item) => [name, String(item)] as const)
+	})
+}
+
+const expandPath = (
+	template: string,
+	values: Readonly<Record<string, string | number>> | undefined,
+): string =>
+	template.replaceAll(/\{([^{}]+)\}/gu, (_, name: string) => {
+		const value = values?.[name]
+		if (typeof value === "number") {
+			if (!(Number.isSafeInteger(value) && value > 0)) {
+				throw invalidRequest(`Invalid ${name}: expected a positive integer.`)
+			}
+			return String(value)
+		}
+		if (typeof value !== "string") {
+			throw invalidRequest(`Invalid path parameters: missing ${name}.`)
+		}
+		const error = validatePathSegment(value, name)
+		if (error !== undefined) {
+			throw invalidRequest(error)
+		}
+		return encodeURIComponent(value)
+	})
+
+interface JsonRead {
+	readonly value: JsonValue | undefined
+	readonly text: string
+}
+
+const readJsonText: ResponseReader<JsonRead> = async (response, { signal }) => {
+	if (response.status === 204 || response.status === 205) {
+		return { value: undefined, text: "" }
+	}
+	const text = await readBodyText(response, signal)
+	try {
+		return { value: parseJson(text), text }
+	} catch (error) {
+		throw new APIConnectionError({
+			message: `Response validation failed: the ${response.status} response body is not JSON.`,
+			cause: error,
+		})
+	}
+}
+
+const rebuiltResponse = (sent: SentResponse<unknown>, body: BodyInit | null): Response => {
+	const headers = new Headers(sent.response.headers)
+	const { status, statusText } = sent.response
+	if (status === 204 || status === 205 || status === 304) {
+		return new Response(null, { status, statusText, headers })
+	}
+	headers.delete("content-encoding")
+	headers.delete("content-length")
+	return new Response(body, { status, statusText, headers })
+}
+
+const withRequestId = <T>(data: T, requestId: string | undefined): T => {
+	if (typeof data === "object" && data !== null && !ArrayBuffer.isView(data)) {
+		Object.defineProperty(data, "_request_id", {
+			value: requestId ?? null,
+			enumerable: false,
+			writable: false,
+			configurable: true,
+		})
+	}
+	return data
+}
+
+const lazyResponse = <T>(
+	data: T,
+	sent: SentResponse<unknown>,
+	buildResponse: () => Promise<Response>,
+): LazyPromiseResponse<T> => ({
+	data,
+	status: sent.status,
+	headers: sent.headers,
+	requestId: sent.requestId,
+	buildResponse,
+})
+
+const prepareOperation = (
 	runtime: PromiseSdkRuntime,
-	requestOptions: PromiseRequestOptions<Key> | undefined,
-	run: (
-		effectRuntime: EffectSdkRuntime,
-		effectOpts: RequestOptions<Key> | undefined,
-	) => Effect.Effect<WithResponse<A>, CheckfuSdkError>,
-): APIPromise<IsoDateTimes<A>> => {
-	const signal = requestOptions?.signal
-	const effectOpts = toEffectRequestOptions(requestOptions)
-	const promise = (async (): Promise<LazyPromiseResponse<IsoDateTimes<A>>> => {
+	spec: OperationSpec,
+	input: OperationInput,
+	options: TransportRequestOptions | undefined,
+	body: Uint8Array | undefined,
+	query: ReadonlyArray<readonly [string, string]>,
+): PreparedRequest => {
+	const path = expandPath(spec.path, input.path)
+	let headers: HeaderMap | undefined = snapshotHeaders(options?.headers)
+	let safety: RetrySafety = spec.safety === "idempotent" ? "idempotent" : "pre-commit-only"
+	if (spec.key === undefined) {
+		forbidIdempotencyKey(spec.id, options)
+	} else {
+		const key =
+			spec.key === "required"
+				? resolveRequiredIdempotencyKey(runtime.config, options)
+				: resolveCallIdempotencyKey(runtime.config, options)
+		headers = withKeyHeader(headers, key)
+		if (spec.safety === "idempotency-key-gated" && key !== undefined) {
+			safety = "idempotent"
+		}
+	}
+	return {
+		method: spec.method,
+		path,
+		query,
+		body,
+		contentType: body === undefined ? undefined : "application/json",
+		headers,
+		label: `checkfu.${spec.id}`,
+		safety,
+	}
+}
+
+/** Calls a JSON operation and resolves with its JSON result. */
+export const callOperation = <A>(
+	runtime: PromiseSdkRuntime,
+	spec: OperationSpec,
+	input: OperationInput,
+	rawOptions: PromiseRequestOptions | undefined,
+): APIPromise<A> => {
+	const options = snapshotRequestOptions(rawOptions)
+	const promise = (async (): Promise<LazyPromiseResponse<A>> => {
+		if (isSignalAborted(options?.signal)) {
+			throw abortedError()
+		}
+		const body =
+			input.body === undefined
+				? undefined
+				: encodeJsonBody(
+						input.omit === undefined || !isJsonObject(input.body)
+							? input.body
+							: withoutKey(input.body, input.omit),
+					)
+		const request = prepareOperation(
+			runtime,
+			spec,
+			input,
+			options,
+			body,
+			queryPairs(spec.query, input.query),
+		)
+		const sent = await sendRequest(runtime, request, options, readJsonText)
+		const data = withRequestId(
+			jsonAs<A>(applyDefaults(RESPONSE_DEFAULTS[spec.id], sent.data.value)),
+			sent.requestId,
+		)
+		return lazyResponse(data, sent, async () => rebuiltResponse(sent, sent.data.text))
+	})()
+	return new APIPromise(promise)
+}
+
+const checkedPage = <Item>(value: JsonValue | undefined): PageEnvelope<Item> => {
+	if (
+		!isJsonObject(value) ||
+		!Array.isArray(value["data"]) ||
+		(value["next_page"] !== null && typeof value["next_page"] !== "string")
+	) {
+		throw new APIConnectionError({
+			message: "Response validation failed: expected a page with data and next_page.",
+			transient: false,
+		})
+	}
+	return jsonAs<PageEnvelope<Item>>(value)
+}
+
+/** Calls a list operation and resolves with its first page; iterate it for every item. */
+export const listOperation = <Item>(
+	runtime: PromiseSdkRuntime,
+	spec: OperationSpec,
+	input: OperationInput,
+	rawOptions: PromiseRequestOptions | undefined,
+): PagePromise<CursorPage<Item>, Item> => {
+	const options = snapshotRequestOptions(rawOptions)
+	const baseQuery = input.query === undefined ? undefined : snapshotQuery(input.query)
+	const initialPage = pageOf(baseQuery)
+
+	const fetchPage = async (
+		token: string | undefined,
+	): Promise<{
+		readonly page: CursorPage<Item>
+		readonly sent: SentResponse<JsonRead>
+	}> => {
+		if (isSignalAborted(options?.signal)) {
+			throw abortedError()
+		}
+		const query = { ...baseQuery, ...(token === undefined ? {} : { page: token }) }
+		const request = prepareOperation(
+			runtime,
+			spec,
+			input,
+			options,
+			undefined,
+			queryPairs(spec.query, query),
+		)
+		const sent = await sendRequest(runtime, request, options, readJsonText)
+		const body = checkedPage<Item>(applyDefaults(RESPONSE_DEFAULTS[spec.id], sent.data.value))
+		const page = new CursorPage<Item>(body, async (next) => (await fetchPage(next)).page, token)
+		return { page, sent }
+	}
+
+	const first = fetchPage(initialPage).then(({ page, sent }) =>
+		lazyResponse(page, sent, async () => rebuiltResponse(sent, sent.data.text)),
+	)
+	return new PagePromise(first)
+}
+
+const snapshotQuery = (query: QueryInput): QueryInput =>
+	Object.fromEntries(
+		Object.entries(query).map(([key, value]) => [key, isQueryList(value) ? value.slice() : value]),
+	)
+
+const pageOf = (query: QueryInput | undefined): string | undefined => {
+	const page = query?.["page"]
+	return typeof page === "string" ? page : undefined
+}
+
+export type RequestMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+
+export type RequestQuery = Readonly<
+	Record<string, string | number | boolean | ReadonlyArray<string | number | boolean> | undefined>
+>
+
+/** An API call the resource methods do not cover yet. `path` is relative to the base URL, such as `/v1/agents`. */
+export interface APIRequest {
+	readonly method: RequestMethod
+	readonly path: string
+	readonly query?: RequestQuery | undefined
+	readonly body?: unknown
+}
+
+const readAny: ResponseReader<JsonRead> = async (response, context) => {
+	if (response.status === 204 || response.status === 205) {
+		return { value: undefined, text: "" }
+	}
+	const contentType = (response.headers.get("content-type") ?? "").toLowerCase()
+	if (contentType.includes("json")) {
+		return readJsonText(response, context)
+	}
+	const text = await readBodyText(response, context.signal)
+	return { value: text.length === 0 ? undefined : text, text }
+}
+
+/** Calls any endpoint by method and path with the client's auth, retries, timeout and errors. */
+export const requestOperation = (
+	runtime: PromiseSdkRuntime,
+	request: APIRequest,
+	rawOptions: PromiseRequestOptions | undefined,
+): APIPromise<unknown> => {
+	const options = snapshotRequestOptions(rawOptions)
+	const promise = (async (): Promise<LazyPromiseResponse<unknown>> => {
+		if (isSignalAborted(options?.signal)) {
+			throw abortedError()
+		}
+		if (!request.path.startsWith("/") || request.path.startsWith("//")) {
+			throw invalidRequest(
+				`Request paths start with one slash, such as /v1/agents; got ${JSON.stringify(request.path)}.`,
+			)
+		}
+		const keyed = options?.idempotencyKey !== undefined
+		const body = request.body === undefined ? undefined : encodeJsonBody(request.body)
+		const query = Object.entries(request.query ?? {}).flatMap(
+			([name, value]): ReadonlyArray<readonly [string, string]> =>
+				value === undefined
+					? []
+					: (Array.isArray(value) ? value : [value]).map((item) => [name, String(item)] as const),
+		)
+		const sent = await sendRequest(
+			runtime,
+			{
+				method: request.method,
+				path: request.path,
+				query,
+				body,
+				contentType: body === undefined ? undefined : "application/json",
+				accept: "application/json",
+				headers: keyed
+					? withKeyHeader(options.headers, options.idempotencyKey)
+					: snapshotHeaders(options?.headers),
+				label: `${request.method} ${request.path}`,
+				safety:
+					(request.method === "POST" || request.method === "PATCH") && !keyed
+						? "pre-commit-only"
+						: "idempotent",
+			},
+			options,
+			readAny,
+		)
+		const data = withRequestId(sent.data.value, sent.requestId)
+		return lazyResponse(data, sent, async () => rebuiltResponse(sent, sent.data.text))
+	})()
+	return new APIPromise(promise)
+}
+
+/** Sends a request whose response the caller reads, and resolves with that response. */
+export const responseOperation = (
+	runtime: PromiseSdkRuntime,
+	prepare: () => PreparedRequest | Promise<PreparedRequest>,
+	options: TransportRequestOptions | undefined,
+	accept: (status: number) => boolean,
+	check?: (response: Response) => void,
+): APIPromise<Response> => {
+	const signal = options?.signal
+	const promise = (async (): Promise<LazyPromiseResponse<Response>> => {
 		if (isSignalAborted(signal)) {
-			throw new APIUserAbortError({ message: "Request was aborted." })
+			throw abortedError()
 		}
-		const exit = await runtime.runExit((effectRuntime) => run(effectRuntime, effectOpts), signal)
-		const raw = unwrapPromiseExit(exit, isSignalAborted(signal))
-		const responseData = toIsoJson(raw.data)
-		const data = Predicate.isUint8Array(responseData)
-			? bytesAsIsoDateTimes<A>(responseData.slice())
-			: responseData
-		if (Predicate.isObject(data) && !ArrayBuffer.isView(data)) {
-			Object.defineProperty(data, "_request_id", {
-				value: raw.requestId ?? null,
-				enumerable: false,
-				writable: false,
-				configurable: true,
-			})
-		}
-		return {
-			data,
-			status: raw.status,
-			headers: raw.headers,
-			requestId: raw.requestId,
-			buildResponse: () => toWebResponse(runtime, raw, responseData),
-		}
+		const request = await prepare()
+		const sent = await sendRequest(
+			runtime,
+			request,
+			options,
+			async (response) => {
+				check?.(response)
+				return response
+			},
+			accept,
+		)
+		const data = abortableResponse(sent.data, signal)
+		return lazyResponse(data, sent, async () => data)
 	})()
 	return new APIPromise(promise)
 }
@@ -767,111 +1051,42 @@ const abortableResponse = (response: Response, signal: AbortSignal | undefined):
 				headers: response.headers,
 			})
 
-export const executeResponsePromise = <Key extends string = never>(
+/** Sends a request and resolves with what `read` makes of the response. */
+export const readOperation = <A>(
 	runtime: PromiseSdkRuntime,
-	requestOptions: PromiseRequestOptions<Key> | undefined,
-	run: (
-		effectRuntime: EffectSdkRuntime,
-		effectOpts: RequestOptions<Key> | undefined,
-	) => Effect.Effect<WithResponse<Response>, CheckfuSdkError>,
-): APIPromise<Response> => {
-	const signal = requestOptions?.signal
-	const effectOpts = toEffectRequestOptions(requestOptions)
-	const promise = (async (): Promise<LazyPromiseResponse<Response>> => {
-		if (isSignalAborted(signal)) {
-			throw new APIUserAbortError({ message: "Request was aborted." })
+	prepare: () => PreparedRequest | Promise<PreparedRequest>,
+	options: TransportRequestOptions | undefined,
+	read: ResponseReader<A>,
+	accept?: (status: number) => boolean,
+): APIPromise<A> => {
+	const promise = (async (): Promise<LazyPromiseResponse<A>> => {
+		if (isSignalAborted(options?.signal)) {
+			throw abortedError()
 		}
-		const exit = await runtime.runExit((effectRuntime) => run(effectRuntime, effectOpts), signal)
-		const raw = unwrapPromiseExit(exit, isSignalAborted(signal))
-		const data = abortableResponse(raw.data, signal)
-		return {
-			data,
-			status: raw.status,
-			headers: raw.headers,
-			requestId: raw.requestId,
-			buildResponse: () => Promise.resolve(data),
-		}
+		const request = await prepare()
+		const sent = await sendRequest(runtime, request, options, read, accept)
+		const received = sent.data
+		// The response rebuilt later keeps its own copy of the bytes, so edits to the caller's are not seen.
+		const kept = isBytes(received) ? received.slice() : undefined
+		const data = kept === undefined ? withRequestId(received, sent.requestId) : received
+		return lazyResponse(data, sent, async () =>
+			rebuiltResponse(sent, kept === undefined ? JSON.stringify(received) : kept.slice()),
+		)
 	})()
 	return new APIPromise(promise)
 }
 
-export const executePaginatedPromise = <Item, Key extends string = never>(
+export { readBoundedText }
+
+const completedRead = <T>(): IteratorResult<T, undefined> => ({ value: undefined, done: true })
+
+/** Follows a session's event stream; the promise settles once the stream opens. */
+export const streamSessionEventsPromise = <Event>(
 	runtime: PromiseSdkRuntime,
-	initialPage: string | undefined,
-	requestOptions: PromiseRequestOptions<Key> | undefined,
-	runPage: (
-		effectRuntime: EffectSdkRuntime,
-		token: string | undefined,
-		effectOpts: RequestOptions<Key> | undefined,
-	) => Effect.Effect<WithResponse<PageEnvelope<Item>>, CheckfuSdkError>,
-): PagePromise<CursorPage<IsoDateTimes<Item>>, IsoDateTimes<Item>> => {
-	const signal = requestOptions?.signal
-	const effectOpts = toEffectRequestOptions(requestOptions)
-
-	const fetchPageRaw = async (
-		token: string | undefined,
-	): Promise<{
-		readonly page: CursorPage<IsoDateTimes<Item>>
-		readonly body: PageEnvelope<IsoDateTimes<Item>>
-		readonly raw: WithResponse<PageEnvelope<Item>>
-	}> => {
-		if (isSignalAborted(signal)) {
-			throw new APIUserAbortError({ message: "Request was aborted." })
-		}
-		const exit = await runtime.runExit(
-			(effectRuntime) => runPage(effectRuntime, token, effectOpts),
-			signal,
-		)
-		const raw = unwrapPromiseExit(exit, isSignalAborted(signal))
-		const body = { ...raw.data, data: raw.data.data.map(toIsoJson) }
-		const page = new CursorPage<IsoDateTimes<Item>>(
-			body,
-			async (next) => (await fetchPageRaw(next)).page,
-			token,
-		)
-		return { page, body, raw }
-	}
-
-	const firstPagePromise = fetchPageRaw(initialPage).then(
-		({ page, body, raw }): LazyPromiseResponse<CursorPage<IsoDateTimes<Item>>> => ({
-			data: page,
-			status: raw.status,
-			headers: raw.headers,
-			requestId: raw.requestId,
-			buildResponse: () => toWebResponse(runtime, raw, body),
-		}),
-	)
-
-	return new PagePromise(firstPagePromise)
-}
-
-const openingResponse = (
-	opened: HttpClientResponse.HttpClientResponse,
-): Omit<PromiseWithResponse<never>, "data"> => {
-	const headers = toHeaders(opened.headers)
-	const web = HttpClientResponse.toWeb(opened)
-	const requestId = opened.headers["request-id"] ?? opened.headers["x-request-id"]
-	return {
-		response: new Response(null, {
-			status: opened.status,
-			statusText: Option.isSome(web) ? web.value.statusText : "",
-			headers,
-		}),
-		status: opened.status,
-		headers,
-		request_id: requestId ?? null,
-		requestId,
-	}
-}
-
-export const executeSseStreamPromise = <Event>(
-	runtime: PromiseSdkRuntime,
+	sessionId: string,
+	params: StreamSessionEventsParams | undefined,
 	streamOptions: AnyPromiseStreamOptions | undefined,
-	buildStream: (
-		effectRuntime: EffectSdkRuntime,
-		effectStreamOpts: AnySessionEventsStreamOptions,
-	) => Stream.Stream<Event, CheckfuSdkError>,
-): EventStreamPromise<IsoDateTimes<Event>> => {
+): EventStreamPromise<Event> => {
 	let cancelledBeforeStart = false
 	const opening: StreamOpening = {
 		cancel: () => {
@@ -879,192 +1094,168 @@ export const executeSseStreamPromise = <Event>(
 			return Promise.resolve()
 		},
 	}
-	const promise = (async (): Promise<EventStream<IsoDateTimes<Event>>> => {
-		const externalSignal = streamOptions?.signal
-		const disposal = runtimeDisposal.get(runtime)
+	const snapshotParams =
+		params === undefined
+			? undefined
+			: {
+					...(params.after === undefined ? {} : { after: params.after }),
+					...(params.event_deltas === undefined
+						? {}
+						: { event_deltas: params.event_deltas.slice() }),
+				}
+	const options: StreamOptionsSnapshot | undefined =
+		streamOptions === undefined
+			? undefined
+			: {
+					idempotencyKey: streamOptions.idempotencyKey,
+					...(streamOptions.allowUnknownEventTypes === true
+						? { allowUnknownEventTypes: true }
+						: {}),
+					maxReconnectAttempts: streamOptions.maxReconnectAttempts,
+					baseReconnectDelayMs: streamOptions.baseReconnectDelayMs,
+					errorBodyTimeoutMs: streamOptions.errorBodyTimeoutMs,
+					healthyIdleDurationMs: streamOptions.healthyIdleDurationMs,
+					openTimeoutMs: streamOptions.openTimeoutMs,
+					idleTimeoutMs: streamOptions.idleTimeoutMs,
+					headers: snapshotHeaders(streamOptions.headers),
+					onOpen: streamOptions.onOpen,
+					signal: streamOptions.signal,
+				}
+	const promise = (async (): Promise<EventStream<Event>> => {
+		const externalSignal = options?.signal
+		const disposal = runtime.lifecycle
 		if (isSignalAborted(externalSignal)) {
 			throw new APIUserAbortError({ message: "Request was aborted." })
 		}
-
-		const effectStreamOpts = snapshotSessionStreamOptions(streamOptions)
-		const controller = new AbortController()
-		if (disposal !== undefined) {
-			streamDisposal.set(controller, disposal)
+		// Yield once so an iterator closed in the same tick cancels before any request goes out.
+		await Promise.resolve()
+		if (cancelledBeforeStart || isSignalAborted(disposal)) {
+			throw eventStreamAborted()
 		}
+		if (isSignalAborted(externalSignal)) {
+			throw new APIUserAbortError({ message: "Request was aborted." })
+		}
+		const controller = new AbortController()
+		streamDisposal.set(controller, disposal)
+		const linked = linkSignals([controller.signal, disposal])
 		const onExternalAbort = (): void => {
 			controller.abort(externalSignal?.reason)
 		}
-
-		const queue = await runtime.runPromise(Queue.bounded<Event, CheckfuSdkError | Cause.Done>(64))
-		const opened = await runtime.runPromise(Deferred.make<void, CheckfuSdkError>())
-		let openedBy: HttpClientResponse.HttpClientResponse | undefined
-		let closedByConsumer = false
-		let interrupted = false
-
-		if (cancelledBeforeStart) {
-			throw eventStreamAborted()
-		}
+		let closed = false
 		const cleanup = (): void => {
 			externalSignal?.removeEventListener("abort", onExternalAbort)
-			disposal?.removeEventListener("abort", onDispose)
-			controller.signal.removeEventListener("abort", abortStream)
+			disposal.removeEventListener("abort", onDispose)
+			linked.release()
 		}
 		const onDispose = (): void => {
-			closedByConsumer = true
-			interrupted = true
+			closed = true
 			cleanup()
 		}
-
-		if (isSignalAborted(externalSignal)) {
-			throw new APIUserAbortError({ message: "Request was aborted." })
-		}
-
-		const fiber = runtime.runFork((effectRuntime) => {
-			return buildStream(effectRuntime, {
-				...effectStreamOpts,
-				onOpen: (status, response) =>
-					Effect.gen(function* () {
-						openedBy = response
-						if (effectStreamOpts?.onOpen !== undefined) {
-							yield* effectStreamOpts.onOpen(status, response)
-						}
-						yield* Deferred.succeed(opened, undefined)
-					}),
-			}).pipe(
-				Stream.runForEach((event) => Queue.offer(queue, event)),
-				Effect.onExit((exit) => {
-					if (Exit.isSuccess(exit)) {
-						return Deferred.succeed(opened, undefined).pipe(
-							Effect.andThen(Queue.end(queue)),
-							Effect.ignore,
-						)
-					}
-					if (Cause.hasInterruptsOnly(exit.cause)) {
-						const abortErr = eventStreamAborted()
-						return Deferred.fail(opened, abortErr).pipe(
-							Effect.andThen(Queue.fail(queue, abortErr)),
-							Effect.ignore,
-						)
-					}
-					return Deferred.failCause(opened, exit.cause).pipe(
-						Effect.andThen(Queue.failCause(queue, exit.cause)),
-						Effect.ignore,
-					)
-				}),
-				Effect.ignore,
-				Effect.catchDefect(() => Effect.void),
-			)
-		})
-
-		const abortStream = (): void => {
-			if (interrupted) {
-				return
-			}
-			interrupted = true
-			cleanup()
-			const abortErr = eventStreamAborted()
-			runtime.runFork(() =>
-				Deferred.fail(opened, abortErr).pipe(
-					Effect.andThen(Queue.failCause(queue, Cause.fail(abortErr))),
-					Effect.andThen(Queue.shutdown(queue)),
-					Effect.andThen(Fiber.interrupt(fiber)),
-					Effect.ignore,
-				),
-			)
-		}
-
-		if (isSignalAborted(disposal)) {
-			throw eventStreamAborted()
-		}
-		controller.signal.addEventListener("abort", abortStream, { once: true })
-		disposal?.addEventListener("abort", onDispose, { once: true })
 		externalSignal?.addEventListener("abort", onExternalAbort, { once: true })
-		if (isSignalAborted(externalSignal)) {
-			onExternalAbort()
-		}
-
+		disposal.addEventListener("abort", onDispose, { once: true })
+		let openedBy: Response | undefined
+		const opened = Promise.withResolvers<void>()
+		const iterator = streamSessionEvents(
+			runtime,
+			sessionId,
+			snapshotParams,
+			options,
+			linked.controller.signal,
+			async (status, response) => {
+				await options?.onOpen?.(status, response)
+				openedBy = response
+				opened.resolve()
+			},
+		)
+		let pending: Promise<IteratorResult<JsonObject, void>> | undefined = iterator.next()
 		const closeStream = async (): Promise<void> => {
-			if (closedByConsumer || isSignalAborted(disposal)) {
+			if (closed || isSignalAborted(disposal)) {
 				return
 			}
-			closedByConsumer = true
-			interrupted = true
-			cleanup()
+			closed = true
 			controller.abort()
-			await runtime.runPromise(
-				Deferred.fail(opened, eventStreamAborted()).pipe(
-					Effect.andThen(Queue.end(queue)),
-					Effect.andThen(Queue.shutdown(queue)),
-					Effect.andThen(Fiber.interrupt(fiber)),
-					Effect.ignore,
-				),
-			)
+			cleanup()
+			const inFlight = pending
+			pending = undefined
+			if (inFlight !== undefined) {
+				await settle(inFlight)
+			}
+			await iterator.return(undefined).catch(() => undefined)
 		}
 		opening.cancel = closeStream
-
-		const openExit = await runtime
-			.runPromiseExit(Deferred.await(opened))
-			.catch((error: unknown) => {
+		await Promise.race([opened.promise, settle(pending)])
+		if (openedBy === undefined) {
+			const step = pending
+			pending = undefined
+			try {
+				await step
+			} catch (error) {
 				cleanup()
-				throw error
-			})
-		if (Exit.isFailure(openExit)) {
-			cleanup()
-			unwrapPromiseExit(openExit, controller.signal.aborted)
-		}
-
-		const nextItem = async (): Promise<IteratorResult<IsoDateTimes<Event>, undefined>> => {
-			if (closedByConsumer || isSignalAborted(disposal)) {
-				cleanup()
-				return { value: undefined, done: true }
-			}
-			if (controller.signal.aborted) {
-				cleanup()
-				throw eventStreamAborted()
-			}
-			const takeExit = await runtime.runPromiseExit(Queue.take(queue))
-			if (closedByConsumer) {
-				cleanup()
-				return { value: undefined, done: true }
-			}
-			if (controller.signal.aborted) {
-				cleanup()
-				throw eventStreamAborted()
-			}
-			if (Exit.isSuccess(takeExit)) {
-				return { value: toIsoJson(takeExit.value), done: false }
-			}
-			cleanup()
-			if (closedByConsumer) {
-				return { value: undefined, done: true }
-			}
-			if (controller.signal.aborted) {
-				throw eventStreamAborted()
-			}
-			const err = Cause.findErrorOption(takeExit.cause)
-			if (Option.isSome(err)) {
-				if (Cause.isDone(err.value)) {
-					return { value: undefined, done: true }
+				if (controller.signal.aborted && !isSignalAborted(externalSignal)) {
+					throw eventStreamAborted()
 				}
-				throw err.value
+				if (isSignalAborted(externalSignal) || isSignalAborted(disposal)) {
+					throw eventStreamAborted()
+				}
+				throw error
 			}
-			const squashed = Cause.squash(takeExit.cause)
-			if (Cause.isDone(squashed)) {
-				return { value: undefined, done: true }
-			}
-			if (isCheckfuError(squashed)) {
-				throw squashed
-			}
-			if (squashed instanceof Error) {
-				throw squashed
-			}
-			throw new APIConnectionError({ message: String(squashed), cause: squashed })
+			cleanup()
+			throw eventStreamAborted()
 		}
 
-		const stream = new EventStream(controller, nextItem, closeStream)
-		if (openedBy !== undefined) {
-			streamResponses.set(stream, openingResponse(openedBy))
+		const nextItem = async (): Promise<IteratorResult<Event, undefined>> => {
+			if (closed || isSignalAborted(disposal)) {
+				cleanup()
+				return completedRead()
+			}
+			if (controller.signal.aborted) {
+				cleanup()
+				throw eventStreamAborted()
+			}
+			const step = pending ?? iterator.next()
+			pending = undefined
+			let result: IteratorResult<JsonObject, void>
+			try {
+				result = await step
+			} catch (error) {
+				cleanup()
+				if (closed || isSignalAborted(disposal)) {
+					return completedRead()
+				}
+				if (controller.signal.aborted) {
+					throw eventStreamAborted()
+				}
+				throw error
+			}
+			if (closed || isSignalAborted(disposal)) {
+				cleanup()
+				return completedRead()
+			}
+			if (controller.signal.aborted) {
+				cleanup()
+				throw eventStreamAborted()
+			}
+			if (result.done === true) {
+				cleanup()
+				return completedRead()
+			}
+			return { value: jsonAs<Event>(result.value), done: false }
 		}
+
+		const stream = new EventStream<Event>(controller, nextItem, closeStream)
+		const headers = new Headers(openedBy.headers)
+		const requestId = headers.get("request-id") ?? headers.get("x-request-id") ?? undefined
+		streamResponses.set(stream, {
+			response: new Response(null, {
+				status: openedBy.status,
+				statusText: openedBy.statusText,
+				headers,
+			}),
+			status: openedBy.status,
+			headers,
+			request_id: requestId ?? null,
+			requestId,
+		})
 		return stream
 	})().finally(() => {
 		opening.cancel = undefined
@@ -1073,3 +1264,5 @@ export const executeSseStreamPromise = <Event>(
 	openingStreams.set(promise, opening)
 	return new EventStreamPromise(promise)
 }
+
+export type { StreamSessionEventsParams }

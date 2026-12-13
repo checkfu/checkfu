@@ -31,7 +31,6 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
 import { once } from "node:events"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type Checkfu from "@checkfu/sdk"
-import * as Effect from "effect/Effect"
 
 export async function relaySession(
 	client: Pick<Checkfu, "sessions">,
@@ -53,10 +52,9 @@ export async function relaySession(
 			{ after },
 			{
 				signal: controller.signal,
-				onOpen: (status) =>
-					Effect.sync(() => {
-						opened.status = status
-					}),
+				onOpen: (status) => {
+					opened.status = status
+				},
 			},
 		)
 		if (response.destroyed || controller.signal.aborted) return
@@ -248,10 +246,10 @@ createServer(async (req, res) => {
 
 This local demo listens on loopback. For an application, authorize each session read, message, and confirmation against the signed-in user.
 
-Install the SDK and the Effect version it pins so the stream callback uses the SDK's Effect types. Start the server with `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` exported.
+Install the SDK, then start the server with `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` exported.
 
 ```sh
-npm install @checkfu/sdk "effect@$(npm view @checkfu/sdk dependencies.effect)"
+npm install @checkfu/sdk
 AGENT_ID=... ENVIRONMENT_ID=... npx tsx server.mts
 ```
 

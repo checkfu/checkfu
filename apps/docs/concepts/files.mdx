@@ -111,14 +111,14 @@ Session outputs never expire on their own.
 Pass a `file` resource when you create the Session:
 
 ```ts
-import Checkfu, { FileId } from "@checkfu/sdk"
+import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
 const session = await client.sessions.create({
 	agent: agent.id,
 	environment_id: environment.id,
-	resources: [{ type: "file", file_id: FileId.make(file.id), mount_path: "/q3/report.pdf" }],
+	resources: [{ type: "file", file_id: file.id, mount_path: "/q3/report.pdf" }],
 })
 ```
 
@@ -131,7 +131,7 @@ To add a File to a Session that already exists, including one with a turn in pro
 ```ts
 const resource = await client.sessions.resources.add(session.id, {
 	type: "file",
-	file_id: FileId.make(file.id),
+	file_id: file.id,
 	mount_path: "/q3/notes.md",
 })
 

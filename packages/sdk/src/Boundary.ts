@@ -10,6 +10,8 @@ import type * as Stream from "effect/Stream"
 import type { CheckfuApi, CheckfuHttpApiClient, SessionStreamEvent } from "./Api.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
 import type { ApiSseError, UnknownSessionEvent } from "./Sse.ts"
+import { revealSecret } from "./SecretValue.ts"
+import type { Secret } from "./SecretValue.ts"
 
 export type IsoDateTimes<T> = T extends DateTime.Utc
 	? string
@@ -56,7 +58,7 @@ type OpaqueBodyValue =
 export type RelaxOptionalBody<T> =
 	T extends Redacted.Redacted<infer Value>
 		? Value extends string
-			? string | T
+			? string | Secret | T
 			: T
 		: T extends Brand.Brand<infer _Keys>
 			? T extends string
@@ -79,6 +81,41 @@ export type RelaxOptionalBody<T> =
 											readonly [K in OptionalKeysOf<T>]?: RelaxOptionalBody<T[K]> | undefined
 										}
 							: T
+
+/**
+ * A request body as plain JSON values: timestamps as ISO 8601 strings, IDs as strings, and secret
+ * fields as a string or a `secret()`.
+ */
+export type WireInput<T> =
+	T extends Redacted.Redacted<infer Value>
+		? Value extends string
+			? string | Secret
+			: T
+		: T extends DateTime.DateTime
+			? string
+			: T extends Brand.Brand<infer _Keys>
+				? T extends string
+					? string
+					: T extends number
+						? number
+						: T
+				: T extends string | number | boolean | null | undefined | bigint
+					? T
+					: T extends ArrayBufferView | ArrayBuffer | Date | URL
+						? T
+						: Schema.Json extends T
+							? T
+							: T extends ReadonlyArray<unknown>
+								? { [K in keyof T]: WireInput<T[K]> }
+								: T extends object
+									? string extends keyof T
+										? { readonly [K in keyof T]: WireInput<T[K]> }
+										: number extends keyof T
+											? { readonly [K in keyof T]: WireInput<T[K]> }
+											: { readonly [K in RequiredKeysOf<T>]: WireInput<T[K]> } & {
+													readonly [K in OptionalKeysOf<T>]?: WireInput<T[K]> | undefined
+												}
+									: T
 
 const isPlainObject = <T extends object>(value: T): boolean => {
 	const proto = Reflect.getPrototypeOf(value)
@@ -159,7 +196,12 @@ const fieldsOf = <T>(value: T): ReadonlyArray<readonly [string, T]> =>
 const fits = <T>(ast: SchemaAST.AST, value: T): boolean => {
 	switch (ast._tag) {
 		case "Declaration":
-			return isRedactedAst(ast) && (typeof value === "string" || Redacted.isRedacted(value))
+			return (
+				isRedactedAst(ast) &&
+				(typeof value === "string" ||
+					Redacted.isRedacted(value) ||
+					revealSecret(value) !== undefined)
+			)
 		case "Suspend":
 			return fits(ast.thunk(), value)
 		case "Objects": {
@@ -196,14 +238,19 @@ const FOREIGN_SECRET = Object.freeze({})
 
 const withSecrets = <T>(ast: SchemaAST.AST, value: T): T => {
 	switch (ast._tag) {
-		case "Declaration":
+		case "Declaration": {
 			if (!isRedactedAst(ast)) {
 				return value
 			}
 			if (typeof value === "string") {
 				return Redacted.make(value) as T
 			}
+			const revealed = revealSecret(value)
+			if (revealed !== undefined) {
+				return Redacted.make(revealed) as T
+			}
 			return Redacted.isRedacted(value) && unreadable(value) ? (FOREIGN_SECRET as T) : value
+		}
 		case "Suspend":
 			return withSecrets(ast.thunk(), value)
 		case "Union": {

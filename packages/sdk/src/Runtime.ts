@@ -31,6 +31,7 @@ import type {
 	RelaxOptionalBody,
 	RelaxOptionalProps,
 	SchemaTypeOrNever,
+	WireInput,
 } from "./Boundary.ts"
 import {
 	APIConnectionError,
@@ -113,6 +114,16 @@ export type EndpointJsonBody<
 	G extends ApiGroupName,
 	E extends ApiEndpointName<G>,
 > = JsonPayloadEncodedOf<EndpointProp<ApiEndpoint<G, E>, "~Payload">>
+
+/** The body a Promise method takes: the JSON the API reads. */
+export type PromiseBody<G extends ApiGroupName, E extends ApiEndpointName<G>> = WireInput<
+	EndpointBody<G, E>
+>
+
+/** The query a Promise method takes, with timestamps as ISO 8601 strings. */
+export type PromiseQuery<G extends ApiGroupName, E extends ApiEndpointName<G>> = IsoDateTimes<
+	RelaxOptionalProps<EndpointQuery<G, E>>
+>
 
 export type EndpointJsonSuccess<
 	G extends ApiGroupName,
@@ -532,7 +543,7 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 			}
 			const err = outcome.failure
 			if (attemptNumber >= maxRetries || !shouldRetryError(err, safety)) {
-				return yield* err
+				return yield* Effect.fail(err)
 			}
 			const nowMillis = yield* Clock.currentTimeMillis
 			const retryAfterMs =
@@ -649,11 +660,13 @@ export const executeEndpointSseEffect = <G extends ApiGroupName, E extends ApiEn
 				: undefined
 			const method = lookupRawSseMethod(runtime.raw, String(group), String(endpoint))
 			if (method === undefined) {
-				return yield* new BadRequestError({
-					status: 400,
-					errorType: "invalid_request_error",
-					message: `Unknown endpoint ${String(group)}.${String(endpoint)}.`,
-				})
+				return yield* Effect.fail(
+					new BadRequestError({
+						status: 400,
+						errorType: "invalid_request_error",
+						message: `Unknown endpoint ${String(group)}.${String(endpoint)}.`,
+					}),
+				)
 			}
 			return streamApiSse<EndpointSseEvent<G, E>>({
 				open: () =>

@@ -1,9 +1,8 @@
 import { toolUseEventId } from "@checkfu/domain/Session"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"
 import type { AgentHarness, AutomationGraph } from "@checkfu/sdk/Schemas"
-import * as Redacted from "effect/Redacted"
 import type * as Schema from "effect/Schema"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import {
@@ -94,7 +93,7 @@ const followUpJourney = async (harness: AgentHarness) => {
 			type: "static_secret",
 			scope: { match: "exact", targets: [scopedUrl] },
 			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-			token: Redacted.make(token),
+			token: secret(token),
 		},
 	})
 	const agent = await api.agents.create({

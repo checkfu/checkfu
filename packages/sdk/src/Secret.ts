@@ -5,10 +5,7 @@ import type { JsonSchema } from "effect/JsonSchema"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 
-/** Wrap a secret for a request field such as a vault credential's `auth.token`. Optional: a plain string works too. */
-export const secret = (value: string): Redacted.Redacted<string> => Redacted.make(value)
-
-export type Secret = Redacted.Redacted<string>
+export { Secret, secret } from "./SecretValue.ts"
 
 export const SECRET_EXPECTED = "a string or secret(value) from @checkfu/sdk"
 

@@ -1,13 +1,9 @@
 import { createHash } from "node:crypto"
 import { ArtifactId } from "@checkfu/sdk/Schemas"
-import {
-	AuthenticationError,
-	Checkfu,
-	CheckfuClient,
-	ConflictError,
-	NotFoundError,
-} from "@checkfu/sdk"
-import type { JsonSessionEvent, SessionEvent } from "@checkfu/sdk"
+import { AuthenticationError, Checkfu, ConflictError, NotFoundError } from "@checkfu/sdk"
+import type { JsonSessionEvent } from "@checkfu/sdk"
+import { CheckfuClient } from "@checkfu/sdk/effect"
+import type { SessionEvent } from "@checkfu/sdk/effect"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
