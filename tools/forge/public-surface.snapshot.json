@@ -1122,6 +1122,10 @@
 						"contentTypes": ["text/html"],
 						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
 					},
+					"409": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
 					"410": {
 						"contentTypes": ["text/html"],
 						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
@@ -1152,6 +1156,10 @@
 						"schemaHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
 					},
 					"400": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"409": {
 						"contentTypes": ["text/html"],
 						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
 					},
@@ -6833,6 +6841,10 @@
 						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
 					},
 					"404": {
+						"contentTypes": ["text/html"],
+						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
+					},
+					"409": {
 						"contentTypes": ["text/html"],
 						"schemaHash": "799695019cd834932a43be5f47b247ffeaa7237de473cc29b7a2e4feaf20b13f"
 					},
