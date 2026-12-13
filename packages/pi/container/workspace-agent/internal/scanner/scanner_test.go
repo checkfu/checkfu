@@ -163,7 +163,7 @@ func TestScan10kFilesIncrementalEditDeleteAndExcludedDirs(t *testing.T) {
 	}
 }
 
-func TestScanIgnoresExternalSymlinks(t *testing.T) {
+func TestScanRecordsSymlinksWithoutFollowingThem(t *testing.T) {
 	ctx := context.Background()
 	secretDir := t.TempDir()
 	secretFile := filepath.Join(secretDir, "token.txt")
@@ -178,16 +178,97 @@ func TestScanIgnoresExternalSymlinks(t *testing.T) {
 	if err := os.Symlink(secretFile, filepath.Join(ws, "stolen-link")); err != nil {
 		t.Fatalf("symlink: %v", err)
 	}
+	if err := os.Symlink(secretDir, filepath.Join(ws, "dir-link")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
 
 	res, err := Scan(ctx, ws, nil, Options{})
 	if err != nil {
 		t.Fatalf("scan failed: %v", err)
 	}
-	if res.TotalFiles != 1 {
-		t.Fatalf("TotalFiles = %d, want 1 (symlink must be ignored)", res.TotalFiles)
+	if res.TotalFiles != 3 {
+		t.Fatalf("TotalFiles = %d, want 3", res.TotalFiles)
 	}
-	if _, ok := res.NextIndex.Entries["stolen-link"]; ok {
-		t.Fatalf("scanner must never follow or index symlinks")
+	link := res.NextIndex.Entries["stolen-link"]
+	if link.Mode != ModeSymlink || link.LinkTarget != secretFile || link.SHA256 != SHA256Hex([]byte(secretFile)) || link.Size != int64(len(secretFile)) {
+		t.Fatalf("stolen-link must be recorded as its target, got %+v", link)
+	}
+	if _, ok := res.NextIndex.Entries["dir-link/token.txt"]; ok {
+		t.Fatalf("scanner must never follow a symlinked directory")
+	}
+
+	again, err := Scan(ctx, ws, res.NextIndex, Options{})
+	if err != nil {
+		t.Fatalf("rescan failed: %v", err)
+	}
+	if len(again.Changed) != 0 || len(again.Deleted) != 0 {
+		t.Fatalf("unchanged links must not be changes, got %+v %+v", again.Changed, again.Deleted)
+	}
+	if err := os.Remove(filepath.Join(ws, "stolen-link")); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	if err := os.Symlink("legit.txt", filepath.Join(ws, "stolen-link")); err != nil {
+		t.Fatalf("relink: %v", err)
+	}
+	moved, err := Scan(ctx, ws, again.NextIndex, Options{})
+	if err != nil {
+		t.Fatalf("rescan failed: %v", err)
+	}
+	if len(moved.Changed) != 1 || moved.Changed[0].LinkTarget != "legit.txt" {
+		t.Fatalf("a re-pointed link is a change, got %+v", moved.Changed)
+	}
+}
+
+func TestScanRecordsEmptyAndUnusualDirectories(t *testing.T) {
+	ctx := context.Background()
+	prevUmask := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(prevUmask) })
+	ws := t.TempDir()
+	for _, dir := range []string{"empty", "nested/a/b", "deps/node_modules/x", "full"} {
+		if err := os.MkdirAll(filepath.Join(ws, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(ws, "full/f.txt"), []byte("f"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := os.Chmod(filepath.Join(ws, "full"), 0o750); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+
+	res, err := Scan(ctx, ws, nil, Options{})
+	if err != nil {
+		t.Fatalf("scan failed: %v", err)
+	}
+	want := map[string]uint32{
+		"empty":      ModeDir | 0o755,
+		"nested/a/b": ModeDir | 0o755,
+		"deps":       ModeDir | 0o755,
+		"full":       ModeDir | 0o750,
+		"full/f.txt": ModeRegular | 0o644,
+	}
+	if len(res.NextIndex.Entries) != len(want) {
+		t.Fatalf("entries = %+v, want %v", res.NextIndex.Entries, want)
+	}
+	for rel, mode := range want {
+		entry, ok := res.NextIndex.Entries[rel]
+		if !ok || entry.Mode != mode {
+			t.Fatalf("%s = %+v, want mode %o", rel, entry, mode)
+		}
+		if EntryType(mode) == ModeDir && (entry.SHA256 != EmptySHA256 || entry.Size != 0) {
+			t.Fatalf("directory %s must store no bytes, got %+v", rel, entry)
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(ws, "empty/now.txt"), []byte("n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	next, err := Scan(ctx, ws, res.NextIndex, Options{})
+	if err != nil {
+		t.Fatalf("rescan failed: %v", err)
+	}
+	if len(next.Changed) != 1 || next.Changed[0].Path != "empty/now.txt" || len(next.Deleted) != 1 || next.Deleted[0] != "empty" {
+		t.Fatalf("a filled directory is no longer saved on its own, got %+v %+v", next.Changed, next.Deleted)
 	}
 }
 
@@ -316,7 +397,7 @@ func TestScannerUsesNoDirectBlockingRootOpen(t *testing.T) {
 	}
 }
 
-func TestScanNormalizesGroupWriteModesToCanonicalRepoModes(t *testing.T) {
+func TestScanRecordsExactFileModes(t *testing.T) {
 	ctx := context.Background()
 	ws := t.TempDir()
 
@@ -339,14 +420,14 @@ func TestScanNormalizesGroupWriteModesToCanonicalRepoModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Scan failed: %v", err)
 	}
-	if got := res.NextIndex.Entries["regular.txt"].Mode; got != 0o644 {
-		t.Fatalf("regular.txt canonical mode = %04o, want 0644", got)
+	if got := res.NextIndex.Entries["regular.txt"].Mode; got != 0o100664 {
+		t.Fatalf("regular.txt mode = %o, want 100664", got)
 	}
-	if got := res.NextIndex.Entries["run.sh"].Mode; got != 0o755 {
-		t.Fatalf("run.sh canonical mode = %04o, want 0755", got)
+	if got := res.NextIndex.Entries["run.sh"].Mode; got != 0o100775 {
+		t.Fatalf("run.sh mode = %o, want 100775", got)
 	}
 
-	// Changing 0664 -> 0644 must not trigger a mode change; changing 0644 -> 0755 must.
+	// Any permission change is a change.
 	if err := os.Chmod(regPath, 0o644); err != nil {
 		t.Fatalf("chmod 0644: %v", err)
 	}
@@ -354,18 +435,8 @@ func TestScanNormalizesGroupWriteModesToCanonicalRepoModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Scan failed: %v", err)
 	}
-	if len(res2.Changed) != 0 {
-		t.Fatalf("expected 0 changed files after 0664->0644, got %+v", res2.Changed)
-	}
-	if err := os.Chmod(regPath, 0o755); err != nil {
-		t.Fatalf("chmod 0755: %v", err)
-	}
-	res3, err := Scan(ctx, ws, res2.NextIndex, Options{})
-	if err != nil {
-		t.Fatalf("third Scan failed: %v", err)
-	}
-	if len(res3.Changed) != 1 || res3.Changed[0].Mode != 0o755 {
-		t.Fatalf("expected regular.txt changed to 0755, got %+v", res3.Changed)
+	if len(res2.Changed) != 1 || res2.Changed[0].Mode != 0o100644 {
+		t.Fatalf("expected regular.txt changed to 100644, got %+v", res2.Changed)
 	}
 }
 

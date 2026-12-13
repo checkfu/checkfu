@@ -22,6 +22,7 @@ import {
 	makeWorkspaceAgentClient,
 	sandboxAgentTransport,
 } from "../../src/Workspace/WorkspaceAgentBridge.ts"
+import { handOver } from "../../src/Workspace/WorkspaceMachine.ts"
 import {
 	makeRepoStoragePortFromStore,
 	makeWorkspaceStorageProxy,
@@ -241,27 +242,28 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 		}
 	}, 120_000)
 
-	it("lets the workspace agent hydrate and commit through the storage proxy", async () => {
-		// The host reaches the agent the way the workspace does: a root command in the machine.
-		const machine: Sandbox = {
-			incarnation: container,
-			exec: (command, options = {}) =>
-				Effect.promise(() =>
-					docker(
-						[
-							"exec",
-							...(options.stdin === undefined ? [] : ["--interactive"]),
-							container,
-							...sandboxCommand(command, options),
-						],
-						typeof options.stdin === "string" ? options.stdin : undefined,
-					),
+	// The host reaches the agent the way the workspace does: a root command in the machine.
+	const machine = (): Sandbox => ({
+		incarnation: container,
+		exec: (command, options = {}) =>
+			Effect.promise(() =>
+				docker(
+					[
+						"exec",
+						...(options.stdin === undefined ? [] : ["--interactive"]),
+						container,
+						...sandboxCommand(command, options),
+					],
+					typeof options.stdin === "string" ? options.stdin : undefined,
 				),
-			readFile: () => Effect.die(new Error("not used")),
-			readTextFile: () => Effect.die(new Error("not used")),
-			writeFile: () => Effect.die(new Error("not used")),
-		}
-		const agent = makeWorkspaceAgentClient(sandboxAgentTransport(machine))
+			),
+		readFile: () => Effect.die(new Error("not used")),
+		readTextFile: () => Effect.die(new Error("not used")),
+		writeFile: () => Effect.die(new Error("not used")),
+	})
+
+	it("lets the workspace agent hydrate and commit through the storage proxy", async () => {
+		const agent = makeWorkspaceAgentClient(sandboxAgentTransport(machine()))
 		const hydrated = await agent.hydrate({ ref: "refs/heads/main" })
 		expect(hydrated.total_files).toBe(1)
 		expect((await exec("cat /workspace/seeded.txt", { user: "agent" })).stdout).toBe("seeded\n")
@@ -274,6 +276,55 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 		expect(committed.changed_files).toBe(1)
 		const paths = repo.entriesOfRef("refs/heads/main").map((entry) => entry.path)
 		expect(paths.toSorted()).toEqual(["made.txt", "seeded.txt"])
+	}, 120_000)
+
+	it("restores a committed workspace with its modes, links and empty directories", async () => {
+		const agent = makeWorkspaceAgentClient(sandboxAgentTransport(machine()))
+		// The machine hands what the agent hydrated in the last test to the agent's user, too.
+		await handOver(machine(), ["/workspace"])
+		const made = await exec(
+			[
+				"set -e",
+				"cd /workspace",
+				"mkdir -p bin config empty nested/empty/deep locked pkg/node_modules/dep",
+				String.raw`printf '#!/bin/sh\necho run\n' > bin/run.sh && chmod 0755 bin/run.sh`,
+				String.raw`printf 'shared\n' > bin/shared.sh && chmod 0775 bin/shared.sh`,
+				String.raw`printf '{}\n' > config/readonly.json && chmod 0444 config/readonly.json`,
+				String.raw`printf 'key\n' > config/private.txt && chmod 0640 config/private.txt`,
+				String.raw`printf 'inside\n' > locked/inside.txt && chmod 0750 locked`,
+				"ln -s seeded.txt seeded-link && ln -s ../config/private.txt bin/key-link",
+				"ln -s /etc/hostname outside-link && ln -s does/not/exist dangling",
+				String.raw`printf 'dep\n' > pkg/node_modules/dep/index.js`,
+			].join("\n"),
+			{ user: "agent" },
+		)
+		expect(made.exitCode, made.stderr).toBe(0)
+		const listing = String.raw`cd /workspace && find . -path ./pkg/node_modules -prune -o -mindepth 1 -printf '%y %m %u:%g %p %l\n' | sort && find . -path ./pkg/node_modules -prune -o -type f -print0 | sort -z | xargs -0 sha256sum`
+		const before = await exec(listing)
+		expect(before.exitCode, before.stderr).toBe(0)
+		await agent.commit({ ref: "refs/heads/main", message: "machine commit" })
+		const kinds = new Map(
+			repo.entriesOfRef("refs/heads/main").map((entry) => [entry.path, entry.mode]),
+		)
+		expect(kinds.get("seeded-link")).toBe(0o12_0000)
+		expect(kinds.get("nested/empty/deep")).toBe(0o4_0755)
+		expect(kinds.get("locked")).toBe(0o4_0750)
+		expect(kinds.get("config/private.txt")).toBe(0o10_0640)
+
+		// A new machine has an empty workspace: the agent hydrates it, and the host hands it over.
+		expect((await exec("find /workspace -mindepth 1 -delete")).exitCode).toBe(0)
+		await agent.hydrate({ ref: "refs/heads/main" })
+		await handOver(machine(), ["/workspace"])
+		const after = await exec(listing)
+		expect(after.stdout).toBe(before.stdout)
+		expect(after.stdout).toContain("l 777 agent:agent ./outside-link /etc/hostname")
+		const edit = await exec(
+			String.raw`printf 'edited\n' > /workspace/bin/run.sh && chmod 0744 /workspace/bin/run.sh`,
+			{
+				user: "agent",
+			},
+		)
+		expect(edit.exitCode, edit.stderr).toBe(0)
 	}, 120_000)
 
 	it("restarts the workspace agent when it exits", async () => {

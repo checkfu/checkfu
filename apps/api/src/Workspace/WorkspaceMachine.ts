@@ -138,16 +138,18 @@ export async function* packDirectories(
 const PART_BYTES = 2 * 1024 * 1024
 const AGENT_UNIX_USER = "agent"
 const AGENT_HOME = "/home/agent"
-const UNPACK = `cat "$1"/* | if [ "$2" = zstd ]; then zstd -dc; else cat; fi | tar -x -C /
-for code in "\${PIPESTATUS[@]}"; do [ "$code" -eq 0 ] || exit 1; done
-shift 2
-for directory; do
+// Restored directories belong to the agent's user, as the files it made did.
+const HAND_OVER = `for directory; do
  [ -e "$directory" ] || [ -L "$directory" ] || mkdir -p -- "$directory" || exit 1
  if [ -d "$directory" ] && [ ! -L "$directory" ] && id -u ${AGENT_UNIX_USER} >/dev/null 2>&1; then
   chown -hR ${AGENT_UNIX_USER}:${AGENT_UNIX_USER} -- "$directory" || exit 1
   chmod 2775 -- "$directory" || exit 1
  fi
 done`
+const UNPACK = `cat "$1"/* | if [ "$2" = zstd ]; then zstd -dc; else cat; fi | tar -x -C /
+for code in "\${PIPESTATUS[@]}"; do [ "$code" -eq 0 ] || exit 1; done
+shift 2
+${HAND_OVER}`
 const STOP_COMMANDS = `agent_uid=$(id -u ${AGENT_UNIX_USER} 2>/dev/null || true)
 marked() {
 	for proc in /proc/[0-9]*; do
@@ -218,6 +220,19 @@ export const unpackInto = async (
 		}
 	} finally {
 		await unstaged(sandbox, staging)
+	}
+}
+
+/** Gives the agent's user the files the workspace agent restored, with the permissions they were saved with. */
+export const handOver = async (
+	sandbox: Sandbox,
+	directories: ReadonlyArray<string>,
+): Promise<void> => {
+	const handed = await run(
+		sandbox.exec(["bash", "-c", HAND_OVER, "bash", ...directories], { timeout: ARCHIVE_MS }),
+	)
+	if (handed.exitCode !== 0) {
+		throw new Error(`Could not hand ${directories.join(" ")} to the agent: ${handed.stderr.trim()}`)
 	}
 }
 
@@ -448,6 +463,7 @@ export const makeWorkspaceMachine = (options: {
 								: { targetDir: options.directory, skipSeed: agent.depCache.skipSeed }
 						await client.restoreDepCache(restoreInput)
 					}
+					await handOver(sandbox, [options.directory])
 				} else if (saved === undefined) {
 					await options.settled()
 					await unpackInto(

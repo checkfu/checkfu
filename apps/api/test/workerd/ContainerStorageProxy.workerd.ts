@@ -369,22 +369,26 @@ describe("container outbound storage proxy under workerd", () => {
 			expect(hydrated.commit_id).toBe(seeded.commitId)
 			expect(readFileSync(join(wsDir, "safe.txt"), "utf8")).toBe(initialText)
 
-			// Plant a symlink pointing at /etc/passwd alongside a regular edit and commit.
+			// Plant a symlink pointing at /etc/passwd alongside a regular edit and commit: the link is
+			// saved as its target, never as the file it points at.
 			symlinkSync("/etc/passwd", join(wsDir, "passwd-link.txt"))
 			writeFileSync(join(wsDir, "safe.txt"), "safe-updated\n")
 			const firstCommit = await agent.client.commit({
 				ref: "refs/heads/main",
 				message: "commit with symlink present",
 			})
-			expect(firstCommit.changed_files).toBe(1)
+			expect(firstCommit.changed_files).toBe(2)
 
 			const afterSymlink = await getAdmin<{
-				readonly entries: ReadonlyArray<{ readonly path: string }>
+				readonly entries: ReadonlyArray<{ readonly path: string; readonly mode: number }>
 				readonly files: Readonly<Record<string, string>>
 			}>("/admin/entries?lineageId=lin_sym&ref=refs/heads/main")
-			expect(afterSymlink.entries.map((entry) => entry.path)).toEqual(["safe.txt"])
+			expect(afterSymlink.entries.map((entry) => [entry.path, entry.mode])).toEqual([
+				["passwd-link.txt", 0o12_0000],
+				["safe.txt", 0o10_0644],
+			])
 			expect(afterSymlink.files["safe.txt"]).toBe("safe-updated\n")
-			expect(afterSymlink.files["passwd-link.txt"]).toBeUndefined()
+			expect(afterSymlink.files["passwd-link.txt"]).toBe("/etc/passwd")
 
 			// Replace safe.txt with a symlink to /etc/passwd and hydrate: symlink is replaced, never followed.
 			unlinkSync(join(wsDir, "safe.txt"))
