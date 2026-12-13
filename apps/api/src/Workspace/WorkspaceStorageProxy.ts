@@ -1,3 +1,4 @@
+import * as Config from "effect/Config"
 import * as Mac from "effect/crypto/Mac"
 import * as Schema from "effect/Schema"
 import type { CommitRecord, RefRecord, RepoStore, TreeEntry } from "../Repo/RepoStore.ts"
@@ -43,6 +44,22 @@ const decodeCheckBlobs = Schema.decodeUnknownSync(Schema.fromJsonString(CheckBlo
 const decodeCreateCommit = Schema.decodeUnknownSync(Schema.fromJsonString(CreateCommitBodySchema))
 const utf8Decoder = new TextDecoder()
 const utf8Encoder = new TextEncoder()
+
+/** Deploy setting that turns on saving workspaces through the machine's workspace agent. */
+export const WORKSPACE_AGENT_SAVES_ENV = "CHECKFU_WORKSPACE_AGENT_SAVES"
+
+/** Whether workspaces save through the workspace agent into their session's repository (default off). */
+export const workspaceAgentSaves = Config.withDefault(
+	Config.Boolean(WORKSPACE_AGENT_SAVES_ENV),
+	false,
+)
+
+/** Where a session's workspace commits: its tenant, repository lineage and ref. */
+export const WorkspaceStorageTarget = Schema.Struct({
+	tenantId: Schema.String,
+	lineageId: Schema.String,
+	refName: Schema.String,
+})
 
 /** Platform-resolved storage ownership scope bound to a single `SessionWorkspace` instance. */
 export interface WorkspaceStorageScope {

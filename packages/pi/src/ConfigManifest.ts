@@ -209,6 +209,15 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 			"Set to true to bind Browser Run and a Worker Loader for agents with a browser_toolset. Needs the Workers Paid plan.",
 	},
 	{
+		name: "CHECKFU_WORKSPACE_AGENT_SAVES",
+		kind: "var",
+		required: false,
+		category: "runtime",
+		workers: ["PiHarnessWorker"],
+		description:
+			"Set to true to save session workspaces through the machine's workspace agent (default false).",
+	},
+	{
 		name: "CHECKFU_MACHINE_IDLE",
 		kind: "var",
 		required: false,

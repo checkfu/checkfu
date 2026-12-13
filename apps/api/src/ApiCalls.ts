@@ -11,6 +11,7 @@ import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
 import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
 import { ChannelMessageCalls } from "./Workspace/ChannelMessageTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
+import { WorkspaceStorageTarget } from "./Workspace/WorkspaceStorageProxy.ts"
 
 /** Tagged error raised when an artifact version has not yet become readable. */
 export class ArtifactVersionNotReady extends Schema.TaggedError<
@@ -48,6 +49,8 @@ export const ApiCalls = {
 		args: Schema.Tuple([Schema.String]),
 		result: Schema.Array(MachineCredentialBinding),
 	},
+	/** Where the session's workspace commits, asked once before its storage proxy is bound. */
+	workspaceStorage: { args: Schema.Tuple([Schema.String]), result: WorkspaceStorageTarget },
 	/** Whether the operator paused new work in the session's workspace, asked before a machine starts. */
 	newWorkPaused: { args: Schema.Tuple([Schema.String]), result: Schema.Boolean },
 	storeWorkBody: {

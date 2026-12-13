@@ -617,6 +617,14 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		sessionAutomationMcp: (...args) =>
 			fromHarness(Effect.flatMap(sessionAutomationMcp, (respond) => respond(...args))),
 		machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
+		workspaceStorage: (sessionId) =>
+			fromHarness(
+				Effect.gen(function* () {
+					const sessions = yield* SessionClient
+					const { tenantId, lineageId, refName } = yield* sessions.forSession(sessionId).getMeta()
+					return { tenantId, lineageId, refName }
+				}).pipe(Effect.provide(services), Effect.provideService(RuntimeContext, runtime)),
+			),
 		newWorkPaused: (sessionId) =>
 			fromHarness(
 				Effect.gen(function* () {

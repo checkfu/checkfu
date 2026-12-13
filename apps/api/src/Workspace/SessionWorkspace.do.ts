@@ -90,7 +90,11 @@ import {
 } from "./MountMaterializer.ts"
 import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
 import { purgeTables } from "./WorkspaceStorage.ts"
-import { makeKvUploadedBlobStore, makeWorkspaceStorageProxy } from "./WorkspaceStorageProxy.ts"
+import {
+	makeKvUploadedBlobStore,
+	makeWorkspaceStorageProxy,
+	workspaceAgentSaves,
+} from "./WorkspaceStorageProxy.ts"
 import type {
 	WorkspaceStorageConfig,
 	WorkspaceStorageRepoPort,
@@ -222,6 +226,31 @@ export const clearPersistedMountState = (kv: WorkspaceKvStore): void => {
 	kv.delete(MOUNT_STATE)
 }
 
+/**
+ * Binds the workspace's storage proxy to the session's own lineage and ref, once: asks where the
+ * session commits, initializes that lineage, and stores the scope unless the workspace was discarded
+ * meanwhile. Returns whether a scope is bound.
+ */
+export const bindWorkspaceStorage = async (input: {
+	readonly kv: Pick<WorkspaceKvStore, "get" | "put">
+	readonly target: () => Promise<WorkspaceStorageConfig>
+	readonly initLineage: (tenantId: string, lineageId: string) => Promise<void>
+}): Promise<boolean> => {
+	if (input.kv.get(DISCARDED) === true) {
+		return false
+	}
+	if (input.kv.get(STORAGE_SCOPE) !== undefined) {
+		return true
+	}
+	const target = await input.target()
+	await input.initLineage(target.tenantId, target.lineageId)
+	if (input.kv.get(DISCARDED) === true) {
+		return false
+	}
+	input.kv.put(STORAGE_SCOPE, target)
+	return true
+}
+
 export const resolveWorkspaceStorageScope = (
 	kv: Pick<WorkspaceKvStore, "get">,
 	sessionId: string,
@@ -341,6 +370,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			const cloud = yield* Sandboxes
 			const selfHosted = yield* Effect.serviceOption(SelfHostedSandboxes)
 			const idleAfter = yield* Effect.orDie(machineIdle)
+			const agentSaves = yield* Effect.orDie(workspaceAgentSaves)
 			const baseUrl = yield* githubBaseUrl
 			const apiBaseUrl = yield* githubApiBaseUrl
 			const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
@@ -357,6 +387,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				cloud,
 				selfHosted,
 				idleAfter,
+				agentSaves,
 				baseUrl,
 				apiBaseUrl,
 				api,
@@ -373,6 +404,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			cloud,
 			selfHosted,
 			idleAfter,
+			agentSaves,
 			baseUrl,
 			apiBaseUrl,
 			api,
@@ -797,6 +829,16 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							runObject(artifactBucket.put(key, bytes).pipe(Effect.asVoid)),
 					},
 				})
+				// Until saving through the workspace agent is on, the workspace saves without it.
+				const bindStorage = (): Promise<boolean> =>
+					agentSaves
+						? bindWorkspaceStorage({
+								kv: storage.kv,
+								target: () => call(api.workspaceStorage(sessionId)),
+								initLineage: (tenantId, lineageId) =>
+									runObject(Effect.asVoid(repoStubs(lineageId).init(tenantId, lineageId))),
+							})
+						: Promise.resolve(false)
 				const workspaceFetch = createWorkspaceFetch({
 					sessionId,
 					egress,
@@ -819,6 +861,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					if (signal.aborted) {
 						return INTERRUPTED
 					}
+					await bindStorage().catch((error: unknown) => {
+						fork(
+							Effect.logWarning("Workspace storage could not be bound").pipe(
+								Effect.annotateLogs({ sessionId, error: String(error) }),
+							),
+						)
+					})
 					storage.kv.put(REPOSITORIES, repositories)
 					for (const repository of repositories) {
 						if (signal.aborted) {
