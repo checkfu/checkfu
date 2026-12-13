@@ -335,13 +335,30 @@ it.skipIf(!required && !chrome)(
 						}, "Uncertain subscription status")
 
 						// 7. Revoke the active subscription through Chrome and verify cleanup & callback refusal
-						await click("Revoke MCP subscription")
-						await until(async () => {
-							await evaluate(
-								`[...document.querySelectorAll('section[aria-label="Managed MCP events"] button')].filter(b => b.textContent.trim() === "Refresh status").forEach(b => { if (!b.disabled) b.click() })`,
-							)
-							return mcpSectionContains("Revoked · Cleanup removed")
-						}, "Revoked and cleaned up status")
+						// The panel runs one status request at a time and ignores a click on a second card until
+						// it answers, so each click names the card of the subscription under test.
+						const managedCard = (script: string) =>
+							evaluate<boolean>(`(() => {
+								const title = [...document.querySelectorAll('section[aria-label="Managed MCP events"] strong')].find((el) => el.textContent.trim() === "first.changed")
+								const card = title?.parentElement?.parentElement
+								if (!card) return false
+								const press = (label) => [...card.querySelectorAll("button")].find((b) => b.textContent.trim() === label && !b.disabled)?.click()
+								${script}
+							})()`)
+						await until(
+							() =>
+								managedCard(
+									`if (card.innerText.includes("Revoked")) return true; press("Revoke MCP subscription"); return false`,
+								),
+							"Revoked subscription status",
+						)
+						await until(
+							() =>
+								managedCard(
+									`if (card.innerText.includes("Revoked · Cleanup removed")) return true; press("Refresh status"); return false`,
+								),
+							"Revoked and cleaned up status",
+						)
 
 						expect(calls.filter((call) => call.method === "events/unsubscribe")).toHaveLength(1)
 						expect(
