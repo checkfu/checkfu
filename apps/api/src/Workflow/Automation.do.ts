@@ -19,10 +19,13 @@ import type {
 	AutomationVersionRecord,
 	McpEventFiringRecord,
 } from "./AutomationStore.ts"
+import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
 import type { ScheduleRearm, ScheduleTickInput } from "./AutomationScheduleFiring.ts"
 
 const SCHEDULE_TICK_JOB_ID = "automation:schedule-tick"
 const SCHEDULE_TICK_JOB_KIND = "automation_schedule_tick"
+const POLL_TICK_JOB_ID = "automation:poll-tick"
+const POLL_TICK_JOB_KIND = "automation_poll_tick"
 
 /** Payload of the schedule alarm job: the slot it fires, which a retried job's due time no longer shows. */
 const ScheduleTickPayload = Schema.Struct({ scheduledAt: Schema.Finite })
@@ -65,6 +68,16 @@ export class McpEventRecoveryDriver extends Context.Service<
 	McpEventRecoveryDriver,
 	McpEventRecoveryDriverService
 >()("@checkfu/api/Workflow/McpEventRecoveryDriver") {}
+/** Polls the source an `AutomationDO` poll alarm came due for and says when to poll again. */
+export interface AutomationPollDriverService {
+	readonly poll: (input: PollTickInput) => Effect.Effect<PollRearm>
+}
+
+/** Gives `AutomationDO` a way to poll; without it a poll alarm reads nothing. */
+export class AutomationPollDriver extends Context.Service<
+	AutomationPollDriver,
+	AutomationPollDriverService
+>()("@checkfu/api/Workflow/AutomationPollDriver") {}
 
 export type AutomationObjectShape = {
 	readonly upsertConfig: (input: {
@@ -84,6 +97,8 @@ export type AutomationObjectShape = {
 		readonly subscriptionId: string
 		readonly dueAtMs: number
 	}) => Effect.Effect<void>
+	/** Arms the poll alarm at `dueAtMs` unless a poll is already due. */
+	readonly armPolling: (dueAtMs: number) => Effect.Effect<void>
 	readonly claimScheduledSlot: (input: {
 		readonly scheduledForMs: number
 		readonly runId: string
@@ -157,7 +172,8 @@ const automationObjectInit = Effect.gen(function* () {
 	const state = yield* Cloudflare.DurableObjectState
 	const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationScheduleDriver))
 	const mcpEvents = Option.getOrUndefined(yield* Effect.serviceOption(McpEventRecoveryDriver))
-	return { state, driver, mcpEvents }
+	const poller = Option.getOrUndefined(yield* Effect.serviceOption(AutomationPollDriver))
+	return { state, driver, mcpEvents, poller }
 })
 
 // An Automation whose schedule has no upcoming firing and nothing else to fire it pauses.
@@ -177,7 +193,7 @@ const exhaustSchedule = (current: AutomationStore) => {
 }
 
 export const AutomationDOLive = AutomationDO.make(
-	Effect.map(automationObjectInit, ({ state, driver, mcpEvents }) => {
+	Effect.map(automationObjectInit, ({ state, driver, mcpEvents, poller }) => {
 		const { storage } = state.raw
 		const sql = wrapDurableObjectSql(storage)
 		let storeInstance: AutomationStore | undefined
@@ -268,6 +284,52 @@ export const AutomationDOLive = AutomationDO.make(
 			)
 		}
 
+		const armPoll = (dueAt: number) =>
+			alarms().schedule({
+				jobId: POLL_TICK_JOB_ID,
+				kind: POLL_TICK_JOB_KIND,
+				dueAt,
+				policy: "retry",
+			})
+
+		const firePoll = async (
+			job: AlarmJobRecord,
+			run: (effect: Effect.Effect<PollRearm>) => Promise<PollRearm>,
+		): Promise<void> => {
+			const current = store()
+			const config = current.getConfig()
+			if (poller === undefined || config === null) {
+				return
+			}
+			const pollingJson = current.getDetails().polling_json
+			const rearm = await run(
+				poller
+					.poll({
+						automationId: config.automationId,
+						workspaceId: config.tenantId,
+						status: config.status,
+						pollingJson,
+						scheduledAt: job.dueAt,
+					})
+					.pipe(
+						Effect.provideService(BackgroundWaitUntil, (promise) => state.raw.waitUntil(promise)),
+					),
+			)
+			// A pause, archive or polling change while the poll ran has settled the alarm itself.
+			const latest = alarms()
+				.list()
+				.find((other) => other.jobId === job.jobId)
+			if (
+				rearm.type === "stop" ||
+				current.getConfig()?.status !== "active" ||
+				current.getDetails().polling_json !== pollingJson ||
+				(latest !== undefined && latest.dueAt !== job.dueAt)
+			) {
+				return
+			}
+			await armPoll(rearm.dueAt)
+		}
+
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
 			Effect.flatMap(
 				Effect.all([Clock.currentTimeMillis, Effect.context<never>()]),
@@ -278,6 +340,7 @@ export const AutomationDOLive = AutomationDO.make(
 							[SCHEDULE_TICK_JOB_KIND]: (job) => fireSchedule(job, Effect.runPromiseWith(context)),
 							[MCP_EVENT_RECOVERY_JOB_KIND]: (job) =>
 								recoverMcpEvent(job, Effect.runPromiseWith(context)),
+							[POLL_TICK_JOB_KIND]: (job) => firePoll(job, Effect.runPromiseWith(context)),
 						})
 					}),
 			)
@@ -301,6 +364,17 @@ export const AutomationDOLive = AutomationDO.make(
 						payload: { workspaceId: input.workspaceId, subscriptionId: input.subscriptionId },
 						policy: "retry",
 					})
+				}),
+			armPolling: (dueAtMs) =>
+				Effect.promise(async () => {
+					store()
+					if (
+						!alarms()
+							.list()
+							.some((job) => job.jobId === POLL_TICK_JOB_ID)
+					) {
+						await armPoll(dueAtMs)
+					}
 				}),
 			claimScheduledSlot: (input) => Effect.sync(() => store().claimScheduledSlot(input)),
 			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),

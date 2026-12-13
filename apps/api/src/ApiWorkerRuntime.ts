@@ -61,6 +61,7 @@ import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import {
 	AutomationDOLive,
+	AutomationPollDriver,
 	AutomationScheduleDriver,
 	McpEventRecoveryDriver,
 } from "./Workflow/Automation.do.ts"
@@ -259,11 +260,26 @@ const McpEventRecoveryDriverLive = Layer.succeed(McpEventRecoveryDriver, {
 			return mcpEventRecoveryRunner.recoverSubscription(workspaceId, subscriptionId)
 		}),
 })
+const AutomationPollDriverLive = Layer.succeed(AutomationPollDriver, {
+	poll: (input) =>
+		Effect.suspend(() => {
+			if (automationRunDriverExecutor === undefined) {
+				return Effect.die(
+					new Error("AutomationRunExecutor is not initialized yet for automation polls."),
+				)
+			}
+			return automationRunDriverExecutor.pollAutomation(input)
+		}),
+})
 const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 	Layer.provide(
 		Layer.mergeAll(
 			AutomationDOLive.pipe(
-				Layer.provide([AutomationScheduleDriverLive, McpEventRecoveryDriverLive]),
+				Layer.provide([
+					AutomationScheduleDriverLive,
+					McpEventRecoveryDriverLive,
+					AutomationPollDriverLive,
+				]),
 			),
 			AutomationRunDOLive.pipe(Layer.provide(AutomationRunDriverLive)),
 		).pipe(Layer.provide(PlacedObjectHost)),
