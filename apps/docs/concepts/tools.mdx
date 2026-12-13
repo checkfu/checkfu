@@ -13,20 +13,21 @@ For a text-only Agent, set `replies_only: true` when creating or updating it. Se
 
 Checkfu provides `tool_search` when an Agent has tools from an MCP server or an OpenAPI toolset. Search by the tool’s name, title or purpose. Results come back best match first, and a tool that matches only some of the words still appears lower in the list. Search for a server’s name to list its tools.
 
-| Tool                                                    | What it does                                                                               |
-| :------------------------------------------------------ | :----------------------------------------------------------------------------------------- |
-| `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete` | Work with workspace files and mounted resources.                                           |
-| `bash`                                                  | Runs a command on the Session's [Linux machine](/concepts/environments#the-linux-machine). |
-| `copy_file`                                             | Copies one mounted File, Artifact, or Skill byte for byte into `/workspace`.               |
-| `save_artifact`                                         | Saves a directory as an [Artifact](/concepts/artifacts) version.                           |
-| `codemode`                                              | Runs a JavaScript script that chains built-in and auto-allowed tools.                      |
-| `tool_search`                                           | Finds MCP tools and OpenAPI operations by their name or purpose.                           |
+| Tool                                                    | What it does                                                                                           |
+| :------------------------------------------------------ | :----------------------------------------------------------------------------------------------------- |
+| `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete` | Work with workspace files and mounted resources.                                                       |
+| `bash`                                                  | Runs a command on the Session's [Linux machine](/concepts/environments#the-linux-machine).             |
+| `copy_file`                                             | Copies one mounted File, Artifact, or Skill byte for byte into `/workspace`.                           |
+| `save_artifact`                                         | Saves a directory as an [Artifact](/concepts/artifacts) version.                                       |
+| `send_channel_message`                                  | Posts to a [stored channel conversation](/guides/incoming-integrations#send-to-a-stored-conversation). |
+| `codemode`                                              | Runs a JavaScript script that chains built-in and auto-allowed tools.                                  |
+| `tool_search`                                           | Finds MCP tools and OpenAPI operations by their name or purpose.                                       |
 
 `codemode` cannot call custom tools or tools that require confirmation. A script sees only tools that run without approval; the model calls an `always_ask` tool directly, so the call can pause for confirmation.
 
 ### Configure built-in tools
 
-Add one `agent_toolset` entry to `tools` to turn built-in tools off or require approval before they run. By default, available built-in tools run without approval.
+Add one `agent_toolset` entry to `tools` to turn built-in tools off or require approval before they run. By default, available built-in tools run without approval, except `send_channel_message`, which asks unless a named config or `default_config` allows it.
 
 ```json
 {
@@ -43,7 +44,7 @@ Add one `agent_toolset` entry to `tools` to turn built-in tools off or require a
 }
 ```
 
-`configs[].name` is one of `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, or `codemode`. A named config overrides `default_config`. A disabled tool is left out of model requests.
+`configs[].name` is one of `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `send_channel_message`, or `codemode`. A named config overrides `default_config`. A disabled tool is left out of model requests.
 
 A built-in call that needs approval pauses the Session like an MCP call: it appears as an `agent.mcp_tool_use` event with `mcp_server_name: "builtin"` and `evaluated_permission: "ask"`, and you answer it with `user.tool_confirmation`. Its result arrives as `agent.mcp_tool_result`. The name `builtin` is reserved, so no MCP server or OpenAPI toolset can use it.
 

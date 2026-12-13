@@ -259,6 +259,25 @@ For a sender that implements Standard Webhooks, this is the body for `POST /v1/i
 
 Use the returned `path` as the callback URL. The example expects a signed JSON message with `event`, `id`, `account`, `room`, `author`, and `text` fields. Replies carry the original `room` and the agent’s response in `message`. Have the reply endpoint return an HTTP 200 JSON object. For a sender with a custom HMAC header, use `verifier: "hmac_header"` and configure `signature_header`, `algorithm`, `encoding`, and any signature prefix.
 
+## Send to a stored conversation
+
+A channel can post to a conversation it has already received a message from, with no new message first. A scheduled automation can post a daily summary, or a long task can report back in the same thread.
+
+Each verified delivery stores its conversation on the channel. List them with `GET /v1/inbound_channels/{channel_id}/conversations` or `checkfu inbound-channels list-conversations --channel-id <id>`. Each entry has a `chc_` ID, `kind` (`direct` or `shared`), the conversation's `session_id`, and `last_activity_at`. Resource channels with managed subscriptions do not store conversations.
+
+Send text with `POST /v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages` and the body `{ "text": "..." }`, or with `checkfu inbound-channels send-message`. The message goes to the address the vendor named in its signed delivery, using the channel's credential, reply path and length limit. No field accepts another address. A `201` returns `{ "type": "channel_message", "id", "conversation_id", "created_at" }`.
+
+Each conversation accepts five messages a minute, counting attempts the vendor refused; a sixth answers `429` with `Retry-After`. A vendor refusal, such as when the bot was removed from the conversation, answers `409`. A conversation ID from another channel or workspace answers `404`.
+
+An agent posts with the `send_channel_message` [built-in tool](/concepts/tools#built-in-tools). Without `conversation_id` it posts to the conversation that started the Session. It can name another stored conversation only on a channel bound to the Session's agent in the same workspace. The tool asks for approval by default. Channel Sessions and unattended automations cannot answer an approval, so allow the tool in the agent's `agent_toolset` for them:
+
+```json
+{
+	"type": "agent_toolset",
+	"configs": [{ "name": "send_channel_message", "permission_policy": { "type": "always_allow" } }]
+}
+```
+
 ## Register a vendor webhook through a Vault
 
 After creating a supported endpoint, open its receipt and choose **Set up with Vault**. Select a credential that covers the vendor’s registration and removal requests. Checkfu uses its configured public API origin for the callback. The binding’s selected event determines which registration event you can send.
