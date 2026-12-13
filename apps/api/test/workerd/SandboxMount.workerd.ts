@@ -1656,18 +1656,15 @@ server.listen(18443, "127.0.0.1");
 			)
 			expect(JSON.parse(depOut)).toMatchObject({ restored: true, source: "seed" })
 
-			// Verify UID 1002 hydrated and unpacked paths inherited GID 1001 (agent) and group-write bits.
-			expect(
-				(
-					await isoSh(
-						"stat -c '%u:%g %a' /workspace/src /workspace/src/app.ts /workspace/scripts/run.sh /workspace/node_modules/pkg /workspace/node_modules/pkg/index.js /workspace/node_modules/pkg/bin/tool.sh",
-					)
-				).trim(),
-			).toBe(
+			// UID 1002 hydrated files carry exactly the modes they were saved with; dep-cache restore
+			// still shares its files with the agent's group (GID 1001).
+			const restoredPaths =
+				"stat -c '%u:%g %a' /workspace/src /workspace/src/app.ts /workspace/scripts/run.sh /workspace/node_modules/pkg /workspace/node_modules/pkg/index.js /workspace/node_modules/pkg/bin/tool.sh"
+			expect((await isoSh(restoredPaths)).trim()).toBe(
 				[
-					"1002:1001 2775",
-					"1002:1001 664",
-					"1002:1001 775",
+					"1002:1001 2755",
+					"1002:1001 644",
+					"1002:1001 755",
 					"1002:1001 2775",
 					"1002:1001 664",
 					"1002:1001 775",
@@ -1776,6 +1773,17 @@ server.listen(18443, "127.0.0.1");
 
 			// 1. Internal command still runs as root (UID 0) and uses root-only /run/checkfu-internal-calls.
 			expect(await runInternal("id -u")).toEqual({ text: "0", isError: false })
+			// Starting the machine handed every restored path to the agent's user, keeping its mode.
+			expect((await isoSh(restoredPaths)).trim()).toBe(
+				[
+					"1001:1001 2755",
+					"1001:1001 644",
+					"1001:1001 755",
+					"1001:1001 2775",
+					"1001:1001 664",
+					"1001:1001 775",
+				].join("\n"),
+			)
 			expect((await isoSh("stat -c '%u:%g %a' /run/checkfu-internal-calls")).trim()).toBe("0:0 700")
 
 			// 2. Untrusted agent shell command drops to UID 1001 (agent), GID 1001, HOME=/home/agent, NoNewPrivs=1.
@@ -1842,10 +1850,11 @@ server.listen(18443, "127.0.0.1");
 			const modesByPath = Object.fromEntries(
 				committed.entries.map((entry) => [entry.path, entry.mode]),
 			)
+			// Tree modes carry git's regular-file type bits with the exact permissions.
 			expect(modesByPath).toEqual({
-				"scripts/run.sh": 0o755,
-				"src/app.ts": 0o644,
-				"src/created-by-agent.ts": 0o644,
+				"scripts/run.sh": 0o10_0755,
+				"src/app.ts": 0o10_0644,
+				"src/created-by-agent.ts": 0o10_0644,
 			})
 		} finally {
 			rmSync(tempHostDir, { recursive: true, force: true })
