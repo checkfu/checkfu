@@ -322,43 +322,32 @@ it.skipIf(!required && !chrome)(
 						await click("Discover events")
 						await choose("mcp-event-name", "second.changed")
 						await click("Subscribe to MCP event")
-						await until(async () => {
-							const buttons = await evaluate<number>(
-								`[...document.querySelectorAll('section[aria-label="Managed MCP events"] button')].filter(b => b.textContent.trim() === "Refresh status").length`,
+						const card = (event: string) =>
+							`[...document.querySelectorAll('section[aria-label="Managed MCP events"] strong')].find(name => name.textContent === ${JSON.stringify(event)})?.parentElement?.parentElement`
+						const clickIn = (event: string, label: string) =>
+							evaluate<boolean>(`(() => {
+								const button = [...(${card(event)}?.querySelectorAll("button") ?? [])].find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled)
+								button?.click()
+								return button !== undefined
+							})()`)
+						const statusOf = (event: string) =>
+							evaluate<string | null>(
+								`${card(event)}?.querySelector('[role="status"]')?.textContent ?? null`,
 							)
-							if (buttons >= 1) {
-								await evaluate(
-									`[...document.querySelectorAll('section[aria-label="Managed MCP events"] button')].filter(b => b.textContent.trim() === "Refresh status").forEach(b => { if (!b.disabled) b.click() })`,
-								)
-							}
-							return mcpSectionContains("Uncertain")
+						await until(async () => {
+							await clickIn("second.changed", "Refresh status")
+							return (await statusOf("second.changed")) === "Uncertain"
 						}, "Uncertain subscription status")
 
 						// 7. Revoke the active subscription through Chrome and verify cleanup & callback refusal
-						// The panel runs one status request at a time and ignores a click on a second card until
-						// it answers, so each click names the card of the subscription under test.
-						const managedCard = (script: string) =>
-							evaluate<boolean>(`(() => {
-								const title = [...document.querySelectorAll('section[aria-label="Managed MCP events"] strong')].find((el) => el.textContent.trim() === "first.changed")
-								const card = title?.parentElement?.parentElement
-								if (!card) return false
-								const press = (label) => [...card.querySelectorAll("button")].find((b) => b.textContent.trim() === label && !b.disabled)?.click()
-								${script}
-							})()`)
 						await until(
-							() =>
-								managedCard(
-									`if (card.innerText.includes("Revoked")) return true; press("Revoke MCP subscription"); return false`,
-								),
-							"Revoked subscription status",
+							() => clickIn("first.changed", "Revoke MCP subscription"),
+							"Revoke MCP subscription",
 						)
-						await until(
-							() =>
-								managedCard(
-									`if (card.innerText.includes("Revoked · Cleanup removed")) return true; press("Refresh status"); return false`,
-								),
-							"Revoked and cleaned up status",
-						)
+						await until(async () => {
+							await clickIn("first.changed", "Refresh status")
+							return (await statusOf("first.changed")) === "Revoked · Cleanup removed"
+						}, "Revoked and cleaned up status")
 
 						expect(calls.filter((call) => call.method === "events/unsubscribe")).toHaveLength(1)
 						expect(
