@@ -77,6 +77,8 @@ import type { PiProviderRuntimeService } from "./Providers.ts"
 import { withStreamLoopGuard } from "./RunValidation.ts"
 import { browserExtension } from "./PiBrowser.ts"
 import type { PiBrowserBindings } from "./PiBrowser.ts"
+import { loadWebTools, webExtension } from "./PiWeb.ts"
+import type { PiWebBindings } from "./PiWeb.ts"
 import { subagentExtension } from "./Subagent.ts"
 import { SqliteTurnFence } from "./TurnFence.ts"
 
@@ -118,6 +120,8 @@ export interface PiSessionOptions {
 	readonly modelCredentials?: ProviderCredentials
 	/** Browser Run and Worker Loader bindings. Without them the browser tools report they are unavailable. */
 	readonly browser?: PiBrowserBindings
+	/** The Workers AI binding for `web_fetch` and `web_search`. Without it they report they are unavailable. */
+	readonly web?: PiWebBindings
 	readonly createMcp?: (
 		sessionId: string,
 		turn: () => number,
@@ -395,6 +399,13 @@ export const makePiSession = (
 			admittedExecutionLoaded = true
 		}
 		const admittedTurn = (): number => admittedExecution()?.turn ?? 0
+		const webBindings = options.web
+		const sessionWebTools =
+			webBindings === undefined
+				? undefined
+				: yield* Effect.promise(() =>
+						loadWebTools(webBindings, () => admittedExecution()?.networking),
+					)
 		const currentOperationId = (): string | null => admittedExecution()?.operationId ?? null
 		const toolLimit = toolLimitLog(rawCtx.storage.kv)
 		const currentToolLimitReached = () => {
@@ -444,6 +455,8 @@ export const makePiSession = (
 			return cachedAgentTools
 		}
 		const agentTools = (): ReadonlyArray<AgentTool> => loadAgentTools().tools
+		const customTools = (): ReadonlyArray<CustomTool> =>
+			agentTools().filter((tool): tool is CustomTool => tool.type === "custom")
 		const keepAgentTools = (text: string): boolean => {
 			if (loadAgentTools().saved) {
 				return false
@@ -590,7 +603,11 @@ export const makePiSession = (
 					saveFiles: (files, turn, taskId, signal) =>
 						workspace.saveToolResultFiles(turn, files, taskId, signal),
 				}) ?? []),
-				customToolsExtension(tools.filter((tool): tool is CustomTool => tool.type === "custom")),
+				customToolsExtension(customTools()),
+				webExtension(
+					sessionWebTools,
+					customTools().map(({ name }) => name),
+				),
 				...browserExtensions,
 			])) {
 				registry.install(extension)
@@ -772,7 +789,8 @@ export const makePiSession = (
 					execution?.operationId === request.operationId &&
 					(request.modelCredentialId !== undefined ||
 						request.builtins !== undefined ||
-						request.subagents !== undefined)
+						request.subagents !== undefined ||
+						(request.networking !== undefined && request.networking !== null))
 				) {
 					writeAdmittedExecution({
 						...execution,
@@ -783,6 +801,9 @@ export const makePiSession = (
 								}),
 						...(request.builtins === undefined ? {} : { builtins: request.builtins }),
 						...(request.subagents === undefined ? {} : { subagents: request.subagents }),
+						...(request.networking === undefined || request.networking === null
+							? {}
+							: { networking: request.networking }),
 					})
 				}
 				if (request.unattended !== undefined) {

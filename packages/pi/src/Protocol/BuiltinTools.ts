@@ -13,6 +13,8 @@ export const BUILTIN_TOOL_NAMES = [
 	"save_artifact",
 	"send_channel_message",
 	"codemode",
+	"web_fetch",
+	"web_search",
 ] as const
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number]
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
@@ -48,6 +50,12 @@ export type BuiltinPermission = "allow" | "ask"
 // It reaches people, so it asks unless a policy allows it.
 const CHANNEL_MESSAGE_TOOL = "send_channel_message"
 
+/**
+ * Built-in tools that reach the internet. They stay off unless the agent's toolset names them
+ * with `enabled: true`; a `default_config` never turns them on.
+ */
+export const OPT_IN_BUILTIN_TOOLS: ReadonlyArray<BuiltinToolName> = ["web_fetch", "web_search"]
+
 export const builtinPermission = (
 	config: BuiltinTools | undefined,
 	name: string,
@@ -56,7 +64,10 @@ export const builtinPermission = (
 		return "allow"
 	}
 	const named = config?.tools?.[name]
-	if ((named?.enabled ?? config?.default?.enabled) === false) {
+	const enabled = OPT_IN_BUILTIN_TOOLS.includes(name)
+		? named?.enabled === true
+		: (named?.enabled ?? config?.default?.enabled) !== false
+	if (!enabled) {
 		return null
 	}
 	const policy =
@@ -66,8 +77,14 @@ export const builtinPermission = (
 	return policy === "always_ask" ? "ask" : "allow"
 }
 
-export const disabledBuiltinTools = (config: BuiltinTools): ReadonlyArray<BuiltinToolName> =>
-	BUILTIN_TOOL_NAMES.filter((name) => builtinPermission(config, name) === null)
+/** The built-in tools a turn removes, except names an agent's own custom tool already uses. */
+export const disabledBuiltinTools = (
+	config: BuiltinTools | undefined,
+	claimed: ReadonlyArray<string> = [],
+): ReadonlyArray<BuiltinToolName> =>
+	BUILTIN_TOOL_NAMES.filter(
+		(name) => builtinPermission(config, name) === null && !claimed.includes(name),
+	)
 
 export const builtinToolOf = (
 	config: BuiltinTools | undefined,

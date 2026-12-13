@@ -14569,7 +14569,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 															},
 															"configs": {
 																"type": "array",
@@ -14590,7 +14590,9 @@
 																				"copy_file",
 																				"save_artifact",
 																				"send_channel_message",
-																				"codemode"
+																				"codemode",
+																				"web_fetch",
+																				"web_search"
 																			]
 																		},
 																		"enabled": {
@@ -14612,7 +14614,8 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 12
+																"maxItems": 14,
+																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
 														"required": ["type"],
@@ -16321,7 +16324,7 @@
 																}
 															},
 															"additionalProperties": false,
-															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 														},
 														"configs": {
 															"type": "array",
@@ -16342,7 +16345,9 @@
 																			"copy_file",
 																			"save_artifact",
 																			"send_channel_message",
-																			"codemode"
+																			"codemode",
+																			"web_fetch",
+																			"web_search"
 																		]
 																	},
 																	"enabled": {
@@ -16364,7 +16369,8 @@
 																"required": ["name"],
 																"additionalProperties": false
 															},
-															"maxItems": 12
+															"maxItems": 14,
+															"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 														}
 													},
 													"required": ["type"],
@@ -17392,7 +17398,7 @@
 																				}
 																			},
 																			"additionalProperties": false,
-																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																		},
 																		"configs": {
 																			"type": "array",
@@ -17413,7 +17419,9 @@
 																							"copy_file",
 																							"save_artifact",
 																							"send_channel_message",
-																							"codemode"
+																							"codemode",
+																							"web_fetch",
+																							"web_search"
 																						]
 																					},
 																					"enabled": {
@@ -17435,7 +17443,8 @@
 																				"required": ["name"],
 																				"additionalProperties": false
 																			},
-																			"maxItems": 12
+																			"maxItems": 14,
+																			"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																		}
 																	},
 																	"required": ["type"],
@@ -18840,7 +18849,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 															},
 															"configs": {
 																"type": "array",
@@ -18861,7 +18870,9 @@
 																				"copy_file",
 																				"save_artifact",
 																				"send_channel_message",
-																				"codemode"
+																				"codemode",
+																				"web_fetch",
+																				"web_search"
 																			]
 																		},
 																		"enabled": {
@@ -18883,7 +18894,8 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 12
+																"maxItems": 14,
+																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
 														"required": ["type"],
@@ -20259,7 +20271,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 															},
 															"configs": {
 																"type": "array",
@@ -20280,7 +20292,9 @@
 																				"copy_file",
 																				"save_artifact",
 																				"send_channel_message",
-																				"codemode"
+																				"codemode",
+																				"web_fetch",
+																				"web_search"
 																			]
 																		},
 																		"enabled": {
@@ -20302,7 +20316,8 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 12
+																"maxItems": 14,
+																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
 														"required": ["type"],
@@ -22031,7 +22046,7 @@
 																}
 															},
 															"additionalProperties": false,
-															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+															"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 														},
 														"configs": {
 															"type": "array",
@@ -22052,7 +22067,9 @@
 																			"copy_file",
 																			"save_artifact",
 																			"send_channel_message",
-																			"codemode"
+																			"codemode",
+																			"web_fetch",
+																			"web_search"
 																		]
 																	},
 																	"enabled": {
@@ -22074,7 +22091,8 @@
 																"required": ["name"],
 																"additionalProperties": false
 															},
-															"maxItems": 12
+															"maxItems": 14,
+															"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 														}
 													},
 													"required": ["type"],
@@ -23072,7 +23090,7 @@
 																				}
 																			},
 																			"additionalProperties": false,
-																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																			"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																		},
 																		"configs": {
 																			"type": "array",
@@ -23093,7 +23111,9 @@
 																							"copy_file",
 																							"save_artifact",
 																							"send_channel_message",
-																							"codemode"
+																							"codemode",
+																							"web_fetch",
+																							"web_search"
 																						]
 																					},
 																					"enabled": {
@@ -23115,7 +23135,8 @@
 																				"required": ["name"],
 																				"additionalProperties": false
 																			},
-																			"maxItems": 12
+																			"maxItems": 14,
+																			"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																		}
 																	},
 																	"required": ["type"],
@@ -24522,7 +24543,7 @@
 																	}
 																},
 																"additionalProperties": false,
-																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 															},
 															"configs": {
 																"type": "array",
@@ -24543,7 +24564,9 @@
 																				"copy_file",
 																				"save_artifact",
 																				"send_channel_message",
-																				"codemode"
+																				"codemode",
+																				"web_fetch",
+																				"web_search"
 																			]
 																		},
 																		"enabled": {
@@ -24565,7 +24588,8 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 12
+																"maxItems": 14,
+																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
 														"required": ["type"],
@@ -48338,7 +48362,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -48359,7 +48383,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -48381,7 +48407,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -49418,7 +49445,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -49439,7 +49466,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -49461,7 +49490,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -51451,7 +51481,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -51472,7 +51502,9 @@
 																									"copy_file",
 																									"save_artifact",
 																									"send_channel_message",
-																									"codemode"
+																									"codemode",
+																									"web_fetch",
+																									"web_search"
 																								]
 																							},
 																							"enabled": {
@@ -51494,7 +51526,8 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 12
+																					"maxItems": 14,
+																					"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																				}
 																			},
 																			"required": ["type"],
@@ -52990,7 +53023,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -53011,7 +53044,9 @@
 																									"copy_file",
 																									"save_artifact",
 																									"send_channel_message",
-																									"codemode"
+																									"codemode",
+																									"web_fetch",
+																									"web_search"
 																								]
 																							},
 																							"enabled": {
@@ -53033,7 +53068,8 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 12
+																					"maxItems": 14,
+																					"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																				}
 																			},
 																			"required": ["type"],
@@ -54077,7 +54113,7 @@
 																						}
 																					},
 																					"additionalProperties": false,
-																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																					"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																				},
 																				"configs": {
 																					"type": "array",
@@ -54098,7 +54134,9 @@
 																									"copy_file",
 																									"save_artifact",
 																									"send_channel_message",
-																									"codemode"
+																									"codemode",
+																									"web_fetch",
+																									"web_search"
 																								]
 																							},
 																							"enabled": {
@@ -54120,7 +54158,8 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 12
+																					"maxItems": 14,
+																					"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																				}
 																			},
 																			"required": ["type"],
@@ -55813,7 +55852,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -55834,7 +55873,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -55856,7 +55897,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -56893,7 +56935,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -56914,7 +56956,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -56936,7 +56980,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -58583,7 +58628,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -58604,7 +58649,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -58626,7 +58673,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -59663,7 +59711,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -59684,7 +59732,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -59706,7 +59756,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -61660,7 +61711,7 @@
 																		}
 																	},
 																	"additionalProperties": false,
-																	"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																	"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																},
 																"configs": {
 																	"type": "array",
@@ -61681,7 +61732,9 @@
 																					"copy_file",
 																					"save_artifact",
 																					"send_channel_message",
-																					"codemode"
+																					"codemode",
+																					"web_fetch",
+																					"web_search"
 																				]
 																			},
 																			"enabled": {
@@ -61703,7 +61756,8 @@
 																		"required": ["name"],
 																		"additionalProperties": false
 																	},
-																	"maxItems": 12
+																	"maxItems": 14,
+																	"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																}
 															},
 															"required": ["type"],
@@ -63074,7 +63128,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -63095,7 +63149,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -63117,7 +63173,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -64154,7 +64211,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -64175,7 +64232,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -64197,7 +64256,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -67639,7 +67699,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -67660,7 +67720,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -67682,7 +67744,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -68719,7 +68782,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -68740,7 +68803,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -68762,7 +68827,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -70539,7 +70605,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -70560,7 +70626,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -70582,7 +70650,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],
@@ -71619,7 +71688,7 @@
 																			}
 																		},
 																		"additionalProperties": false,
-																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it."
+																		"description": "Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on."
 																	},
 																	"configs": {
 																		"type": "array",
@@ -71640,7 +71709,9 @@
 																						"copy_file",
 																						"save_artifact",
 																						"send_channel_message",
-																						"codemode"
+																						"codemode",
+																						"web_fetch",
+																						"web_search"
 																					]
 																				},
 																				"enabled": {
@@ -71662,7 +71733,8 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 12
+																		"maxItems": 14,
+																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
 																"required": ["type"],

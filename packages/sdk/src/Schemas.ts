@@ -588,6 +588,8 @@ export const BUILTIN_TOOL_NAMES = [
 	"save_artifact",
 	"send_channel_message",
 	"codemode",
+	"web_fetch",
+	"web_search",
 ] as const
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
 export type BuiltinToolName = typeof BuiltinToolName.Type
@@ -597,12 +599,15 @@ export const AgentToolset = Schema.Struct({
 	type: Schema.Literal("agent_toolset"),
 	default_config: Schema.optionalKey(PermissionConfig).annotate({
 		description:
-			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it.",
+			"Defaults for the built-in workspace tools. Named configs can override enabled and permission_policy independently. Built-in tools are enabled and run without confirmation by default, except send_channel_message, which asks unless a policy allows it, and web_fetch and web_search, which this default never turns on.",
 	}),
 	configs: Schema.optionalKey(
-		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields })).check(
-			Schema.isMaxLength(BUILTIN_TOOL_NAMES.length),
-		),
+		Schema.Array(Schema.Struct({ name: BuiltinToolName, ...PermissionConfig.fields }))
+			.check(Schema.isMaxLength(BUILTIN_TOOL_NAMES.length))
+			.annotate({
+				description:
+					"Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking.",
+			}),
 	),
 })
 export type AgentToolset = typeof AgentToolset.Type
