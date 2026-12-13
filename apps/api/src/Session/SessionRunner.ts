@@ -33,7 +33,9 @@ import type {
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
+import { conversationName, turnOperationId } from "@checkfu/pi/session-protocol"
 import type { Unattended } from "@checkfu/pi/session-protocol"
+import { TurnExecutor } from "../Harness/TurnExecutor.ts"
 import { DEFAULT_WORKSPACE_ID, MAX_AGENT_SYSTEM_LENGTH, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
@@ -476,6 +478,8 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const bus = yield* SessionEventBus
 	const repoClientOpt = yield* Effect.serviceOption(RepoClient)
 	const harnessOpt = yield* Effect.serviceOption(Harness)
+	// Where the runner reaches the harness's turns directly, a message sent while a turn runs steers that turn.
+	const turnExecutor = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
 	const outputsSaverOpt = yield* Effect.serviceOption(OutputsSaver)
 	const webhookEventsOpt = yield* Effect.serviceOption(WebhookEvents)
 	const randomOpt = yield* Effect.serviceOption(SecureRandom.SecureRandom)
@@ -2262,6 +2266,41 @@ export const makeSessionRunner = Effect.gen(function* () {
 					} else if (yield* tenants.workspacePaused(input.workspace_id)) {
 						return { result: { status: "workspace_paused" as const }, fork: null }
 					}
+					// A text message sent while a turn runs reaches the model before its next call, instead of waiting
+					// for the turn to end. Steered only once the harness admits it, so a refusal or failure queues it.
+					let steeredTurn: number | undefined
+					if (
+						turnExecutor !== undefined &&
+						!willStartTurn &&
+						snapshot.state.status === "running" &&
+						snapshot.state.turn > 0 &&
+						!snapshot.details.archived &&
+						!snapshot.details.paused &&
+						!snapshot.details.interrupted &&
+						(input.images ?? []).length === 0
+					) {
+						const turn = snapshot.state.turn
+						const runtime = decodeSessionRuntimeJson(snapshot.details.runtime_json)
+						const steered = yield* turnExecutor
+							.steerTurn(
+								conversationName(input.session_id, runtime?.generation),
+								turnOperationId(turn),
+								`${turnOperationId(turn)}:steer:${eventId}`,
+								input.text,
+							)
+							.pipe(
+								Effect.retry({ times: 1 }),
+								Effect.catch((error) =>
+									Effect.as(
+										Effect.logWarning("Message not steered; queued", error),
+										"idle" as const,
+									),
+								),
+							)
+						if (steered === "steered") {
+							steeredTurn = turn
+						}
+					}
 					const submitted = yield* stub.submitUserInput({
 						runId: yield* nextUuid(),
 						expectedTenantId: input.workspace_id,
@@ -2270,6 +2309,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						images: input.images ?? [],
 						maxPending: MAX_PENDING_USER_MESSAGES,
 						eventPayload,
+						...(steeredTurn === undefined ? {} : { steeredTurn }),
 					})
 					if (submitted.status !== "started") {
 						yield* releaseRunningClaim(input.workspace_id, input.session_id, runningClaimSeq)
@@ -2316,7 +2356,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						return yield* Effect.die(new Error("submitUserInput returned null event"))
 					}
 					yield* bus.publish(input.session_id, event)
-					if (submitted.status === "queued") {
+					if (submitted.status === "queued" || submitted.status === "steered") {
 						if (runnerKey !== undefined && input.event_id !== undefined) {
 							yield* stub.claimIdempotency({
 								key_hash: runnerKey,

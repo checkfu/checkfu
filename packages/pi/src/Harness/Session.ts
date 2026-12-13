@@ -26,5 +26,11 @@ export interface HarnessSession {
 		answer: typeof HarnessActionAnswer.Type,
 	) => Effect.Effect<"delivered" | "gone", HarnessAnswerRefused>
 	readonly abortTurn: (operationId: string) => Effect.Effect<boolean>
+	/** Steers the running turn `operationId` with `text`; `idle` when it is not running, so nothing was admitted. */
+	readonly steerTurn: (
+		operationId: string,
+		steerOperationId: string,
+		text: string,
+	) => Effect.Effect<"steered" | "idle">
 	readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
 }

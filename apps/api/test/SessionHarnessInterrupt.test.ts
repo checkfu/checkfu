@@ -14,6 +14,7 @@ describe("Harness interrupt", () => {
 			const executor = makeTurnExecutorLayer({
 				runTurn: () => Effect.die(new Error("No turn runs in this test")),
 				recoverTurn: () => Effect.succeed(null),
+				steerTurn: () => Effect.succeed("idle" as const),
 				abortTurn: (conversation) =>
 					Effect.sync(() => {
 						aborted.push(conversation)

@@ -124,6 +124,14 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 					"abortTurn",
 					Effect.orDie(piSession(conversation).abortTurn(operationId)),
 				),
+			steerTurn: (conversation, operationId, steerOperationId, text) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"steerTurn",
+					Effect.orDie(piSession(conversation).steerTurn(operationId, steerOperationId, text)),
+				),
 			eraseConversation: (conversation) =>
 				traceRpcEffect(
 					telemetry,

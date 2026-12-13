@@ -28,6 +28,7 @@ import type {
 	ModelAdmission,
 	SessionAction,
 	SessionCoreState,
+	SessionStopReason,
 	SessionTransitionResult,
 } from "./SessionState.ts"
 
@@ -187,6 +188,8 @@ export interface SubmitUserInputRequest {
 	readonly maxPending: number
 	readonly expectedTenantId?: string
 	readonly eventPayload?: unknown
+	/** The running turn the harness already admitted this input into; recorded in that turn when it still runs. */
+	readonly steeredTurn?: number
 }
 
 /** Atomic outcome returned by `SessionStore.submitUserInput` and `SessionDO.submitUserInput`. */
@@ -215,6 +218,12 @@ export type SubmitUserInputResult =
 			readonly status: "queued"
 			readonly turn: number
 			readonly queueDepth: number
+			readonly state: SessionCoreState
+			readonly event: SessionEventRow | null
+	  }
+	| {
+			readonly status: "steered"
+			readonly turn: number
 			readonly state: SessionCoreState
 			readonly event: SessionEventRow | null
 	  }
@@ -373,6 +382,7 @@ const SessionCoreStateSchema = Schema.Struct({
 		}),
 	),
 	pendingInputs: Schema.Array(Schema.String),
+	steered: Schema.Finite,
 	pendingActionCallIds: Schema.Array(Schema.String),
 	recoveryStrikes: Schema.Array(Schema.Finite),
 	spend: Schema.Struct({
@@ -771,6 +781,17 @@ export const makeSessionStore = (
 		)
 	}
 
+	// Messages that steered a turn were answered when it ends with an answer. Otherwise they queue for the next
+	// turn, in the order they arrived, as if they had never steered it.
+	const settleSteeredInputs = (stopReason: SessionStopReason | null): void => {
+		if (stopReason !== "end_turn" && stopReason !== "refusal") {
+			sql.exec(
+				"INSERT INTO pending_inputs (input_id, payload_json, created_at) SELECT input_id, payload_json, created_at FROM steered_inputs ORDER BY seq ASC",
+			)
+		}
+		sql.exec("DELETE FROM steered_inputs")
+	}
+
 	interface StoredState {
 		readonly state: SessionCoreState
 		readonly sessionId: string
@@ -823,6 +844,14 @@ export const makeSessionStore = (
 						? "terminated"
 						: "completed"
 			recordRunFinished(before.activeRunId, runStatus, transition.state.lastStopReason, ts)
+		}
+		if (
+			before.steered > 0 &&
+			before.status === "running" &&
+			transition.state.status !== "running" &&
+			transition.state.status !== "paused"
+		) {
+			settleSteeredInputs(transition.state.lastStopReason)
 		}
 		if (action.type === "archive" || transition.state.status === "terminated") {
 			sql.exec("DELETE FROM pending_inputs")
@@ -1721,6 +1750,31 @@ export const makeSessionStore = (
 					}
 				}
 
+				if (
+					input.steeredTurn !== undefined &&
+					before.status === "running" &&
+					before.turn === input.steeredTurn
+				) {
+					sql.exec(
+						"INSERT INTO steered_inputs (input_id, payload_json, created_at) VALUES (?, ?, ?)",
+						input.inputId,
+						encodeSessionPendingInputPayload({
+							event_id: input.inputId,
+							text: input.text,
+							images: input.images,
+							turn: before.turn + 1,
+						}),
+						ts,
+					)
+					const steered = applyActionInTx({ type: "input_steered" }, ts)
+					return {
+						status: "steered" as const,
+						turn: before.turn,
+						state: steered.state,
+						event: insertUserMessageEvent(before.turn),
+					}
+				}
+
 				const currentDepth = countPendingInputs()
 				if (currentDepth >= input.maxPending) {
 					return { status: "queue_full" as const }
@@ -1844,6 +1898,7 @@ export const makeSessionStore = (
 		sql.exec("DELETE FROM runs")
 		sql.exec("DELETE FROM steps")
 		sql.exec("DELETE FROM pending_inputs")
+		sql.exec("DELETE FROM steered_inputs")
 		sql.exec("DELETE FROM children")
 		sql.exec("DELETE FROM tenant_outbox")
 		sql.exec("DELETE FROM session_meta")

@@ -61,7 +61,7 @@ import {
 	mapAssistantMessageToOutcome,
 	mapUnansweredToError,
 } from "./PiRefusals.ts"
-import { ActiveUsage, OperationTurn, SessionSystemContext } from "./PiDocRegistry.ts"
+import { ActiveUsage, OperationTurn, SessionSystemContext, TurnSteers } from "./PiDocRegistry.ts"
 import { MCP_UNCONFIRMED_KEY, publishedIn } from "./PiMcpTypes.ts"
 import { machineTimeIn } from "../Workspace/PiWorkspace.ts"
 import { detailsWereCut } from "./PiResultBounds.ts"
@@ -106,6 +106,8 @@ export interface PiDurableBackend {
 	readonly pi: () => Promise<Harness>
 	readonly ensureRoot: (agent: AgentChange) => Promise<void>
 	readonly submit: (input: UserInput, operationId: string) => Promise<void>
+	/** Steers the conversation's live run with `input`, or answers `idle` and admits nothing when no run is live. */
+	readonly steer: (input: UserInput, operationId: string) => Promise<"steered" | "idle">
 	readonly wait: (
 		operationId: string,
 		signal?: AbortSignal,
@@ -156,6 +158,36 @@ const submissionOf = (pi: Harness, operationId: string) =>
 const operationTurn = async (pi: Harness, operationId: string) =>
 	(await pi.snapshot(OperationTurn, operationId, BACKGROUND_CONTEXT))?.turn
 
+/** Whether `error` is Pi's refusal of a `whenIdle: "reject"` input sent to a conversation with no live run. */
+export const isConversationIdle = (error: unknown): boolean =>
+	Predicate.hasProperty(error, "name") && error.name === "ConversationIdle"
+
+const turnSteers = async (pi: Harness, operationId: string): Promise<ReadonlyArray<string>> =>
+	(await pi.snapshot(TurnSteers, operationId, BACKGROUND_CONTEXT))?.steers ?? []
+
+/** The first message that steered the turn and is still unanswered: Pi carried it into a run after the turn's own. */
+const unansweredSteer = async (pi: Harness, operationId: string): Promise<string | undefined> => {
+	for (const steer of await turnSteers(pi, operationId)) {
+		const record = await submissionOf(pi, steer)
+		if (record?.type === "input" && (record.status === "queued" || record.status === "placed")) {
+			return steer
+		}
+	}
+	return undefined
+}
+
+/** The user entries this turn's own steers placed: the turn runs on past them. */
+const steerEntries = async (pi: Harness, operationId: string): Promise<ReadonlySet<EntryId>> => {
+	const entries = new Set<EntryId>()
+	for (const steer of await turnSteers(pi, operationId)) {
+		const record = await submissionOf(pi, steer)
+		if (record?.type === "input" && record.entry !== undefined) {
+			entries.add(record.entry)
+		}
+	}
+	return entries
+}
+
 const readAssistantMessage = async (
 	pi: Harness,
 	record: Extract<InputSubmission, { readonly status: "done" }>,
@@ -190,6 +222,7 @@ async function* turnEntries(
 	conversation: Conversation,
 	userEntryId: EntryId,
 	upTo?: EntryId,
+	steered: ReadonlySet<EntryId> = new Set(),
 ): AsyncGenerator<EntryRecord> {
 	const runTasks = new Set<TaskId>()
 	let cursor: Cursor | undefined
@@ -206,6 +239,10 @@ async function* turnEntries(
 		)
 		for (const entry of page.items) {
 			if (entry.id <= userEntryId) {
+				continue
+			}
+			if (UserEntry.is(entry) && steered.has(entry.id)) {
+				yield entry
 				continue
 			}
 			if (UserEntry.is(entry) || (ResetEntry.is(entry) && !handedOff(entry, runTasks))) {
@@ -229,13 +266,14 @@ interface TurnEntries {
 export const readTurnEntries = async (
 	conversation: Conversation,
 	userEntryId: EntryId,
+	steered?: ReadonlySet<EntryId>,
 ): Promise<TurnEntries> => {
 	const ids: Array<EntryId> = [userEntryId]
 	let compaction: EntryRecord | undefined
-	for await (const entry of turnEntries(conversation, userEntryId)) {
+	for await (const entry of turnEntries(conversation, userEntryId, undefined, steered)) {
 		if (CompactionEntry.is(entry)) {
 			compaction = entry
-		} else if (AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
+		} else if (UserEntry.is(entry) || AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
 			ids.push(entry.id)
 		}
 	}
@@ -246,6 +284,27 @@ const cutBeforeStored = (entry: EntryRecord): boolean =>
 	ToolResultEntry.is(entry) &&
 	entry.data.diagnostics.some((diagnostic) => diagnostic.code === "truncated")
 
+const turnRecord = async (
+	pi: Harness,
+	operationId: string,
+	continuation: string | undefined,
+): Promise<SubmissionRecord | undefined> => {
+	const started = await submissionOf(pi, operationId)
+	if (continuation === undefined) {
+		return started
+	}
+	const last = await submissionOf(pi, continuation)
+	if (
+		started?.type !== "input" ||
+		started.entry === undefined ||
+		last?.type !== "input" ||
+		last.status === "queued"
+	) {
+		return last
+	}
+	return { ...last, entry: started.entry }
+}
+
 const readTurnSnapshot = async (
 	pi: Harness,
 	operationId: string,
@@ -254,6 +313,8 @@ const readTurnSnapshot = async (
 		readonly mode: TurnSnapshotMode
 		readonly mcpToolOf?: McpToolOf
 		readonly calls?: TurnCalls
+		/** A steer Pi carried into a later run: the turn then spans from its own input to that run's answer. */
+		readonly continuation?: string
 	},
 ): Promise<TurnSnapshot> => {
 	const empty: TurnSnapshot = {
@@ -264,7 +325,7 @@ const readTurnSnapshot = async (
 		failedAssistant: undefined,
 		omitEntries: undefined,
 	}
-	const record = await submissionOf(pi, operationId)
+	const record = await turnRecord(pi, operationId, options.continuation)
 	if (record?.type !== "input") {
 		return empty
 	}
@@ -396,7 +457,8 @@ const readTurnSnapshot = async (
 			let omitCompaction: EntryRecord | undefined
 			let brokeEarly = false
 
-			for await (const entry of turnEntries(conversation, record.entry, upTo)) {
+			const steered = await steerEntries(pi, operationId)
+			for await (const entry of turnEntries(conversation, record.entry, upTo, steered)) {
 				if (!toolBoundsDone && (AssistantEntry.is(entry) || ToolResultEntry.is(entry))) {
 					visitRootTool(entry)
 					if (bounds.complete()) {
@@ -432,7 +494,7 @@ const readTurnSnapshot = async (
 				if (collectOmit) {
 					if (CompactionEntry.is(entry)) {
 						omitCompaction = entry
-					} else if (AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
+					} else if (UserEntry.is(entry) || AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
 						omitIds.push(entry.id)
 					}
 				}
@@ -619,7 +681,8 @@ const omitTurnEntries = async (
 		return
 	}
 	const { ids, compaction } =
-		preloaded?.entries ?? (await readTurnEntries(conversation, record.entry))
+		preloaded?.entries ??
+		(await readTurnEntries(conversation, record.entry, await steerEntries(pi, operationId)))
 	const edits: Array<ContextEdit> = [
 		...ids.map((target) => ({ target, action: "omit" as const })),
 		...(compaction === undefined
@@ -990,7 +1053,14 @@ export const abortPiDurableTurn = (
 		const grace = yield* AbortGrace
 		const watched = yield* Effect.forkDetach(
 			Effect.gen(function* () {
-				const aborting = yield* Effect.forkDetach(backend.abort(operationId))
+				const aborting = yield* Effect.forkDetach(
+					Effect.tap(backend.abort(operationId), () =>
+						Effect.flatMap(
+							Effect.promise(async () => turnSteers(await backend.pi(), operationId)),
+							(steers) => Effect.forEach(steers, backend.abort, { discard: true }),
+						),
+					),
+				)
 				return yield* Fiber.join(aborting).pipe(
 					Effect.timeoutOrElse({ duration: grace, orElse: () => backend.reset }),
 				)
@@ -1231,9 +1301,27 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 			},
 		}
 	}
-	const settled = yield* Effect.promise((signal) =>
-		settleOrPause(backend, operationId, turn, signal),
-	)
+	// The turn ends once every message that steered it is answered too: one Pi carried past the turn's own run is
+	// answered by the run it started.
+	const { settled, continuation } = yield* Effect.promise(async (signal) => {
+		let last = await settleOrPause(backend, operationId, turn, signal)
+		let carried: string | undefined
+		while (last.status === "done") {
+			const steer = await unansweredSteer(await backend.pi(), operationId)
+			if (steer === undefined) {
+				break
+			}
+			carried = steer
+			last = await settleOrPause(backend, steer, turn, signal)
+		}
+		return { settled: last, continuation: carried }
+	})
+	// A turn that ends unanswered leaves its steers to the session, which queues them for the next turn: none
+	// may stay in Pi's inbox to be answered a second time.
+	if (settled.status !== "done" && settled.status !== "paused") {
+		const steers = yield* Effect.promise(async () => turnSteers(await backend.pi(), operationId))
+		yield* Effect.forEach(steers, backend.abort, { discard: true })
+	}
 	return yield* Effect.uninterruptible(
 		Effect.gen(function* () {
 			const pi = yield* Effect.promise(() => backend.pi())
@@ -1255,6 +1343,7 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 				const reportedErrors = new Set(reported.mcpErrors)
 				const snapshot = await readTurnSnapshot(pi, operationId, turn, {
 					mode,
+					...(continuation === undefined ? {} : { continuation }),
 					...(backend.mcpToolOf === undefined ? {} : { mcpToolOf: backend.mcpToolOf }),
 					...(backend.turnCalls === undefined ? {} : { calls: backend.turnCalls(turn) }),
 				})
@@ -1375,6 +1464,43 @@ const settledOutcome = (
 				}
 			: { ...outcome, error: { ...outcome.error, model_usage: usage } }
 	})
+
+/**
+ * Steers the running turn `operationId` with a message: Pi places it before the run's next model call, or, when the run
+ * is already ending, answers it in a run of its own that the turn waits for. Answers `idle`, admitting nothing, when the
+ * turn is not running in Pi, so the caller queues the message for the next turn instead.
+ */
+export const steerPiDurableTurn = (
+	backend: PiDurableBackend,
+	operationId: string,
+	steerOperationId: string,
+	text: string,
+): Effect.Effect<"steered" | "idle"> =>
+	backend.withLock(
+		Effect.promise(async () => {
+			const pi = await backend.pi()
+			if ((await submissionOf(pi, steerOperationId)) !== undefined) {
+				return "steered" as const
+			}
+			const record = await submissionOf(pi, operationId)
+			const running =
+				record?.type === "input" &&
+				(record.status === "queued" ||
+					record.status === "placed" ||
+					(record.status === "done" && (await unansweredSteer(pi, operationId)) !== undefined))
+			if (!running || backend.isCancelled(operationId)) {
+				return "idle" as const
+			}
+			// Recorded before it is submitted, so the turn never misses a steer that Pi carries into a run of its own.
+			await pi.commit(async (tx) => {
+				const steers = await tx.doc(TurnSteers, operationId, null)
+				if (!steers.steers.includes(steerOperationId)) {
+					steers.steers.push(steerOperationId)
+				}
+			}, BACKGROUND_CONTEXT)
+			return backend.steer(text, steerOperationId)
+		}),
+	)
 
 /** Reattaches to an admitted, paused, or cancelled turn operation after restart or reconnect. */
 export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(function* (

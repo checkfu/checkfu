@@ -60,6 +60,8 @@ import { actionsExtension, customToolsExtension } from "./PiActions.ts"
 import {
 	abortOperation,
 	abortPiDurableTurn,
+	isConversationIdle,
+	steerPiDurableTurn,
 	answerPiDurableCall,
 	pausePiDurableTurn,
 	recoverPiDurableTurn,
@@ -202,6 +204,17 @@ export const makePiHarnessBackend = (
 		},
 		submit: async (input, operationId) => {
 			await harness.submit(input, { operationId, whenBusy: "followUp", onAbort: "keep" })
+		},
+		steer: async (input, operationId) => {
+			try {
+				await harness.submit(input, { operationId, whenBusy: "steer", whenIdle: "reject" })
+				return "steered"
+			} catch (error) {
+				if (isConversationIdle(error)) {
+					return "idle"
+				}
+				throw error
+			}
 		},
 		wait: async (operationId, signal) => {
 			const result = await harness.wait(operationId, signal === undefined ? {} : { signal })
@@ -863,6 +876,8 @@ export const makePiSession = (
 			recoverTurn: (operationId, segment) => recoverPiDurableTurn(backend, operationId, segment),
 			runTurn: (request) => runPiSessionTurn(request, backend),
 			abortTurn: (operationId) => abortPiDurableTurn(backend, operationId),
+			steerTurn: (operationId, steerOperationId, text) =>
+				steerPiDurableTurn(backend, operationId, steerOperationId, text),
 			pauseUsage: (operationId, pause, segment) =>
 				pausePiDurableTurn(backend, operationId, pause, segment),
 			answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),

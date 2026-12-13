@@ -332,6 +332,50 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
+	it("queues the messages that steered a turn when it ends without an answer, and drops them when it is answered", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeSessionStore(sql, { now: () => 5000 })
+			store.initSession({
+				sessionId: "sess_steer",
+				tenantId: "t_owner",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			const submit = (inputId: string, steeredTurn?: number) =>
+				store.submitUserInput({
+					runId: `run_${inputId}`,
+					inputId,
+					text: inputId,
+					images: [],
+					maxPending: 8,
+					eventPayload: { type: "user.message", content: [{ type: "text", text: inputId }] },
+					...(steeredTurn === undefined ? {} : { steeredTurn }),
+				})
+			expect((await submit("first")).status).toBe("started")
+			expect(await submit("steer_a", 1)).toMatchObject({ status: "steered", turn: 1 })
+			// A message steered at a turn that is no longer running queues instead.
+			expect(await submit("late", 7)).toMatchObject({ status: "queued", turn: 2 })
+			expect(store.listPendingInputs().map((row) => row.inputId)).toEqual(["late"])
+
+			store.applyAction({ type: "complete_turn", stopReason: "error" })
+			expect(store.listPendingInputs().map((row) => row.inputId)).toEqual(["late", "steer_a"])
+			expect(store.listPendingInputs().map((row) => row.payload.turn)).toEqual([2, 2])
+
+			const drained = store.drainPendingInputs({ runId: "run_2" })
+			expect(drained).toMatchObject({ claimed: true, turn: 2 })
+			expect(await submit("steer_b", 2)).toMatchObject({ status: "steered", turn: 2 })
+			store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			expect(store.listPendingInputs()).toEqual([])
+			expect((await submit("steer_b")).status).toBe("duplicate")
+		} finally {
+			close()
+		}
+	})
+
 	it("rejects submitUserInput pre-validation before writing spillover R2 objects", async () => {
 		const { sql, close } = makeTestDoSql()
 		const putKeys: Array<string> = []

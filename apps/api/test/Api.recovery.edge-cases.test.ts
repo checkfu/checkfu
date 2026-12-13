@@ -243,6 +243,7 @@ describe("interrupted turns and turn recovery", () => {
 					}
 					return yield* runPiDurableTurn(backend, request)
 				}),
+			steerTurn: () => Effect.succeed("idle" as const),
 			abortTurn: (conversation, operationId) =>
 				Effect.gen(function* () {
 					const backend = yield* Effect.promise(() => getBackend(conversation))
@@ -349,6 +350,7 @@ describe("interrupted turns and turn recovery", () => {
 					Effect.promise(() => getBackend(conversation)),
 					(backend) => runPiDurableTurn(backend, request),
 				),
+			steerTurn: () => Effect.succeed("idle" as const),
 			abortTurn: (conversation, operationId) =>
 				Effect.suspend(() =>
 					!backends.has(conversation)
@@ -544,6 +546,7 @@ describe("interrupted turns and turn recovery", () => {
 					runTurnCalls += 1
 					return { ok: true as const, reply: recoveredReply }
 				}),
+			steerTurn: () => Effect.succeed("idle" as const),
 			abortTurn: () => Effect.void,
 		})
 		const layer = makeRecoveryLayer(executorLayer, {
@@ -623,6 +626,7 @@ describe("interrupted turns and turn recovery", () => {
 		const executorLayer = makeTurnExecutorLayer({
 			recoverTurn: () => Effect.as(Effect.sleep("1 second"), null),
 			runTurn: () => Effect.andThen(Deferred.succeed(submitted, undefined), Effect.never),
+			steerTurn: () => Effect.succeed("idle" as const),
 			abortTurn: () => Effect.void,
 		})
 		const layer = makeRecoveryLayer(executorLayer, {
@@ -728,6 +732,7 @@ describe("interrupted turns and turn recovery", () => {
 						},
 					})
 				},
+				steerTurn: () => Effect.succeed("idle" as const),
 				abortTurn: () => Deferred.succeed(aborted, undefined).pipe(Effect.asVoid),
 			},
 			{
@@ -849,6 +854,7 @@ describe("interrupted turns and turn recovery", () => {
 						},
 					}),
 				),
+			steerTurn: () => Effect.succeed("idle" as const),
 			abortTurn: () => Deferred.succeed(aborted, undefined).pipe(Effect.asVoid),
 		})
 		const layer = makeRecoveryLayer(executorLayer, {

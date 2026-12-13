@@ -105,6 +105,22 @@ export const OperationTurn = defineDocFamily<OperationTurnState, number>({
 	initial: (turn) => ({ turn }),
 })
 
+const TurnSteersState = Schema.Struct({ steers: Schema.Array(Schema.String) })
+type TurnSteersState = typeof TurnSteersState.Type
+
+/**
+ * Session-scoped Pi document family listing, by turn operation ID, the operations of the messages that steered that
+ * turn while it ran. The turn ends only once each of them is answered.
+ */
+export const TurnSteers = defineDocFamily<{ steers: Array<string> }, null>({
+	kind: "checkfu.turn-steers",
+	version: 1,
+	checkpointWhen: () => true,
+	scope: "session",
+	family: true,
+	initial: () => ({ steers: [] }),
+})
+
 const SystemContextState = Schema.Struct({ text: Schema.String, updated_at: NonNegativeInt })
 type SystemContextState = typeof SystemContextState.Type
 
@@ -140,6 +156,7 @@ export const CHECKFU_PI_DOCS: ReadonlyArray<CheckfuPiDocSpec> = Object.freeze([
 	{ token: SettledUsage, schema: SettledUsageState },
 	{ token: PausedUsage, schema: PausedUsageState },
 	{ token: OperationTurn, schema: OperationTurnState },
+	{ token: TurnSteers, schema: TurnSteersState },
 	{ token: SessionSystemContext, schema: SystemContextState },
 	{ token: SubagentDoc, schema: SubagentState },
 ])

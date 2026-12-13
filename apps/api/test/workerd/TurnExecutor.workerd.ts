@@ -201,6 +201,7 @@ const executor: TurnExecutorService = {
 			},
 			decodeRecovery,
 		),
+	steerTurn: () => Effect.succeed("idle" as const),
 	abortTurn: (conversation, operation, harness) =>
 		Effect.asVoid(execute({ kind: "abort", conversation, operation, harness }, decodeAborted)),
 	eraseConversation: () => Effect.die(new Error("This suite does not erase conversations")),

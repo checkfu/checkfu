@@ -346,6 +346,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 					Effect.promise(() => getBackend(sessionId)),
 					(backend) => runPiDurableTurn(backend, request),
 				),
+			steerTurn: () => Effect.succeed("idle" as const),
 			abortTurn: (sessionId, operationId) =>
 				Effect.suspend(() => {
 					const b = backends.get(sessionId)
@@ -1655,6 +1656,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 						Effect.promise(() => getUnnormalizedBackend(conversation)),
 						(backend) => runPiDurableTurn(backend, request),
 					),
+				steerTurn: () => Effect.succeed("idle" as const),
 				abortTurn: (conversation, operationId) =>
 					Effect.suspend(() => {
 						const backend = unnormalizedBackends.get(conversation)

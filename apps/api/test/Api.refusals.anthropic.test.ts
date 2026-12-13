@@ -189,6 +189,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 					Effect.promise(() => getBackend(sessionId)),
 					(backend) => runPiDurableTurn(backend, request),
 				),
+			steerTurn: () => Effect.succeed("idle" as const),
 			abortTurn: (sessionId, operationId) =>
 				Effect.suspend(() => {
 					const b = backends.get(sessionId)
@@ -436,6 +437,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 					Effect.promise(() => getBackend(conversation)),
 					(backend) => runPiDurableTurn(backend, request),
 				),
+			steerTurn: () => Effect.succeed("idle" as const),
 			abortTurn: (conversation, operationId) =>
 				Effect.flatMap(
 					Effect.promise(() => getBackend(conversation)),
@@ -1021,6 +1023,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 						Effect.promise(() => getNormalizedBackend(conversation)),
 						(backend) => runPiDurableTurn(backend, request),
 					),
+				steerTurn: () => Effect.succeed("idle" as const),
 				abortTurn: (conversation, operationId) =>
 					Effect.suspend(() => {
 						const backend = normalizedBackends.get(conversation)
@@ -1218,6 +1221,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 						Effect.promise(() => getUnnormalizedBackend(conversation)),
 						(backend) => runPiDurableTurn(backend, request),
 					),
+				steerTurn: () => Effect.succeed("idle" as const),
 				abortTurn: (conversation, operationId) =>
 					Effect.suspend(() => {
 						const backend = unnormalizedBackends.get(conversation)
