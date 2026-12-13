@@ -49,13 +49,12 @@ const (
 const defaultHashBufferSize = 32 * 1024
 
 // DefaultExcludedDirs returns a fresh copy of the directory names excluded from
-// repository scanning and syncing. Dependency directories are handled separately
-// via presigned R2 dependency archives, and .git is never uploaded as workspace blobs.
+// repository scanning and syncing: dependency directories, which the dependency cache saves.
+// A .git directory is saved like any other, as ordinary files, links and directories.
 func DefaultExcludedDirs() []string {
 	return []string{
 		"node_modules",
 		".venv",
-		".git",
 		"target",
 		".next",
 		"__pycache__",

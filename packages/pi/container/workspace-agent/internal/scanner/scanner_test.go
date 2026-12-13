@@ -41,7 +41,6 @@ func TestScan10kFilesIncrementalEditDeleteAndExcludedDirs(t *testing.T) {
 	excludedFixtures := []string{
 		"node_modules/left-pad/index.js",
 		".venv/lib/python3.12/site-packages/pkg.py",
-		".git/objects/pack/pack-123.idx",
 		"target/debug/app",
 		".next/cache/chunk.js",
 		"pkg-000/__pycache__/mod.cpython-312.pyc",
