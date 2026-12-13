@@ -1035,8 +1035,8 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(createSessionCommand).not.toContain('FlagString("resources")')
 		expect(
 			cliCommands.match(/"flagName":"resources","wireName":"resources","location":"body"/gu),
-		).toHaveLength(2)
-		expect(cliCommands.match(/FlagString\("resources"\)/gu)).toHaveLength(2)
+		).toHaveLength(3)
+		expect(cliCommands.match(/FlagString\("resources"\)/gu)).toHaveLength(3)
 
 		expect(cliCommands).not.toContain('FlagString("token")')
 		const token = { format: "password", writeOnly: true, "x-forge-sensitive": true }

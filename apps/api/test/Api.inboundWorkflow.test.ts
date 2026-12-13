@@ -93,7 +93,7 @@ const callbackHost = Effect.gen(function* () {
 })
 
 it(
-	"keeps shared-token messages and replies within the checked private conversation",
+	"keeps shared-token messages and replies within the checked private conversation and mounts its memory store",
 	{ timeout: 90_000 },
 	async () => {
 		const inputs: Array<string> = []
@@ -174,6 +174,7 @@ it(
 					const environment = yield* create("/v1/environments", {
 						name: "Private channel environment",
 					})
+					const memory = yield* create("/v1/memory_stores", { name: "Private channel memory" })
 					const secret = "fixture-private-callback-token"
 					const target = {
 						type: "telegram",
@@ -183,6 +184,7 @@ it(
 						space: "654321",
 						signing_secret: secret,
 						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+						resources: [{ type: "memory_store", memory_store_id: memory.id }],
 					}
 					expect(
 						(yield* api("POST", "/v1/inbound_channels", { ...target, team_id: "unexpected" }))
@@ -232,6 +234,16 @@ it(
 					)
 					expect(inputs).toEqual(["Private message 1"])
 					expect(replies).toEqual([{ space: "654321", thread: null }])
+					const listed = yield* api("GET", `/v1/inbound_channels/${binding.id}/conversations`)
+					const conversations = (yield* Effect.promise(() => listed.json())) as {
+						readonly data: ReadonlyArray<{ readonly session_id: string }>
+					}
+					const sessionId = conversations.data[0]?.session_id
+					expect(sessionId).toBeDefined()
+					const mounted = yield* api("GET", `/v1/sessions/${sessionId}/resources`)
+					expect(yield* Effect.promise(() => mounted.json())).toMatchObject({
+						data: [{ type: "memory_store", memory_store_id: memory.id }],
+					})
 					active = false
 					expect((yield* post({ id: 2 })).status).toBe(200)
 					yield* advance

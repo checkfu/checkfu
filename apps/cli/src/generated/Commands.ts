@@ -5827,6 +5827,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "resources",
+			flagName: "resources",
+			wireName: "resources",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "resourceSubscription",
 			flagName: "resource-subscription",
 			wireName: "resource_subscription",
@@ -5907,6 +5915,13 @@ const inboundChannelsCreateCommand = CommandMake(
 		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription("Body field mcp_server_credentials (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		resources: FlagString("resources").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Memory stores, repositories, artifacts, skills and files to mount in each conversation's session, as an automation mounts them in each run's session. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		resourceSubscription: FlagString("resource-subscription").pipe(

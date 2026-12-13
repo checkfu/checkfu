@@ -367,7 +367,7 @@ const resourceExpiry = (
 }
 
 const channelSessionInputs = (input: ChannelInput): AutomationSessionInputs => ({
-	resources: [],
+	resources: input.resources ?? [],
 	custom_tools: "refuse",
 	approvals: "refuse",
 	vault_ids: input.vault_ids ?? [],
