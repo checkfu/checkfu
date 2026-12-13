@@ -41,6 +41,7 @@ const TurnBudgetFileSchema = Schema.Struct({
 		plain_turn: ScenarioBudgetSchema,
 		tool_call_turn: ScenarioBudgetSchema,
 		turn_50: ScenarioBudgetSchema,
+		turn_50_evicted: ScenarioBudgetSchema,
 	}),
 })
 type TurnBudgetFile = typeof TurnBudgetFileSchema.Type
@@ -74,7 +75,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
 	let baseUrl: string
-	let stopWorker: (() => Promise<void>) | undefined
+	let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 	let agentId: string
 	let environmentId: string
 
@@ -91,17 +92,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			{ name: "acme/api", files: { "README.md": "# Acme\n" }, token: TEST_GITHUB_TOKEN },
 		])
 
-		const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, undefined, {
-			turnTelemetryUrl: collector.url,
-			waitForApply: true,
-			fixture: {
-				config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
-				stack: "TurnBudgetFixture",
-				worker: "ApiWorker",
-			},
-		})
-		baseUrl = worker.baseUrl
-		stopWorker = worker.stop
+		await startWorker(undefined)
 
 		const agent = await createResource<{ readonly id: string }>(
 			"/v1/agents",
@@ -120,11 +111,24 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 	}, 660_000)
 
 	afterAll(async () => {
-		await stopWorker?.()
+		await worker?.stop()
 		await fakeGitHub?.close()
 		await fakeOpenAI?.close()
 		await collector?.close()
 	}, 30_000)
+
+	const startWorker = async (stage: string | undefined) => {
+		worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage, {
+			turnTelemetryUrl: collector.url,
+			waitForApply: true,
+			fixture: {
+				config: "apps/api/test/workerd/TurnBudgetFixture.stack.ts",
+				stack: "TurnBudgetFixture",
+				worker: "ApiWorker",
+			},
+		})
+		baseUrl = worker.baseUrl
+	}
 
 	const runMeasuredTurnOn = async (
 		sessionId: string,
@@ -256,6 +260,45 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			if (fiftieth === undefined) {
 				throw new Error("The fiftieth turn was not measured.")
 			}
+			// After every object is evicted, a turn still costs the same at turn 51 as at turn 2: waking
+			// a session's objects reads no more of a long history than of a short one.
+			const short = await createSession()
+			const shortFirst = await runMeasuredTurnOn(
+				short.id,
+				"[reply:Short session reply 1]",
+				"Short session reply 1",
+			)
+			await sleep(3200)
+			const stage = worker?.stage
+			await worker?.halt()
+			await startWorker(stage)
+			const shortEvicted = (
+				await runMeasuredTurnOn(
+					short.id,
+					"[reply:Short session reply 2]",
+					"Short session reply 2",
+					shortFirst.lastEventId,
+				)
+			).snapshot
+			const evicted = (
+				await runMeasuredTurnOn(
+					long.id,
+					"[reply:Long session reply 51]",
+					"Long session reply 51",
+					lastEventId,
+				)
+			).snapshot
+			expect(
+				evicted.objects.SessionDO.rowsRead,
+				`SessionDO: an evicted turn 51 read ${evicted.objects.SessionDO.rowsRead} rows, an evicted turn 2 ${shortEvicted.objects.SessionDO.rowsRead}`,
+			).toBeLessThanOrEqual(allowedCeiling(shortEvicted.objects.SessionDO.rowsRead))
+			// PiSession wakes by walking the conversation back to its last compaction for the model's
+			// context: a user entry and a reply per earlier turn, and nothing else that grows.
+			const contextEntries = 2 * (51 - 2)
+			expect(
+				evicted.objects.PiSession.rowsRead - shortEvicted.objects.PiSession.rowsRead,
+				`PiSession: an evicted turn 51 read ${evicted.objects.PiSession.rowsRead} rows, an evicted turn 2 ${shortEvicted.objects.PiSession.rowsRead}`,
+			).toBeLessThanOrEqual(contextEntries + 4)
 
 			const report: TurnBudgetFile = {
 				schema_version: 1,
@@ -275,6 +318,11 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 						totalRpcCalls: fiftieth.totalRpcCalls,
 						rpcByEdge: fiftieth.rpcByEdge,
 					},
+					turn_50_evicted: {
+						objects: evicted.objects,
+						totalRpcCalls: evicted.totalRpcCalls,
+						rpcByEdge: evicted.rpcByEdge,
+					},
 				},
 			}
 
@@ -286,6 +334,36 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			}
 
 			const budget = decodeBudgetFile(readFileSync(BUDGET_FILE_PATH, "utf8"))
+
+			const withinBudget = (
+				name: string,
+				measured: TurnTelemetrySnapshot,
+				limit: TurnBudgetFile["scenarios"]["plain_turn"],
+			) => {
+				// Strict ceiling on object-to-object RPC calls (no hidden call growth).
+				expect(
+					measured.totalRpcCalls,
+					`${name}: totalRpcCalls ${measured.totalRpcCalls} exceeded budget ${limit.totalRpcCalls}\nActual edges: ${JSON.stringify(measured.rpcByEdge, null, 2)}`,
+				).toBeLessThanOrEqual(allowedCeiling(limit.totalRpcCalls))
+
+				for (const obj of TRACKED_OBJECTS) {
+					const actual = measured.objects[obj]
+					const cap = limit.objects[obj]
+					expect(
+						actual.rowsRead,
+						`${name}.${obj}.rowsRead (${actual.rowsRead}) exceeded budget (${cap.rowsRead})`,
+					).toBeLessThanOrEqual(allowedCeiling(cap.rowsRead))
+					expect(
+						actual.rowsWritten,
+						`${name}.${obj}.rowsWritten (${actual.rowsWritten}) exceeded budget (${cap.rowsWritten})`,
+					).toBeLessThanOrEqual(allowedCeiling(cap.rowsWritten))
+					expect(
+						actual.statements,
+						`${name}.${obj}.statements (${actual.statements}) exceeded budget (${cap.statements})`,
+					).toBeLessThanOrEqual(allowedCeiling(cap.statements))
+				}
+			}
+			withinBudget("turn_50_evicted", evicted, budget.scenarios.turn_50_evicted)
 
 			for (const [name, measured, limit] of [
 				["plain_turn", plain, budget.scenarios.plain_turn],
@@ -390,28 +468,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					`${name}: TenantDO statements must be > 0`,
 				).toBeGreaterThan(0)
 
-				// Strict ceiling on object-to-object RPC calls (no hidden call growth).
-				expect(
-					measured.totalRpcCalls,
-					`${name}: totalRpcCalls ${measured.totalRpcCalls} exceeded budget ${limit.totalRpcCalls}\nActual edges: ${JSON.stringify(measured.rpcByEdge, null, 2)}`,
-				).toBeLessThanOrEqual(allowedCeiling(limit.totalRpcCalls))
-
-				for (const obj of TRACKED_OBJECTS) {
-					const actual = measured.objects[obj]
-					const cap = limit.objects[obj]
-					expect(
-						actual.rowsRead,
-						`${name}.${obj}.rowsRead (${actual.rowsRead}) exceeded budget (${cap.rowsRead})`,
-					).toBeLessThanOrEqual(allowedCeiling(cap.rowsRead))
-					expect(
-						actual.rowsWritten,
-						`${name}.${obj}.rowsWritten (${actual.rowsWritten}) exceeded budget (${cap.rowsWritten})`,
-					).toBeLessThanOrEqual(allowedCeiling(cap.rowsWritten))
-					expect(
-						actual.statements,
-						`${name}.${obj}.statements (${actual.statements}) exceeded budget (${cap.statements})`,
-					).toBeLessThanOrEqual(allowedCeiling(cap.statements))
-				}
+				withinBudget(name, measured, limit)
 			}
 		},
 	)
