@@ -177,10 +177,14 @@ const endLateSteers = (
 	backend.withLock(
 		Effect.promise(async () => {
 			const pi = await backend.pi()
+			const steered = await pi.snapshot(TurnSteers, operationId, BACKGROUND_CONTEXT)
+			if (steered === undefined || steered.steers.length === 0) {
+				return steered?.late ?? []
+			}
 			const turn = await submissionOf(pi, operationId)
 			const answer = turn?.type === "input" && turn.status === "done" ? turn.answer : undefined
 			const ended: Array<string> = []
-			for (const steer of await turnSteers(pi, operationId)) {
+			for (const steer of steered.steers) {
 				const record = await submissionOf(pi, steer)
 				if (record?.type !== "input") {
 					continue
@@ -197,7 +201,7 @@ const endLateSteers = (
 				}
 			}
 			if (ended.length === 0) {
-				return (await pi.snapshot(TurnSteers, operationId, BACKGROUND_CONTEXT))?.late ?? []
+				return steered.late
 			}
 			return pi.commit(async (tx) => {
 				const doc = await tx.doc(TurnSteers, operationId, null)
