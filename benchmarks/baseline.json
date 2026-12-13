@@ -63,7 +63,11 @@
 	},
 	"machine_start": {
 		"restored_setup_ms": 1657,
-		"restored_setup_budget_ms": 10000
+		"restored_setup_budget_ms": 10000,
+		"first_command_cold_ms": 6031,
+		"first_command_cold_budget_ms": 20000,
+		"first_command_after_sleep_ms": 8303,
+		"first_command_after_sleep_budget_ms": 20000
 	},
 	"codebase": {
 		"ts_source_lines": 261349,

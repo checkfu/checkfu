@@ -22,6 +22,12 @@ export const noteMachineTime = (startedAt: number, ms: number): void => {
 	}
 }
 
+/** Runs work whose time in the machine belongs to no tool call, such as the machine's setup. */
+export const unmetered = <A>(work: () => Promise<A>): Promise<A> => {
+	const store = current.getStore()
+	return store === undefined ? work() : current.run({ ...store, machine: { ms: 0 } }, work)
+}
+
 /** When the call under way first ran in the machine and for how long in all, if it did. */
 export const machineTime = (): { started_at: string; duration_ms: number } | undefined => {
 	const machine = current.getStore()?.machine

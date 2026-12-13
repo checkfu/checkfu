@@ -32,6 +32,10 @@ const FanInMetric = Schema.Struct({
 const MachineStartMetric = Schema.Struct({
 	restored_setup_ms: NonNegativeNumber,
 	restored_setup_budget_ms: NonNegativeNumber,
+	first_command_cold_ms: NonNegativeNumber,
+	first_command_cold_budget_ms: NonNegativeNumber,
+	first_command_after_sleep_ms: NonNegativeNumber,
+	first_command_after_sleep_budget_ms: NonNegativeNumber,
 })
 
 const PromptCacheMetric = Schema.Struct({
