@@ -83,6 +83,8 @@ export interface AutomationRunExecutorService {
 		readonly timedOut: boolean
 	}) => Effect.Effect<void>
 	readonly resumeInterruptedRun: (input: { readonly runId: string }) => Effect.Effect<void>
+	/** Drives one piece of a run inside its run object's alarm. */
+	readonly drivePiece: (input: { readonly runId: string }) => Effect.Effect<void>
 	readonly requestCancel: (runId: string) => Effect.Effect<{ readonly cancelled: boolean }>
 	readonly recoverRun: (input: {
 		readonly automation_id: AutomationId

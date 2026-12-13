@@ -1580,12 +1580,13 @@ export interface AutomationEffects<R> {
 		startedAt: number,
 		step: AutomationRunStep,
 	) => Effect.Effect<AutomationRunStep, never, R>
+	/** Parked while its turn runs on, when the run is driven again from this step. */
 	readonly agent: (
 		id: string,
 		node: Extract<AutomationNode, { readonly type: "agent" }>,
 		steps: ReadonlyArray<AutomationRunStep>,
 		visit: number,
-	) => Effect.Effect<AutomationAgentResult, never, R>
+	) => Effect.Effect<AutomationAgentResult | WorkflowParked, never, R>
 	readonly wait: (
 		id: string,
 		request: RenderedAutomationWait,
@@ -2625,7 +2626,10 @@ export const walkGraph = <R>(
 									},
 								},
 							}
-				const reply: AutomationAgentResult = yield* effects.agent(id, resolved, inputs, visit)
+				const reply = yield* effects.agent(id, resolved, inputs, visit)
+				if (isWorkflowParked(reply)) {
+					return { kind: "waiting", steps } satisfies GraphOutcome
+				}
 				const content =
 					reply.output === undefined
 						? undefined
