@@ -192,6 +192,7 @@ export interface RunnerSettleModelUsageInput {
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
 	readonly priced: boolean
+	readonly cost_reported?: boolean
 	readonly record_workspace_budgets?: boolean
 }
 
@@ -315,6 +316,7 @@ export type SessionObjectShape = {
 		readonly total_tokens: number
 		readonly cost_micro_usd: number
 		readonly priced: boolean
+		readonly cost_reported?: boolean
 	}) => Effect.Effect<SessionModelRequestRecord | null>
 	readonly getModelRequest: (requestId: string) => Effect.Effect<SessionModelRequestRecord | null>
 	readonly listModelRequests: (options?: {

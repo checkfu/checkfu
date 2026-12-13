@@ -127,7 +127,7 @@ it(
 							})
 							expect(started).toEqual({ allowed: true })
 						})
-						for (const request_id of ["priced", "unpriced", "unfinished"]) {
+						for (const request_id of ["priced", "reported", "unpriced", "unfinished"]) {
 							yield* recordRequest(request_id)
 						}
 						const priced = {
@@ -146,6 +146,12 @@ it(
 						yield* runner.settleModelUsage(priced)
 						yield* runner.settleModelUsage(priced)
 						yield* runner.settleModelUsage({
+							...priced,
+							request_id: "reported",
+							cost_micro_usd: 40,
+							cost_reported: true,
+						})
+						yield* runner.settleModelUsage({
 							session_id,
 							workspace_id: DEFAULT_WORKSPACE_ID,
 							agent_id: "agnt_test",
@@ -160,12 +166,12 @@ it(
 						})
 						const summary = yield* Effect.promise(() => sdk.sessions.usage.retrieve(session_id))
 						expect(summary).toMatchObject({
-							requests_started: 3,
-							requests_settled: 2,
+							requests_started: 4,
+							requests_settled: 3,
 							unpriced_requests: 1,
 							unreported_usage_requests: 1,
-							known_cost_micro_usd: 36,
-							recorded_usage: { input_tokens: 10, output_tokens: 2 },
+							known_cost_micro_usd: 76,
+							recorded_usage: { input_tokens: 20, output_tokens: 4 },
 						})
 						expect(summary.recorded_since).not.toBeNull()
 						const ids: Array<string> = []
@@ -183,6 +189,8 @@ it(
 								expect(item.pricing).toEqual(JSON.parse(price))
 								if (item.id === "priced") {
 									expect(item.cost).toEqual({ type: "catalog_estimate", micro_usd: 36 })
+								} else if (item.id === "reported") {
+									expect(item.cost).toEqual({ type: "provider_reported", micro_usd: 40 })
 								} else {
 									expect(item.cost).toEqual({ type: "unknown", micro_usd: null })
 								}
@@ -196,7 +204,7 @@ it(
 								seen.add(page)
 							}
 						} while (page !== undefined)
-						expect(ids).toEqual(["priced", "unpriced", "unfinished"])
+						expect(ids).toEqual(["priced", "reported", "unpriced", "unfinished"])
 						const backwards = yield* Effect.promise(() =>
 							sdk.sessions.usage.requests.list(session_id, { order: "desc" }),
 						)
@@ -236,7 +244,7 @@ it(
 							readonly data: ReadonlyArray<unknown>
 							readonly next_page: string | null
 						}
-						expect(fullPage.data).toHaveLength(15)
+						expect(fullPage.data).toHaveLength(16)
 						expect(fullPage.next_page).toBeNull()
 						expect((yield* listed(101)).status).toBe(400)
 					} finally {

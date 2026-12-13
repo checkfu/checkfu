@@ -341,6 +341,7 @@ export interface SessionRunnerService {
 		readonly total_tokens: number
 		readonly cost_micro_usd: number
 		readonly priced: boolean
+		readonly cost_reported?: boolean
 		readonly record_workspace_budgets?: boolean
 		readonly now_ms?: number
 	}) => Effect.Effect<{ readonly ok: boolean; readonly abortRunaway: boolean }>
@@ -3192,6 +3193,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				total_tokens: input.total_tokens,
 				cost_micro_usd: input.cost_micro_usd,
 				priced: input.priced,
+				...(input.cost_reported === true ? { cost_reported: true } : {}),
 			})
 			if (settledRequest === null) {
 				// An unknown request may only be closed as failed; one settled already changes nothing.

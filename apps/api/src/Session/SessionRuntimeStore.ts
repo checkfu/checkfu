@@ -65,6 +65,7 @@ export interface SessionModelRequestRecord {
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
 	readonly priced: boolean
+	readonly cost_reported: boolean
 	readonly pricing_json: string
 	readonly started_at: number
 	readonly settled_at: number | null
@@ -185,6 +186,7 @@ const decodeModelRequest = (row: SqlRow): SessionModelRequestRecord => {
 		total_tokens: rowNumber(row, "total_tokens"),
 		cost_micro_usd: rowNumber(row, "cost_micro_usd"),
 		priced: rowNumber(row, "priced") !== 0,
+		cost_reported: rowNumber(row, "cost_reported") !== 0,
 		pricing_json: rowString(row, "pricing_json"),
 		started_at: rowNumber(row, "started_at"),
 		settled_at: rowNullableNumber(row, "settled_at"),
@@ -439,6 +441,7 @@ export const makeSessionRuntimeStore = (
 				total_tokens: 0,
 				cost_micro_usd: 0,
 				priced: true,
+				cost_reported: false,
 				pricing_json: pricingJson,
 				started_at: ts,
 				settled_at: null,
@@ -463,19 +466,21 @@ export const makeSessionRuntimeStore = (
 		readonly total_tokens: number
 		readonly cost_micro_usd: number
 		readonly priced: boolean
+		readonly cost_reported?: boolean
 	}): SessionModelRequestRecord | null => {
 		const ts = now()
 		// Only a started request settles, so a late or repeated settlement changes nothing.
 		const settle = (): SessionModelRequestRecord | null => {
 			const row = sqlOne(
 				sql,
-				"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, settled_at = ? WHERE request_id = ? AND status = 'started' RETURNING *",
+				"UPDATE session_model_requests SET status = ?, input_tokens = ?, output_tokens = ?, total_tokens = ?, cost_micro_usd = ?, priced = ?, cost_reported = ?, settled_at = ? WHERE request_id = ? AND status = 'started' RETURNING *",
 				input.status,
 				input.input_tokens,
 				input.output_tokens,
 				input.total_tokens,
 				input.cost_micro_usd,
 				input.priced ? 1 : 0,
+				input.priced && input.cost_reported === true ? 1 : 0,
 				ts,
 				input.request_id,
 			)
