@@ -65,6 +65,13 @@ const workerdGroups = {
 	]),
 	"workflow-restarts": workerd("acceptance", ["AutomationWorkflowRestarts"]),
 	"workflow-long-delay": workerd("acceptance", ["AutomationLongDelay"]),
+	// Kills, crashes and retries, each waiting on real alarms: the slowest files that had no group.
+	"crash-recovery": workerd("acceptance", [
+		"LifecycleKills",
+		"OutboxCrash",
+		"ScriptedRecoverySpend",
+		"WebhookFanout",
+	]),
 	// Products built on the public SDK, run against the whole stack.
 	examples: workerd("acceptance", ["ExampleAssistant"]),
 	sandboxes: workerd("acceptance", [
