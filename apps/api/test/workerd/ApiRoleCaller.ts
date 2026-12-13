@@ -5,8 +5,6 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { ApiWorker, bindApiAs } from "../../src/Api.ts"
 import type { ApiShape } from "../../src/Api.ts"
-import { SessionId } from "@checkfu/domain/Session"
-import { emptyTokenCounts } from "@checkfu/domain/Usage"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 
 export class ApiRoleCaller extends Cloudflare.Worker<ApiRoleCaller, Record<never, never>>()(
@@ -39,27 +37,6 @@ const probes: Record<
 	keyof ApiShape,
 	(api: ApiClient, session: string) => Effect.Effect<ApiRoleProbeResult>
 > = {
-	beginModelUsage: (api, session) =>
-		probe(
-			api.beginModelUsage({
-				session_id: SessionId.make(session),
-				request_id: "role-probe",
-				turn: 1,
-				provider: "openai",
-				model: "gpt-4o-mini",
-				pricing_json: '{"type":"unknown","reason":"price_unavailable"}',
-			}),
-		),
-	settleModelUsage: (api, session) =>
-		probe(
-			api.settleModelUsage({
-				session_id: SessionId.make(session),
-				request_id: "role-probe",
-				usage_known: false,
-				...emptyTokenCounts,
-				cost: { type: "unknown", micro_usd: null },
-			}),
-		),
 	startMcpAuthorization: (api) =>
 		probe(
 			api.startMcpAuthorization({

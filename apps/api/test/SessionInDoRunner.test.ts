@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 import { SessionId } from "@checkfu/domain/Session"
 import type { Harness, HarnessReply, HarnessTurnInput } from "@checkfu/domain/Session"
+import { emptyTokenCounts } from "@checkfu/pi/usage"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -17,7 +18,7 @@ import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionObjectController } from "../src/Session/Session.do.ts"
 import type { SessionObjectShape } from "../src/Session/Session.do.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
-import type { SessionClientService } from "../src/Session/SessionClient.ts"
+import type { SessionClientService, SessionStub } from "../src/Session/SessionClient.ts"
 import { SessionEventBus, SessionEventBusRemoteLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerRemoteLive } from "../src/Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
@@ -212,7 +213,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				),
 				runnerBeginModelUsage: w1("runnerBeginModelUsage", c.runnerBeginModelUsage),
 				runnerSettleModelUsage: w1("runnerSettleModelUsage", c.runnerSettleModelUsage),
-			} satisfies SessionObjectShape
+			} satisfies SessionStub
 		},
 	}
 
@@ -893,5 +894,71 @@ describe("Spend hard guards on a running in-DO turn", () => {
 				}),
 			1000,
 		)
+	})
+})
+
+describe("Model usage a harness reports to the session's own object", () => {
+	it("admits and settles only the session's own requests, after checking the price snapshot", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_000_000_000
+		const controller = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: makeTenantClientMemory(() => clockMs).service,
+			repos: makeRepoClientMemory(() => clockMs).service,
+			harness: makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+		})
+		const sessionId = "sesn_direct_usage"
+		const begin = (overrides: Partial<Parameters<SessionObjectShape["beginModelUsage"]>[0]>) =>
+			Effect.runPromise(
+				controller.beginModelUsage({
+					session_id: sessionId,
+					request_id: "req_direct",
+					turn: 1,
+					provider: "openai",
+					model: "gpt-4o-mini",
+					pricing_json: '{"type":"unknown","reason":"price_unavailable"}',
+					...overrides,
+				}),
+			)
+		const settle = (session_id: string) =>
+			Effect.runPromise(
+				controller.settleModelUsage({
+					session_id,
+					request_id: "req_direct",
+					usage_known: false,
+					cost: { type: "unknown", micro_usd: null },
+					...emptyTokenCounts,
+				}),
+			)
+		try {
+			await Effect.runPromise(
+				controller.init({
+					sessionId,
+					tenantId: "wksp_direct_usage",
+					agentId: "agnt_direct_usage",
+					agentVersion: 1,
+					environmentId: "env_direct_usage",
+					harness: "pi",
+					model: "gpt-4o-mini",
+				}),
+			)
+			await Effect.runPromise(controller.applyAction({ type: "start_turn", runId: "run_direct" }))
+			clockMs += 1
+
+			expect(await begin({ session_id: "sesn_someone_else" })).toEqual({ ok: false })
+			expect(await begin({ pricing_json: '{"type":"priced"}' })).toEqual({ ok: false })
+			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toBeNull()
+			expect(await begin({})).toEqual({ ok: true })
+
+			expect(await settle("sesn_someone_else")).toEqual({ ok: false })
+			expect(await settle(sessionId)).toEqual({ ok: true })
+			expect(await Effect.runPromise(controller.getModelRequest("req_direct"))).toMatchObject({
+				status: "settled",
+			})
+		} finally {
+			db.close()
+		}
 	})
 })

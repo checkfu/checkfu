@@ -12,7 +12,7 @@ import type { SessionEventStreamChunk } from "./SessionEventBus.ts"
 import type { SessionStore } from "./SessionStore.ts"
 
 /** Typed RPC stub for interacting with a single `SessionDO` instance. */
-export type SessionStub = SessionObjectShape
+export type SessionStub = Omit<SessionObjectShape, "beginModelUsage" | "settleModelUsage">
 
 /** Service interface for resolving per-session `SessionDO` stubs. */
 export interface SessionClientService {

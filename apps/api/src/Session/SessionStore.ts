@@ -767,7 +767,13 @@ export const makeSessionStore = (
 		)
 	}
 
-	const applyActionInTx = (action: SessionAction, atMs?: number): SessionTransitionResult => {
+	interface StoredState {
+		readonly state: SessionCoreState
+		readonly sessionId: string
+		readonly tenantId: string
+	}
+
+	const readStateInTx = (): StoredState => {
 		const row = sqlOne(
 			sql,
 			"SELECT session_id, tenant_id, state_json FROM session_meta WHERE id = 1",
@@ -775,7 +781,21 @@ export const makeSessionStore = (
 		if (row === undefined) {
 			throw new Error("SessionDO has not been initialized")
 		}
-		const before = decodeSessionCoreState(rowString(row, "state_json"))
+		return {
+			state: decodeSessionCoreState(rowString(row, "state_json")),
+			sessionId: rowString(row, "session_id"),
+			tenantId: rowString(row, "tenant_id"),
+		}
+	}
+
+	// `current` is the state the caller already read in this transaction.
+	const applyActionInTx = (
+		action: SessionAction,
+		atMs?: number,
+		current?: StoredState,
+	): SessionTransitionResult => {
+		const stored = current ?? readStateInTx()
+		const before = stored.state
 		const transition = reduceSession(before, action)
 		const ts = atMs ?? now()
 		sql.exec(
@@ -805,10 +825,7 @@ export const makeSessionStore = (
 		}
 		if (transition.state.status !== before.status || transition.state.turn !== before.turn) {
 			replaceStatusSyncOutbox(
-				{
-					sessionId: rowString(row, "session_id"),
-					tenantId: rowString(row, "tenant_id"),
-				},
+				{ sessionId: stored.sessionId, tenantId: stored.tenantId },
 				transition.state,
 				ts,
 			)
@@ -1881,7 +1898,8 @@ export const makeSessionStore = (
 		atMs?: number,
 	): ModelAdmission =>
 		sql.transaction(() => {
-			const state = getState()
+			const stored = readStateInTx()
+			const state = stored.state
 			if (state.status !== "running" || state.turn !== input.turn) {
 				return { allowed: false, reason: "turn_ended" }
 			}
@@ -1894,10 +1912,10 @@ export const makeSessionStore = (
 			}
 			const admission = checkSpendAdmission(state.spend, input.workspace_budget)
 			if (!admission.ok) {
-				applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs)
+				applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs, stored)
 				return { allowed: false, reason: admission.stopReason }
 			}
-			applyActionInTx({ type: "model_started" }, atMs)
+			applyActionInTx({ type: "model_started" }, atMs, stored)
 			runtimeStore.beginModelRequest(input)
 			return { allowed: true }
 		})

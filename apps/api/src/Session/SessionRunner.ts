@@ -315,6 +315,8 @@ export interface SessionRunnerService {
 	readonly beginModelUsage: (input: {
 		readonly session_id: SessionId
 		readonly workspace_id: WorkspaceId
+		/** The session's agent, when the caller has already read it. */
+		readonly agent_id?: string
 		readonly request_id: string
 		readonly turn: number
 		readonly provider: string
@@ -3144,17 +3146,20 @@ export const makeSessionRunner = Effect.gen(function* () {
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
 			const nowMs = yield* Clock.currentTimeMillis
-			const snapshot = yield* stub.getSnapshot()
-			if (snapshot === null) {
-				return yield* Effect.die(new Error("SessionDO has not been initialized"))
-			}
-			const { meta, state: currentState } = snapshot
-			if (currentState.status !== "running" || currentState.turn !== input.turn) {
-				return { allowed: false as const, reason: "turn_ended" as const }
+			let agentId = input.agent_id
+			if (agentId === undefined) {
+				const snapshot = yield* stub.getSnapshot()
+				if (snapshot === null) {
+					return yield* Effect.die(new Error("SessionDO has not been initialized"))
+				}
+				if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
+					return { allowed: false as const, reason: "turn_ended" as const }
+				}
+				agentId = snapshot.meta.agentId
 			}
 			const budget = yield* workspaceBudgetAdmission({
 				workspaceId: input.workspace_id,
-				agentId: meta.agentId,
+				agentId,
 				sessionId: input.session_id,
 				nowMs,
 			})

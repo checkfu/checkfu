@@ -374,6 +374,7 @@ const piWorkerExport = getWorkerExport<TypedPiExport>(
 			Connection: dummyNs,
 			CodemodeSandbox: dummyNs,
 			RepoLineageDO: dummyNs,
+			SessionDO: dummyNs,
 			[ApiWorker.LogicalId]: fakeRpcStub,
 			ArtifactBucket: { get: () => Promise.resolve(null), put: () => Promise.resolve(null) },
 			BROWSER: fakeBrowserBinding,
