@@ -1036,6 +1036,93 @@ describe("Agent model credentials through public clients", () => {
 		},
 	)
 
+	it(
+		"holds the spend guards for a session that only a workspace budget limits, and lets it run again once the budget allows",
+		{ timeout: 240_000, tags: ["acceptance"] },
+		async ({ onTestFinished }) => {
+			if (!worker || !environmentId) {
+				throw new Error("The workspace budget fixture did not start.")
+			}
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const { id: credentialId, path: credentialPath } = await saveProviderCredential(api, {
+				provider: "anthropic",
+				display_name: "Workspace budget fixture",
+				key: "workspace-budget-fixture",
+			})
+			onTestFinished(async () => {
+				expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(200)
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: "Workspace budget check",
+				harness: "pi",
+				model: { id: anthropicModel, provider_credential_id: credentialId },
+			})
+			const budgetFor = async (sessionId: string, metric: string, hardLimit: number) =>
+				(
+					await api.createResource("/v1/budgets", {
+						name: `Only limit on ${sessionId}`,
+						scope_kind: "session",
+						scope_resource_id: sessionId,
+						metric,
+						window_kind: "lifetime",
+						soft_limit: 0,
+						hard_limit: hardLimit,
+						action: "block",
+					})
+				).id
+			const lastIdle = async (sessionId: string) =>
+				(await api.listAllEvents(sessionId)).findLast(({ type }) => type === "session.status_idle")
+
+			// Guard 2: an unpriced request stops further calls under a workspace budget alone.
+			const unpriced = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			const unpricedBudget = await budgetFor(unpriced.id, "total_spend_micro_usd", 1_000_000)
+			expect(await api.replyAfterTurn(unpriced.id, unpricedPrompt, 1)).toBe(credentialReply)
+			expect(await api.replyAfterTurn(unpriced.id, "Review another title.", 2)).toBe("")
+			expect(await lastIdle(unpriced.id)).toMatchObject({
+				turn: 2,
+				stop_reason: { type: "budget_unavailable" },
+			})
+			expect(
+				(await api.apiFetch(`/v1/budgets/${unpricedBudget}/pause`, { method: "POST" })).status,
+			).toBe(200)
+			expect(await api.replyAfterTurn(unpriced.id, resumeAfterUnpricedPrompt, 3)).toBe(
+				credentialReply,
+			)
+
+			// A spent budget stops the session; raising it lets the next turn run instead of
+			// leaving the session refused for good.
+			const spent = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+			})
+			const tokenBudget = await budgetFor(spent.id, "total_tokens", 1)
+			await api.replyAfterTurn(spent.id, "Summarize the first title.", 1)
+			expect(await api.replyAfterTurn(spent.id, "Summarize the second title.", 2)).toBe("")
+			expect(await lastIdle(spent.id)).toMatchObject({
+				turn: 2,
+				stop_reason: { type: "budget_reached" },
+			})
+			expect(
+				await api.apiJson(`/v1/budgets/${tokenBudget}`, {
+					method: "POST",
+					body: { hard_limit: 1_000_000 },
+				}),
+			).toMatchObject({ status: 200, body: { hard_limit: 1_000_000 } })
+			expect(await api.replyAfterTurn(spent.id, "Summarize the third title.", 3)).toBe(
+				credentialReply,
+			)
+			expect(await lastIdle(spent.id)).toMatchObject({ turn: 3, stop_reason: { type: "end_turn" } })
+		},
+	)
+
 	const responses = { model: "custom-local/openai/gpt-5.4", path: "/v1/responses" }
 	const configuredGatewayHarnesses = {
 		pi: responses,

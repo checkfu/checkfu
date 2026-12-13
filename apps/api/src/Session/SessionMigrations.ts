@@ -46,4 +46,9 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS session_idempotency_created_at_idx ON session_idempotency (created_at ASC, key_hash ASC)",
 		],
 	},
+	{
+		version: 5,
+		name: "session_spend_stop_in_turn_state",
+		statements: ["ALTER TABLE session_details DROP COLUMN model_spend_stop"],
+	},
 ]

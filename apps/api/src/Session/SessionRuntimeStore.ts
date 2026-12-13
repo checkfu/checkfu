@@ -27,7 +27,6 @@ export interface SessionDetailsRecord {
 	readonly paused: boolean
 	readonly asked_calls: number
 	readonly interrupted: boolean
-	readonly model_spend_stop: string | null
 }
 
 /** Persisted tool confirmation or custom tool return record awaiting or after resolution. */
@@ -118,7 +117,6 @@ const DEFAULT_DETAILS: SessionDetailsRecord = {
 	paused: false,
 	asked_calls: 0,
 	interrupted: false,
-	model_spend_stop: null,
 }
 
 const decodeDetails = (row: SqlRow): SessionDetailsRecord => ({
@@ -139,7 +137,6 @@ const decodeDetails = (row: SqlRow): SessionDetailsRecord => ({
 	paused: rowNumber(row, "paused") !== 0,
 	asked_calls: rowNumber(row, "asked_calls"),
 	interrupted: rowNumber(row, "interrupted") !== 0,
-	model_spend_stop: rowNullableString(row, "model_spend_stop"),
 })
 
 const decodeToolConfirmation = (row: SqlRow): SessionToolConfirmationRecord => {
@@ -249,7 +246,6 @@ export const makeSessionRuntimeStore = (
 		pushColumn(columns, bindings, "paused", patch.paused)
 		pushColumn(columns, bindings, "asked_calls", patch.asked_calls)
 		pushColumn(columns, bindings, "interrupted", patch.interrupted)
-		pushColumn(columns, bindings, "model_spend_stop", patch.model_spend_stop)
 
 		if (columns.length === 0) {
 			return getDetails()

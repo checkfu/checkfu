@@ -107,8 +107,8 @@ const makeSessionClientLayer = <E, R>(
 					getSessionOutputs: (turn) => call("getSessionOutputs", (s) => s.getSessionOutputs(turn)),
 					listSessionOutputs: (options) =>
 						call("listSessionOutputs", (s) => s.listSessionOutputs(options)),
-					beginModelRequest: (input) =>
-						call("beginModelRequest", (s) => s.beginModelRequest(input)),
+					admitModelRequest: (input) =>
+						call("admitModelRequest", (s) => s.admitModelRequest(input)),
 					settleModelRequest: (input) =>
 						call("settleModelRequest", (s) => s.settleModelRequest(input)),
 					getModelRequest: (requestId) =>
@@ -208,7 +208,7 @@ export const makeSessionClientFromStores = (
 			putSessionOutputs: (input) => Effect.sync(() => s().putSessionOutputs(input)),
 			getSessionOutputs: (turn) => Effect.sync(() => s().getSessionOutputs(turn)),
 			listSessionOutputs: (options) => Effect.sync(() => s().listSessionOutputs(options)),
-			beginModelRequest: (input) => Effect.sync(() => s().beginModelRequest(input)),
+			admitModelRequest: (input) => Effect.sync(() => s().admitModelRequest(input)),
 			settleModelRequest: (input) => Effect.sync(() => s().settleModelRequest(input)),
 			getModelRequest: (requestId) => Effect.sync(() => s().getModelRequest(requestId)),
 			listModelRequests: (options) => Effect.sync(() => s().listModelRequests(options)),

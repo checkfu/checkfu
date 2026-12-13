@@ -18,12 +18,14 @@ import {
 	CURRENT_STEP_SCHEMA_VERSION,
 	MAX_PARALLEL_CHILDREN,
 	buildContainerRebuildSeed,
+	checkSpendAdmission,
 	initialSessionCoreState,
 	reduceSession,
 } from "./SessionState.ts"
 import type {
 	ContainerRebuildSeed,
 	JournalStepSummary,
+	ModelAdmission,
 	SessionAction,
 	SessionCoreState,
 	SessionTransitionResult,
@@ -376,6 +378,7 @@ const SessionCoreStateSchema = Schema.Struct({
 		requestsSettled: Schema.Finite,
 		unpricedRequests: Schema.Finite,
 		tenantBudgetBlocked: Schema.Boolean,
+		turnSpendStop: Schema.optionalKey(Schema.Literals(["budget_reached", "budget_unavailable"])),
 	}),
 	lastStopReason: Schema.NullOr(
 		Schema.Literals([
@@ -518,7 +521,6 @@ const DEFAULT_SNAPSHOT_DETAILS: SessionDetailsRecord = {
 	paused: false,
 	asked_calls: 0,
 	interrupted: false,
-	model_spend_stop: null,
 }
 
 const decodeMeta = (row: SqlRow): SessionMeta => ({
@@ -558,11 +560,10 @@ const decodeJoinedDetails = (row: SqlRow): SessionDetailsRecord =>
 				paused: rowNumber(row, "paused") !== 0,
 				asked_calls: rowNumber(row, "asked_calls"),
 				interrupted: rowNumber(row, "interrupted") !== 0,
-				model_spend_stop: rowNullableString(row, "model_spend_stop"),
 			}
 
 const SNAPSHOT_SELECT_SQL =
-	"SELECT m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.paused, d.asked_calls, d.interrupted, d.model_spend_stop FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
+	"SELECT m.session_id, m.tenant_id, m.agent_id, m.agent_version, m.environment_id, m.harness, m.model, m.lineage_id, m.ref_name, m.harness_home_ref, m.parent_session_id, m.state_json, m.created_at, m.updated_at, d.id AS details_present, d.title, d.metadata_json, d.overrides_json, d.resources_json, d.system_context_json, d.runtime_json, d.archived, d.archived_at, d.deleted, d.initial_messages_remaining, d.model_spend_limit_json, d.open_model_request_id, d.model_requests_started, d.awaiting_ids_json, d.paused, d.asked_calls, d.interrupted FROM session_meta m LEFT JOIN session_details d ON d.id = m.id WHERE m.id = 1"
 
 /** Creates the authoritative SQLite store for a single `SessionDO` instance. */
 export const makeSessionStore = (
@@ -1868,6 +1869,39 @@ export const makeSessionStore = (
 			return { status: "started" as const, marker }
 		})
 
+	const admitModelRequest = (
+		input: {
+			readonly request_id: string
+			readonly turn: number
+			readonly provider: string
+			readonly model: string
+			readonly pricing_json?: string
+			readonly workspace_budget?: "open" | "guarded"
+		},
+		atMs?: number,
+	): ModelAdmission =>
+		sql.transaction(() => {
+			const state = getState()
+			if (state.status !== "running" || state.turn !== input.turn) {
+				return { allowed: false, reason: "turn_ended" }
+			}
+			// A repeated begin for a request already started is admitted without counting it again.
+			const existing = runtimeStore.getModelRequest(input.request_id)
+			if (existing !== null) {
+				return existing.status === "started" && existing.turn === input.turn
+					? { allowed: true }
+					: { allowed: false, reason: "turn_ended" }
+			}
+			const admission = checkSpendAdmission(state.spend, input.workspace_budget)
+			if (!admission.ok) {
+				applyActionInTx({ type: "spend_refused", reason: admission.stopReason }, atMs)
+				return { allowed: false, reason: admission.stopReason }
+			}
+			applyActionInTx({ type: "model_started" }, atMs)
+			runtimeStore.beginModelRequest(input)
+			return { allowed: true }
+		})
+
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			eraseSessionDataInTx()
@@ -1884,6 +1918,7 @@ export const makeSessionStore = (
 		getState,
 		getSnapshot,
 		applyAction,
+		admitModelRequest,
 		submitUserInput,
 		listPendingInputs,
 		countPendingInputs,

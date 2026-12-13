@@ -131,7 +131,6 @@ const baseDetails: SessionDetailsRecord = {
 	paused: false,
 	asked_calls: 0,
 	interrupted: false,
-	model_spend_stop: null,
 }
 
 const pinnedResourcesJson = JSON.stringify([

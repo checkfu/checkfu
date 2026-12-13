@@ -24,6 +24,12 @@ export const RUNAWAY_BUDGET_ABORT_MULTIPLIER = 2
 /** Lifecycle status of a tenant workspace. */
 export type WorkspaceStatusValue = "active" | "archived" | "erasing" | "erased"
 
+/**
+ * How the blocking workspace budgets that apply to a session stand: none apply (`open`), at least
+ * one applies and none is spent (`guarded`), or one is spent (`blocked`).
+ */
+export type WorkspaceBudgetAdmission = "open" | "guarded" | "blocked"
+
 /** Persisted workspace metadata row stored in the directory `TenantDO`. */
 export type TenantWorkspaceRecord = {
 	readonly id: string
@@ -1425,7 +1431,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly now_ms?: number
 		},
 		mode: "block" | "runaway",
-	): boolean => {
+	): WorkspaceBudgetAdmission => {
 		const ts = input.now_ms ?? now()
 		const rows = sqlAll(
 			sql,
@@ -1450,10 +1456,10 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					? shouldAbortRunaway(effectiveSpent, budget.hard_limit)
 					: effectiveSpent >= budget.hard_limit
 			if (hit) {
-				return true
+				return "blocked"
 			}
 		}
-		return false
+		return rows.length > 0 ? "guarded" : "open"
 	}
 
 	const settleWorkspaceBudgets = (
@@ -2568,7 +2574,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		listWorkspaceBudgets,
 		getMatchingActiveBudgetIds,
 		recordWorkspaceBudgetSpend,
-		isBlockedByWorkspaceBudget: (input: {
+		workspaceBudgetAdmission: (input: {
 			readonly workspace_id: string
 			readonly agent_id: string
 			readonly session_id: string
@@ -2579,7 +2585,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly agent_id: string
 			readonly session_id: string
 			readonly now_ms?: number
-		}) => checkWorkspaceBudgetsThreshold(input, "runaway"),
+		}) => checkWorkspaceBudgetsThreshold(input, "runaway") === "blocked",
 		settleWorkspaceBudgets,
 		getErasureJob,
 		openErasureJob,

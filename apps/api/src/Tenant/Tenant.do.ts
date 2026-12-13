@@ -104,6 +104,7 @@ import type {
 	TenantWorkspaceMutationResult,
 	TenantWorkspacePage,
 	TenantWorkspaceRecord,
+	WorkspaceBudgetAdmission,
 } from "./TenantStore.ts"
 
 /** Strict cross-object input payload schema for `TenantDO.readTurnContext`. */
@@ -318,12 +319,13 @@ export type TenantObjectShape = {
 		readonly delta_units: number
 		readonly now_ms?: number
 	}) => Effect.Effect<boolean>
-	readonly isBlockedByWorkspaceBudget: (input: {
+	/** Reports whether blocking workspace budgets apply to a session and whether one is spent. */
+	readonly workspaceBudgetAdmission: (input: {
 		readonly workspace_id: string
 		readonly agent_id: string
 		readonly session_id: string
 		readonly now_ms?: number
-	}) => Effect.Effect<boolean>
+	}) => Effect.Effect<WorkspaceBudgetAdmission>
 	readonly isRunawayOverWorkspaceBudget: (input: {
 		readonly workspace_id: string
 		readonly agent_id: string
@@ -1136,9 +1138,9 @@ export const TenantDOLive = TenantDO.make(
 							}),
 						(applied) => applied,
 					),
-				isBlockedByWorkspaceBudget: (input) =>
+				workspaceBudgetAdmission: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().isBlockedByWorkspaceBudget({
+						store().workspaceBudgetAdmission({
 							...input,
 							now_ms: input.now_ms ?? nowMs,
 						}),

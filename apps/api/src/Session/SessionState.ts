@@ -61,7 +61,10 @@ export interface SessionSpendState {
 	readonly requestsStarted: number
 	readonly requestsSettled: number
 	readonly unpricedRequests: number
+	/** Set when a workspace budget aborted the running turn at twice its limit; cleared by the next turn. */
 	readonly tenantBudgetBlocked: boolean
+	/** Why a spend guard refused a model request in the current turn; cleared by the next turn. */
+	readonly turnSpendStop?: "budget_reached" | "budget_unavailable"
 }
 
 /** In-flight tool invocation tracked on the active session turn. */
@@ -119,26 +122,38 @@ export type SpendAdmissionDecision =
 	| { readonly ok: false; readonly stopReason: "budget_reached" | "budget_unavailable" }
 
 /**
- * Non-blocking actual-spend admission (Invariant #2):
+ * Non-blocking actual-spend admission (Invariant #3):
  * - Allows parallel calls while requestsStarted > requestsSettled.
  * - Guard 1: refuses when tenant budget is blocked or settled spend >= limit.
- * - Guard 2: refuses when unpricedRequests > 0 under an active spend limit.
+ * - Guard 2: refuses when unpricedRequests > 0 under an active spend limit, the session's own or
+ *   a blocking workspace budget that applies to it.
  */
-export const checkSpendAdmission = (spend: SessionSpendState): SpendAdmissionDecision => {
+export const checkSpendAdmission = (
+	spend: SessionSpendState,
+	workspaceBudget: "open" | "guarded" = "open",
+): SpendAdmissionDecision => {
 	if (spend.tenantBudgetBlocked) {
 		return { ok: false, stopReason: "budget_reached" }
 	}
-	if (spend.limitMicroUsd === undefined) {
-		return { ok: true }
-	}
-	if (spend.settledMicroUsd >= spend.limitMicroUsd) {
+	if (spend.limitMicroUsd !== undefined && spend.settledMicroUsd >= spend.limitMicroUsd) {
 		return { ok: false, stopReason: "budget_reached" }
 	}
-	if (spend.unpricedRequests > 0) {
+	if (
+		spend.unpricedRequests > 0 &&
+		(spend.limitMicroUsd !== undefined || workspaceBudget === "guarded")
+	) {
 		return { ok: false, stopReason: "budget_unavailable" }
 	}
 	return { ok: true }
 }
+
+/** Outcome of admitting one model request into the running turn. */
+export type ModelAdmission =
+	| { readonly allowed: true }
+	| {
+			readonly allowed: false
+			readonly reason: "budget_reached" | "budget_unavailable" | "turn_ended"
+	  }
 
 /**
  * Guard 3 (Invariant #2): aborts runaway in-flight runs/children once settled spend reaches 2x limit.
@@ -173,6 +188,7 @@ export type SessionAction =
 	| { readonly type: "model_settled"; readonly costMicroUsd: number | null }
 	| { readonly type: "set_spend_limit"; readonly limitMicroUsd: number | undefined }
 	| { readonly type: "tenant_budget_stop" }
+	| { readonly type: "spend_refused"; readonly reason: "budget_reached" | "budget_unavailable" }
 	| { readonly type: "recovery_strike"; readonly atMs: number }
 	| { readonly type: "complete_turn"; readonly stopReason: SessionStopReason }
 	| { readonly type: "interrupt_turn" }
@@ -226,6 +242,16 @@ export const reduceSession = (
 				pendingActionCallIds: [],
 				pendingInputs: nextInputs,
 				lastStopReason: null,
+				// Workspace budgets are asked again on the new turn's first model request, so a raised
+				// limit or a new budget period lets the session run again.
+				spend: {
+					limitMicroUsd: state.spend.limitMicroUsd,
+					settledMicroUsd: state.spend.settledMicroUsd,
+					requestsStarted: state.spend.requestsStarted,
+					requestsSettled: state.spend.requestsSettled,
+					unpricedRequests: state.spend.unpricedRequests,
+					tenantBudgetBlocked: false,
+				},
 			}
 			return {
 				state: nextState,
@@ -301,18 +327,9 @@ export const reduceSession = (
 		}
 
 		case "model_started": {
-			if (state.status !== "running") {
+			// A refused request ends the turn through its own failure; requests already sent finish.
+			if (state.status !== "running" || !checkSpendAdmission(state.spend).ok) {
 				return unchanged(state)
-			}
-			const admission = checkSpendAdmission(state.spend)
-			if (!admission.ok) {
-				return unchanged({
-					...state,
-					status: "idle",
-					activeRunId: null,
-					openToolCalls: [],
-					lastStopReason: admission.stopReason,
-				})
 			}
 			return unchanged({
 				...state,
@@ -358,6 +375,13 @@ export const reduceSession = (
 				...state,
 				spend: { ...state.spend, limitMicroUsd: action.limitMicroUsd },
 			})
+
+		case "spend_refused":
+			return unchanged(
+				state.status === "running"
+					? { ...state, spend: { ...state.spend, turnSpendStop: action.reason } }
+					: state,
+			)
 
 		case "tenant_budget_stop": {
 			const nextSpend: SessionSpendState = { ...state.spend, tenantBudgetBlocked: true }
