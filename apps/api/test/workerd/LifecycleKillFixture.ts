@@ -16,6 +16,7 @@ import { RepoLineageDO, RepoLineageDOLive } from "../../src/Repo/RepoLineage.do.
 import { SessionDO, SessionDOLive } from "../../src/Session/Session.do.ts"
 import { SessionClient, SessionClientLive } from "../../src/Session/SessionClient.ts"
 import { makeSessionRunnerRemote } from "../../src/Session/SessionRunner.ts"
+import { SessionRecoveryTickMs } from "../../src/Session/SessionState.ts"
 import {
 	MAX_INLINE_TOOL_RESULT_BYTES,
 	sessionDepCacheArchiveKey,
@@ -86,7 +87,11 @@ const RepoDoLayer = RepoLineageDOLive.pipe(
 )
 const RepoLocalRuntimeLive = RepoClientLocalLive.pipe(Layer.provideMerge(RepoDoLayer))
 
+// No recovery tick touches a seeded turn while the test runs, so each one is still running when acted on.
+const QuietRecovery = Layer.succeed(SessionRecoveryTickMs, 3_600_000)
+
 const SessionDoLayer = SessionDOLive.pipe(
+	Layer.provide(QuietRecovery),
 	Layer.provide(TenantLocalRuntimeLive),
 	Layer.provide(RepoLocalRuntimeLive),
 	Layer.provide(ReportingWorkspaces),
@@ -129,11 +134,10 @@ export default LifecycleKillWorker.make(
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const url = new URL(request.url, "http://fixture.test")
-				const sessionId = SessionId.make(url.searchParams.get("session_id") ?? "")
-
 				if (url.pathname === "/health") {
 					return HttpServerResponse.text("ok")
 				}
+				const sessionId = SessionId.make(url.searchParams.get("session_id") ?? "")
 
 				// A session mid-turn on its second runtime generation, with work on its branch and
 				// harness home, a spilled event and a dependency archive.
