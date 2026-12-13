@@ -319,7 +319,7 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 		expect(after.stdout).toBe(before.stdout)
 		expect(after.stdout).toContain("l 777 agent:agent ./outside-link /etc/hostname")
 		const edit = await exec(
-			String.raw`printf 'edited\n' > /workspace/bin/run.sh && chmod 0700 /workspace/bin/run.sh`,
+			String.raw`printf 'edited\n' > /workspace/bin/run.sh && chmod 0744 /workspace/bin/run.sh`,
 			{
 				user: "agent",
 			},
