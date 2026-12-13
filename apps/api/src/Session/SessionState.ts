@@ -88,6 +88,8 @@ export interface SessionCoreState {
 	readonly spend: SessionSpendState
 	readonly lastStopReason: SessionStopReason | null
 	readonly headCommitId: string | null
+	/** Messages that steered the current turn; they queue again if it ends without an answer. */
+	readonly steered: number
 }
 
 /** Creates an idle initial `SessionCoreState` with optional spend and step limits. */
@@ -114,6 +116,7 @@ export const initialSessionCoreState = (options?: {
 	},
 	lastStopReason: null,
 	headCommitId: null,
+	steered: 0,
 })
 
 /** Admission decision returned when evaluating whether a new model request may start. */
@@ -172,6 +175,7 @@ export const shouldAbortSessionSpend = (spend: SessionSpendState): boolean => {
 
 /** Discriminated union of state-machine actions applied by `reduceSession`. */
 export type SessionAction =
+	| { readonly type: "input_steered" }
 	| { readonly type: "enqueue_input"; readonly inputId: string }
 	| { readonly type: "start_turn"; readonly runId: string }
 	| {
@@ -221,6 +225,11 @@ export const reduceSession = (
 	}
 
 	switch (action.type) {
+		case "input_steered":
+			return unchanged(
+				state.status === "running" ? { ...state, steered: state.steered + 1 } : state,
+			)
+
 		case "enqueue_input":
 			return unchanged({
 				...state,
@@ -242,6 +251,7 @@ export const reduceSession = (
 				pendingActionCallIds: [],
 				pendingInputs: nextInputs,
 				lastStopReason: null,
+				steered: 0,
 				// Workspace budgets are asked again on the new turn's first model request, so a raised
 				// limit or a new budget period lets the session run again.
 				spend: {

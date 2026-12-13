@@ -380,6 +380,7 @@ const SessionCoreStateSchema = Schema.Struct({
 		}),
 	),
 	pendingInputs: Schema.Array(Schema.String),
+	steered: Schema.Finite,
 	pendingActionCallIds: Schema.Array(Schema.String),
 	recoveryStrikes: Schema.Array(Schema.Finite),
 	spend: Schema.Struct({
@@ -843,6 +844,7 @@ export const makeSessionStore = (
 			recordRunFinished(before.activeRunId, runStatus, transition.state.lastStopReason, ts)
 		}
 		if (
+			before.steered > 0 &&
 			before.status === "running" &&
 			transition.state.status !== "running" &&
 			transition.state.status !== "paused"
@@ -1762,10 +1764,11 @@ export const makeSessionStore = (
 						}),
 						ts,
 					)
+					const steered = applyActionInTx({ type: "input_steered" }, ts)
 					return {
 						status: "steered" as const,
 						turn: before.turn,
-						state: before,
+						state: steered.state,
 						event: insertUserMessageEvent(before.turn),
 					}
 				}
