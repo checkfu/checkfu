@@ -217,3 +217,119 @@ it(
 		)
 	},
 )
+
+it(
+	"holds an automation run's turn until the workspace has a free running-session slot",
+	{ timeout: 60_000 },
+	async () => {
+		const held = Promise.withResolvers<void>()
+		await inWorld(
+			async (model) => {
+				await held.promise
+				return makeAssistantReply(model, null, "ok", 1, 1)
+			},
+			(call) =>
+				Effect.gen(function* () {
+					const limits = { max_running_sessions: 1 }
+					const limitsPath = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
+					expect((yield* call("POST", limitsPath, { limits })).status).toBe(200)
+					const agent = idOf(
+						(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" })).body,
+					)
+					const environment_id = idOf((yield* call("POST", "/v1/environments", { name: "E" })).body)
+					const holder = idOf((yield* call("POST", "/v1/sessions", { agent, environment_id })).body)
+					const sent = yield* call("POST", `/v1/sessions/${holder}/events`, {
+						events: [message("Hold")],
+					})
+					expect(sent.status).toBeLessThan(300)
+					const automation = idOf(
+						(yield* call(
+							"POST",
+							"/v1/automations",
+							{ name: "Report", agent, environment_id, initial_events: [message("Report")] },
+							{ ...AUTH_HEADERS, "idempotency-key": "limit-automation" },
+						)).body,
+					)
+					const started = yield* call("POST", `/v1/automations/${automation}/run`, undefined, {
+						...AUTH_HEADERS,
+						"idempotency-key": "limit-run",
+					})
+					expect(started.status).toBe(201)
+					const run = yield* Schema.decodeUnknownEffect(
+						Schema.Struct({ id: Schema.String, session_id: Schema.String }),
+					)(started.body).pipe(Effect.orDie)
+					yield* Effect.sleep("1500 millis")
+					expect((yield* call("GET", `/v1/sessions/${run.session_id}`)).body).toMatchObject({
+						status: "idle",
+						turn: 0,
+					})
+
+					held.resolve()
+					const holderSession = (yield* SessionClient).forSession(SessionId.make(holder))
+					const answered = yield* holderSession.flushTenantOutbox().pipe(
+						Effect.andThen(call("GET", `/v1/sessions/${run.session_id}`)),
+						Effect.repeat({
+							schedule: Schedule.spaced("100 millis"),
+							times: 100,
+							until: (res) =>
+								Schema.is(
+									Schema.Struct({ status: Schema.Literal("idle"), turn: Schema.Literal(1) }),
+								)(res.body),
+						}),
+					)
+					expect(answered.body).toMatchObject({ status: "idle", turn: 1 })
+					expect((yield* call("GET", `/v1/automation_runs/${run.id}`)).body).toMatchObject({
+						error: null,
+					})
+				}),
+		)
+	},
+)
+
+it(
+	"counts a queued follow-up turn as running the moment it starts",
+	{ timeout: 60_000 },
+	async () => {
+		const replies: Array<PromiseWithResolvers<void>> = [
+			Promise.withResolvers<void>(),
+			Promise.withResolvers<void>(),
+		]
+		let calls = 0
+		await inWorld(
+			async (model) => {
+				const gate = replies[Math.min(calls++, replies.length - 1)]
+				await gate?.promise
+				return makeAssistantReply(model, null, "ok", 1, 1)
+			},
+			(call) =>
+				Effect.gen(function* () {
+					const limits = { max_running_sessions: 1 }
+					const limitsPath = `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`
+					expect((yield* call("POST", limitsPath, { limits })).status).toBe(200)
+					const agent = idOf(
+						(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" })).body,
+					)
+					const environment_id = idOf((yield* call("POST", "/v1/environments", { name: "E" })).body)
+					const first = idOf((yield* call("POST", "/v1/sessions", { agent, environment_id })).body)
+					const second = idOf((yield* call("POST", "/v1/sessions", { agent, environment_id })).body)
+					const send = (session: string, text: string) =>
+						call("POST", `/v1/sessions/${session}/events`, { events: [message(text)] })
+					expect((yield* send(first, "One")).status).toBeLessThan(300)
+					expect((yield* send(first, "Queued")).status).toBeLessThan(300)
+					replies[0]?.resolve()
+					yield* call("GET", `/v1/sessions/${first}`).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("10 millis"),
+							times: 500,
+							until: (res) =>
+								Schema.is(
+									Schema.Struct({ status: Schema.Literal("running"), turn: Schema.Literal(2) }),
+								)(res.body),
+						}),
+					)
+					expect(yield* send(second, "Blocked")).toMatchObject(LIMITED)
+					replies[1]?.resolve()
+				}),
+		)
+	},
+)

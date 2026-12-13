@@ -93,6 +93,7 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { forkBackground } from "../CloudflareWaitUntil.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -113,6 +114,33 @@ import type {
 } from "./AutomationRunExecutorService.ts"
 import { deterministicScheduleSlotId } from "./AutomationStore.ts"
 import type { AutomationConfigRecord, AutomationDetailsRecord } from "./AutomationStore.ts"
+
+const RUNNING_SLOT_POLL = Duration.seconds(1)
+
+const runningLimitMessage = (limit: number) =>
+	`The workspace runs its limit of ${limit} sessions at once, and no slot freed before the step's timeout.`
+
+const runningLimitReached = (limit: number) => ({
+	opened: false as const,
+	error_type: ERROR_CODES.workspaceConcurrencyLimited,
+	message: runningLimitMessage(limit),
+	unrecoverable: false,
+})
+
+// A turn the workspace's running-session limit refuses waits for a free slot, up to the step's timeout.
+const whenRunningSlotFrees = <A>(
+	start: Effect.Effect<A>,
+	limited: (result: A) => boolean,
+	timeoutSeconds: number,
+) =>
+	start.pipe(
+		Effect.repeat({
+			schedule: Schedule.spaced(RUNNING_SLOT_POLL).pipe(
+				Schedule.upTo({ duration: Duration.seconds(timeoutSeconds) }),
+			),
+			while: limited,
+		}),
+	)
 
 const utf8 = new TextEncoder()
 const MAX_STATE_KEYS = 32
@@ -1353,6 +1381,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				unrecoverable: false,
 			}
 		}
+		const slotTimeoutSeconds = params.node?.timeout ?? 3600
 
 		// Reusable session binding via AutomationDO when reuseKey is configured
 		let sessionId = params.candidateSessionId
@@ -1364,11 +1393,18 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			if (bound.reused) {
 				const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
 				if (existing !== null && existing.status !== "terminated") {
-					const sent = yield* sessionRunner.sendUserMessage({
-						session_id: sessionId,
-						workspace_id: params.workspaceId,
-						text: rendered.text,
-					})
+					const sent = yield* whenRunningSlotFrees(
+						sessionRunner.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: params.workspaceId,
+							text: rendered.text,
+						}),
+						(result) => result.status === "concurrency_limited",
+						slotTimeoutSeconds,
+					)
+					if (sent.status === "concurrency_limited") {
+						return runningLimitReached(sent.limit)
+					}
 					if (sent.status === "ok") {
 						return {
 							opened: true as const,
@@ -1412,6 +1448,33 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			resolvedInputsJson = encoded
 		}
 
+		const startFirstTurn = Effect.fnUntraced(function* () {
+			const sent = yield* whenRunningSlotFrees(
+				sessionRunner.sendInitialMessages({
+					session_id: sessionId,
+					workspace_id: params.workspaceId,
+					messages:
+						incomingEvent === undefined
+							? [{ text: rendered.text }]
+							: [
+									{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent },
+									{ text: rendered.text },
+								],
+				}),
+				(result) => result.concurrency_limited !== undefined,
+				slotTimeoutSeconds,
+			)
+			if (sent.concurrency_limited !== undefined) {
+				return runningLimitReached(sent.concurrency_limited.limit)
+			}
+			return {
+				opened: true as const,
+				session_id: sessionId,
+				turn: 1,
+				agent: { id: agentId, version: agentVersion },
+			}
+		})
+
 		const sessionInputs = Option.getOrUndefined(sessionInputsOpt)
 		const openWithInputs = Effect.fnUntraced(function* (
 			service: NonNullable<typeof sessionInputs>,
@@ -1433,8 +1496,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						agent_version: agentVersion,
 						environment_id: environmentId,
 						title: params.automationName,
-						text: rendered.text,
-						...(incomingEvent === undefined ? {} : { incoming_event: incomingEvent }),
 						inputs,
 						...(params.config.reuseKey === null ? {} : { reuse_key: params.config.reuseKey }),
 					}),
@@ -1457,12 +1518,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					unrecoverable: false,
 				}
 			}
-			return {
-				opened: true as const,
-				session_id: sessionId,
-				turn: 1,
-				agent: { id: agentId, version: agentVersion },
-			}
+			return yield* startFirstTurn()
 		})
 		if (resolvedInputsJson !== undefined && sessionInputs !== undefined) {
 			return yield* openWithInputs(sessionInputs, resolvedInputsJson)
@@ -1532,24 +1588,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
 				node: params.nodeId,
 			},
-			...(incomingEvent === undefined ? { initial_message: { text: rendered.text } } : {}),
 		})
-		if (incomingEvent !== undefined) {
-			yield* sessionRunner.sendInitialMessages({
-				session_id: sessionId,
-				workspace_id: params.workspaceId,
-				messages: [
-					{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent },
-					{ text: rendered.text },
-				],
-			})
-		}
-		return {
-			opened: true as const,
-			session_id: sessionId,
-			turn: 1,
-			agent: { id: agentId, version: agentVersion },
-		}
+		return yield* startFirstTurn()
 	})
 
 	const readSettledAgentTurn = Effect.fnUntraced(function* (
@@ -2360,11 +2400,26 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										},
 									}
 								}
-								const sent = yield* sessionRunner.sendUserMessage({
-									session_id: sessionId,
-									workspace_id: params.workspaceId,
-									text: revisionMessage,
-								})
+								const sent = yield* whenRunningSlotFrees(
+									sessionRunner.sendUserMessage({
+										session_id: sessionId,
+										workspace_id: params.workspaceId,
+										text: revisionMessage,
+									}),
+									(result) => result.status === "concurrency_limited",
+									node.timeout ?? 3600,
+								)
+								if (sent.status === "concurrency_limited") {
+									return {
+										...reply,
+										exit: "error" as const,
+										criteria: trace,
+										error: {
+											type: ERROR_CODES.workspaceConcurrencyLimited,
+											message: runningLimitMessage(sent.limit),
+										},
+									}
+								}
 								if (
 									sent.status !== "ok" ||
 									sent.turn !== turn + 1 ||

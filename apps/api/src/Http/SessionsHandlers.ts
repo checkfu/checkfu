@@ -1805,7 +1805,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											...(imgs.length > 0 ? { images: imgs } : {}),
 										}
 									}),
-									enforce_running_limit: true,
 								})
 								if (resent.concurrency_limited !== undefined) {
 									return yield* rejectFirstTurnLimited(
@@ -2000,7 +1999,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									...(imgs.length > 0 ? { images: imgs } : {}),
 								}
 							}),
-							enforce_running_limit: true,
 						})
 						if (sent.concurrency_limited !== undefined) {
 							return yield* rejectFirstTurnLimited(workspaceId, id, sent.concurrency_limited.limit)
@@ -2863,7 +2861,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								blocks: item.content,
 								...(item.images === undefined ? {} : { images: item.images }),
 								event_id: eventId,
-								enforce_running_limit: true,
 							})
 							if (res.status === "not_found") {
 								return yield* reject(404, `Session ${id} not found.`)
@@ -3075,7 +3072,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						text: payload.prompt,
 						blocks: sendContent,
 						event_id: eventId,
-						enforce_running_limit: true,
 					})
 					if (sent.status === "not_found") {
 						return yield* reject(404, `Session ${params.session_id} not found.`)
