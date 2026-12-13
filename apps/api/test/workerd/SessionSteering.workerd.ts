@@ -84,6 +84,7 @@ it(
 			expect(answered[0]?.userTexts).toEqual(["Find the report", "Only the March one"])
 			expect(answered[0]?.assistantTexts).toEqual(["Here is the report."])
 
+			// A turn publishes one answer; the reply before the steer stays in the model's context only.
 			const events = await apiJson<{ readonly data: ReadonlyArray<SessionEvent> }>(
 				`/v1/sessions/${session}/events?limit=100`,
 				{ headers },
@@ -97,7 +98,6 @@ it(
 			expect(texts).toEqual([
 				"user.message: Find the report",
 				"user.message: Only the March one",
-				"agent.message: Here is the report.",
 				"agent.message: Here is the March report, after: Find the report | Only the March one",
 			])
 		} finally {

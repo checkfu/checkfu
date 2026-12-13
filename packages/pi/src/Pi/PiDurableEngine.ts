@@ -176,6 +176,18 @@ const unansweredSteer = async (pi: Harness, operationId: string): Promise<string
 	return undefined
 }
 
+/** The user entries this turn's own steers placed: the turn runs on past them. */
+const steerEntries = async (pi: Harness, operationId: string): Promise<ReadonlySet<EntryId>> => {
+	const entries = new Set<EntryId>()
+	for (const steer of await turnSteers(pi, operationId)) {
+		const record = await submissionOf(pi, steer)
+		if (record?.type === "input" && record.entry !== undefined) {
+			entries.add(record.entry)
+		}
+	}
+	return entries
+}
+
 const readAssistantMessage = async (
 	pi: Harness,
 	record: Extract<InputSubmission, { readonly status: "done" }>,
@@ -210,6 +222,7 @@ async function* turnEntries(
 	conversation: Conversation,
 	userEntryId: EntryId,
 	upTo?: EntryId,
+	steered: ReadonlySet<EntryId> = new Set(),
 ): AsyncGenerator<EntryRecord> {
 	const runTasks = new Set<TaskId>()
 	let cursor: Cursor | undefined
@@ -226,6 +239,10 @@ async function* turnEntries(
 		)
 		for (const entry of page.items) {
 			if (entry.id <= userEntryId) {
+				continue
+			}
+			if (UserEntry.is(entry) && steered.has(entry.id)) {
+				yield entry
 				continue
 			}
 			if (UserEntry.is(entry) || (ResetEntry.is(entry) && !handedOff(entry, runTasks))) {
@@ -249,13 +266,14 @@ interface TurnEntries {
 export const readTurnEntries = async (
 	conversation: Conversation,
 	userEntryId: EntryId,
+	steered?: ReadonlySet<EntryId>,
 ): Promise<TurnEntries> => {
 	const ids: Array<EntryId> = [userEntryId]
 	let compaction: EntryRecord | undefined
-	for await (const entry of turnEntries(conversation, userEntryId)) {
+	for await (const entry of turnEntries(conversation, userEntryId, undefined, steered)) {
 		if (CompactionEntry.is(entry)) {
 			compaction = entry
-		} else if (AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
+		} else if (UserEntry.is(entry) || AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
 			ids.push(entry.id)
 		}
 	}
@@ -439,7 +457,8 @@ const readTurnSnapshot = async (
 			let omitCompaction: EntryRecord | undefined
 			let brokeEarly = false
 
-			for await (const entry of turnEntries(conversation, record.entry, upTo)) {
+			const steered = await steerEntries(pi, operationId)
+			for await (const entry of turnEntries(conversation, record.entry, upTo, steered)) {
 				if (!toolBoundsDone && (AssistantEntry.is(entry) || ToolResultEntry.is(entry))) {
 					visitRootTool(entry)
 					if (bounds.complete()) {
@@ -475,7 +494,7 @@ const readTurnSnapshot = async (
 				if (collectOmit) {
 					if (CompactionEntry.is(entry)) {
 						omitCompaction = entry
-					} else if (AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
+					} else if (UserEntry.is(entry) || AssistantEntry.is(entry) || ToolResultEntry.is(entry)) {
 						omitIds.push(entry.id)
 					}
 				}
@@ -662,7 +681,8 @@ const omitTurnEntries = async (
 		return
 	}
 	const { ids, compaction } =
-		preloaded?.entries ?? (await readTurnEntries(conversation, record.entry))
+		preloaded?.entries ??
+		(await readTurnEntries(conversation, record.entry, await steerEntries(pi, operationId)))
 	const edits: Array<ContextEdit> = [
 		...ids.map((target) => ({ target, action: "omit" as const })),
 		...(compaction === undefined
