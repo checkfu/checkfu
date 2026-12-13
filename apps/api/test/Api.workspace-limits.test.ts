@@ -1,5 +1,6 @@
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -40,9 +41,11 @@ type Call = (
 
 type Reply = { readonly status: number; readonly body: unknown; readonly retryAfter: string | null }
 
+type Hosted = ReturnType<typeof makePiDurableTestLayer>
+
 const inWorld = async (
 	handler: Parameters<typeof makePiDurableTestLayer>[0],
-	body: (call: Call) => Effect.Effect<void, never, SessionClient>,
+	body: (call: Call, hosted: Hosted) => Effect.Effect<void, never, SessionClient>,
 	limiter: WorkspaceRateLimiterService = WorkspaceRateLimiter.defaultValue(),
 ): Promise<void> => {
 	const base = makePiDurableTestLayer(handler)
@@ -52,20 +55,22 @@ const inWorld = async (
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 					Effect.provideService(WorkspaceRateLimiter, limiter),
 				)
-				yield* body((method, path, payload, headers = AUTH_HEADERS) =>
-					Effect.gen(function* () {
-						const res = yield* sendRequest(apiFetch, {
-							method,
-							path,
-							...(payload === undefined ? {} : { body: payload }),
-							headers: { ...headers },
-						})
-						return {
-							status: res.status,
-							body: yield* Effect.promise(() => res.json()),
-							retryAfter: res.headers.get("retry-after"),
-						}
-					}),
+				yield* body(
+					(method, path, payload, headers = AUTH_HEADERS) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								...(payload === undefined ? {} : { body: payload }),
+								headers: { ...headers },
+							})
+							return {
+								status: res.status,
+								body: yield* Effect.promise(() => res.json()),
+								retryAfter: res.headers.get("retry-after"),
+							}
+						}),
+					base,
 				)
 			}).pipe(Effect.scoped, Effect.provide(base.layer)),
 		)
@@ -329,6 +334,48 @@ it(
 					)
 					expect(yield* send(second, "Blocked")).toMatchObject(LIMITED)
 					replies[1]?.resolve()
+				}),
+		)
+	},
+)
+
+it(
+	"frees a full workspace's slot within one alarm tick of the turn's end",
+	{ timeout: 60_000 },
+	async () => {
+		await inWorld(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+			(call, hosted) =>
+				Effect.gen(function* () {
+					const limits = { max_running_sessions: 1 }
+					expect(
+						(yield* call("POST", `/v1/workspaces/${DEFAULT_WORKSPACE_ID}`, { limits })).status,
+					).toBe(200)
+					const agent = idOf(
+						(yield* call("POST", "/v1/agents", { name: "A", model: "gpt-4o-mini" })).body,
+					)
+					const environment_id = idOf((yield* call("POST", "/v1/environments", { name: "E" })).body)
+					const first = idOf((yield* call("POST", "/v1/sessions", { agent, environment_id })).body)
+					const second = idOf((yield* call("POST", "/v1/sessions", { agent, environment_id })).body)
+					const send = (session: string, text: string) =>
+						call("POST", `/v1/sessions/${session}/events`, { events: [message(text)] })
+					expect((yield* send(first, "One")).status).toBeLessThan(300)
+					yield* call("GET", `/v1/sessions/${first}`).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("10 millis"),
+							times: 500,
+							until: (res) =>
+								Schema.is(
+									Schema.Struct({ status: Schema.Literal("idle"), turn: Schema.Literal(1) }),
+								)(res.body),
+						}),
+					)
+					const idleAt = yield* Clock.currentTimeMillis
+					expect(yield* send(second, "Before the tick")).toMatchObject(LIMITED)
+					const tick = idleAt + 500
+					expect(hosted.sessionClient.scheduledAlarms.get(first)).toBeLessThanOrEqual(tick)
+					yield* Effect.promise(() => hosted.sessionClient.controllerFor(first).fireAlarm(tick))
+					expect((yield* send(second, "After the tick")).status).toBeLessThan(300)
 				}),
 		)
 	},

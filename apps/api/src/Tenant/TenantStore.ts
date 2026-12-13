@@ -225,6 +225,7 @@ const RUNNING_CLAIM_TTL_MS = 60_000
 interface RunningClaimOutcome {
 	readonly ok: boolean
 	readonly seq: number | null
+	readonly at_limit: boolean
 }
 
 interface PendingRunningClaim {
@@ -253,6 +254,8 @@ export interface TenantTurnContextResult {
 	readonly concurrency_limited: number | null
 	/** Status sequence the session was counted running at, or null when it already was or no claim was made. */
 	readonly running_claim_seq: number | null
+	/** True when this turn takes the workspace's last running-session slot. */
+	readonly running_at_limit: boolean
 }
 
 /** Cursor-paginated page of workspace audit hash chain rows. */
@@ -1373,15 +1376,15 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				runningClaims.delete(id)
 			}
 		}
-		const own = listed.get(claim.session_id)
-		if (own === undefined || own.running) {
-			return { ok: true, seq: null }
-		}
 		const running =
 			[...listed.values()].filter((row) => row.running).length +
 			[...runningClaims.values()].filter((entry) => entry.workspace_id === workspaceId).length
+		const own = listed.get(claim.session_id)
+		if (own === undefined || own.running) {
+			return { ok: true, seq: null, at_limit: running >= limit }
+		}
 		if (running >= limit) {
-			return { ok: false, seq: null }
+			return { ok: false, seq: null, at_limit: true }
 		}
 		runningClaims.set(claim.session_id, {
 			session_id: claim.session_id,
@@ -1389,7 +1392,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			seq: claim.seq,
 			expires_at: nowMs + RUNNING_CLAIM_TTL_MS,
 		})
-		return { ok: true, seq: claim.seq }
+		return { ok: true, seq: claim.seq, at_limit: running + 1 >= limit }
 	}
 
 	const releaseRunningClaim = (input: { readonly session_id: string; readonly seq: number }) => {
@@ -1412,9 +1415,11 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 				webhooks: null,
 				concurrency_limited: null,
 				running_claim_seq: null,
+				running_at_limit: false,
 			}
 		}
 		let runningClaimSeq: number | null = null
+		let runningAtLimit = false
 		if (input.claim_running !== undefined) {
 			const limit =
 				input.claim_running.limit ??
@@ -1434,9 +1439,11 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 					webhooks: null,
 					concurrency_limited: limit,
 					running_claim_seq: null,
+					running_at_limit: true,
 				}
 			}
 			runningClaimSeq = claimed.seq
+			runningAtLimit = claimed.at_limit
 		}
 		const agentVersion = resources.getAgentVersionV2(input.agent_id, input.agent_version)
 		const environment = resources.getEnvironmentV2(input.environment_id)
@@ -1456,6 +1463,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			webhooks,
 			concurrency_limited: null,
 			running_claim_seq: runningClaimSeq,
+			running_at_limit: runningAtLimit,
 		}
 	}
 

@@ -609,6 +609,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 			if (ctx.concurrency_limited !== null) {
 				return { paused: false as const, limited: ctx.concurrency_limited }
 			}
+			// The turn takes the last slot, so its end reaches the workspace's count within one alarm tick.
+			if (ctx.running_at_limit) {
+				yield* sessions.forSession(claimSessionId).expediteTurnEndSync()
+			}
 			return {
 				paused: false as const,
 				limited: null,
