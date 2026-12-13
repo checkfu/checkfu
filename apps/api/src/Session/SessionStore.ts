@@ -12,6 +12,7 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
+import { sessionVaultIds } from "./SessionSnapshotCodec.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
 import {
@@ -82,6 +83,8 @@ export const SessionDeletionMarkerPayload = Schema.Struct({
 	runtime_json: Schema.NullOr(Schema.String),
 	stop_turn: Schema.NullOr(Schema.Int),
 	terminated_webhook: Schema.NullOr(SessionTerminatedEvent),
+	// Vaults whose MCP proxy upstreams the session may have registered.
+	vault_ids: Schema.Array(Schema.String),
 })
 
 /** Decoded durable deletion marker persisted in `SessionDO.session_deletion`. */
@@ -1964,7 +1967,10 @@ export const makeSessionStore = (
 				return { status: "not_found" as const }
 			}
 			const requestedAt = Math.floor(atMs ?? now())
-			const detailsRow = sqlOne(sql, "SELECT runtime_json FROM session_details WHERE id = 1")
+			const detailsRow = sqlOne(
+				sql,
+				"SELECT runtime_json, system_context_json FROM session_details WHERE id = 1",
+			)
 			const running = current.state.status === "running" || current.state.status === "paused"
 			const marker: SessionDeletionMarker = {
 				session_id: current.meta.sessionId,
@@ -1981,6 +1987,10 @@ export const makeSessionStore = (
 					detailsRow === undefined ? null : rowNullableString(detailsRow, "runtime_json"),
 				stop_turn: running ? current.state.turn : (input?.unstoppedTurn ?? null),
 				terminated_webhook: input?.webhookPending === true ? latestTerminatedEvent() : null,
+				vault_ids:
+					detailsRow === undefined
+						? []
+						: sessionVaultIds(rowString(detailsRow, "system_context_json")),
 			}
 			recordDeletionMarkerInTx(marker)
 			eraseSessionDataInTx()

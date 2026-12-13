@@ -7,6 +7,7 @@ import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
+import type { ConnectionExecutorService } from "../src/Connection/CredentialCustody.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import type { RepoClientService } from "../src/Repo/RepoClient.ts"
@@ -191,6 +192,7 @@ describe("Durable session deletion", () => {
 				runtime_json: null,
 				stop_turn: null,
 				terminated_webhook: null,
+				vault_ids: [],
 			})
 			expect(store.getDeletionMarker()).toEqual(marker)
 
@@ -462,6 +464,7 @@ describe("Durable session deletion", () => {
 				runtime_json: null,
 				stop_turn: 1,
 				terminated_webhook: null,
+				vault_ids: [],
 			})
 			expect(controller.store.getDeletionMarker()).toEqual(begun.marker)
 
@@ -1042,6 +1045,108 @@ describe("Durable session deletion", () => {
 						expect(sessionMem.scheduledAlarms.has(sessionId)).toBe(false)
 						expect(sessionMem.spilloverObjects.has(depKey)).toBe(false)
 						expect(yield* repoStub.getRef(meta.refName)).toBeNull()
+					} finally {
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			sessionMem.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("archive and delete teardowns unregister MCP proxy upstreams across session vaults", async () => {
+		const clockMs = 1_700_500_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const unregistered: Array<readonly [string, string]> = []
+		const connectionExecutor: ConnectionExecutorService = {
+			put: () => Effect.die(new Error("unused")),
+			putOAuth: () => Effect.die(new Error("unused")),
+			oauthSummary: () => Effect.die(new Error("unused")),
+			erase: () => Effect.die(new Error("unused")),
+			seal: () => Effect.die(new Error("unused")),
+			unregisterMcpProxyUpstreams: (vaultId, sessionId) =>
+				Effect.sync(() => {
+					unregistered.push([vaultId, sessionId])
+				}),
+		}
+		const sessionMem = makeSessionClientMemory(() => clockMs, {
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			connections: connectionExecutor,
+		})
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const layer = SessionRunnerLive.pipe(
+						Layer.provide([
+							sessionMem.layer,
+							tenantMem.layer,
+							repoMem.layer,
+							SessionEventBusLive,
+							Layer.succeed(Harness, makeStubHarness()),
+						]),
+					)
+					const services = yield* Layer.buildWithScope(layer, scope)
+					const runner = yield* SessionRunner.pipe(Effect.provide(services))
+					try {
+						const sidArchive = SessionId.make("sesn_mcp_cleanup_archive")
+						const sidDelete = SessionId.make("sesn_mcp_cleanup_delete")
+						yield* runner.openSession({
+							session_id: sidArchive,
+							workspace_id: WORKSPACE_ID,
+							agent_id: "agnt_1",
+							agent_version: 1,
+							environment_id: "env_1",
+							harness: "pi",
+							model: "openai/gpt-4o-mini",
+							title: "Archive MCP Cleanup",
+							metadata_json: "{}",
+							resources: [],
+							mcp_server_credentials: [
+								{ mcp_server_name: "github", credential_id: "vcred_1", vault_id: "vlt_mcp" },
+							],
+							machine_credentials: [],
+							vault_ids: ["vlt_primary", "vlt_mcp"],
+						})
+						yield* runner.archiveSession(sidArchive, WORKSPACE_ID)
+						expect(unregistered).toEqual([
+							["vlt_primary", sidArchive],
+							["vlt_mcp", sidArchive],
+						])
+
+						// Deleting an already-archived session also cleans up its vaults.
+						unregistered.length = 0
+						expect(yield* runner.deleteSession(sidArchive, WORKSPACE_ID)).toBe(true)
+						expect(unregistered).toEqual([
+							["vlt_primary", sidArchive],
+							["vlt_mcp", sidArchive],
+						])
+
+						// Deleting an active session unregisters once, from its deletion cleanup.
+						unregistered.length = 0
+						yield* runner.openSession({
+							session_id: sidDelete,
+							workspace_id: WORKSPACE_ID,
+							agent_id: "agnt_1",
+							agent_version: 1,
+							environment_id: "env_1",
+							harness: "pi",
+							model: "openai/gpt-4o-mini",
+							title: "Delete MCP Cleanup",
+							metadata_json: "{}",
+							resources: [],
+							mcp_server_credentials: [],
+							machine_credentials: [],
+							vault_ids: ["vlt_only"],
+						})
+						expect(yield* runner.deleteSession(sidDelete, WORKSPACE_ID)).toBe(true)
+						expect(unregistered).toEqual([["vlt_only", sidDelete]])
 					} finally {
 						yield* Scope.close(scope, Exit.void)
 					}

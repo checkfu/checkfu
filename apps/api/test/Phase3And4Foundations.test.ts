@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { buildMcpProxyConfig, makeMcpProxy } from "../src/Connection/McpProxy.ts"
+import {
+	buildMcpProxyConfig,
+	makeMcpProxy,
+	mcpBoundToolCallKey,
+	mcpToolCallArgumentsDigest,
+} from "../src/Connection/McpProxy.ts"
 import type { McpProxyUpstream } from "../src/Connection/McpProxy.ts"
 import {
 	makeVersionedMemoryStore,
@@ -35,6 +40,10 @@ describe("Phase 3 & 4 foundations (Native MCP Proxy, Versioned Memory, Zero-Copy
 			],
 		])
 
+		const approvedMergeKey = mcpBoundToolCallKey(
+			"approved-1",
+			mcpToolCallArgumentsDigest("github", "merge_pr", { pr: 42 }),
+		)
 		const proxy = makeMcpProxy(
 			{ tenantId: "t_acme", sessionId: "sess_1", upstreams },
 			{
@@ -48,7 +57,7 @@ describe("Phase 3 & 4 foundations (Native MCP Proxy, Versioned Memory, Zero-Copy
 					currentToken = { accessToken: "fresh-tok-v2", expiresAtMs: 999_999 }
 					return currentToken
 				},
-				isToolApproved: async (_server, _tool, callKey) => callKey === "approved-1",
+				isToolApproved: async (_server, _tool, callKey) => callKey === approvedMergeKey,
 				signCallerJwt: async ({ sessionId }) => `signed:${sessionId}`,
 				fetchUpstream: async (_input, init) => {
 					const headers = new Headers(init?.headers)
@@ -117,6 +126,20 @@ describe("Phase 3 & 4 foundations (Native MCP Proxy, Versioned Memory, Zero-Copy
 		)
 		expect(needsApproval.status).toBe(409)
 
+		const tamperedArgs = await proxy.forward(
+			"github",
+			new Request("http://proxy.local/mcp/github", {
+				method: "POST",
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: "approved-1",
+					method: "tools/call",
+					params: { name: "merge_pr", arguments: { pr: 999 } },
+				}),
+			}),
+		)
+		expect(tamperedArgs.status).toBe(409)
+
 		const approved = await proxy.forward(
 			"github",
 			new Request("http://proxy.local/mcp/github", {
@@ -125,7 +148,7 @@ describe("Phase 3 & 4 foundations (Native MCP Proxy, Versioned Memory, Zero-Copy
 					jsonrpc: "2.0",
 					id: "approved-1",
 					method: "tools/call",
-					params: { name: "merge_pr" },
+					params: { name: "merge_pr", arguments: { pr: 42 } },
 				}),
 			}),
 		)

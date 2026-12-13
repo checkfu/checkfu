@@ -44,6 +44,10 @@ export interface ConnectionExecutorService {
 		credentialId: string,
 	) => Effect.Effect<void, ConnectionCallFailed>
 	readonly seal: (vaultId: string) => Effect.Effect<void, ConnectionCallFailed>
+	readonly unregisterMcpProxyUpstreams?: (
+		vaultId: string,
+		sessionId: string,
+	) => Effect.Effect<void, ConnectionCallFailed>
 }
 
 export class ConnectionExecutor extends Context.Service<

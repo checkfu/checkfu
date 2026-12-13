@@ -267,6 +267,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			eraseSecret: (vaultId, credentialId) =>
 				Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
 			sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),
+			unregisterMcpProxyUpstreams: (vaultId, sessionId) =>
+				Effect.orDie(connection(vaultId).unregisterMcpProxyUpstreams(sessionId)),
 			rewrapVaultSecrets: (vaultId, direction) =>
 				Effect.orDie(connection(vaultId).rewrapSecrets(direction)),
 			rewrapWorkspaceTokens: (sessionId, direction) =>

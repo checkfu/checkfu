@@ -20,6 +20,8 @@ import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
+import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
+import type { ConnectionExecutorService } from "../Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { FileStore } from "../Files/FileStore.ts"
@@ -65,6 +67,7 @@ import {
 	EMPTY_MODEL_USAGE,
 	EMPTY_PREVIEW_STATE,
 	decodeSessionExtendedContext,
+	sessionVaultIds,
 	decodeSessionRuntimeJson,
 } from "./SessionSnapshotCodec.ts"
 import {
@@ -194,6 +197,7 @@ export interface SessionObjectControllerOptions {
 	readonly automations?: AutomationClientService
 	readonly turnExecutor?: TurnExecutorService
 	readonly workspaces?: SessionWorkspaces["Service"]
+	readonly connections?: ConnectionExecutorService
 	readonly providerCredentialRegistry?: ProviderCredentialAdminCalls | null
 	readonly metrics?: MetricsService
 	readonly digest?: Digest.Digest["Service"]
@@ -329,6 +333,24 @@ export const makeSessionObjectController = (
 		}
 	}
 
+	const unregisterMcpProxyUpstreams = async (
+		boundary: string,
+		sessionId: SessionId,
+		vaultIds: ReadonlyArray<string>,
+	) => {
+		const unregister = options.connections?.unregisterMcpProxyUpstreams
+		if (unregister === undefined || vaultIds.length === 0) {
+			return
+		}
+		await runTeardown(lifecycleBoundary(boundary, sessionId))
+		await runTeardown(
+			Effect.forEach(vaultIds, (vaultId) => unregister(vaultId, sessionId), {
+				concurrency: 4,
+				discard: true,
+			}),
+		)
+	}
+
 	const runArchiveTeardown = async (): Promise<boolean> => {
 		const payload = pendingArchiveTeardown()
 		const snapshot = store().getSnapshot()
@@ -359,6 +381,11 @@ export const makeSessionObjectController = (
 			await runTeardown(lifecycleBoundary("archive.discard", sessionId))
 			await runTeardown(teardown.discardWorkspace({ session_id: sessionId }))
 		}
+		await unregisterMcpProxyUpstreams(
+			"archive.mcp_proxy",
+			sessionId,
+			sessionVaultIds(snapshot.details.system_context_json),
+		)
 		inlineHolds.delete(ARCHIVE_TEARDOWN_JOB_ID)
 		await alarms().cancel(ARCHIVE_TEARDOWN_JOB_ID)
 		return true
@@ -485,6 +512,7 @@ export const makeSessionObjectController = (
 				teardown.eraseSession({ session_id: sessionId, generation: runtime?.generation ?? 0 }),
 			)
 		}
+		await unregisterMcpProxyUpstreams("delete.mcp_proxy", sessionId, marker.vault_ids)
 		await runTeardown(lifecycleBoundary("delete.automations", sessionId))
 		await archiveBoundAutomations(marker.session_id, marker.workspace_id)
 		if (options.tenants !== undefined) {
@@ -1673,6 +1701,7 @@ export const SessionDOLive = SessionDO.make(
 			const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
 			const turnExecutor = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
 			const workspaces = Option.getOrUndefined(yield* Effect.serviceOption(SessionWorkspaces))
+			const connections = Option.getOrUndefined(yield* Effect.serviceOption(ConnectionExecutor))
 			const providerCredentialRegistry = yield* ProviderCredentialRegistry
 			const metrics = yield* Metrics
 			const digest = Option.getOrUndefined(yield* Effect.serviceOption(Digest.Digest))
@@ -1689,6 +1718,7 @@ export const SessionDOLive = SessionDO.make(
 				automations,
 				turnExecutor,
 				workspaces,
+				connections,
 				providerCredentialRegistry,
 				metrics,
 				digest,
@@ -1707,6 +1737,7 @@ export const SessionDOLive = SessionDO.make(
 			automations,
 			turnExecutor,
 			workspaces,
+			connections,
 			providerCredentialRegistry,
 			metrics,
 			digest,
@@ -1790,6 +1821,7 @@ export const SessionDOLive = SessionDO.make(
 					...(automations === undefined ? {} : { automations }),
 					...(turnExecutor === undefined ? {} : { turnExecutor }),
 					...(workspaces === undefined ? {} : { workspaces }),
+					...(connections === undefined ? {} : { connections }),
 					providerCredentialRegistry,
 					metrics,
 					...(digest === undefined ? {} : { digest }),

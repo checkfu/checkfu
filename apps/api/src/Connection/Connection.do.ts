@@ -60,7 +60,12 @@ import type {
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
-import { isMcpProxyPath, makeConnectionMcpProxy } from "./ConnectionMcpProxy.ts"
+import {
+	eraseMcpProxyCredential,
+	isMcpProxyPath,
+	makeConnectionMcpProxy,
+	sealMcpProxyTables,
+} from "./ConnectionMcpProxy.ts"
 import type {
 	ApproveMcpProxyToolCallInput,
 	ProxyMcpRequestInput,
@@ -145,9 +150,11 @@ export const runAttemptExpiryAlarm = (
 		readonly getAlarm: () => Promise<number | null>
 		readonly setAlarm: (scheduledTime: number | Date) => Promise<void>
 	},
+	onTick?: () => void,
 ): Effect.Effect<void> =>
 	Effect.promise(async () => {
 		attempts.expire()
+		onTick?.()
 		const due = attempts.nextExpiry()
 		if (due === null) {
 			return
@@ -198,6 +205,14 @@ const makeConnection = connectionInit.pipe(
 				},
 				encryption(),
 			))
+		const hasMcpProxyTables = (): boolean => {
+			for (const _row of sql.exec(
+				"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mcp_proxy_schema_version' LIMIT 1",
+			)) {
+				return true
+			}
+			return false
+		}
 		const openCustody = (): ReturnType<typeof makeSecretCustody> =>
 			(made ??= makeSecretCustody(
 				sql,
@@ -209,11 +224,20 @@ const makeConnection = connectionInit.pipe(
 					erased: (credentialId) => {
 						openGrants().erased(credentialId)
 						openAttempts().erased(credentialId)
+						if (mcpProxyMade !== undefined) {
+							mcpProxyMade.erasedCredential(credentialId)
+						} else if (hasMcpProxyTables()) {
+							eraseMcpProxyCredential(sql, credentialId)
+						}
 					},
 					sealed: () => {
 						openGrants().sealed()
 						openAttempts().sealed()
-						mcpProxy().sealed()
+						if (mcpProxyMade !== undefined) {
+							mcpProxyMade.sealed()
+						} else if (hasMcpProxyTables()) {
+							sealMcpProxyTables(sql)
+						}
 					},
 				},
 				encryption(),
@@ -372,7 +396,11 @@ const makeConnection = connectionInit.pipe(
 			return (signInsMade ??= makeConnectSignIns(sql, Date.now, encryption()))
 		}
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
-			runAttemptExpiryAlarm(attempts(), storage)
+			runAttemptExpiryAlarm(attempts(), storage, () => {
+				if (mcpProxyMade !== undefined || hasMcpProxyTables()) {
+					mcpProxy().pruneExpired()
+				}
+			})
 		return Effect.succeed({
 			listProviderCredentials: (cursor: string | null, limit: number, workspaceId?: WorkspaceId) =>
 				Effect.sync(() => providers().list(cursor, limit, workspaceId)),

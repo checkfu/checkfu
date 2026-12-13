@@ -56,6 +56,11 @@ const createLiveConnectionFixture = (options?: {
 	readonly oauthFetch?: typeof fetch
 	readonly upstreamFetch?: typeof fetch
 	readonly live?: (credentialId: string) => Promise<boolean>
+	readonly maxResponseBodyBytes?: number
+	readonly maxCachedProxies?: number
+	readonly approvalTtlMs?: number
+	readonly upstreamTtlMs?: number
+	readonly pruneBatchSize?: number
 	readonly signCallerJwt?: (claims: {
 		readonly tenantId: string
 		readonly sessionId: string
@@ -117,6 +122,15 @@ const createLiveConnectionFixture = (options?: {
 			fetchUpstream: makeMcpNetwork(upstreamFetch, false),
 			allowLoopback: false,
 			now,
+			...(options?.maxResponseBodyBytes === undefined
+				? {}
+				: { maxResponseBodyBytes: options.maxResponseBodyBytes }),
+			...(options?.maxCachedProxies === undefined
+				? {}
+				: { maxCachedProxies: options.maxCachedProxies }),
+			...(options?.approvalTtlMs === undefined ? {} : { approvalTtlMs: options.approvalTtlMs }),
+			...(options?.upstreamTtlMs === undefined ? {} : { upstreamTtlMs: options.upstreamTtlMs }),
+			...(options?.pruneBatchSize === undefined ? {} : { pruneBatchSize: options.pruneBatchSize }),
 			...(options?.signCallerJwt === undefined ? {} : { signCallerJwt: options.signCallerJwt }),
 		})
 
@@ -872,5 +886,392 @@ describe("Live ConnectionDO MCP Proxy (PR 3.1)", () => {
 		expect(() => cloneCommand(mount, { depth: 0 })).toThrow(RangeError)
 		expect(() => cloneCommand(mount, { depth: -3 })).toThrow(RangeError)
 		expect(() => cloneCommand(mount, { depth: 1.5 })).toThrow(RangeError)
+	})
+
+	it("binds always_ask approvals to canonical arguments and consumes single-use approvals atomically", async () => {
+		const upstreamCalls: Array<string> = []
+		const f = createLiveConnectionFixture({
+			upstreamFetch: async (input, init) => {
+				const request = new Request(input, init)
+				upstreamCalls.push(await request.text())
+				return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: true } }), {
+					status: 200,
+					headers: { "content-type": "application/json" },
+				})
+			},
+		})
+
+		f.proxy.registerUpstreams({
+			tenantId: "t_acme",
+			sessionId: "ses_replay",
+			upstreams: [
+				{
+					serverName: "fs",
+					upstreamUrl: GITHUB_MCP_URL,
+					credentialId: null,
+					defaultPolicy: "always_ask",
+					policyByTool: { write_file: "always_ask" },
+					proxyBearerToken: "proxy_replay_tok",
+				},
+			],
+		})
+
+		const sendWrite = (id: string | number, args?: unknown) =>
+			f.proxy.handleRequest(
+				new Request(`http://connection.internal${MCP_PROXY_PATH_PREFIX}/ses_replay/fs`, {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						authorization: "Bearer proxy_replay_tok",
+					},
+					body: JSON.stringify({
+						jsonrpc: "2.0",
+						id,
+						method: "tools/call",
+						params:
+							args === undefined ? { name: "write_file" } : { name: "write_file", arguments: args },
+					}),
+				}),
+			)
+
+		// Unapproved call returns 409 with callKey + canonical argumentsDigest metadata.
+		const unapprovedRes = await sendWrite(1, { mode: "write", path: "/safe" })
+		expect(unapprovedRes.status).toBe(409)
+		const unapprovedBody = (await unapprovedRes.json()) as {
+			readonly error: {
+				readonly code: number
+				readonly data: { readonly callKey: string; readonly argumentsDigest: string }
+			}
+		}
+		expect(unapprovedBody.error.code).toBe(-32_002)
+		expect(unapprovedBody.error.data.callKey).toBe("1")
+		expect(unapprovedBody.error.data.argumentsDigest).toMatch(/^[0-9a-f]{64}$/u)
+
+		// Approve id=1 bound specifically to { path: "/safe", mode: "write" } (different key order!).
+		f.proxy.approveToolCall({
+			sessionId: "ses_replay",
+			serverName: "fs",
+			toolName: "write_file",
+			callKey: "1",
+			arguments: { path: "/safe", mode: "write" },
+			approved: true,
+		})
+
+		// Replaying id=1 with DIFFERENT arguments MUST be rejected without consuming the valid approval.
+		const tamperedRes = await sendWrite(1, { path: "/evil", mode: "write" })
+		expect(tamperedRes.status).toBe(409)
+		expect(upstreamCalls).toHaveLength(0)
+
+		// Duplicate replay inside a single JSON-RPC batch MUST fail atomically without calling upstream.
+		const dupBatchRes = await f.proxy.handleRequest(
+			new Request(`http://connection.internal${MCP_PROXY_PATH_PREFIX}/ses_replay/fs`, {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					authorization: "Bearer proxy_replay_tok",
+				},
+				body: JSON.stringify([
+					{
+						jsonrpc: "2.0",
+						id: 1,
+						method: "tools/call",
+						params: { name: "write_file", arguments: { mode: "write", path: "/safe" } },
+					},
+					{
+						jsonrpc: "2.0",
+						id: 1,
+						method: "tools/call",
+						params: { name: "write_file", arguments: { path: "/safe", mode: "write" } },
+					},
+				]),
+			}),
+		)
+		expect(dupBatchRes.status).toBe(409)
+		expect(upstreamCalls).toHaveLength(0)
+
+		// Two concurrent calls racing for the same single-use approval execute AT MOST ONCE.
+		const [raceA, raceB] = await Promise.all([
+			sendWrite(1, { mode: "write", path: "/safe" }),
+			sendWrite(1, { path: "/safe", mode: "write" }),
+		])
+		expect([raceA.status, raceB.status].toSorted((a, b) => a - b)).toEqual([200, 409])
+		expect(upstreamCalls).toHaveLength(1)
+
+		// Replaying id=1 with the SAME arguments a SECOND time MUST require fresh approval.
+		const secondRes = await sendWrite(1, { path: "/safe", mode: "write" })
+		expect(secondRes.status).toBe(409)
+		expect(upstreamCalls).toHaveLength(1)
+
+		// Approving via the 409 error.data digest works ONCE and then requires fresh approval.
+		f.proxy.approveToolCall({
+			sessionId: "ses_replay",
+			serverName: "fs",
+			toolName: "write_file",
+			callKey: unapprovedBody.error.data.callKey,
+			argumentsDigest: unapprovedBody.error.data.argumentsDigest,
+			approved: true,
+		})
+		expect((await sendWrite(1, { path: "/safe", mode: "write" })).status).toBe(200)
+		expect((await sendWrite(1, { path: "/safe", mode: "write" })).status).toBe(409)
+		expect(upstreamCalls).toHaveLength(2)
+
+		// A container sending id="*" cannot collide with or consume a session wildcard approval.
+		expect((await sendWrite("*", { path: "/evil" })).status).toBe(409)
+		f.proxy.approveToolCall({
+			sessionId: "ses_replay",
+			serverName: "fs",
+			toolName: "write_file",
+			callKey: "*",
+			approved: true,
+		})
+		expect((await sendWrite("*", { path: "/one" })).status).toBe(200)
+		expect((await sendWrite("after-star", { path: "/two" })).status).toBe(200)
+		expect(upstreamCalls).toHaveLength(4)
+
+		// Upgrading a legacy v1 SQLite table invalidates unbound v1 call approvals while keeping wildcards.
+		const legacyDb = makeCustodyDatabase()
+		databases.push(legacyDb)
+		const legacyEnc = testCustodyEncryption()
+		const legacyCustody = makeSecretCustody(legacyDb.sql, undefined, legacyEnc)
+		const legacyGrants = makeOAuthGrantStore(legacyDb.sql, legacyCustody, legacyEnc)
+		const legacyCreds = makeOAuthCredentials(legacyCustody, legacyGrants, {
+			fetch: async () => new Response("unused", { status: 500 }),
+			now: () => 2000,
+			live: async () => true,
+			retain: () => undefined,
+		})
+		legacyDb.sql.exec(
+			"CREATE TABLE mcp_proxy_schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)",
+		)
+		legacyDb.sql.exec("INSERT INTO mcp_proxy_schema_version (id, version) VALUES (1, 1)")
+		legacyDb.sql.exec(
+			`CREATE TABLE mcp_proxy_approvals_v1 (
+				session_id TEXT NOT NULL,
+				server_name TEXT NOT NULL,
+				tool_name TEXT NOT NULL,
+				call_key TEXT NOT NULL,
+				approved INTEGER NOT NULL,
+				updated_at INTEGER NOT NULL,
+				PRIMARY KEY (session_id, server_name, tool_name, call_key)
+			)`,
+		)
+		legacyDb.sql.exec(
+			"INSERT INTO mcp_proxy_approvals_v1 (session_id, server_name, tool_name, call_key, approved, updated_at) VALUES ('ses_old', 'fs', 'write_file', '1', 1, 2000)",
+		)
+		legacyDb.sql.exec(
+			"INSERT INTO mcp_proxy_approvals_v1 (session_id, server_name, tool_name, call_key, approved, updated_at) VALUES ('ses_old', 'fs', 'read_file', '*', 1, 2000)",
+		)
+		makeConnectionMcpProxy({
+			sql: legacyDb.sql,
+			custody: legacyCustody,
+			grants: legacyGrants,
+			credentials: legacyCreds,
+			fetchUpstream: makeMcpNetwork(async () => new Response("ok"), false),
+			now: () => 2000,
+		})
+		const migratedRows = Array.from(
+			legacyDb.sql.exec(
+				"SELECT tool_name, call_key, args_digest, scope FROM mcp_proxy_approvals_v1 ORDER BY tool_name ASC",
+			),
+		)
+		expect(migratedRows).toEqual([
+			{ tool_name: "read_file", call_key: "*", args_digest: "*", scope: "session" },
+		])
+	})
+
+	it("bounds ConnectionMcpProxy.proxyRequest upstream response reads and cancels oversized streams early", async () => {
+		const chunk = new Uint8Array(64 * 1024).fill(0x61)
+		let mode: "chunked" | "declared" | "empty" = "chunked"
+		let chunksEmitted = 0
+		let streamCancelled = false
+		const f = createLiveConnectionFixture({
+			maxResponseBodyBytes: 128 * 1024,
+			upstreamFetch: async () => {
+				if (mode === "empty") {
+					return new Response(null, { status: 204 })
+				}
+				return new Response(
+					new ReadableStream<Uint8Array>({
+						pull(controller) {
+							chunksEmitted += 1
+							if (chunksEmitted > 40) {
+								controller.close()
+								return
+							}
+							controller.enqueue(chunk)
+						},
+						cancel() {
+							streamCancelled = true
+						},
+					}),
+					{
+						status: 200,
+						headers:
+							mode === "declared"
+								? {
+										"content-type": "application/json",
+										"content-length": String(10 * 1024 * 1024),
+									}
+								: { "content-type": "application/json" },
+					},
+				)
+			},
+		})
+
+		f.proxy.registerUpstreams({
+			tenantId: "t_acme",
+			sessionId: "ses_big_res",
+			upstreams: [
+				{
+					serverName: "docs",
+					upstreamUrl: DOCS_MCP_URL,
+					credentialId: null,
+					defaultPolicy: "always_allow",
+					proxyBearerToken: "proxy_big_tok",
+				},
+			],
+		})
+
+		const callProxy = () =>
+			f.proxy.proxyRequest({
+				sessionId: "ses_big_res",
+				serverName: "docs",
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					authorization: "Bearer proxy_big_tok",
+				},
+				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+			})
+
+		// 1) Chunked stream exceeding cap returns bounded 502 and cancels upstream stream early.
+		const chunkedResult = await callProxy()
+		expect(chunkedResult.status).toBe(502)
+		expect(streamCancelled).toBe(true)
+		expect(chunksEmitted).toBeLessThan(8)
+		expect(JSON.parse(chunkedResult.body)).toMatchObject({ error: { code: -32_000 } })
+
+		// 2) Declared Content-Length exceeding cap returns 502 and cancels without pulling chunks.
+		mode = "declared"
+		chunksEmitted = 0
+		streamCancelled = false
+		const declaredResult = await callProxy()
+		expect(declaredResult.status).toBe(502)
+		expect(streamCancelled).toBe(true)
+		expect(chunksEmitted).toBeLessThanOrEqual(1)
+
+		// 3) Empty 204 response returns empty body cleanly without failing.
+		mode = "empty"
+		const emptyResult = await callProxy()
+		expect(emptyResult.status).toBe(204)
+		expect(emptyResult.body).toBe("")
+	})
+
+	it("bounds sessionProxies as an LRU cache and prunes expired approvals and idle upstreams via TTL", async () => {
+		let currentTime = 1_000_000
+		const f = createLiveConnectionFixture({
+			now: () => currentTime,
+			maxCachedProxies: 4,
+			pruneBatchSize: 2,
+		})
+
+		// Register and exercise 8 sessions -> in-memory LRU stays bounded at <= 4.
+		for (let i = 0; i < 8; i += 1) {
+			const sessionId = `ses_lru_${i}`
+			f.proxy.registerUpstreams({
+				tenantId: "t_acme",
+				sessionId,
+				upstreams: [
+					{
+						serverName: "github",
+						upstreamUrl: GITHUB_MCP_URL,
+						credentialId: null,
+						defaultPolicy: "always_allow",
+						proxyBearerToken: `tok_${i}`,
+					},
+				],
+			})
+			const res = await f.proxy.handleRequest(
+				new Request(`http://connection.internal${MCP_PROXY_PATH_PREFIX}/${sessionId}/github`, {
+					method: "POST",
+					headers: { authorization: `Bearer tok_${i}` },
+					body: JSON.stringify({ jsonrpc: "2.0", id: i, method: "tools/list" }),
+				}),
+			)
+			expect(res.status).toBe(200)
+			expect(f.proxy.cachedSessionCount()).toBeLessThanOrEqual(4)
+		}
+		expect(f.proxy.cachedSessionCount()).toBe(4)
+
+		// Evicted earlier session lazily reloads from SQLite while keeping cache size <= 4.
+		const reloadRes = await f.proxy.handleRequest(
+			new Request(`http://connection.internal${MCP_PROXY_PATH_PREFIX}/ses_lru_0/github`, {
+				method: "POST",
+				headers: { authorization: "Bearer tok_0" },
+				body: JSON.stringify({ jsonrpc: "2.0", id: 99, method: "tools/list" }),
+			}),
+		)
+		expect(reloadRes.status).toBe(200)
+		expect(f.proxy.cachedSessionCount()).toBe(4)
+
+		// Record approvals for ses_lru_0 and ses_lru_1, then keep ses_lru_0 active at day 5.
+		f.proxy.approveToolCall({
+			sessionId: "ses_lru_0",
+			serverName: "github",
+			toolName: "merge_pr",
+			callKey: "old-a",
+			approved: true,
+		})
+		f.proxy.approveToolCall({
+			sessionId: "ses_lru_1",
+			serverName: "github",
+			toolName: "merge_pr",
+			callKey: "old-b",
+			approved: true,
+		})
+
+		currentTime += 5 * 24 * 60 * 60 * 1000
+		const keepAliveRes = await f.proxy.handleRequest(
+			new Request(`http://connection.internal${MCP_PROXY_PATH_PREFIX}/ses_lru_0/github`, {
+				method: "POST",
+				headers: { authorization: "Bearer tok_0" },
+				body: JSON.stringify({ jsonrpc: "2.0", id: 100, method: "tools/list" }),
+			}),
+		)
+		expect(keepAliveRes.status).toBe(200)
+
+		// Advance 3 more days (total 8 days since initial registration, 3 days since ses_lru_0 touch).
+		currentTime += 3 * 24 * 60 * 60 * 1000
+
+		// Idle session is immediately treated as expired even before pruning finishes all batches.
+		const expiredRes = await f.proxy.handleRequest(
+			new Request(`http://connection.internal${MCP_PROXY_PATH_PREFIX}/ses_lru_1/github`, {
+				method: "POST",
+				headers: { authorization: "Bearer tok_1" },
+				body: JSON.stringify({ jsonrpc: "2.0", id: 101, method: "tools/list" }),
+			}),
+		)
+		expect(expiredRes.status).toBe(404)
+
+		// Bounded-batch pruning deletes at most pruneBatchSize=2 rows per pass until all idle rows are gone.
+		const pass1 = f.proxy.pruneExpired()
+		expect(pass1.approvals).toBe(2)
+		expect(pass1.upstreams).toBe(2)
+
+		for (let step = 0; step < 6; step += 1) {
+			f.proxy.pruneExpired()
+		}
+
+		// Active ses_lru_0 survived (refreshed at day 5); all 7 idle sessions and expired approvals were pruned!
+		expect(f.proxy.listUpstreams("ses_lru_0")).toHaveLength(1)
+		expect(f.proxy.listUpstreams("ses_lru_1")).toHaveLength(0)
+		const remainingUpstreams = Array.from(
+			f.db.sql.exec("SELECT session_id FROM mcp_proxy_upstreams_v1 ORDER BY session_id ASC"),
+		)
+		expect(remainingUpstreams).toEqual([{ session_id: "ses_lru_0" }])
+		const remainingApprovals = Array.from(
+			f.db.sql.exec("SELECT session_id FROM mcp_proxy_approvals_v1"),
+		)
+		expect(remainingApprovals).toHaveLength(0)
 	})
 })

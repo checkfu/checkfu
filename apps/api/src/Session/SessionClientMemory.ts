@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite"
 import * as Layer from "effect/Layer"
+import type { ConnectionExecutorService } from "../Connection/CredentialCustody.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
@@ -38,6 +39,7 @@ export interface SessionClientMemoryOptions {
 	readonly repos?: RepoClientService
 	readonly teardown?: SessionTeardownService
 	readonly automations?: AutomationClientService
+	readonly connections?: ConnectionExecutorService
 }
 
 /** Creates an in-memory SQLite-backed `SessionClient` layer, controllers, and store map for tests. */
@@ -101,6 +103,7 @@ export const makeSessionClientMemory = (
 				...(options?.repos === undefined ? {} : { repos: options.repos }),
 				...(options?.teardown === undefined ? {} : { teardown: options.teardown }),
 				...(options?.automations === undefined ? {} : { automations: options.automations }),
+				...(options?.connections === undefined ? {} : { connections: options.connections }),
 			})
 			controllers.set(sessionId, controller)
 		}

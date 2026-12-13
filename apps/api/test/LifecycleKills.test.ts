@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import type { ConnectionExecutorService } from "../src/Connection/CredentialCustody.ts"
 import { LIFECYCLE_KILL_URL_ENV } from "../src/LifecycleBoundary.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionObjectController } from "../src/Session/Session.do.ts"
@@ -84,6 +85,19 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 		conversations: new Set<string>(),
 		turns: new Set<string>(),
 		workspaces: new Set<string>(),
+		// MCP proxy upstreams registered in a vault for a session, as `vault|session`.
+		proxies: new Set<string>(),
+	}
+	const connections: ConnectionExecutorService = {
+		put: () => Effect.die(new Error("The kill test stores no secrets.")),
+		putOAuth: () => Effect.die(new Error("The kill test stores no secrets.")),
+		oauthSummary: () => Effect.die(new Error("The kill test stores no secrets.")),
+		erase: () => Effect.die(new Error("The kill test stores no secrets.")),
+		seal: () => Effect.die(new Error("The kill test stores no secrets.")),
+		unregisterMcpProxyUpstreams: (vaultId, sessionId) =>
+			Effect.sync(() => {
+				remote.proxies.delete(`${vaultId}|${sessionId}`)
+			}),
 	}
 	const spillover: SessionSpilloverR2Port = {
 		put: async (key, bytes) => {
@@ -150,6 +164,7 @@ const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }
 						repos: repos.service,
 						sessionClient: sessions,
 						teardown,
+						connections,
 						webhookEvents: objectFanout,
 						runEffect: run,
 					})
@@ -258,8 +273,10 @@ const openInput = (sessionId: SessionId) => ({
 	vault_ids: [],
 })
 
+const KILL_VAULT_ID = "vlt_kills"
+
 const seedRunningSession = async (world: World, process: Process, sessionId: SessionId) => {
-	await run(process.runner.openSession(openInput(sessionId)))
+	await run(process.runner.openSession({ ...openInput(sessionId), vault_ids: [KILL_VAULT_ID] }))
 	const stub = process.sessions.forSession(sessionId)
 	const meta = await run(stub.getMeta())
 	const repo = world.repos.service.forLineage(meta.lineageId)
@@ -295,6 +312,7 @@ const seedRunningSession = async (world: World, process: Process, sessionId: Ses
 	world.remote.conversations.add(`${sessionId}#1`)
 	world.remote.turns.add(`${sessionId}:1`)
 	world.remote.workspaces.add(sessionId)
+	world.remote.proxies.add(`${KILL_VAULT_ID}|${sessionId}`)
 	return meta
 }
 
@@ -302,6 +320,7 @@ const remoteStateOf = (world: World, sessionId: string) => ({
 	conversations: [...world.remote.conversations].filter((key) => key.startsWith(sessionId)),
 	turns: [...world.remote.turns].filter((key) => key.startsWith(sessionId)),
 	workspaces: [...world.remote.workspaces].filter((key) => key === sessionId),
+	proxies: [...world.remote.proxies].filter((key) => key.endsWith(`|${sessionId}`)),
 })
 
 const listingStatus = (world: World, sessionId: string) =>
@@ -432,6 +451,7 @@ const operations: ReadonlyArray<Operation> = [
 				conversations: [`${sessionId}#0`, `${sessionId}#1`],
 				turns: [],
 				workspaces: [],
+				proxies: [],
 			})
 		},
 	},
@@ -452,6 +472,7 @@ const operations: ReadonlyArray<Operation> = [
 				conversations: [],
 				turns: [],
 				workspaces: [],
+				proxies: [],
 			})
 		},
 	},
@@ -491,13 +512,20 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 			"create.directory",
 			"create.listing",
 		],
-		archive: ["archive.webhook", "archive.tenant_index", "archive.interrupt", "archive.discard"],
+		archive: [
+			"archive.webhook",
+			"archive.tenant_index",
+			"archive.interrupt",
+			"archive.discard",
+			"archive.mcp_proxy",
+		],
 		delete: [
 			"delete.archive",
 			"archive.webhook",
 			"archive.tenant_index",
 			"delete.interrupt",
 			"delete.erase_runtime",
+			"delete.mcp_proxy",
 			"delete.automations",
 			"delete.tenant_listing",
 			"delete.tenant_directory",
