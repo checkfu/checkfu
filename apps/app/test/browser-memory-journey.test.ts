@@ -751,10 +751,10 @@ it.skipIf(!required && !chrome)(
 										],
 									})
 									await click("Run now")
-									const run = await until(
-										async () => (await owner.automations.runs.list(automation.id)).data[0],
-										"the Automation run",
-									)
+									const run = await until(async () => {
+										const [latest] = (await owner.automations.runs.list(automation.id)).data
+										return latest?.session_id === null ? undefined : latest
+									}, "the Automation run's Session")
 									assert.ok(run.session_id)
 									const opened = await owner.sessions.retrieve(run.session_id)
 									expect(opened.resources).toMatchObject([expected])
@@ -944,10 +944,10 @@ it.skipIf(!required && !chrome)(
 										],
 									})
 									await click("Run now")
-									const run = await until(
-										async () => (await owner.automations.runs.list(automation.id)).data[0],
-										"the Automation run",
-									)
+									const run = await until(async () => {
+										const [latest] = (await owner.automations.runs.list(automation.id)).data
+										return latest?.session_id === null ? undefined : latest
+									}, "the Automation run's Session")
 									assert.ok(run.session_id)
 									const session = await owner.sessions.retrieve(run.session_id)
 									expect(session.resources).toMatchObject([expected])
