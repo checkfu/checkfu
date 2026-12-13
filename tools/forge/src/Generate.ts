@@ -91,6 +91,44 @@ const sdkVersion = (): string => {
 	return `// Generated from packages/sdk/package.json.\nexport const VERSION = ${JSON.stringify(version)}\n`
 }
 
+const sourceFiles = (directory: string): ReadonlyArray<string> =>
+	readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+		const path = join(directory, entry.name)
+		if (entry.isDirectory()) {
+			return entry.name === "generated" ? [] : sourceFiles(path)
+		}
+		return entry.name.endsWith(".ts") ? [path] : []
+	})
+
+const decodeRoute = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Array(Schema.Unknown).check(Schema.isMinLength(1))),
+)
+
+// The dashboard loads its routes before its first view, so it carries only the operations it names.
+const dashboardFetchRoutes = (fetchBindings: string): string => {
+	const source = sourceFiles(join(REPO_ROOT, "apps/app/src"))
+		.map((path) => readFileSync(path, "utf8"))
+		.join("\n")
+	const rows = fetchBindings
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line.startsWith('["') && line.endsWith("],"))
+		.map((line) => line.slice(0, -1))
+		.filter((row) => source.includes(JSON.stringify(decodeRoute(row)[0])))
+	if (rows.length === 0) {
+		throw new Error("The generated SDK lists no route the dashboard names.")
+	}
+	return [
+		"// Generated from the SDK's routes: only the operations named in apps/app/src.",
+		'import type { SdkFetchBinding } from "@checkfu/sdk/generated/FetchBindings"',
+		"",
+		"export const DASHBOARD_FETCH_ROUTES = [",
+		...rows.map((row) => `\t${row},`),
+		"] as const satisfies ReadonlyArray<SdkFetchBinding>",
+		"",
+	].join("\n")
+}
+
 const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 	const mismatch = sharedHarnessLimits.find((limit) => HarnessLimits[limit] !== SdkLimits[limit])
 	if (mismatch !== undefined) {
@@ -138,6 +176,12 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 			relativePath: `${generatedDirectories.sdk}/${file.path}`,
 			content: file.content,
 		})),
+		{
+			relativePath: "apps/app/src/generated/FetchRoutes.ts",
+			content: dashboardFetchRoutes(
+				sdkFiles.find((file) => file.path === "FetchBindings.ts")?.content ?? "",
+			),
+		},
 		...mcpFiles.map((file) => ({
 			relativePath: `${generatedDirectories.mcp}/${file.path}`,
 			content: file.content,

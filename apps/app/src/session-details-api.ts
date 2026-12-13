@@ -1,6 +1,6 @@
 import type { SendSessionEventsBody } from "@checkfu/sdk/Api"
-import { operationUrl } from "@checkfu/sdk/fetch"
-import type { FetchResult } from "@checkfu/sdk/fetch"
+import { operationUrl } from "./dashboard-fetch.ts"
+import type { FetchResult } from "./dashboard-fetch.ts"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { apiRequest as request, withSignal } from "./api.ts"
 

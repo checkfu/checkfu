@@ -1,4 +1,4 @@
-import type { FetchInput } from "@checkfu/sdk/fetch"
+import type { FetchInput } from "./dashboard-fetch.ts"
 import { apiRequest as request } from "./api.ts"
 
 export const vaultCredentialWrites = {

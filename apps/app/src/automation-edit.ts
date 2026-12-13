@@ -1,5 +1,5 @@
 import type { Automation } from "./effect-ui/AutomationData.ts"
-import type { FetchClient } from "@checkfu/sdk/fetch"
+import type { FetchClient } from "./dashboard-fetch.ts"
 import { ApiError } from "./api.ts"
 import { automationScopeChanged } from "./automation-write-scope.ts"
 import { automationWritesFor, requireAutomationRevision } from "./resource-writes-api.ts"

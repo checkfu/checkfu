@@ -1,4 +1,4 @@
-import { CheckfuFetchError } from "@checkfu/sdk/fetch"
+import { CheckfuFetchError } from "./dashboard-fetch.ts"
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
 
 export interface UploadedFile {

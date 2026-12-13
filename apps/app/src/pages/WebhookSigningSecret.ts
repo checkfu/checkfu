@@ -1,4 +1,4 @@
-import { createFetchClient } from "@checkfu/sdk/fetch"
+import { createFetchClient } from "../dashboard-fetch.ts"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"

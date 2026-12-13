@@ -1,4 +1,4 @@
-import { createFetchClient } from "@checkfu/sdk/fetch"
+import { createFetchClient } from "./dashboard-fetch.ts"
 import {
 	DASHBOARD_SCOPE_CHANGED,
 	DASHBOARD_SCOPE_HEADER,

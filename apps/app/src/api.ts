@@ -1,5 +1,5 @@
-import { CheckfuFetchError, createFetchClient } from "@checkfu/sdk/fetch"
-import type { FetchResult } from "@checkfu/sdk/fetch"
+import { CheckfuFetchError, createFetchClient } from "./dashboard-fetch.ts"
+import type { FetchResult } from "./dashboard-fetch.ts"
 import type {
 	JsonAgent,
 	JsonArtifact,

@@ -1,5 +1,5 @@
-import { createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
-import type { FetchResult } from "@checkfu/sdk/fetch"
+import { createFetchClient, operationUrl } from "./dashboard-fetch.ts"
+import type { FetchResult } from "./dashboard-fetch.ts"
 import {
 	DASHBOARD_SCOPE_HEADER,
 	DASHBOARD_SCOPE_RELOAD,

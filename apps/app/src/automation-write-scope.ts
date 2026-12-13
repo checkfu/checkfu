@@ -1,4 +1,4 @@
-import type { FetchClient } from "@checkfu/sdk/fetch"
+import type { FetchClient } from "./dashboard-fetch.ts"
 import { ApiError, isSignedOut } from "./api.ts"
 import {
 	dashboardScopeChanged as automationScopeChanged,

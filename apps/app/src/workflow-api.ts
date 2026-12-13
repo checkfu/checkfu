@@ -1,4 +1,4 @@
-import type { FetchInput } from "@checkfu/sdk/fetch"
+import type { FetchInput } from "./dashboard-fetch.ts"
 import { ApiError, apiRequest, withSignal } from "./api.ts"
 
 const resolveApproval = async (

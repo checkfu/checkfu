@@ -1,4 +1,4 @@
-import type { FetchClient, FetchInput, JsonOperationId } from "@checkfu/sdk/fetch"
+import type { FetchClient, FetchInput, JsonOperationId } from "./dashboard-fetch.ts"
 import type {
 	CreateAgentBody,
 	CreateEnvironmentBody,
