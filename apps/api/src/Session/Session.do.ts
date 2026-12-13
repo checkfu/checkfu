@@ -502,6 +502,16 @@ export const makeSessionObjectController = (
 					if (harness !== undefined) {
 						runnerEffect = runnerEffect.pipe(Effect.provideService(Harness, harness))
 					}
+					// The harness built here runs turns on this executor, so messages sent mid-turn steer them.
+					if (
+						options.harness === undefined &&
+						harness !== undefined &&
+						options.turnExecutor !== undefined
+					) {
+						runnerEffect = runnerEffect.pipe(
+							Effect.provideService(TurnExecutor, options.turnExecutor),
+						)
+					}
 					if (outputsSaver !== undefined) {
 						runnerEffect = runnerEffect.pipe(Effect.provideService(OutputsSaver, outputsSaver))
 					}
@@ -932,7 +942,12 @@ export const makeSessionObjectController = (
 					}
 					return submitted
 				})
-				if ((result.status === "started" || result.status === "queued") && result.event !== null) {
+				if (
+					(result.status === "started" ||
+						result.status === "queued" ||
+						result.status === "steered") &&
+					result.event !== null
+				) {
 					const sessionId = localSessionId ?? currentStore.getSnapshot()?.meta.sessionId
 					if (sessionId !== undefined) {
 						localSessionId = sessionId

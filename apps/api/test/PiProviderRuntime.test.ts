@@ -226,6 +226,7 @@ describe("PiProviderRuntime", () => {
 								recoverTurn: () => Effect.succeed(null),
 								runTurn: () => Effect.die(new Error("plan only")),
 								modelAcceptsImages: planOnly,
+								steerTurn: () => Effect.succeed("idle" as const),
 								abortTurn: () => Effect.succeed(false),
 								eraseConversation: () => Effect.void,
 								browserLiveView: () => Effect.succeed({ tabs: [], expires_in_ms: 0 }),

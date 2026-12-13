@@ -24,6 +24,7 @@ export const unusedPiHarnessRoutes = {
 	recoverTurn: unavailable,
 	runTurn: unavailable,
 	modelAcceptsImages: unavailable,
+	steerTurn: unavailable,
 	abortTurn: unavailable,
 	eraseConversation: unavailable,
 	browserLiveView: unavailable,

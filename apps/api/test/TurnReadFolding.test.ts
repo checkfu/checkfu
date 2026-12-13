@@ -203,6 +203,7 @@ const makeFakeExecutor = (
 		}),
 	runTurn: (_c, req) =>
 		Effect.map(onRun(req.turn), (res) => (typeof res === "string" ? textOutcome(res) : res)),
+	steerTurn: () => Effect.succeed("idle" as const),
 	abortTurn: () => Effect.void,
 	pauseUsage: () => Effect.succeed({ input_tokens: 2, output_tokens: 1 }),
 	answerCall: () => Effect.succeed("delivered" as const),

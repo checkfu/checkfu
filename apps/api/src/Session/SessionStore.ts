@@ -185,6 +185,8 @@ export interface SubmitUserInputRequest {
 	readonly maxPending: number
 	readonly expectedTenantId?: string
 	readonly eventPayload?: unknown
+	/** The running turn the harness already admitted this input into; recorded in that turn when it still runs. */
+	readonly steeredTurn?: number
 }
 
 /** Atomic outcome returned by `SessionStore.submitUserInput` and `SessionDO.submitUserInput`. */
@@ -213,6 +215,12 @@ export type SubmitUserInputResult =
 			readonly status: "queued"
 			readonly turn: number
 			readonly queueDepth: number
+			readonly state: SessionCoreState
+			readonly event: SessionEventRow | null
+	  }
+	| {
+			readonly status: "steered"
+			readonly turn: number
 			readonly state: SessionCoreState
 			readonly event: SessionEventRow | null
 	  }
@@ -1716,6 +1724,19 @@ export const makeSessionStore = (
 							priorInputs,
 							event,
 						}
+					}
+				}
+
+				if (
+					input.steeredTurn !== undefined &&
+					before.status === "running" &&
+					before.turn === input.steeredTurn
+				) {
+					return {
+						status: "steered" as const,
+						turn: before.turn,
+						state: before,
+						event: insertUserMessageEvent(before.turn),
 					}
 				}
 

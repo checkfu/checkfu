@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect"
 import * as Semaphore from "effect/Semaphore"
 import { compactionShortCircuitFor, withCompactionShortCircuit } from "../Pi/Compaction.ts"
 import { PI_HARNESS_SETTINGS, capOutputTokens } from "../Pi/PiContextBudget.ts"
-import { abortOperation } from "../Pi/PiDurableEngine.ts"
+import { abortOperation, isConversationIdle } from "../Pi/PiDurableEngine.ts"
 import type { PiDurableBackend } from "../Pi/PiDurableEngine.ts"
 import { createCheckfuRegistry } from "../Pi/PiRefusals.ts"
 import { interruptPiRequestsOnOpen } from "../Pi/PiRequestRecovery.ts"
@@ -233,6 +233,27 @@ export const createInMemoryPiDurableBackend = async (
 				},
 				BACKGROUND_CONTEXT,
 			)
+		},
+		steer: async (input, operationId) => {
+			const conversation = await pi.root(BACKGROUND_CONTEXT)
+			try {
+				await conversation.submit(
+					{
+						type: "input",
+						content: input,
+						whenBusy: "steer",
+						whenIdle: "reject",
+						requestId: operationId,
+					},
+					BACKGROUND_CONTEXT,
+				)
+				return "steered"
+			} catch (error) {
+				if (isConversationIdle(error)) {
+					return "idle"
+				}
+				throw error
+			}
 		},
 		wait: async (operationId, signal) => {
 			const ctx =

@@ -32,6 +32,12 @@ export interface HarnessTurnWorker {
 		segment?: number,
 	) => Effect.Effect<HarnessTurnOutcome | null>
 	readonly abortTurn: (conversation: string, operationId: string) => Effect.Effect<void>
+	readonly steerTurn: (
+		conversation: string,
+		operationId: string,
+		steerOperationId: string,
+		text: string,
+	) => Effect.Effect<"steered" | "idle">
 	readonly eraseConversation: (conversation: string) => Effect.Effect<void>
 	readonly pauseUsage: (
 		conversation: string,
@@ -65,6 +71,13 @@ export interface TurnExecutorService {
 		operationId: string,
 		harness: AgentHarness | null,
 	) => Effect.Effect<void, HarnessCallFailed>
+	/** Steers the running turn with a message; `idle` when the turn is not running, so nothing was admitted. */
+	readonly steerTurn: (
+		conversation: string,
+		operationId: string,
+		steerOperationId: string,
+		text: string,
+	) => Effect.Effect<"steered" | "idle", HarnessCallFailed>
 	readonly eraseConversation: (conversation: string) => Effect.Effect<void, HarnessCallFailed>
 	readonly pauseUsage: (
 		conversation: string,
@@ -126,6 +139,10 @@ export const makeTurnExecutor = (
 			Effect.asVoid,
 			Effect.withSpan("TurnExecutor.abortTurn"),
 		),
+	steerTurn: (conversation, operationId, steerOperationId, text) =>
+		harnessCall(
+			Effect.suspend(() => pi.steerTurn(conversation, operationId, steerOperationId, text)),
+		).pipe(Effect.withSpan("TurnExecutor.steerTurn")),
 	eraseConversation: (conversation) =>
 		harnessCall(Effect.suspend(() => pi.eraseConversation(conversation))).pipe(
 			Effect.withSpan("TurnExecutor.eraseConversation"),
@@ -172,6 +189,14 @@ export const TurnExecutorLive = Layer.effect(
 								"SessionHostWorker",
 								"abortTurn",
 								raw.abortTurn(conversation, operationId),
+							),
+						steerTurn: (conversation, operationId, steerOperationId, text) =>
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionHostWorker",
+								"steerTurn",
+								raw.steerTurn(conversation, operationId, steerOperationId, text),
 							),
 						eraseConversation: (conversation) =>
 							traceRpcEffect(

@@ -852,6 +852,7 @@ export const makePiDurableTestLayer = (
 								await forgetPiState(conversation)
 							}),
 				),
+			steerTurn: () => Effect.succeed("idle" as const),
 			abortTurn: (conversation, operationId) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)

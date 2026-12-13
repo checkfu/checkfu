@@ -1790,6 +1790,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					yield* runPiDurableTurn(backend, request)
 					return yield* new HarnessCallFailed({ cause: "final RPC receipt lost" })
 				}),
+			steerTurn: () => Effect.succeed("idle" as const),
 			abortTurn: (name, operationId) =>
 				Effect.flatMap(
 					Effect.promise(() => backendFor(name)),
@@ -1908,6 +1909,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						}
 						return yield* runPiDurableTurn(backend, request)
 					}),
+				steerTurn: () => Effect.succeed("idle" as const),
 				abortTurn: (name, operationId) =>
 					Effect.flatMap(
 						Effect.promise(() => backendFor(name)),

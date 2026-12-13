@@ -49,6 +49,10 @@ export const SessionHostCalls = {
 		result: Schema.Boolean,
 	},
 	abortTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Boolean },
+	steerTurn: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.String, Schema.String]),
+		result: Schema.Literals(["steered", "idle"]),
+	},
 	eraseConversation: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
 	browserLiveView: { args: Schema.Tuple([Schema.String]), result: SessionBrowserLiveView },
 	listOutputs: {
