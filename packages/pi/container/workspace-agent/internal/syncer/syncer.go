@@ -42,6 +42,13 @@ const (
 	// to at most 6 in-flight requests per invocation.
 	MaxConcurrency = 6
 
+	// MaxBlobBytes is the largest blob the storage proxy accepts; a larger file cannot be committed.
+	MaxBlobBytes = 16 << 20
+	// MaxCommitBytes is the largest commit body the storage proxy accepts.
+	MaxCommitBytes = 4 << 20
+	// MaxTreeBytes is the largest serialized tree RepoLineageDO stores in one row.
+	MaxTreeBytes = 2_000_000 - 1024
+
 	stateSchemaVersion = 2
 	streamBufSize      = 32 * 1024
 )
@@ -53,6 +60,9 @@ var (
 	ErrUpstream = errors.New("syncer: upstream RepoLineageDO error")
 	// ErrDigestMismatch indicates downloaded blob bytes did not match their content SHA-256.
 	ErrDigestMismatch = errors.New("syncer: blob sha256 mismatch")
+	// ErrTooLarge indicates a workspace the storage proxy would refuse: a file over the blob limit,
+	// or a tree over the commit or tree limit. Nothing is uploaded; the host saves the workspace another way.
+	ErrTooLarge = errors.New("syncer: workspace exceeds storage limits")
 )
 
 // UpstreamError wraps an HTTP status failure from the workspace storage proxy.
@@ -152,6 +162,9 @@ type Config struct {
 	HTTPClient *http.Client
 	// DefaultConcurrency bounds parallel RepoLineageDO requests (clamped to [1, 6]).
 	DefaultConcurrency int
+	// MaxBlobBytes and MaxCommitBytes override the storage proxy's limits (for tests).
+	MaxBlobBytes   int64
+	MaxCommitBytes int
 }
 
 type refState struct {
@@ -169,6 +182,8 @@ type Syncer struct {
 	repoEndpoint       string
 	client             *http.Client
 	defaultConcurrency int
+	maxBlobBytes       int64
+	maxCommitBytes     int
 
 	memMu    sync.Mutex
 	memState map[string]*refState
@@ -196,11 +211,21 @@ func New(cfg Config) *Syncer {
 	if repoEndpoint == "" {
 		repoEndpoint = DefaultRepoEndpoint
 	}
+	maxBlob := cfg.MaxBlobBytes
+	if maxBlob <= 0 {
+		maxBlob = MaxBlobBytes
+	}
+	maxCommit := cfg.MaxCommitBytes
+	if maxCommit <= 0 {
+		maxCommit = MaxCommitBytes
+	}
 	return &Syncer{
 		stateDir:           cfg.StateDir,
 		repoEndpoint:       repoEndpoint,
 		client:             client,
 		defaultConcurrency: clampConcurrency(cfg.DefaultConcurrency, DefaultConcurrency),
+		maxBlobBytes:       maxBlob,
+		maxCommitBytes:     maxCommit,
 		memState:           make(map[string]*refState),
 	}
 }
@@ -528,6 +553,48 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 
 	commitStart := time.Now()
 
+	// Refuse, before uploading anything, a workspace the storage proxy would refuse.
+	for _, entry := range scanRes.Changed {
+		if entry.Size > s.maxBlobBytes {
+			return nil, fmt.Errorf("%w: %q is %d bytes, over the %d-byte file limit", ErrTooLarge, entry.Path, entry.Size, s.maxBlobBytes)
+		}
+	}
+	parentCommit := req.ParentCommitID
+	if parentCommit == "" {
+		parentCommit = prevState.HeadCommitID
+	}
+	sortedEntries := scanRes.NextIndex.SortedEntries()
+	treeEntries := make([]TreeEntry, len(sortedEntries))
+	for i, e := range sortedEntries {
+		treeEntries[i] = TreeEntry{
+			Path:   e.Path,
+			SHA256: e.SHA256,
+			Size:   e.Size,
+			Mode:   e.Mode,
+		}
+	}
+	changedPaths := make([]string, len(scanRes.Changed))
+	for i, c := range scanRes.Changed {
+		changedPaths[i] = c.Path
+	}
+	payload, err := json.Marshal(createCommitPayload{
+		Ref:            ref,
+		ParentCommitID: parentCommit,
+		Message:        req.Message,
+		Entries:        treeEntries,
+		ChangedPaths:   changedPaths,
+		DeletedPaths:   scanRes.Deleted,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("syncer: marshal commit payload: %w", err)
+	}
+	if len(payload) > s.maxCommitBytes {
+		return nil, fmt.Errorf("%w: %d entries make a %d-byte commit, over the %d-byte limit", ErrTooLarge, len(treeEntries), len(payload), s.maxCommitBytes)
+	}
+	if tree, err := json.Marshal(treeEntries); err == nil && len(tree) > MaxTreeBytes {
+		return nil, fmt.Errorf("%w: %d entries make a %d-byte tree, over the %d-byte limit", ErrTooLarge, len(treeEntries), len(tree), MaxTreeBytes)
+	}
+
 	// Deduplicate changed files by content SHA-256 so identical files upload once.
 	uniqueBlobs := make(map[string]scanner.IndexEntry, len(scanRes.Changed))
 	uniqueSHAs := make([]string, 0, len(scanRes.Changed))
@@ -570,35 +637,7 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 		uploadedBlobs = uploaded
 	}
 
-	parentCommit := req.ParentCommitID
-	if parentCommit == "" {
-		parentCommit = prevState.HeadCommitID
-	}
-
-	sortedEntries := scanRes.NextIndex.SortedEntries()
-	treeEntries := make([]TreeEntry, len(sortedEntries))
-	for i, e := range sortedEntries {
-		treeEntries[i] = TreeEntry{
-			Path:   e.Path,
-			SHA256: e.SHA256,
-			Size:   e.Size,
-			Mode:   e.Mode,
-		}
-	}
-
-	changedPaths := make([]string, len(scanRes.Changed))
-	for i, c := range scanRes.Changed {
-		changedPaths[i] = c.Path
-	}
-
-	commitResult, err := s.createCommit(ctx, baseURL, createCommitPayload{
-		Ref:            ref,
-		ParentCommitID: parentCommit,
-		Message:        req.Message,
-		Entries:        treeEntries,
-		ChangedPaths:   changedPaths,
-		DeletedPaths:   scanRes.Deleted,
-	})
+	commitResult, err := s.createCommit(ctx, baseURL, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -1037,12 +1076,8 @@ type createCommitResponse struct {
 func (s *Syncer) createCommit(
 	ctx context.Context,
 	baseURL *url.URL,
-	payload createCommitPayload,
+	body []byte,
 ) (*createCommitResponse, error) {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("syncer: marshal commit payload: %w", err)
-	}
 	u := baseURL.JoinPath("commits")
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {

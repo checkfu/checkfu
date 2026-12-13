@@ -1148,3 +1148,133 @@ func TestHydrateRefusesEntriesBeneathLinksAndReplacesWhatIsInTheWay(t *testing.T
 		t.Fatalf("hydrate touched the link's target: %v", entries)
 	}
 }
+
+func TestCommitSavesNestedGitDirectoriesWithoutFollowingLinks(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+	prevUmask := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(prevUmask) })
+
+	outsideDir := t.TempDir()
+	secret := "secret outside the workspace"
+	if err := os.WriteFile(filepath.Join(outsideDir, "HEAD"), []byte(secret), 0o644); err != nil {
+		t.Fatalf("write outside: %v", err)
+	}
+
+	src := t.TempDir()
+	files := map[string]struct {
+		data string
+		perm os.FileMode
+	}{
+		"repo/README.md":                 {"# repo\n", 0o644},
+		"repo/.git/HEAD":                 {"ref: refs/heads/main\n", 0o644},
+		"repo/.git/config":               {"[core]\n\tbare = false\n", 0o644},
+		"repo/.git/refs/heads/main":      {"0123456789abcdef0123456789abcdef01234567\n", 0o644},
+		"repo/.git/objects/01/23456789":  {"compressed object", 0o444},
+		"repo/.git/hooks/pre-commit":     {"#!/bin/sh\nexit 0\n", 0o755},
+		"repo/sub/.git":                  {"gitdir: ../.git/modules/sub\n", 0o644},
+		"repo/.git/modules/sub/HEAD":     {"ref: refs/heads/main\n", 0o644},
+		"repo/.git/modules/sub/packed":   {"packed-refs\n", 0o644},
+		"repo/.git/modules/sub/info/ext": {"x\n", 0o644},
+	}
+	for rel, f := range files {
+		full := filepath.Join(src, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(full, []byte(f.data), f.perm); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+	}
+	for _, dir := range []string{"repo/.git/refs/tags", "repo/.git/objects/info", "repo/.git/branches"} {
+		if err := os.MkdirAll(filepath.Join(src, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(src, "linked"), 0o755); err != nil {
+		t.Fatalf("mkdir linked: %v", err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(src, "linked/.git")); err != nil {
+		t.Fatalf("symlink .git: %v", err)
+	}
+	want := snapshotTree(t, src)
+
+	s1 := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := s1.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: src}); err != nil {
+		t.Fatalf("Commit failed: %v", err)
+	}
+	modes := make(map[string]uint32)
+	for _, entry := range mock.lastCommitReq.Entries {
+		modes[entry.Path] = entry.Mode
+	}
+	if modes["repo/.git/refs/tags"] != scanner.ModeDir|0o755 || modes["repo/.git/objects/01/23456789"] != scanner.ModeRegular|0o444 {
+		t.Fatalf("the repository's .git was not saved whole: %v", modes)
+	}
+	if modes["linked/.git"] != scanner.ModeSymlink {
+		t.Fatalf("a linked .git must be saved as a link, got %o", modes["linked/.git"])
+	}
+	if _, ok := modes["linked/.git/HEAD"]; ok {
+		t.Fatalf("the scanner followed a linked .git out of the workspace")
+	}
+	mock.mu.Lock()
+	for sha, blob := range mock.blobs {
+		if string(blob) == secret {
+			t.Fatalf("blob %s holds a file from outside the workspace", sha)
+		}
+	}
+	mock.mu.Unlock()
+
+	dst := t.TempDir()
+	s2 := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := s2.Hydrate(ctx, HydrateRequest{Ref: DefaultRef, TargetDir: dst}); err != nil {
+		t.Fatalf("Hydrate failed: %v", err)
+	}
+	got := snapshotTree(t, dst)
+	if len(got) != len(want) {
+		t.Fatalf("restored %d paths, want %d", len(got), len(want))
+	}
+	for rel, node := range want {
+		if got[rel] != node {
+			t.Fatalf("%s restored as %+v, want %+v", rel, got[rel], node)
+		}
+	}
+	if entries, _ := os.ReadDir(outsideDir); len(entries) != 1 {
+		t.Fatalf("hydrate touched the linked .git's target: %v", entries)
+	}
+}
+
+func TestCommitRefusesWorkspaceOverStorageLimitsBeforeUploading(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+	ws := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "small.txt"), []byte("small"), 0o644); err != nil {
+		t.Fatalf("write small: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "big.pack"), []byte("0123456789"), 0o644); err != nil {
+		t.Fatalf("write big: %v", err)
+	}
+
+	tight := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL, MaxBlobBytes: 9})
+	_, err := tight.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws})
+	if !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), `"big.pack" is 10 bytes`) {
+		t.Fatalf("expected ErrTooLarge naming big.pack, got %v", err)
+	}
+
+	narrow := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL, MaxCommitBytes: 64})
+	if _, err := narrow.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("expected ErrTooLarge for a commit over the limit, got %v", err)
+	}
+
+	mock.mu.Lock()
+	puts := len(mock.blobPuts)
+	commits := mock.commitSeq
+	mock.mu.Unlock()
+	if puts != 0 || commits != 0 {
+		t.Fatalf("a refused workspace uploaded %d blobs and %d commits", puts, commits)
+	}
+
+	roomy := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := roomy.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+		t.Fatalf("Commit within limits failed: %v", err)
+	}
+}

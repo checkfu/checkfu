@@ -327,6 +327,40 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 		expect(edit.exitCode, edit.stderr).toBe(0)
 	}, 120_000)
 
+	it("restores a git repository inside the workspace whole", async () => {
+		const agent = makeWorkspaceAgentClient(sandboxAgentTransport(machine()))
+		const made = await exec(
+			[
+				"set -e",
+				"git init -q -b main /workspace/repo",
+				"cd /workspace/repo",
+				String.raw`printf 'one\n' > one.txt && git add one.txt`,
+				"git -c user.name=agent -c user.email=agent@example.com commit -q -m one",
+				"git tag v1 && git gc -q",
+				String.raw`printf 'two\n' > two.txt && git add two.txt`,
+				"git -c user.name=agent -c user.email=agent@example.com commit -q -m two",
+				String.raw`printf 'unstaged\n' >> one.txt`,
+			].join("\n"),
+			{ user: "agent" },
+		)
+		expect(made.exitCode, made.stderr).toBe(0)
+		const state = String.raw`cd /workspace/repo && git status --porcelain && git log --format='%H %s' && git tag && git fsck --strict 2>&1 && find .git -printf '%y %m %p %l\n' | grep -v ' .git/index$' | sort`
+		const before = await exec(state, { user: "agent" })
+		expect(before.exitCode, before.stderr).toBe(0)
+		await agent.commit({ ref: "refs/heads/main", message: "machine commit" })
+		const saved = repo.entriesOfRef("refs/heads/main").map((entry) => entry.path)
+		expect(saved).toContain("repo/.git/HEAD")
+		expect(saved).toContain("repo/.git/refs/tags")
+
+		expect((await exec("find /workspace -mindepth 1 -delete")).exitCode).toBe(0)
+		await agent.hydrate({ ref: "refs/heads/main" })
+		await handOver(machine(), ["/workspace"])
+		const after = await exec(state, { user: "agent" })
+		expect(after.exitCode, after.stderr).toBe(0)
+		expect(after.stdout).toBe(before.stdout)
+		expect(after.stdout).toContain(" M one.txt")
+	}, 120_000)
+
 	it("restarts the workspace agent when it exits", async () => {
 		const agentPid = async () =>
 			(

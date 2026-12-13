@@ -493,6 +493,8 @@ func (s *Server) writeSyncerError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, syncer.ErrInvalidRequest):
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+	case errors.Is(err, syncer.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", err.Error())
 	case errors.Is(err, syncer.ErrDigestMismatch):
 		writeError(w, http.StatusBadGateway, "digest_mismatch", err.Error())
 	case errors.Is(err, syncer.ErrUpstream):
