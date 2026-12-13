@@ -4,6 +4,7 @@ import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { ConnectionCallFailed, ConnectionExecutor } from "../Connection/CredentialCustody.ts"
+import { CustodyRewrapper } from "../Connection/CustodyRewrapper.ts"
 import { harnessCall } from "../HarnessCall.ts"
 import { ModelImageSupport } from "../Http/ModelImageSupport.ts"
 import { SessionBrowserSource } from "../Http/SessionBrowserSource.ts"
@@ -146,6 +147,23 @@ export const ConnectionExecutorLive = Layer.effect(
 				connectionCall(Effect.suspend(() => harness.sealVault(vaultId))).pipe(
 					Effect.withSpan("Connection.seal"),
 				),
+		}
+	}),
+)
+
+export const CustodyRewrapperLive = Layer.effect(
+	CustodyRewrapper,
+	Effect.gen(function* () {
+		const harness = yield* Workers.bindWorker(SessionHostWorker)
+		return {
+			vault: (vaultId, direction) =>
+				Effect.orDie(Effect.suspend(() => harness.rewrapVaultSecrets(vaultId, direction))).pipe(
+					Effect.withSpan("Connection.rewrap"),
+				),
+			session: (sessionId, direction) =>
+				Effect.orDie(
+					Effect.suspend(() => harness.rewrapWorkspaceTokens(sessionId, direction)),
+				).pipe(Effect.withSpan("SessionWorkspace.rewrap")),
 		}
 	}),
 )

@@ -178,6 +178,7 @@ describe("Named API keys", () => {
 		const { health, ...projectGroups } = Struct.omit(CheckfuApi.groups, [
 			"workspaces",
 			"api_keys",
+			"custody",
 			"budgets",
 			"usage",
 			"audit",

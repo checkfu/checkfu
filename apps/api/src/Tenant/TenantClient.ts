@@ -455,6 +455,8 @@ const makeTenantClientLayer = <E, R>(
 						call("deleteMemoryStoreDirectory", (s) => s.deleteMemoryStoreDirectory(storeId)),
 					registerSessionDirectory: (input) =>
 						call("registerSessionDirectory", (s) => s.registerSessionDirectory(input)),
+					listCustodyHolders: (input) =>
+						call("listCustodyHolders", (s) => s.listCustodyHolders(input)),
 					lookupSessionDirectory: (sessionId) =>
 						call("lookupSessionDirectory", (s) => s.lookupSessionDirectory(sessionId)),
 					deleteSessionDirectory: (sessionId) =>
@@ -874,6 +876,7 @@ export const makeTenantClientFromStores = (
 			deleteMemoryStoreDirectory: (storeId) =>
 				Effect.sync(() => s().deleteMemoryStoreDirectory(storeId)),
 			registerSessionDirectory: (input) => Effect.sync(() => s().registerSessionDirectory(input)),
+			listCustodyHolders: (input) => Effect.sync(() => s().listCustodyHolders(input)),
 			lookupSessionDirectory: (sessionId) =>
 				Effect.sync(() => s().lookupSessionDirectory(sessionId)),
 			deleteSessionDirectory: (sessionId) =>

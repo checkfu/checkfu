@@ -4404,6 +4404,52 @@ const catalogEntriesRetrieveCommand = CommandMake(
 	),
 )
 
+const custodyRewrapCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "custody rewrap",
+	apiGroup: "custody",
+	apiEndpoint: "rewrap",
+	hasBody: true,
+	flags: [
+		{
+			propName: "direction",
+			flagName: "direction",
+			wireName: "direction",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "cursor",
+			flagName: "cursor",
+			wireName: "cursor",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const custodyRewrapCommand = CommandMake(
+	"rewrap",
+	{
+		direction: FlagLiterals("direction", ["seal", "rotate"]).pipe(
+			FlagWithDescription(
+				'"rotate" seals every secret again under the first key of CHECKFU_VAULT_ENCRYPTION_KEYS when an older key sealed it. "seal" encrypts secrets still stored in plaintext.',
+			),
+			FlagOptional,
+		),
+		cursor: FlagString("cursor").pipe(
+			FlagWithDescription("The next_cursor of the previous call. Omit to start a sweep."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(custodyRewrapCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const environmentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments archive",
 	apiGroup: "environments",
@@ -10598,6 +10644,7 @@ export const buildGeneratedResourceCommands = <
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CatalogEntriesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const CustodyExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -10633,6 +10680,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "automations:runs"?: AutomationsRunsExtras
 	readonly budgets?: BudgetsExtras
 	readonly "catalog-entries"?: CatalogEntriesExtras
+	readonly custody?: CustodyExtras
 	readonly environments?: EnvironmentsExtras
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
@@ -10791,6 +10839,10 @@ export const buildGeneratedResourceCommands = <
 				catalogEntriesRetrieveCommand,
 				...(extras?.["catalog-entries"] ?? ([] as const)),
 			]),
+		),
+		CommandMake("custody").pipe(
+			CommandWithDescription("Manage custody"),
+			CommandWithSubcommands([custodyRewrapCommand, ...(extras?.["custody"] ?? ([] as const))]),
 		),
 		CommandMake("environments").pipe(
 			CommandWithDescription("Manage environments"),

@@ -90,7 +90,7 @@ const makeAesGcmCipher = (options: {
 	const isSealed = (stored: string): boolean => stored.startsWith(ENVELOPE_PREFIX)
 	const open = (stored: string, aad: string) => {
 		if (!isSealed(stored)) {
-			return { ok: true as const, value: stored }
+			return { ok: true as const, value: stored, primary: true }
 		}
 		const rest = stored.slice(ENVELOPE_PREFIX.length)
 		const colon = rest.indexOf(":")
@@ -104,7 +104,7 @@ const makeAesGcmCipher = (options: {
 		}
 		const ciphertext = combined.subarray(0, combined.length - 16)
 		const tag = combined.subarray(combined.length - 16)
-		for (const key of keyBuffers) {
+		for (const [index, key] of keyBuffers.entries()) {
 			try {
 				const decipher = createDecipheriv("aes-256-gcm", key, iv)
 				decipher.setAAD(Buffer.from(aad, "utf8"))
@@ -112,7 +112,7 @@ const makeAesGcmCipher = (options: {
 				const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
 					"utf8",
 				)
-				return { ok: true as const, value: plain }
+				return { ok: true as const, value: plain, primary: index === 0 }
 			} catch {
 				// Try the next key.
 			}
@@ -478,6 +478,11 @@ describe("CustodyCipher seam", () => {
 			skipped: 0,
 			locked: 0,
 		})
+		expect(sumRewrapResults([rotCustody.rewrap("rotate"), rotGrants.rewrap("rotate")])).toEqual({
+			updated: 0,
+			skipped: 2,
+			locked: 0,
+		})
 
 		const v2Only = makeAesGcmCipher({ keys: ["key-v2"] })
 		const v2Custody = makeSecretCustody(db.sql, undefined, { cipher: v2Only, scope })
@@ -607,6 +612,7 @@ describe("CustodyCipher seam", () => {
 		expect(v1.open(sealed, "secret:vault_1:cred_1")).toEqual({
 			ok: true,
 			value: "super-secret-value",
+			primary: true,
 		})
 		// Wrong AAD fails closed.
 		expect(v1.open(sealed, "secret:vault_1:cred_other")).toEqual({ ok: false, reason: "locked" })
@@ -622,6 +628,7 @@ describe("CustodyCipher seam", () => {
 		expect(v2.open(sealed, "secret:vault_1:cred_1")).toEqual({
 			ok: true,
 			value: "super-secret-value",
+			primary: false,
 		})
 		const rotated = rewrapCustodyValue(v2, sealed, "secret:vault_1:cred_1", "rotate")
 		expect(rotated.status).toBe("updated")
@@ -630,6 +637,10 @@ describe("CustodyCipher seam", () => {
 			expect(v2Only.open(rotated.value, "secret:vault_1:cred_1")).toEqual({
 				ok: true,
 				value: "super-secret-value",
+				primary: true,
+			})
+			expect(rewrapCustodyValue(v2, rotated.value, "secret:vault_1:cred_1", "rotate")).toEqual({
+				status: "skipped",
 			})
 		}
 	})
@@ -909,6 +920,7 @@ describe("CustodyCipher seam", () => {
 		expect(activeCipher.open(upgraded as string, `repo_token:${sessionId}:repo_plain`)).toEqual({
 			ok: true,
 			value: "ghp_legacy_plaintext",
+			primary: true,
 		})
 		expect(store.get("token:repo_sealed")).toBe(sealedExisting)
 		expect(store.get("token:repo_locked")).toBe(lockedExisting)
@@ -946,12 +958,13 @@ describe("CustodyCipher seam", () => {
 		expect(unconfiguredCustodyCipher.open("legacy-plain", "aad")).toEqual({
 			ok: true,
 			value: "legacy-plain",
+			primary: true,
 		})
 
 		const testCipher = Effect.runSync(CustodyCipher.pipe(Effect.provide(CustodyCipherTest)))
 		const sealed = testCipher.seal("hello", "aad:test")
 		expect(sealed.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)).toBe(true)
-		expect(testCipher.open(sealed, "aad:test")).toEqual({ ok: true, value: "hello" })
+		expect(testCipher.open(sealed, "aad:test")).toEqual({ ok: true, value: "hello", primary: true })
 
 		const emptyEnv = Effect.runSync(
 			vaultEncryptionEnv.pipe(

@@ -55,6 +55,7 @@ import type { CheckfuHttpApiClient } from "@checkfu/sdk/Api"
 import { makeCheckfuClientWith } from "../../src/Http/Api.ts"
 import { checkCatalogProviderCredentials } from "../../src/Pi/PiCatalog.ts"
 import { CustomToolFaults, OpenApiImporter } from "../../src/Http/ToolSchemas.ts"
+import { CustodyRewrapper } from "../../src/Connection/CustodyRewrapper.ts"
 import { ModelImageSupport } from "../../src/Http/ModelImageSupport.ts"
 import { makePiModelImageSupport } from "../../src/Pi/PiModelImageSupport.ts"
 import { importOpenApi } from "../../src/OpenApi/OpenApiImport.ts"
@@ -230,6 +231,28 @@ const fixtureMcpFetch = (tools: ReadonlyArray<TestMcpTool>): typeof fetch => {
 	}
 }
 
+/** Records every vault and session a custody rewrap reaches; a vault reports one updated secret. */
+export const recordingCustodyRewrapper = () => {
+	const rewraps: Array<{
+		readonly holder: "vault" | "session"
+		readonly id: string
+		readonly direction: string
+	}> = []
+	const layer = Layer.succeed(CustodyRewrapper, {
+		vault: (id, direction) =>
+			Effect.sync(() => {
+				rewraps.push({ holder: "vault", id, direction })
+				return { updated: 1, skipped: 0, locked: 0 }
+			}),
+		session: (id, direction) =>
+			Effect.sync(() => {
+				rewraps.push({ holder: "session", id, direction })
+				return { updated: 0, skipped: 1, locked: 0 }
+			}),
+	})
+	return { layer, rewraps }
+}
+
 export const checkfuWithHarness = <E, R>(
 	executor: Layer.Layer<TurnExecutor | SessionWorkspaces, E, R>,
 	harness = SessionHarnessLive,
@@ -296,6 +319,7 @@ export const checkfuWithHarness = <E, R>(
 		WebhookEventsNoop,
 		harnessLayer,
 		executor,
+		recordingCustodyRewrapper().layer,
 	).pipe(Layer.provideMerge(Digest.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
 }
 
@@ -1084,6 +1108,7 @@ export const makePiDurableTestLayer = (
 		Effect.succeed(customToolFaults(tools, taken)),
 	)
 	const OpenApiImporterLive = Layer.succeed(OpenApiImporter, importOpenApi)
+	const { layer: CustodyRewrapperLive, rewraps: custodyRewraps } = recordingCustodyRewrapper()
 	const base = Layer.mergeAll(
 		listingStore,
 		repoClient.layer,
@@ -1103,6 +1128,7 @@ export const makePiDurableTestLayer = (
 		FileBytesRuntimeLive,
 		HarnessLive,
 		CustomToolFaultsLive,
+		CustodyRewrapperLive,
 		Layer.effect(ModelImageSupport, makePiModelImageSupport),
 		OpenApiImporterLive,
 	).pipe(
@@ -1173,6 +1199,7 @@ export const makePiDurableTestLayer = (
 		auditStore,
 		recordListing,
 		discardedWorkspaces,
+		custodyRewraps,
 		workspaceFiles,
 		workspaceBinaryFiles,
 		outputReads,

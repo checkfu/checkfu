@@ -172,10 +172,10 @@ export const makeApiKeyWorkspaceVerifier = Effect.gen(function* () {
 
 export const AuthenticationLive = authenticationLayer(loadNamedCaller)
 
-export const rootOnly = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+export const rootOnly = <A, E, R>(effect: Effect.Effect<A, E, R>, action = "manage API keys") =>
 	Effect.gen(function* () {
 		if ((yield* ApiCaller) !== "root") {
-			return yield* reject(403, "Only the deployment's root API key can manage API keys.")
+			return yield* reject(403, `Only the deployment's root API key can ${action}.`)
 		}
 		return yield* handled(effect)
 	})

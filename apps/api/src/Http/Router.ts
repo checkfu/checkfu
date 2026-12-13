@@ -26,6 +26,7 @@ import { AgentsLive } from "./AgentsHandlers.ts"
 import { ApiKeysLive } from "./ApiKeysHandlers.ts"
 import { AuthenticationLive } from "./ApiKeyAuth.ts"
 import { AuditLive } from "./AuditHandlers.ts"
+import { CustodyLive } from "./CustodyHandlers.ts"
 import { AutomationsLive } from "./AutomationsHandlers.ts"
 import { CheckfuApi, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
 import { ArtifactsLive } from "./ArtifactsHandlers.ts"
@@ -147,6 +148,7 @@ const ApiLive = HttpApiBuilder.layer(CheckfuApi).pipe(
 		ProjectHandlersLive,
 		WorkspacesLive,
 		ApiKeysLive,
+		CustodyLive,
 		BudgetsLive,
 		UsageLive,
 		AuditLive,

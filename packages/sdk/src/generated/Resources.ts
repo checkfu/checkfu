@@ -623,6 +623,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"catalog_entries", "get">,
 		EndpointJsonBody<"catalog_entries", "get">
 	>
+	readonly "custody.rewrap": OperationShape<
+		EndpointParams<"custody", "rewrap">,
+		EndpointQuery<"custody", "rewrap">,
+		RequestBody<"custody", "rewrap">,
+		EndpointSuccess<"custody", "rewrap">,
+		EndpointJsonSuccess<"custody", "rewrap">,
+		EndpointJsonBody<"custody", "rewrap">
+	>
 	readonly "environments.archive": OperationShape<
 		EndpointParams<"environments", "archive">,
 		RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
@@ -4749,6 +4757,50 @@ export class EffectCatalogEntriesResource {
 								}),
 						),
 					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectCustodyResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again. */
+	rewrap(
+		params: RequestBody<"custody", "rewrap">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"custody", "rewrap">>, CheckfuSdkError>
+	rewrap(
+		params: RequestBody<"custody", "rewrap">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"custody", "rewrap">, CheckfuSdkError>
+	rewrap(
+		params: RequestBody<"custody", "rewrap">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"custody", "rewrap"> | WithResponse<EndpointSuccess<"custody", "rewrap">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("custody.rewrap", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.custody.rewrap",
+					"pre-commit-only",
+					options,
+					() =>
+						this.#runtime.raw.custody.rewrap({
+							payload: requestPayload("custody", "rewrap", params),
+							responseMode: "decoded-and-response",
+						}),
+					decodeResponse(CheckfuApi, { group: "custody", endpoint: "rewrap" }),
+				),
 			),
 			options,
 		)
@@ -10162,6 +10214,7 @@ export class EffectResources {
 	readonly automations: EffectAutomationsResource
 	readonly budgets: EffectBudgetsResource
 	readonly catalogEntries: EffectCatalogEntriesResource
+	readonly custody: EffectCustodyResource
 	readonly environments: EffectEnvironmentsResource
 	readonly files: EffectFilesResource
 	readonly inboundBindings: EffectInboundBindingsResource
@@ -10184,6 +10237,7 @@ export class EffectResources {
 		this.automations = new EffectAutomationsResource(runtime)
 		this.budgets = new EffectBudgetsResource(runtime)
 		this.catalogEntries = new EffectCatalogEntriesResource(runtime)
+		this.custody = new EffectCustodyResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
 		this.inboundBindings = new EffectInboundBindingsResource(runtime)
@@ -11320,6 +11374,27 @@ export class CatalogEntriesResource {
 	): APIPromise<EndpointJsonResult<"catalog_entries", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectCatalogEntriesResource(effectRuntime).retrieve(catalogEntryId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
+export class CustodyResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again. */
+	rewrap(
+		params: RequestBody<"custody", "rewrap">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonResult<"custody", "rewrap">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectCustodyResource(effectRuntime).rewrap(params, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -13212,6 +13287,7 @@ export class PromiseResources {
 	readonly automations: AutomationsResource
 	readonly budgets: BudgetsResource
 	readonly catalogEntries: CatalogEntriesResource
+	readonly custody: CustodyResource
 	readonly environments: EnvironmentsResource
 	readonly files: FilesResource
 	readonly inboundBindings: InboundBindingsResource
@@ -13234,6 +13310,7 @@ export class PromiseResources {
 		this.automations = new AutomationsResource(runtime)
 		this.budgets = new BudgetsResource(runtime)
 		this.catalogEntries = new CatalogEntriesResource(runtime)
+		this.custody = new CustodyResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
 		this.files = new FilesResource(runtime)
 		this.inboundBindings = new InboundBindingsResource(runtime)

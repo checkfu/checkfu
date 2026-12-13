@@ -8,7 +8,12 @@ export const VAULT_ENCRYPTION_KEY_MISSING_MESSAGE =
 export const VAULT_ENCRYPTION_KEYS_ENV = "CHECKFU_VAULT_ENCRYPTION_KEYS"
 
 export type CustodyOpenResult =
-	| { readonly ok: true; readonly value: string }
+	| {
+			readonly ok: true
+			readonly value: string
+			/** False when an older key opened it; a rotation seals it again under the active key. */
+			readonly primary: boolean
+	  }
 	| { readonly ok: false; readonly reason: "locked" }
 
 export interface CustodyCipherService {
@@ -30,7 +35,7 @@ export const withCustodySealCapability = (
 export const plaintextCustodyCipher: CustodyCipherService = withCustodySealCapability(
 	{
 		seal: (plaintext) => plaintext,
-		open: (stored) => ({ ok: true, value: stored }),
+		open: (stored) => ({ ok: true, value: stored, primary: true }),
 		isSealed: () => false,
 	},
 	() => false,
@@ -42,7 +47,9 @@ export const unconfiguredCustodyCipher: CustodyCipherService = withCustodySealCa
 			throw new Error(VAULT_ENCRYPTION_KEY_MISSING_MESSAGE)
 		},
 		open: (stored) =>
-			stored.startsWith("enc:") ? { ok: false, reason: "locked" } : { ok: true, value: stored },
+			stored.startsWith("enc:")
+				? { ok: false, reason: "locked" }
+				: { ok: true, value: stored, primary: true },
 		isSealed: (stored) => stored.startsWith("enc:"),
 	},
 	() => false,
@@ -121,7 +128,7 @@ export const makeAesGcmCustodyCipher = (options: {
 		if (!stored.startsWith(VAULT_ENCRYPTION_ENVELOPE_PREFIX)) {
 			return stored.startsWith("enc:")
 				? { ok: false, reason: "locked" }
-				: { ok: true, value: stored }
+				: { ok: true, value: stored, primary: true }
 		}
 		const rest = stored.slice(VAULT_ENCRYPTION_ENVELOPE_PREFIX.length)
 		const colon = rest.indexOf(":")
@@ -136,7 +143,7 @@ export const makeAesGcmCustodyCipher = (options: {
 		const ciphertext = combined.subarray(0, combined.length - 16)
 		const tag = combined.subarray(combined.length - 16)
 		const aadBuffer = Buffer.from(aad, "utf8")
-		for (const key of keyBuffers) {
+		for (const [index, key] of keyBuffers.entries()) {
 			try {
 				const decipher = createDecipheriv("aes-256-gcm", key, iv)
 				decipher.setAAD(aadBuffer)
@@ -144,7 +151,7 @@ export const makeAesGcmCustodyCipher = (options: {
 				const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
 					"utf8",
 				)
-				return { ok: true, value: plain }
+				return { ok: true, value: plain, primary: index === 0 }
 			} catch {
 				// Try the next key.
 			}
@@ -200,7 +207,7 @@ export const rewrapCustodyValue = (
 			? { status: "updated", value: opened.value }
 			: { status: "skipped" }
 	}
-	if (direction === "seal" && cipher.isSealed(stored)) {
+	if (cipher.isSealed(stored) && (direction === "seal" || opened.primary)) {
 		return { status: "skipped" }
 	}
 	const sealed = cipher.seal(opened.value, aad)

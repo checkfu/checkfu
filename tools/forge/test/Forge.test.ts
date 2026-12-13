@@ -391,6 +391,7 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "GET",
 				path: "/v1/catalog_entries/{catalog_entry_id}",
 			},
+			{ group: "custody", name: "rewrap", httpMethod: "POST", path: "/v1/custody/rewrap" },
 			{
 				group: "environments",
 				name: "archive",

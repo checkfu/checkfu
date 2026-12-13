@@ -593,6 +593,20 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		)
 	}
 
+	const listCustodyHolders = (input: {
+		readonly kind: "vault" | "session"
+		readonly after: string
+		readonly limit: number
+	}): ReadonlyArray<string> =>
+		sqlAll(
+			sql,
+			input.kind === "vault"
+				? "SELECT id AS holder FROM vaults WHERE id > ? ORDER BY id LIMIT ?"
+				: "SELECT session_id AS holder FROM session_directory WHERE session_id > ? ORDER BY session_id LIMIT ?",
+			input.after,
+			Math.max(1, Math.min(input.limit, 500)),
+		).map((row) => rowString(row, "holder"))
+
 	const lookupSessionDirectory = (
 		sessionId: string,
 	): {
@@ -2360,6 +2374,7 @@ export const makeTenantResourceStore = (sql: DoSql, now: () => number) => {
 		deleteMemoryStoreDirectory: (storeId: string) =>
 			deleteDirectory("memory_store_directory", "memory_store_id", storeId),
 		registerSessionDirectory,
+		listCustodyHolders,
 		lookupSessionDirectory,
 		deleteSessionDirectory,
 		registerAutomationDirectory: (automationId: string, workspaceId: string) =>

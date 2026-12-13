@@ -1,6 +1,7 @@
 import {
 	CloudflareDecisionGatewayLive,
 	ConnectionExecutorLive,
+	CustodyRewrapperLive,
 	CustomToolFaultsLive,
 	ModelImageSupportLive,
 	OpenApiImporterLive,
@@ -426,6 +427,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	PreviewSourceLive,
 	RunnerWorkLive,
 	ConnectionExecutorLive,
+	CustodyRewrapperLive,
 	CredentialSecretsLive.pipe(Layer.provide(ConnectionExecutorLive)),
 	VaultCustodyRuntimeLive,
 	McpEventRunnerRuntimeLive,
