@@ -88,15 +88,44 @@ export const QuerySend = Schema.Struct({
 	}),
 })
 
+const MAX_JWT_BEARER_SCOPES = 32
+
+const tokenUrlProblem = (input: string): string | undefined => {
+	const url = parsedUrl(input, false)
+	return url === undefined || url.search !== "" || url.hash !== "" || ENCODED_SEPARATOR.test(input)
+		? "The token URL must be an https:// URL with no user name, password, query, fragment or encoded slash."
+		: undefined
+}
+
 export const JwtBearerSend = Schema.Struct({
 	type: Schema.Literal("jwt_bearer"),
+	token_url: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isMaxLength(MAX_CREDENTIAL_TARGET_LENGTH),
+			Schema.makeFilter((input: string) => tokenUrlProblem(input) ?? true),
+		).annotate({
+			description:
+				"The HTTPS token address that exchanges a signed assertion for an access token. When set, the scope names the API addresses instead: each request to the scope is sent with `Authorization: Bearer` and an access token earned here, which is kept until shortly before it expires and never returned.",
+		}),
+	),
+	scopes: Schema.optionalKey(
+		Schema.Array(
+			Schema.String.check(
+				Schema.isPattern(/^[!#-[\]-~]{1,256}$/u, { expected: "an OAuth scope without spaces" }),
+			),
+		)
+			.check(Schema.isMaxLength(MAX_JWT_BEARER_SCOPES))
+			.annotate({
+				description: `Up to ${MAX_JWT_BEARER_SCOPES} OAuth scopes the access token is requested with. Only with token_url.`,
+			}),
+	),
 }).annotate({
 	description:
-		"The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address.",
+		"The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address.",
 })
 
 const SEND_DESCRIPTION =
-	"How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+	"How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 
 export const CredentialSend = Schema.Union([
 	HeaderSend,
@@ -111,7 +140,11 @@ export type CredentialSend = typeof CredentialSend.Type
 
 export const sendProblem = (send: CredentialSend): string | undefined => {
 	if (send.type === "jwt_bearer") {
-		return undefined
+		return send.token_url === undefined
+			? send.scopes === undefined
+				? undefined
+				: "A jwt_bearer rule may name scopes only with a token_url."
+			: tokenUrlProblem(send.token_url)
 	}
 	if (send.type === "path_prefix") {
 		return PATH_PREFIX.test(send.prefix)

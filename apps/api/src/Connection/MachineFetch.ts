@@ -14,7 +14,7 @@ import type { SecretCustody } from "./SecretCustody.ts"
 import { APPROVAL_AUTHORIZATION_CHANGED } from "./CredentialResolver.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
 import type { FixedRequestHeaders } from "./FixedRequestHeaders.ts"
-import { signedTokenRequest } from "./JwtBearer.ts"
+import { mintedBearer, signedTokenRequest } from "./JwtBearer.ts"
 
 const DROPPED_HEADERS = [
 	CREDENTIAL_HEADER,
@@ -96,8 +96,12 @@ export const makeCredentialedFetch =
 				status: 403,
 			}
 		}
+		const mintRule =
+			binding.send.type === "jwt_bearer" && binding.send.token_url !== undefined
+				? { ...binding.send, token_url: binding.send.token_url }
+				: undefined
 		const signed =
-			binding.send.type === "jwt_bearer"
+			binding.send.type === "jwt_bearer" && mintRule === undefined
 				? await signedTokenRequest(request, held.token, Date.now())
 				: undefined
 		if (signed === null) {
@@ -111,7 +115,18 @@ export const makeCredentialedFetch =
 		if (address === null) {
 			return { refused: "The credential cannot be attached to this request.", status: 403 }
 		}
-		const added = sendHeaders(binding.send, held.token)
+		const bearer =
+			mintRule === undefined ? undefined : await mintedBearer(mintRule, held.token, fetchFn)
+		if (bearer === null) {
+			return {
+				refused: `The credential ${credentialId} could not get an access token from ${new URL(mintRule?.token_url ?? request.url).origin}. Check its key, token_url and scopes.`,
+				status: 403,
+			}
+		}
+		const added: ReadonlyArray<readonly [string, string]> =
+			bearer === undefined
+				? sendHeaders(binding.send, held.token)
+				: [["Authorization", `Bearer ${bearer.token}`]]
 		const replaced = [...DROPPED_HEADERS, ...added.map(([name]) => name)]
 		if (
 			fixedHeaders.some(([name]) => {
@@ -153,6 +168,7 @@ export const makeCredentialedFetch =
 		}
 		if (response.status === 401) {
 			lease?.rejected?.()
+			bearer?.rejected()
 		}
 		const encoding = response.headers.get("content-encoding")?.trim().toLowerCase() ?? ""
 		if (encoding !== "" && encoding !== "identity") {
@@ -162,6 +178,7 @@ export const makeCredentialedFetch =
 		const secrets = [
 			...sentSecrets(binding.send, held.token),
 			...(signed === undefined ? [] : [signed.assertion]),
+			...(bearer === undefined ? [] : [bearer.token, `Bearer ${bearer.token}`]),
 		]
 		const scrub = scrubValue(secrets)
 		const headerNameSecrets = secrets.flatMap(secretForms).map((form) => form.toLowerCase())

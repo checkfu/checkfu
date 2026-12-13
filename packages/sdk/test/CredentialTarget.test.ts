@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema"
 import { CreateCredentialBody } from "../src/Api.ts"
 import {
 	BEARER_SEND,
+	CredentialSendInput,
 	canonicalCredentialTarget,
 	credentialBinding,
 	matchesAnyTarget,
@@ -277,5 +278,32 @@ describe("a service account key sent as jwt_bearer", () => {
 		expect(sentSecrets(send, key)).toEqual(
 			expect.arrayContaining([key, atob(key), privateKey, "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"]),
 		)
+	})
+
+	it("may name an https token address and scopes for an access token, and nothing looser", () => {
+		const accepts = Schema.is(CredentialSendInput)
+		const tokenUrl = "https://sts.example.com/token"
+		expect(accepts({ type: "jwt_bearer", token_url: tokenUrl })).toBe(true)
+		expect(
+			accepts({ type: "jwt_bearer", token_url: tokenUrl, scopes: ["a.read", "b:write"] }),
+		).toBe(true)
+		const withUrl = { type: "jwt_bearer" as const, token_url: tokenUrl }
+		expect(sendHeaders(withUrl, key)).toEqual([])
+		expect(sentSecrets(withUrl, key)).toEqual(sentSecrets(send, key))
+		for (const refused of [
+			{ type: "jwt_bearer", scopes: ["a.read"] },
+			{ type: "jwt_bearer", token_url: "http://sts.example.com/token" },
+			{ type: "jwt_bearer", token_url: "http://localhost/token" },
+			{ type: "jwt_bearer", token_url: "https://user:pass@sts.example.com/token" },
+			{ type: "jwt_bearer", token_url: `${tokenUrl}?audience=other` },
+			{ type: "jwt_bearer", token_url: `${tokenUrl}#part` },
+			{ type: "jwt_bearer", token_url: "https://sts.example.com/a%2Ftoken" },
+			{ type: "jwt_bearer", token_url: "not a url" },
+			{ type: "jwt_bearer", token_url: tokenUrl, scopes: ["two words"] },
+			{ type: "jwt_bearer", token_url: tokenUrl, scopes: [""] },
+			{ type: "jwt_bearer", token_url: tokenUrl, scopes: Array.from({ length: 33 }, () => "s") },
+		]) {
+			expect(accepts(refused), JSON.stringify(refused)).toBe(false)
+		}
 	})
 })

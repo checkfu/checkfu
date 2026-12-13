@@ -14916,14 +14916,27 @@
 																										"type": {
 																											"type": "string",
 																											"enum": ["jwt_bearer"]
+																										},
+																										"token_url": {
+																											"type": "string",
+																											"maxLength": 2048
+																										},
+																										"scopes": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"pattern": "^[!#-[\\]-~]{1,256}$"
+																											},
+																											"maxItems": 32,
+																											"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																										}
 																									},
 																									"required": ["type"],
 																									"additionalProperties": false,
-																									"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																									"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -16508,14 +16521,27 @@
 																									"type": {
 																										"type": "string",
 																										"enum": ["jwt_bearer"]
+																									},
+																									"token_url": {
+																										"type": "string",
+																										"maxLength": 2048
+																									},
+																									"scopes": {
+																										"type": "array",
+																										"items": {
+																											"type": "string",
+																											"pattern": "^[!#-[\\]-~]{1,256}$"
+																										},
+																										"maxItems": 32,
+																										"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																									}
 																								},
 																								"required": ["type"],
 																								"additionalProperties": false,
-																								"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																								"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																							}
 																						],
-																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																					}
 																				},
 																				"required": ["type", "scope", "send"],
@@ -17731,14 +17757,27 @@
 																													"type": {
 																														"type": "string",
 																														"enum": ["jwt_bearer"]
+																													},
+																													"token_url": {
+																														"type": "string",
+																														"maxLength": 2048
+																													},
+																													"scopes": {
+																														"type": "array",
+																														"items": {
+																															"type": "string",
+																															"pattern": "^[!#-[\\]-~]{1,256}$"
+																														},
+																														"maxItems": 32,
+																														"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																													}
 																												},
 																												"required": ["type"],
 																												"additionalProperties": false,
-																												"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																												"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																											}
 																										],
-																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																									}
 																								},
 																								"required": ["type", "scope", "send"],
@@ -19196,14 +19235,27 @@
 																										"type": {
 																											"type": "string",
 																											"enum": ["jwt_bearer"]
+																										},
+																										"token_url": {
+																											"type": "string",
+																											"maxLength": 2048
+																										},
+																										"scopes": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"pattern": "^[!#-[\\]-~]{1,256}$"
+																											},
+																											"maxItems": 32,
+																											"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																										}
 																									},
 																									"required": ["type"],
 																									"additionalProperties": false,
-																									"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																									"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -20618,14 +20670,27 @@
 																										"type": {
 																											"type": "string",
 																											"enum": ["jwt_bearer"]
+																										},
+																										"token_url": {
+																											"type": "string",
+																											"maxLength": 2048
+																										},
+																										"scopes": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"pattern": "^[!#-[\\]-~]{1,256}$"
+																											},
+																											"maxItems": 32,
+																											"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																										}
 																									},
 																									"required": ["type"],
 																									"additionalProperties": false,
-																									"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																									"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -22230,14 +22295,27 @@
 																									"type": {
 																										"type": "string",
 																										"enum": ["jwt_bearer"]
+																									},
+																									"token_url": {
+																										"type": "string",
+																										"maxLength": 2048
+																									},
+																									"scopes": {
+																										"type": "array",
+																										"items": {
+																											"type": "string",
+																											"pattern": "^[!#-[\\]-~]{1,256}$"
+																										},
+																										"maxItems": 32,
+																										"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																									}
 																								},
 																								"required": ["type"],
 																								"additionalProperties": false,
-																								"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																								"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																							}
 																						],
-																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																					}
 																				},
 																				"required": ["type", "scope", "send"],
@@ -23423,14 +23501,27 @@
 																													"type": {
 																														"type": "string",
 																														"enum": ["jwt_bearer"]
+																													},
+																													"token_url": {
+																														"type": "string",
+																														"maxLength": 2048
+																													},
+																													"scopes": {
+																														"type": "array",
+																														"items": {
+																															"type": "string",
+																															"pattern": "^[!#-[\\]-~]{1,256}$"
+																														},
+																														"maxItems": 32,
+																														"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																													}
 																												},
 																												"required": ["type"],
 																												"additionalProperties": false,
-																												"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																												"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																											}
 																										],
-																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																									}
 																								},
 																								"required": ["type", "scope", "send"],
@@ -24890,14 +24981,27 @@
 																										"type": {
 																											"type": "string",
 																											"enum": ["jwt_bearer"]
+																										},
+																										"token_url": {
+																											"type": "string",
+																											"maxLength": 2048
+																										},
+																										"scopes": {
+																											"type": "array",
+																											"items": {
+																												"type": "string",
+																												"pattern": "^[!#-[\\]-~]{1,256}$"
+																											},
+																											"maxItems": 32,
+																											"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																										}
 																									},
 																									"required": ["type"],
 																									"additionalProperties": false,
-																									"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																									"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -51513,14 +51617,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -52596,14 +52713,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -54459,14 +54589,27 @@
 																															"type": {
 																																"type": "string",
 																																"enum": ["jwt_bearer"]
+																															},
+																															"token_url": {
+																																"type": "string",
+																																"maxLength": 2048
+																															},
+																															"scopes": {
+																																"type": "array",
+																																"items": {
+																																	"type": "string",
+																																	"pattern": "^[!#-[\\]-~]{1,256}$"
+																																},
+																																"maxItems": 32,
+																																"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																															}
 																														},
 																														"required": ["type"],
 																														"additionalProperties": false,
-																														"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																														"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																													}
 																												],
-																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																											}
 																										},
 																										"required": ["type", "scope", "send"],
@@ -56174,14 +56317,27 @@
 																															"type": {
 																																"type": "string",
 																																"enum": ["jwt_bearer"]
+																															},
+																															"token_url": {
+																																"type": "string",
+																																"maxLength": 2048
+																															},
+																															"scopes": {
+																																"type": "array",
+																																"items": {
+																																	"type": "string",
+																																	"pattern": "^[!#-[\\]-~]{1,256}$"
+																																},
+																																"maxItems": 32,
+																																"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																															}
 																														},
 																														"required": ["type"],
 																														"additionalProperties": false,
-																														"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																														"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																													}
 																												],
-																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																											}
 																										},
 																										"required": ["type", "scope", "send"],
@@ -57264,14 +57420,27 @@
 																															"type": {
 																																"type": "string",
 																																"enum": ["jwt_bearer"]
+																															},
+																															"token_url": {
+																																"type": "string",
+																																"maxLength": 2048
+																															},
+																															"scopes": {
+																																"type": "array",
+																																"items": {
+																																	"type": "string",
+																																	"pattern": "^[!#-[\\]-~]{1,256}$"
+																																},
+																																"maxItems": 32,
+																																"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																															}
 																														},
 																														"required": ["type"],
 																														"additionalProperties": false,
-																														"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																														"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																													}
 																												],
-																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																											}
 																										},
 																										"required": ["type", "scope", "send"],
@@ -59003,14 +59172,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -60086,14 +60268,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -61779,14 +61974,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -62862,14 +63070,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -64701,14 +64922,27 @@
 																											"type": {
 																												"type": "string",
 																												"enum": ["jwt_bearer"]
+																											},
+																											"token_url": {
+																												"type": "string",
+																												"maxLength": 2048
+																											},
+																											"scopes": {
+																												"type": "array",
+																												"items": {
+																													"type": "string",
+																													"pattern": "^[!#-[\\]-~]{1,256}$"
+																												},
+																												"maxItems": 32,
+																												"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																											}
 																										},
 																										"required": ["type"],
 																										"additionalProperties": false,
-																										"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																										"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																									}
 																								],
-																								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																							}
 																						},
 																						"required": ["type", "scope", "send"],
@@ -66279,14 +66513,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -67362,14 +67609,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -70850,14 +71110,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -71933,14 +72206,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -73756,14 +74042,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -74839,14 +75138,27 @@
 																												"type": {
 																													"type": "string",
 																													"enum": ["jwt_bearer"]
+																												},
+																												"token_url": {
+																													"type": "string",
+																													"maxLength": 2048
+																												},
+																												"scopes": {
+																													"type": "array",
+																													"items": {
+																														"type": "string",
+																														"pattern": "^[!#-[\\]-~]{1,256}$"
+																													},
+																													"maxItems": 32,
+																													"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																												}
 																											},
 																											"required": ["type"],
 																											"additionalProperties": false,
-																											"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																											"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -123866,14 +124178,27 @@
 																	"type": {
 																		"type": "string",
 																		"enum": ["jwt_bearer"]
+																	},
+																	"token_url": {
+																		"type": "string",
+																		"maxLength": 2048
+																	},
+																	"scopes": {
+																		"type": "array",
+																		"items": {
+																			"type": "string",
+																			"pattern": "^[!#-[\\]-~]{1,256}$"
+																		},
+																		"maxItems": 32,
+																		"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																	}
 																},
 																"required": ["type"],
 																"additionalProperties": false,
-																"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 															}
 														],
-														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"token": {
 														"type": "string",
@@ -124137,14 +124462,27 @@
 																	"type": {
 																		"type": "string",
 																		"enum": ["jwt_bearer"]
+																	},
+																	"token_url": {
+																		"type": "string",
+																		"maxLength": 2048
+																	},
+																	"scopes": {
+																		"type": "array",
+																		"items": {
+																			"type": "string",
+																			"pattern": "^[!#-[\\]-~]{1,256}$"
+																		},
+																		"maxItems": 32,
+																		"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																	}
 																},
 																"required": ["type"],
 																"additionalProperties": false,
-																"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 															}
 														],
-														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"token": {
 														"type": "string",
@@ -124287,14 +124625,27 @@
 																	"type": {
 																		"type": "string",
 																		"enum": ["jwt_bearer"]
+																	},
+																	"token_url": {
+																		"type": "string",
+																		"maxLength": 2048
+																	},
+																	"scopes": {
+																		"type": "array",
+																		"items": {
+																			"type": "string",
+																			"pattern": "^[!#-[\\]-~]{1,256}$"
+																		},
+																		"maxItems": 32,
+																		"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 																	}
 																},
 																"required": ["type"],
 																"additionalProperties": false,
-																"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+																"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 															}
 														],
-														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"access_token": {
 														"type": "string",
@@ -144127,14 +144478,27 @@
 											"type": {
 												"type": "string",
 												"enum": ["jwt_bearer"]
+											},
+											"token_url": {
+												"type": "string",
+												"maxLength": 2048
+											},
+											"scopes": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"pattern": "^[!#-[\\]-~]{1,256}$"
+												},
+												"maxItems": 32,
+												"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 											}
 										},
 										"required": ["type"],
 										"additionalProperties": false,
-										"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+										"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 									}
 								],
-								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 							}
 						},
 						"required": ["type", "scope", "send"],
@@ -144329,14 +144693,27 @@
 											"type": {
 												"type": "string",
 												"enum": ["jwt_bearer"]
+											},
+											"token_url": {
+												"type": "string",
+												"maxLength": 2048
+											},
+											"scopes": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"pattern": "^[!#-[\\]-~]{1,256}$"
+												},
+												"maxItems": 32,
+												"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 											}
 										},
 										"required": ["type"],
 										"additionalProperties": false,
-										"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+										"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 									}
 								],
-								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 							}
 						},
 						"required": ["type", "name", "allowed_hosts", "send"],
@@ -144537,14 +144914,27 @@
 											"type": {
 												"type": "string",
 												"enum": ["jwt_bearer"]
+											},
+											"token_url": {
+												"type": "string",
+												"maxLength": 2048
+											},
+											"scopes": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"pattern": "^[!#-[\\]-~]{1,256}$"
+												},
+												"maxItems": 32,
+												"description": "Up to 32 OAuth scopes the access token is requested with. Only with token_url."
 											}
 										},
 										"required": ["type"],
 										"additionalProperties": false,
-										"description": "The token is a service account key file, base64 encoded. It is never sent: each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address."
+										"description": "The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address."
 									}
 								],
-								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a signed token request (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 							},
 							"expires_at": {
 								"anyOf": [

@@ -96,12 +96,13 @@ import type { ResourceRegistrationAttempt } from "./ResourceChannelRegistration.
 import {
 	fetchKeySet,
 	fetchWithoutRedirect,
-	readBearer,
 	tokenGrant,
 	tokenKeyId,
 	tokenRequest,
 } from "./TokenChannels.ts"
-import type { Bearer, KeySet, TokenGrant } from "./TokenChannels.ts"
+import type { KeySet, TokenGrant } from "./TokenChannels.ts"
+import { readBearer } from "../Connection/TokenResponse.ts"
+import type { Bearer } from "../Connection/TokenResponse.ts"
 
 type ChannelInput = Omit<
 	CreateInboundChannel,

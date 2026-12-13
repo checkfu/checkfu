@@ -613,7 +613,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 		}),
 		tokenSigner: (scope: Scope, destination: string) =>
 			Effect.map(transport.sendRule(scope.workspaceId, scope.credential, destination), (send) =>
-				send?.type === "jwt_bearer"
+				send?.type === "jwt_bearer" && send.token_url === undefined
 					? ({ type: "jwt_bearer" } as const)
 					: send?.type === "basic" &&
 						  send.password === TOKEN_PLACEHOLDER &&
