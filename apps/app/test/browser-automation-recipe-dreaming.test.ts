@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { Checkfu } from "@checkfu/sdk"
-import { Redacted, Schema } from "effect"
+import { Checkfu, secret } from "@checkfu/sdk"
+import { Schema } from "effect"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
 import {
@@ -70,7 +70,7 @@ it.skipIf(!required && !chrome)(
 						sdk.providerCredentials.create({
 							provider: "typesafe",
 							display_name: "Lesson review",
-							key: Redacted.make(key),
+							key: secret(key),
 						}),
 					])
 					const source = await sdk.sessions.create({

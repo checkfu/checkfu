@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readdir, readFile } from "node:fs/promises"
-import { Checkfu } from "@checkfu/sdk"
-import { Effect, Redacted } from "effect"
+import { Checkfu, secret } from "@checkfu/sdk"
+import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import {
@@ -74,7 +74,7 @@ it.skipIf(!required && !chrome)(
 									type: "static_secret",
 									scope: { match: "exact", targets: [url] },
 									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-									token: Redacted.make("order-fixture-key"),
+									token: secret("order-fixture-key"),
 								},
 							})
 							const action = {

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { once } from "node:events"
 import { createServer } from "node:http"
-import { Checkfu } from "@checkfu/sdk"
-import { Effect, Redacted } from "effect"
+import { Checkfu, secret } from "@checkfu/sdk"
+import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { startAlchemyDev, TEST_API_KEY, userMessage } from "../../api/test/workerd/WorkerdStack.ts"
 import {
@@ -97,7 +97,7 @@ it.skipIf(!required && !chrome)(
 						type: "static_secret",
 						scope: { match: "prefix", targets: ["https://inventory.example.com/entries"] },
 						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-						token: Redacted.make(token),
+						token: secret(token),
 					},
 				})
 				const request = {

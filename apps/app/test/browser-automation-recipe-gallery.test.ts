@@ -1,10 +1,9 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { parseProjectDocument } from "@checkfu/authoring/document"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { CreateAutomationBody } from "@checkfu/sdk/Api"
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
@@ -191,7 +190,7 @@ it.skipIf(!required && !chrome)(
 									type: "static_secret",
 									scope: { match: "exact", targets: [toolUrl] },
 									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-									token: Redacted.make("recipe-gallery-fixture"),
+									token: secret("recipe-gallery-fixture"),
 								},
 							})
 							const otherCredential = await sdk.vaults.credentials.create(vault.id, {
@@ -200,7 +199,7 @@ it.skipIf(!required && !chrome)(
 									type: "static_secret",
 									scope: { match: "exact", targets: ["https://other.example.com/mcp"] },
 									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-									token: Redacted.make("other-recipe-gallery-fixture"),
+									token: secret("other-recipe-gallery-fixture"),
 								},
 							})
 							const lessonOptions: Partial<Record<RecipeInputKey, readonly [string, string]>> = {
@@ -388,17 +387,17 @@ it.skipIf(!required && !chrome).for([
 									sdk.providerCredentials.create({
 										provider: "typesafe",
 										display_name: "Review credential",
-										key: Redacted.make("fixture-judgment-key"),
+										key: secret("fixture-judgment-key"),
 									}),
 									sdk.providerCredentials.create({
 										provider: "openai",
 										display_name: "Unrelated Agent provider",
-										key: Redacted.make("fixture-agent-key"),
+										key: secret("fixture-agent-key"),
 									}),
 									sdk.providerCredentials.create({
 										provider: "typesafe",
 										display_name: "Alternate reviewer",
-										key: Redacted.make("fixture-judgment-alternate-key"),
+										key: secret("fixture-judgment-alternate-key"),
 									}),
 								])
 							await withDashboard(apiFetch, (origin) =>

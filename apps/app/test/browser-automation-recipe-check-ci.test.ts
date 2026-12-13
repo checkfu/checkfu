@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
-import { Redacted } from "effect"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { expect, it } from "vitest"
 import { startFakeMcpServer } from "../../api/test/workerd/FakeMcpServer.ts"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
@@ -67,7 +66,7 @@ it.skipIf(!required && !chrome)(
 							type: "static_secret",
 							scope: { match: "exact", targets: [endpoint] },
 							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-							token: Redacted.make(token),
+							token: secret(token),
 						},
 					})
 					const forward: typeof fetch = (input, init) => {

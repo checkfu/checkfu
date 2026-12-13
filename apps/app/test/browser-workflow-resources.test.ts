@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
-import { Redacted } from "effect"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { expect, it } from "vitest"
 import { startAlchemyDev, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -53,7 +52,7 @@ it.skipIf(!required && !chrome)(
 					sdk.providerCredentials.create({
 						provider: "openrouter",
 						display_name: "Workflow model key",
-						key: Redacted.make("fixture-model-key"),
+						key: secret("fixture-model-key"),
 					}),
 				])
 			const session = await sdk.sessions.create({
@@ -280,7 +279,7 @@ it.skipIf(!required && !chrome)(
 				sdk.providerCredentials.create({
 					provider: "typesafe",
 					display_name: "Draft check",
-					key: Redacted.make("draft-check-fixture"),
+					key: secret("draft-check-fixture"),
 				}),
 			])
 			const automation = await sdk.automations.create({

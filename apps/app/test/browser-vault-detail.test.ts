@@ -1,8 +1,7 @@
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import type { McpPreviewRequest } from "@checkfu/api/Connection/McpPreview"
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -36,7 +35,7 @@ it.skipIf(!required && !chrome)(
 									type: "static_secret",
 									scope: { match: "exact", targets: [`https://catalog.example.com/${number}/mcp`] },
 									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-									token: Redacted.make(`fixture-reading-room-${number}`),
+									token: secret(`fixture-reading-room-${number}`),
 								},
 							})
 						}

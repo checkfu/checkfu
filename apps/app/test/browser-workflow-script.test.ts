@@ -1,6 +1,5 @@
-import * as Redacted from "effect/Redacted"
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { AutomationId } from "@checkfu/sdk/Schemas"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { expect, it } from "vitest"
@@ -87,7 +86,7 @@ it.skipIf(!required && !chrome)(
 						type: "static_secret",
 						scope: { match: "exact", targets: [endpoint] },
 						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-						token: Redacted.make("fixture-script-token"),
+						token: secret("fixture-script-token"),
 					},
 				})
 				const script = {

@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 import { CredentialId } from "../../../packages/domain/src/Vault/Credential.id.ts"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { FileId, VaultId } from "@checkfu/sdk/Schemas"
 import { File as HttpFile } from "node:buffer"
 import { fireEvent, getByRole, waitFor as waitForDom } from "@testing-library/dom"
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { EventSource as HttpEventSource } from "eventsource"
 import { Headers as HttpHeaders, Request as HttpRequest, Response as HttpResponse } from "undici"
@@ -1023,7 +1022,7 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 				type: "static_secret",
 				scope: { match: "exact", targets: ["https://docs.example/mcp"] },
 				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-				token: Redacted.make("fixture-schedule-docs-secret"),
+				token: secret("fixture-schedule-docs-secret"),
 			},
 		})
 		const machineVault = await owner.vaults.create({ display_name: "Machine access" })
@@ -1033,7 +1032,7 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 				type: "static_secret",
 				scope: { match: "prefix", targets: ["https://source.example/"] },
 				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-				token: Redacted.make("fixture-schedule-machine-secret"),
+				token: secret("fixture-schedule-machine-secret"),
 			},
 		})
 
@@ -1321,7 +1320,7 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 			type: "static_secret",
 			scope: { match: "exact", targets: ["https://docs.example/mcp"] },
 			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-			token: Redacted.make("fixture-docs-secret"),
+			token: secret("fixture-docs-secret"),
 		},
 	})
 	const writes: Array<{ readonly key: string | null; readonly body: unknown }> = []

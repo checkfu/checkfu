@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
-import { Checkfu } from "@checkfu/sdk"
+import { Checkfu, secret } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
-import * as Redacted from "effect/Redacted"
 import { expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
 import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
@@ -34,7 +33,7 @@ it.skipIf(!required && !chrome)(
 								type: "static_secret",
 								scope: { match: "prefix", targets: [target] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-								token: Redacted.make("repository-browser-fixture"),
+								token: secret("repository-browser-fixture"),
 							},
 						})
 					const eligible = await createCredential(

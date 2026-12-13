@@ -3,8 +3,8 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { text } from "node:stream/consumers"
-import { Checkfu } from "@checkfu/sdk"
-import { Effect, Redacted } from "effect"
+import { Checkfu, secret } from "@checkfu/sdk"
+import { Effect } from "effect"
 import { expect, it } from "vitest"
 import { startFakeGitHubServer } from "../../api/test/workerd/FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
@@ -150,7 +150,7 @@ it.skipIf(!required && !chrome)(
 						const credential = await client.vaults.credentials.create(vault.id, {
 							auth: {
 								type: "static_secret",
-								token: Redacted.make(accountToken),
+								token: secret(accountToken),
 								scope: { match: "prefix", targets: [`${base}/`] },
 								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 							},
