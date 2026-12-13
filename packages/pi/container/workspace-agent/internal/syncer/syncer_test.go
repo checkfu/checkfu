@@ -293,8 +293,8 @@ func TestHydrateSkipsMatchingRemovesStalePreservesDeps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat run.sh: %v", err)
 	}
-	if scriptInfo.Mode().Perm() != 0o775 {
-		t.Fatalf("run.sh mode = %04o, want 0775", scriptInfo.Mode().Perm())
+	if scriptInfo.Mode().Perm() != 0o755 {
+		t.Fatalf("run.sh mode = %04o, want 0755", scriptInfo.Mode().Perm())
 	}
 	emptyInfo, err := os.Lstat(filepath.Join(ws, "empty.txt"))
 	if err != nil || emptyInfo.Size() != 0 {
@@ -767,10 +767,10 @@ func TestHydrateRootContainedOperationsAndSymlinkParentRejection(t *testing.T) {
 	if err != nil || string(gotSecret) != "do-not-delete" {
 		t.Fatalf("outside secret was mutated/deleted! got=%q err=%v", gotSecret, err)
 	}
-	// Matched file mode must have been updated to group-writable 0775 without re-downloading.
+	// Matched file mode must have been updated to the manifest's 0755 without re-downloading.
 	toolInfo, err := os.Lstat(filepath.Join(ws, "bin/tool.sh"))
-	if err != nil || toolInfo.Mode().Perm() != 0o775 {
-		t.Fatalf("bin/tool.sh mode = %04o (err=%v), want 0775", toolInfo.Mode().Perm(), err)
+	if err != nil || toolInfo.Mode().Perm() != 0o755 {
+		t.Fatalf("bin/tool.sh mode = %04o (err=%v), want 0755", toolInfo.Mode().Perm(), err)
 	}
 	// Conflicting directory was replaced by regular file.
 	gotConflict, err := os.ReadFile(filepath.Join(ws, "conflict"))
@@ -803,7 +803,7 @@ func TestHydrateRootContainedOperationsAndSymlinkParentRejection(t *testing.T) {
 	}
 }
 
-func TestHydrateGroupWritablePermissionsAndCanonicalCommitModes(t *testing.T) {
+func TestHydrateRestoresExactModesAndCommitsThem(t *testing.T) {
 	ctx := context.Background()
 	mock := newMockRepoLineageServer(t)
 
@@ -816,12 +816,14 @@ func TestHydrateGroupWritablePermissionsAndCanonicalCommitModes(t *testing.T) {
 		"bin/run.sh":      []byte("#!/bin/sh\necho ok\n"),
 		"bin/git-exec.sh": []byte("#!/bin/sh\necho git\n"),
 		"readonly.txt":    []byte("immutable\n"),
+		"private.txt":     []byte("mine\n"),
 	}, map[string]uint32{
 		"src/app.ts":      0o644,
-		"src/git-reg.txt": 0o100644,
+		"src/git-reg.txt": 0o100664,
 		"bin/run.sh":      0o755,
-		"bin/git-exec.sh": 0o100755,
-		"readonly.txt":    0o444,
+		"bin/git-exec.sh": 0o100775,
+		"readonly.txt":    0o100444,
+		"private.txt":     0o100600,
 	})
 
 	ws := t.TempDir()
@@ -830,24 +832,25 @@ func TestHydrateGroupWritablePermissionsAndCanonicalCommitModes(t *testing.T) {
 		t.Fatalf("Hydrate failed: %v", err)
 	}
 
-	// Hydrated subdirectories must be group-writable (0775) despite process umask 0022.
+	// Directories the tree does not name get 0755 whatever the umask.
 	for _, dir := range []string{"src", "bin"} {
 		info, err := os.Lstat(filepath.Join(ws, dir))
 		if err != nil {
 			t.Fatalf("lstat dir %s: %v", dir, err)
 		}
-		if info.Mode().Perm() != 0o775 {
-			t.Fatalf("dir %s mode = %04o, want 0775", dir, info.Mode().Perm())
+		if info.Mode().Perm() != 0o755 {
+			t.Fatalf("dir %s mode = %04o, want 0755", dir, info.Mode().Perm())
 		}
 	}
 
-	// Hydrated regular files must be 0664, executables 0775, and explicitly read-only files 0444.
+	// Files get exactly the permissions the tree names; a mode without type bits is a regular file.
 	wantFileModes := map[string]os.FileMode{
-		"src/app.ts":      0o664,
+		"src/app.ts":      0o644,
 		"src/git-reg.txt": 0o664,
-		"bin/run.sh":      0o775,
+		"bin/run.sh":      0o755,
 		"bin/git-exec.sh": 0o775,
 		"readonly.txt":    0o444,
+		"private.txt":     0o600,
 	}
 	for rel, want := range wantFileModes {
 		info, err := os.Lstat(filepath.Join(ws, filepath.FromSlash(rel)))
@@ -859,21 +862,18 @@ func TestHydrateGroupWritablePermissionsAndCanonicalCommitModes(t *testing.T) {
 		}
 	}
 
-	// Unchanged commit immediately after hydrate must report 0 hashed / 0 changed files.
+	// Unchanged commit immediately after hydrate must report 0 hashed files; the legacy
+	// modes without type bits are rewritten with them.
 	cleanCommit, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws})
 	if err != nil {
 		t.Fatalf("clean Commit failed: %v", err)
 	}
-	if cleanCommit.ChangedFiles != 0 || cleanCommit.HashedFiles != 0 {
-		t.Fatalf("expected clean commit after hydrate, got %+v", cleanCommit)
+	if cleanCommit.HashedFiles != 0 {
+		t.Fatalf("expected no hashing after hydrate, got %+v", cleanCommit)
 	}
 
-	// Edit a 0664 file and a 0775 executable; committed tree must record canonical 0644 / 0755 modes.
-	if err := os.WriteFile(filepath.Join(ws, "src/app.ts"), []byte("export const a = 2;\n"), 0o664); err != nil {
-		t.Fatalf("edit app.ts: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(ws, "bin/run.sh"), []byte("#!/bin/sh\necho v2\n"), 0o775); err != nil {
-		t.Fatalf("edit run.sh: %v", err)
+	if err := os.Chmod(filepath.Join(ws, "src/app.ts"), 0o640); err != nil {
+		t.Fatalf("chmod app.ts: %v", err)
 	}
 	if _, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
 		t.Fatalf("edit Commit failed: %v", err)
@@ -882,10 +882,267 @@ func TestHydrateGroupWritablePermissionsAndCanonicalCommitModes(t *testing.T) {
 	for _, entry := range mock.lastCommitReq.Entries {
 		gotCommittedModes[entry.Path] = entry.Mode
 	}
-	if gotCommittedModes["src/app.ts"] != 0o644 {
-		t.Fatalf("committed src/app.ts mode = %04o, want canonical 0644", gotCommittedModes["src/app.ts"])
+	wantCommitted := map[string]uint32{
+		"src/app.ts":      0o100640,
+		"src/git-reg.txt": 0o100664,
+		"bin/run.sh":      0o100755,
+		"bin/git-exec.sh": 0o100775,
+		"readonly.txt":    0o100444,
+		"private.txt":     0o100600,
 	}
-	if gotCommittedModes["bin/run.sh"] != 0o755 {
-		t.Fatalf("committed bin/run.sh mode = %04o, want canonical 0755", gotCommittedModes["bin/run.sh"])
+	for rel, want := range wantCommitted {
+		if gotCommittedModes[rel] != want {
+			t.Fatalf("committed %s mode = %o, want %o", rel, gotCommittedModes[rel], want)
+		}
+	}
+}
+
+type treeNode struct {
+	kind   string
+	perm   os.FileMode
+	data   string
+	target string
+}
+
+// snapshotTree describes every path under dir except excluded dependency directories.
+func snapshotTree(t *testing.T, dir string) map[string]treeNode {
+	t.Helper()
+	out := make(map[string]treeNode)
+	err := filepath.WalkDir(dir, func(full string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, full)
+		if rel == "." {
+			return nil
+		}
+		if d.IsDir() && d.Name() == "node_modules" {
+			return filepath.SkipDir
+		}
+		info, err := os.Lstat(full)
+		if err != nil {
+			return err
+		}
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			target, err := os.Readlink(full)
+			if err != nil {
+				return err
+			}
+			out[filepath.ToSlash(rel)] = treeNode{kind: "link", target: target}
+		case info.IsDir():
+			out[filepath.ToSlash(rel)] = treeNode{kind: "dir", perm: info.Mode().Perm()}
+		default:
+			data, err := os.ReadFile(full)
+			if err != nil {
+				return err
+			}
+			out[filepath.ToSlash(rel)] = treeNode{kind: "file", perm: info.Mode().Perm(), data: string(data)}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("snapshot %s: %v", dir, err)
+	}
+	return out
+}
+
+func TestCommitThenHydrateRoundTripsModesLinksAndEmptyDirs(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+	prevUmask := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(prevUmask) })
+
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("outside the workspace"), 0o600); err != nil {
+		t.Fatalf("write outside: %v", err)
+	}
+
+	src := t.TempDir()
+	write := func(rel string, data string, perm os.FileMode) {
+		t.Helper()
+		full := filepath.Join(src, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.WriteFile(full, []byte(data), perm); err != nil {
+			t.Fatalf("write %s: %v", rel, err)
+		}
+		if err := os.Chmod(full, perm); err != nil {
+			t.Fatalf("chmod %s: %v", rel, err)
+		}
+	}
+	link := func(target, rel string) {
+		t.Helper()
+		if err := os.Symlink(target, filepath.Join(src, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("symlink %s: %v", rel, err)
+		}
+	}
+	mkdir := func(rel string, perm os.FileMode) {
+		t.Helper()
+		full := filepath.Join(src, filepath.FromSlash(rel))
+		if err := os.MkdirAll(full, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", rel, err)
+		}
+		if err := os.Chmod(full, perm); err != nil {
+			t.Fatalf("chmod %s: %v", rel, err)
+		}
+	}
+	write("README.md", "# hello\n", 0o644)
+	write("bin/run.sh", "#!/bin/sh\necho run\n", 0o755)
+	write("bin/shared.sh", "#!/bin/sh\necho shared\n", 0o775)
+	write("config/readonly.json", "{}\n", 0o444)
+	write("config/private.key", "key\n", 0o600)
+	write("same.txt", "# hello\n", 0o640)
+	link("README.md", "readme-link")
+	link("../config/private.key", "bin/key-link")
+	link(outside, "outside-link")
+	link("does/not/exist", "dangling")
+	link("bin", "bin-link")
+	mkdir("empty", 0o755)
+	mkdir("nested/empty/deep", 0o755)
+	mkdir("locked", 0o700)
+	write("locked/inside.txt", "inside\n", 0o644)
+	mkdir("shared-dir", 0o775)
+	write("shared-dir/a.txt", "a\n", 0o644)
+	mkdir("pkg", 0o755)
+	write("pkg/node_modules/dep/index.js", "module.exports = 1\n", 0o644)
+	want := snapshotTree(t, src)
+
+	s1 := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := s1.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: src}); err != nil {
+		t.Fatalf("Commit failed: %v", err)
+	}
+	modes := make(map[string]uint32)
+	for _, entry := range mock.lastCommitReq.Entries {
+		modes[entry.Path] = entry.Mode
+	}
+	for rel, mode := range map[string]uint32{
+		"readme-link":       scanner.ModeSymlink,
+		"empty":             scanner.ModeDir | 0o755,
+		"nested/empty/deep": scanner.ModeDir | 0o755,
+		"locked":            scanner.ModeDir | 0o700,
+		"shared-dir":        scanner.ModeDir | 0o775,
+		"pkg":               scanner.ModeDir | 0o755,
+		"bin/shared.sh":     scanner.ModeRegular | 0o775,
+	} {
+		if modes[rel] != mode {
+			t.Fatalf("committed %s mode = %o, want %o", rel, modes[rel], mode)
+		}
+	}
+	for _, implied := range []string{"nested", "nested/empty", "bin", "config"} {
+		if _, ok := modes[implied]; ok {
+			t.Fatalf("directory %s holds entries and must not be saved on its own", implied)
+		}
+	}
+	if blob := mock.blobs[scanner.SHA256Hex([]byte(outside))]; string(blob) != outside {
+		t.Fatalf("outside-link must be saved as its target, got %q", blob)
+	}
+
+	dst := t.TempDir()
+	s2 := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := s2.Hydrate(ctx, HydrateRequest{Ref: DefaultRef, TargetDir: dst}); err != nil {
+		t.Fatalf("Hydrate failed: %v", err)
+	}
+	got := snapshotTree(t, dst)
+	delete(want, "pkg/node_modules")
+	for rel, node := range want {
+		if got[rel] != node {
+			t.Fatalf("%s restored as %+v, want %+v", rel, got[rel], node)
+		}
+	}
+	for rel := range got {
+		if _, ok := want[rel]; !ok {
+			t.Fatalf("unexpected restored path %s", rel)
+		}
+	}
+
+	again, err := s2.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: dst})
+	if err != nil {
+		t.Fatalf("clean Commit failed: %v", err)
+	}
+	if again.ChangedFiles != 0 || again.DeletedFiles != 0 || again.HashedFiles != 0 {
+		t.Fatalf("expected a clean commit after hydrate, got %+v", again)
+	}
+
+	// Re-pointing a link and emptying a directory are changes.
+	if err := os.Remove(filepath.Join(dst, "readme-link")); err != nil {
+		t.Fatalf("remove link: %v", err)
+	}
+	if err := os.Symlink("same.txt", filepath.Join(dst, "readme-link")); err != nil {
+		t.Fatalf("relink: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dst, "shared-dir/a.txt")); err != nil {
+		t.Fatalf("remove a.txt: %v", err)
+	}
+	changed, err := s2.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: dst})
+	if err != nil {
+		t.Fatalf("change Commit failed: %v", err)
+	}
+	if changed.ChangedFiles != 1 || changed.DeletedFiles != 1 {
+		t.Fatalf("expected the link changed and a.txt deleted, got %+v", changed)
+	}
+}
+
+func TestHydrateRefusesEntriesBeneathLinksAndReplacesWhatIsInTheWay(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+	outsideDir := t.TempDir()
+
+	target := []byte(outsideDir)
+	mock.mu.Lock()
+	mock.blobs[scanner.SHA256Hex(target)] = target
+	mock.blobs[scanner.SHA256Hex([]byte("pwned"))] = []byte("pwned")
+	mock.refs[DefaultRef] = TreeManifest{Ref: DefaultRef, CommitID: "c-escape", Entries: []TreeEntry{
+		{Path: "escape", SHA256: scanner.SHA256Hex(target), Size: int64(len(target)), Mode: scanner.ModeSymlink},
+		{Path: "escape/pwned.txt", SHA256: scanner.SHA256Hex([]byte("pwned")), Size: 5, Mode: scanner.ModeRegular | 0o644},
+	}}
+	mock.mu.Unlock()
+
+	ws := t.TempDir()
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := s.Hydrate(ctx, HydrateRequest{Ref: DefaultRef, TargetDir: ws}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest for an entry beneath a link, got %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(outsideDir, "pwned.txt")); !os.IsNotExist(err) {
+		t.Fatalf("hydrate wrote through a link outside the workspace")
+	}
+
+	mock.mu.Lock()
+	mock.refs[DefaultRef] = TreeManifest{Ref: DefaultRef, CommitID: "c-kinds", Entries: []TreeEntry{
+		{Path: "was-dir", SHA256: scanner.SHA256Hex(target), Size: int64(len(target)), Mode: scanner.ModeSymlink},
+		{Path: "was-file", SHA256: scanner.EmptySHA256, Mode: scanner.ModeDir | 0o750},
+		{Path: "bad-mode", SHA256: scanner.EmptySHA256, Mode: 0o010644},
+	}}
+	mock.mu.Unlock()
+	if _, err := s.Hydrate(ctx, HydrateRequest{Ref: DefaultRef, TargetDir: ws}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest for a FIFO mode, got %v", err)
+	}
+
+	mock.mu.Lock()
+	manifest := mock.refs[DefaultRef]
+	manifest.Entries = manifest.Entries[:2]
+	mock.refs[DefaultRef] = manifest
+	mock.mu.Unlock()
+	if err := os.MkdirAll(filepath.Join(ws, "was-dir/sub"), 0o755); err != nil {
+		t.Fatalf("mkdir was-dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "was-dir/sub/node_modules"), []byte("x"), 0o644); err != nil {
+		t.Fatalf("write was-dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "was-file"), []byte("file"), 0o644); err != nil {
+		t.Fatalf("write was-file: %v", err)
+	}
+	if _, err := s.Hydrate(ctx, HydrateRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+		t.Fatalf("Hydrate failed: %v", err)
+	}
+	if got, err := os.Readlink(filepath.Join(ws, "was-dir")); err != nil || got != outsideDir {
+		t.Fatalf("was-dir = %q (err=%v), want a link to %q", got, err, outsideDir)
+	}
+	if info, err := os.Lstat(filepath.Join(ws, "was-file")); err != nil || !info.IsDir() || info.Mode().Perm() != 0o750 {
+		t.Fatalf("was-file = %v (err=%v), want a 0750 directory", info, err)
+	}
+	if entries, _ := os.ReadDir(outsideDir); len(entries) != 0 {
+		t.Fatalf("hydrate touched the link's target: %v", entries)
 	}
 }

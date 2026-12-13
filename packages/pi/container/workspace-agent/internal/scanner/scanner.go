@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -23,7 +24,27 @@ import (
 )
 
 // IndexSchemaVersion is bumped whenever the on-disk index JSON layout changes incompatibly.
-const IndexSchemaVersion = 1
+const IndexSchemaVersion = 2
+
+// Tree entry modes follow git's: the type bits say whether an entry is a regular file, a symbolic
+// link or a directory, and the low bits hold its permissions.
+const (
+	// ModeTypeMask selects the type bits of a tree entry mode.
+	ModeTypeMask uint32 = 0o170000
+	// ModeRegular marks a regular file. A mode without type bits is also a regular file.
+	ModeRegular uint32 = 0o100000
+	// ModeSymlink marks a symbolic link; its blob is the link's target.
+	ModeSymlink uint32 = 0o120000
+	// ModeDir marks a directory saved on its own: an empty one, or one whose permissions differ
+	// from DefaultDirPerm. Its blob is empty.
+	ModeDir uint32 = 0o040000
+	// DefaultDirPerm is the permission of a directory the tree does not name.
+	DefaultDirPerm fs.FileMode = 0o755
+	// MaxSymlinkTarget bounds the length of a saved symbolic link's target.
+	MaxSymlinkTarget = 4096
+	// EmptySHA256 is the SHA-256 of no bytes, the blob of every directory entry.
+	EmptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+)
 
 const defaultHashBufferSize = 32 * 1024
 
@@ -41,23 +62,47 @@ func DefaultExcludedDirs() []string {
 	}
 }
 
-// CanonicalFileMode normalizes on-disk regular-file permissions to canonical repo
-// modes (0644 regular, 0755 owner-executable) so group-writable workspace modes
-// (0664 / 0775) shared between UID 1001 and UID 1002 do not leak into commits.
-func CanonicalFileMode(mode fs.FileMode) uint32 {
-	if mode.Perm()&0o100 != 0 {
-		return 0o755
-	}
-	return 0o644
+// FileMode is the tree mode of a regular file with the given on-disk mode: its exact permissions.
+func FileMode(mode fs.FileMode) uint32 {
+	return ModeRegular | uint32(mode.Perm())
 }
 
-// IndexEntry records stat metadata and content hash for a single tracked regular file.
+// EntryType returns the type bits of a tree entry mode, reading a mode without them as a regular file.
+func EntryType(mode uint32) uint32 {
+	if kind := mode & ModeTypeMask; kind != 0 {
+		return kind
+	}
+	return ModeRegular
+}
+
+// SHA256Hex returns the lowercase hex SHA-256 of data.
+func SHA256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// IndexEntry records stat metadata and content hash for a single tracked file, symbolic link or
+// directory. A symbolic link's content is its target; a directory's is empty.
 type IndexEntry struct {
 	Path        string `json:"path"`
 	Size        int64  `json:"size"`
 	MtimeUnixNs int64  `json:"mtime_ns"`
 	Mode        uint32 `json:"mode"`
 	SHA256      string `json:"sha256"`
+	LinkTarget  string `json:"link_target,omitempty"`
+}
+
+// Content returns the bytes a symbolic link or directory entry stores, and false for a regular file,
+// whose bytes are on disk.
+func (e IndexEntry) Content() ([]byte, bool) {
+	switch EntryType(e.Mode) {
+	case ModeSymlink:
+		return []byte(e.LinkTarget), true
+	case ModeDir:
+		return nil, true
+	default:
+		return nil, false
+	}
 }
 
 // Index stores the cached metadata of tracked workspace files keyed by slash-separated relative path.
@@ -141,9 +186,10 @@ type hashOutcome struct {
 
 // Scan walks rootDir, compares regular files against prev using mtime+size+mode,
 // streams SHA-256 ONLY for dirty candidates, and reports additions, modifications, and deletions.
-// Non-regular files (symlinks, FIFOs, Unix sockets, device nodes) are skipped so an unprivileged
-// workspace process cannot trick the workspace agent into reading files outside rootDir or
-// hanging on a named pipe.
+// Symbolic links are recorded with their targets and never followed. Directories are recorded
+// when they hold nothing else that is recorded or when their permissions are not DefaultDirPerm.
+// FIFOs, Unix sockets and device nodes are skipped, so an unprivileged workspace process cannot
+// trick the workspace agent into reading files outside rootDir or hanging on a named pipe.
 func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*ScanResult, error) {
 	start := time.Now()
 	if rootDir == "" {
@@ -184,6 +230,25 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 
 	var dirty []dirtyCandidate
 	skippedDirs := 0
+	var linkChanged []IndexEntry
+	// Directories, and those holding something that is recorded and so recreates them.
+	dirs := make(map[string]fs.FileMode)
+	held := make(map[string]struct{})
+	markHeld := func(rel string) {
+		for parent := path.Dir(rel); parent != "." && parent != "/"; parent = path.Dir(parent) {
+			if _, done := held[parent]; done {
+				return
+			}
+			held[parent] = struct{}{}
+		}
+	}
+	keep := func(entry IndexEntry) {
+		nextIndex.Entries[entry.Path] = entry
+		prevEntry, hadPrev := prevEntries[entry.Path]
+		if !hadPrev || prevEntry.SHA256 != entry.SHA256 || prevEntry.Mode != entry.Mode {
+			linkChanged = append(linkChanged, entry)
+		}
+	}
 
 	walkErr := safefs.WalkDir(root, ".", func(relSlash string, d fs.DirEntry, err error) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -204,10 +269,42 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 				skippedDirs++
 				return fs.SkipDir
 			}
+			info, err := d.Info()
+			if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
+				return err
+			}
+			dirs[relSlash] = info.Mode().Perm()
+			markHeld(relSlash)
 			return nil
 		}
 
-		// Strictly track regular files only: never follow symlinks or open FIFOs/sockets/devices.
+		// A symbolic link is saved as its target and never followed.
+		if d.Type()&fs.ModeSymlink != 0 {
+			target, err := root.Readlink(relSlash)
+			if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
+				return err
+			}
+			if len(target) > MaxSymlinkTarget {
+				return fmt.Errorf("scanner: symlink %q target is over %d bytes", relSlash, MaxSymlinkTarget)
+			}
+			keep(IndexEntry{
+				Path:       relSlash,
+				Size:       int64(len(target)),
+				Mode:       ModeSymlink,
+				SHA256:     SHA256Hex([]byte(target)),
+				LinkTarget: target,
+			})
+			markHeld(relSlash)
+			return nil
+		}
+
+		// Never open FIFOs, sockets or devices.
 		if !d.Type().IsRegular() {
 			return nil
 		}
@@ -223,9 +320,10 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 			return nil
 		}
 
+		markHeld(relSlash)
 		size := info.Size()
 		mtimeNs := info.ModTime().UnixNano()
-		mode := CanonicalFileMode(info.Mode())
+		mode := FileMode(info.Mode())
 
 		prevEntry, hadPrev := prevEntries[relSlash]
 		if hadPrev &&
@@ -313,6 +411,14 @@ func Scan(ctx context.Context, rootDir string, prev *Index, opts Options) (*Scan
 		}
 	}
 
+	for rel, perm := range dirs {
+		if _, holds := held[rel]; holds && perm == DefaultDirPerm {
+			continue
+		}
+		keep(IndexEntry{Path: rel, Mode: ModeDir | uint32(perm), SHA256: EmptySHA256})
+	}
+	changed = append(changed, linkChanged...)
+
 	var deleted []string
 	for prevPath := range prevEntries {
 		if _, exists := nextIndex.Entries[prevPath]; !exists {
@@ -355,7 +461,7 @@ func hashCandidate(root *os.Root, cand dirtyCandidate, buf []byte) hashOutcome {
 	}
 
 	digest := hex.EncodeToString(h.Sum(nil))
-	mode := CanonicalFileMode(finfo.Mode())
+	mode := FileMode(finfo.Mode())
 	entry := IndexEntry{
 		Path:        cand.relPath,
 		Size:        n,

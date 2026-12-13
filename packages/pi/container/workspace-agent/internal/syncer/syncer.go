@@ -42,7 +42,7 @@ const (
 	// to at most 6 in-flight requests per invocation.
 	MaxConcurrency = 6
 
-	stateSchemaVersion = 1
+	stateSchemaVersion = 2
 	streamBufSize      = 32 * 1024
 )
 
@@ -74,7 +74,9 @@ func (e *UpstreamError) Unwrap() error {
 	return ErrUpstream
 }
 
-// TreeEntry describes one regular file in a RepoLineageDO tree manifest.
+// TreeEntry describes one entry in a RepoLineageDO tree manifest: a regular file, a symbolic link
+// whose blob is its target, or a directory whose blob is empty. Mode follows scanner.ModeRegular,
+// scanner.ModeSymlink and scanner.ModeDir.
 type TreeEntry struct {
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256"`
@@ -250,6 +252,19 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 		if _, dup := wanted[cleanPath]; dup {
 			return nil, fmt.Errorf("%w: duplicate manifest path %q", ErrInvalidRequest, cleanPath)
 		}
+		switch scanner.EntryType(entry.Mode) {
+		case scanner.ModeRegular:
+		case scanner.ModeSymlink:
+			if entry.Size < 1 || entry.Size > scanner.MaxSymlinkTarget {
+				return nil, fmt.Errorf("%w: symlink %q has target size %d", ErrInvalidRequest, cleanPath, entry.Size)
+			}
+		case scanner.ModeDir:
+			if entry.Size != 0 {
+				return nil, fmt.Errorf("%w: directory %q has size %d", ErrInvalidRequest, cleanPath, entry.Size)
+			}
+		default:
+			return nil, fmt.Errorf("%w: entry %q has unsupported mode %o", ErrInvalidRequest, cleanPath, entry.Mode)
+		}
 		norm := TreeEntry{
 			Path:   cleanPath,
 			SHA256: sha,
@@ -258,6 +273,14 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 		}
 		wanted[cleanPath] = norm
 		validatedEntries = append(validatedEntries, norm)
+	}
+	// Nothing may sit beneath a file or a symbolic link: writing it would follow the link.
+	for _, entry := range validatedEntries {
+		for parent := path.Dir(entry.Path); parent != "."; parent = path.Dir(parent) {
+			if above, ok := wanted[parent]; ok && scanner.EntryType(above.Mode) != scanner.ModeDir {
+				return nil, fmt.Errorf("%w: entry %q is beneath non-directory %q", ErrInvalidRequest, entry.Path, parent)
+			}
+		}
 	}
 
 	if err := os.MkdirAll(absTarget, 0o775); err != nil {
@@ -278,12 +301,29 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 	var indexMu sync.Mutex
 
 	var toDownload []TreeEntry
+	var dirEntries []TreeEntry
+	var linkEntries []TreeEntry
+	linkTargets := make(map[string]string)
 	skippedFiles := 0
 
 	// Check local disk first: skip files whose local size + sha256 already match target tree.
 	for _, entry := range validatedEntries {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
+		}
+		switch scanner.EntryType(entry.Mode) {
+		case scanner.ModeDir:
+			dirEntries = append(dirEntries, entry)
+			continue
+		case scanner.ModeSymlink:
+			linkEntries = append(linkEntries, entry)
+			if target, err := root.Readlink(entry.Path); err == nil && scanner.SHA256Hex([]byte(target)) == entry.SHA256 {
+				skippedFiles++
+				linkTargets[entry.Path] = target
+				continue
+			}
+			toDownload = append(toDownload, entry)
+			continue
 		}
 		matched, idxEntry, err := matchLocalFile(root, entry)
 		if err != nil {
@@ -297,7 +337,12 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 		toDownload = append(toDownload, entry)
 	}
 
-	// Ensure all required parent directories exist safely before parallel downloads begin.
+	// Ensure every directory the tree names, and every parent, exists safely before parallel downloads begin.
+	for _, entry := range dirEntries {
+		if err := ensureDirInRoot(root, entry.Path); err != nil {
+			return nil, err
+		}
+	}
 	for _, entry := range toDownload {
 		parent := path.Dir(entry.Path)
 		if parent != "." && parent != "" {
@@ -338,6 +383,22 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 					if dlCtx.Err() != nil {
 						return
 					}
+					if scanner.EntryType(entry.Mode) == scanner.ModeSymlink {
+						target, err := s.downloadLinkTarget(dlCtx, baseURL, entry)
+						if err != nil {
+							errOnce.Do(func() {
+								firstErr = err
+								cancel()
+							})
+							return
+						}
+						bytesDownloaded.Add(entry.Size)
+						downloadedFiles.Add(1)
+						indexMu.Lock()
+						linkTargets[entry.Path] = target
+						indexMu.Unlock()
+						continue
+					}
 					idxEntry, written, err := s.downloadAndWriteBlob(dlCtx, baseURL, root, entry, buf)
 					if err != nil {
 						errOnce.Do(func() {
@@ -368,6 +429,34 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 	removedFiles, err := removeStaleFiles(ctx, root, wanted, excludedList)
 	if err != nil {
 		return nil, err
+	}
+
+	// Links are made once every file is in place, so no write can pass through one.
+	for _, entry := range linkEntries {
+		target := linkTargets[entry.Path]
+		if err := placeSymlink(root, entry.Path, target); err != nil {
+			return nil, err
+		}
+		nextIndex.Entries[entry.Path] = scanner.IndexEntry{
+			Path:       entry.Path,
+			Size:       entry.Size,
+			Mode:       scanner.ModeSymlink,
+			SHA256:     entry.SHA256,
+			LinkTarget: target,
+		}
+	}
+	// Directory permissions are set last, deepest first, so a read-only directory is filled before it closes.
+	sort.Slice(dirEntries, func(i, j int) bool { return dirEntries[i].Path > dirEntries[j].Path })
+	for _, entry := range dirEntries {
+		perm := fs.FileMode(entry.Mode & 0o777)
+		if err := safefs.ChmodDir(root, entry.Path, perm); err != nil {
+			return nil, fmt.Errorf("syncer: chmod dir %q: %w", entry.Path, err)
+		}
+		nextIndex.Entries[entry.Path] = scanner.IndexEntry{
+			Path:   entry.Path,
+			Mode:   scanner.ModeDir | uint32(perm),
+			SHA256: entry.SHA256,
+		}
 	}
 
 	resolvedRef := manifest.Ref
@@ -689,9 +778,70 @@ func (s *Syncer) downloadAndWriteBlob(
 		Path:        entry.Path,
 		Size:        written,
 		MtimeUnixNs: info.ModTime().UnixNano(),
-		Mode:        scanner.CanonicalFileMode(info.Mode()),
+		Mode:        scanner.FileMode(info.Mode()),
 		SHA256:      entry.SHA256,
 	}, written, nil
+}
+
+// downloadLinkTarget fetches and verifies a symbolic link's target.
+func (s *Syncer) downloadLinkTarget(ctx context.Context, baseURL *url.URL, entry TreeEntry) (string, error) {
+	u := baseURL.JoinPath("blobs", entry.SHA256)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", fmt.Errorf("syncer: build blob GET for %q: %w", entry.Path, err)
+	}
+	resp, err := s.client.Do(httpReq)
+	if err != nil {
+		return "", fmt.Errorf("syncer: download link %q: %w", entry.Path, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", readUpstreamError(http.MethodGet, "/blobs/"+entry.SHA256, resp)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, scanner.MaxSymlinkTarget+1))
+	if err != nil {
+		return "", fmt.Errorf("syncer: read link %q: %w", entry.Path, err)
+	}
+	if got := scanner.SHA256Hex(data); got != entry.SHA256 || int64(len(data)) != entry.Size {
+		return "", fmt.Errorf("%w: link %q expected %s got %s", ErrDigestMismatch, entry.Path, entry.SHA256, got)
+	}
+	target := string(data)
+	if strings.ContainsRune(target, 0) {
+		return "", fmt.Errorf("%w: link %q target holds a NUL byte", ErrInvalidRequest, entry.Path)
+	}
+	return target, nil
+}
+
+// placeSymlink makes relPath a symbolic link to target, replacing whatever is there.
+func placeSymlink(root *os.Root, relPath, target string) error {
+	if existing, err := root.Lstat(relPath); err == nil {
+		switch {
+		case existing.Mode()&os.ModeSymlink != 0:
+			if current, err := root.Readlink(relPath); err == nil && current == target {
+				return nil
+			}
+			if err := root.Remove(relPath); err != nil {
+				return fmt.Errorf("syncer: remove link %q: %w", relPath, err)
+			}
+		case existing.IsDir():
+			if err := removeSubtreeInRoot(root, relPath); err != nil {
+				return err
+			}
+		default:
+			if err := root.Remove(relPath); err != nil {
+				return fmt.Errorf("syncer: remove %q for link: %w", relPath, err)
+			}
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("syncer: lstat %q: %w", relPath, err)
+	}
+	if err := verifyNoSymlinkParents(root, relPath); err != nil {
+		return err
+	}
+	if err := root.Symlink(target, relPath); err != nil {
+		return fmt.Errorf("syncer: symlink %q: %w", relPath, err)
+	}
+	return nil
 }
 
 type checkBlobsRequest struct {
@@ -810,6 +960,9 @@ func (s *Syncer) uploadSingleBlob(
 	root *os.Root,
 	entry scanner.IndexEntry,
 ) (bool, error) {
+	if content, ok := entry.Content(); ok {
+		return s.putBlob(ctx, baseURL, entry, bytes.NewReader(content), int64(len(content)))
+	}
 	// Open via safefs.OpenRegularNoBlock so symlinks cannot be read and FIFOs
 	// swapped in between Lstat and Open never block while holding server locks.
 	f, finfo, err := safefs.OpenRegularNoBlock(root, entry.Path)
@@ -820,17 +973,25 @@ func (s *Syncer) uploadSingleBlob(
 		return false, fmt.Errorf("syncer: open %q for upload: %w", entry.Path, err)
 	}
 	defer f.Close()
+	return s.putBlob(ctx, baseURL, entry, f, finfo.Size())
+}
 
+func (s *Syncer) putBlob(
+	ctx context.Context,
+	baseURL *url.URL,
+	entry scanner.IndexEntry,
+	body io.Reader,
+	size int64,
+) (bool, error) {
 	u := baseURL.JoinPath("blobs", entry.SHA256)
-	var bodyReader io.Reader = f
-	if finfo.Size() == 0 {
-		bodyReader = http.NoBody
+	if size == 0 {
+		body = http.NoBody
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), bodyReader)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), body)
 	if err != nil {
 		return false, fmt.Errorf("syncer: build blob PUT for %q: %w", entry.Path, err)
 	}
-	httpReq.ContentLength = finfo.Size()
+	httpReq.ContentLength = size
 	httpReq.Header.Set("Content-Type", "application/octet-stream")
 	httpReq.Header.Set("X-Checkfu-Blob-SHA256", entry.SHA256)
 
@@ -940,11 +1101,9 @@ func matchLocalFile(root *os.Root, entry TreeEntry) (bool, scanner.IndexEntry, e
 			}
 			if err := f.Chmod(wantMode); err != nil {
 				if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EPERM) {
-					if scanner.CanonicalFileMode(finfo.Mode()) != scanner.CanonicalFileMode(wantMode) {
-						// Owned by another UID (e.g. agent UID 1001) with a different executable bit;
-						// re-materialize via atomic rename so the manifest mode takes effect.
-						return false, scanner.IndexEntry{}, nil
-					}
+					// Owned by another UID (e.g. agent UID 1001); re-materialize via atomic
+					// rename so the manifest mode takes effect.
+					return false, scanner.IndexEntry{}, nil
 				} else {
 					return false, scanner.IndexEntry{}, fmt.Errorf("syncer: chmod matched file %q: %w", entry.Path, err)
 				}
@@ -958,7 +1117,7 @@ func matchLocalFile(root *os.Root, entry TreeEntry) (bool, scanner.IndexEntry, e
 		Path:        entry.Path,
 		Size:        entry.Size,
 		MtimeUnixNs: finfo.ModTime().UnixNano(),
-		Mode:        scanner.CanonicalFileMode(finfo.Mode()),
+		Mode:        scanner.FileMode(finfo.Mode()),
 		SHA256:      entry.SHA256,
 	}, nil
 }
@@ -997,7 +1156,9 @@ func removeStaleFiles(
 			if _, skip := excluded[d.Name()]; skip {
 				return fs.SkipDir
 			}
-			dirs = append(dirs, relSlash)
+			if _, keep := wanted[relSlash]; !keep {
+				dirs = append(dirs, relSlash)
+			}
 			return nil
 		}
 
@@ -1047,11 +1208,11 @@ func ensureDirInRoot(root *os.Root, relDir string) error {
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("syncer: lstat dir %q: %w", cur, err)
 		}
-		if err := root.Mkdir(cur, 0o775); err != nil {
+		if err := root.Mkdir(cur, scanner.DefaultDirPerm); err != nil {
 			if !errors.Is(err, fs.ErrExist) {
 				return fmt.Errorf("syncer: mkdir %q: %w", cur, err)
 			}
-		} else if err := safefs.ChmodDir(root, cur, 0o775); err != nil {
+		} else if err := safefs.ChmodDir(root, cur, scanner.DefaultDirPerm); err != nil {
 			return fmt.Errorf("syncer: chmod dir %q: %w", cur, err)
 		}
 	}
@@ -1255,16 +1416,13 @@ func validateSHA256(raw string) (string, error) {
 	return s, nil
 }
 
+// normalizeFileMode returns a regular file's exact permissions, without setuid, setgid or sticky
+// bits. The host hands restored files to the agent's UID, so they need no group write.
 func normalizeFileMode(raw uint32) fs.FileMode {
-	if raw == 0 {
-		return 0o664
+	if raw&0o777 == 0 {
+		return 0o644
 	}
-	// Strip file-type and setuid/setgid/sticky bits; keep standard rwx bits only.
-	mode := fs.FileMode(raw & 0o777)
-	// Mirror owner rwx bits to group so UID 1001 (agent, GID 1001) shares read/write/exec
-	// access with UID 1002 (workspace-agent) while preserving explicitly read-only modes (e.g. 0444).
-	mode |= (mode & 0o700) >> 3
-	return mode
+	return fs.FileMode(raw & 0o777)
 }
 
 func readUpstreamError(method, endpointPath string, resp *http.Response) error {

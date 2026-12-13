@@ -1190,13 +1190,17 @@ describe("workspace machine", () => {
 		expect(await machine.sleep()).toBe(true)
 		expect(calls.slice(-2)).toEqual(["/commit workspace sleep", "/dep-cache/save"])
 
-		// The next machine starts from the agent's commit.
+		// The next machine starts from the agent's commit, and its files go to the agent's user.
 		calls.length = 0
+		state.commands.length = 0
 		expect(await ran(again())).toEqual({
 			content: [{ type: "text", text: "built" }],
 			isError: false,
 		})
 		expect(calls).toEqual(["/hydrate", "/dep-cache/restore", "/commit workspace command"])
+		expect(state.commands[0]?.slice(0, 2)).toEqual(["bash", "-c"])
+		expect(state.commands[0]?.[2]).toContain("chown -hR agent:agent")
+		expect(state.commands[0]?.slice(3)).toEqual(["bash", "/workspace"])
 
 		// A workspace the agent cannot commit is saved as an archive, and the next machine starts from it.
 		const archived = again()
