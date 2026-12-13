@@ -50,6 +50,10 @@ export default SessionHostWorker.make(
 				...unusedPiHarnessRoutes,
 				putSecret: (vaultId, credentialId, secret, mode) =>
 					Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
+				putOAuthSecret: (vaultId, credentialId, auth, grant, mode) =>
+					Effect.orDie(connection(vaultId).putOAuthSecret(credentialId, auth, grant, mode)),
+				oauthSummary: (vaultId, credentialId) =>
+					Effect.orDie(connection(vaultId).oauthSummary(credentialId)),
 				apiCall: (vaultId, ...args) => Effect.orDie(connection(vaultId).apiCall(...args)),
 				apiCallWithFixedHeaders: (vaultId, ...args) =>
 					Effect.orDie(connection(vaultId).apiCallWithFixedHeaders(...args)),
