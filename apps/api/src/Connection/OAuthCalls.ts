@@ -21,6 +21,8 @@ export const ApiAuthorization = Schema.Struct({
 	),
 	scope: Text,
 	params: Schema.Record(Schema.String, Text),
+	scope_separator: Schema.optionalKey(Schema.Literal(",")),
+	refresh_redirect: Schema.optionalKey(Schema.Literal(true)),
 })
 export type ApiAuthorization = typeof ApiAuthorization.Type
 export const OAuthConnectionStart = Schema.Struct({

@@ -29,7 +29,6 @@ export const apiSignIn = (
 				candidate.ready &&
 				candidate.send.headers === undefined &&
 				(candidate.scopeSeparator === " " || candidate.scopeSeparator === ",") &&
-				candidate.refresh?.includeRedirectUri !== true &&
 				(candidate.refresh?.url === undefined || candidate.refresh.url === candidate.tokenUrl),
 		)
 		if (option === undefined || !option.ready) {
@@ -54,6 +53,8 @@ export const apiSignIn = (
 				client_auth: option.clientAuth,
 				scope: oauthScopes(option.scopes.join(" ")).join(" "),
 				params: option.authorizationParams,
+				...(option.scopeSeparator === "," ? { scope_separator: "," as const } : {}),
+				...(option.refresh?.includeRedirectUri === true ? { refresh_redirect: true as const } : {}),
 			},
 			scopes: option.scopes,
 			separator: option.scopeSeparator,

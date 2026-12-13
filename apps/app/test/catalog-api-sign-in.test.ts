@@ -16,7 +16,7 @@ it("offers sign-in only for catalog OAuth options the host can complete", () => 
 		ready: true,
 		authorizationUrl: "https://github.com/login/oauth/authorize",
 	})
-	expect(signInOption("slack", {})).toBeUndefined()
+	expect(signInOption("slack", {})).toMatchObject({ ready: true, scopeSeparator: "," })
 	expect(signInOption("zendesk", {})).toBeUndefined()
 	expect(signInOption("zendesk", { subdomain: "acme" })).toMatchObject({ ready: true })
 	expect(signInOption("no-such-service", {})).toBeUndefined()

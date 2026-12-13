@@ -54,6 +54,8 @@ export const OAuthRefreshSettings = Schema.Struct({
 	token_endpoint_auth: Schema.Literals(["none", "client_secret_basic", "client_secret_post"]),
 	scope: Schema.NullOr(Schema.String),
 	resource: Schema.NullOr(Schema.String),
+	// The authorization callback, kept only for services that want it repeated on refresh.
+	redirect_uri: Schema.optionalKey(Schema.String),
 })
 export type OAuthRefreshSettings = typeof OAuthRefreshSettings.Type
 

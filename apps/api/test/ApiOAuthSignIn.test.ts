@@ -1,4 +1,6 @@
 import github from "@checkfu/integrations/services/github"
+import gitlab from "@checkfu/integrations/services/gitlab"
+import slack from "@checkfu/integrations/services/slack"
 import { fakeService } from "@checkfu/integrations/testing"
 import { afterEach, describe, expect, it } from "vitest"
 import { apiSignIn } from "../src/Connection/ApiOAuthSignIn.ts"
@@ -17,7 +19,7 @@ import {
 
 const CLIENT = { clientId: "Iv1.fixture", clientSecret: "client-secret-private" }
 const credential = "github"
-const signIn = apiSignIn("github", {})
+const services = { github, gitlab, slack }
 const closing: Array<() => void> = []
 afterEach(() => {
 	for (const close of closing.splice(0)) {
@@ -25,9 +27,10 @@ afterEach(() => {
 	}
 })
 
-const fixture = () => {
+const fixture = (id: keyof typeof services = "github") => {
+	const signIn = apiSignIn(id, {})
 	if (signIn === null) {
-		throw new Error("GitHub has no API sign-in.")
+		throw new Error("The service has no API sign-in.")
 	}
 	const db = makeCustodyDatabase()
 	closing.push(db.close)
@@ -54,11 +57,15 @@ const fixture = () => {
 	const now = () => clock
 	const grants = makeOAuthGrantStore(db.sql, custody, encryption)
 	const attempts = makeOAuthAuthorizations(db.sql, grants, now, encryption)
-	const service = fakeService(github, { credentials: {}, oauth: { app: CLIENT } })
+	const service = fakeService(services[id], { credentials: {}, oauth: { app: CLIENT } })
 	const sent: Array<string> = []
+	const forms: Array<URLSearchParams> = []
 	const fetch: typeof globalThis.fetch = async (input, init) => {
 		const request = new Request(input, init)
 		sent.push(request.url)
+		if (request.url === signIn.api.token_endpoint) {
+			forms.push(new URLSearchParams(await request.clone().text()))
+		}
 		return service(request)
 	}
 	const options = {
@@ -95,6 +102,7 @@ const fixture = () => {
 		custody,
 		fetch,
 		sent,
+		forms,
 		request,
 		tick: (ms: number) => {
 			clock += ms
@@ -104,7 +112,7 @@ const fixture = () => {
 
 describe("API sign-in for a catalog service", () => {
 	it("builds a prefix-scoped bearer credential and the service's OAuth endpoints from the catalog", () => {
-		expect(signIn).toEqual({
+		expect(apiSignIn("github", {})).toEqual({
 			name: "GitHub",
 			auth: {
 				type: "static_secret",
@@ -123,10 +131,10 @@ describe("API sign-in for a catalog service", () => {
 			lifetime: null,
 		})
 		expect(apiSignIn("no-such-service", {})).toBeNull()
-		expect(apiSignIn("gitlab", {})).toBeNull()
-		const slack = apiSignIn("slack", {})
-		expect(slack).toMatchObject({ separator: "," })
-		const url = connectAuthorizationUrl(slack!, {
+		expect(apiSignIn("gitlab", {})).toMatchObject({ api: { refresh_redirect: true } })
+		const commas = apiSignIn("slack", {})
+		expect(commas).toMatchObject({ separator: ",", api: { scope_separator: "," } })
+		const url = connectAuthorizationUrl(commas!, {
 			client_id: "client",
 			scopes: ["chat:write", "channels:read"],
 			redirect_uri: "https://api.example/connect/callback/key",
@@ -196,6 +204,64 @@ describe("API sign-in for a catalog service", () => {
 			grant: { access_token: "access_fixture_2", refresh_token: "refresh_fixture_2" },
 		})
 		expect(f.service.calls).toHaveLength(2)
+		expect(f.forms.map((form) => form.get("grant_type"))).toEqual([
+			"authorization_code",
+			"refresh_token",
+		])
+		expect(f.forms[1]?.has("redirect_uri")).toBe(false)
+	})
+
+	const connect = async (f: ReturnType<typeof fixture>) => {
+		const started = await f.owner.begin(f.request)
+		const authorization = new URL(started.type === "redirect" ? started.url : "")
+		const redirect = authorization.searchParams.get("redirect_uri") ?? ""
+		const { code } = f.service.authorize("app", authorization.searchParams)
+		expect(
+			await f.owner.stage("attempt", f.request.nonce, f.request.state, code, undefined, redirect),
+		).toBe(true)
+		expect(await f.owner.confirm("attempt", f.request.nonce, f.request.browser)).toEqual({
+			type: "connected",
+		})
+		return { authorization, redirect }
+	}
+	const refresh = async (f: ReturnType<typeof fixture>) => {
+		f.tick(3 * 3600 * 1000)
+		expect(
+			await f.credentials.resolve(credential, f.request.auth.scope.targets[0] ?? ""),
+		).toMatchObject({ held: { token: "access_fixture_2" } })
+		expect(f.grants.read(credential)).toMatchObject({
+			grant: { access_token: "access_fixture_2", refresh_token: "refresh_fixture_2" },
+		})
+		const form = f.forms[1]
+		expect(form?.get("grant_type")).toBe("refresh_token")
+		expect(form?.get("refresh_token")).toBe("refresh_fixture_1")
+		return form
+	}
+
+	it("repeats the authorization callback on refresh for a service that requires it", async () => {
+		const f = fixture("gitlab")
+		const { redirect } = await connect(f)
+		expect(f.grants.read(credential)).toMatchObject({
+			grant: { profile: { refresh_redirect_uri: redirect } },
+		})
+		const form = await refresh(f)
+		expect(form?.get("redirect_uri")).toBe(redirect)
+		expect(form?.get("scope")).toBe("api")
+	})
+
+	it("signs in to a service that separates scopes with commas", async () => {
+		const f = fixture("slack")
+		const scopes = f.request.api.scope.split(" ")
+		expect(scopes.length).toBeGreaterThan(1)
+		const { authorization } = await connect(f)
+		expect(authorization.searchParams.get("scope")).toBe(scopes.join(","))
+		expect(f.grants.read(credential)).toMatchObject({
+			grant: { scope: scopes.join(" "), profile: { scope_separator: "," } },
+		})
+		const form = await refresh(f)
+		expect(form?.get("scope")).toBe(scopes.join(","))
+		expect(form?.has("redirect_uri")).toBe(false)
+		expect(f.grants.read(credential)).toMatchObject({ grant: { scope: scopes.join(" ") } })
 	})
 
 	it("asks for the user's client with the callback to register, and refuses an MCP binding", async () => {

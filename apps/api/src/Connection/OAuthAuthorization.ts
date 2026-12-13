@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema"
 import type { OAuthClientInformationMixed } from "@modelcontextprotocol/client"
 import {
 	acceptJson,
+	grantedScopes,
 	issuerKey,
 	oauthEndpoint,
 	oauthFetch,
@@ -234,6 +235,10 @@ export const prepareApiAuthorization = async (settings: {
 			client_id: settings.client.id,
 			client_secret: clientAuth === "none" ? null : settings.client.secret,
 			client_auth: clientAuth,
+			...(settings.api.scope_separator === undefined
+				? {}
+				: { scope_separator: settings.api.scope_separator }),
+			...(settings.api.refresh_redirect === true ? { refresh_redirect_uri: redirect } : {}),
 		},
 		scope: oauthScopes(settings.api.scope).join(" "),
 		issParameterSupported: false,
@@ -264,6 +269,13 @@ export const startOAuthAuthorization = async (
 		prepared.profile.issuer,
 		prepared.profile.authorization_endpoint,
 	)
+	const scope = start.authorizationUrl.searchParams.get("scope")
+	if (scope !== null && prepared.profile.scope_separator !== undefined) {
+		start.authorizationUrl.searchParams.set(
+			"scope",
+			oauthScopes(scope).join(prepared.profile.scope_separator),
+		)
+	}
 	for (const [key, value] of Object.entries({ ...params, ...options })) {
 		if (!start.authorizationUrl.searchParams.has(key)) {
 			start.authorizationUrl.searchParams.set(key, value)
@@ -321,7 +333,7 @@ export const exchangeOAuthCode = async (
 			return send(input, acceptJson(init))
 		},
 	})
-	const granted = oauthScopes(tokens.scope ?? prepared.scope)
+	const granted = grantedScopes(tokens.scope ?? prepared.scope, prepared.profile)
 	const approved = new Set(oauthScopes(prepared.scope))
 	if (
 		tokens.token_type.toLowerCase() !== "bearer" ||

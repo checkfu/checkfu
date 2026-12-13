@@ -110,6 +110,7 @@ describe("OAuth tokens supplied through the vault API", () => {
 		expect(form.get("client_secret")).toBe(CLIENT_SECRET)
 		expect(form.has("resource")).toBe(false)
 		expect(form.has("scope")).toBe(false)
+		expect(form.has("redirect_uri")).toBe(false)
 		expect(upstream.authorizations.length).toBeGreaterThan(0)
 		expect(upstream.authorizations.every((value) => value === `Bearer ${NEW_ACCESS}`)).toBe(true)
 		expect(f.grants.read(credential)).toMatchObject({
@@ -197,6 +198,17 @@ describe("OAuth tokens supplied through the vault API", () => {
 		)
 		expect(await bounded.credentials.resolve(credential, server)).toHaveProperty("refused")
 		expect(new URLSearchParams(await bounded.sent[0]!.text()).get("scope")).toBe("tools:write")
+	})
+
+	it("repeats the stored authorization callback on refresh", async () => {
+		const redirect_uri = "https://api.example/connect/callback/key"
+		const f = fixture({ ...supplied, refresh: { ...supplied.refresh!, redirect_uri } }, rotation)
+		expect(await f.credentials.resolve(credential, server)).toMatchObject({
+			held: { token: NEW_ACCESS },
+		})
+		const form = new URLSearchParams(await f.sent[0]!.text())
+		expect(form.get("grant_type")).toBe("refresh_token")
+		expect(form.get("redirect_uri")).toBe(redirect_uri)
 	})
 
 	it("replaces the tokens and refresh settings on rotation and leaves a retried create alone", async () => {

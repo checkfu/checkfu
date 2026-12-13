@@ -134,10 +134,7 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 				const target = yield* "service" in request
 					? Effect.map(
 							Effect.promise(() => import("./ApiOAuthSignIn.ts")),
-							({ apiSignIn }) => {
-								const signIn = apiSignIn(request.service, request.settings)
-								return signIn === null || signIn.separator !== " " ? null : signIn
-							},
+							({ apiSignIn }) => apiSignIn(request.service, request.settings),
 						)
 					: Effect.try({
 							try: (): SignIn => {
