@@ -298,9 +298,34 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'merge_group' && matrix.leg.name == 'pi-and-bundle' && '2' || '1' }}
       - uses: ./.github/actions/setup
         with:
           machine-images: ${{ matrix.leg.machineImages }}
+      # In the merge queue the bundle budget also compares each Worker with the base commit's bundle,
+      # measured first on this same runner, so runner speed cancels out of the start-up CPU check.
+      # Pull requests skip it to stay fast and use the committed baseline alone.
+      - if: ${{ github.event_name == 'merge_group' && matrix.leg.name == 'pi-and-bundle' }}
+        name: Measure the base commit's Worker bundles on this runner
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          base="$RUNNER_TEMP/base"
+          out="$RUNNER_TEMP/base-bundles.json"
+          git worktree add --detach "$base" HEAD^1
+          if ! grep -q CHECKFU_BUNDLE_MEASUREMENTS "$base/apps/api/test/workerd/PiSession.workerd.ts"; then
+            echo "The base commit does not record its bundle measurements yet."
+            exit 0
+          fi
+          (cd "$base" && bun install --frozen-lockfile)
+          mkdir -p "$RUNNER_TEMP/base-tmp"
+          for attempt in 1 2; do
+            (cd "$base" && TMPDIR="$RUNNER_TEMP/base-tmp" CHECKFU_BUNDLE_MEASUREMENTS="$out" \
+              bun run --cwd apps/api test:workerd test/workerd/PiSession.workerd.ts \
+              -t "keeps every Worker's start-up and size") || true
+            [ -s "$out" ] && break
+          done
+          echo "CHECKFU_BASE_BUNDLE_MEASUREMENTS=$out" >> "$GITHUB_ENV"
       - shell: bash
         run: ${{ matrix.leg.cmd }}
         timeout-minutes: 8

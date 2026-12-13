@@ -1,7 +1,7 @@
 import { MAX_ARTIFACT_PATH_LENGTH, MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
 import { Schema } from "effect"
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
@@ -9,9 +9,11 @@ import {
 	WORKER_LIMITS,
 	describeEager,
 	describeMeasured,
+	evaluateAgainstBase,
 	evaluateWorkerBudget,
 	loadWorkerBaselines,
 	measureBundle,
+	toWorkerBaselineMetric,
 } from "./BundleBudget.ts"
 import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
@@ -1315,6 +1317,15 @@ describe("PiSession real Durable Object under workerd", () => {
 		},
 		async () => {
 			const baselines = loadWorkerBaselines()
+			// In the merge queue CI measures the base commit's bundles on this runner first, and each
+			// Worker is held to both the committed baseline and the base commit.
+			const measurementsOut = process.env.CHECKFU_BUNDLE_MEASUREMENTS
+			const basePath = process.env.CHECKFU_BASE_BUNDLE_MEASUREMENTS
+			if (basePath !== undefined) {
+				expect(existsSync(basePath), `no base commit measurements at ${basePath}`).toBe(true)
+			}
+			const base = basePath === undefined ? undefined : loadWorkerBaselines(basePath)
+			const measurements = []
 			const allViolations: Array<string> = []
 			// Alchemy names the directory after the Worker ID and the entry after its source file.
 			for (const { name: worker, entry } of WORKER_BUNDLE_SPECS) {
@@ -1338,7 +1349,14 @@ describe("PiSession real Durable Object under workerd", () => {
 						WORKER_LIMITS.repoEagerBytes,
 					)
 				}
+				measurements.push(toWorkerBaselineMetric(worker, measured))
 				allViolations.push(...evaluateWorkerBudget(worker, measured, baselines.get(worker)))
+				if (base !== undefined) {
+					allViolations.push(...evaluateAgainstBase(worker, measured, base.get(worker)))
+				}
+			}
+			if (measurementsOut !== undefined) {
+				writeFileSync(measurementsOut, JSON.stringify({ workers: measurements }))
 			}
 			expect(allViolations, allViolations.join("\n\n")).toEqual([])
 		},

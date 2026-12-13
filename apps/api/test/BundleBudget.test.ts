@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest"
 import {
 	WORKER_BUNDLE_SPECS,
 	WORKER_LIMITS,
+	evaluateAgainstBase,
 	evaluateWorkerBudget,
 	loadWorkerBaselines,
 	maxAllowedStartupCpuMs,
+	maxStartupCpuOverBaseMs,
 	toWorkerBaselineMetric,
 } from "./workerd/BundleBudget.ts"
 import type { BundleMeasurement } from "./workerd/BundleBudget.ts"
@@ -21,6 +23,31 @@ const makeMeasurement = (overrides?: Partial<BundleMeasurement>): BundleMeasurem
 })
 
 describe("Worker cold-start and bundle regression budgets", () => {
+	it("holds a Worker to its base commit's bundle measured on the same runner, tighter than the committed baseline", () => {
+		const base = {
+			name: "ApiWorker",
+			total_bytes: 4_000_000,
+			eager_bytes: 600_000,
+			startup_cpu_ms: 60,
+		}
+		expect(maxStartupCpuOverBaseMs(60)).toBe(100)
+		expect(maxStartupCpuOverBaseMs(200)).toBe(300)
+		expect(maxStartupCpuOverBaseMs(60)).toBeLessThan(maxAllowedStartupCpuMs(60))
+		const same = makeMeasurement({ totalBytes: 4_000_000, eagerBytes: 600_000, startupCpuMs: 60 })
+		expect(evaluateAgainstBase("ApiWorker", same, base)).toEqual([])
+		expect(evaluateAgainstBase("ApiWorker", same, undefined)).toEqual([])
+
+		const grown = evaluateAgainstBase(
+			"ApiWorker",
+			makeMeasurement({ totalBytes: 4_400_001, eagerBytes: 660_001, startupCpuMs: 101 }),
+			base,
+		)
+		expect(grown).toHaveLength(3)
+		expect(grown[0]).toContain("the base commit's bundle took 60ms on this runner")
+		expect(grown[1]).toContain("eagerBytes 660001 grew past 660000")
+		expect(grown[2]).toContain("totalBytes 4400001 grew past 4400000")
+	})
+
 	it("loads committed baselines for every deployed API Worker from benchmarks/baseline.json", () => {
 		const baselines = loadWorkerBaselines()
 		for (const spec of WORKER_BUNDLE_SPECS) {
