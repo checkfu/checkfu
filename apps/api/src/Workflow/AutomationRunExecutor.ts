@@ -57,6 +57,8 @@ import type {
 	WorkflowParked,
 } from "@checkfu/domain/Automation"
 import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { MessageText, SessionId } from "@checkfu/domain/Session"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
@@ -1035,6 +1037,29 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			onSome: (random) => random.uuidV4(),
 		})
 
+	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+	// Webhook endpoints hear about the automations and runs they subscribe to; a failed
+	// publication never changes the run.
+	const publishWebhookEvent = (event: {
+		readonly event_id: string
+		readonly event_type: WebhookPublicationEventType
+		readonly resource_type: "automation" | "automation_run"
+		readonly resource_id: string
+		readonly workspace_id: WorkspaceId
+		readonly automation_id: string
+	}) =>
+		webhookEvents === undefined
+			? Effect.void
+			: Effect.flatMap(Clock.currentTimeMillis, (occurred_at) =>
+					// A delivery ID cannot contain a dot, and node IDs may.
+					webhookEvents.publish({
+						...event,
+						event_id: event.event_id.replaceAll(".", "_"),
+						occurred_at,
+					}),
+				).pipe(
+					Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
+				)
 	const judgmentOpt = yield* Effect.serviceOption(Judgment)
 	const modelOpt = yield* Effect.serviceOption(WorkflowModel)
 	const httpOpt = yield* Effect.serviceOption(WorkflowHttp)
@@ -1713,6 +1738,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					"running",
 					false,
 				)
+				yield* publishWebhookEvent({
+					event_id: `evt_${params.runId}_started`,
+					event_type: "automation_run.started",
+					resource_type: "automation_run",
+					resource_id: params.runId,
+					workspace_id: params.workspaceId,
+					automation_id: params.automationId,
+				})
 			}
 
 			const existingProgress = parseRunProgress(existingDetails.progress_json)
@@ -2693,6 +2726,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									"waiting",
 									false,
 								)
+								yield* publishWebhookEvent({
+									event_id: `evt_${params.runId}_waiting_${waitId}`,
+									event_type: "automation_run.waiting",
+									resource_type: "automation_run",
+									resource_id: params.runId,
+									workspace_id: params.workspaceId,
+									automation_id: params.automationId,
+								})
 							}
 							parkedForWait = true
 							return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
@@ -3432,6 +3473,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							"waiting",
 							false,
 						)
+						yield* publishWebhookEvent({
+							event_id: `evt_${params.runId}_waiting_${waitId}`,
+							event_type: "automation_run.waiting",
+							resource_type: "automation_run",
+							resource_id: params.runId,
+							workspace_id: params.workspaceId,
+							automation_id: params.automationId,
+						})
 					}
 					return
 				}
@@ -3514,6 +3563,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							scheduleCron: autoConfig.scheduleCron,
 						})
 						yield* autoStub.patchDetails({ pause_reason: metaOptions.unrecoverableErrorType })
+						yield* publishWebhookEvent({
+							event_id: `evt_automation_${autoConfig.automationId}_paused_${params.runId}`,
+							event_type: "automation.paused",
+							resource_type: "automation",
+							resource_id: autoConfig.automationId,
+							workspace_id: params.workspaceId,
+							automation_id: autoConfig.automationId,
+						})
 					}
 				}
 				yield* syncRunListing(
@@ -3531,9 +3588,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						: publicStatus === "skipped" ||
 							  publicStatus === "failed" ||
 							  publicStatus === "cancelled"
-							? `automation_run.${publicStatus}`
+							? (`automation_run.${publicStatus}` as const)
 							: undefined
 				if (eventType !== undefined) {
+					yield* publishWebhookEvent({
+						event_id: `evt_${params.runId}_${eventType.slice("automation_run.".length)}`,
+						event_type: eventType,
+						resource_type: "automation_run",
+						resource_id: params.runId,
+						workspace_id: params.workspaceId,
+						automation_id: params.automationId,
+					})
 					const occurredAt = yield* Clock.currentTimeMillis
 					// Other Automations that follow this run's outcome start in the background.
 					yield* forkBackground(

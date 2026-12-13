@@ -49,6 +49,8 @@ import type { AutomationRunOutcome } from "@checkfu/sdk/AutomationRuns"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { WorkspaceId, defaultAutomationReplayNode } from "@checkfu/sdk/Schemas"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
+import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -310,6 +312,29 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const sessions = yield* SessionClient
 		const outputs = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowOutputs))
 		const digest = yield* Digest.Digest
+		const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+		const publishAutomationEvent = (
+			event_type: WebhookPublicationEventType,
+			id: AutomationId,
+			workspace_id: WorkspaceId,
+			// Names the change; a transition that can repeat at the same revision is named by its time.
+			change?: string,
+		) =>
+			webhookEvents === undefined
+				? Effect.void
+				: Effect.flatMap(Clock.currentTimeMillis, (occurred_at) =>
+						webhookEvents.publish({
+							event_id: `evt_automation_${id}_${change ?? `${event_type.slice("automation.".length)}_${occurred_at}`}`,
+							event_type,
+							resource_type: "automation",
+							resource_id: id,
+							workspace_id,
+							automation_id: id,
+							occurred_at,
+						}),
+					).pipe(
+						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
+					)
 		const random = yield* SecureRandom.SecureRandom
 		const sessionInputs = yield* makeSessionInputs
 		const canUseWorkflowResource = yield* makeWorkflowResourceAccess
@@ -1501,6 +1526,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				)
 				.pipe(Effect.ignore)
 			yield* armAlarmsIfActive(id, config.status, scheduleJson)
+			yield* publishAutomationEvent("automation.updated", id, workspace_id, `r${nextRevision}`)
 			return { automation_id: id, revision: nextRevision, draft_revision: nextDraftRevision }
 		})
 
@@ -1683,6 +1709,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				)
 				.pipe(Effect.ignore)
 			yield* armAlarmsIfActive(id, "active", scheduleJson)
+			yield* publishAutomationEvent("automation.created", id, workspaceId, "created")
 			const stats = yield* readAutomationStats(autoStub)
 			return yield* present({ config: createdConfig, details: createdDetails, stats })
 		})
@@ -1914,6 +1941,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				)
 				.pipe(Effect.ignore)
 			yield* armAlarmsIfActive(id, updatedConfig.status, scheduleJson)
+			yield* publishAutomationEvent("automation.updated", id, workspaceId, `r${nextRevision}`)
 			return yield* present({
 				config: updatedConfig,
 				details: updatedDetails,
@@ -1957,6 +1985,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					[],
 				)
 				.pipe(Effect.ignore)
+			yield* publishAutomationEvent("automation.paused", id, workspaceId)
 			return yield* present({
 				config: updatedConfig,
 				details: updatedDetails,
@@ -2001,6 +2030,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				)
 				.pipe(Effect.ignore)
 			yield* armAlarmsIfActive(id, "active", updatedDetails.schedule_json)
+			yield* publishAutomationEvent("automation.unpaused", id, workspaceId)
 			return yield* present({
 				config: updatedConfig,
 				details: updatedDetails,
@@ -2053,6 +2083,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						[],
 					)
 					.pipe(Effect.ignore)
+				yield* publishAutomationEvent("automation.archived", id, workspaceId, "archived")
 				return yield* present({
 					config: updatedConfig,
 					details: updatedDetails,

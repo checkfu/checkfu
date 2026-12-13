@@ -374,6 +374,7 @@ const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 		WorkflowOutputsLive,
 		AutomationResourcesRuntimeLive,
 		AutomationToolRuntimeLive,
+		WebhookEventsRuntimeLive,
 		SecureRandom.layerWebCrypto,
 	]),
 )
