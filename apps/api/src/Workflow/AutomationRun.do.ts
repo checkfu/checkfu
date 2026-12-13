@@ -227,9 +227,28 @@ export const makeAutomationRunObjectController = (
 
 	let storeInstance: AutomationRunStore | undefined
 	let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
+	// The platform warns about an object that sets its alarm often. While the alarm fires, every
+	// change waits for its end, which sets the nearest due time once; an unchanged time is not set.
+	let firing = false
+	let armedAt: number | null | undefined
+	let pendingAt: number | null | undefined
+	const armPlatform = async (at: number | null) => {
+		if (firing) {
+			pendingAt = at
+		} else if (at !== armedAt) {
+			await (at === null
+				? options.alarmPlatform.deleteAlarm?.()
+				: options.alarmPlatform.setAlarm(at))
+			armedAt = at
+		}
+	}
+	const platform: AlarmPlatformPort = {
+		setAlarm: (at) => armPlatform(at),
+		deleteAlarm: () => armPlatform(null),
+	}
 
 	const store = () => (storeInstance ??= makeAutomationRunStore(options.sql, options.now))
-	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, options.alarmPlatform))
+	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, platform))
 
 	const syncRecoveryAlarm = async (nowMs: number) => {
 		const meta = store().getRun()
@@ -269,7 +288,26 @@ export const makeAutomationRunObjectController = (
 		const nowMs = atMs ?? (options.now !== undefined ? options.now() : Date.now())
 		const currentStore = store()
 		const currentAlarms = alarms()
-		await currentAlarms.runDue(nowMs, {
+		// the firing alarm is spent
+		firing = true
+		armedAt = undefined
+		pendingAt = undefined
+		try {
+			await runDueJobs(nowMs, currentStore, currentAlarms)
+		} finally {
+			firing = false
+			if (pendingAt !== undefined) {
+				await armPlatform(pendingAt)
+			}
+		}
+	}
+
+	const runDueJobs = (
+		nowMs: number,
+		currentStore: AutomationRunStore,
+		currentAlarms: ReturnType<typeof makeAlarmJobs>,
+	) =>
+		currentAlarms.runDue(nowMs, {
 			[RUN_RECOVERY_JOB_KIND]: async () => {
 				const meta = currentStore.getRun()
 				if (meta === null || meta.status !== "running") {
@@ -346,7 +384,6 @@ export const makeAutomationRunObjectController = (
 				}
 			},
 		})
-	}
 
 	const shape: AutomationRunObjectShape = {
 		initRun: (input) =>

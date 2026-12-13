@@ -1068,6 +1068,10 @@ const runDeliveryFromInput = (input: StartAutomationRunInput): AutomationDeliver
 	return { source, body }
 }
 
+// How soon a run whose agent step's turn still runs asks after it again: soon at first, then
+// less often as the turn runs on, so a long turn rings its run's alarm a few times a minute.
+const agentTurnRingMs = (runningMs: number) => Math.min(15_000, 2000 + Math.floor(runningMs / 2))
+
 export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const remoteAutomations = yield* AutomationClient
 	// A drive inside a run's own object calls the object directly, never through its stub.
@@ -1722,8 +1726,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	// The run's recovery alarm strikes a run that is silent for a whole interval. A third of that
 	// interval lets two reports be lost before a working run is struck.
 	const RUN_KEEP_ALIVE_MS = 10_000
-	// How soon a run whose agent step's turn still runs asks after it again.
-	const AGENT_TURN_RING_MS = 2000
 	// When each run driven in this isolate last kept itself alive, and by which drive. A drive whose
 	// Worker request ran out of time stops without ending, so a run is driven here only while its
 	// drive keeps beating: one silent for a recovery interval no longer holds recovery off.
@@ -2337,7 +2339,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									pieced ? { overdue: nowMs - since >= timeoutSeconds * 1000 } : undefined,
 								)
 								if (reply === undefined) {
-									yield* runStub.armDrive(AGENT_TURN_RING_MS)
+									yield* runStub.armDrive(agentTurnRingMs(nowMs - since))
 									parkedForWait = true
 									return { [WORKFLOW_PARKED]: true } satisfies WorkflowParked
 								}

@@ -106,6 +106,8 @@ interface SharedRunEntry {
 	readonly db: DatabaseSync
 	readonly controller: AutomationRunObjectController
 	readonly scheduledAlarmAt: () => number | null
+	/** how many times the run object set its platform alarm */
+	readonly alarmSets: () => number
 	readonly listAlarmJobs: () => ReadonlyArray<{
 		readonly job_id: string
 		readonly kind: string
@@ -142,12 +144,14 @@ const makeSharedAutomationCluster = (
 			const db = new DatabaseSync(":memory:")
 			const sql = wrapNodeSqlite(db)
 			let scheduledAt: number | null = null
+			let alarmSets = 0
 			const controller = makeAutomationRunObjectController({
 				sql,
 				now: readNow,
 				alarmPlatform: {
 					setAlarm: (atMs) => {
 						scheduledAt = atMs
+						alarmSets += 1
 					},
 					deleteAlarm: () => {
 						scheduledAt = null
@@ -186,6 +190,7 @@ const makeSharedAutomationCluster = (
 				db,
 				controller,
 				scheduledAlarmAt: () => scheduledAt,
+				alarmSets: () => alarmSets,
 				listAlarmJobs: () =>
 					db
 						.prepare("SELECT job_id, kind, due_at FROM alarm_jobs ORDER BY due_at ASC")
@@ -1139,6 +1144,73 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 							).toMatchObject({ public_status: "succeeded", result: "Posted KIR-2." })
 							expect(turns).toEqual({ list_issues: 1, post_list: 1 })
 						} finally {
+							cluster.setDriver(undefined)
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	})
+
+	it("rings less often as an agent's turn runs on, setting the alarm at most once a piece", async () => {
+		let clockMs = 1_700_008_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_cadence")
+		registerListAndPost(cluster.getAutomationStore(automationId), automationId)
+		let finishListing = () => {}
+		const { harness, turns } = listAndPostHarness(
+			new Promise<void>((resolve) => {
+				finishListing = resolve
+			}),
+		)
+
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
+						seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+						cluster.setDriver(iso.executor)
+						try {
+							const started = yield* iso.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (started.status !== "started") {
+								throw new Error("Expected run to start")
+							}
+							const runEntry = cluster.getRunEntry(started.run_id)
+							const driveDueAt = () =>
+								runEntry.listAlarmJobs().find((job) => job.kind === RUN_DRIVE_JOB_KIND)?.due_at
+							const startedAt = clockMs
+							const setsAtStart = runEntry.alarmSets()
+
+							// the listing turn runs for a minute, and each piece rings the next
+							let pieces = 0
+							for (;;) {
+								const due = driveDueAt()
+								if (due === undefined || due >= startedAt + 60_000) {
+									break
+								}
+								clockMs = due
+								yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+								yield* waitUntil(() => turns.list_issues === 1, "the listing turn to start")
+								pieces += 1
+							}
+							expect(runEntry.controller.store.getRun()?.status).toBe("running")
+							// the platform warns past ten sets a minute
+							expect(runEntry.alarmSets() - setsAtStart).toBeLessThanOrEqual(pieces)
+							expect(runEntry.alarmSets()).toBeLessThanOrEqual(10)
+							// the last rings come about 15 seconds apart
+							expect((driveDueAt() ?? 0) - clockMs).toBeGreaterThanOrEqual(14_000)
+							expect((driveDueAt() ?? 0) - clockMs).toBeLessThanOrEqual(15_000)
+						} finally {
+							finishListing()
 							cluster.setDriver(undefined)
 							yield* iso.close()
 						}
