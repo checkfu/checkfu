@@ -15,6 +15,7 @@ export const HostedHydrateRequestSchema = Schema.Struct({
 	target_dir: Schema.optionalKey(Schema.String),
 	excluded_dirs: Schema.optionalKey(Schema.Array(Schema.String)),
 	allow_missing_ref: Schema.optionalKey(Schema.Boolean),
+	roots: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 /** Request payload sent to hosted container `POST /commit` (no endpoints, credentials, or signed URLs). */
@@ -24,6 +25,7 @@ export const HostedCommitRequestSchema = Schema.Struct({
 	message: Schema.optionalKey(Schema.String),
 	target_dir: Schema.optionalKey(Schema.String),
 	excluded_dirs: Schema.optionalKey(Schema.Array(Schema.String)),
+	roots: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 /** Request payload sent to hosted container `POST /dep-cache/restore` (no signed URLs). */
@@ -132,6 +134,8 @@ export interface WorkspaceAgentClient {
 		readonly targetDir?: string
 		readonly excludedDirs?: ReadonlyArray<string>
 		readonly allowMissingRef?: boolean
+		/** Directories restored from one tree, each saved under its own path; replaces `targetDir`. */
+		readonly roots?: ReadonlyArray<string>
 	}) => Promise<WorkspaceAgentHydrateResult>
 	readonly commit: (input?: {
 		readonly ref?: string
@@ -139,6 +143,8 @@ export interface WorkspaceAgentClient {
 		readonly message?: string
 		readonly targetDir?: string
 		readonly excludedDirs?: ReadonlyArray<string>
+		/** Directories saved in one tree, each under its own path; replaces `targetDir`. */
+		readonly roots?: ReadonlyArray<string>
 	}) => Promise<WorkspaceAgentCommitResult>
 	readonly restoreDepCache: (input?: {
 		readonly targetDir?: string
@@ -213,6 +219,7 @@ export const makeWorkspaceAgentClient = (
 				...(input.allowMissingRef === undefined
 					? {}
 					: { allow_missing_ref: input.allowMissingRef }),
+				...(input.roots === undefined ? {} : { roots: input.roots }),
 			}
 			return decodeHydrate(await call("POST", "/hydrate", payload))
 		},
@@ -223,6 +230,7 @@ export const makeWorkspaceAgentClient = (
 				...(input.message === undefined ? {} : { message: input.message }),
 				...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
 				...(input.excludedDirs === undefined ? {} : { excluded_dirs: input.excludedDirs }),
+				...(input.roots === undefined ? {} : { roots: input.roots }),
 			}
 			return decodeCommit(await call("POST", "/commit", payload))
 		},

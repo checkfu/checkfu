@@ -110,6 +110,9 @@ type HydrateRequest struct {
 	ExcludedDirs    []string `json:"excluded_dirs,omitempty"`
 	Concurrency     int      `json:"concurrency,omitempty"`
 	AllowMissingRef bool     `json:"allow_missing_ref,omitempty"`
+	// Roots, when set, replaces TargetDir; see CommitRequest.Roots. A tree saved without roots is
+	// hydrated into the first root.
+	Roots []string `json:"roots,omitempty"`
 }
 
 // HydrateResponse summarizes the outcome of a hydrate operation.
@@ -134,6 +137,11 @@ type CommitRequest struct {
 	TargetDir      string   `json:"target_dir,omitempty"`
 	ExcludedDirs   []string `json:"excluded_dirs,omitempty"`
 	Concurrency    int      `json:"concurrency,omitempty"`
+	// Roots, when set, replaces TargetDir: absolute directories saved in one tree, each under its
+	// path without the leading slash ("/workspace/a.txt" is "workspace/a.txt"), each marked by a
+	// directory entry at that path. ExcludedDirs applies to the first root only, whose dependency
+	// directories the dependency cache saves; the other roots are saved whole.
+	Roots []string `json:"roots,omitempty"`
 }
 
 // CommitResponse summarizes the outcome of an incremental commit operation.
@@ -240,12 +248,9 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
 	}
-	if req.TargetDir == "" {
-		return nil, fmt.Errorf("%w: target_dir is required", ErrInvalidRequest)
-	}
-	absTarget, err := filepath.Abs(req.TargetDir)
+	roots, stateTarget, err := resolveRoots(req.TargetDir, req.Roots)
 	if err != nil {
-		return nil, fmt.Errorf("syncer: resolve target_dir: %w", err)
+		return nil, err
 	}
 
 	ref := req.Ref
@@ -307,18 +312,103 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 			}
 		}
 	}
+	parts, rooted, err := partitionEntries(roots, wanted, validatedEntries)
+	if err != nil {
+		return nil, err
+	}
+
+	nextIndex := scanner.NewIndex()
+	if rooted {
+		for _, root := range roots {
+			nextIndex.Entries[root.prefix] = root.marker()
+		}
+	}
+	var totals hydrateStats
+	for i, root := range roots {
+		excluded := []string{}
+		if i == 0 {
+			excluded = req.ExcludedDirs
+			if excluded == nil {
+				excluded = scanner.DefaultExcludedDirs()
+			}
+		}
+		index, stats, err := s.hydrateDir(ctx, baseURL, root.abs, parts[i], excluded, concurrency)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range index.Entries {
+			entry.Path = root.join(entry.Path)
+			nextIndex.Entries[entry.Path] = entry
+		}
+		totals.downloaded += stats.downloaded
+		totals.skipped += stats.skipped
+		totals.removed += stats.removed
+		totals.bytes += stats.bytes
+	}
+
+	resolvedRef := manifest.Ref
+	if resolvedRef == "" {
+		resolvedRef = ref
+	}
+
+	state := &refState{
+		Version:      stateSchemaVersion,
+		TargetDir:    stateTarget,
+		Ref:          resolvedRef,
+		HeadCommitID: manifest.CommitID,
+		Index:        nextIndex,
+	}
+	if err := s.saveState(stateTarget, resolvedRef, state); err != nil {
+		return nil, err
+	}
+
+	return &HydrateResponse{
+		Ref:             resolvedRef,
+		CommitID:        manifest.CommitID,
+		TreeID:          manifest.TreeID,
+		TargetDir:       roots[0].abs,
+		TotalFiles:      len(validatedEntries),
+		DownloadedFiles: totals.downloaded,
+		SkippedFiles:    totals.skipped,
+		RemovedFiles:    totals.removed,
+		BytesDownloaded: totals.bytes,
+		DurationMS:      time.Since(start).Milliseconds(),
+	}, nil
+}
+
+type hydrateStats struct {
+	downloaded int
+	skipped    int
+	removed    int
+	bytes      int64
+}
+
+// hydrateDir materializes entries, with paths relative to absTarget, into absTarget.
+func (s *Syncer) hydrateDir(
+	ctx context.Context,
+	baseURL *url.URL,
+	absTarget string,
+	entries []TreeEntry,
+	excludedList []string,
+	concurrency int,
+) (*scanner.Index, hydrateStats, error) {
+	wanted := make(map[string]TreeEntry, len(entries))
+	for _, entry := range entries {
+		wanted[entry.Path] = entry
+	}
+	validatedEntries := entries
 
 	if err := os.MkdirAll(absTarget, 0o775); err != nil {
-		return nil, fmt.Errorf("syncer: create target_dir %q: %w", absTarget, err)
+		return nil, hydrateStats{}, fmt.Errorf("syncer: create target_dir %q: %w", absTarget, err)
 	}
 	realTarget, err := filepath.EvalSymlinks(absTarget)
 	if err != nil {
-		return nil, fmt.Errorf("syncer: eval target_dir symlinks: %w", err)
+		return nil, hydrateStats{}, fmt.Errorf("syncer: eval target_dir symlinks: %w", err)
 	}
 
 	root, err := os.OpenRoot(realTarget)
 	if err != nil {
-		return nil, fmt.Errorf("syncer: open target root %q: %w", realTarget, err)
+		return nil, hydrateStats{}, fmt.Errorf("syncer: open target root %q: %w", realTarget, err)
 	}
 	defer root.Close()
 
@@ -334,7 +424,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 	// Check local disk first: skip files whose local size + sha256 already match target tree.
 	for _, entry := range validatedEntries {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, ctxErr
+			return nil, hydrateStats{}, ctxErr
 		}
 		switch scanner.EntryType(entry.Mode) {
 		case scanner.ModeDir:
@@ -352,7 +442,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 		}
 		matched, idxEntry, err := matchLocalFile(root, entry)
 		if err != nil {
-			return nil, err
+			return nil, hydrateStats{}, err
 		}
 		if matched {
 			skippedFiles++
@@ -365,14 +455,14 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 	// Ensure every directory the tree names, and every parent, exists safely before parallel downloads begin.
 	for _, entry := range dirEntries {
 		if err := ensureDirInRoot(root, entry.Path); err != nil {
-			return nil, err
+			return nil, hydrateStats{}, err
 		}
 	}
 	for _, entry := range toDownload {
 		parent := path.Dir(entry.Path)
 		if parent != "." && parent != "" {
 			if err := ensureDirInRoot(root, parent); err != nil {
-				return nil, err
+				return nil, hydrateStats{}, err
 			}
 		}
 	}
@@ -442,25 +532,21 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 		}
 		wg.Wait()
 		if firstErr != nil {
-			return nil, firstErr
+			return nil, hydrateStats{}, firstErr
 		}
 	}
 
 	// Remove stale files not in target tree while preserving excluded dependency directories.
-	excludedList := req.ExcludedDirs
-	if excludedList == nil {
-		excludedList = scanner.DefaultExcludedDirs()
-	}
 	removedFiles, err := removeStaleFiles(ctx, root, wanted, excludedList)
 	if err != nil {
-		return nil, err
+		return nil, hydrateStats{}, err
 	}
 
 	// Links are made once every file is in place, so no write can pass through one.
 	for _, entry := range linkEntries {
 		target := linkTargets[entry.Path]
 		if err := placeSymlink(root, entry.Path, target); err != nil {
-			return nil, err
+			return nil, hydrateStats{}, err
 		}
 		nextIndex.Entries[entry.Path] = scanner.IndexEntry{
 			Path:       entry.Path,
@@ -475,7 +561,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 	for _, entry := range dirEntries {
 		perm := fs.FileMode(entry.Mode & 0o777)
 		if err := safefs.ChmodDir(root, entry.Path, perm); err != nil {
-			return nil, fmt.Errorf("syncer: chmod dir %q: %w", entry.Path, err)
+			return nil, hydrateStats{}, fmt.Errorf("syncer: chmod dir %q: %w", entry.Path, err)
 		}
 		nextIndex.Entries[entry.Path] = scanner.IndexEntry{
 			Path:   entry.Path,
@@ -484,33 +570,11 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 		}
 	}
 
-	resolvedRef := manifest.Ref
-	if resolvedRef == "" {
-		resolvedRef = ref
-	}
-
-	state := &refState{
-		Version:      stateSchemaVersion,
-		TargetDir:    absTarget,
-		Ref:          resolvedRef,
-		HeadCommitID: manifest.CommitID,
-		Index:        nextIndex,
-	}
-	if err := s.saveState(absTarget, resolvedRef, state); err != nil {
-		return nil, err
-	}
-
-	return &HydrateResponse{
-		Ref:             resolvedRef,
-		CommitID:        manifest.CommitID,
-		TreeID:          manifest.TreeID,
-		TargetDir:       absTarget,
-		TotalFiles:      len(validatedEntries),
-		DownloadedFiles: int(downloadedFiles.Load()),
-		SkippedFiles:    skippedFiles,
-		RemovedFiles:    removedFiles,
-		BytesDownloaded: bytesDownloaded.Load(),
-		DurationMS:      time.Since(start).Milliseconds(),
+	return nextIndex, hydrateStats{
+		downloaded: int(downloadedFiles.Load()),
+		skipped:    skippedFiles,
+		removed:    removedFiles,
+		bytes:      bytesDownloaded.Load(),
 	}, nil
 }
 
@@ -522,12 +586,9 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
 	}
-	if req.TargetDir == "" {
-		return nil, fmt.Errorf("%w: target_dir is required", ErrInvalidRequest)
-	}
-	absTarget, err := filepath.Abs(req.TargetDir)
+	roots, stateTarget, err := resolveRoots(req.TargetDir, req.Roots)
 	if err != nil {
-		return nil, fmt.Errorf("syncer: resolve target_dir: %w", err)
+		return nil, err
 	}
 
 	ref := req.Ref
@@ -536,34 +597,69 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 	}
 	concurrency := clampConcurrency(req.Concurrency, s.defaultConcurrency)
 
-	prevState, err := s.loadState(absTarget, ref)
+	prevState, err := s.loadState(stateTarget, ref)
 	if err != nil {
 		return nil, err
 	}
 
 	scanStart := time.Now()
-	scanRes, err := scanner.Scan(ctx, absTarget, prevState.Index, scanner.Options{
-		ExcludedDirs: req.ExcludedDirs,
-		HashWorkers:  concurrency,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("syncer: scan workspace: %w", err)
+	nextIndex := scanner.NewIndex()
+	var changed []blobSource
+	var deleted []string
+	hashedFiles := 0
+	for i, root := range roots {
+		prev := scanner.NewIndex()
+		for p, entry := range prevState.Index.Entries {
+			if rel, ok := root.rel(p); ok {
+				entry.Path = rel
+				prev.Entries[rel] = entry
+			}
+		}
+		excluded := req.ExcludedDirs
+		if i > 0 {
+			excluded = []string{}
+		}
+		scanRes, err := scanner.Scan(ctx, root.abs, prev, scanner.Options{
+			ExcludedDirs: excluded,
+			HashWorkers:  concurrency,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("syncer: scan workspace: %w", err)
+		}
+		hashedFiles += scanRes.HashedFiles
+		for _, entry := range scanRes.NextIndex.Entries {
+			entry.Path = root.join(entry.Path)
+			nextIndex.Entries[entry.Path] = entry
+		}
+		for _, entry := range scanRes.Changed {
+			changed = append(changed, blobSource{root: i, entry: entry})
+		}
+		for _, p := range scanRes.Deleted {
+			deleted = append(deleted, root.join(p))
+		}
+		if root.prefix != "" {
+			marker := root.marker()
+			nextIndex.Entries[marker.Path] = marker
+			if before, ok := prevState.Index.Entries[marker.Path]; !ok || before.Mode != marker.Mode {
+				changed = append(changed, blobSource{root: i, entry: marker})
+			}
+		}
 	}
 	scanMS := time.Since(scanStart).Milliseconds()
 
 	commitStart := time.Now()
 
 	// Refuse, before uploading anything, a workspace the storage proxy would refuse.
-	for _, entry := range scanRes.Changed {
-		if entry.Size > s.maxBlobBytes {
-			return nil, fmt.Errorf("%w: %q is %d bytes, over the %d-byte file limit", ErrTooLarge, entry.Path, entry.Size, s.maxBlobBytes)
+	for _, source := range changed {
+		if source.entry.Size > s.maxBlobBytes {
+			return nil, fmt.Errorf("%w: %q is %d bytes, over the %d-byte file limit", ErrTooLarge, roots[source.root].join(source.entry.Path), source.entry.Size, s.maxBlobBytes)
 		}
 	}
 	parentCommit := req.ParentCommitID
 	if parentCommit == "" {
 		parentCommit = prevState.HeadCommitID
 	}
-	sortedEntries := scanRes.NextIndex.SortedEntries()
+	sortedEntries := nextIndex.SortedEntries()
 	treeEntries := make([]TreeEntry, len(sortedEntries))
 	for i, e := range sortedEntries {
 		treeEntries[i] = TreeEntry{
@@ -573,17 +669,19 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 			Mode:   e.Mode,
 		}
 	}
-	changedPaths := make([]string, len(scanRes.Changed))
-	for i, c := range scanRes.Changed {
-		changedPaths[i] = c.Path
+	changedPaths := make([]string, len(changed))
+	for i, c := range changed {
+		changedPaths[i] = roots[c.root].join(c.entry.Path)
 	}
+	sort.Strings(changedPaths)
+	sort.Strings(deleted)
 	payload, err := json.Marshal(createCommitPayload{
 		Ref:            ref,
 		ParentCommitID: parentCommit,
 		Message:        req.Message,
 		Entries:        treeEntries,
 		ChangedPaths:   changedPaths,
-		DeletedPaths:   scanRes.Deleted,
+		DeletedPaths:   deleted,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("syncer: marshal commit payload: %w", err)
@@ -596,12 +694,12 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 	}
 
 	// Deduplicate changed files by content SHA-256 so identical files upload once.
-	uniqueBlobs := make(map[string]scanner.IndexEntry, len(scanRes.Changed))
-	uniqueSHAs := make([]string, 0, len(scanRes.Changed))
-	for _, entry := range scanRes.Changed {
-		if _, seen := uniqueBlobs[entry.SHA256]; !seen {
-			uniqueBlobs[entry.SHA256] = entry
-			uniqueSHAs = append(uniqueSHAs, entry.SHA256)
+	uniqueBlobs := make(map[string]blobSource, len(changed))
+	uniqueSHAs := make([]string, 0, len(changed))
+	for _, source := range changed {
+		if _, seen := uniqueBlobs[source.entry.SHA256]; !seen {
+			uniqueBlobs[source.entry.SHA256] = source
+			uniqueSHAs = append(uniqueSHAs, source.entry.SHA256)
 		}
 	}
 	sort.Strings(uniqueSHAs)
@@ -620,17 +718,21 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 
 	uploadedBlobs := 0
 	if len(missingSHAs) > 0 {
-		realTarget, err := filepath.EvalSymlinks(absTarget)
-		if err != nil {
-			return nil, fmt.Errorf("syncer: eval target_dir symlinks: %w", err)
+		opened := make([]*os.Root, len(roots))
+		for i, root := range roots {
+			realTarget, err := filepath.EvalSymlinks(root.abs)
+			if err != nil {
+				return nil, fmt.Errorf("syncer: eval target_dir symlinks: %w", err)
+			}
+			handle, err := os.OpenRoot(realTarget)
+			if err != nil {
+				return nil, fmt.Errorf("syncer: open target root %q: %w", realTarget, err)
+			}
+			defer handle.Close()
+			opened[i] = handle
 		}
-		root, err := os.OpenRoot(realTarget)
-		if err != nil {
-			return nil, fmt.Errorf("syncer: open target root %q: %w", realTarget, err)
-		}
-		defer root.Close()
 
-		uploaded, err := s.uploadBlobsBounded(ctx, baseURL, root, uniqueBlobs, missingSHAs, concurrency)
+		uploaded, err := s.uploadBlobsBounded(ctx, baseURL, opened, uniqueBlobs, missingSHAs, concurrency)
 		if err != nil {
 			return nil, err
 		}
@@ -644,12 +746,12 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 
 	nextState := &refState{
 		Version:      stateSchemaVersion,
-		TargetDir:    absTarget,
+		TargetDir:    stateTarget,
 		Ref:          ref,
 		HeadCommitID: commitResult.CommitID,
-		Index:        scanRes.NextIndex,
+		Index:        nextIndex,
 	}
-	if err := s.saveState(absTarget, ref, nextState); err != nil {
+	if err := s.saveState(stateTarget, ref, nextState); err != nil {
 		return nil, err
 	}
 
@@ -659,11 +761,11 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 		CommitID:      commitResult.CommitID,
 		TreeID:        commitResult.TreeID,
 		Ref:           ref,
-		ChangedFiles:  len(scanRes.Changed),
-		DeletedFiles:  len(scanRes.Deleted),
+		ChangedFiles:  len(changed),
+		DeletedFiles:  len(deleted),
 		UploadedBlobs: uploadedBlobs,
-		HashedFiles:   scanRes.HashedFiles,
-		TotalFiles:    scanRes.TotalFiles,
+		HashedFiles:   hashedFiles,
+		TotalFiles:    len(nextIndex.Entries),
 		ScanMS:        scanMS,
 		CommitMS:      commitMS,
 	}, nil
@@ -938,11 +1040,17 @@ func (s *Syncer) checkMissingBlobs(
 	return parsed.Missing, true, nil
 }
 
+// blobSource is a changed entry, its path relative to the root it was found in.
+type blobSource struct {
+	root  int
+	entry scanner.IndexEntry
+}
+
 func (s *Syncer) uploadBlobsBounded(
 	ctx context.Context,
 	baseURL *url.URL,
-	root *os.Root,
-	uniqueBlobs map[string]scanner.IndexEntry,
+	roots []*os.Root,
+	uniqueBlobs map[string]blobSource,
 	missingSHAs []string,
 	concurrency int,
 ) (int, error) {
@@ -954,13 +1062,13 @@ func (s *Syncer) uploadBlobsBounded(
 	uploadCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	jobs := make(chan scanner.IndexEntry, len(missingSHAs))
+	jobs := make(chan blobSource, len(missingSHAs))
 	for _, sha := range missingSHAs {
-		entry, ok := uniqueBlobs[sha]
+		source, ok := uniqueBlobs[sha]
 		if !ok {
 			continue
 		}
-		jobs <- entry
+		jobs <- source
 	}
 	close(jobs)
 
@@ -973,11 +1081,11 @@ func (s *Syncer) uploadBlobsBounded(
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for entry := range jobs {
+			for source := range jobs {
 				if uploadCtx.Err() != nil {
 					return
 				}
-				didUpload, err := s.uploadSingleBlob(uploadCtx, baseURL, root, entry)
+				didUpload, err := s.uploadSingleBlob(uploadCtx, baseURL, roots[source.root], source.entry)
 				if err != nil {
 					errOnce.Do(func() {
 						firstErr = err
@@ -1480,4 +1588,98 @@ func randomTempName() string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
 	return ".checkfu-tmp-" + hex.EncodeToString(b[:])
+}
+
+// workspaceRoot is a directory saved in a tree under prefix ("" for a tree of one directory).
+type workspaceRoot struct {
+	abs    string
+	prefix string
+}
+
+func (r workspaceRoot) join(rel string) string {
+	if r.prefix == "" {
+		return rel
+	}
+	return r.prefix + "/" + rel
+}
+
+// marker is the directory entry that names the root in a tree. Its mode is fixed: the host sets
+// the permissions of the roots themselves.
+func (r workspaceRoot) marker() scanner.IndexEntry {
+	return scanner.IndexEntry{Path: r.prefix, Mode: scanner.ModeDir | uint32(scanner.DefaultDirPerm), SHA256: scanner.EmptySHA256}
+}
+
+// rel returns the path of a tree entry relative to the root, and false for the root's own marker
+// or an entry outside it.
+func (r workspaceRoot) rel(treePath string) (string, bool) {
+	if r.prefix == "" {
+		return treePath, true
+	}
+	return strings.CutPrefix(treePath, r.prefix+"/")
+}
+
+// resolveRoots returns the directories a request saves or restores and the key of their state.
+func resolveRoots(targetDir string, roots []string) ([]workspaceRoot, string, error) {
+	if len(roots) == 0 {
+		if targetDir == "" {
+			return nil, "", fmt.Errorf("%w: target_dir is required", ErrInvalidRequest)
+		}
+		abs, err := filepath.Abs(targetDir)
+		if err != nil {
+			return nil, "", fmt.Errorf("syncer: resolve target_dir: %w", err)
+		}
+		return []workspaceRoot{{abs: abs}}, abs, nil
+	}
+	out := make([]workspaceRoot, 0, len(roots))
+	for _, root := range roots {
+		if !filepath.IsAbs(root) || filepath.Clean(root) != root || root == "/" {
+			return nil, "", fmt.Errorf("%w: root %q must be a clean absolute directory", ErrInvalidRequest, root)
+		}
+		prefix, err := scanner.ValidateRelativePath(filepath.ToSlash(strings.TrimPrefix(root, "/")))
+		if err != nil {
+			return nil, "", fmt.Errorf("%w: root %q: %v", ErrInvalidRequest, root, err)
+		}
+		for _, other := range out {
+			if other.prefix == prefix || strings.HasPrefix(prefix, other.prefix+"/") || strings.HasPrefix(other.prefix, prefix+"/") {
+				return nil, "", fmt.Errorf("%w: roots %q and %q overlap", ErrInvalidRequest, other.abs, root)
+			}
+		}
+		out = append(out, workspaceRoot{abs: root, prefix: prefix})
+	}
+	return out, strings.Join(roots, "\x00"), nil
+}
+
+// partitionEntries splits a tree's entries by root, with paths relative to each. A tree saved
+// without roots has no root markers, and all of it belongs to the first root.
+func partitionEntries(roots []workspaceRoot, wanted map[string]TreeEntry, entries []TreeEntry) ([][]TreeEntry, bool, error) {
+	parts := make([][]TreeEntry, len(roots))
+	rooted := roots[0].prefix != ""
+	for _, root := range roots {
+		if marker, ok := wanted[root.prefix]; !ok || scanner.EntryType(marker.Mode) != scanner.ModeDir {
+			rooted = false
+		}
+	}
+	if !rooted {
+		parts[0] = entries
+		return parts, false, nil
+	}
+	for _, entry := range entries {
+		placed := false
+		for i, root := range roots {
+			if entry.Path == root.prefix {
+				placed = true
+				break
+			}
+			if rel, ok := root.rel(entry.Path); ok {
+				entry.Path = rel
+				parts[i] = append(parts[i], entry)
+				placed = true
+				break
+			}
+		}
+		if !placed {
+			return nil, false, fmt.Errorf("%w: entry %q is outside every root", ErrInvalidRequest, entry.Path)
+		}
+	}
+	return parts, true, nil
 }

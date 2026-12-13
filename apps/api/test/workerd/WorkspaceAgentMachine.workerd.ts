@@ -361,6 +361,41 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 		expect(after.stdout).toContain(" M one.txt")
 	}, 120_000)
 
+	it("restores the session's outputs with the workspace from one commit", async () => {
+		const agent = makeWorkspaceAgentClient(sandboxAgentTransport(machine()))
+		const roots = ["/workspace", "/mnt/session/outputs"]
+		const made = await exec(
+			[
+				"set -e",
+				"cd /mnt/session/outputs",
+				"mkdir -p charts empty",
+				String.raw`printf '# report\n' > report.md && chmod 0640 report.md`,
+				"printf 'png' > charts/a.png",
+				"ln -s report.md latest.md",
+			].join("\n"),
+			{ user: "agent" },
+		)
+		expect(made.exitCode, made.stderr).toBe(0)
+		const listing = String.raw`cd / && find workspace mnt/session/outputs -path workspace/pkg/node_modules -prune -o -printf '%y %m %u:%g %p %l\n' | sort && find workspace mnt/session/outputs -path workspace/pkg/node_modules -prune -o -type f -print0 | sort -z | xargs -0 sha256sum`
+		const before = await exec(listing)
+		expect(before.exitCode, before.stderr).toBe(0)
+		await agent.commit({ ref: "refs/heads/main", roots, message: "machine commit" })
+		const saved = new Map(
+			repo.entriesOfRef("refs/heads/main").map((entry) => [entry.path, entry.mode]),
+		)
+		expect(saved.get("mnt/session/outputs")).toBe(0o4_0755)
+		expect(saved.get("mnt/session/outputs/latest.md")).toBe(0o12_0000)
+		expect(saved.get("workspace/repo/.git/HEAD")).toBe(0o10_0644)
+
+		const wiped = await exec("find /workspace /mnt/session/outputs -mindepth 1 -delete")
+		expect(wiped.exitCode, wiped.stderr).toBe(0)
+		await agent.hydrate({ ref: "refs/heads/main", roots })
+		await handOver(machine(), roots)
+		const after = await exec(listing)
+		expect(after.stdout).toBe(before.stdout)
+		expect(after.stdout).toContain("f 640 agent:agent mnt/session/outputs/report.md")
+	}, 120_000)
+
 	it("restarts the workspace agent when it exits", async () => {
 		const agentPid = async () =>
 			(

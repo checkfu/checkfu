@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1276,5 +1277,193 @@ func TestCommitRefusesWorkspaceOverStorageLimitsBeforeUploading(t *testing.T) {
 	roomy := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
 	if _, err := roomy.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
 		t.Fatalf("Commit within limits failed: %v", err)
+	}
+}
+
+func TestRootsSaveAndRestoreSeveralDirectoriesInOneTree(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+	prevUmask := syscall.Umask(0o022)
+	t.Cleanup(func() { syscall.Umask(prevUmask) })
+
+	layout := func(base string) (string, string) {
+		ws := filepath.Join(base, "workspace")
+		outputs := filepath.Join(base, "mnt", "session", "outputs")
+		for _, dir := range []string{ws, outputs} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatalf("mkdir %s: %v", dir, err)
+			}
+		}
+		return ws, outputs
+	}
+	srcBase := t.TempDir()
+	ws, outputs := layout(srcBase)
+	write := func(full, data string, perm os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(full, []byte(data), perm); err != nil {
+			t.Fatalf("write %s: %v", full, err)
+		}
+	}
+	write(filepath.Join(ws, "src/app.ts"), "export {}\n", 0o644)
+	write(filepath.Join(ws, "node_modules/dep/index.js"), "dep\n", 0o644)
+	write(filepath.Join(outputs, "report.md"), "# report\n", 0o644)
+	write(filepath.Join(outputs, "node_modules/kept.js"), "outputs are saved whole\n", 0o644)
+	write(filepath.Join(outputs, "bin/run.sh"), "#!/bin/sh\n", 0o755)
+	if err := os.Symlink("report.md", filepath.Join(outputs, "latest")); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(outputs, "empty"), 0o755); err != nil {
+		t.Fatalf("mkdir empty: %v", err)
+	}
+	roots := []string{ws, outputs}
+
+	s1 := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := s1.Commit(ctx, CommitRequest{Ref: DefaultRef, Roots: roots}); err != nil {
+		t.Fatalf("Commit failed: %v", err)
+	}
+	wsPrefix := strings.TrimPrefix(ws, "/")
+	outPrefix := strings.TrimPrefix(outputs, "/")
+	paths := make(map[string]uint32)
+	for _, entry := range mock.lastCommitReq.Entries {
+		paths[entry.Path] = entry.Mode
+	}
+	for rel, mode := range map[string]uint32{
+		wsPrefix:                            scanner.ModeDir | 0o755,
+		outPrefix:                           scanner.ModeDir | 0o755,
+		wsPrefix + "/src/app.ts":            scanner.ModeRegular | 0o644,
+		outPrefix + "/report.md":            scanner.ModeRegular | 0o644,
+		outPrefix + "/node_modules/kept.js": scanner.ModeRegular | 0o644,
+		outPrefix + "/latest":               scanner.ModeSymlink,
+		outPrefix + "/empty":                scanner.ModeDir | 0o755,
+	} {
+		if paths[rel] != mode {
+			t.Fatalf("committed %s mode = %o, want %o (entries %v)", rel, paths[rel], mode, paths)
+		}
+	}
+	if _, ok := paths[wsPrefix+"/node_modules/dep/index.js"]; ok {
+		t.Fatalf("the first root's dependency directories are left to the dependency cache")
+	}
+
+	again, err := s1.Commit(ctx, CommitRequest{Ref: DefaultRef, Roots: roots})
+	if err != nil {
+		t.Fatalf("clean Commit failed: %v", err)
+	}
+	if again.ChangedFiles != 0 || again.HashedFiles != 0 {
+		t.Fatalf("expected a clean commit, got %+v", again)
+	}
+
+	// Restore into another layout: the roots are named by path, so use the same absolute paths
+	// after moving the source away.
+	wantWS := snapshotTree(t, ws)
+	wantOut := snapshotTree(t, outputs)
+	delete(wantWS, "node_modules/dep")
+	delete(wantWS, "node_modules/dep/index.js")
+	delete(wantWS, "node_modules")
+	if err := os.RemoveAll(ws); err != nil {
+		t.Fatalf("remove ws: %v", err)
+	}
+	if err := os.RemoveAll(outputs); err != nil {
+		t.Fatalf("remove outputs: %v", err)
+	}
+	s2 := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	res, err := s2.Hydrate(ctx, HydrateRequest{Ref: DefaultRef, Roots: roots})
+	if err != nil {
+		t.Fatalf("Hydrate failed: %v", err)
+	}
+	if res.TargetDir != ws {
+		t.Fatalf("TargetDir = %q, want %q", res.TargetDir, ws)
+	}
+	for _, check := range []struct {
+		dir  string
+		want map[string]treeNode
+	}{{ws, wantWS}, {outputs, wantOut}} {
+		got := snapshotTree(t, check.dir)
+		if len(got) != len(check.want) {
+			t.Fatalf("%s restored %v, want %v", check.dir, got, check.want)
+		}
+		for rel, node := range check.want {
+			if got[rel] != node {
+				t.Fatalf("%s/%s restored as %+v, want %+v", check.dir, rel, got[rel], node)
+			}
+		}
+	}
+	clean, err := s2.Commit(ctx, CommitRequest{Ref: DefaultRef, Roots: roots})
+	if err != nil {
+		t.Fatalf("Commit after hydrate failed: %v", err)
+	}
+	if clean.ChangedFiles != 0 || clean.HashedFiles != 0 {
+		t.Fatalf("expected a clean commit after hydrate, got %+v", clean)
+	}
+}
+
+func TestRootsHydrateATreeSavedWithoutThemIntoTheFirstRoot(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+	mock.seedRef(DefaultRef, "c-legacy", map[string][]byte{
+		"src/app.ts": []byte("export {}\n"),
+		"README.md":  []byte("# hi\n"),
+	}, nil)
+	base := t.TempDir()
+	ws := filepath.Join(base, "workspace")
+	outputs := filepath.Join(base, "outputs")
+	if err := os.MkdirAll(outputs, 0o755); err != nil {
+		t.Fatalf("mkdir outputs: %v", err)
+	}
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := s.Hydrate(ctx, HydrateRequest{Ref: DefaultRef, Roots: []string{ws, outputs}}); err != nil {
+		t.Fatalf("Hydrate failed: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(ws, "src/app.ts")); err != nil || string(got) != "export {}\n" {
+		t.Fatalf("src/app.ts = %q (err=%v)", got, err)
+	}
+	committed, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, Roots: []string{ws, outputs}})
+	if err != nil {
+		t.Fatalf("Commit failed: %v", err)
+	}
+	if committed.HashedFiles != 0 {
+		t.Fatalf("the hydrated files must not be hashed again, got %+v", committed)
+	}
+	var paths []string
+	for _, entry := range mock.lastCommitReq.Entries {
+		paths = append(paths, entry.Path)
+	}
+	wsPrefix := strings.TrimPrefix(ws, "/")
+	outPrefix := strings.TrimPrefix(outputs, "/")
+	want := []string{outPrefix, wsPrefix, wsPrefix + "/README.md", wsPrefix + "/src/app.ts"}
+	sort.Strings(want)
+	if strings.Join(paths, ",") != strings.Join(want, ",") {
+		t.Fatalf("committed %v, want %v", paths, want)
+	}
+}
+
+func TestRootsMustBeCleanAbsoluteAndApart(t *testing.T) {
+	for _, roots := range [][]string{
+		{"workspace"},
+		{"/"},
+		{"/workspace/../etc"},
+		{"/workspace", "/workspace/outputs"},
+		{"/a/b", "/a"},
+		{"/a", "/a"},
+	} {
+		if _, _, err := resolveRoots("", roots); !errors.Is(err, ErrInvalidRequest) {
+			t.Fatalf("roots %v: expected ErrInvalidRequest, got %v", roots, err)
+		}
+	}
+	mock := newMockRepoLineageServer(t)
+	content := []byte("x")
+	mock.mu.Lock()
+	mock.blobs[scanner.SHA256Hex(content)] = content
+	mock.refs[DefaultRef] = TreeManifest{Ref: DefaultRef, CommitID: "c-stray", Entries: []TreeEntry{
+		{Path: "a", SHA256: scanner.EmptySHA256, Mode: scanner.ModeDir | 0o755},
+		{Path: "b", SHA256: scanner.EmptySHA256, Mode: scanner.ModeDir | 0o755},
+		{Path: "elsewhere/x", SHA256: scanner.SHA256Hex(content), Size: 1, Mode: scanner.ModeRegular | 0o644},
+	}}
+	mock.mu.Unlock()
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+	if _, err := s.Hydrate(context.Background(), HydrateRequest{Ref: DefaultRef, Roots: []string{"/a", "/b"}}); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest for an entry outside every root, got %v", err)
 	}
 }
