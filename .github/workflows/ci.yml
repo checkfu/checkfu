@@ -9,10 +9,9 @@ on:
 permissions:
   contents: read
 
-# A pull request cancels its older run. Main never cancels a run, so each run it starts finishes and
-# qualifies its commit, but only the newest waiting run is kept: while one main run is going, a newer
-# push replaces the one waiting behind it. The newest commit is always qualified, and main never
-# holds more than two runs' worth of runners.
+# A pull request cancels its older run. A merge queue entry has its own ref, so its run always
+# finishes. Main never cancels a run either, but only the newest waiting run is kept: while one main
+# run is going, a newer push replaces the one waiting behind it.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -20,7 +19,7 @@ concurrency:
 env:
   TURBO_CACHE_DIR: .turbo/cache
   # On a pull request, a turbo task runs only when the pull request changes one of its inputs:
-  # nothing else can change its result, and main's own run checks every merged state in full.
+  # nothing else can change its result, and the merge queue runs every Workerd and journey group.
   TURBO_AFFECTED: ${{ github.event_name != 'push' && '--affected' || '' }}
   # The base is the pull request merge commit's first parent: what the run is tested against, even
   # when the pull request's base branch is a stale branch of a merged pull request it was stacked on.
@@ -32,9 +31,11 @@ env:
 # for 4 minutes on median and 12 at p90.
 # The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard:
 # the two test jobs split the workspace with `--filter=@checkfu/domain` and its negation.
-# Pull requests run the fast gates: static, package tests, and the pre-merge workerd reference leg
-# (Pi + BundleBudget against local fake model servers). The full workerd matrix, SQLite DO
-# invariants, journeys, and CLI platform matrix run on pushes to main.
+# Pull requests run the fast gates: static, package tests, and the workerd reference legs
+# (Pi + BundleBudget against local fake model servers). The merge queue runs those and the full
+# workerd matrix and journeys on the exact commit that becomes main, so main's own run does not
+# repeat them: it runs the SQLite DO invariants and the CLI platform matrix, and writes the machine
+# image cache.
 jobs:
   static:
     runs-on: ubuntu-26.04
@@ -131,7 +132,7 @@ jobs:
       - run: |
           test "$TYPECHECK" = success
           test "$PACKAGES" = success
-          if [ "$EVENT" != push ]; then exit 0; fi
+          if [ "$EVENT" != merge_group ]; then exit 0; fi
           test "$JOURNEYS" = success
         env:
           EVENT: ${{ github.event_name }}
@@ -162,16 +163,16 @@ jobs:
   workerd-tests:
     name: workerd (${{ matrix.leg.name }})
     needs: [static, typecheck]
-    if: github.event_name == 'push'
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-26.04
     timeout-minutes: ${{ matrix.leg.jobTimeout || 32 }}
-    env:
-      CHECKFU_MACHINE_CACHE_WRITE: ${{ matrix.leg.name == 'pi-session-machines' }}
     strategy:
       fail-fast: false
+      # The plan allows 20 runners. Two queue entries build at a time, and with the journeys' four
+      # each takes at most nine, which leaves pull requests the rest.
       max-parallel: 5
       # Limits come from measured durations: `bun tools/release/LegDurations.ts` prints each leg's
-      # median and 95th percentile on main. A step limit is about 1.5x the 95th percentile and the
+      # median and 95th percentile in the merge queue. A step limit is about 1.5x the 95th percentile and the
       # job limit 15 minutes more. The leg-durations workflow opens an issue weekly when a leg's
       # 95th percentile passes two thirds of its step limit. A leg whose 95th percentile passes 20
       # minutes is split. Last set 2026-12-11: pi-session ran 25 minutes, of which WorkflowTools took
@@ -252,7 +253,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           machine-images: "true"
-      - shell: bash
+      - name: Run bun run verify ${{ matrix.leg.group }}
+        shell: bash
         run: |
           if [[ "${{ matrix.leg.name }}" == harness-automations ]]; then
             export CHECKFU_JOURNEY_REPORT_DIR="$RUNNER_TEMP/verification"
@@ -349,24 +351,23 @@ jobs:
     timeout-minutes: 2
     steps:
       - run: |
-          if [ "$EVENT" = push ]; then
-            test "$MAIN" = success
-          else
-            test "$PR" = success
-          fi
+          if [ "$EVENT" = push ]; then exit 0; fi
+          test "$PR" = success
+          if [ "$EVENT" = merge_group ]; then test "$FULL" = success; fi
         env:
           EVENT: ${{ github.event_name }}
-          MAIN: ${{ needs.workerd-tests.result }}
+          FULL: ${{ needs.workerd-tests.result }}
           PR: ${{ needs.workerd-pr.result }}
 
   journeys:
     name: journeys (${{ matrix.group }})
     needs: [static, typecheck]
-    if: github.event_name == 'push'
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-26.04
     timeout-minutes: ${{ startsWith(matrix.group, 'browser') && 40 || 32 }}
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         group: [clients, ui, browser, browser-rest, conformance, mcp, api]
     steps:
@@ -383,7 +384,7 @@ jobs:
       - if: startsWith(matrix.group, 'browser')
         name: Install pinned Chrome
         # Chrome for Testing at a fixed version, so a runner image update cannot change the browser.
-        # Downloaded each run (only on main): restoring a cache this size is no faster.
+        # Downloaded each run: restoring a cache this size is no faster.
         run: |
           chrome=""
           for attempt in 1 2 3; do
@@ -399,6 +400,27 @@ jobs:
       - run: bun run verify ${{ matrix.group }}
         timeout-minutes: ${{ startsWith(matrix.group, 'browser') && 30 || 10 }}
 
+  # Docker layers are cached per ref and a queue entry's ref is gone once it merges, so the layers
+  # every other run starts from are written here, from main.
+  machine-cache:
+    needs: [static, typecheck]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 32
+    env:
+      CHECKFU_MACHINE_CACHE_WRITE: "true"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          machine-images: "true"
+      - run: bun run verify machines --full
+        timeout-minutes: 12
+        env:
+          CHECKFU_LOG_DOCKER_READINESS: "1"
+
   cli-platforms:
     needs: [static, typecheck]
     if: github.event_name == 'push'
@@ -406,17 +428,7 @@ jobs:
 
   report:
     name: report main
-    needs:
-      [
-        static,
-        typecheck,
-        test-packages,
-        journeys,
-        domain,
-        domain-checkfu,
-        workerd-tests,
-        cli-platforms,
-      ]
+    needs: [static, typecheck, test-packages, domain, domain-checkfu, machine-cache, cli-platforms]
     if: ${{ !cancelled() && github.event_name == 'push' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 3

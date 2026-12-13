@@ -9,6 +9,7 @@ const TimeoutMinutes = Schema.Int.check(Schema.isGreaterThan(0))
 const Ci = Schema.Struct({
 	jobs: Schema.Struct({
 		"workerd-tests": Schema.Struct({
+			if: Schema.String,
 			strategy: Schema.Struct({
 				matrix: Schema.Struct({
 					leg: Schema.Array(
@@ -28,7 +29,16 @@ const Ci = Schema.Struct({
 			),
 		}),
 		journeys: Schema.Struct({
+			if: Schema.String,
 			strategy: Schema.Struct({ matrix: Schema.Struct({ group: Schema.Array(Schema.String) }) }),
+		}),
+		workerd: Schema.Struct({
+			needs: Schema.Array(Schema.String),
+			steps: Schema.Array(Schema.Struct({ run: Schema.String })),
+		}),
+		test: Schema.Struct({
+			needs: Schema.Array(Schema.String),
+			steps: Schema.Array(Schema.Struct({ run: Schema.String })),
 		}),
 	}),
 })
@@ -65,14 +75,29 @@ const workflow = <A, I>(name: string, schema: Schema.Codec<A, I>): A =>
 
 const isWorkerd = (name: (typeof groupNames)[number]) => groups[name].script === "test:workerd"
 
-it("runs every Workerd group in exactly one CI leg after merge", () => {
+it("runs every Workerd group in exactly one CI leg in the merge queue", () => {
 	const legs = workflow("ci.yml", Ci).jobs["workerd-tests"].strategy.matrix.leg
 	expect(legs.map((leg) => leg.group).toSorted()).toEqual(groupNames.filter(isWorkerd).toSorted())
 })
 
-it("runs every other journey group in the journeys job after merge", () => {
+it("runs every other journey group in the journeys job in the merge queue", () => {
 	const journeys = workflow("ci.yml", Ci).jobs.journeys.strategy.matrix.group
 	expect(journeys.toSorted()).toEqual(groupNames.filter((name) => !isWorkerd(name)).toSorted())
+})
+
+// `workerd` and `test` are required checks: a queue entry merges only when every group passed.
+it("holds a merge queue entry until every Workerd and journey group has passed", () => {
+	const { jobs } = workflow("ci.yml", Ci)
+	const inQueue = "github.event_name == 'merge_group'"
+	expect([jobs["workerd-tests"].if, jobs.journeys.if]).toEqual([inQueue, inQueue])
+	expect(jobs.workerd.needs).toContain("workerd-tests")
+	expect(jobs.workerd.steps[0]?.run).toContain(
+		'if [ "$EVENT" = merge_group ]; then test "$FULL" = success; fi',
+	)
+	expect(jobs.test.needs).toContain("journeys")
+	expect(jobs.test.steps[0]?.run).toContain(
+		'if [ "$EVENT" != merge_group ]; then exit 0; fi\ntest "$JOURNEYS" = success',
+	)
 })
 
 it("offers every group when verifying a candidate by hand", () => {
@@ -81,7 +106,7 @@ it("offers every group when verifying a candidate by hand", () => {
 	expect(options.toSorted()).toEqual(["all", ...groupNames].toSorted())
 })
 
-it("gives candidate Workerd journeys at least the time they get on main", () => {
+it("gives candidate Workerd journeys at least the time they get in the merge queue", () => {
 	const main = workflow("ci.yml", Ci).jobs["workerd-tests"]
 	const budgets = workflow("verify-candidate.yml", Candidate).jobs.packages.env
 		.WORKERD_JOURNEY_BUDGETS

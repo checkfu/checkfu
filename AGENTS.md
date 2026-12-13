@@ -9,8 +9,9 @@ full suites, so there is no need to run them all here.
 
 Pull requests run `static`, `typecheck`, package tests, and the fast `workerd` reference leg
 (`Pi + BundleBudget`, $0 local fake servers). The full `workerd`, journey, and browser suites run
-on `main` after merge. To run a specific group before merging, start `verify-candidate.yml` with
-the group from `tools/release/Journeys.ts`.
+in the merge queue, on the commit that becomes `main`: a pull request merges only when they pass.
+To run a specific group before queueing, start `verify-candidate.yml` with the group from
+`tools/release/Journeys.ts`.
 
 `@checkfu/integrations` lives in its own repository. Change it there, then move the pin in
 `package.json` here. The Pi runtime, provider catalog, and workspace tool contracts live directly

@@ -97,7 +97,7 @@ const minutesBetween = (start: string, end: string) =>
 const collect = (repository: string, runCount: number, perLeg: number) => {
 	const runs = Schema.decodeSync(Schema.fromJsonString(Runs))(
 		gh(
-			`repos/${repository}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=${runCount}`,
+			`repos/${repository}/actions/workflows/ci.yml/runs?event=merge_group&status=completed&per_page=${runCount}`,
 		),
 	).workflow_runs
 	const minutesByLeg = new Map<string, Array<number>>()
