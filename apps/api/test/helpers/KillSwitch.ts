@@ -7,11 +7,12 @@ export interface BoundaryHit {
 	readonly session_id: string
 }
 
-/** A remote teardown call a fixture reported: a stopped turn or a discarded workspace. */
+/** A remote call a fixture reported: a stopped turn, a discarded workspace or a published webhook. */
 export interface TeardownReport {
-	readonly kind: "interrupt" | "discard"
+	readonly kind: "interrupt" | "discard" | "webhook"
 	readonly session_id: string
 	readonly turn?: number
+	readonly event_type?: string
 }
 
 /** The `occurrence`-th time (from 1) a session reaches a boundary. */

@@ -7,6 +7,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { ArtifactBucket } from "../../src/Artifacts/ArtifactBucket.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { LIFECYCLE_KILL_URL_ENV, lifecycleKillWorkerEnv } from "../../src/LifecycleBoundary.ts"
@@ -46,7 +47,12 @@ export class LifecycleKillWorker extends Cloudflare.Worker<
 // The test process keeps the remote state a teardown changes, so it outlives every kill.
 const reportTeardown = async (
 	url: string,
-	report: { readonly kind: string; readonly session_id: string; readonly turn?: number },
+	report: {
+		readonly kind: string
+		readonly session_id: string
+		readonly turn?: number
+		readonly event_type?: string
+	},
 ) => {
 	await fetch(new URL("/teardown", url), {
 		method: "POST",
@@ -78,6 +84,27 @@ const ReportingWorkspaces = Layer.effect(
 	}),
 )
 
+const ReportingWebhooks = Layer.effect(
+	WebhookEvents,
+	Effect.gen(function* () {
+		const url = Option.getOrUndefined(
+			yield* Config.option(Config.String(LIFECYCLE_KILL_URL_ENV)).pipe(Effect.orDie),
+		)
+		return {
+			publish: (event) =>
+				url === undefined
+					? Effect.void
+					: Effect.promise(() =>
+							reportTeardown(url, {
+								kind: "webhook",
+								session_id: event.resource_id,
+								event_type: event.event_type,
+							}),
+						),
+		}
+	}),
+)
+
 const TenantDoLayer = TenantDOLive.pipe(Layer.provide(PlacedObjectHost))
 const TenantLocalRuntimeLive = TenantClientLocalLive.pipe(Layer.provideMerge(TenantDoLayer))
 
@@ -95,6 +122,7 @@ const SessionDoLayer = SessionDOLive.pipe(
 	Layer.provide(TenantLocalRuntimeLive),
 	Layer.provide(RepoLocalRuntimeLive),
 	Layer.provide(ReportingWorkspaces),
+	Layer.provide(ReportingWebhooks),
 	Layer.provide(Cloudflare.R2.ReadWriteBucketBinding),
 	Layer.provide(PlacedObjectHost),
 )

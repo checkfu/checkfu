@@ -61,6 +61,12 @@ export const sessionDepCacheArchiveKey = (tenantId: string, sessionId: string): 
 export const sessionDepCachePrefix = (tenantId: string, sessionId: string): string =>
 	`dep-cache/${tenantId}/sessions/${sessionId}/`
 
+/** The `session.status_terminated` event a terminated session's webhook announces. */
+export const SessionTerminatedEvent = Schema.Struct({ seq: Schema.Int, occurred_at: Schema.Int })
+
+/** Decoded `SessionTerminatedEvent`. */
+export type SessionTerminatedEvent = typeof SessionTerminatedEvent.Type
+
 /** Strict zero-default payload schema for durable deletion markers persisted in `SessionDO.session_deletion`. */
 export const SessionDeletionMarkerPayload = Schema.Struct({
 	session_id: Schema.String,
@@ -75,6 +81,7 @@ export const SessionDeletionMarkerPayload = Schema.Struct({
 	requested_at: Schema.Int,
 	runtime_json: Schema.NullOr(Schema.String),
 	stop_turn: Schema.NullOr(Schema.Int),
+	terminated_webhook: Schema.NullOr(SessionTerminatedEvent),
 })
 
 /** Decoded durable deletion marker persisted in `SessionDO.session_deletion`. */
@@ -1910,8 +1917,22 @@ export const makeSessionStore = (
 		})
 	}
 
+	const latestTerminatedEvent = (): SessionTerminatedEvent | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT seq, created_at FROM events WHERE type = 'session.status_terminated' ORDER BY seq DESC LIMIT 1",
+		)
+		return row === undefined
+			? null
+			: { seq: rowNumber(row, "seq"), occurred_at: rowNumber(row, "created_at") }
+	}
+
 	const beginDeletion = (
-		input?: { readonly workspaceId?: string; readonly unstoppedTurn?: number },
+		input?: {
+			readonly workspaceId?: string
+			readonly unstoppedTurn?: number
+			readonly webhookPending?: boolean
+		},
 		atMs?: number,
 	): BeginDeletionResult =>
 		sql.transaction(() => {
@@ -1947,6 +1968,7 @@ export const makeSessionStore = (
 				runtime_json:
 					detailsRow === undefined ? null : rowNullableString(detailsRow, "runtime_json"),
 				stop_turn: running ? current.state.turn : (input?.unstoppedTurn ?? null),
+				terminated_webhook: input?.webhookPending === true ? latestTerminatedEvent() : null,
 			}
 			recordDeletionMarkerInTx(marker)
 			eraseSessionDataInTx()
@@ -2031,6 +2053,7 @@ export const makeSessionStore = (
 		clearDeletionMarker,
 		eraseSessionData,
 		beginDeletion,
+		latestTerminatedEvent,
 		eraseAll,
 	}
 }

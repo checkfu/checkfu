@@ -92,7 +92,7 @@ import {
 	retainPublishedTurn,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
-import { publishSessionTo } from "./SessionPublication.ts"
+import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
 import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
 
@@ -546,14 +546,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 		if (webhookEvents === undefined) {
 			return Effect.void
 		}
-		const pub = webhookEvents.publish({
-			event_id: `evt_session_${sessionId}_${row.seq}`,
-			event_type: eventType,
-			resource_type: "session",
-			resource_id: sessionId,
-			occurred_at: row.createdAt,
-			workspace_id: WorkspaceId.make(workspaceId),
-		})
+		const pub = webhookEvents.publish(
+			sessionWebhookEvent(
+				workspaceId,
+				sessionId,
+				{ seq: row.seq, occurred_at: row.createdAt },
+				eventType,
+			),
+		)
 		return (
 			preloadedPage === undefined
 				? pub
@@ -3025,8 +3025,24 @@ export const makeSessionRunner = Effect.gen(function* () {
 						payload: { type: "session.archived" },
 					})
 					activeTurnInputs.delete(`${sessionId}:${state.turn}`)
+					// The archive's job publishes this webhook until it is delivered, unless it is settled here.
 					yield* lifecycleBoundary("archive.webhook", sessionId)
-					yield* publishSessionWebhook(workspaceId, sessionId, termRow, "session.status_terminated")
+					const webhookEvents = Option.getOrUndefined(webhookEventsOpt)
+					if (webhookEvents !== undefined) {
+						yield* webhookEvents
+							.publish(
+								sessionWebhookEvent(
+									workspaceId,
+									sessionId,
+									{ seq: termRow.seq, occurred_at: termRow.createdAt },
+									"session.status_terminated",
+								),
+							)
+							.pipe(
+								Effect.andThen(stub.settleArchiveWebhook()),
+								Effect.catchDefect(() => Effect.void),
+							)
+					}
 					yield* lifecycleBoundary("archive.tenant_index", sessionId)
 					yield* syncTenantIndex(workspaceId, sessionId, "terminated", state.turn, false, ARCHIVED)
 					return { found: true as const, justArchived: true as const }

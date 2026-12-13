@@ -70,7 +70,7 @@ const convergedState = ({ operation, sessionId }: Case, killedAt: string | undef
 	}
 	switch (operation) {
 		case "create":
-			return { ...live, refs: [], r2: 0, interrupted: false, discarded: false }
+			return { ...live, refs: [], r2: 0, interrupted: false, discarded: false, terminated: false }
 		case "fork":
 			return killedAt === undefined || PUBLISHING.has(killedAt)
 				? {
@@ -79,6 +79,7 @@ const convergedState = ({ operation, sessionId }: Case, killedAt: string | undef
 						r2: 1,
 						interrupted: false,
 						discarded: false,
+						terminated: false,
 					}
 				: {
 						snapshot: null,
@@ -90,6 +91,7 @@ const convergedState = ({ operation, sessionId }: Case, killedAt: string | undef
 						interrupted: false,
 						// Killed before the fork existed, there was nothing to undo.
 						discarded: killedAt !== "fork.init",
+						terminated: false,
 					}
 		case "archive":
 			return {
@@ -101,6 +103,7 @@ const convergedState = ({ operation, sessionId }: Case, killedAt: string | undef
 				r2: 3,
 				interrupted: true,
 				discarded: true,
+				terminated: true,
 			}
 		case "delete":
 			return {
@@ -112,6 +115,8 @@ const convergedState = ({ operation, sessionId }: Case, killedAt: string | undef
 				r2: 0,
 				interrupted: true,
 				discarded: true,
+				// Killed before it archived, the session never terminated, so there is nothing to announce.
+				terminated: killedAt !== "delete.archive",
 			}
 	}
 }
@@ -141,6 +146,10 @@ const expectConverged = async (
 					r2: state.r2.length,
 					interrupted: reports.some((report) => report.kind === "interrupt" && report.turn === 1),
 					discarded: reports.some((report) => report.kind === "discard"),
+					terminated: reports.some(
+						(report) =>
+							report.kind === "webhook" && report.event_type === "session.status_terminated",
+					),
 				}
 			},
 			{ timeout: 90_000, interval: 1000 },

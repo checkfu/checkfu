@@ -125,6 +125,7 @@ const makeSessionClientLayer = <E, R>(
 					abandonFork: () => call("abandonFork", (s) => s.abandonFork()),
 					beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
 					driveDeletionCleanup: () => call("driveDeletionCleanup", (s) => s.driveDeletionCleanup()),
+					settleArchiveWebhook: () => call("settleArchiveWebhook", (s) => s.settleArchiveWebhook()),
 					driveArchiveTeardown: () => call("driveArchiveTeardown", (s) => s.driveArchiveTeardown()),
 					erase: () => call("erase", (s) => s.erase()),
 					runnerOpenSession: (input) =>
@@ -232,6 +233,7 @@ export const makeSessionClientFromStores = (
 			requestDeletion: (input) =>
 				Effect.sync(() => s().getSnapshot()?.meta.tenantId === input.workspaceId),
 			beginDeletion: (input) => Effect.sync(() => s().beginDeletion(input)),
+			settleArchiveWebhook: () => Effect.void,
 			driveArchiveTeardown: () => Effect.succeed(false),
 			beginPublish: () => Effect.sync(() => s().getSnapshot() !== null),
 			finishPublish: () => Effect.void,
