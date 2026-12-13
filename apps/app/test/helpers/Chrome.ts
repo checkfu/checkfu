@@ -136,6 +136,7 @@ export const openDevtools = async (url: string) => {
 	const eventListeners = new Map<string, Set<(params: unknown) => void>>()
 	const errors: Array<string> = []
 	const unanswered = new Map<string, { readonly url: string; readonly at: number }>()
+	let dialog: string | undefined
 
 	socket.addEventListener("message", (event) => {
 		const frame = JSON.parse(String(event.data)) as ProtocolReply
@@ -151,6 +152,12 @@ export const openDevtools = async (url: string) => {
 				if (id !== undefined) {
 					unanswered.delete(id)
 				}
+			}
+			if (frame.method === "Page.javascriptDialogOpening") {
+				dialog = JSON.stringify(frame.params).slice(0, 500)
+			}
+			if (frame.method === "Page.javascriptDialogClosed") {
+				dialog = undefined
 			}
 			if (frame.method === "Runtime.exceptionThrown" || frame.method === "Log.entryAdded") {
 				errors.push(JSON.stringify(frame.params).slice(0, 2000))
@@ -230,7 +237,8 @@ export const openDevtools = async (url: string) => {
 				({ url, at }) => `${pathOf(url)} for ${Math.round(now - at)} ms`,
 			)
 			const pageErrors = redactSigningSecrets(JSON.stringify(errors.slice(-5)))
-			return `Page: ${page}\nUnanswered requests: ${JSON.stringify(pending)}\nPage errors: ${pageErrors}`
+			const open = dialog === undefined ? "" : `\nOpen dialog: ${dialog}`
+			return `Page: ${page}${open}\nUnanswered requests: ${JSON.stringify(pending)}\nPage errors: ${pageErrors}`
 		},
 		close: () => socket.close(),
 	}

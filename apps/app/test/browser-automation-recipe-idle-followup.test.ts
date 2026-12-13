@@ -99,6 +99,13 @@ it.skipIf(!required && !chrome)(
 									{ event: "session.status_idled", dedupe: "{{trigger.body.resource.id}}" },
 								],
 							})
+							await until(
+								() =>
+									browser.evaluate<boolean>(
+										`location.pathname === ${JSON.stringify(`/automations/${automation.id}`)}`,
+									),
+								"the dashboard on the published Automation",
+							)
 
 							const listRuns = () =>
 								sdk.automations.runs.list(automation.id).then(({ data }) => data)
