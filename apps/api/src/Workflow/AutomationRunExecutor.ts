@@ -9,6 +9,7 @@ import {
 	DEFAULT_DECIDE_MODEL,
 	ENVIRONMENT_UNAVAILABLE,
 	ENVIRONMENT_UNAVAILABLE_MESSAGE,
+	IncomingAutomationEvent,
 	JUDGMENT_UNAVAILABLE,
 	Judgment,
 	NO_SESSION_INPUTS,
@@ -986,6 +987,7 @@ const SessionErrorPayload = Schema.fromJsonString(
 	}),
 )
 const decodeSessionErrorPayload = Schema.decodeUnknownOption(SessionErrorPayload)
+const decodeIncomingEvent = Schema.decodeUnknownOption(IncomingAutomationEvent)
 
 const runDeliveryFromInput = (input: StartAutomationRunInput): AutomationDelivery | undefined => {
 	if (input.delivery !== undefined) {
@@ -1383,6 +1385,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		}
 
 		const sessionInputs = Option.getOrUndefined(sessionInputsOpt)
+		const incoming = Option.getOrUndefined(decodeIncomingEvent(params.trigger.trigger_payload))
 		const openWithInputs = Effect.fnUntraced(function* (
 			service: NonNullable<typeof sessionInputs>,
 			inputs: string,
@@ -1404,6 +1407,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						environment_id: environmentId,
 						title: params.automationName,
 						text: rendered.text,
+						...(incoming === undefined ? {} : { incoming_event: incoming }),
 						inputs,
 						...(params.config.reuseKey === null ? {} : { reuse_key: params.config.reuseKey }),
 					}),
@@ -1501,7 +1505,10 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
 				node: params.nodeId,
 			},
-			initial_message: { text: rendered.text },
+			initial_message: {
+				text: rendered.text,
+				...(incoming === undefined ? {} : { incoming_event: incoming }),
+			},
 		})
 		return {
 			opened: true as const,

@@ -1,8 +1,10 @@
 import {
+	IncomingAutomationEvent,
 	NO_SESSION_INPUTS,
 	decodeGraph,
 	decodeSessionInputs,
 	hasAutomationSessionInputs,
+	incomingEventText,
 	overrideAutomationSessionInputs,
 } from "@checkfu/domain/Automation"
 import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
@@ -382,6 +384,8 @@ const StoredEventRowSchema = Schema.Struct({
 	commitId: Schema.NullOr(Schema.String),
 	createdAt: Schema.Finite,
 })
+
+const decodeIncomingEvent = Schema.decodeUnknownOption(IncomingAutomationEvent)
 
 const decodeCachedUserMessageReceipt = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
@@ -2042,7 +2046,25 @@ export const makeSessionRunner = Effect.gen(function* () {
 					links,
 				)
 				.pipe(Effect.ignore)
-			if (input.initial_message !== undefined) {
+			const incoming =
+				input.initial_message === undefined
+					? Option.none()
+					: decodeIncomingEvent(input.initial_message.incoming_event)
+			if (input.initial_message !== undefined && Option.isSome(incoming)) {
+				yield* sendInitialMessages({
+					session_id: input.session_id,
+					workspace_id: input.workspace_id,
+					messages: [
+						{ text: incomingEventText(incoming.value), incoming_event: incoming.value },
+						{
+							text: input.initial_message.text,
+							...(input.initial_message.images === undefined
+								? {}
+								: { images: input.initial_message.images }),
+						},
+					],
+				})
+			} else if (input.initial_message !== undefined) {
 				yield* sendUserMessage({
 					session_id: input.session_id,
 					workspace_id: input.workspace_id,

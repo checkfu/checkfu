@@ -546,6 +546,74 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 		}
 	})
 
+	it("opens an automation session with its verified trigger reference before the starting message", async () => {
+		const db = new DatabaseSync(":memory:")
+		const clockMs = 1_700_650_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const harnessCalls: Array<HarnessTurnInput> = []
+		const controller = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: makeStubHarness((args) =>
+				Effect.sync(() => {
+					harnessCalls.push(args)
+					return makeReply("Triaged.")
+				}),
+			),
+		})
+		const remoteRpc = makeSimulatedDoRpcClient(() => controller)
+		const sessionId = SessionId.make("sesn_in_do_incoming_01")
+		const incoming = {
+			source: "github",
+			event: "issues.opened",
+			repository: "fixture/event-routing",
+			number: 7,
+		} as const
+		const context = "GitHub webhook event: issues.opened\nGitHub issue: fixture/event-routing#7"
+
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const runner = yield* buildRemoteRunner(remoteRpc.layer, repoMem.layer, scope)
+					try {
+						yield* runner.openSession({
+							...makeOpenSessionInput(sessionId),
+							initial_message: { text: "Triage the issue.", incoming_event: incoming },
+						})
+						const waited = yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						expect(waited.settled).toBe(true)
+						expect(harnessCalls.map(({ input }) => input)).toEqual([[context, "Triage the issue."]])
+						const page = yield* controller.listEvents({ types: ["user.message"] })
+						expect(
+							page.data.map((row): [number, unknown] => [row.turn, JSON.parse(row.payloadJson)]),
+						).toEqual([
+							[
+								1,
+								{
+									type: "user.message",
+									content: [{ type: "text", text: context }],
+									incoming_event: incoming,
+								},
+							],
+							[1, { type: "user.message", content: [{ type: "text", text: "Triage the issue." }] }],
+						])
+					} finally {
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
 	it("drives stale-turn recovery directly via its lazy in-DO SessionRunner when no external recoveryDriver is configured", async () => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_700_000_000
