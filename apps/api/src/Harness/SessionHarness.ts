@@ -1349,9 +1349,9 @@ export const SessionHarnessLive = boundedHarness(
 				),
 			discardWorkspace: (args) =>
 				withRetry(workspaces.discardWorkspace(args.session_id)).pipe(
-					Effect.tap(() => Effect.logInfo("Workspace discarded", args.session_id)),
+					Effect.tap(() => Effect.logInfo(`Workspace discarded ${args.session_id}`)),
 					Effect.tapError((error) =>
-						Effect.logError("Workspace not discarded", args.session_id, error.cause),
+						Effect.logError(`Workspace not discarded ${args.session_id}`, error.cause),
 					),
 					Effect.orDie,
 				),
