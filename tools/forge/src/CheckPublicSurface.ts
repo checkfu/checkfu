@@ -21,6 +21,7 @@ export const formatPublicSurfaceSnapshot = (snapshot: PublicSurfaceSnapshot): st
 export interface PublicSurfaceCheckResult {
 	readonly ok: boolean
 	readonly diffs: ReadonlyArray<string>
+	readonly snapshot: PublicSurfaceSnapshot
 }
 
 export const runPublicSurfaceCheck = (options?: {
@@ -34,19 +35,20 @@ export const runPublicSurfaceCheck = (options?: {
 
 	if (update) {
 		writeFileSync(snapshotPath, formatPublicSurfaceSnapshot(actual), "utf8")
-		return { ok: true, diffs: [] }
+		return { ok: true, diffs: [], snapshot: actual }
 	}
 
 	if (!existsSync(snapshotPath)) {
 		return {
 			ok: false,
 			diffs: [`Missing committed snapshot at ${PUBLIC_SURFACE_SNAPSHOT_RELATIVE_PATH}`],
+			snapshot: actual,
 		}
 	}
 
 	const expected = decodeSnapshotJson(readFileSync(snapshotPath, "utf8"))
 	const diffs = diffPublicSurfaceSnapshots(expected, actual)
-	return { ok: diffs.length === 0, diffs }
+	return { ok: diffs.length === 0, diffs, snapshot: actual }
 }
 
 const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename
