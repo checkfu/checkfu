@@ -24,7 +24,6 @@ import type {
 	HarnessTurnInput,
 	MessageImage,
 	SessionId,
-	SessionResource,
 	SessionRuntime,
 	SessionViewSnapshot,
 	TextBlock,
@@ -93,6 +92,7 @@ import {
 	retainPublishedTurn,
 } from "./SessionSnapshotCodec.ts"
 import type { SessionExtendedContext } from "./SessionSnapshotCodec.ts"
+import { publishSessionTo } from "./SessionPublication.ts"
 import { MAX_EVENT_PAGE_LIMIT } from "./SessionStore.ts"
 import type { SessionEventRow, SessionSnapshot } from "./SessionStore.ts"
 
@@ -1953,6 +1953,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 	const openSession = (input: OpenSessionInput): Effect.Effect<SessionViewSnapshot> =>
 		Effect.gen(function* () {
 			const stub = sessions.forSession(input.session_id)
+			const unattended =
+				input.unattended !== undefined
+					? input.unattended
+					: input.automation_run !== undefined
+						? yield* resolveAutomationUnattended(input.automation_run)
+						: undefined
 			yield* stub.init({
 				sessionId: input.session_id,
 				tenantId: input.workspace_id,
@@ -1978,12 +1984,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 					result_json: input.idempotency.result_json ?? "{}",
 				})
 			}
-			const unattended =
-				input.unattended !== undefined
-					? input.unattended
-					: input.automation_run !== undefined
-						? yield* resolveAutomationUnattended(input.automation_run)
-						: undefined
 			const ext: SessionExtendedContext = {
 				...DEFAULT_EXTENDED_CONTEXT,
 				mcp_server_credentials: input.mcp_server_credentials,
@@ -2010,44 +2010,14 @@ export const makeSessionRunner = Effect.gen(function* () {
 						? null
 						: JSON.stringify({ micro_usd: input.model_spend_limit_micro_usd }),
 			})
-			const tenant = tenants.forTenant(input.workspace_id)
-			yield* tenants.directory.registerSessionDirectory({
-				session_id: input.session_id,
-				workspace_id: input.workspace_id,
-				agent_id: input.agent_id,
-				environment_id: input.environment_id,
-			})
-			const meta = yield* stub.getMeta()
-			const createdAt = meta.createdAt
-			const links = [
-				...input.resources
-					.filter(
-						(r): r is Extract<SessionResource, { readonly type: "memory_store" }> =>
-							r.type === "memory_store",
-					)
-					.map((r) => ({ session_id: input.session_id, memory_store_id: r.memory_store_id })),
-				...input.vault_ids.map((vault_id) => ({ session_id: input.session_id, vault_id })),
-			]
-			yield* tenant
-				.recordListingRows(
-					[
-						makeSessionListingRow({
-							id: input.session_id,
-							workspace_id: input.workspace_id,
-							created_at: createdAt,
-							agent_id: input.agent_id,
-							status: LISTED,
-							session_agent_version: input.agent_version,
-							session_title_search: listingSearchKey(input.title ?? ""),
-							deployment_id: input.automation_run?.automation_id ?? null,
-							session_status: "idle",
-							session_status_seq: createdAt,
-							session_requires_action: 0,
-						}),
-					],
-					links,
-				)
-				.pipe(Effect.ignore)
+			// The object's own job lists the session if this request dies before it does.
+			if (yield* stub.beginPublish()) {
+				const published = yield* stub.getSnapshot()
+				if (published !== null) {
+					yield* publishSessionTo(tenants, published)
+				}
+				yield* stub.finishPublish()
+			}
 			if (input.initial_message !== undefined) {
 				yield* sendUserMessage({
 					session_id: input.session_id,
@@ -3380,38 +3350,20 @@ const executeForkSession = (
 			limit: MAX_EVENT_PAGE_LIMIT,
 		})
 		const forkRefName = `refs/heads/fork/${input.new_session_id}`
-		let createdForkRef = false
-		if (deps.repos !== undefined && firstPage.commitIdAtSeq !== null) {
-			yield* deps.repos
-				.forLineage(firstPage.lineageId)
-				.forkRef({ sourceCommitId: firstPage.commitIdAtSeq, newRefName: forkRefName })
-			createdForkRef = true
-		}
-
 		const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
 		let initializedByThisCall = false
+		// A fork that fails before it is published is undone by its own object, which retries what fails.
 		const rollbackUnpublishedFork = () =>
-			Effect.gen(function* () {
-				if (initializedByThisCall) {
-					const begun = yield* targetStub
-						.beginDeletion({ workspaceId: input.workspace_id })
-						.pipe(Effect.catchCause(() => Effect.succeed({ status: "not_found" as const })))
-					if (begun.status !== "not_found") {
-						yield* targetStub.driveDeletionCleanup().pipe(Effect.ignoreCause)
-					} else {
-						yield* targetStub.erase().pipe(Effect.ignoreCause)
-					}
-				}
-				if (createdForkRef && deps.repos !== undefined && !targetAlreadyInitialized) {
-					yield* deps.repos
-						.forLineage(firstPage.lineageId)
-						.deleteRef(forkRefName)
-						.pipe(Effect.ignoreCause)
-				}
-			})
+			initializedByThisCall
+				? targetStub.abandonFork().pipe(
+						Effect.asVoid,
+						Effect.catchDefect(() => Effect.void),
+					)
+				: Effect.void
 
 		return yield* Effect.gen(function* () {
 			if (!targetAlreadyInitialized) {
+				yield* lifecycleBoundary("fork.init", input.new_session_id)
 				yield* targetStub.init({
 					sessionId: input.new_session_id,
 					tenantId: input.workspace_id,
@@ -3426,6 +3378,7 @@ const executeForkSession = (
 					...(sourceExt.model_spend_limit_micro_usd === undefined
 						? {}
 						: { limitMicroUsd: sourceExt.model_spend_limit_micro_usd }),
+					pendingFork: true,
 				})
 				initializedByThisCall = true
 				if (input.idempotency !== undefined) {
@@ -3455,6 +3408,14 @@ const executeForkSession = (
 				}
 			}
 
+			if (deps.repos !== undefined && firstPage.commitIdAtSeq !== null) {
+				yield* lifecycleBoundary("fork.ref", input.new_session_id)
+				yield* deps.repos
+					.forLineage(firstPage.lineageId)
+					.forkRef({ sourceCommitId: firstPage.commitIdAtSeq, newRefName: forkRefName })
+			}
+
+			yield* lifecycleBoundary("fork.import", input.new_session_id)
 			let page = firstPage
 			let isFirstChunk = true
 			for (;;) {
@@ -3475,6 +3436,7 @@ const executeForkSession = (
 				})
 			}
 
+			yield* lifecycleBoundary("fork.publish", input.new_session_id)
 			const published = yield* deps.openSession({
 				session_id: input.new_session_id,
 				workspace_id: input.workspace_id,

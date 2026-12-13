@@ -139,30 +139,33 @@ export default LifecycleKillWorker.make(
 				}
 				const sessionId = SessionId.make(url.searchParams.get("session_id") ?? "")
 
+				const openInput = {
+					session_id: sessionId,
+					workspace_id: KILL_WORKSPACE_ID,
+					agent_id: "agnt_kills",
+					agent_version: 1,
+					environment_id: "env_kills",
+					harness: "pi",
+					model: "openai/gpt-4o-mini",
+					title: "Kill me",
+					metadata_json: "{}",
+					resources: [],
+					mcp_server_credentials: [],
+					machine_credentials: [],
+					vault_ids: [],
+				}
+
 				// A session mid-turn on its second runtime generation, with work on its branch and
-				// harness home, a spilled event and a dependency archive.
+				// harness home, a spilled event and a dependency archive. `idle=1` ends the turn.
 				if (url.pathname === "/seed" && request.method === "POST") {
-					yield* runner.openSession({
-						session_id: sessionId,
-						workspace_id: KILL_WORKSPACE_ID,
-						agent_id: "agnt_kills",
-						agent_version: 1,
-						environment_id: "env_kills",
-						harness: "pi",
-						model: "openai/gpt-4o-mini",
-						title: "Kill me",
-						metadata_json: "{}",
-						resources: [],
-						mcp_server_credentials: [],
-						machine_credentials: [],
-						vault_ids: [],
-					})
+					yield* runner.openSession(openInput)
 					const stub = sessions.forSession(sessionId)
 					const meta = yield* stub.getMeta()
 					const repo = repos.forLineage(meta.lineageId)
 					yield* repo.init(KILL_WORKSPACE_ID, meta.lineageId)
+					let headCommitId: string | null = null
 					for (const ref of [meta.refName, meta.harnessHomeRef, KEPT_REF]) {
-						yield* repo.applyFileChanges({
+						const applied = yield* repo.applyFileChanges({
 							refName: ref,
 							author: "agent",
 							message: ref,
@@ -170,6 +173,9 @@ export default LifecycleKillWorker.make(
 								{ path: `${ref.replaceAll("/", "_")}.txt`, bytes: new TextEncoder().encode(ref) },
 							],
 						})
+						if (ref === meta.refName) {
+							headCommitId = applied.commit.commitId
+						}
 					}
 					yield* stub.patchDetails({ runtime_json: RUNTIME_JSON })
 					yield* stub.applyAction({ type: "start_turn", runId: `run_${sessionId}` })
@@ -178,7 +184,11 @@ export default LifecycleKillWorker.make(
 						turn: 1,
 						type: "agent.tool_result",
 						payload: { output: "z".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 1024) },
+						commitId: headCommitId,
 					})
+					if (url.searchParams.get("idle") === "1") {
+						yield* stub.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+					}
 					yield* bucket.put(sessionDepCacheArchiveKey(KILL_WORKSPACE_ID, sessionId), "archive")
 					yield* bucket.put(`${sessionDepCachePrefix(KILL_WORKSPACE_ID, sessionId)}layer`, "layer")
 					return HttpServerResponse.jsonUnsafe({ lineage_id: meta.lineageId })
@@ -186,7 +196,16 @@ export default LifecycleKillWorker.make(
 
 				if (url.pathname === "/act" && request.method === "POST") {
 					const op = url.searchParams.get("op")
-					if (op === "archive") {
+					if (op === "create") {
+						yield* runner.openSession(openInput)
+					} else if (op === "fork") {
+						yield* runner.forkSession({
+							source_session_id: SessionId.make(url.searchParams.get("source_id") ?? ""),
+							new_session_id: sessionId,
+							workspace_id: KILL_WORKSPACE_ID,
+							title: "Kill me",
+						})
+					} else if (op === "archive") {
 						yield* runner.archiveSession(sessionId, KILL_WORKSPACE_ID)
 					} else if (op === "delete") {
 						yield* runner.deleteSession(sessionId, KILL_WORKSPACE_ID)
@@ -212,7 +231,10 @@ export default LifecycleKillWorker.make(
 					const active = listed(yield* tenant.pageListingRows(listingFilter(false), undefined, 100))
 					const any = listed(yield* tenant.pageListingRows(listingFilter(true), undefined, 100))
 					const directory = yield* tenants.directory.lookupSessionDirectory(sessionId)
-					const refs = (yield* repos.forLineage(lineageId).listRefs()).map((ref) => ref.refName)
+					const refs =
+						lineageId === ""
+							? []
+							: (yield* repos.forLineage(lineageId).listRefs()).map((ref) => ref.refName).toSorted()
 					const r2 = [
 						...(yield* keysUnder(sessionSpilloverPrefix(KILL_WORKSPACE_ID, sessionId))),
 						...(yield* keysUnder(sessionDepCachePrefix(KILL_WORKSPACE_ID, sessionId))),

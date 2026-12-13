@@ -253,10 +253,6 @@ describe("Session fork spillover isolation, idempotency, pagination, and atomici
 	it("propagates forkRef failures without publishing, and paginates >200 events before publishing accurate post-import turn", async () => {
 		const tenantMem = makeTenantClientMemory()
 		const repoMem = makeRepoClientMemory()
-		const sessionMem = makeSessionClientMemory(Date.now, {
-			tenants: tenantMem.service,
-			repos: repoMem.service,
-		})
 		const exportPageSizes: Array<number> = []
 		let eventsBeforePublish = -1
 		let failForkRef = true
@@ -310,6 +306,11 @@ describe("Session fork spillover isolation, idempotency, pagination, and atomici
 				}
 			},
 		}
+		// The session object lists itself, so it must see the same spying tenant client.
+		const sessionMem = makeSessionClientMemory(Date.now, {
+			tenants: spyTenantService,
+			repos: repoMem.service,
+		})
 
 		try {
 			await Effect.runPromise(

@@ -58,6 +58,7 @@ import type {
 	SessionEventBusService,
 	SessionEventStreamChunk,
 } from "./SessionEventBus.ts"
+import { publishSessionTo } from "./SessionPublication.ts"
 import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
 import {
@@ -102,6 +103,10 @@ export const DELETION_CLEANUP_JOB_KIND = "session_deletion_cleanup"
 export const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
 /** Stable `alarm_jobs.kind` for stopping an archived session's turn and discarding its workspace. */
 export const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
+/** Stable `alarm_jobs.job_id` for finishing or undoing a session that is not yet published. */
+export const CREATION_JOB_ID = "session:creation"
+/** Stable `alarm_jobs.kind` for finishing or undoing a session that is not yet published. */
+export const CREATION_JOB_KIND = "session_creation"
 // An operation still running in this isolate finishes its own teardown; its alarm job waits this
 // long before taking over, and takes over at once in an isolate that never saw the operation.
 const INLINE_TEARDOWN_HOLD_MS = 120_000
@@ -164,6 +169,9 @@ const ArchiveTeardownPayload = Schema.Struct({
 const decodeArchiveTeardownPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(ArchiveTeardownPayload),
 )
+// A fork is undone until its events are in; a session past that point is published.
+const CreationPayload = Schema.Struct({ mode: Schema.Literals(["fork", "publish"]) })
+const decodeCreationPayload = Schema.decodeUnknownSync(Schema.fromJsonString(CreationPayload))
 const DeletionRequestPayload = Schema.Struct({ workspace_id: Schema.String })
 const decodeDeletionRequestPayload = Schema.decodeUnknownOption(
 	Schema.fromJsonString(DeletionRequestPayload),
@@ -375,6 +383,8 @@ export const makeSessionObjectController = (
 		await alarms().cancel(OUTBOX_FLUSH_JOB_ID)
 		await alarms().cancel(RECOVERY_JOB_ID)
 		await alarms().cancel(ARCHIVE_TEARDOWN_JOB_ID)
+		inlineHolds.delete(CREATION_JOB_ID)
+		await alarms().cancel(CREATION_JOB_ID)
 		return result
 	}
 
@@ -522,6 +532,62 @@ export const makeSessionObjectController = (
 		})
 		activeDeletionCleanup = run
 		return run
+	}
+
+	const pendingCreation = () => {
+		const job = alarms()
+			.list()
+			.find((candidate) => candidate.jobId === CREATION_JOB_ID)
+		return job === undefined ? undefined : decodeCreationPayload(job.payloadJson)
+	}
+
+	const runCreation = async (nowMs: number): Promise<boolean> => {
+		const payload = pendingCreation()
+		const snapshot = store().getSnapshot()
+		if (payload === undefined || snapshot === null || store().getDeletionMarker() !== null) {
+			return false
+		}
+		if (payload.mode === "publish") {
+			if (options.tenants !== undefined) {
+				await runTeardown(publishSessionTo(options.tenants, snapshot))
+			}
+			inlineHolds.delete(CREATION_JOB_ID)
+			await alarms().cancel(CREATION_JOB_ID)
+			return true
+		}
+		// A fork whose events never all arrived is undone the way a deleted session is.
+		if (
+			(await startDeletion({ workspaceId: snapshot.meta.tenantId }, nowMs)).status === "not_found"
+		) {
+			return false
+		}
+		await executeDeletionCleanup()
+		return true
+	}
+
+	let activeCreation: Promise<boolean> | undefined
+	const executeCreation = (nowMs: number): Promise<boolean> => {
+		if (activeCreation !== undefined) {
+			return activeCreation
+		}
+		const run = runCreation(nowMs).finally(() => {
+			if (activeCreation === run) {
+				activeCreation = undefined
+			}
+		})
+		activeCreation = run
+		return run
+	}
+
+	const scheduleCreation = async (mode: "fork" | "publish", nowMs: number) => {
+		holdForInline(CREATION_JOB_ID, nowMs)
+		await alarms().schedule({
+			jobId: CREATION_JOB_ID,
+			kind: CREATION_JOB_KIND,
+			dueAt: nowMs + INLINE_RECHECK_MS,
+			payload: { mode },
+			policy: "retry",
+		})
 	}
 
 	const scheduleOutboxFlush = async (nowMs: number, delayMs = OUTBOX_INITIAL_DELAY_MS) => {
@@ -1047,6 +1113,13 @@ export const makeSessionObjectController = (
 				}
 				await executeDeletionCleanup()
 			},
+			[CREATION_JOB_KIND]: async (job) => {
+				const payload = decodeCreationPayload(job.payloadJson)
+				if (await deferToInline(CREATION_JOB_ID, CREATION_JOB_KIND, payload, nowMs)) {
+					return
+				}
+				await executeCreation(nowMs)
+			},
 			[ARCHIVE_TEARDOWN_JOB_KIND]: async (job) => {
 				const payload = decodeArchiveTeardownPayload(job.payloadJson)
 				if (
@@ -1140,11 +1213,20 @@ export const makeSessionObjectController = (
 		)
 
 	const shape: SessionObjectShape = {
-		init: (input) =>
-			Effect.sync(() => {
-				localSessionId = input.sessionId
-				return store().initSession(input)
-			}),
+		init: ({ pendingFork, ...input }) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					localSessionId = input.sessionId
+					const currentStore = store()
+					const fresh = currentStore.getSnapshot() === null
+					const result = currentStore.initSession(input)
+					if (fresh && pendingFork === true) {
+						// Written with the session itself, so a fork killed before its events are in is undone.
+						await scheduleCreation("fork", nowMs)
+					}
+					return result
+				}),
+			),
 		getMeta: () => Effect.sync(() => store().getMeta()),
 		getState: () => Effect.sync(() => store().getState()),
 		getSnapshot: () => Effect.sync(() => store().getSnapshot()),
@@ -1286,7 +1368,14 @@ export const makeSessionObjectController = (
 		exportForkSnapshot: (atSeq, exportOptions) =>
 			Effect.sync(() => store().exportForkSnapshot(atSeq, exportOptions)),
 		importForkEvents: (events, headCommitId, importOptions) =>
-			Effect.promise(() => store().importForkEvents(events, headCommitId, importOptions)),
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(() => {
+					if (pendingCreation()?.mode === "fork") {
+						holdForInline(CREATION_JOB_ID, nowMs)
+					}
+					return store().importForkEvents(events, headCommitId, importOptions)
+				}),
+			),
 		registerChild: (input) => Effect.sync(() => store().registerChild(input)),
 		settleChild: (childSessionId, status) =>
 			Effect.sync(() => store().settleChild(childSessionId, status)),
@@ -1368,6 +1457,33 @@ export const makeSessionObjectController = (
 			),
 		driveArchiveTeardown: () => Effect.promise(() => executeArchiveTeardown()),
 		driveDeletionCleanup: () => Effect.promise(() => executeDeletionCleanup()),
+		beginPublish: () =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					if (store().getSnapshot() === null || store().getDeletionMarker() !== null) {
+						return false
+					}
+					await scheduleCreation("publish", nowMs)
+					return true
+				}),
+			),
+		finishPublish: () =>
+			Effect.promise(async () => {
+				if (pendingCreation()?.mode === "publish") {
+					inlineHolds.delete(CREATION_JOB_ID)
+					await alarms().cancel(CREATION_JOB_ID)
+				}
+			}),
+		abandonFork: () =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					if (pendingCreation()?.mode !== "fork") {
+						return false
+					}
+					inlineHolds.delete(CREATION_JOB_ID)
+					return executeCreation(nowMs)
+				}),
+			),
 		erase: () =>
 			Effect.promise(async () => {
 				outboxAlarmArmed = false
@@ -1687,6 +1803,9 @@ export const SessionDOLive = SessionDO.make(
 					requestDeletion: controller.requestDeletion,
 					beginDeletion: controller.beginDeletion,
 					driveDeletionCleanup: controller.driveDeletionCleanup,
+					beginPublish: controller.beginPublish,
+					finishPublish: controller.finishPublish,
+					abandonFork: controller.abandonFork,
 					driveArchiveTeardown: controller.driveArchiveTeardown,
 					erase: controller.erase,
 					runnerOpenSession: controller.runnerOpenSession,
