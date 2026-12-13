@@ -25,8 +25,8 @@ const sameHit = (left: BoundaryHit, right: BoundaryHit) =>
 
 /**
  * The loopback server `CHECKFU_LIFECYCLE_KILL_URL` points at. It records every boundary the
- * product code reaches and answers `hold` for the targets a test arms, which parks that operation
- * until the test kills the process around it.
+ * product code reaches and leaves the request unanswered for the targets a test arms. That parks
+ * the operation on open I/O, which workerd does not cancel as hung, until the test kills it.
  */
 export const startKillSwitch = async () => {
 	const hits: Array<BoundaryHit> = []
@@ -50,8 +50,11 @@ export const startKillSwitch = async () => {
 			const match = armed.find(
 				({ target }) => sameHit(target, hit) && target.occurrence === occurrence,
 			)
-			response.end(match === undefined ? "go" : "hold")
-			match?.held()
+			if (match === undefined) {
+				response.end("go")
+				return
+			}
+			match.held()
 		})
 	})
 	await new Promise<void>((resolve, reject) => {
@@ -91,6 +94,7 @@ export const startKillSwitch = async () => {
 		close: () =>
 			new Promise<void>((resolve) => {
 				server.close(() => resolve())
+				server.closeAllConnections()
 			}),
 	}
 }
