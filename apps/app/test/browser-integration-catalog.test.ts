@@ -31,14 +31,14 @@ it.skipIf(!required && !chrome)(
 		let refuseVaultList = false
 		const automation = {
 			id: "aut_000000000000000000000001",
-			name: "Discord assistant",
+			name: "Issue assistant",
 			status: "active",
 			archived_at: null,
 		}
 		const duplicate = {
 			...automation,
 			id: "aut_000000000000000000000002",
-			name: "Discord  assistant",
+			name: "Issue  assistant",
 		}
 		const suffix = ` · ${duplicate.id}`
 		const lookalike = {
@@ -59,13 +59,11 @@ it.skipIf(!required && !chrome)(
 			status: "paused",
 		}
 		const continuations: Array<string> = []
-		const discord = {
-			type: "discord",
+		const linear = {
+			type: "linear",
 			automation_id: automation.id,
-			application_id: "101001001001001001",
-			guild_id: "202002002002002002",
-			channel_id: "303003003003003003",
-			public_key: "11".repeat(32),
+			organization_id: "32bf886a-8150-460a-b5ba-5e2873e83606",
+			event: "Issue.create",
 		}
 		const createdId = "inb_000000000000000000000001"
 		const savedId = "inb_000000000000000000000002"
@@ -83,16 +81,19 @@ it.skipIf(!required && !chrome)(
 				expect(url.pathname).toBe("/v1/inbound_bindings")
 				const body = await request.json()
 				if (body.automation_id === duplicate.id) {
-					expect(body).toEqual({ ...discord, automation_id: duplicate.id })
+					expect(body).toEqual({ ...linear, automation_id: duplicate.id })
 					return new Response(null, { status: 404 })
 				}
-				expect(body).toEqual(discord)
+				expect(body).toEqual(linear)
 				return Response.json(
 					{
 						id: createdId,
 						path: `/v1/incoming/${createdId}`,
-						type: discord.type,
+						type: linear.type,
+						source_account: linear.organization_id,
+						needs_signing_secret: true,
 						automation_id: automation.id,
+						event: linear.event,
 						...endpointStamps,
 					},
 					{ status: 201 },
@@ -524,16 +525,10 @@ it.skipIf(!required && !chrome)(
 						"the signed account identifier entered as text",
 					)
 					await browse()
-					await find("Channels", "discord")
-					await click("Add Discord endpoint")
-					await selected("#incoming-source", "discord")
-					await until(
-						() =>
-							evaluate<boolean>(
-								'document.body.innerText.includes("Use a Discord application you manage.")',
-							),
-						"Discord application requirements",
-					)
+					await find("Triggers", "linear")
+					await click("Add Linear endpoint")
+					await selected("#incoming-source", "linear")
+					await selected("#incoming-event", linear.event)
 					expect(continuations).toEqual([])
 					await click("Load more automations", "button")
 					await click("Retry loading automations", "button")
@@ -559,9 +554,7 @@ it.skipIf(!required && !chrome)(
 						),
 					).toBe(false)
 					expect(continuations).toEqual(["second", "second", "third"])
-					for (const field of ["application_id", "guild_id", "channel_id", "public_key"] as const) {
-						await fill(`#incoming-${field}`, discord[field])
-					}
+					await fill("#incoming-organization_id", linear.organization_id)
 					await click("Create endpoint", "button")
 					await until(
 						() =>
@@ -578,12 +571,11 @@ it.skipIf(!required && !chrome)(
 							evaluate<boolean>(`(() => {
 								const url = document.getElementById("created-endpoint-url");
 								const receipt = url?.closest("section");
-								return receipt?.querySelector("h2")?.textContent === "Discord endpoint created" &&
+								return receipt?.querySelector("h2")?.textContent === "Linear endpoint created" &&
 									url.value === ${JSON.stringify(`https://api.test/v1/incoming/${createdId}`)} &&
-									receipt.innerText.includes("Interactions Endpoint URL") &&
-									receipt.innerText.includes("/checkfu");
+									receipt.innerText.includes("New webhook");
 							})()`),
-						"the created Discord endpoint URL and setup instructions",
+						"the created Linear endpoint URL and setup instructions",
 					)
 					expect(
 						await evaluate<boolean>('document.getElementById("created-endpoint-secret") === null'),
@@ -591,7 +583,7 @@ it.skipIf(!required && !chrome)(
 
 					mixedInventory = true
 					await send("Page.navigate", {
-						url: origin + `/integrations?source=discord&automation=${automation.id}`,
+						url: origin + `/integrations?source=linear&automation=${automation.id}`,
 					})
 					await selected("#incoming-automation-id", automation.id)
 					const endpointIds = () =>
@@ -614,7 +606,7 @@ it.skipIf(!required && !chrome)(
 					)
 					expect(await endpointIds()).toEqual([savedId])
 
-					await fill("#incoming-application_id", discord.application_id)
+					await fill("#incoming-organization_id", linear.organization_id)
 					const scopePressed = () =>
 						evaluate<string | null>(
 							`[...document.querySelectorAll('section[aria-label="Incoming endpoints"] button')]
@@ -626,7 +618,7 @@ it.skipIf(!required && !chrome)(
 					expect(await endpointIds()).toEqual([otherEndpointId, savedId])
 					await click("This automation only", "button")
 					expect(await endpointIds()).toEqual([savedId])
-					await selected("#incoming-application_id", discord.application_id)
+					await selected("#incoming-organization_id", linear.organization_id)
 					await selected("#incoming-automation-id", automation.id)
 					expect(writes).toBe(2)
 				}),

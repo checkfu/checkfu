@@ -190,14 +190,12 @@ function setupAction(
 		}
 	}
 	if (
-		(surface === "webhook" &&
-			id !== "discord" &&
-			(isSource(id) ||
-				capability.managedSetup === true ||
-				capability.manualSetup === true ||
-				capability.manualSetupWithProvisioning === true ||
-				capability.manualSetupWithHostTimestamp === true)) ||
-		(surface === "channel" && id === "discord")
+		surface === "webhook" &&
+		(isSource(id) ||
+			capability.managedSetup === true ||
+			capability.manualSetup === true ||
+			capability.manualSetupWithProvisioning === true ||
+			capability.manualSetupWithHostTimestamp === true)
 	) {
 		return {
 			href: hrefWith("/integrations", { source: id }),
