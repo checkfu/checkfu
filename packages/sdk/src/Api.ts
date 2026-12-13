@@ -3926,6 +3926,10 @@ export const CreateInboundChannel = Schema.Struct({
 	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
 	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
 	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
+	resources: Schema.optionalKey(AutomationSessionInputs.fields.resources).annotate({
+		description:
+			"Memory stores, repositories, artifacts, skills and files to mount in each conversation's session, as an automation mounts them in each run's session.",
+	}),
 	signing_secret: Schema.optionalKey(InboundSigningSecret).annotate({
 		description:
 			"The secret that proves deliveries came from the vendor. For Discord, the application's public key in hex.",

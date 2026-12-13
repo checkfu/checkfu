@@ -10349,6 +10349,7 @@
 						"recipient",
 						"reply_signing_secret",
 						"resource_subscription",
+						"resources",
 						"settings",
 						"signing_secret",
 						"space",
@@ -10358,7 +10359,7 @@
 						"verification_token"
 					],
 					"requiredFields": ["agent_id", "credential", "environment_id", "space", "type"],
-					"schemaHash": "502490ff09016d69f76ddc0c3a331151a59b11a7cd2f0437761fde2fe08878a9"
+					"schemaHash": "08394c6d1aa277f1b470c939ec17e7976d6cd7cd45b2feba3b1e6a203a714100"
 				},
 				"responses": {
 					"201": {
@@ -22440,6 +22441,12 @@
 				},
 				{
 					"name": "resource-subscription",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "resources",
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
