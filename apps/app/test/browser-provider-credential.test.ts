@@ -499,7 +499,7 @@ it.skipIf(!required && !chrome)(
 
 						await fill('document.querySelector("textarea[aria-label=Message]")', rejected)
 						await click("button", "Send")
-						const rejection = "OpenAI returned 401: Revoked key Bearer [redacted]"
+						const rejection = "OpenAI returned 401: Revoked key [redacted]"
 						await contains(rejection)
 						await contains(answer)
 						expect(
