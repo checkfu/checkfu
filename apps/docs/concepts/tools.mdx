@@ -44,7 +44,7 @@ Add one `agent_toolset` entry to `tools` to turn built-in tools off or require a
 }
 ```
 
-`configs[].name` is one of `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `send_channel_message`, or `codemode`. A named config overrides `default_config`. A disabled tool is left out of model requests.
+`configs[].name` is one of `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `send_channel_message`, `codemode`, `web_fetch`, or `web_search`. A named config overrides `default_config`. A disabled tool is left out of model requests. The [web tools](#web-tools) are off until a named config turns them on.
 
 A built-in call that needs approval pauses the Session like an MCP call: it appears as an `agent.mcp_tool_use` event with `mcp_server_name: "builtin"` and `evaluated_permission: "ask"`, and you answer it with `user.tool_confirmation`. Its result arrives as `agent.mcp_tool_result`. The name `builtin` is reserved, so no MCP server or OpenAPI toolset can use it.
 
@@ -53,6 +53,41 @@ Checkfu rejects an `agent_toolset` when `replies_only` is true. A Session uses t
 ### Native harness tools and Checkfu tools
 
 Harnesses that run their own native workspace tools (file read/write/edit, search, and shell) record those executions as `agent.tool_use` / `agent.tool_result` events with an optional normalized `tool_kind` (`read`, `search`, `write`, `execute`, `web`, `checkfu`, or `other`) without counting them against Checkfu's per-turn tool journal cap. Checkfu-owned tools—including MCP servers, OpenAPI toolsets, custom tools, and artifact tools—always execute through Checkfu's Durable Object control plane with durable approvals, Vault credentials, and per-turn limits; on container harnesses, auto-approved Checkfu tools run inline over the turn-scoped relay without restarting the vendor engine, while approval pauses and custom tools park durably until answered. Provider-hosted web search tools are gated by the Environment's networking policy: blocked under `limited` networking and metered per search request under `unrestricted` networking.
+
+## Web tools
+
+`web_fetch` and `web_search` let an Agent read the web. Unlike the other built-in tools, they are off until the Agent's `agent_toolset` names them with `enabled: true`. A `default_config` never turns them on, so existing Agents gain no web access.
+
+```json
+{
+	"tools": [
+		{
+			"type": "agent_toolset",
+			"configs": [
+				{ "name": "web_fetch", "enabled": true },
+				{ "name": "web_search", "enabled": true, "permission_policy": { "type": "always_ask" } }
+			]
+		}
+	]
+}
+```
+
+| Tool         | What it does                                                                                            |
+| :----------- | :------------------------------------------------------------------------------------------------------ |
+| `web_fetch`  | Reads a URL as Markdown, JSON, or text, 20,000 characters at a time; the model continues with `offset`. |
+| `web_search` | Searches the web and returns up to 10 results with titles, URLs, and snippets.                          |
+
+`permission_policy` works as it does for the other built-in tools. The tools follow the Session Environment's networking:
+
+- Under `limited` networking, `web_fetch` reads only hosts in `allowed_hosts`, and every redirect is checked again. Under `unrestricted` networking it reads any public host.
+- `web_fetch` never reads private or local addresses, and refuses a redirect from `https` to `http`.
+- `web_search` needs `unrestricted` networking, because the query leaves the Session.
+
+Fetched pages arrive wrapped as untrusted content. Treat what an Agent reads on the web the way you treat any input you did not write.
+
+Both tools run through the deployment's Workers AI binding, which Checkfu adds when `CLOUDFLARE_GATEWAY_ID` is set without `CLOUDFLARE_AI_API_KEY`; searches are billed to that AI Gateway. On a deployment without it, both tools tell the model they are not available. See [Configuration](/self-hosting/configuration).
+
+Checkfu rejects a new custom tool named `web_fetch` or `web_search`.
 
 ## Browser tools
 
