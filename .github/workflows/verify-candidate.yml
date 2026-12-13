@@ -50,6 +50,7 @@ on:
           - coding-cli-yaml
           - workflow-workerd
           - workflow-restarts
+          - workflow-long-delay
           - sandboxes
           - workerd-rest
 
@@ -86,6 +87,7 @@ jobs:
           "tool-contract": { "journeyTimeout": 30, "jobTimeout": 45 },
           "workflow-workerd": { "journeyTimeout": 16 },
           "workflow-restarts": { "journeyTimeout": 16 },
+          "workflow-long-delay": { "journeyTimeout": 24, "jobTimeout": 40 },
           "workerd-rest": { "journeyTimeout": 22 }
         }
     steps:
@@ -165,7 +167,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          machine-images: ${{ contains(fromJSON('["browser","browser-rest","project","workflow-tools","machines","self-hosted","harness-automations","harness-recipes","harness-connections","tool-contract","provider-turns","coding-sdk-mcp","coding-cli-yaml","workflow-workerd","workflow-restarts","sandboxes","workerd-rest"]'), matrix.group) }}
+          machine-images: ${{ contains(fromJSON('["browser","browser-rest","project","workflow-tools","machines","self-hosted","harness-automations","harness-recipes","harness-connections","tool-contract","provider-turns","coding-sdk-mcp","coding-cli-yaml","workflow-workerd","workflow-restarts","workflow-long-delay","sandboxes","workerd-rest"]'), matrix.group) }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}

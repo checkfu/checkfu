@@ -9,6 +9,7 @@ import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import type { AlarmJobRecord } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
+import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import { makeAutomationStore } from "./AutomationStore.ts"
 import type {
 	AdmitRunResult,
@@ -173,7 +174,8 @@ const automationObjectInit = Effect.gen(function* () {
 	const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationScheduleDriver))
 	const mcpEvents = Option.getOrUndefined(yield* Effect.serviceOption(McpEventRecoveryDriver))
 	const poller = Option.getOrUndefined(yield* Effect.serviceOption(AutomationPollDriver))
-	return { state, driver, mcpEvents, poller }
+	const telemetry = yield* readTurnTelemetryReporter
+	return { state, driver, mcpEvents, poller, telemetry }
 })
 
 // An Automation whose schedule has no upcoming firing and nothing else to fire it pauses.
@@ -193,9 +195,11 @@ const exhaustSchedule = (current: AutomationStore) => {
 }
 
 export const AutomationDOLive = AutomationDO.make(
-	Effect.map(automationObjectInit, ({ state, driver, mcpEvents, poller }) => {
+	Effect.map(automationObjectInit, ({ state, driver, mcpEvents, poller, telemetry }) => {
 		const { storage } = state.raw
-		const sql = wrapDurableObjectSql(storage)
+		const sql = wrapDurableObjectSql(
+			instrumentDurableObjectSql("AutomationDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
+		)
 		let storeInstance: AutomationStore | undefined
 		let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
 

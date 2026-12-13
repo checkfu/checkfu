@@ -10,6 +10,7 @@ import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
+import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
 import { makeAutomationRunStore } from "./AutomationStore.ts"
 import type {
 	AutomationRunDetailsRecord,
@@ -390,13 +391,18 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 		Effect.gen(function* () {
 			const state = yield* Cloudflare.DurableObjectState
 			const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationRunDriver))
-			return { state, driver }
+			const telemetry = yield* readTurnTelemetryReporter
+			return { state, driver, telemetry }
 		}),
-		({ state, driver }) =>
+		({ state, driver, telemetry }) =>
 			Effect.gen(function* () {
 				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
 				const { storage } = state.raw
-				const sql = wrapDurableObjectSql(storage)
+				const sql = wrapDurableObjectSql(
+					instrumentDurableObjectSql("AutomationRunDO", storage, telemetry, (p) =>
+						state.raw.waitUntil(p),
+					),
+				)
 
 				const controller = makeAutomationRunObjectController({
 					sql,
