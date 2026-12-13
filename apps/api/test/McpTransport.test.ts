@@ -1484,6 +1484,112 @@ describe("Vault MCP event transport", () => {
 		},
 	)
 
+	it.effect("takes over a cleanup claim whose process stopped before settling it", () => {
+		const unsubscribes: Array<string> = []
+		const callback = "https://hooks.example.com/callback"
+		const started = Date.now()
+		let now = started
+		const tenantClient = makeTenantClientMemory(() => now)
+		const automationClient = makeAutomationClientMemory(() => now)
+		const fixture = connections(async (input, init) => {
+			const body = Schema.decodeUnknownSync(Schema.JsonObject)(
+				await new Request(input, init).json(),
+			)
+			const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: body.id, result })
+			switch (body.method) {
+				case "events/subscribe":
+					return reply({
+						id: "remote-lease-1",
+						refreshBefore: new Date(now + 60 * 60 * 1000).toISOString(),
+						cursor: null,
+						truncated: false,
+					})
+				case "events/unsubscribe":
+					unsubscribes.push(String(body.id))
+					return reply({})
+				default:
+					throw new Error("The fixture received an unexpected event method.")
+			}
+		})
+		const control = makeMcpEventControl(
+			{ mcpEventRpc: (_vault, ...rpc) => Effect.promise(() => fixture.vault.eventRpc(...rpc)) },
+			() => Effect.succeed(true),
+		)
+		const secret = Redacted.make("whsec_" + btoa("fixture-registration-signing-secret"))
+		const remote = McpEventRegistration.toLayer(
+			Effect.succeed(makeMcpEventRegistration(control, () => Effect.succeed(secret))),
+		)
+		const runnerLayer = McpEventRunnerLive.pipe(
+			Layer.provide([tenantClient.layer, automationClient.layer, remote, RuntimeContext.phantom]),
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(started)
+			const tenant = (yield* TenantClient).forTenant("workspace-fixture")
+			const runner = yield* McpEventRunner
+			const id = "claimed-cleanup-fixture"
+			yield* tenant.configureMcpEventSubscription({
+				id,
+				configuration: {
+					workspace_id: WorkspaceId.make("workspace-fixture"),
+					automation_id: AutomationId.make("auto_transport_fixture"),
+					vault_id: VaultId.make("vault-fixture"),
+					credential_id: CredentialId.make(credentialId),
+					credential_revision: fixture.authorization,
+					address: URL_,
+					callback_url: callback,
+					event: "record.changed",
+					arguments_json: JSON.stringify({ record: "fixture" }),
+					reconcile_by_subscribe: false,
+				},
+			})
+			yield* runner.onConfigured("workspace-fixture", id)
+			for (let step = 0; step < 20; step += 1) {
+				yield* TestClock.adjust("1 millis")
+				yield* Effect.yieldNow
+				if ((yield* tenant.getMcpEventSubscription(id))?.status === "active") {
+					break
+				}
+			}
+			expect(yield* tenant.revokeMcpEventSubscription(id)).toMatchObject({ revoked: true })
+			// The process that claims the cleanup stops before it removes the remote lease, and its timers go with it.
+			yield* runner.cancelSubscription(id)
+			expect(yield* tenant.claimMcpEventCleanup({ id, remote_id: "remote-lease-1" })).toMatchObject(
+				{ claimed: true },
+			)
+
+			yield* runner.recoverSubscription("workspace-fixture", id)
+			yield* Effect.yieldNow
+			expect(yield* tenant.getMcpEventSubscription(id)).toMatchObject({ cleanup: "claimed" })
+			expect(unsubscribes).toEqual([])
+
+			now = started + 31_000
+			yield* TestClock.setTime(now)
+			yield* runner.recoverSubscription("workspace-fixture", id)
+			for (let step = 0; step < 20; step += 1) {
+				yield* Effect.yieldNow
+				if ((yield* tenant.getMcpEventSubscription(id))?.cleanup === "removed") {
+					break
+				}
+				yield* TestClock.adjust("1 millis")
+			}
+			expect(yield* tenant.getMcpEventSubscription(id)).toMatchObject({
+				status: "revoked",
+				cleanup: "removed",
+			})
+			expect(unsubscribes).toHaveLength(1)
+		}).pipe(
+			Effect.scoped,
+			Effect.ensuring(
+				Effect.sync(() => {
+					tenantClient.close()
+					automationClient.close()
+					fixture.close()
+				}),
+			),
+			Effect.provide([tenantClient.layer, runnerLayer, RuntimeContext.phantom]),
+		)
+	})
+
 	it("rejects an event credential that would replace protocol metadata", async () => {
 		const outbound: Array<Request> = []
 		const fixture = connections(
