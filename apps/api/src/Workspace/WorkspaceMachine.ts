@@ -262,6 +262,8 @@ const MACHINE = "machine"
 const SETUP = "machine-setup"
 const SAVE_STATE = "machine-save"
 const SLEEP_FAILURES = "machine-sleep-failures"
+// The commit the workspace agent last saved: once there is one, the machine starts from it.
+const AGENT_COMMIT = "machine-agent-commit"
 const SLEEP_SAVE_ATTEMPTS = 4
 const SLEEP_RETRY_MS = 60_000
 
@@ -327,7 +329,8 @@ export interface MachineStore {
 }
 
 export interface WorkspaceAgentSyncConfig {
-	readonly client: WorkspaceAgentClient
+	/** The machine's workspace agent, reached through the given running machine. */
+	readonly client: (sandbox: Sandbox) => WorkspaceAgentClient
 	readonly refName: string
 	readonly author?: string
 	readonly depCache?: {
@@ -341,7 +344,8 @@ export const makeWorkspaceMachine = (options: {
 	readonly key: string
 	readonly store: MachineStore
 	readonly disk: WorkspaceCheckpointStore
-	readonly workspaceAgent?: WorkspaceAgentSyncConfig
+	/** When it answers a config, the workspace saves through the machine's workspace agent. */
+	readonly workspaceAgent?: () => WorkspaceAgentSyncConfig | undefined
 	readonly directory: string
 	readonly extraDirectories?: ReadonlyArray<string>
 	readonly stored: StoredFiles
@@ -429,20 +433,20 @@ export const makeWorkspaceMachine = (options: {
 				const startedAt = clock()
 				let bytes = 0
 				const saved = options.disk.read()
-				if (options.workspaceAgent !== undefined) {
-					const hydrated = await options.workspaceAgent.client.hydrate({
-						ref: options.workspaceAgent.refName,
-					})
+				const agent = options.workspaceAgent?.()
+				// A workspace saved before the agent saved it starts from that save; the agent saves it next.
+				const fromAgent =
+					agent !== undefined && options.store.get<string>(AGENT_COMMIT) !== undefined
+				if (agent !== undefined && fromAgent) {
+					const client = agent.client(sandbox)
+					const hydrated = await client.hydrate({ ref: agent.refName })
 					bytes = hydrated.bytes_downloaded
-					if (options.workspaceAgent.depCache !== undefined) {
+					if (agent.depCache !== undefined) {
 						const restoreInput: Parameters<WorkspaceAgentClient["restoreDepCache"]>[0] =
-							options.workspaceAgent.depCache.skipSeed === undefined
+							agent.depCache.skipSeed === undefined
 								? { targetDir: options.directory }
-								: {
-										targetDir: options.directory,
-										skipSeed: options.workspaceAgent.depCache.skipSeed,
-									}
-						await options.workspaceAgent.client.restoreDepCache(restoreInput)
+								: { targetDir: options.directory, skipSeed: agent.depCache.skipSeed }
+						await client.restoreDepCache(restoreInput)
 					}
 				} else if (saved === undefined) {
 					await options.settled()
@@ -493,7 +497,7 @@ export const makeWorkspaceMachine = (options: {
 						},
 					})
 				}
-				if (saved === undefined) {
+				if (saved === undefined && !fromAgent) {
 					emit({
 						level: "info",
 						event: "workspace.machine.started",
@@ -525,6 +529,73 @@ export const makeWorkspaceMachine = (options: {
 				await abandon(previousLost).catch(() => undefined)
 			}
 			throw error
+		}
+	}
+
+	const commitThroughAgent = async (
+		agent: WorkspaceAgentSyncConfig,
+		sandbox: Sandbox,
+		message: string,
+	): Promise<number> => {
+		const committed = await agent.client(sandbox).commit({
+			ref: agent.refName,
+			targetDir: options.directory,
+			message,
+		})
+		options.store.put(AGENT_COMMIT, committed.commit_id)
+		return committed.uploaded_blobs
+	}
+
+	const saveSucceeded = (
+		mode: "sleep" | "checkpoint" | "command",
+		startedAt: number,
+		bytes: number,
+	) => {
+		const finishedAt = clock()
+		options.store.put(SAVE_STATE, {
+			lastSavedAt: finishedAt,
+			failedCount: 0,
+			noticePending: false,
+			lastFailure: null,
+		} satisfies StoredSaveState)
+		options.store.delete(SLEEP_FAILURES)
+		emit({
+			level: "info",
+			event: "workspace.save.succeeded",
+			fields: {
+				session_id: options.key,
+				mode,
+				bytes,
+				duration_ms: Math.max(0, finishedAt - startedAt),
+			},
+		})
+	}
+
+	// Each command's changes are committed when it ends, so a machine lost before it sleeps loses
+	// nothing a command finished. A commit that fails is reported, and the next save covers it.
+	const commitCommand = async (sandbox: Sandbox): Promise<void> => {
+		const agent = options.workspaceAgent?.()
+		if (agent === undefined) {
+			return
+		}
+		const startedAt = clock()
+		try {
+			saveSucceeded(
+				"command",
+				startedAt,
+				await commitThroughAgent(agent, sandbox, "workspace command"),
+			)
+		} catch (error) {
+			emit({
+				level: "warning",
+				event: "workspace.save.failed",
+				fields: {
+					session_id: options.key,
+					mode: "command",
+					duration_ms: Math.max(0, clock() - startedAt),
+					cause: errorMessage(error),
+				},
+			})
 		}
 	}
 
@@ -573,21 +644,46 @@ export const makeWorkspaceMachine = (options: {
 			const startedAt = clock()
 			let bytes = 0
 			try {
-				if (options.workspaceAgent !== undefined) {
-					const committed = await options.workspaceAgent.client.commit({
-						ref: options.workspaceAgent.refName,
-						message: `workspace ${mode}`,
-					})
-					bytes = committed.uploaded_blobs
-					if (options.workspaceAgent.depCache !== undefined) {
+				const agent = options.workspaceAgent?.()
+				// A workspace the agent cannot commit, such as one holding a file too large to upload, is
+				// saved as an archive, and the next machine starts from that archive.
+				const committed =
+					agent === undefined
+						? undefined
+						: await commitThroughAgent(agent, sandbox, `workspace ${mode}`).catch(
+								(error: unknown) => {
+									signal?.throwIfAborted()
+									options.store.delete(AGENT_COMMIT)
+									emit({
+										level: "warning",
+										event: "workspace.save.failed",
+										fields: { session_id: options.key, mode, cause: errorMessage(error) },
+									})
+									return undefined
+								},
+							)
+				if (agent !== undefined && committed !== undefined) {
+					bytes = committed
+					if (agent.depCache !== undefined) {
 						const saveInput: Parameters<WorkspaceAgentClient["saveDepCache"]>[0] =
-							options.workspaceAgent.depCache.depDirs === undefined
+							agent.depCache.depDirs === undefined
 								? { targetDir: options.directory }
-								: {
-										targetDir: options.directory,
-										dirs: options.workspaceAgent.depCache.depDirs,
-									}
-						await options.workspaceAgent.client.saveDepCache(saveInput)
+								: { targetDir: options.directory, dirs: agent.depCache.depDirs }
+						// Dependencies can be installed again; a workspace whose files were committed is saved.
+						await agent
+							.client(sandbox)
+							.saveDepCache(saveInput)
+							.catch((error: unknown) => {
+								emit({
+									level: "warning",
+									event: "workspace.save.failed",
+									fields: {
+										session_id: options.key,
+										mode: "dependencies",
+										cause: errorMessage(error),
+									},
+								})
+							})
 					}
 				} else {
 					await options.disk.replace({
@@ -600,24 +696,7 @@ export const makeWorkspaceMachine = (options: {
 						compressed: true,
 					})
 				}
-				const finishedAt = clock()
-				options.store.put(SAVE_STATE, {
-					lastSavedAt: finishedAt,
-					failedCount: 0,
-					noticePending: false,
-					lastFailure: null,
-				} satisfies StoredSaveState)
-				options.store.delete(SLEEP_FAILURES)
-				emit({
-					level: "info",
-					event: "workspace.save.succeeded",
-					fields: {
-						session_id: options.key,
-						mode,
-						bytes,
-						duration_ms: Math.max(0, finishedAt - startedAt),
-					},
-				})
+				saveSucceeded(mode, startedAt, bytes)
 			} catch (error) {
 				saveFailed(mode, startedAt, signal?.aborted === true ? signal.reason : error)
 				throw error
@@ -856,9 +935,11 @@ export const makeWorkspaceMachine = (options: {
 					return { content: [{ type: "text", text: INTERRUPTED }], isError: true }
 				}
 			}
+			let ranIn: Sandbox | undefined
 			const { exitCode, stdout, stderr } = await inMachine(
-				(sandbox) =>
-					runMachineCommand(
+				(sandbox) => {
+					ranIn = sandbox
+					return runMachineCommand(
 						sandbox,
 						argv,
 						{
@@ -882,10 +963,14 @@ export const makeWorkspaceMachine = (options: {
 							...(settings.stdin === undefined ? {} : { stdin: settings.stdin }),
 						},
 						signal,
-					),
+					)
+				},
 				undefined,
 				settings,
 			)
+			if (settings.internal !== true && !interrupted() && ranIn !== undefined) {
+				await commitCommand(ranIn)
+			}
 			const cut = Number.parseInt(stderr, 10) - byteLength(stdout)
 			const deadline = /^\d+ ([01])$/mu.exec(stderr.trimEnd())?.[1]
 			const timedOut =
