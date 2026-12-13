@@ -2,6 +2,7 @@ import { ARCHIVED, DELETED } from "@checkfu/domain/Listing"
 import { Harness, SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
+import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
@@ -120,6 +121,7 @@ const makeWorld = () => {
 						repos: repos.service,
 						sessionClient: sessions,
 						teardown,
+						runEffect: run,
 					})
 					controllers.set(sessionId, controller)
 				}
@@ -200,7 +202,11 @@ const makeWorld = () => {
 
 type World = ReturnType<typeof makeWorld>
 
-const run = <A>(effect: Effect.Effect<A>) => Effect.runPromise(effect)
+// The kill switch reaches the code under test through its own config, never through process.env:
+// the default provider reads the environment once per process, and other test files share it.
+let killConfig = ConfigProvider.fromEnv({ env: {} })
+const run = <A>(effect: Effect.Effect<A>) =>
+	Effect.runPromise(effect.pipe(Effect.provideService(ConfigProvider.ConfigProvider, killConfig)))
 
 // A session mid-turn on its second runtime generation, with work committed to its repo branch and
 // harness home, a spilled event, a dependency archive, and live remote state to tear down.
@@ -328,10 +334,9 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 	let killSwitch: KillSwitch
 	beforeAll(async () => {
 		killSwitch = await startKillSwitch()
-		process.env[LIFECYCLE_KILL_URL_ENV] = killSwitch.url
+		killConfig = ConfigProvider.fromEnv({ env: { [LIFECYCLE_KILL_URL_ENV]: killSwitch.url } })
 	})
 	afterAll(async () => {
-		delete process.env[LIFECYCLE_KILL_URL_ENV]
 		await killSwitch.close()
 	})
 

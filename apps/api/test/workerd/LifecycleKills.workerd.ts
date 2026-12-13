@@ -104,7 +104,7 @@ const expectConverged = async (
 describe("session lifecycle killed at every cross-object boundary under workerd", () => {
 	it(
 		"archive and delete converge after a SIGKILL at each boundary",
-		{ timeout: KILL_TEST_TIMEOUT },
+		{ timeout: KILL_TEST_TIMEOUT, tags: ["acceptance"] },
 		async () => {
 			const killSwitch = await startKillSwitch()
 			const start = (stage?: string) =>
