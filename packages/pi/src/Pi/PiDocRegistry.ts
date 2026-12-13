@@ -105,20 +105,24 @@ export const OperationTurn = defineDocFamily<OperationTurnState, number>({
 	initial: (turn) => ({ turn }),
 })
 
-const TurnSteersState = Schema.Struct({ steers: Schema.Array(Schema.String) })
+const TurnSteersState = Schema.Struct({
+	steers: Schema.Array(Schema.String),
+	late: Schema.Array(Schema.String),
+})
 type TurnSteersState = typeof TurnSteersState.Type
 
 /**
- * Session-scoped Pi document family listing, by turn operation ID, the operations of the messages that steered that
- * turn while it ran. The turn ends only once each of them is answered.
+ * Session-scoped Pi document family listing, by turn operation ID, the operations of the messages sent to steer that
+ * turn while it ran: `steers` holds those the turn took in or may still take in, and `late` those that came after its
+ * last model call, which the turn ended without answering.
  */
-export const TurnSteers = defineDocFamily<{ steers: Array<string> }, null>({
+export const TurnSteers = defineDocFamily<{ steers: Array<string>; late: Array<string> }, null>({
 	kind: "checkfu.turn-steers",
 	version: 1,
 	checkpointWhen: () => true,
 	scope: "session",
 	family: true,
-	initial: () => ({ steers: [] }),
+	initial: () => ({ steers: [], late: [] }),
 })
 
 const SystemContextState = Schema.Struct({ text: Schema.String, updated_at: NonNegativeInt })

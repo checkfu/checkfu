@@ -788,12 +788,21 @@ export const makeSessionStore = (
 		)
 	}
 
-	// Messages that steered a turn were answered when it ends with an answer. Otherwise they queue for the next
-	// turn, in the order they arrived, as if they had never steered it.
-	const settleSteeredInputs = (stopReason: SessionStopReason | null): void => {
+	// A turn that ends with an answer answered the messages that steered it, apart from the late ones: those came
+	// after its last model call. The late ones, or all of them when the turn ends without an answer, queue for the
+	// next turn in the order they arrived, as if they had never steered it.
+	const settleSteeredInputs = (
+		stopReason: SessionStopReason | null,
+		late: ReadonlyArray<string>,
+	): void => {
+		const requeue =
+			"INSERT INTO pending_inputs (input_id, payload_json, created_at) SELECT input_id, payload_json, created_at FROM steered_inputs"
 		if (stopReason !== "end_turn" && stopReason !== "refusal") {
+			sql.exec(`${requeue} ORDER BY seq ASC`)
+		} else if (late.length > 0) {
 			sql.exec(
-				"INSERT INTO pending_inputs (input_id, payload_json, created_at) SELECT input_id, payload_json, created_at FROM steered_inputs ORDER BY seq ASC",
+				`${requeue} WHERE input_id IN (${late.map(() => "?").join(", ")}) ORDER BY seq ASC`,
+				...late,
 			)
 		}
 		sql.exec("DELETE FROM steered_inputs")
@@ -858,7 +867,10 @@ export const makeSessionStore = (
 			transition.state.status !== "running" &&
 			transition.state.status !== "paused"
 		) {
-			settleSteeredInputs(transition.state.lastStopReason)
+			settleSteeredInputs(
+				transition.state.lastStopReason,
+				action.type === "complete_turn" ? (action.lateInputs ?? []) : [],
+			)
 		}
 		if (action.type === "archive" || transition.state.status === "terminated") {
 			sql.exec("DELETE FROM pending_inputs")

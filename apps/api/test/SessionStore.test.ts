@@ -332,7 +332,7 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
-	it("queues the messages that steered a turn when it ends without an answer, and drops them when it is answered", async () => {
+	it("queues the messages that steered a turn when it ends without an answer, drops the ones it answered, and queues the ones that came too late", async () => {
 		const { sql, close } = makeTestDoSql()
 		try {
 			const store = makeSessionStore(sql, { now: () => 5000 })
@@ -368,9 +368,19 @@ describe("SessionDO SQLite store", () => {
 			const drained = store.drainPendingInputs({ runId: "run_2" })
 			expect(drained).toMatchObject({ claimed: true, turn: 2 })
 			expect(await submit("steer_b", 2)).toMatchObject({ status: "steered", turn: 2 })
-			store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
-			expect(store.listPendingInputs()).toEqual([])
+			expect(await submit("steer_c", 2)).toMatchObject({ status: "steered", turn: 2 })
+			expect(await submit("steer_d", 2)).toMatchObject({ status: "steered", turn: 2 })
+			// The turn answered steer_b. steer_c and steer_d came after its last model call.
+			store.applyAction({
+				type: "complete_turn",
+				stopReason: "end_turn",
+				lateInputs: ["steer_d", "steer_c"],
+			})
+			expect(store.listPendingInputs().map((row) => row.inputId)).toEqual(["steer_c", "steer_d"])
 			expect((await submit("steer_b")).status).toBe("duplicate")
+
+			expect(store.drainPendingInputs({ runId: "run_3" })).toMatchObject({ claimed: true, turn: 3 })
+			expect(store.listPendingInputs()).toEqual([])
 		} finally {
 			close()
 		}

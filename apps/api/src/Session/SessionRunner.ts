@@ -1401,9 +1401,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 						interrupted: false,
 						paused: false,
 					})
+					const steerPrefix = `${turnOperationId(turn)}:steer:`
 					yield* stub.applyAction({
 						type: "complete_turn",
 						stopReason: stopReason.type === "end_turn" ? "end_turn" : "refusal",
+						...(reply.late_steers === undefined
+							? {}
+							: {
+									lateInputs: reply.late_steers.map((steer) =>
+										steer.startsWith(steerPrefix) ? steer.slice(steerPrefix.length) : steer,
+									),
+								}),
 					})
 					const idleRow = yield* appendAndPublish(sessionId, {
 						eventId: submittedSessionEventId(sessionId, `idle:${turn}:${segment}`),

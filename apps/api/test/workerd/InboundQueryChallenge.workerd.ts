@@ -285,15 +285,20 @@ it(
 				type: "text",
 				text: { body: "Scoped reply" },
 			}
-			await expect.poll(() => businessReplies, { timeout: 60_000 }).toEqual([expected, expected])
-			expect(model.requests.slice(1).map((request) => request.lastUserText)).toEqual([
-				"First signed message",
-				"Second signed message",
-			])
+			// The second message reaches the session while the first is being answered. Sent before the model is
+			// called, it joins that turn and one reply answers both; sent after, it gets a turn and a reply of its own.
+			await expect
+				.poll(() => model.requests.at(-1)?.userTexts, { timeout: 60_000 })
+				.toEqual(["First signed message", "Second signed message"])
+			const turns = model.requests.length - 1
+			expect([1, 2]).toContain(turns)
+			await expect
+				.poll(() => businessReplies, { timeout: 60_000 })
+				.toEqual(Array.from({ length: turns }, () => expected))
+			expect(model.requests).toHaveLength(turns + 1)
 			expect(requests.slice(3)).toEqual([
 				`GET ${businessPath}`,
-				`POST ${businessPath}/messages`,
-				`POST ${businessPath}/messages`,
+				...Array.from({ length: turns }, () => `POST ${businessPath}/messages`),
 			])
 			expect(
 				(

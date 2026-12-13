@@ -214,17 +214,24 @@ it(
 				api.apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>("/v1/sessions", {
 					signal,
 				})
+			// One message reaches the session while the other is being answered. Sent before the model is
+			// called, it joins that turn and one reply answers both; sent after, it gets a turn and a reply of its own.
+			await expect
+				.poll(() => provider.requests.at(-1)?.userTexts.toSorted(), { timeout: 45_000 })
+				.toEqual(["first signed DM", "second signed DM"])
+			const turns = provider.requests.length
+			expect([1, 2]).toContain(turns)
 			await expect
 				.poll(() => calls.filter((call) => call.path === "/api/chat.postMessage").length, {
 					timeout: 45_000,
 				})
-				.toBe(2)
+				.toBe(turns)
 			expect((await list()).body.data).toHaveLength(1)
 			const replies = calls.filter((call) => call.path === "/api/chat.postMessage")
-			expect(replies.map((call) => call.thread)).toEqual([root, root])
-			expect(
-				replies.map((call) => call.text ?? "").toSorted((left, right) => left.localeCompare(right)),
-			).toEqual(["Reply to first signed DM", "Reply to second signed DM"])
+			expect(replies.map((call) => call.thread)).toEqual(replies.map(() => root))
+			expect(replies.map((call) => call.text)).toEqual(
+				provider.requests.map((request) => `Reply to ${request.lastUserText}`),
+			)
 			expect(calls.every((call) => call.credential === `Bearer ${token}`)).toBe(true)
 			expect(
 				await (await post(message("EvFixtureOther", "different root", "1355517525.000005"))).json(),
@@ -233,7 +240,7 @@ it(
 				.poll(() => calls.filter((call) => call.path === "/api/chat.postMessage").length, {
 					timeout: 45_000,
 				})
-				.toBe(3)
+				.toBe(turns + 1)
 			expect((await list()).body.data).toHaveLength(2)
 
 			expect(
