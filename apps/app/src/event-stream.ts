@@ -1,6 +1,6 @@
 import type { SessionEventPreview } from "@checkfu/sdk/Api"
 import type { JsonSessionEvent, JsonSessionEventPreview } from "@checkfu/sdk/client"
-import type { SessionEventType } from "@checkfu/sdk/Schemas"
+import { SessionEventFields } from "@checkfu/sdk/Schemas"
 import { parseApiJson, parseEventJson } from "./json-boundary.ts"
 
 export interface Source {
@@ -26,28 +26,6 @@ const CLOSED = 2
 const QUIET_MS = 5000
 const RETRY_PROBE_MS = 5000
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000] as const
-
-const EVENT_TYPES: Record<SessionEventType, true> = {
-	"user.message": true,
-	"system.message": true,
-	"user.interrupt": true,
-	"session.status_running": true,
-	"span.model_request_start": true,
-	"agent.thinking": true,
-	"agent.message": true,
-	"agent.tool_use": true,
-	"agent.tool_result": true,
-	"agent.mcp_tool_use": true,
-	"agent.mcp_tool_result": true,
-	"agent.custom_tool_use": true,
-	"user.tool_confirmation": true,
-	"user.custom_tool_result": true,
-	"span.model_request_end": true,
-	"session.status_idle": true,
-	"session.error": true,
-	"session.status_terminated": true,
-	"session.archived": true,
-}
 
 export const follow = ({
 	open,
@@ -130,7 +108,7 @@ export const follow = ({
 		}
 		const current = open(cursor())
 		source = current
-		for (const type of Object.keys(EVENT_TYPES)) {
+		for (const type of Object.keys(SessionEventFields)) {
 			current.addEventListener(type, (message) => {
 				if (source !== current) {
 					return

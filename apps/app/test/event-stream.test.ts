@@ -1,4 +1,5 @@
 import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
+import { SessionEventFields } from "@checkfu/sdk/Schemas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { follow } from "../src/event-stream.ts"
 import type { Connection, RetryDecision, Source } from "../src/event-stream.ts"
@@ -79,6 +80,14 @@ afterEach(() => {
 })
 
 describe("following a session's events", () => {
+	it("listens for every session event type the SDK defines", () => {
+		const stream = harness(() => Promise.resolve("retry" as const))
+		expect([...stream.latest().listeners.keys()]).toEqual(
+			expect.arrayContaining(Object.keys(SessionEventFields)),
+		)
+		stream.stop()
+	})
+
 	it("reconnects after a server error, from the newest event seen, with growing delays", async () => {
 		const stream = harness(() => Promise.resolve("retry" as const))
 		stream.latest().opened()
