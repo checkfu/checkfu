@@ -394,6 +394,7 @@ it.skipIf(!required && !chrome)(
 					})
 					progress("wait for scheduled automation after token expiry")
 					type ScheduledRun = {
+						readonly status: string
 						readonly session_id: string | null
 						readonly trigger: { readonly type: string; readonly scheduled_at?: string }
 					}
@@ -408,6 +409,9 @@ it.skipIf(!required && !chrome)(
 							timeout: Math.max(30_000, scheduledAt - Date.now() + 30_000),
 						})
 						.toBe(1)
+					await expect
+						.poll(async () => (await scheduledRuns())[0]?.status, { timeout: 30_000 })
+						.toBe("started")
 					const run = (await scheduledRuns())[0]
 					assert.ok(run)
 					expect(run.trigger).toEqual({ type: "schedule", scheduled_at: scheduledTime })

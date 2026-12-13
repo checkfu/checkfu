@@ -48,6 +48,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
+import * as Predicate from "effect/Predicate"
 import { makeWebhooksTestSupport } from "../../../api/test/helpers/WebhookTestLayer.ts"
 import { ApiBinding } from "../../src/GeneratedRuntime.ts"
 import { CREDENTIAL_CHECK_PATH, MCP_PATH, makeMcpWebHandler } from "../../src/Server.ts"
@@ -65,8 +66,18 @@ export const TEST_API_KEY = "ck_mcp_test_secret"
 export const MCP_ORIGIN = "http://mcp.test"
 export const MCP_URL = `${MCP_ORIGIN}${MCP_PATH}`
 
-const toWebRequest = (input: RequestInfo | URL, init?: RequestInit): Request =>
-	typeof input === "string" || "href" in input ? new Request(input, init) : input
+const toWebRequest = (input: RequestInfo | URL, init?: RequestInit): Request => {
+	if (typeof input !== "string" && !("href" in input)) {
+		return input
+	}
+	const body = init?.body
+	if (!Predicate.isUint8Array(body)) {
+		return new Request(input, init)
+	}
+	const headers = new Headers(init?.headers)
+	headers.set("content-length", String(body.byteLength))
+	return new Request(input, { ...init, headers })
+}
 
 export const JudgmentNetworkInTest = Context.Reference<typeof fetch | null>(
 	"JudgmentNetworkInTest",

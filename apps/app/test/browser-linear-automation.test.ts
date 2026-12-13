@@ -26,7 +26,7 @@ it.skipIf(!required && !chrome)(
 			if (request.toolOutputs.length > 0) {
 				return { kind: "reply", text: request.toolOutputs.at(-1) ?? "Missing issue result" }
 			}
-			const id = request.lastUserText.match(/^Linear issue ID: ([0-9a-f-]+)$/mu)?.[1]
+			const id = request.userTexts.join("\n").match(/^Linear issue ID: ([0-9a-f-]+)$/mu)?.[1]
 			if (id === undefined) {
 				return { kind: "reply", text: "No incoming issue ID" }
 			}
@@ -295,10 +295,11 @@ it.skipIf(!required && !chrome)(
 								const [run] = runs.body.data
 								assert.ok(run)
 								expect(model.requests[0]?.authorization).toBe(`Bearer ${modelKey}`)
-								expect(model.requests[0]?.lastUserText).toContain(startingMessage)
-								expect(model.requests[0]?.lastUserText).toContain("Issue.create")
+								const firstInput = model.requests[0]?.userTexts.join("\n")
+								expect(firstInput).toContain(startingMessage)
+								expect(firstInput).toContain("Issue.create")
 								expect(
-									model.requests.map((request) => request.lastUserText).join("\n"),
+									model.requests.flatMap((request) => request.userTexts).join("\n"),
 								).not.toContain(rawDescription)
 								const transcript = await api.listAllEvents(receipt.session_id)
 								expect(JSON.stringify(transcript)).not.toContain(rawDescription)

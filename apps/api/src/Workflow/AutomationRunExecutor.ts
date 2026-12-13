@@ -37,6 +37,8 @@ import {
 	decodeSessionInputs,
 	encodeSessionInputs,
 	hasAutomationSessionInputs,
+	IncomingAutomationEvent,
+	incomingEventText,
 	nextPlatformAutomationOrigin,
 	overrideAutomationSessionInputs,
 	renderStartingMessage,
@@ -133,6 +135,8 @@ export const nodeVisitKey = (node: string, visit: number): string =>
 	visit === 1 ? node : `${node}/${visit}`
 
 const inlineWorkflowRunId = (hash: string): string => `wfbranch_${hash}`
+
+const decodeIncomingEvent = Schema.decodeUnknownOption(IncomingAutomationEvent)
 
 /** The inline paths that recorded steps joined. */
 const branchesOf = (steps: ReadonlyArray<AutomationRunStep>): ReadonlyArray<string> =>
@@ -1340,6 +1344,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(params.trigger.delivery === undefined ? {} : { delivery: params.trigger.delivery }),
 			})
 		const rendered = renderStartingMessage(promptText, context, params.steps)
+		const incomingEvent = Option.getOrUndefined(decodeIncomingEvent(params.trigger.trigger_payload))
 		if (!rendered.ok) {
 			return {
 				opened: false as const,
@@ -1429,6 +1434,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						environment_id: environmentId,
 						title: params.automationName,
 						text: rendered.text,
+						...(incomingEvent === undefined ? {} : { incoming_event: incomingEvent }),
 						inputs,
 						...(params.config.reuseKey === null ? {} : { reuse_key: params.config.reuseKey }),
 					}),
@@ -1526,8 +1532,18 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(params.branchId === undefined ? {} : { branch_id: params.branchId }),
 				node: params.nodeId,
 			},
-			initial_message: { text: rendered.text },
+			...(incomingEvent === undefined ? { initial_message: { text: rendered.text } } : {}),
 		})
+		if (incomingEvent !== undefined) {
+			yield* sessionRunner.sendInitialMessages({
+				session_id: sessionId,
+				workspace_id: params.workspaceId,
+				messages: [
+					{ text: incomingEventText(incomingEvent), incoming_event: incomingEvent },
+					{ text: rendered.text },
+				],
+			})
+		}
 		return {
 			opened: true as const,
 			session_id: sessionId,

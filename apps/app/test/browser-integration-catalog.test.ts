@@ -308,11 +308,11 @@ it.skipIf(!required && !chrome)(
 					)
 					await send("Emulation.clearDeviceMetricsOverride")
 
-					await find("Providers", "gemini")
+					await find("Providers", "workers ai")
 					const hasProviderReference = () =>
 						evaluate<boolean>(`(() => {
 								const row = [...document.querySelectorAll('[aria-labelledby="integration-reference-results"] li')]
-									.find(entry => entry.querySelector("h3")?.textContent === "Google Gemini API");
+									.find(entry => entry.querySelector("h3")?.textContent === "Cloudflare Workers AI");
 								return row?.textContent.includes("Catalog only") && !row.querySelector("a");
 							})()`)
 					await until(hasProviderReference, "the catalog-only provider without a setup action")
@@ -325,7 +325,7 @@ it.skipIf(!required && !chrome)(
 						"the setup filter excludes catalog-only providers",
 					)
 					await click("Show catalog matches", "button")
-					await filters("gemini", "Providers", false)
+					await filters("workers ai", "Providers", false)
 					await until(
 						hasProviderReference,
 						"the exact reference result returns with the same category and search",

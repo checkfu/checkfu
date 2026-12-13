@@ -30,6 +30,7 @@ import type { AgentSkills, AgentVersionSnapshot } from "@checkfu/domain/Agent"
 import type { AutomationId } from "@checkfu/domain/Automation"
 import {
 	decodeSessionInputs,
+	incomingEventText,
 	SessionInputs,
 	SessionInputsRefused,
 	SessionInputsUnavailable,
@@ -667,11 +668,21 @@ export const SessionInputsLive = SessionInputs.toLayer(
 										node: args.automation_run.node,
 									},
 								}),
-						initial_message: {
-							text: args.text,
-							...(args.incoming_event === undefined ? {} : { incoming_event: args.incoming_event }),
-						},
+						...(args.incoming_event === undefined ? { initial_message: { text: args.text } } : {}),
 					})
+					if (args.incoming_event !== undefined) {
+						yield* runner.sendInitialMessages({
+							session_id: args.session_id,
+							workspace_id: workspaceId,
+							messages: [
+								{
+									text: incomingEventText(args.incoming_event),
+									incoming_event: args.incoming_event,
+								},
+								{ text: args.text },
+							],
+						})
+					}
 				}).pipe(
 					Effect.catch(refusalOf),
 					Effect.annotateLogs("request_id", `automation_run_${args.session_id}`),
