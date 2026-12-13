@@ -16,7 +16,14 @@ interface SessionState {
 	readonly r2: ReadonlyArray<string>
 }
 
-type Operation = "archive" | "delete"
+type Operation = "create" | "fork" | "archive" | "delete"
+
+interface Case {
+	readonly operation: Operation
+	readonly sessionId: string
+	// The lineage whose refs the operation may change: the session's own, or a fork's source.
+	readonly lineageId: string
+}
 
 const call = async (baseUrl: string, method: string, path: string, signal?: AbortSignal) => {
 	const response = await fetch(`${baseUrl}${path}`, { method, ...(signal ? { signal } : {}) })
@@ -25,85 +32,152 @@ const call = async (baseUrl: string, method: string, path: string, signal?: Abor
 	return parseResponseJson<unknown>(method, path, response.status, raw)
 }
 
-const seed = async (baseUrl: string, sessionId: string) =>
+const sourceOf = (sessionId: string) => `${sessionId}_src`
+
+const seed = async (baseUrl: string, sessionId: string, idle = false) =>
 	(
-		(await call(baseUrl, "POST", `/seed?session_id=${sessionId}`)) as {
+		(await call(baseUrl, "POST", `/seed?session_id=${sessionId}${idle ? "&idle=1" : ""}`)) as {
 			readonly lineage_id: string
 		}
 	).lineage_id
 
-const stateOf = async (baseUrl: string, sessionId: string, lineageId: string) =>
-	(await call(
-		baseUrl,
-		"GET",
-		`/state?session_id=${sessionId}&lineage_id=${lineageId}`,
-	)) as SessionState
-
-const teardownsOf = (killSwitch: KillSwitch, sessionId: string) => {
-	const own = killSwitch.teardowns.filter((report) => report.session_id === sessionId)
-	return {
-		interrupted: own.some((report) => report.kind === "interrupt" && report.turn === 1),
-		discarded: own.some((report) => report.kind === "discard"),
+// Sets up what the operation acts on and names the lineage whose refs it may change.
+const prepare = async (baseUrl: string, operation: Operation, sessionId: string): Promise<Case> => {
+	if (operation === "create") {
+		return { operation, sessionId, lineageId: "" }
 	}
+	if (operation === "fork") {
+		return { operation, sessionId, lineageId: await seed(baseUrl, sourceOf(sessionId), true) }
+	}
+	return { operation, sessionId, lineageId: await seed(baseUrl, sessionId) }
 }
 
-// The final state each operation must reach, however many processes it took.
-const converged = {
-	archive: {
-		snapshot: { archived: true, status: "terminated" },
-		listed: { active: false, any: true },
+const actPath = ({ operation, sessionId }: Case) =>
+	`/act?op=${operation}&session_id=${sessionId}&source_id=${sourceOf(sessionId)}`
+
+// A fork is undone until its object switches it to publishing; past that it is published.
+const PUBLISHING = new Set(["create.directory", "create.listing"])
+
+// The final state an operation must reach, however many processes it took.
+const convergedState = ({ operation, sessionId }: Case, killedAt: string | undefined) => {
+	const ownRefs = [KEPT_REF, `refs/harness-home/${sessionId}`, "refs/heads/main"].toSorted()
+	const sourceRefs = [KEPT_REF, `refs/harness-home/${sourceOf(sessionId)}`, "refs/heads/main"]
+	const live = {
+		snapshot: { archived: false, status: "idle" },
+		listed: { active: true, any: true },
 		directory: true,
-		refs: "untouched",
-		r2: "kept",
-	},
-	delete: {
-		snapshot: null,
-		listed: { active: false, any: false },
-		directory: false,
-		refs: [KEPT_REF],
-		r2: [],
-	},
-} as const
+		archivedEvent: false,
+	}
+	switch (operation) {
+		case "create":
+			return { ...live, refs: [], r2: 0, interrupted: false, discarded: false }
+		case "fork":
+			return killedAt === undefined || PUBLISHING.has(killedAt)
+				? {
+						...live,
+						refs: [...sourceRefs, `refs/heads/fork/${sessionId}`].toSorted(),
+						r2: 1,
+						interrupted: false,
+						discarded: false,
+					}
+				: {
+						snapshot: null,
+						listed: { active: false, any: false },
+						directory: false,
+						archivedEvent: false,
+						refs: sourceRefs.toSorted(),
+						r2: 0,
+						interrupted: false,
+						// Killed before the fork existed, there was nothing to undo.
+						discarded: killedAt !== "fork.init",
+					}
+		case "archive":
+			return {
+				snapshot: { archived: true, status: "terminated" },
+				listed: { active: false, any: true },
+				directory: true,
+				archivedEvent: true,
+				refs: ownRefs,
+				r2: 3,
+				interrupted: true,
+				discarded: true,
+			}
+		case "delete":
+			return {
+				snapshot: null,
+				listed: { active: false, any: false },
+				directory: false,
+				archivedEvent: false,
+				refs: [KEPT_REF],
+				r2: 0,
+				interrupted: true,
+				discarded: true,
+			}
+	}
+}
 
 const expectConverged = async (
 	baseUrl: string,
 	killSwitch: KillSwitch,
-	operation: Operation,
-	sessionId: string,
-	lineageId: string,
+	testCase: Case,
+	killedAt: string | undefined,
 ) => {
-	const want = converged[operation]
+	const { sessionId, lineageId } = testCase
 	await expect
 		.poll(
 			async () => {
-				const state = await stateOf(baseUrl, sessionId, lineageId)
+				const state = (await call(
+					baseUrl,
+					"GET",
+					`/state?session_id=${sessionId}&lineage_id=${lineageId}`,
+				)) as SessionState
+				const reports = killSwitch.teardowns.filter((report) => report.session_id === sessionId)
 				return {
 					snapshot: state.snapshot,
 					listed: state.listed,
 					directory: state.directory,
-					archivedEvent: operation === "archive" ? state.events.includes("session.archived") : true,
-					refs: Array.isArray(want.refs) ? state.refs : "untouched",
-					r2: Array.isArray(want.r2) ? state.r2 : "kept",
-					...teardownsOf(killSwitch, sessionId),
+					archivedEvent: state.events.includes("session.archived"),
+					refs: state.refs,
+					r2: state.r2.length,
+					interrupted: reports.some((report) => report.kind === "interrupt" && report.turn === 1),
+					discarded: reports.some((report) => report.kind === "discard"),
 				}
 			},
 			{ timeout: 90_000, interval: 1000 },
 		)
-		.toEqual({
-			snapshot: want.snapshot,
-			listed: want.listed,
-			directory: want.directory,
-			archivedEvent: true,
-			refs: want.refs,
-			r2: want.r2,
-			interrupted: true,
-			discarded: true,
-		})
+		.toEqual(convergedState(testCase, killedAt))
 }
+
+const EXPECTED_BOUNDARIES = {
+	create: ["create.directory", "create.listing"],
+	fork: [
+		"fork.init",
+		"fork.ref",
+		"fork.import",
+		"fork.publish",
+		"create.directory",
+		"create.listing",
+	],
+	archive: ["archive.webhook", "archive.tenant_index", "archive.interrupt", "archive.discard"],
+	delete: [
+		"delete.archive",
+		"archive.webhook",
+		"archive.tenant_index",
+		"delete.interrupt",
+		"delete.erase_runtime",
+		"delete.automations",
+		"delete.tenant_listing",
+		"delete.tenant_directory",
+		"delete.repo_refs",
+		"delete.r2",
+	],
+} satisfies Record<Operation, ReadonlyArray<string>>
+
+const OPERATIONS: ReadonlyArray<Operation> = ["create", "fork", "archive", "delete"]
 
 describe("session lifecycle killed at every cross-object boundary under workerd", () => {
 	it(
-		"archive and delete converge after a SIGKILL at each boundary",
+		"create, fork, archive and delete converge after a SIGKILL at each boundary",
 		{ timeout: KILL_TEST_TIMEOUT, tags: ["acceptance"] },
 		async () => {
 			const killSwitch = await startKillSwitch()
@@ -116,52 +190,37 @@ describe("session lifecycle killed at every cross-object boundary under workerd"
 			try {
 				// An uninterrupted run of each operation names the boundaries it crosses.
 				const traced = new Map<Operation, ReadonlyArray<BoundaryTarget>>()
-				for (const operation of ["archive", "delete"] as const) {
-					const sessionId = `sesn_trace_${operation}`
-					const lineageId = await seed(worker.baseUrl, sessionId)
-					await call(worker.baseUrl, "POST", `/act?op=${operation}&session_id=${sessionId}`)
-					traced.set(operation, killSwitch.targetsFor(sessionId))
-					await expectConverged(worker.baseUrl, killSwitch, operation, sessionId, lineageId)
+				for (const operation of OPERATIONS) {
+					const testCase = await prepare(worker.baseUrl, operation, `sesn_trace_${operation}`)
+					killSwitch.reset()
+					await call(worker.baseUrl, "POST", actPath(testCase))
+					const targets = killSwitch.targetsFor(testCase.sessionId)
+					expect(targets.map(({ boundary }) => boundary)).toEqual(EXPECTED_BOUNDARIES[operation])
+					traced.set(operation, targets)
+					await expectConverged(worker.baseUrl, killSwitch, testCase, undefined)
 				}
-				expect(traced.get("archive")?.map(({ boundary }) => boundary)).toEqual([
-					"archive.webhook",
-					"archive.tenant_index",
-					"archive.interrupt",
-					"archive.discard",
-				])
-				expect(traced.get("delete")?.map(({ boundary }) => boundary)).toEqual([
-					"delete.archive",
-					"archive.webhook",
-					"archive.tenant_index",
-					"delete.interrupt",
-					"delete.erase_runtime",
-					"delete.automations",
-					"delete.tenant_listing",
-					"delete.tenant_directory",
-					"delete.repo_refs",
-					"delete.r2",
-				])
 
 				// One session per boundary, each parked there, then one kill takes them all down.
-				const cases = [...traced].flatMap(([operation, targets]) =>
-					targets.map((target, index) => ({
-						operation,
-						target: { ...target, session_id: `sesn_kill_${operation}_${index}` },
-					})),
-				)
-				const lineages = new Map<string, string>()
-				for (const { target } of cases) {
-					lineages.set(target.session_id, await seed(worker.baseUrl, target.session_id))
+				const cases: Array<{ readonly testCase: Case; readonly target: BoundaryTarget }> = []
+				for (const [operation, targets] of traced) {
+					for (const [index, target] of targets.entries()) {
+						const testCase = await prepare(
+							worker.baseUrl,
+							operation,
+							`sesn_kill_${operation}_${index}`,
+						)
+						cases.push({ testCase, target: { ...target, session_id: testCase.sessionId } })
+					}
 				}
 				killSwitch.reset()
 				const held = killSwitch.hold(cases.map(({ target }) => target))
 				const abandoned = new AbortController()
-				const acts = cases.map(({ operation, target }) =>
-					fetch(`${worker.baseUrl}/act?op=${operation}&session_id=${target.session_id}`, {
+				const acts = cases.map(({ testCase }) =>
+					fetch(`${worker.baseUrl}${actPath(testCase)}`, {
 						method: "POST",
 						signal: abandoned.signal,
 					}).then(
-						(response) => `${target.session_id} finished with ${response.status}`,
+						(response) => `${testCase.sessionId} finished with ${response.status}`,
 						() => "abandoned",
 					),
 				)
@@ -174,14 +233,8 @@ describe("session lifecycle killed at every cross-object boundary under workerd"
 				killSwitch.reset()
 				worker = await start(stage)
 
-				for (const { operation, target } of cases) {
-					await expectConverged(
-						worker.baseUrl,
-						killSwitch,
-						operation,
-						target.session_id,
-						lineages.get(target.session_id) ?? "",
-					)
+				for (const { testCase, target } of cases) {
+					await expectConverged(worker.baseUrl, killSwitch, testCase, target.boundary)
 				}
 			} finally {
 				await worker.stop()

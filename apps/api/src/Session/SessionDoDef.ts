@@ -205,7 +205,10 @@ export interface RunnerSettleModelUsageResult {
 /** RPC surface exposed by a per-session `SessionDO` Durable Object. */
 export type SessionObjectShape = {
 	readonly init: (
-		input: Parameters<SessionStore["initSession"]>[0],
+		input: Parameters<SessionStore["initSession"]>[0] & {
+			/** Writes, with the session, a job that undoes the fork unless its events all arrive. */
+			readonly pendingFork?: boolean
+		},
 	) => Effect.Effect<{ readonly meta: SessionMeta; readonly state: SessionCoreState }>
 	readonly getMeta: () => Effect.Effect<SessionMeta>
 	readonly getState: () => Effect.Effect<SessionCoreState>
@@ -341,6 +344,15 @@ export type SessionObjectShape = {
 	readonly pendingOutboxCount: () => Effect.Effect<number>
 	/** Records the intent to delete before any other step, so an alarm finishes a deletion a crash cut short. */
 	readonly requestDeletion: (input: { readonly workspaceId: string }) => Effect.Effect<boolean>
+	/**
+	 * Writes a job that lists the session and records its directory entry, which the alarm retries
+	 * unless `finishPublish` follows. Returns false for a session that is missing or being deleted.
+	 */
+	readonly beginPublish: () => Effect.Effect<boolean>
+	/** Drops the publishing job once the caller has listed the session itself. */
+	readonly finishPublish: () => Effect.Effect<void>
+	/** Undoes a fork whose events never all arrived; its alarm retries what fails. */
+	readonly abandonFork: () => Effect.Effect<boolean>
 	readonly beginDeletion: (input?: {
 		readonly workspaceId?: string
 	}) => Effect.Effect<BeginDeletionResult>

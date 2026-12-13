@@ -1,4 +1,4 @@
-import { ARCHIVED, DELETED } from "@checkfu/domain/Listing"
+import { ARCHIVED, DELETED, LISTED } from "@checkfu/domain/Listing"
 import { Harness, SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
@@ -20,6 +20,7 @@ import {
 	MAX_INLINE_TOOL_RESULT_BYTES,
 	sessionDepCacheArchiveKey,
 	sessionDepCachePrefix,
+	sessionSpilloverPrefix,
 } from "../src/Session/SessionStore.ts"
 import type { SessionSpilloverR2Port } from "../src/Session/SessionStore.ts"
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
@@ -210,30 +211,31 @@ const run = <A>(effect: Effect.Effect<A>) =>
 
 // A session mid-turn on its second runtime generation, with work committed to its repo branch and
 // harness home, a spilled event, a dependency archive, and live remote state to tear down.
+const openInput = (sessionId: SessionId) => ({
+	session_id: sessionId,
+	workspace_id: WORKSPACE_ID,
+	agent_id: "agnt_kills",
+	agent_version: 1,
+	environment_id: "env_kills",
+	harness: "pi",
+	model: "openai/gpt-4o-mini",
+	title: "Kill me",
+	metadata_json: "{}",
+	resources: [],
+	mcp_server_credentials: [],
+	machine_credentials: [],
+	vault_ids: [],
+})
+
 const seedRunningSession = async (world: World, process: Process, sessionId: SessionId) => {
-	await run(
-		process.runner.openSession({
-			session_id: sessionId,
-			workspace_id: WORKSPACE_ID,
-			agent_id: "agnt_kills",
-			agent_version: 1,
-			environment_id: "env_kills",
-			harness: "pi",
-			model: "openai/gpt-4o-mini",
-			title: "Kill me",
-			metadata_json: "{}",
-			resources: [],
-			mcp_server_credentials: [],
-			machine_credentials: [],
-			vault_ids: [],
-		}),
-	)
+	await run(process.runner.openSession(openInput(sessionId)))
 	const stub = process.sessions.forSession(sessionId)
 	const meta = await run(stub.getMeta())
 	const repo = world.repos.service.forLineage(meta.lineageId)
 	await run(repo.init(WORKSPACE_ID, meta.lineageId))
+	let headCommitId: string | null = null
 	for (const ref of [meta.refName, meta.harnessHomeRef, KEPT_REF]) {
-		await run(
+		const applied = await run(
 			repo.applyFileChanges({
 				refName: ref,
 				author: "agent",
@@ -241,6 +243,9 @@ const seedRunningSession = async (world: World, process: Process, sessionId: Ses
 				writes: [{ path: `${ref.replaceAll("/", "_")}.txt`, bytes: new TextEncoder().encode(ref) }],
 			}),
 		)
+		if (ref === meta.refName) {
+			headCommitId = applied.commit.commitId
+		}
 	}
 	await run(stub.patchDetails({ runtime_json: RUNTIME_JSON }))
 	await run(stub.applyAction({ type: "start_turn", runId: "run_kills_1" }))
@@ -250,6 +255,7 @@ const seedRunningSession = async (world: World, process: Process, sessionId: Ses
 			turn: 1,
 			type: "agent.tool_result",
 			payload: { output: "z".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 1024) },
+			commitId: headCommitId,
 		}),
 	)
 	world.r2.set(sessionDepCacheArchiveKey(WORKSPACE_ID, sessionId), new Uint8Array([1]))
@@ -275,20 +281,107 @@ const listingStatus = (world: World, sessionId: string) =>
 			.get(sessionId) as { readonly status: number } | undefined
 	)?.status
 
+const refsOf = (world: World, lineageId: string) =>
+	world.repos
+		.storeFor(lineageId)
+		.listRefs()
+		.map(({ refName }) => refName)
+		.toSorted()
+
+const directoryOf = (world: World, sessionId: string) =>
+	run(world.tenants.service.directory.lookupSessionDirectory(sessionId))
+
+const sourceOf = (sessionId: SessionId) => SessionId.make(`${sessionId}_src`)
+const forkRefOf = (sessionId: SessionId) => `refs/heads/fork/${sessionId}`
+
+interface Prepared {
+	readonly lineageId: string
+}
+
 interface Operation {
-	readonly name: "archive" | "delete"
+	readonly name: "archive" | "create" | "delete" | "fork"
+	readonly prepare: (world: World, process: Process, sessionId: SessionId) => Promise<Prepared>
 	readonly act: (process: Process, sessionId: SessionId) => Effect.Effect<unknown>
+	// `killedAt` is the boundary the operation died at, or undefined for an uninterrupted run.
 	readonly assertConverged: (
 		world: World,
 		process: Process,
 		sessionId: SessionId,
-		meta: { readonly lineageId: string },
+		prepared: Prepared,
+		killedAt: string | undefined,
 	) => Promise<void>
 }
 
+const expectPublished = async (world: World, process: Process, sessionId: SessionId) => {
+	const snapshot = await run(process.sessions.forSession(sessionId).getSnapshot())
+	expect(snapshot?.details.title).toBe("Kill me")
+	expect(listingStatus(world, sessionId)).toBe(LISTED)
+	expect(await directoryOf(world, sessionId)).toMatchObject({ workspace_id: WORKSPACE_ID })
+	expect([...world.alarms.keys()]).not.toContain(sessionId)
+}
+
+// A fork lives until its own object switches it to publishing; killed before that it is undone.
+const PUBLISHING = new Set(["create.directory", "create.listing"])
+
 const operations: ReadonlyArray<Operation> = [
 	{
+		name: "create",
+		prepare: async (_world, _process, sessionId) => ({ lineageId: sessionId }),
+		act: (process, sessionId) => process.runner.openSession(openInput(sessionId)),
+		assertConverged: async (world, process, sessionId) => {
+			await expectPublished(world, process, sessionId)
+		},
+	},
+	{
+		name: "fork",
+		prepare: async (world, process, sessionId) => {
+			const source = sourceOf(sessionId)
+			const meta = await seedRunningSession(world, process, source)
+			// Forked between turns, so nothing but the fork keeps an alarm.
+			await run(
+				process.sessions
+					.forSession(source)
+					.applyAction({ type: "complete_turn", stopReason: "end_turn" }),
+			)
+			return { lineageId: meta.lineageId }
+		},
+		act: (process, sessionId) =>
+			process.runner.forkSession({
+				source_session_id: sourceOf(sessionId),
+				new_session_id: sessionId,
+				workspace_id: WORKSPACE_ID,
+				title: "Kill me",
+			}),
+		assertConverged: async (world, process, sessionId, prepared, killedAt) => {
+			const source = sourceOf(sessionId)
+			const sourceRefs = [KEPT_REF, `refs/harness-home/${source}`, "refs/heads/main"].toSorted()
+			const sourceSpill = sessionSpilloverPrefix(WORKSPACE_ID, source)
+			expect([...world.r2.keys()].some((key) => key.startsWith(sourceSpill))).toBe(true)
+			expect(await run(process.sessions.forSession(source).getSnapshot())).not.toBeNull()
+			const targetSpill = [...world.r2.keys()].filter((key) =>
+				key.startsWith(sessionSpilloverPrefix(WORKSPACE_ID, sessionId)),
+			)
+			if (killedAt === undefined || PUBLISHING.has(killedAt)) {
+				await expectPublished(world, process, sessionId)
+				expect(world.files.get(sessionId)?.db).toBeDefined()
+				expect((await run(process.sessions.forSession(sessionId).getLatestSeq())) > 0).toBe(true)
+				expect(refsOf(world, prepared.lineageId)).toEqual(
+					[...sourceRefs, forkRefOf(sessionId)].toSorted(),
+				)
+				expect(targetSpill).toHaveLength(1)
+				return
+			}
+			expect(world.tableRows(sessionId), "rows left in the undone fork").toEqual({})
+			expect(await run(process.sessions.forSession(sessionId).getSnapshot())).toBeNull()
+			expect([undefined, DELETED]).toContain(listingStatus(world, sessionId))
+			expect(await directoryOf(world, sessionId)).toBeNull()
+			expect(refsOf(world, prepared.lineageId)).toEqual(sourceRefs)
+			expect(targetSpill).toEqual([])
+		},
+	},
+	{
 		name: "archive",
+		prepare: async (world, process, sessionId) => seedRunningSession(world, process, sessionId),
 		act: (process, sessionId) => process.runner.archiveSession(sessionId, WORKSPACE_ID),
 		assertConverged: async (world, process, sessionId) => {
 			const snapshot = await run(process.sessions.forSession(sessionId).getSnapshot())
@@ -307,19 +400,14 @@ const operations: ReadonlyArray<Operation> = [
 	},
 	{
 		name: "delete",
+		prepare: async (world, process, sessionId) => seedRunningSession(world, process, sessionId),
 		act: (process, sessionId) => process.runner.deleteSession(sessionId, WORKSPACE_ID),
-		assertConverged: async (world, process, sessionId, meta) => {
+		assertConverged: async (world, process, sessionId, prepared) => {
 			expect(world.tableRows(sessionId), "rows left in the SessionDO").toEqual({})
 			expect(await run(process.sessions.forSession(sessionId).getSnapshot())).toBeNull()
 			expect(listingStatus(world, sessionId)).toBe(DELETED)
-			expect(
-				await run(world.tenants.service.directory.lookupSessionDirectory(sessionId)),
-			).toBeNull()
-			const refs = world.repos
-				.storeFor(meta.lineageId)
-				.listRefs()
-				.map(({ refName }) => refName)
-			expect(refs).toEqual([KEPT_REF])
+			expect(await directoryOf(world, sessionId)).toBeNull()
+			expect(refsOf(world, prepared.lineageId)).toEqual([KEPT_REF])
 			expect([...world.r2.keys()].filter((key) => key.includes(sessionId))).toEqual([])
 			expect(remoteStateOf(world, sessionId)).toEqual({
 				conversations: [],
@@ -345,16 +433,25 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 		const world = makeWorld()
 		const process = await world.boot()
 		const sessionId = SessionId.make(`sesn_trace_${operation.name}`)
-		const meta = await seedRunningSession(world, process, sessionId)
+		const prepared = await operation.prepare(world, process, sessionId)
 		killSwitch.reset()
 		await run(operation.act(process, sessionId))
 		const targets = killSwitch.targetsFor(sessionId)
 		await world.drainAlarms(process)
-		await operation.assertConverged(world, process, sessionId, meta)
+		await operation.assertConverged(world, process, sessionId, prepared, undefined)
 		return targets
 	}
 
 	const expected = {
+		create: ["create.directory", "create.listing"],
+		fork: [
+			"fork.init",
+			"fork.ref",
+			"fork.import",
+			"fork.publish",
+			"create.directory",
+			"create.listing",
+		],
 		archive: ["archive.webhook", "archive.tenant_index", "archive.interrupt", "archive.discard"],
 		delete: [
 			"delete.archive",
@@ -371,27 +468,32 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 	}
 
 	for (const operation of operations) {
-		it(`${operation.name} converges after a kill at each boundary`, async () => {
-			const targets = await boundariesOf(operation)
-			expect(targets.map(({ boundary }) => boundary)).toEqual(expected[operation.name])
-			for (const [index, target] of targets.entries()) {
-				const world = makeWorld()
-				const first = await world.boot()
-				const sessionId = SessionId.make(`sesn_kill_${operation.name}_${index}`)
-				const meta = await seedRunningSession(world, first, sessionId)
-				killSwitch.reset()
-				const aimed: BoundaryTarget = { ...target, session_id: sessionId }
-				const held = killSwitch.hold([aimed])
-				const outcome = run(operation.act(first, sessionId)).then(
-					() => "finished" as const,
-					() => "failed" as const,
-				)
-				expect(await Promise.race([held.then(() => "held" as const), outcome])).toBe("held")
-				killSwitch.reset()
-				const second = await world.boot()
-				await world.drainAlarms(second)
-				await operation.assertConverged(world, second, sessionId, meta)
-			}
-		})
+		// Each boundary boots two processes over fresh objects, which a loaded runner takes seconds over.
+		it(
+			`${operation.name} converges after a kill at each boundary`,
+			{ timeout: 60_000 },
+			async () => {
+				const targets = await boundariesOf(operation)
+				expect(targets.map(({ boundary }) => boundary)).toEqual(expected[operation.name])
+				for (const [index, target] of targets.entries()) {
+					const world = makeWorld()
+					const first = await world.boot()
+					const sessionId = SessionId.make(`sesn_kill_${operation.name}_${index}`)
+					const prepared = await operation.prepare(world, first, sessionId)
+					killSwitch.reset()
+					const aimed: BoundaryTarget = { ...target, session_id: sessionId }
+					const held = killSwitch.hold([aimed])
+					const outcome = run(operation.act(first, sessionId)).then(
+						() => "finished" as const,
+						() => "failed" as const,
+					)
+					expect(await Promise.race([held.then(() => "held" as const), outcome])).toBe("held")
+					killSwitch.reset()
+					const second = await world.boot()
+					await world.drainAlarms(second)
+					await operation.assertConverged(world, second, sessionId, prepared, target.boundary)
+				}
+			},
+		)
 	}
 })

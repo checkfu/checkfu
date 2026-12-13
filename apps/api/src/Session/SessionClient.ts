@@ -120,6 +120,9 @@ const makeSessionClientLayer = <E, R>(
 					flushTenantOutbox: () => call("flushTenantOutbox", (s) => s.flushTenantOutbox()),
 					pendingOutboxCount: () => call("pendingOutboxCount", (s) => s.pendingOutboxCount()),
 					requestDeletion: (input) => call("requestDeletion", (s) => s.requestDeletion(input)),
+					beginPublish: () => call("beginPublish", (s) => s.beginPublish()),
+					finishPublish: () => call("finishPublish", (s) => s.finishPublish()),
+					abandonFork: () => call("abandonFork", (s) => s.abandonFork()),
 					beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
 					driveDeletionCleanup: () => call("driveDeletionCleanup", (s) => s.driveDeletionCleanup()),
 					driveArchiveTeardown: () => call("driveArchiveTeardown", (s) => s.driveArchiveTeardown()),
@@ -167,7 +170,7 @@ export const makeSessionClientFromStores = (
 	forSession: (sessionId) => {
 		const s = () => getStore(sessionId)
 		return {
-			init: (input) => Effect.sync(() => s().initSession(input)),
+			init: ({ pendingFork: _pendingFork, ...input }) => Effect.sync(() => s().initSession(input)),
 			getMeta: () => Effect.sync(() => s().getMeta()),
 			getState: () => Effect.sync(() => s().getState()),
 			getSnapshot: () => Effect.sync(() => s().getSnapshot()),
@@ -230,6 +233,9 @@ export const makeSessionClientFromStores = (
 				Effect.sync(() => s().getSnapshot()?.meta.tenantId === input.workspaceId),
 			beginDeletion: (input) => Effect.sync(() => s().beginDeletion(input)),
 			driveArchiveTeardown: () => Effect.succeed(false),
+			beginPublish: () => Effect.sync(() => s().getSnapshot() !== null),
+			finishPublish: () => Effect.void,
+			abandonFork: () => Effect.succeed(false),
 			driveDeletionCleanup: () =>
 				Effect.sync(() => {
 					const store = s()
