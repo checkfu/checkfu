@@ -20,3 +20,23 @@ export const ERROR_CODES = {
 } as const
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES]
+
+/** Mapping from handler-produced HTTP error status codes to API error type strings. */
+export const HANDLER_ERROR_TYPES = {
+	400: "invalid_request_error",
+	404: "not_found_error",
+	409: "conflict_error",
+	429: "rate_limit_error",
+	500: "internal_error",
+	503: "service_unavailable",
+} as const
+
+/** Mapping from all API HTTP error status codes to API error type strings. */
+export const ERROR_TYPES = {
+	...HANDLER_ERROR_TYPES,
+	406: "not_acceptable",
+	401: "authentication_error",
+	403: "permission_error",
+	413: "payload_too_large",
+	415: "unsupported_media_type",
+} as const
