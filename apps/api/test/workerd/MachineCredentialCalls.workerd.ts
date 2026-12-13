@@ -1,0 +1,154 @@
+import * as Base64Url from "effect/encoding/Base64Url"
+import * as Result from "effect/Result"
+import { expect, it } from "vitest"
+import { runCall, startConnectSignIn } from "./ConnectSignInVendor.ts"
+
+const GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+const text = (part: string) => Result.getOrThrow(Base64Url.decodeString(part))
+
+it(
+	"signs a run's token request with a service account key and refuses to attach the key to any other call",
+	{ tags: ["acceptance"], timeout: 300_000 },
+	async ({ signal }) => {
+		const origin = "https://oauth2.googleapis.com"
+		const tokenUrl = `${origin}/token`
+		const apiUrl = `${origin}/tokeninfo`
+		const clientEmail = "runner@fixture-project.iam.gserviceaccount.com"
+		const scope = "https://www.googleapis.com/auth/cloud-platform"
+		const minted = "minted-SECRET-workerd-run-bearer"
+		const account = await crypto.subtle.generateKey(
+			{
+				name: "RSASSA-PKCS1-v1_5",
+				modulusLength: 2048,
+				publicExponent: new Uint8Array([1, 0, 1]),
+				hash: "SHA-256",
+			},
+			true,
+			["sign", "verify"],
+		)
+		const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", account.privateKey))
+		const pem = btoa(String.fromCharCode(...der)).match(/.{1,64}/gu) ?? []
+		const keyFile = btoa(
+			JSON.stringify({
+				type: "service_account",
+				private_key_id: "workerd-key-1",
+				private_key: `-----BEGIN PRIVATE KEY-----\n${pem.join("\n")}\n-----END PRIVATE KEY-----\n`,
+				client_email: clientEmail,
+				token_uri: "https://elsewhere.example.com/token",
+			}),
+		)
+		const seen: Array<{
+			readonly url: string
+			readonly method: string
+			readonly authorization: string | null
+		}> = []
+		const assertions: Array<string> = []
+		const stack = await startConnectSignIn(
+			origin,
+			async (request) => {
+				seen.push({
+					url: request.url,
+					method: request.method,
+					authorization: request.headers.get("authorization"),
+				})
+				if (request.url !== tokenUrl) {
+					return Response.json({ ok: true })
+				}
+				const form = new URLSearchParams(await request.text())
+				expect([...form.keys()]).toEqual(["grant_type", "assertion"])
+				expect(form.get("grant_type")).toBe(GRANT)
+				assertions.push(form.get("assertion") ?? "")
+				return Response.json({ token_type: "Bearer", expires_in: 3599, access_token: minted })
+			},
+			signal,
+		)
+		let leaked: ((written: string) => void) | undefined
+		try {
+			const vault = await stack.apiJson<{ readonly id: string }>("/v1/vaults", {
+				method: "POST",
+				body: { display_name: "Workerd machine" },
+			})
+			const key = await stack.apiJson<{ readonly id: string }>(
+				`/v1/vaults/${vault.body.id}/credentials`,
+				{
+					method: "POST",
+					body: {
+						auth: {
+							type: "static_secret",
+							token: keyFile,
+							scope: { match: "prefix", targets: [`${origin}/`] },
+							send: { type: "jwt_bearer" },
+						},
+					},
+				},
+			)
+			expect(key.status, JSON.stringify(key.body)).toBe(201)
+			stack.transcript.push(JSON.stringify(key.body))
+			const credential = { vault_id: vault.body.id, credential_id: key.body.id }
+
+			const token = await runCall(
+				stack,
+				signal,
+				{
+					method: "POST",
+					url: tokenUrl,
+					headers: { "content-type": "application/x-www-form-urlencoded" },
+					body: new URLSearchParams({ grant_type: GRANT, scope }).toString(),
+				},
+				credential,
+			)
+			expect(token.run, token.text).toMatchObject({
+				status: "succeeded",
+				steps: [
+					{ node: "call", exit: "out", output: { status: 200, body: { access_token: minted } } },
+					{ node: "done" },
+				],
+			})
+			expect(seen).toEqual([{ url: tokenUrl, method: "POST", authorization: null }])
+			const [header = "", claims = "", signature = ""] = (assertions[0] ?? "").split(".")
+			expect(
+				await crypto.subtle.verify(
+					"RSASSA-PKCS1-v1_5",
+					account.publicKey,
+					new Uint8Array(Result.getOrThrow(Base64Url.decode(signature))),
+					new TextEncoder().encode(`${header}.${claims}`),
+				),
+			).toBe(true)
+			expect(JSON.parse(text(header))).toEqual({ alg: "RS256", typ: "JWT", kid: "workerd-key-1" })
+			const { iat, exp, ...rest } = JSON.parse(text(claims)) as {
+				readonly iat: number
+				readonly exp: number
+			}
+			expect(rest).toEqual({ iss: clientEmail, scope, aud: tokenUrl })
+			expect(exp - iat).toBe(3600)
+
+			for (const request of [
+				{ method: "GET", url: apiUrl },
+				{
+					method: "POST",
+					url: tokenUrl,
+					headers: { "content-type": "application/x-www-form-urlencoded" },
+					body: new URLSearchParams({ grant_type: GRANT, scope, assertion: "chosen" }).toString(),
+				},
+			]) {
+				const refused = await runCall(stack, signal, request, credential)
+				expect(refused.run, refused.text).toMatchObject({
+					status: "failed",
+					steps: [{ node: "call", exit: "error", error: { type: "http_failed" } }],
+				})
+			}
+			expect(seen).toHaveLength(1)
+
+			leaked = (written) => {
+				const outside = written.replace(token.text, "")
+				expect(outside).not.toContain(minted)
+				expect(outside).not.toContain(keyFile)
+				expect(outside).not.toContain(pem[0] ?? keyFile)
+				expect(outside).not.toContain(signature)
+			}
+		} finally {
+			const written = await stack.stop()
+			leaked?.(written)
+		}
+	},
+)

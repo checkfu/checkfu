@@ -2,123 +2,21 @@ import { apiOAuth } from "@checkfu/integrations/api"
 import gitlab from "@checkfu/integrations/services/gitlab"
 import slack from "@checkfu/integrations/services/slack"
 import { fakeService } from "@checkfu/integrations/testing"
-import type { FakeService } from "@checkfu/integrations/testing"
 import { expect, it } from "vitest"
-import { startConnectSignIn } from "./ConnectSignInVendor.ts"
+import { recorded, runCall, signIn, startConnectSignIn } from "./ConnectSignInVendor.ts"
+import type { ConnectSignInStack } from "./ConnectSignInVendor.ts"
 
 const CLIENT = { clientId: "workerd-client", clientSecret: "client-SECRET-workerd-41bd" }
 const QUERY_KEY = "query-SECRET-workerd-93fa"
 
-interface Seen {
-	readonly url: string
-	readonly authorization: string | null
-	readonly form: Readonly<Record<string, string>>
-}
-
-interface Issued {
-	readonly access_token: string
-	readonly refresh_token: string
-}
-
-// The vendor's side: every request it saw, every token pair it issued, and tokens that last
-// `lifetime` seconds when one is given.
-const recorded = (vendor: FakeService, tokenUrl: string, lifetime?: number) => {
-	const seen: Array<Seen> = []
-	const issued: Array<Issued> = []
-	const answer = async (request: Request): Promise<Response> => {
-		const text = await request.clone().text()
-		seen.push({
-			url: request.url,
-			authorization: request.headers.get("authorization"),
-			form: Object.fromEntries(new URLSearchParams(text)),
-		})
-		const response = await vendor(request)
-		if (request.url !== tokenUrl || !response.ok) {
-			return response
-		}
-		const tokens = (await response.json()) as Issued
-		issued.push(tokens)
-		return Response.json(lifetime === undefined ? tokens : { ...tokens, expires_in: lifetime })
-	}
-	return { seen, issued, answer }
-}
-
-type Stack = Awaited<ReturnType<typeof startConnectSignIn>>
-
-const signIn = async (stack: Stack, vendor: FakeService, service: string, origin: string) => {
-	const { apiJson, page, transcript } = stack
-	const client = await apiJson<{ readonly redirect_uri: string }>("/v1/oauth_clients", {
-		method: "POST",
-		body: { service, client_id: CLIENT.clientId, client_secret: CLIENT.clientSecret },
-	})
-	expect(client.status, JSON.stringify(client.body)).toBe(201)
-	transcript.push(JSON.stringify(client.body))
-	const vault = await apiJson<{ readonly id: string }>("/v1/vaults", {
-		method: "POST",
-		body: { display_name: "Workerd end user" },
-	})
-	const link = await apiJson<{ readonly url: string }>(
-		`/v1/vaults/${vault.body.id}/connect_sessions`,
-		{ method: "POST", body: { services: [service] } },
-	)
-	const path = new URL(link.body.url).pathname
-	const shown = await page(path)
-	expect(shown.status).toBe(200)
-	expect(shown.csp).toContain(`form-action 'self' ${origin};`)
-	const started = await page(path, { service, intent: "sign_in" })
-	expect(started.status).toBe(303)
-	const authorization = new URL(started.location ?? "")
-	expect(authorization.searchParams.get("redirect_uri")).toBe(client.body.redirect_uri)
-	const callback = new URL(vendor.authorize("app", authorization.searchParams).redirectUrl ?? "")
-	const done = await page(`${callback.pathname}${callback.search}`)
-	expect(done.status, done.body).toBe(200)
-	const saved = await apiJson<{
-		readonly data: ReadonlyArray<{ readonly id: string; readonly auth: { readonly type: string } }>
-	}>(`/v1/vaults/${vault.body.id}/credentials`)
-	transcript.push(JSON.stringify(saved.body))
-	expect(saved.body.data.map(({ auth }) => auth.type)).toEqual(["api_oauth"])
-	return {
-		authorization,
-		redirectUri: client.body.redirect_uri,
-		vaultId: vault.body.id,
-		credentialId: saved.body.data[0]?.id ?? "",
-	}
-}
-
-// One API request sent by a workflow with a vault credential, as an agent's tool call would be.
 const call = async (
-	stack: Stack,
+	stack: ConnectSignInStack,
 	signal: AbortSignal,
 	request: { readonly method: string; readonly url: string },
 	credential: { readonly vault_id: string; readonly credential_id: string },
 ) => {
-	const { apiJson, transcript } = stack
-	const automation = await apiJson<{ readonly id: string }>("/v1/automations", {
-		method: "POST",
-		headers: { "idempotency-key": crypto.randomUUID() },
-		body: {
-			name: `Call ${request.url}`,
-			start: "call",
-			nodes: {
-				call: { type: "http", ...request, credential, then: { out: "done", error: null } },
-				done: { type: "end", result: "Called." },
-			},
-		},
-		signal,
-	})
-	expect(automation.status, JSON.stringify(automation.body)).toBe(201)
-	const firing = await apiJson<{ readonly id: string }>(
-		`/v1/automations/${automation.body.id}/run_with_input`,
-		{ method: "POST", body: { input: {} }, signal },
-	)
-	expect(firing.status, JSON.stringify(firing.body)).toBe(201)
-	const run = () => apiJson<{ readonly status: string }>(`/v1/automation_runs/${firing.body.id}`)
-	await expect
-		.poll(async () => (await run()).body.status, { timeout: 60_000 })
-		.not.toMatch(/^(?:queued|running)$/u)
-	const settled = await run()
-	transcript.push(JSON.stringify(settled.body))
-	expect(settled.body, JSON.stringify(settled.body)).toMatchObject({
+	const { run, text } = await runCall(stack, signal, request, credential)
+	expect(run, text).toMatchObject({
 		status: "succeeded",
 		steps: [
 			{ node: "call", type: "http", exit: "out", output: { status: 200 } },
@@ -153,6 +51,7 @@ it(
 				vendor,
 				"slack",
 				"https://slack.com",
+				CLIENT,
 			)
 			expect(authorization.origin + authorization.pathname).toBe(
 				"https://slack.com/oauth/v2_user/authorize",
@@ -235,6 +134,7 @@ it(
 				vendor,
 				"gitlab",
 				"https://gitlab.com",
+				CLIENT,
 			)
 			expect(seen).toHaveLength(1)
 			expect(seen[0]).toMatchObject({

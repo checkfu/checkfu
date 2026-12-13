@@ -30,6 +30,8 @@ const workerdGroups = {
 		"InboundDiscordChannel",
 		"InboundChannelConversations",
 		"ConnectSignInServices",
+		"ConnectSignInDeadGrant",
+		"MachineCredentialCalls",
 		"OAuthCustody",
 		"ApiRoles",
 		"MemoryStat",
