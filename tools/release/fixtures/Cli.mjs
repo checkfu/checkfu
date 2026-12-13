@@ -152,6 +152,13 @@ assert.equal((await namedVerify()).status, 200)
 assert.equal((await run(["api-keys", "archive", ...namedKeyId])).status, "archived")
 assert.equal((await namedVerify()).status, 401)
 
+let rewrap = await run(["custody", "rewrap", "--direction", "rotate"])
+while (rewrap.next_cursor !== null) {
+	assert.equal(rewrap.type, "custody_rewrap")
+	rewrap = await run(["custody", "rewrap", "--direction", "rotate", "--cursor", rewrap.next_cursor])
+}
+assert.deepEqual([rewrap.updated, rewrap.locked], [0, 0])
+
 const budget = await run([
 	"budgets",
 	"create",

@@ -1,0 +1,103 @@
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	AUTH_HEADERS,
+	createIdleSession,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+const Rewrap = Schema.decodeUnknownSync(
+	Schema.Struct({
+		type: Schema.Literal("custody_rewrap"),
+		updated: Schema.Int,
+		skipped: Schema.Int,
+		locked: Schema.Int,
+		next_cursor: Schema.NullOr(Schema.String),
+	}),
+)
+
+describe("Custody rewrap", () => {
+	it("sweeps the provider registry, every vault and every session one page at a time, for the root key only", async () => {
+		const base = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const call = (
+						path: string,
+						body: unknown,
+						headers: Readonly<Record<string, string>> = AUTH_HEADERS,
+					) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(fetch, {
+								method: "POST",
+								path,
+								body,
+								headers: { ...headers },
+							})
+							return { status: res.status, body: yield* Effect.promise(() => res.json()) }
+						})
+					const vaults: Array<string> = []
+					for (const name of ["First", "Second"]) {
+						const created = yield* call("/v1/vaults", { display_name: name })
+						expect(created.status).toBe(201)
+						vaults.push((created.body as { readonly id: string }).id)
+					}
+					const session = yield* createIdleSession(fetch)
+
+					const named = yield* call("/v1/api_keys", { name: "operator" })
+					const secret = (named.body as { readonly secret: string }).secret
+					const refused = yield* call(
+						"/v1/custody/rewrap",
+						{ direction: "rotate" },
+						{ authorization: `Bearer ${secret}` },
+					)
+					expect(refused.status).toBe(403)
+					expect(JSON.stringify(refused.body)).toContain(
+						"Only the deployment's root API key can rewrap stored secrets.",
+					)
+					expect(base.custodyRewraps).toEqual([])
+
+					const pages = []
+					let cursor: string | null | undefined
+					do {
+						const page = yield* call("/v1/custody/rewrap", {
+							direction: "rotate",
+							...(cursor === undefined ? {} : { cursor }),
+						})
+						expect(page.status, JSON.stringify(page.body)).toBe(200)
+						const decoded = Rewrap(page.body)
+						pages.push(decoded)
+						cursor = decoded.next_cursor
+					} while (cursor !== null)
+
+					expect(pages.map((page) => page.next_cursor)).toEqual(["vault:", "session:", null])
+					expect(pages.map(({ updated, skipped }) => ({ updated, skipped }))).toEqual([
+						{ updated: 1, skipped: 0 },
+						{ updated: 2, skipped: 0 },
+						{ updated: 0, skipped: 1 },
+					])
+					expect(base.custodyRewraps).toEqual([
+						{ holder: "vault", id: "model-provider-credentials", direction: "rotate" },
+						...vaults.toSorted().map((id) => ({ holder: "vault", id, direction: "rotate" })),
+						{ holder: "session", id: session.id, direction: "rotate" },
+					])
+
+					const malformed = yield* call("/v1/custody/rewrap", {
+						direction: "rotate",
+						cursor: "agents:x",
+					})
+					expect(malformed.status).toBe(400)
+				}).pipe(Effect.scoped, Effect.provide(base.layer)),
+			)
+		} finally {
+			await base.closeAll()
+		}
+	})
+})

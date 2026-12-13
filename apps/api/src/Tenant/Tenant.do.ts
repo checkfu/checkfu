@@ -647,6 +647,12 @@ export type TenantObjectShape = {
 		readonly agent_id?: string
 		readonly environment_id?: string
 	}) => Effect.Effect<void>
+	/** Ids of every vault or session in the deployment after `after`, in id order, for custody sweeps. */
+	readonly listCustodyHolders: (input: {
+		readonly kind: "vault" | "session"
+		readonly after: string
+		readonly limit: number
+	}) => Effect.Effect<ReadonlyArray<string>>
 	readonly lookupSessionDirectory: (sessionId: string) => Effect.Effect<{
 		readonly workspace_id: string
 		readonly agent_id: string
@@ -1406,6 +1412,7 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().deleteMemoryStoreDirectory(storeId)),
 				registerSessionDirectory: (input) =>
 					Effect.sync(() => store().registerSessionDirectory(input)),
+				listCustodyHolders: (input) => Effect.sync(() => store().listCustodyHolders(input)),
 				lookupSessionDirectory: (sessionId) =>
 					Effect.sync(() => store().lookupSessionDirectory(sessionId)),
 				deleteSessionDirectory: (sessionId) =>

@@ -8177,6 +8177,63 @@ const ApiKeys = HttpApiGroup.make("api_keys")
 	)
 	.middleware(Authentication)
 
+/** Request body schema for sealing or rotating stored secrets under the active vault encryption key. */
+export const RewrapCustodyBody = Schema.Struct({
+	direction: Schema.Literals(["seal", "rotate"]).annotate({
+		description:
+			'"rotate" seals every secret again under the first key of CHECKFU_VAULT_ENCRYPTION_KEYS when an older key sealed it. "seal" encrypts secrets still stored in plaintext.',
+	}),
+	cursor: Schema.optionalKey(
+		Schema.String.annotate({
+			description: "The next_cursor of the previous call. Omit to start a sweep.",
+		}),
+	),
+})
+/** Decoded request body type for a custody rewrap. */
+export type RewrapCustodyBody = typeof RewrapCustodyBody.Type
+
+/** One page of a custody rewrap sweep and the stored secrets it touched. */
+export const CustodyRewrap = Schema.Struct({
+	type: Schema.Literal("custody_rewrap"),
+	updated: NonNegativeInt.annotate({ description: "Secrets sealed again in this call." }),
+	skipped: NonNegativeInt.annotate({
+		description: "Secrets that already were as the direction asks.",
+	}),
+	locked: NonNegativeInt.annotate({
+		description: "Secrets no configured key opens. Rotation leaves them as they are.",
+	}),
+	next_cursor: Schema.NullOr(Schema.String).annotate({
+		description: "Pass it to continue the sweep; null once every vault and session is done.",
+	}),
+})
+/** Decoded response type for one page of a custody rewrap sweep. */
+export type CustodyRewrap = typeof CustodyRewrap.Type
+
+const Custody = HttpApiGroup.make("custody")
+	.add(
+		HttpApiEndpoint.post("rewrap", "/v1/custody/rewrap", {
+			payload: RewrapCustodyBody,
+			success: CustodyRewrap,
+			error: [...BodyErrors, ERRORS[403]],
+		})
+			.annotate(OpenApi.Summary, "Rewrap stored secrets")
+			.annotate(
+				OpenApi.Description,
+				"Seal every stored secret (vault credentials, OAuth grants, model provider keys and session repository tokens) under the active vault encryption key, one page of vaults or sessions per call. To rotate keys: put the new key first in CHECKFU_VAULT_ENCRYPTION_KEYS and keep the old one after it, deploy, call this with direction rotate until next_cursor is null and locked is 0, then remove the old key and deploy again.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "custody",
+				"x-forge-method-name": "rewrap",
+				"x-checkfu-endpoint": { group: "custody", endpoint: "rewrap" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.annotate(
+		OpenApi.Description,
+		"Manage the encryption of stored secrets. Only the deployment's root key may call these routes.",
+	)
+	.middleware(Authentication)
+
 /** Request body schema for creating a spend or token usage budget. */
 export const CreateBudgetBody = Schema.Struct({
 	name: BudgetName.annotate({ description: "Human-readable name for the budget." }),
@@ -8496,6 +8553,7 @@ type CheckfuApiGroup =
 	| typeof Auth
 	| typeof Workspaces
 	| typeof ApiKeys
+	| typeof Custody
 	| typeof Budgets
 	| typeof Usage
 	| typeof Audit
@@ -8527,6 +8585,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 		Auth,
 		Workspaces,
 		ApiKeys,
+		Custody,
 		Budgets,
 		Usage,
 		Audit,

@@ -51,6 +51,7 @@ const workerdGroups = {
 	"tool-contract": workerd("acceptance", ["ToolContract"]),
 	"provider-turns": workerd("acceptance", [
 		"ProviderCredentials",
+		"VaultKeyRotation",
 		"TurnExecutor",
 		"SessionAdmission",
 	]),

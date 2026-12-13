@@ -106,6 +106,8 @@ export type BudgetListParams = RelaxOptionalProps<EndpointQuery<"budgets", "list
 export type BudgetUpdateParams = RequestBody<"budgets", "update">
 /** Parameters for `catalogEntries.list`. */
 export type CatalogEntryListParams = RelaxOptionalProps<EndpointQuery<"catalog_entries", "list">>
+/** Parameters for `custody.rewrap`. */
+export type CustodyRewrapParams = RequestBody<"custody", "rewrap">
 /** Parameters for `environments.archive`. */
 export type EnvironmentArchiveParams = RelaxOptionalProps<EndpointQuery<"environments", "archive">>
 /** Parameters for `environments.create`. */
@@ -337,6 +339,7 @@ export interface ParamsByOperation {
 	readonly "budgets.list": BudgetListParams
 	readonly "budgets.update": BudgetUpdateParams
 	readonly "catalogEntries.list": CatalogEntryListParams
+	readonly "custody.rewrap": CustodyRewrapParams
 	readonly "environments.archive": EnvironmentArchiveParams
 	readonly "environments.create": EnvironmentCreateParams
 	readonly "environments.list": EnvironmentListParams

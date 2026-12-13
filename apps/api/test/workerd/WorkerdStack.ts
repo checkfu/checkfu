@@ -444,6 +444,7 @@ interface WorkerdDevOptions {
 	readonly oauthProviderOrigin?: string
 	readonly canonicalOpenAI?: boolean
 	readonly useProductionMachineIdle?: boolean
+	readonly vaultEncryptionKeys?: string
 	readonly viteAllowedHost?: string
 	readonly startupTimeoutMs?: number
 	readonly signal?: AbortSignal
@@ -549,6 +550,9 @@ const startAlchemyDevOnce = async (
 				...(options?.turnTelemetryUrl === undefined
 					? []
 					: [`CHECKFU_TURN_TELEMETRY_URL=${options.turnTelemetryUrl}`]),
+				...(options?.vaultEncryptionKeys === undefined
+					? []
+					: [`CHECKFU_VAULT_ENCRYPTION_KEYS=${options.vaultEncryptionKeys}`]),
 				"",
 			].join("\n"),
 			{ flag: "wx", mode: 0o600 },

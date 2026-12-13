@@ -9255,6 +9255,65 @@
 					}
 				}
 			},
+			"POST /v1/custody/rewrap": {
+				"operationId": "custody.rewrap",
+				"parameters": [],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["cursor", "direction"],
+					"requiredFields": ["direction"],
+					"schemaHash": "54df75c54773101e03db449deb0c620adfe9b52487dcb09eac4669d9590681de"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["locked", "next_cursor", "skipped", "type", "updated"],
+						"requiredFields": ["locked", "next_cursor", "skipped", "type", "updated"],
+						"schemaHash": "b6255b21097d5b1d316a537bc6b42d4d58fd707222e18d50743ea98aa0de50b9"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/environments": {
 				"operationId": "environments.create",
 				"parameters": [
@@ -15864,6 +15923,7 @@
 					"CredentialId",
 					"CredentialSecret",
 					"CredentialSnapshot",
+					"CustodyRewrapParams",
 					"CustomTool",
 					"DeletedWorkspace",
 					"EndpointBody",
@@ -16208,6 +16268,7 @@
 					"CredentialResource",
 					"CredentialResponse",
 					"CursorFromString",
+					"CustodyRewrap",
 					"EnvironmentDeleted",
 					"EnvironmentVariableCredentialResource",
 					"ERROR_CODES",
@@ -16264,6 +16325,7 @@
 					"RequestValidation",
 					"RESERVED_TOOL_NAMES",
 					"RestoreAutomationDraftBody",
+					"RewrapCustodyBody",
 					"RunnerAuthentication",
 					"RunnerCredential",
 					"RunnerKeyCreated",
@@ -16386,6 +16448,7 @@
 					"CreateWebhookBody",
 					"CreateWorkspaceBody",
 					"CredentialDeleted",
+					"CustodyRewrap",
 					"Environment",
 					"EnvironmentDeleted",
 					"ErrorCode",
@@ -16426,6 +16489,7 @@
 					"RegisterInboundSubscriptionBody",
 					"RequestId",
 					"RestoreAutomationDraftBody",
+					"RewrapCustodyBody",
 					"RunnerKeyCreated",
 					"SaveAutomationDraftBody",
 					"ScopedVaultCredential",
@@ -16547,6 +16611,7 @@
 					"CredentialResource",
 					"CredentialResponse",
 					"CursorFromString",
+					"CustodyRewrap",
 					"EnvironmentDeleted",
 					"EnvironmentVariableCredentialResource",
 					"ERROR_CODES",
@@ -16603,6 +16668,7 @@
 					"RequestValidation",
 					"RESERVED_TOOL_NAMES",
 					"RestoreAutomationDraftBody",
+					"RewrapCustodyBody",
 					"RunnerAuthentication",
 					"RunnerCredential",
 					"RunnerKeyCreated",
@@ -16725,6 +16791,7 @@
 					"CreateWebhookBody",
 					"CreateWorkspaceBody",
 					"CredentialDeleted",
+					"CustodyRewrap",
 					"Environment",
 					"EnvironmentDeleted",
 					"ErrorCode",
@@ -16765,6 +16832,7 @@
 					"RegisterInboundSubscriptionBody",
 					"RequestId",
 					"RestoreAutomationDraftBody",
+					"RewrapCustodyBody",
 					"RunnerKeyCreated",
 					"SaveAutomationDraftBody",
 					"ScopedVaultCredential",
@@ -17571,6 +17639,7 @@
 					"CredentialId",
 					"CredentialSecret",
 					"CredentialSnapshot",
+					"CustodyRewrapParams",
 					"CustomTool",
 					"DeletedWorkspace",
 					"EndpointBody",
@@ -19129,6 +19198,11 @@
 			"catalogEntries.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/catalog_entries/{catalog_entry_id}",
+				"kind": "unary"
+			},
+			"custody.rewrap": {
+				"httpMethod": "POST",
+				"path": "/v1/custody/rewrap",
 				"kind": "unary"
 			},
 			"environments.archive": {
@@ -21686,6 +21760,29 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				}
+			]
+		},
+		"checkfu custody": {
+			"command": "checkfu custody",
+			"args": [],
+			"flags": []
+		},
+		"checkfu custody rewrap": {
+			"command": "checkfu custody rewrap",
+			"args": [],
+			"flags": [
+				{
+					"name": "cursor",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "direction",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				}
 			]
 		},
