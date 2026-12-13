@@ -3,12 +3,12 @@ import { expect, it } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS } from "./PiSessionStack.ts"
-import { apiAt, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
+import { apiAt, sleep, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 const LIMITED = { status: 429, body: { error: { code: "workspace_concurrency_limited" } } }
 
 it(
-	"refuses a turn past the workspace's running-session limit and admits it once the running session goes idle",
+	"refuses a turn past the workspace's running-session limit, holds an automation run's turn, and admits both once the running session goes idle",
 	{ timeout: 900_000, tags: ["acceptance"] },
 	async () => {
 		const release = Promise.withResolvers<string | null>()
@@ -79,8 +79,24 @@ it(
 					headers,
 				}),
 			).toMatchObject(LIMITED)
+			const automation = await created("/v1/automations", {
+				name: "Limited",
+				agent,
+				environment_id,
+				initial_events: [userMessage("Report")],
+			})
+			const run = await apiJson<{ readonly session_id: string }>(
+				`/v1/automations/${automation}/run`,
+				{ method: "POST", headers: { ...headers, "idempotency-key": "limited-run" } },
+			)
+			expect(run.status).toBe(201)
+			const automationSession = run.body.session_id
+			await sleep(3000)
 			expect(await status(second)).toMatchObject({ status: "idle", turn: 0 })
-			expect(model.requests.filter((r) => r.lastUserText === "Blocked")).toHaveLength(0)
+			expect(await status(automationSession)).toMatchObject({ status: "idle", turn: 0 })
+			expect(
+				model.requests.filter((r) => r.lastUserText === "Blocked" || r.lastUserText === "Report"),
+			).toHaveLength(0)
 
 			release.resolve("Released.")
 			await expect
@@ -91,6 +107,9 @@ it(
 				.toBe(200)
 			await expect
 				.poll(() => status(second), { timeout: 120_000 })
+				.toMatchObject({ status: "idle", turn: 1 })
+			await expect
+				.poll(() => status(automationSession), { timeout: 120_000 })
 				.toMatchObject({ status: "idle", turn: 1 })
 		} finally {
 			try {

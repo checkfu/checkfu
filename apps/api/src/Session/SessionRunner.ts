@@ -217,8 +217,6 @@ export interface SessionRunnerService {
 			readonly images?: ReadonlyArray<MessageImage>
 			readonly incoming_event?: unknown
 		}>
-		/** Refuses to start the turn when the workspace already runs its limit of sessions. */
-		readonly enforce_running_limit?: boolean
 	}) => Effect.Effect<{
 		readonly started: boolean
 		readonly turn: number
@@ -232,8 +230,6 @@ export interface SessionRunnerService {
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
 		readonly event_id?: string
-		/** Refuses to start a turn when the workspace already runs its limit of sessions. */
-		readonly enforce_running_limit?: boolean
 	}) => Effect.Effect<
 		| {
 				readonly status: "ok"
@@ -567,7 +563,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 		agentVersion: number,
 		environmentId: string,
 		includeWebhooks: boolean,
-		claimSessionId: string | null,
+		claimSessionId: string,
+		// A queued follow-up is counted but never refused, so its inputs are not stranded.
+		refusable = true,
 	): Effect.Effect<
 		| { readonly paused: true }
 		| { readonly paused: false; readonly limited: number }
@@ -599,15 +597,21 @@ export const makeSessionRunner = Effect.gen(function* () {
 				environment_id: environmentId,
 				include_workspace_paused: isDefaultWorkspace,
 				webhook_limit: webhookLimit,
-				...(claimSessionId === null
-					? {}
-					: { claim_running: { session_id: claimSessionId, seq: nowMs, limit } }),
+				claim_running: {
+					session_id: claimSessionId,
+					seq: nowMs,
+					limit: refusable ? limit : Number.MAX_SAFE_INTEGER,
+				},
 			})
 			if (ctx.workspace_paused) {
 				return { paused: true as const }
 			}
 			if (ctx.concurrency_limited !== null) {
 				return { paused: false as const, limited: ctx.concurrency_limited }
+			}
+			// The turn takes the last slot, so its end reaches the workspace's count within one alarm tick.
+			if (ctx.running_at_limit) {
+				yield* sessions.forSession(claimSessionId).expediteTurnEndSync()
 			}
 			return {
 				paused: false as const,
@@ -1914,13 +1918,15 @@ export const makeSessionRunner = Effect.gen(function* () {
 						snapshot.meta.agentVersion,
 						snapshot.meta.environmentId,
 						true,
-						null,
+						sessionId,
+						false,
 					)
 					if (turnCtx.paused || turnCtx.limited !== null) {
 						return null
 					}
 					const drained = yield* stub.drainPendingInputs({ runId: yield* nextUuid() })
 					if (!drained.claimed) {
+						yield* releaseRunningClaim(workspaceId, sessionId, turnCtx.runningClaimSeq)
 						return null
 					}
 					const nextTurn = drained.turn
@@ -2026,19 +2032,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				}
 				yield* stub.finishPublish()
 			}
-			if (input.initial_message !== undefined) {
-				yield* sendUserMessage({
-					session_id: input.session_id,
-					workspace_id: input.workspace_id,
-					text: input.initial_message.text,
-					...(input.initial_message.images === undefined
-						? {}
-						: { images: input.initial_message.images }),
-					...(input.initial_message.incoming_event === undefined
-						? {}
-						: { incoming_event: input.initial_message.incoming_event }),
-				})
-			}
 			const snapshot = yield* readSnapshot(input.session_id, input.workspace_id)
 			if (snapshot === null) {
 				return yield* Effect.die(new Error(`Failed to read opened session ${input.session_id}`))
@@ -2072,7 +2065,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 						meta.agentVersion,
 						meta.environmentId,
 						true,
-						input.enforce_running_limit === true ? input.session_id : null,
+						input.session_id,
 					)
 					if (turnCtx.paused) {
 						return null
@@ -2227,7 +2220,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							snapshot.meta.agentVersion,
 							snapshot.meta.environmentId,
 							true,
-							input.enforce_running_limit === true ? input.session_id : null,
+							input.session_id,
 						)
 						if (turnCtx.paused) {
 							return { result: { status: "workspace_paused" as const }, fork: null }

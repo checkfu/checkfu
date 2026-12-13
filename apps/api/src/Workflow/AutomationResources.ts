@@ -2,6 +2,7 @@ import { WorkflowResources } from "@checkfu/domain/Automation"
 import type { WorkflowResourceResult } from "@checkfu/domain/Automation"
 import { MemoryId, MemoryStoreId } from "@checkfu/domain/Memory"
 import { SessionId } from "@checkfu/domain/Session"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MemoryPath } from "@checkfu/sdk/MemoryPath"
 import type { AutomationResourceNode } from "@checkfu/sdk/Schemas"
 import {
@@ -91,6 +92,14 @@ export const AutomationResourcesLive = WorkflowResources.toLayer(
 						text: request.text,
 						event_id: `workflow-message/${run_id}/${step}`,
 					})
+					if (sent.status === "concurrency_limited") {
+						return yield* Effect.fail(
+							refuse(
+								ERROR_CODES.workspaceConcurrencyLimited,
+								`The workspace runs its limit of ${sent.limit} sessions at once.`,
+							),
+						)
+					}
 					if (sent.status !== "ok") {
 						return yield* Effect.fail(
 							refuse("workflow_message_rejected", "The Session could not accept the message."),

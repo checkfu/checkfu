@@ -188,6 +188,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getUsageSummary: w0("getUsageSummary", c.getUsageSummary),
 				claimIdempotency: w1("claimIdempotency", c.claimIdempotency),
 				flushTenantOutbox: w0("flushTenantOutbox", c.flushTenantOutbox),
+				expediteTurnEndSync: w0("expediteTurnEndSync", c.expediteTurnEndSync),
 				pendingOutboxCount: w0("pendingOutboxCount", c.pendingOutboxCount),
 				requestDeletion: w1("requestDeletion", c.requestDeletion),
 				beginDeletion: w1("beginDeletion", c.beginDeletion),

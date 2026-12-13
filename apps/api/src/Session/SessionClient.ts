@@ -118,6 +118,7 @@ const makeSessionClientLayer = <E, R>(
 					getUsageSummary: () => call("getUsageSummary", (s) => s.getUsageSummary()),
 					claimIdempotency: (input) => call("claimIdempotency", (s) => s.claimIdempotency(input)),
 					flushTenantOutbox: () => call("flushTenantOutbox", (s) => s.flushTenantOutbox()),
+					expediteTurnEndSync: () => call("expediteTurnEndSync", (s) => s.expediteTurnEndSync()),
 					pendingOutboxCount: () => call("pendingOutboxCount", (s) => s.pendingOutboxCount()),
 					requestDeletion: (input) => call("requestDeletion", (s) => s.requestDeletion(input)),
 					beginPublish: () => call("beginPublish", (s) => s.beginPublish()),
@@ -229,6 +230,7 @@ export const makeSessionClientFromStores = (
 					remaining: s().countPendingOutbox(),
 					maxLagMs: 0,
 				})),
+			expediteTurnEndSync: () => Effect.void,
 			pendingOutboxCount: () => Effect.sync(() => s().countPendingOutbox()),
 			requestDeletion: (input) =>
 				Effect.sync(() => s().getSnapshot()?.meta.tenantId === input.workspaceId),

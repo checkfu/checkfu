@@ -1,7 +1,6 @@
 import type { McpServerCredential } from "@checkfu/domain/Mcp"
 import type {
 	MachineCredential,
-	MessageImage,
 	SessionId,
 	SessionResource,
 	SessionRuntime,
@@ -582,10 +581,5 @@ export interface OpenSessionInput {
 		readonly key_hash: string
 		readonly fingerprint: string
 		readonly result_json?: string
-	}
-	readonly initial_message?: {
-		readonly text: string
-		readonly images?: ReadonlyArray<MessageImage>
-		readonly incoming_event?: unknown
 	}
 }

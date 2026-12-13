@@ -6,7 +6,6 @@ import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import type { SessionId } from "../Session/Session.id.ts"
 import { ErrorMessage, ErrorType } from "../Session/SessionTypes.ts"
-import type { IncomingAutomationEvent } from "./IncomingAutomationEvent.ts"
 
 export const SessionInputsRefused = Schema.TaggedStruct("SessionInputsRefused", {
 	error_type: ErrorType,
@@ -28,8 +27,6 @@ export interface SessionInputsService {
 		readonly agent_version: number | null
 		readonly environment_id: string
 		readonly title: string | null
-		readonly text: string
-		readonly incoming_event?: IncomingAutomationEvent
 		readonly inputs: string
 		readonly reuse_key?: string
 	}) => Effect.Effect<void, SessionInputsRefused | SessionInputsUnavailable>

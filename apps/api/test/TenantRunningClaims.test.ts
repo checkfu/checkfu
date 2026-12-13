@@ -49,9 +49,13 @@ describe("running-session claims folded into readTurnContext", () => {
 					now_ms: clock,
 				})
 
+			expect(claim("s1")).toMatchObject({
+				concurrency_limited: null,
+				running_claim_seq: 1000,
+				running_at_limit: false,
+			})
 			expect(claim("s1")).toMatchObject({ concurrency_limited: null, running_claim_seq: 1000 })
-			expect(claim("s1")).toMatchObject({ concurrency_limited: null, running_claim_seq: 1000 })
-			expect(claim("s2")).toMatchObject({ concurrency_limited: null })
+			expect(claim("s2")).toMatchObject({ concurrency_limited: null, running_at_limit: true })
 			expect(claim("s3")).toMatchObject({ concurrency_limited: 2, running_claim_seq: null })
 
 			clock += 10

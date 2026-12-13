@@ -246,6 +246,8 @@ export const makeSessionObjectController = (
 	let inDoRunnerInstance: SessionRunnerService | undefined
 	let localSessionId: string | undefined
 	let outboxAlarmArmed = false
+	// Set when a turn took its workspace's last running slot: its end is synced at once, so the slot frees.
+	let expediteTurnEnd = false
 	let recoveryAlarmArmed = false
 	let activeDeletionCleanup: Promise<boolean> | undefined
 
@@ -1289,6 +1291,7 @@ export const makeSessionObjectController = (
 				Effect.promise(async () => {
 					const currentStore = store()
 					const archiving = action.type === "archive" ? currentStore.getSnapshot() : null
+					const wasRunning = currentStore.getState().status === "running"
 					const result = currentStore.applyAction(action, nowMs)
 					if (archiving !== null) {
 						// Written with the archive itself, so a crash after it still stops the turn and frees the workspace.
@@ -1324,7 +1327,10 @@ export const makeSessionObjectController = (
 					) {
 						await syncNonRunningRecoveryAlarm(nowMs, result.state)
 					}
-					if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
+					if (expediteTurnEnd && wasRunning && result.state.status !== "running") {
+						expediteTurnEnd = false
+						await scheduleOutboxFlush(nowMs, 0)
+					} else if (!outboxAlarmArmed && currentStore.countPendingOutbox() > 0) {
 						await scheduleOutboxFlush(nowMs)
 					}
 					return result
@@ -1482,6 +1488,10 @@ export const makeSessionObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(() => drainTenantOutbox(nowMs)),
 			),
+		expediteTurnEndSync: () =>
+			Effect.sync(() => {
+				expediteTurnEnd = true
+			}),
 		pendingOutboxCount: () => Effect.sync(() => store().countPendingOutbox()),
 		requestDeletion: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
@@ -1877,6 +1887,7 @@ export const SessionDOLive = SessionDO.make(
 					getUsageSummary: controller.getUsageSummary,
 					claimIdempotency: controller.claimIdempotency,
 					flushTenantOutbox: controller.flushTenantOutbox,
+					expediteTurnEndSync: controller.expediteTurnEndSync,
 					pendingOutboxCount: controller.pendingOutboxCount,
 					requestDeletion: controller.requestDeletion,
 					beginDeletion: controller.beginDeletion,
