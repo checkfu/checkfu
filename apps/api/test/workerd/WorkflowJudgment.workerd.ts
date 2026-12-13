@@ -21,6 +21,7 @@ it.for([
 		endpoint: "/v1/systemone",
 		model: "jev",
 		nestedModel: null,
+		keyCheck: null,
 	},
 	{
 		label: "openrouter credential's Worker",
@@ -29,6 +30,7 @@ it.for([
 		endpoint: "/api/alpha/decisions",
 		model: "fixture/decision-small:free",
 		nestedModel: null,
+		keyCheck: "https://openrouter.ai/api/v1/models",
 	},
 	{
 		label: "Cloudflare gateway from the harness Worker",
@@ -37,6 +39,7 @@ it.for([
 		endpoint: `/client/v4/accounts/${cloudflareGateway.account}/ai/run`,
 		model: "cloudflare-ai-gateway/typesafe/jev-1.14.0",
 		nestedModel: null,
+		keyCheck: null,
 	},
 	{
 		label: "Cloudflare Workers AI gateway from the harness Worker",
@@ -45,11 +48,12 @@ it.for([
 		endpoint: `/client/v4/accounts/${cloudflareGateway.account}/ai/run`,
 		model: "cloudflare-ai-gateway/@cf/cloudflare/clef-flash",
 		nestedModel: "clef-flash",
+		keyCheck: null,
 	},
 ] as const)(
 	"routes a saved workflow decision through the $label",
 	{ tags: ["acceptance"], timeout: 120_000 },
-	async ({ credentialProvider, origin, endpoint, model, nestedModel }, { signal }) => {
+	async ({ credentialProvider, origin, endpoint, model, nestedModel, keyCheck }, { signal }) => {
 		const gateway = credentialProvider === null
 		const answer = {
 			answers: { answer: { type: "noul", noul: 0.96 } },
@@ -100,6 +104,17 @@ it.for([
 				const text = await stored.text()
 				expect(text).not.toContain(key)
 				id = (JSON.parse(text) as { readonly id: string }).id
+				expect(calls.splice(0)).toEqual(
+					keyCheck === null
+						? []
+						: [
+								expect.objectContaining({
+									method: "GET",
+									endpoint: keyCheck,
+									authorization: `Bearer ${key}`,
+								}),
+							],
+				)
 			}
 
 			const agent = await createResource("/v1/agents", { name: "Review", model: "gpt-4o-mini" })

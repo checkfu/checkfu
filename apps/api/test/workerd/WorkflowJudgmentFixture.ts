@@ -5,6 +5,7 @@ import { startAlchemyDev } from "./WorkerdStack.ts"
 
 export const startJudgmentProvider = async (respond: (body: string) => object) => {
 	const calls: Array<{
+		readonly method: string | undefined
 		readonly endpoint: string | Array<string> | undefined
 		readonly authorization: string | undefined
 		readonly gateway: string | Array<string> | undefined
@@ -14,6 +15,7 @@ export const startJudgmentProvider = async (respond: (body: string) => object) =
 		void text(request).then(
 			(body) => {
 				calls.push({
+					method: request.method,
 					endpoint: request.headers["x-fixture-provider-url"],
 					authorization: request.headers.authorization,
 					gateway: request.headers["cf-aig-gateway-id"],
