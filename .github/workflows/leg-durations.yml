@@ -1,7 +1,7 @@
 name: Leg durations
 
-# Weekly: opens an issue when a workerd leg's 95th-percentile time on main passes two thirds of its
-# step limit in ci.yml, before the leg starts timing out.
+# Weekly: opens an issue when a workerd leg's 95th-percentile time in the merge queue passes two
+# thirds of its step limit in ci.yml, before the leg starts timing out.
 on:
   schedule:
     - cron: "17 5 * * 1"
