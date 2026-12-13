@@ -614,6 +614,7 @@ export const McpEventTriggers = Html.component({
 							subscriptions.map((sub) => {
 								const cleanup = cleanupLabel(sub.cleanup)
 								const busy = model.busyId === sub.id
+								const locked = model.busyId !== null
 								return h.div
 									.key(sub.id)
 									.attrs(sx(styles.card))
@@ -634,13 +635,13 @@ export const McpEventTriggers = Html.component({
 										h.code.attrs(sx(ui.code)).children(sub.path),
 										h.div.attrs(sx(styles.actions)).children(
 											Button(h, { size: "sm", variant: "outline" })
-												.disabled(busy)
+												.disabled(locked)
 												.on("click", Message.RefreshSubscription({ id: sub.id }))
 												.children(busy ? "Refreshing…" : "Refresh status"),
 											sub.status === "revoked"
 												? null
 												: Button(h, { size: "sm", variant: "outline" })
-														.disabled(busy)
+														.disabled(locked)
 														.on("click", Message.RevokeSubscription({ id: sub.id }))
 														.children(busy ? "Revoking…" : "Revoke MCP subscription"),
 										),
