@@ -1852,9 +1852,9 @@ server.listen(18443, "127.0.0.1");
 			)
 			// Tree modes carry git's regular-file type bits with the exact permissions.
 			expect(modesByPath).toEqual({
-				"scripts/run.sh": 0o100755,
-				"src/app.ts": 0o100644,
-				"src/created-by-agent.ts": 0o100644,
+				"scripts/run.sh": 0o10_0755,
+				"src/app.ts": 0o10_0644,
+				"src/created-by-agent.ts": 0o10_0644,
 			})
 		} finally {
 			rmSync(tempHostDir, { recursive: true, force: true })
