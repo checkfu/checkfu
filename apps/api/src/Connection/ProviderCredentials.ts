@@ -5,6 +5,7 @@ import {
 	WIRE_REQUEST_PATHS,
 } from "@checkfu/pi/catalog-providers"
 import type { CatalogInferenceRoute } from "@checkfu/pi/catalog-providers"
+import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
 import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import {
@@ -37,7 +38,7 @@ import type {
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
 import { storedJudgmentRequest } from "../Judgment/StoredJudgmentRequest.ts"
-import { StoredProviderDefinition } from "./ProviderCredentialRegistry.ts"
+import { StoredModelList, StoredProviderDefinition } from "./ProviderCredentialRegistry.ts"
 
 interface ProviderDispatch {
 	readonly response: Response
@@ -70,6 +71,18 @@ const decodeDefinition = Schema.decodeUnknownOption(
 	Schema.Struct({ definition: Schema.NullOr(Schema.fromJsonString(StoredProviderDefinition)) }),
 )
 const encodeDefinition = Schema.encodeSync(Schema.fromJsonString(StoredProviderDefinition))
+const encodeModels = Schema.encodeSync(Schema.fromJsonString(StoredModelList))
+const decodeModelsRow = Schema.decodeUnknownOption(
+	Schema.Struct({
+		provider: ProviderCredential.fields.provider,
+		models: Schema.fromJsonString(StoredModelList),
+	}),
+)
+const decodeModelPage = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+	),
+)
 
 const metadataColumns = `id, 'provider_credential' AS type, provider, display_name,
 	COALESCE(json_extract(definition, '$.source'), 'curated') AS source,
@@ -87,7 +100,8 @@ export const PROVIDER_CREDENTIALS_TABLE = `
 		updated_at TEXT NOT NULL,
 		request_fingerprint TEXT,
 		secret TEXT,
-		definition TEXT
+		definition TEXT,
+		models TEXT
 	)
 `
 
@@ -108,8 +122,25 @@ export type ProviderCredentialUpdate =
 	| { readonly status: "missing" }
 	| { readonly status: "metadata_limit" }
 
+/** A refused key, the models a saved provider's list returned, or null when no list was read. */
+export type KeyCheck = "refused" | StoredModelList | null
+
 /** How long a key check waits for the provider before saving the key unchecked. */
 const KEY_CHECK_TIMEOUT_MS = 5000
+const MODEL_LIST_MAX_BYTES = 4 * 1024 * 1024
+// The messages format pages its model list, 20 ids by default and at most 1000.
+const MESSAGES_MODEL_PAGE_LIMIT = 1000
+const MODEL_LIST_LIMIT = 500
+const MODEL_ID_MAX_LENGTH = 256
+
+const listUrl = (url: string, definition: StoredProviderDefinition | null) => {
+	if (definition?.format !== "anthropic-messages") {
+		return url
+	}
+	const paged = new URL(url)
+	paged.searchParams.set("limit", String(MESSAGES_MODEL_PAGE_LIMIT))
+	return paged.toString()
+}
 
 const keyHeldFor = (token: string, url: string, route: CatalogInferenceRoute): HeldSecret => ({
 	token,
@@ -155,6 +186,9 @@ export const makeProviderCredentials = (
 		}
 		if (!hasColumn("definition")) {
 			sql.exec("ALTER TABLE provider_credentials ADD COLUMN definition TEXT")
+		}
+		if (!hasColumn("models")) {
+			sql.exec("ALTER TABLE provider_credentials ADD COLUMN models TEXT")
 		}
 		sql.exec(PROVIDER_CREDENTIALS_ACTIVE_INDEX)
 		sql.exec(PROVIDER_CREDENTIALS_WORKSPACE_INDEX)
@@ -225,30 +259,50 @@ export const makeProviderCredentials = (
 
 	// Only a 401 is a definite answer: a key limited to inference may get 403 for the list.
 	// Any other status, a timeout or a provider without a model list leaves the key to the first turn.
-	const refusesKey = async (
+	const checkKey = async (
 		provider: string,
 		definition: StoredProviderDefinition | null,
 		secret: string,
-	): Promise<boolean> => {
+	): Promise<KeyCheck> => {
 		const route =
 			definition === null
 				? CATALOG_PROVIDERS.get(provider)?.modelList
 				: deriveStoredProvider(provider, definition)?.modelList
 		if (route === undefined) {
-			return false
+			return null
 		}
-		const held = keyHeldFor(secret, route.url, route)
+		const url = listUrl(route.url, definition)
+		const held = keyHeldFor(secret, url, route)
 		const call = makeCredentialedFetch({ read: () => held, ended: () => false }, network)
-		const request = new Request(route.url, {
+		const request = new Request(url, {
 			headers: { [CREDENTIAL_HEADER]: "key-check", accept: "application/json" },
 			signal: AbortSignal.timeout(KEY_CHECK_TIMEOUT_MS),
 		})
 		const result = await call(request, "binary").catch(() => null)
 		if (result === null || "refused" in result) {
-			return false
+			return null
 		}
-		void result.response.body?.cancel().catch(() => undefined)
-		return result.response.status === 401
+		const { response } = result
+		if (response.status === 401 || definition === null || !response.ok) {
+			void response.body?.cancel().catch(() => undefined)
+			return response.status === 401 ? "refused" : null
+		}
+		const body = await readBoundedBodyResult({
+			body: response.body,
+			contentLength: response.headers.get("content-length"),
+			maximumBytes: MODEL_LIST_MAX_BYTES,
+			signal: request.signal,
+		}).catch(() => null)
+		const page = body?.ok === true ? Option.getOrUndefined(decodeModelPage(body.body)) : undefined
+		if (page === undefined) {
+			return null
+		}
+		const ids = new Set(
+			page.data
+				.map(({ id }) => id)
+				.filter((id) => id.length > 0 && id.length <= MODEL_ID_MAX_LENGTH),
+		)
+		return { ids: [...ids].slice(0, MODEL_LIST_LIMIT), read_at: new Date(now()).toISOString() }
 	}
 
 	const storedDefinition = (id: ProviderCredentialId) =>
@@ -256,22 +310,161 @@ export const makeProviderCredentials = (
 			decodeDefinition(first("SELECT definition FROM provider_credentials WHERE id = ?", id)),
 		)?.definition
 
+	const checkReplacementKey = async (
+		id: ProviderCredentialId,
+		secret: string,
+		workspaceId?: WorkspaceId,
+	): Promise<KeyCheck> => {
+		const current = get(id, workspaceId)
+		const definition = storedDefinition(id)
+		return current !== null && definition !== undefined
+			? checkKey(current.provider, definition, secret)
+			: null
+	}
+
+	const create = (
+		id: ProviderCredentialId,
+		provider: ProviderCredentialProvider,
+		displayName: string,
+		metadata: ProviderCredential["metadata"],
+		secret: CredentialSecret,
+		fingerprint: string | null,
+		workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
+		definition: StoredProviderDefinition | null = null,
+		models: StoredModelList | null = null,
+	): ProviderCredential | null =>
+		sql.transaction(() => {
+			const at = new Date(now()).toISOString()
+			const created = decodeRow(
+				Array.from(
+					sql.exec(
+						`INSERT INTO provider_credentials
+						 (id, workspace_id, provider, display_name, metadata, created_at, updated_at, request_fingerprint, secret, definition, models)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING ${metadataColumns}`,
+						id,
+						workspaceId,
+						provider,
+						displayName,
+						encodeResourceMetadata(metadata),
+						at,
+						at,
+						fingerprint,
+						cipher.seal(Redacted.value(secret), aad(id)),
+						definition === null ? null : encodeDefinition(definition),
+						models === null ? null : encodeModels(models),
+					),
+				)[0],
+			)
+			return created !== null || fingerprint === null
+				? created
+				: decodeRow(
+						first(
+							`SELECT ${metadataColumns} FROM provider_credentials
+							 WHERE id = ? AND workspace_id = ? AND request_fingerprint = ? AND secret IS NOT NULL`,
+							id,
+							workspaceId,
+							fingerprint,
+						),
+					)
+		})
+
+	const update = (
+		id: ProviderCredentialId,
+		change: ProviderCredentialChange,
+		workspaceId?: WorkspaceId,
+		models: StoredModelList | null = null,
+	): ProviderCredentialUpdate =>
+		sql.transaction(() => {
+			const current = get(id, workspaceId)
+			if (current === null) {
+				return { status: "missing" }
+			}
+			const currentMetadata = encodeResourceMetadata(current.metadata)
+			const metadata =
+				change.metadata === undefined
+					? currentMetadata
+					: mergeResourceMetadata(currentMetadata, change.metadata)
+			if (metadata === undefined) {
+				return { status: "metadata_limit" }
+			}
+			if (change.secret !== undefined) {
+				sql.exec(
+					"UPDATE provider_credentials SET secret = ?, models = ? WHERE id = ?",
+					cipher.seal(change.secret, aad(id)),
+					models === null ? null : encodeModels(models),
+					id,
+				)
+			}
+			sql.exec(
+				"UPDATE provider_credentials SET display_name = ?, metadata = ?, updated_at = ? WHERE id = ?",
+				change.display_name ?? current.display_name,
+				metadata,
+				new Date(now()).toISOString(),
+				id,
+			)
+			const credential = get(id, workspaceId)
+			return credential === null ? { status: "missing" } : { status: "updated", credential }
+		})
+
 	return {
 		get,
-		/** Whether the provider refuses a key before it is saved for a new credential. */
-		refusesNewKey: refusesKey,
-		/** Whether the provider refuses a key that would replace a saved credential's key. */
-		refusesReplacementKey: async (
+		/** Checks a key before it is saved for a new credential, reading a saved provider's models. */
+		checkNewKey: checkKey,
+		/** Checks a key that would replace a saved credential's key, reading its models again. */
+		checkReplacementKey,
+		create,
+		update,
+		/** Saves a new credential unless its provider refuses the key, with the models its list returned. */
+		createChecked: async (
 			id: ProviderCredentialId,
+			provider: ProviderCredentialProvider,
+			displayName: string,
+			metadata: ProviderCredential["metadata"],
 			secret: string,
+			fingerprint: string | null,
+			definition: StoredProviderDefinition | null,
 			workspaceId?: WorkspaceId,
-		): Promise<boolean> => {
-			const current = get(id, workspaceId)
-			const definition = storedDefinition(id)
-			return current !== null && definition !== undefined
-				? refusesKey(current.provider, definition, secret)
-				: false
+		): Promise<ProviderCredential | null | "key_refused"> => {
+			const check = await checkKey(provider, definition, secret)
+			return check === "refused"
+				? "key_refused"
+				: create(
+						id,
+						provider,
+						displayName,
+						metadata,
+						Redacted.make(secret),
+						fingerprint,
+						workspaceId,
+						definition,
+						check,
+					)
 		},
+		/** Updates a credential unless its provider refuses a replacement key, which reads its models again. */
+		updateChecked: async (
+			id: ProviderCredentialId,
+			change: ProviderCredentialChange,
+			workspaceId?: WorkspaceId,
+		): Promise<ProviderCredentialUpdate | { readonly status: "key_refused" }> => {
+			const check =
+				change.secret === undefined
+					? null
+					: await checkReplacementKey(id, change.secret, workspaceId)
+			return check === "refused"
+				? { status: "key_refused" }
+				: update(id, change, workspaceId, check)
+		},
+		/** The model IDs each active credential's provider listed when its key was saved. */
+		listModels: (workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID) =>
+			Array.from(
+				sql.exec(
+					`SELECT provider, models FROM provider_credentials
+					 WHERE workspace_id = ? AND secret IS NOT NULL AND models IS NOT NULL
+					 ORDER BY created_at DESC, id`,
+					workspaceId,
+				),
+				(row) => Option.getOrNull(decodeModelsRow(row)),
+			).flatMap((row) => (row === null ? [] : [{ provider: row.provider, ids: row.models.ids }])),
 		list: (
 			cursor: string | null,
 			limit: number,
@@ -312,84 +505,6 @@ export const makeProviderCredentials = (
 				next_page: rows.length > limit && last !== undefined ? pageCursor(last) : null,
 			}
 		},
-		create: (
-			id: ProviderCredentialId,
-			provider: ProviderCredentialProvider,
-			displayName: string,
-			metadata: ProviderCredential["metadata"],
-			secret: CredentialSecret,
-			fingerprint: string | null,
-			workspaceId: WorkspaceId = DEFAULT_WORKSPACE_ID,
-			definition: StoredProviderDefinition | null = null,
-		): ProviderCredential | null =>
-			sql.transaction(() => {
-				const at = new Date(now()).toISOString()
-				const created = decodeRow(
-					Array.from(
-						sql.exec(
-							`INSERT INTO provider_credentials
-							 (id, workspace_id, provider, display_name, metadata, created_at, updated_at, request_fingerprint, secret, definition)
-							 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING ${metadataColumns}`,
-							id,
-							workspaceId,
-							provider,
-							displayName,
-							encodeResourceMetadata(metadata),
-							at,
-							at,
-							fingerprint,
-							cipher.seal(Redacted.value(secret), aad(id)),
-							definition === null ? null : encodeDefinition(definition),
-						),
-					)[0],
-				)
-				return created !== null || fingerprint === null
-					? created
-					: decodeRow(
-							first(
-								`SELECT ${metadataColumns} FROM provider_credentials
-								 WHERE id = ? AND workspace_id = ? AND request_fingerprint = ? AND secret IS NOT NULL`,
-								id,
-								workspaceId,
-								fingerprint,
-							),
-						)
-			}),
-		update: (
-			id: ProviderCredentialId,
-			change: ProviderCredentialChange,
-			workspaceId?: WorkspaceId,
-		): ProviderCredentialUpdate =>
-			sql.transaction(() => {
-				const current = get(id, workspaceId)
-				if (current === null) {
-					return { status: "missing" }
-				}
-				const currentMetadata = encodeResourceMetadata(current.metadata)
-				const metadata =
-					change.metadata === undefined
-						? currentMetadata
-						: mergeResourceMetadata(currentMetadata, change.metadata)
-				if (metadata === undefined) {
-					return { status: "metadata_limit" }
-				}
-				if (change.secret !== undefined) {
-					sql.exec(
-						"UPDATE provider_credentials SET secret = ? WHERE id = ?",
-						cipher.seal(change.secret, aad(id)),
-						id,
-					)
-				}
-				sql.exec(
-					"UPDATE provider_credentials SET display_name = ?, metadata = ?, updated_at = ? WHERE id = ?",
-					change.display_name ?? current.display_name,
-					metadata,
-					new Date(now()).toISOString(),
-					id,
-				)
-				const credential = get(id, workspaceId)
-				return credential === null ? { status: "missing" } : { status: "updated", credential }
-			}),
 		remove: (id: ProviderCredentialId, workspaceId?: WorkspaceId): boolean =>
 			sql.transaction(() => {
 				const exists =
@@ -405,8 +520,8 @@ export const makeProviderCredentials = (
 				}
 				// Keep the id so a saved agent version can never acquire a different key at this id.
 				sql.exec(
-					`UPDATE provider_credentials SET secret = NULL, display_name = '', metadata = '{}',
-					 updated_at = ? WHERE id = ? AND secret IS NOT NULL`,
+					`UPDATE provider_credentials SET secret = NULL, models = NULL, display_name = '',
+					 metadata = '{}', updated_at = ? WHERE id = ? AND secret IS NOT NULL`,
 					new Date(now()).toISOString(),
 					id,
 				)

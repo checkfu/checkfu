@@ -2505,6 +2505,7 @@ describe("custom tools", () => {
 							}),
 						createProviderCredential: unused,
 						updateProviderCredential: unused,
+						listProviderModels: unused,
 						deleteProviderCredential: unused,
 						dispatchJudgment: unused,
 					}),

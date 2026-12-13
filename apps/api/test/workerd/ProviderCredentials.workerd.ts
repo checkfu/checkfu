@@ -57,6 +57,7 @@ const openRouterMessagesEndpoint = "https://openrouter.ai/api/v1/messages"
 const openRouterChatEndpoint = "https://openrouter.ai/api/v1/chat/completions"
 const describedBaseUrl = "https://llm.described-fixture.example/v1"
 const describedEndpoint = `${describedBaseUrl}/responses`
+const describedModel = "any-model-the-vendor-names"
 const rejectedCredentialPrefix = "rejected-model-credential-"
 
 const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
@@ -93,6 +94,12 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 			const body = await text(request)
 			if (request.method === "GET" && url?.split("?")[0]?.endsWith("/models") === true) {
 				keyChecks.push({ url, authorization, apiKey })
+				if (url === `${describedBaseUrl}/models`) {
+					response
+						.writeHead(200, { "content-type": "application/json" })
+						.end(JSON.stringify({ data: [{ id: describedModel }] }))
+					return
+				}
 				response.writeHead(404).end()
 				return
 			}
@@ -407,7 +414,12 @@ it(
 				base_url: describedBaseUrl,
 				format: "openai-responses",
 			})
-			const model = "described-fixture/any-model-the-vendor-names"
+			const listed = await api.apiFetch("/v1/models?search=described-fixture")
+			expect(await listed.json()).toEqual({
+				data: [{ type: "model", id: `described-fixture/${describedModel}` }],
+				next_page: null,
+			})
+			const model = `described-fixture/${describedModel}`
 			const agent = await api.createResource("/v1/agents", {
 				name: "Described provider agent",
 				harness: "pi",
@@ -425,9 +437,7 @@ it(
 			expect(await api.replyAfterTurn(session.id, first, 1)).toBe(`Echo: ${first}`)
 			expect(routed()).toEqual([sent])
 			expect(custody.calls[0]?.body).toContain(first)
-			expect(provider.requests.map(({ body }) => body.model)).toEqual([
-				"any-model-the-vendor-names",
-			])
+			expect(provider.requests.map(({ body }) => body.model)).toEqual([describedModel])
 
 			// A new runtime has only what the session object stored.
 			const { stage } = worker

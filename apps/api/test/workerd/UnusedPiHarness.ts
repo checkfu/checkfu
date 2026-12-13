@@ -15,6 +15,7 @@ export const unusedPiHarnessRoutes = {
 	getProviderCredential: unavailable,
 	createProviderCredential: unavailable,
 	updateProviderCredential: unavailable,
+	listProviderModels: unavailable,
 	deleteProviderCredential: unavailable,
 	dispatchJudgment: unavailable,
 	dispatchWorkflowModel: unavailable,

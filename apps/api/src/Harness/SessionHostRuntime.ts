@@ -61,6 +61,8 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 				Effect.orDie(providerCredentials().createProviderCredential(...args)),
 			updateProviderCredential: (...args) =>
 				Effect.orDie(providerCredentials().updateProviderCredential(...args)),
+			listProviderModels: (...args) =>
+				Effect.orDie(providerCredentials().listProviderModels(...args)),
 			deleteProviderCredential: (...args) =>
 				Effect.orDie(providerCredentials().deleteProviderCredential(...args)),
 			dispatchJudgment: (id, body) =>

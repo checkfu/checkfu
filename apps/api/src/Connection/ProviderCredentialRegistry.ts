@@ -29,6 +29,13 @@ export const StoredProviderDefinition = Schema.Struct({
 })
 export type StoredProviderDefinition = typeof StoredProviderDefinition.Type
 
+/** The model IDs a saved provider's own model list returned when its key was checked, and when. */
+export const StoredModelList = Schema.Struct({
+	ids: Schema.Array(Schema.String),
+	read_at: Schema.String,
+})
+export type StoredModelList = typeof StoredModelList.Type
+
 export const ProviderCredentialCalls = {
 	listProviderCredentials: {
 		args: Schema.Tuple([Schema.NullOr(Schema.String), Schema.Int, Schema.optionalKey(WorkspaceId)]),
@@ -68,6 +75,12 @@ export const ProviderCredentialCalls = {
 			Schema.Struct({ status: Schema.Literal("updated"), credential: ProviderCredential }),
 			Schema.Struct({ status: Schema.Literals(["missing", "metadata_limit", "key_refused"]) }),
 		]),
+	},
+	listProviderModels: {
+		args: Schema.Tuple([Schema.optionalKey(WorkspaceId)]),
+		result: Schema.Array(
+			Schema.Struct({ provider: ProviderCredentialProvider, ids: Schema.Array(Schema.String) }),
+		),
 	},
 	deleteProviderCredential: {
 		args: Schema.Tuple([ProviderCredentialId, Schema.optionalKey(WorkspaceId)]),

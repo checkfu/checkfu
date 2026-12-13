@@ -150,18 +150,57 @@ it("treats only a 401 from the model list as a refused key", async () => {
 	try {
 		const answers = []
 		for (let index = 0; index < 5; index += 1) {
-			answers.push(await store.refusesNewKey("groq", null, tokenA))
+			answers.push(await store.checkNewKey("groq", null, tokenA))
 		}
-		expect(answers).toEqual([true, false, false, false, false])
+		expect(answers).toEqual(["refused", null, null, null, null])
 		const sent = new Request(network.mock.calls[0]?.[0] ?? dest)
 		expect([sent.method, sent.url, sent.headers.get("authorization")]).toEqual([
 			"GET",
 			`${providers.groq.routes["openai-completions"].base_url}/models`,
 			`Bearer ${tokenA}`,
 		])
-		expect(await store.refusesNewKey(HOST_CREDENTIAL_PROVIDER, null, tokenA)).toBe(false)
-		expect(await store.refusesReplacementKey(first, tokenA)).toBe(false)
+		expect(await store.checkNewKey(HOST_CREDENTIAL_PROVIDER, null, tokenA)).toBeNull()
+		expect(await store.checkReplacementKey(first, tokenA)).toBeNull()
 		expect(network).toHaveBeenCalledTimes(5)
+	} finally {
+		db.close()
+	}
+})
+
+it("keeps the models a saved provider lists, capped, and reads them again with a new key", async () => {
+	const db = makeCustodyDatabase()
+	const replies: Array<() => Response> = [
+		() =>
+			Response.json({
+				data: [
+					{ id: "x".repeat(257) },
+					{ id: "" },
+					...Array.from({ length: 600 }, (_, index) => ({ id: `m-${index}` })),
+				],
+			}),
+		() => new Response("<html>down</html>"),
+		() => Response.json({ data: [{ id: "rotated" }] }),
+	]
+	const network = vi.fn<typeof fetch>(async () => (replies.shift() ?? (() => new Response()))())
+	const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
+	const definition = {
+		source: "custom" as const,
+		base_url: "https://llm.acme.example/v1",
+		format: "openai-completions" as const,
+		...BEARER_KEY_ROUTE,
+	}
+	try {
+		await store.createChecked(first, "acme", "A", {}, tokenA, null, definition)
+		await store.createChecked(second, "acme-two", "B", {}, tokenA, null, definition)
+		const [listed, ...rest] = store.listModels()
+		expect(rest).toEqual([])
+		expect(listed?.provider).toBe("acme")
+		expect(listed?.ids).toHaveLength(500)
+		expect(listed?.ids.slice(0, 2)).toEqual(["m-0", "m-1"])
+		await store.updateChecked(first, { secret: tokenB })
+		expect(store.listModels()).toEqual([{ provider: "acme", ids: ["rotated"] }])
+		store.remove(first)
+		expect(store.listModels()).toEqual([])
 	} finally {
 		db.close()
 	}

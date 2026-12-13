@@ -212,7 +212,7 @@ describe("Provider credentials", () => {
 						{ error: { message: `Incorrect API key provided: ${key}` } },
 						{ status: 401 },
 					)
-				: Response.json({ data: [] })
+				: Response.json({ data: [{ id: "large" }] })
 		}
 		const { run, logs, transcript, close } = world(network)
 		const path = "/v1/provider_credentials"
@@ -269,14 +269,18 @@ describe("Provider credentials", () => {
 					expect(described.status).toBe(201)
 					expect(checks.at(-1)).toEqual({
 						method: "GET",
-						url: "https://llm.acme.example/v1/models",
+						url: "https://llm.acme.example/v1/models?limit=1000",
 						key: DOWN,
 					})
-					expect(
-						(yield* call("POST", `${path}/${(described.body as CredentialBody).id}`, {
-							key: REFUSED,
-						})).status,
-					).toBe(400)
+					const describedPath = `${path}/${(described.body as CredentialBody).id}`
+					expect((yield* call("POST", describedPath, { key: REFUSED })).status).toBe(400)
+					const listed = () => call("GET", "/v1/models?search=acme")
+					expect((yield* listed()).body).toMatchObject({ data: [] })
+					expect((yield* call("POST", describedPath, { key: KEY })).status).toBe(200)
+					expect((yield* listed()).body).toEqual({
+						data: [{ type: "model", id: "acme/large" }],
+						next_page: null,
+					})
 				}),
 			)
 			const written = [transcript.join("\n"), JSON.stringify(logs)].join("\n")
