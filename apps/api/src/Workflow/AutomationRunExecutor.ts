@@ -98,6 +98,7 @@ import * as Schema from "effect/Schema"
 import { forkBackground } from "../CloudflareWaitUntil.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
@@ -368,7 +369,15 @@ export const StoredRunPositionSchema = Schema.Struct({
 	pending_join: Schema.optionalKey(Schema.NullOr(StoredPendingJoinSchema)),
 	branch_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	active_session: Schema.optionalKey(
-		Schema.NullOr(Schema.Struct({ session_id: Schema.String, turn: Schema.Finite })),
+		Schema.NullOr(
+			Schema.Struct({
+				session_id: Schema.String,
+				turn: Schema.Finite,
+				node: Schema.optionalKey(Schema.String),
+				visit: Schema.optionalKey(Schema.Finite),
+				agent: Schema.optionalKey(Schema.Struct({ id: Schema.String, version: Schema.Finite })),
+			}),
+		),
 	),
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
@@ -548,7 +557,17 @@ export interface StoredRunPosition {
 	readonly active_wait?: StoredActiveWait | null
 	readonly pending_join?: StoredPendingJoin | null
 	readonly branch_ids?: ReadonlyArray<string>
-	readonly active_session?: { readonly session_id: string; readonly turn: number } | null
+	/**
+	 * The session an agent step waits on, and its turn. Its node, visit and agent let a drive that
+	 * takes the run over read the same turn instead of starting another.
+	 */
+	readonly active_session?: {
+		readonly session_id: string
+		readonly turn: number
+		readonly node?: string
+		readonly visit?: number
+		readonly agent?: { readonly id: string; readonly version: number }
+	} | null
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
 	/** The node whose action was last sent; a run re-driven after a Worker crash resumes here. */
 	readonly in_flight?: { readonly node: string; readonly visit: number }
@@ -1676,15 +1695,32 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	// The run's recovery alarm strikes a run that is silent for a whole interval. A third of that
 	// interval lets two reports be lost before a working run is struck.
 	const RUN_KEEP_ALIVE_MS = 10_000
+	// When each run driven in this isolate last kept itself alive, and by which drive. A drive whose
+	// Worker request ran out of time stops without ending, so a run is driven here only while its
+	// drive keeps beating: one silent for a recovery interval no longer holds recovery off.
+	const runBeats = new Map<string, { readonly drive: object; readonly at: number }>()
 	const keepRunAlive = (runId: string) =>
-		automations
-			.forRun(runId)
-			.keepRunAlive()
-			.pipe(
-				Effect.catchDefect(() => Effect.void),
-				Effect.delay(RUN_KEEP_ALIVE_MS),
+		Effect.suspend(() => {
+			const drive = {}
+			return Clock.currentTimeMillis.pipe(
+				Effect.tap((at) => Effect.sync(() => runBeats.set(runId, { drive, at }))),
+				Effect.andThen(
+					automations
+						.forRun(runId)
+						.keepRunAlive()
+						.pipe(Effect.catchDefect(() => Effect.void)),
+				),
+				Effect.andThen(Effect.sleep(RUN_KEEP_ALIVE_MS)),
 				Effect.forever,
+				Effect.ensuring(
+					Effect.sync(() => {
+						if (runBeats.get(runId)?.drive === drive) {
+							runBeats.delete(runId)
+						}
+					}),
+				),
 			)
+		})
 
 	interface ExecuteGraphRunParams {
 		readonly runId: string
@@ -2195,27 +2231,43 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						}),
 					agent: (id, node, steps, visit) =>
 						Effect.gen(function* () {
+							yield* markInFlight
+							// a drive that took the run over reads the turn its last drive sent, if it sent one
+							const sent = parseRunPosition(
+								(yield* runStub.getDetails()).position_json,
+							).active_session
+							const resumed =
+								sent?.node === id && sent.visit === visit && sent.agent !== undefined
+									? {
+											opened: true as const,
+											session_id: SessionId.make(sent.session_id),
+											turn: sent.turn,
+											agent: sent.agent,
+										}
+									: undefined
 							const sessionPrefix = params.isInlineBranch
 								? `sess_${params.runId}`
 								: params.trigger.session_id
 							const candidateSessionId = SessionId.make(
 								`${sessionPrefix}${visit === 1 ? "" : `_${visit}`}_${id}`,
 							)
-							const opened = yield* openAgentSession({
-								workspaceId: params.workspaceId,
-								automationId: params.automationId,
-								runId: params.runId,
-								rootRunId: params.rootRunId,
-								...(params.isInlineBranch ? { branchId: params.runId } : {}),
-								automationName: params.config.name,
-								config: params.config,
-								details: params.details,
-								trigger: params.trigger,
-								nodeId: id,
-								node,
-								steps,
-								candidateSessionId,
-							})
+							const opened =
+								resumed ??
+								(yield* openAgentSession({
+									workspaceId: params.workspaceId,
+									automationId: params.automationId,
+									runId: params.runId,
+									rootRunId: params.rootRunId,
+									...(params.isInlineBranch ? { branchId: params.runId } : {}),
+									automationName: params.config.name,
+									config: params.config,
+									details: params.details,
+									trigger: params.trigger,
+									nodeId: id,
+									node,
+									steps,
+									candidateSessionId,
+								}))
 							if (!opened.opened) {
 								return {
 									exit: "error" as const,
@@ -2230,7 +2282,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							for (;;) {
 								yield* patchPosition((cur) => ({
 									...cur,
-									active_session: { session_id: sessionId, turn },
+									active_session: {
+										session_id: sessionId,
+										turn,
+										node: id,
+										visit,
+										agent: opened.agent,
+									},
 								}))
 								const reply = yield* readSettledAgentTurn(
 									sessionId,
@@ -4426,7 +4484,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	// flight, as after a Worker crash. The run resumes at that node with its recorded steps.
 	const resumeInterruptedRun: AutomationRunExecutorService["resumeInterruptedRun"] = ({ runId }) =>
 		Effect.gen(function* () {
-			if (activeRunFibers.has(runId)) {
+			// driven here only while its drive keeps beating; a silent one (its request's time ran
+			// out) is left as it is, and the run is driven again
+			const beat = runBeats.get(runId)
+			if (
+				beat !== undefined &&
+				(yield* Clock.currentTimeMillis) - beat.at < RECOVERY_TICK_INTERVAL_MS
+			) {
 				return
 			}
 			const runStub = automations.forRun(runId)

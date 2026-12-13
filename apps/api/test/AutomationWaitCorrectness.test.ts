@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite"
 import { AutomationId, SessionInputsUnresolved, automationRunId } from "@checkfu/domain/Automation"
 import { Harness } from "@checkfu/domain/Session"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -147,6 +147,10 @@ const makeSharedAutomationCluster = (readNow: () => number) => {
 				driver: {
 					resumeAfterWait: (input) =>
 						activeDriver === undefined ? Effect.void : activeDriver.resumeAfterWait(input),
+					resumeInterruptedRun: (input) =>
+						activeDriver?.resumeInterruptedRun === undefined
+							? Effect.void
+							: activeDriver.resumeInterruptedRun(input),
 				},
 				runEffect: <A>(effect: Effect.Effect<A>) =>
 					Effect.runPromise(withVirtualClock(effect, readNow)),
@@ -249,6 +253,8 @@ const makeSharedAutomationCluster = (readNow: () => number) => {
 const makeIsolatedExecutor = (
 	automationClientLayer: Layer.Layer<AutomationClient>,
 	readNow: () => number,
+	/** a harness that runs agent steps' turns; their sessions are then opened directly */
+	harness?: Harness["Service"],
 ) =>
 	Effect.gen(function* () {
 		const scope = yield* Scope.make()
@@ -259,7 +265,7 @@ const makeIsolatedExecutor = (
 				sessionMem.layer,
 				tenantMem.layer,
 				SessionEventBusLive,
-				Layer.succeed(Harness, noopHarness),
+				Layer.succeed(Harness, harness ?? noopHarness),
 			]),
 		)
 		const executorLayer = AutomationRunExecutorLive.pipe(
@@ -268,7 +274,7 @@ const makeIsolatedExecutor = (
 				tenantMem.layer,
 				sessionMem.layer,
 				sessionRunnerLayer,
-				SessionInputsUnresolved,
+				...(harness === undefined ? [SessionInputsUnresolved] : []),
 				SecureRandom.layerWebCrypto,
 			]),
 		)
@@ -283,7 +289,7 @@ const makeIsolatedExecutor = (
 					}),
 				),
 			)
-		return { executor, close }
+		return { executor, close, tenantMem }
 	})
 
 const registerAutomation = (
@@ -784,6 +790,187 @@ describe("Automation waits and alarm re-drive correctness", () => {
 						} finally {
 							cluster.setDriver(undefined)
 							yield* isoB.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	})
+})
+
+/**
+ * A client whose handles go silent for ever once the first call `silencesAfter` says so has landed,
+ * as every call does from a drive whose Worker request ran out of time: the drive stops mid-step,
+ * and so does its keep-alive. Handles taken after `speak()` work, as a new drive's do.
+ */
+const silencingClient = (
+	client: AutomationClientService,
+	silencesAfter: (method: string, args: ReadonlyArray<unknown>) => boolean,
+) => {
+	let generation = 0
+	let silentUpTo = -1
+	const hang = <T extends object>(target: T): T => {
+		const born = generation
+		return new Proxy(target, {
+			get: (object, key) => {
+				const value = object[key as keyof T]
+				if (typeof value !== "function") {
+					return value
+				}
+				const call = (args: ReadonlyArray<unknown>) => {
+					const out: unknown = value.apply(object, args)
+					return out as Effect.Effect<unknown>
+				}
+				return (...args: ReadonlyArray<unknown>) =>
+					Effect.suspend(() =>
+						born <= silentUpTo
+							? Effect.never
+							: call(args).pipe(
+									Effect.tap(() =>
+										Effect.sync(() => {
+											if (silentUpTo < 0 && silencesAfter(String(key), args)) {
+												silentUpTo = generation
+											}
+										}),
+									),
+								),
+					)
+			},
+		})
+	}
+	const wrapped: AutomationClientService = {
+		forAutomation: (automationId) => hang(client.forAutomation(automationId)),
+		forRun: (runId) => hang(client.forRun(runId)),
+	}
+	return {
+		layer: Layer.succeed(AutomationClient, wrapped),
+		silenced: () => silentUpTo >= 0,
+		speak: () => {
+			generation += 1
+		},
+	}
+}
+
+describe("Automation run recovery after its driver goes silent", () => {
+	it("re-attaches an agent step whose driver went silent mid-turn to the turn its session ran, starting no second turn", async () => {
+		let clockMs = 1_700_005_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_silent_driver")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Silent driver", {
+			start: "ask",
+			nodes: {
+				ask: {
+					type: "agent",
+					agent: { type: "agent", id: "agnt_silent", version: 1 },
+					environment_id: "env_silent",
+					prompt: "List the issues.",
+					then: { done: "done", needs_action: null, error: null },
+				},
+				done: { type: "end", result: "{{nodes.ask.output.text}}" },
+			},
+		})
+		// the drive goes silent as soon as it has recorded the session its step's turn runs in
+		const client = silencingClient(
+			cluster.client,
+			(method, args) =>
+				method === "patchDetails" &&
+				JSON.stringify(args[0] ?? null).includes(String.raw`\"active_session\":{`),
+		)
+		let turns = 0
+		const harness: Harness["Service"] = {
+			...noopHarness,
+			runTurn: () =>
+				Effect.sync(() => {
+					turns += 1
+					return {
+						thinking: null,
+						text: "KIR-2 is the only issue.",
+						stop_reason: { type: "end_turn" as const },
+						input_tokens: 1,
+						output_tokens: 1,
+					}
+				}),
+		}
+
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(client.layer, () => clockMs, harness)
+						const tenant = iso.tenantMem.storeFor(WORKSPACE_ID)
+						const directory = iso.tenantMem.storeFor(DEFAULT_WORKSPACE_ID)
+						tenant.createAgentV2({
+							id: "agnt_silent",
+							workspace_id: WORKSPACE_ID,
+							version_id: "agtv_agnt_silent_1",
+							name: "Silent Agent",
+							harness: "pi",
+							replies_only: false,
+							model_id: "gpt-4o-mini",
+							provider_credential_id: "",
+							model_effort: "",
+							has_system: false,
+							system: "",
+							has_description: false,
+							description: "",
+							mcp_servers: "[]",
+							tools: "[]",
+							skills: "[]",
+							skill_history: "[]",
+							subagents: "",
+							metadata_json: "{}",
+							now_ms: clockMs,
+						})
+						directory.registerAgentDirectory("agnt_silent", WORKSPACE_ID)
+						tenant.createEnvironmentV2({
+							id: "env_silent",
+							workspace_id: WORKSPACE_ID,
+							name: "Silent Env",
+							description: null,
+							config_json: JSON.stringify({ type: "cloud", networking: { type: "unrestricted" } }),
+							metadata_json: "{}",
+							now_ms: clockMs,
+						})
+						directory.registerEnvironmentDirectory("env_silent", WORKSPACE_ID)
+						cluster.setDriver(iso.executor)
+						try {
+							const started = yield* iso.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (started.status !== "started") {
+								throw new Error("Expected run to start")
+							}
+							const runEntry = cluster.getRunEntry(started.run_id)
+							const activeSession = () =>
+								parseRunPosition(runEntry.controller.store.getDetails().position_json)
+									.active_session ?? null
+							// the drive sends the step's turn, then its Worker request runs out of time
+							yield* waitUntil(client.silenced, "agent step to send its turn")
+							expect(activeSession()).not.toBeNull()
+							yield* waitUntil(() => turns === 1, "the session to run its turn on its own")
+							expect(runEntry.controller.store.getRun()?.status).toBe("running")
+
+							// a recovery tick later, the run object's alarm finds it silent
+							client.speak()
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+
+							yield* waitUntil(
+								() => runEntry.controller.store.getRun()?.status === "completed",
+								"recovery to finish the run from the turn its session ran",
+							)
+							expect(
+								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
+							).toMatchObject({ public_status: "succeeded", result: "KIR-2 is the only issue." })
+							expect(turns).toBe(1)
+						} finally {
+							cluster.setDriver(undefined)
+							yield* iso.close()
 						}
 					}),
 					() => clockMs,
