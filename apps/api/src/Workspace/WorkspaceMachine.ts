@@ -382,6 +382,9 @@ export const makeWorkspaceMachine = (options: {
 	readonly onEvent?: (event: WorkspaceMachineEvent) => void
 }) => {
 	const extraDirectories = options.extraDirectories ?? []
+	// The workspace agent saves the workspace and the extra directories, such as the session's
+	// outputs, in one tree.
+	const savedDirectories = [options.directory, ...extraDirectories]
 	const clock = options.now ?? Date.now
 	const emit = (event: WorkspaceMachineEvent): void => {
 		options.onEvent?.(event)
@@ -454,7 +457,7 @@ export const makeWorkspaceMachine = (options: {
 					agent !== undefined && options.store.get<string>(AGENT_COMMIT) !== undefined
 				if (agent !== undefined && fromAgent) {
 					const client = agent.client(sandbox)
-					const hydrated = await client.hydrate({ ref: agent.refName })
+					const hydrated = await client.hydrate({ ref: agent.refName, roots: savedDirectories })
 					bytes = hydrated.bytes_downloaded
 					if (agent.depCache !== undefined) {
 						const restoreInput: Parameters<WorkspaceAgentClient["restoreDepCache"]>[0] =
@@ -463,7 +466,7 @@ export const makeWorkspaceMachine = (options: {
 								: { targetDir: options.directory, skipSeed: agent.depCache.skipSeed }
 						await client.restoreDepCache(restoreInput)
 					}
-					await handOver(sandbox, [options.directory])
+					await handOver(sandbox, savedDirectories)
 				} else if (saved === undefined) {
 					await options.settled()
 					await unpackInto(
@@ -555,7 +558,7 @@ export const makeWorkspaceMachine = (options: {
 	): Promise<number> => {
 		const committed = await agent.client(sandbox).commit({
 			ref: agent.refName,
-			targetDir: options.directory,
+			roots: savedDirectories,
 			message,
 		})
 		options.store.put(AGENT_COMMIT, committed.commit_id)

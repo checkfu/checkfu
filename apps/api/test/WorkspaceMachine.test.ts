@@ -1107,10 +1107,12 @@ describe("workspace machine", () => {
 
 	it("commits each command's changes through the workspace agent and starts from its commit", async () => {
 		const calls: Array<string> = []
+		const bodies = new Map<string, unknown>()
 		let failCommits = false
 		let commits = 0
 		const client = makeWorkspaceAgentClient({
 			request: async ({ path, body }) => {
+				bodies.set(path, JSON.parse(body ?? "{}"))
 				calls.push(
 					`${path} ${(JSON.parse(body ?? "{}") as { message?: string }).message ?? ""}`.trim(),
 				)
@@ -1198,9 +1200,19 @@ describe("workspace machine", () => {
 			isError: false,
 		})
 		expect(calls).toEqual(["/hydrate", "/dep-cache/restore", "/commit workspace command"])
+		// The workspace and the session's outputs are saved and restored as one tree.
+		expect(bodies.get("/hydrate")).toEqual({
+			ref: "refs/heads/main",
+			roots: ["/workspace", "/mnt/session/outputs"],
+		})
+		expect(bodies.get("/commit")).toEqual({
+			ref: "refs/heads/main",
+			roots: ["/workspace", "/mnt/session/outputs"],
+			message: "workspace command",
+		})
 		expect(state.commands[0]?.slice(0, 2)).toEqual(["bash", "-c"])
 		expect(state.commands[0]?.[2]).toContain("chown -hR agent:agent")
-		expect(state.commands[0]?.slice(3)).toEqual(["bash", "/workspace"])
+		expect(state.commands[0]?.slice(3)).toEqual(["bash", "/workspace", "/mnt/session/outputs"])
 
 		// A workspace the agent cannot commit is saved as an archive, and the next machine starts from it.
 		const archived = again()
