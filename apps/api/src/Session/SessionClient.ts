@@ -119,8 +119,10 @@ const makeSessionClientLayer = <E, R>(
 					claimIdempotency: (input) => call("claimIdempotency", (s) => s.claimIdempotency(input)),
 					flushTenantOutbox: () => call("flushTenantOutbox", (s) => s.flushTenantOutbox()),
 					pendingOutboxCount: () => call("pendingOutboxCount", (s) => s.pendingOutboxCount()),
+					requestDeletion: (input) => call("requestDeletion", (s) => s.requestDeletion(input)),
 					beginDeletion: (input) => call("beginDeletion", (s) => s.beginDeletion(input)),
 					driveDeletionCleanup: () => call("driveDeletionCleanup", (s) => s.driveDeletionCleanup()),
+					driveArchiveTeardown: () => call("driveArchiveTeardown", (s) => s.driveArchiveTeardown()),
 					erase: () => call("erase", (s) => s.erase()),
 					runnerOpenSession: (input) =>
 						call("runnerOpenSession", (s) => s.runnerOpenSession(input)),
@@ -224,7 +226,10 @@ export const makeSessionClientFromStores = (
 					maxLagMs: 0,
 				})),
 			pendingOutboxCount: () => Effect.sync(() => s().countPendingOutbox()),
+			requestDeletion: (input) =>
+				Effect.sync(() => s().getSnapshot()?.meta.tenantId === input.workspaceId),
 			beginDeletion: (input) => Effect.sync(() => s().beginDeletion(input)),
+			driveArchiveTeardown: () => Effect.succeed(false),
 			driveDeletionCleanup: () =>
 				Effect.sync(() => {
 					const store = s()

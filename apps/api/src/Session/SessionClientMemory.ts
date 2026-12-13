@@ -3,8 +3,9 @@ import * as Layer from "effect/Layer"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
 import { makeSessionObjectController } from "./Session.do.ts"
-import type { SessionDeletionDriverService, SessionObjectController } from "./Session.do.ts"
+import type { SessionObjectController, SessionTeardownService } from "./Session.do.ts"
 import { SessionClient } from "./SessionClient.ts"
 import type { SessionClientService } from "./SessionClient.ts"
 import type { SessionSpilloverR2Port, SessionStore } from "./SessionStore.ts"
@@ -35,7 +36,8 @@ const wrapNodeSqlite = (db: DatabaseSync): DoSql => ({
 export interface SessionClientMemoryOptions {
 	readonly tenants?: TenantClientService
 	readonly repos?: RepoClientService
-	readonly deletionDriver?: SessionDeletionDriverService
+	readonly teardown?: SessionTeardownService
+	readonly automations?: AutomationClientService
 }
 
 /** Creates an in-memory SQLite-backed `SessionClient` layer, controllers, and store map for tests. */
@@ -97,9 +99,8 @@ export const makeSessionClientMemory = (
 				now,
 				...(options?.tenants === undefined ? {} : { tenants: options.tenants }),
 				...(options?.repos === undefined ? {} : { repos: options.repos }),
-				...(options?.deletionDriver === undefined
-					? {}
-					: { deletionDriver: options.deletionDriver }),
+				...(options?.teardown === undefined ? {} : { teardown: options.teardown }),
+				...(options?.automations === undefined ? {} : { automations: options.automations }),
 			})
 			controllers.set(sessionId, controller)
 		}

@@ -72,6 +72,8 @@ export const SessionDeletionMarkerPayload = Schema.Struct({
 	dep_cache_key: Schema.String,
 	dep_cache_prefix: Schema.String,
 	requested_at: Schema.Int,
+	runtime_json: Schema.NullOr(Schema.String),
+	stop_turn: Schema.NullOr(Schema.Int),
 })
 
 /** Decoded durable deletion marker persisted in `SessionDO.session_deletion`. */
@@ -1854,7 +1856,7 @@ export const makeSessionStore = (
 	}
 
 	const beginDeletion = (
-		input?: { readonly workspaceId?: string },
+		input?: { readonly workspaceId?: string; readonly unstoppedTurn?: number },
 		atMs?: number,
 	): BeginDeletionResult =>
 		sql.transaction(() => {
@@ -1874,6 +1876,8 @@ export const makeSessionStore = (
 				return { status: "not_found" as const }
 			}
 			const requestedAt = Math.floor(atMs ?? now())
+			const detailsRow = sqlOne(sql, "SELECT runtime_json FROM session_details WHERE id = 1")
+			const running = current.state.status === "running" || current.state.status === "paused"
 			const marker: SessionDeletionMarker = {
 				session_id: current.meta.sessionId,
 				workspace_id: current.meta.tenantId,
@@ -1885,6 +1889,9 @@ export const makeSessionStore = (
 				dep_cache_key: sessionDepCacheArchiveKey(current.meta.tenantId, current.meta.sessionId),
 				dep_cache_prefix: sessionDepCachePrefix(current.meta.tenantId, current.meta.sessionId),
 				requested_at: requestedAt,
+				runtime_json:
+					detailsRow === undefined ? null : rowNullableString(detailsRow, "runtime_json"),
+				stop_turn: running ? current.state.turn : (input?.unstoppedTurn ?? null),
 			}
 			recordDeletionMarkerInTx(marker)
 			eraseSessionDataInTx()

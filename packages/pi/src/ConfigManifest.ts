@@ -369,6 +369,15 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		workers: ["ApiWorker", "PiHarnessWorker", "TenantWorker"],
 		description: "Non-production loopback URL for SQLite row and RPC budget telemetry collection.",
 	},
+	{
+		name: "CHECKFU_LIFECYCLE_KILL_URL",
+		kind: "var",
+		required: false,
+		category: "local_dev",
+		workers: ["ApiWorker"],
+		description:
+			"Non-production loopback URL a lifecycle crash test uses to kill at named boundaries.",
+	},
 
 	// --- Platform Bindings ---
 	{

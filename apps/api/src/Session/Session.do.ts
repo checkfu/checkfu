@@ -32,6 +32,7 @@ import { Metrics } from "../Metrics.ts"
 import type { MetricsService } from "../Metrics.ts"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import type { RepoClientService } from "../Repo/RepoClient.ts"
+import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
@@ -43,6 +44,7 @@ import {
 } from "../Sqlite/TurnTelemetry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
+import type { TenantListingEntry } from "../Tenant/TenantStore.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -62,6 +64,7 @@ import {
 	EMPTY_MODEL_USAGE,
 	EMPTY_PREVIEW_STATE,
 	decodeSessionExtendedContext,
+	decodeSessionRuntimeJson,
 } from "./SessionSnapshotCodec.ts"
 import {
 	RECOVERY_TICK_INTERVAL_MS,
@@ -75,6 +78,7 @@ import {
 	makeSessionStore,
 } from "./SessionStore.ts"
 import type {
+	BeginDeletionResult,
 	OutboxFlushResult,
 	SessionEventRow,
 	SessionOutboxItem,
@@ -94,12 +98,21 @@ export const RECOVERY_JOB_KIND = "session_recovery_tick"
 export const DELETION_CLEANUP_JOB_ID = "session:deletion-cleanup"
 /** Stable `alarm_jobs.kind` for a session's durable deletion cleanup alarm. */
 export const DELETION_CLEANUP_JOB_KIND = "session_deletion_cleanup"
+/** Stable `alarm_jobs.job_id` for stopping an archived session's turn and discarding its workspace. */
+export const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
+/** Stable `alarm_jobs.kind` for stopping an archived session's turn and discarding its workspace. */
+export const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
+// An operation still running in this isolate finishes its own teardown; its alarm job waits this
+// long before taking over, and takes over at once in an isolate that never saw the operation.
+const INLINE_TEARDOWN_HOLD_MS = 120_000
+const INLINE_RECHECK_MS = 5000
 
 const OUTBOX_FLUSH_JOB_ID = "session:tenant-outbox-flush"
 const OUTBOX_JOB_KIND = "session_tenant_outbox"
 const OUTBOX_INITIAL_DELAY_MS = 3000
 const OUTBOX_RETRY_DELAY_MS = 5000
 const PENDING_DRAIN_RECOVERY_DELAY_MS = 5000
+const AUTOMATION_PAGE_LIMIT = 200
 const R2_DELETE_LIST_LIMIT = 1000
 const R2_DELETE_BATCH_LIMIT = 1000
 const RECOVERY_EXHAUSTED_MESSAGE =
@@ -137,10 +150,24 @@ export interface SessionRecoveryDriverService {
 	readonly recoverSession: (sessionId: string, workspaceId: string) => Effect.Effect<void>
 }
 
-/** Service interface invoked by `SessionDO` deletion cleanup alarms for idempotent workspace teardown. */
-export interface SessionDeletionDriverService {
-	readonly discardWorkspace: (sessionId: string) => Effect.Effect<void>
-}
+/** Harness calls a session's archive and deletion alarms make; each is idempotent and retried until it succeeds. */
+export type SessionTeardownService = Pick<
+	Harness["Service"],
+	"interrupt" | "eraseSession" | "discardWorkspace"
+>
+
+const ArchiveTeardownPayload = Schema.Struct({
+	turn: Schema.Int,
+	interrupt: Schema.Boolean,
+	runtime_json: Schema.NullOr(Schema.String),
+})
+const decodeArchiveTeardownPayload = Schema.decodeUnknownSync(
+	Schema.fromJsonString(ArchiveTeardownPayload),
+)
+const DeletionRequestPayload = Schema.Struct({ workspace_id: Schema.String })
+const decodeDeletionRequestPayload = Schema.decodeUnknownOption(
+	Schema.fromJsonString(DeletionRequestPayload),
+)
 
 /** Configuration accepted by `makeSessionObjectController` for live `SessionDO` instances and tests. */
 export interface SessionObjectControllerOptions {
@@ -163,7 +190,7 @@ export interface SessionObjectControllerOptions {
 	readonly harness?: Harness["Service"]
 	readonly outputsSaver?: OutputsSaver["Service"]
 	readonly recoveryDriver?: SessionRecoveryDriverService
-	readonly deletionDriver?: SessionDeletionDriverService
+	readonly teardown?: SessionTeardownService
 	readonly eventBus?: SessionEventBusService
 	readonly eventBusOptions?: SessionEventBusOptions
 	readonly recoveryTickMs?: number
@@ -215,78 +242,260 @@ export const makeSessionObjectController = (
 
 	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, options.alarmPlatform))
 
+	let teardownInstance: SessionTeardownService | null | undefined
+	const getTeardown = (): Effect.Effect<SessionTeardownService | null> =>
+		Effect.suspend(() => {
+			if (teardownInstance !== undefined) {
+				return Effect.succeed(teardownInstance)
+			}
+			if (options.teardown !== undefined) {
+				teardownInstance = options.teardown
+				return Effect.succeed(teardownInstance)
+			}
+			const workspaces = options.workspaces
+			const fromWorkspaces: SessionTeardownService | null =
+				workspaces === undefined
+					? null
+					: {
+							interrupt: ({ session_id, turn }) =>
+								Effect.orDie(workspaces.interruptWorkspace(session_id, { turn })),
+							eraseSession: ({ session_id }) =>
+								Effect.orDie(workspaces.discardWorkspace(session_id)),
+							discardWorkspace: ({ session_id }) =>
+								Effect.orDie(workspaces.discardWorkspace(session_id)),
+						}
+			const built =
+				options.tenants === undefined ? Effect.undefined : getInDoHarness(options.tenants)
+			return Effect.map(built, (harness) => {
+				teardownInstance = harness ?? fromWorkspaces
+				return teardownInstance
+			})
+		})
+
+	const runTeardown = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+		runEffect(Effect.orDie(effect).pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO")))
+
+	const inlineHolds = new Map<string, number>()
+	const holdForInline = (jobId: string, nowMs: number) => {
+		inlineHolds.set(jobId, nowMs + INLINE_TEARDOWN_HOLD_MS)
+	}
+	// Puts off a job this isolate is still finishing inline, and says whether it did. It checks back
+	// every few seconds, so a process killed mid-operation leaves the job due soon, not at hold end.
+	const deferToInline = async (jobId: string, kind: string, payload: unknown, nowMs: number) => {
+		const heldUntil = inlineHolds.get(jobId)
+		if (heldUntil === undefined || heldUntil <= nowMs) {
+			inlineHolds.delete(jobId)
+			return false
+		}
+		await alarms().schedule({
+			jobId,
+			kind,
+			dueAt: Math.min(heldUntil, nowMs + INLINE_RECHECK_MS),
+			payload,
+			policy: "retry",
+		})
+		return true
+	}
+
+	const pendingArchiveTeardown = () => {
+		const job = alarms()
+			.list()
+			.find((candidate) => candidate.jobId === ARCHIVE_TEARDOWN_JOB_ID)
+		return job === undefined ? undefined : decodeArchiveTeardownPayload(job.payloadJson)
+	}
+
+	const runArchiveTeardown = async (): Promise<boolean> => {
+		const payload = pendingArchiveTeardown()
+		const snapshot = store().getSnapshot()
+		if (payload === undefined || snapshot === null) {
+			return false
+		}
+		const sessionId = SessionId.make(snapshot.meta.sessionId)
+		const teardown = await runEffect(getTeardown())
+		if (teardown !== null) {
+			if (payload.interrupt) {
+				const runtime = decodeSessionRuntimeJson(payload.runtime_json)
+				await runTeardown(lifecycleBoundary("archive.interrupt", sessionId))
+				await runTeardown(
+					teardown.interrupt({
+						session_id: sessionId,
+						turn: payload.turn,
+						...(runtime === undefined ? {} : { runtime }),
+					}),
+				)
+			}
+			await runTeardown(lifecycleBoundary("archive.discard", sessionId))
+			await runTeardown(teardown.discardWorkspace({ session_id: sessionId }))
+		}
+		inlineHolds.delete(ARCHIVE_TEARDOWN_JOB_ID)
+		await alarms().cancel(ARCHIVE_TEARDOWN_JOB_ID)
+		return true
+	}
+
+	let activeArchiveTeardown: Promise<boolean> | undefined
+	const executeArchiveTeardown = (): Promise<boolean> => {
+		if (activeArchiveTeardown !== undefined) {
+			return activeArchiveTeardown
+		}
+		const run = runArchiveTeardown().finally(() => {
+			if (activeArchiveTeardown === run) {
+				activeArchiveTeardown = undefined
+			}
+		})
+		activeArchiveTeardown = run
+		return run
+	}
+
+	const startDeletion = async (
+		input: { readonly workspaceId?: string } | undefined,
+		nowMs: number,
+	): Promise<BeginDeletionResult> => {
+		const pending = pendingArchiveTeardown()
+		const result = store().beginDeletion(
+			{
+				...(input?.workspaceId === undefined ? {} : { workspaceId: input.workspaceId }),
+				...(pending?.interrupt === true ? { unstoppedTurn: pending.turn } : {}),
+			},
+			nowMs,
+		)
+		if (result.status === "not_found") {
+			return result
+		}
+		outboxAlarmArmed = false
+		recoveryAlarmArmed = false
+		inlineHolds.delete(DELETION_CLEANUP_JOB_ID)
+		// Schedule durable deletion cleanup BEFORE cancelling older jobs so the platform alarm never drops.
+		await alarms().schedule({
+			jobId: DELETION_CLEANUP_JOB_ID,
+			kind: DELETION_CLEANUP_JOB_KIND,
+			dueAt: nowMs,
+			payload: { workspace_id: result.marker.workspace_id },
+			policy: "retry",
+		})
+		await alarms().cancel(OUTBOX_FLUSH_JOB_ID)
+		await alarms().cancel(RECOVERY_JOB_ID)
+		await alarms().cancel(ARCHIVE_TEARDOWN_JOB_ID)
+		return result
+	}
+
+	const archiveBoundAutomations = async (sessionId: string, workspaceId: string) => {
+		const automations = options.automations
+		const tenants = options.tenants
+		if (automations === undefined || tenants === undefined) {
+			return
+		}
+		let after: TenantListingEntry | undefined
+		for (;;) {
+			const rows = await runTeardown(
+				tenants.forTenant(workspaceId).pageListingRows(
+					{
+						kind: "automation",
+						workspace_id: workspaceId,
+						agent_id: null,
+						order: "asc",
+						include_archived: false,
+					},
+					after,
+					AUTOMATION_PAGE_LIMIT,
+				),
+			)
+			for (const row of rows) {
+				const automation = automations.forAutomation(row.id)
+				const details = await runTeardown(automation.getDetails())
+				if (
+					details === null ||
+					details.parent_session_id !== sessionId ||
+					details.archived_at !== null
+				) {
+					continue
+				}
+				const config = await runTeardown(automation.getConfig())
+				const nowMs = options.now !== undefined ? options.now() : Date.now()
+				await runTeardown(automation.patchDetails({ archived_at: nowMs }))
+				if (config !== null) {
+					await runTeardown(automation.upsertConfig({ ...config, status: "archived" }))
+				}
+			}
+			const last = rows.at(-1)
+			if (rows.length < AUTOMATION_PAGE_LIMIT || last === undefined) {
+				return
+			}
+			after = last
+		}
+	}
+
 	const runDeletionCleanup = async (): Promise<boolean> => {
 		const currentStore = store()
 		const marker = currentStore.getDeletionMarker()
 		if (marker === null) {
 			return false
 		}
+		const sessionId = SessionId.make(marker.session_id)
+		const teardown = await runEffect(getTeardown())
+		if (teardown !== null) {
+			const runtime = decodeSessionRuntimeJson(marker.runtime_json)
+			if (marker.stop_turn !== null) {
+				await runTeardown(lifecycleBoundary("delete.interrupt", sessionId))
+				await runTeardown(
+					teardown.interrupt({
+						session_id: sessionId,
+						turn: marker.stop_turn,
+						...(runtime === undefined ? {} : { runtime }),
+					}),
+				)
+			}
+			await runTeardown(lifecycleBoundary("delete.erase_runtime", sessionId))
+			await runTeardown(
+				teardown.eraseSession({ session_id: sessionId, generation: runtime?.generation ?? 0 }),
+			)
+		}
+		await runTeardown(lifecycleBoundary("delete.automations", sessionId))
+		await archiveBoundAutomations(marker.session_id, marker.workspace_id)
 		if (options.tenants !== undefined) {
-			await runEffect(
-				options.tenants
-					.forTenant(marker.workspace_id)
-					.recordListingRows(
-						[
-							{
-								kind: "session",
-								id: marker.session_id,
-								workspace_id: marker.workspace_id,
-								created_at: marker.created_at,
-								agent_id: null,
-								status: DELETED,
-								resource_created_at: null,
-								resource_name_search: null,
-								resource_name_version: null,
-								session_agent_version: null,
-								session_title_search: null,
-								file_name_search: null,
-								file_session_id: null,
-								deployment_id: null,
-								run_trigger: null,
-								run_has_error: null,
-								run_status: null,
-								session_status: null,
-								session_status_seq: null,
-								session_requires_action: null,
-							},
-						],
-						[],
-					)
-					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO")),
+			await runTeardown(lifecycleBoundary("delete.tenant_listing", sessionId))
+			await runTeardown(
+				options.tenants.forTenant(marker.workspace_id).recordListingRows(
+					[
+						{
+							kind: "session",
+							id: marker.session_id,
+							workspace_id: marker.workspace_id,
+							created_at: marker.created_at,
+							agent_id: null,
+							status: DELETED,
+							resource_created_at: null,
+							resource_name_search: null,
+							resource_name_version: null,
+							session_agent_version: null,
+							session_title_search: null,
+							file_name_search: null,
+							file_session_id: null,
+							deployment_id: null,
+							run_trigger: null,
+							run_has_error: null,
+							run_status: null,
+							session_status: null,
+							session_status_seq: null,
+							session_requires_action: null,
+						},
+					],
+					[],
+				),
 			)
-			await runEffect(
-				options.tenants.directory
-					.deleteSessionDirectory(marker.session_id)
-					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO")),
-			)
+			await runTeardown(lifecycleBoundary("delete.tenant_directory", sessionId))
+			await runTeardown(options.tenants.directory.deleteSessionDirectory(marker.session_id))
 		}
 		if (options.repos !== undefined && marker.lineage_id.length > 0) {
 			const refs = Array.from(
 				new Set([marker.ref_name, marker.harness_home_ref].filter((ref) => ref.length > 0)),
 			)
 			if (refs.length > 0) {
-				await runEffect(
-					options.repos
-						.forLineage(marker.lineage_id)
-						.deleteRefsAndGc(refs)
-						.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO")),
-				)
+				await runTeardown(lifecycleBoundary("delete.repo_refs", sessionId))
+				await runTeardown(options.repos.forLineage(marker.lineage_id).deleteRefsAndGc(refs))
 			}
 		}
-		if (options.deletionDriver !== undefined) {
-			await runEffect(
-				options.deletionDriver
-					.discardWorkspace(marker.session_id)
-					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO")),
-			)
-		} else if (options.workspaces !== undefined) {
-			await runEffect(
-				Effect.orDie(options.workspaces.discardWorkspace(marker.session_id)).pipe(
-					Effect.provideService(TurnTelemetryCaller, "SessionDO"),
-				),
-			)
-		}
 		if (options.spillover !== undefined) {
+			await runTeardown(lifecycleBoundary("delete.r2", sessionId))
 			await deleteR2Prefix(options.spillover, marker.spillover_prefix)
 			if (options.spillover.deleteMany !== undefined && marker.dep_cache_key.length > 0) {
 				await options.spillover.deleteMany([marker.dep_cache_key])
@@ -410,6 +619,19 @@ export const makeSessionObjectController = (
 		return out
 	}
 
+	let inDoHarness: Harness["Service"] | null | undefined
+	const getInDoHarness = (
+		tenants: TenantClientService,
+	): Effect.Effect<Harness["Service"] | undefined> =>
+		Effect.suspend(() =>
+			inDoHarness !== undefined
+				? Effect.succeed(inDoHarness ?? undefined)
+				: Effect.map(buildInDoHarness(tenants), (harness) => {
+						inDoHarness ??= harness ?? null
+						return inDoHarness ?? undefined
+					}),
+		)
+
 	const buildInDoHarness = (
 		tenants: TenantClientService,
 	): Effect.Effect<Harness["Service"] | undefined> => {
@@ -486,7 +708,7 @@ export const makeSessionObjectController = (
 					if (tenants === undefined) {
 						return yield* Effect.die(new Error("SessionDO in-DO runner requires TenantClient."))
 					}
-					const harness = yield* buildInDoHarness(tenants)
+					const harness = yield* getInDoHarness(tenants)
 					const outputsSaver = yield* buildInDoOutputsSaver(tenants)
 					let runnerEffect: Effect.Effect<SessionRunnerService> = makeSessionRunner.pipe(
 						Scope.provide(instanceScope),
@@ -795,8 +1017,34 @@ export const makeSessionObjectController = (
 		}
 		const currentAlarms = alarms()
 		await currentAlarms.runDue(nowMs, {
-			[DELETION_CLEANUP_JOB_KIND]: async () => {
+			[DELETION_CLEANUP_JOB_KIND]: async (job) => {
+				if (currentStore.getDeletionMarker() === null) {
+					const request = decodeDeletionRequestPayload(job.payloadJson)
+					if (Option.isNone(request)) {
+						return
+					}
+					const { value } = request
+					if (
+						await deferToInline(DELETION_CLEANUP_JOB_ID, DELETION_CLEANUP_JOB_KIND, value, nowMs)
+					) {
+						return
+					}
+					if (
+						(await startDeletion({ workspaceId: value.workspace_id }, nowMs)).status === "not_found"
+					) {
+						return
+					}
+				}
 				await executeDeletionCleanup()
+			},
+			[ARCHIVE_TEARDOWN_JOB_KIND]: async (job) => {
+				const payload = decodeArchiveTeardownPayload(job.payloadJson)
+				if (
+					await deferToInline(ARCHIVE_TEARDOWN_JOB_ID, ARCHIVE_TEARDOWN_JOB_KIND, payload, nowMs)
+				) {
+					return
+				}
+				await executeArchiveTeardown()
 			},
 			[RECOVERY_JOB_KIND]: async () => {
 				await handleRecoveryTick(nowMs)
@@ -894,7 +1142,24 @@ export const makeSessionObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					const currentStore = store()
+					const archiving = action.type === "archive" ? currentStore.getSnapshot() : null
 					const result = currentStore.applyAction(action, nowMs)
+					if (archiving !== null) {
+						// Written with the archive itself, so a crash after it still stops the turn and frees the workspace.
+						const { status, turn } = archiving.state
+						holdForInline(ARCHIVE_TEARDOWN_JOB_ID, nowMs)
+						await alarms().schedule({
+							jobId: ARCHIVE_TEARDOWN_JOB_ID,
+							kind: ARCHIVE_TEARDOWN_JOB_KIND,
+							dueAt: nowMs,
+							payload: {
+								turn,
+								interrupt: status === "running" || status === "paused",
+								runtime_json: archiving.details.runtime_json,
+							},
+							policy: "retry",
+						})
+					}
 					if (
 						result.turnStarted ||
 						(action.type === "resume_action" && result.state.status === "running")
@@ -1059,27 +1324,34 @@ export const makeSessionObjectController = (
 				Effect.promise(() => drainTenantOutbox(nowMs)),
 			),
 		pendingOutboxCount: () => Effect.sync(() => store().countPendingOutbox()),
-		beginDeletion: (input) =>
+		requestDeletion: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
-					const result = store().beginDeletion(input, nowMs)
-					if (result.status === "not_found") {
-						return result
+					const currentStore = store()
+					const marker = currentStore.getDeletionMarker()
+					if (marker !== null) {
+						return marker.workspace_id === input.workspaceId
 					}
-					outboxAlarmArmed = false
-					recoveryAlarmArmed = false
-					// Schedule durable deletion cleanup BEFORE cancelling older jobs so the platform alarm never drops.
+					const snapshot = currentStore.getSnapshot()
+					if (snapshot === null || snapshot.meta.tenantId !== input.workspaceId) {
+						return false
+					}
+					holdForInline(DELETION_CLEANUP_JOB_ID, nowMs)
 					await alarms().schedule({
 						jobId: DELETION_CLEANUP_JOB_ID,
 						kind: DELETION_CLEANUP_JOB_KIND,
 						dueAt: nowMs,
+						payload: { workspace_id: input.workspaceId },
 						policy: "retry",
 					})
-					await alarms().cancel(OUTBOX_FLUSH_JOB_ID)
-					await alarms().cancel(RECOVERY_JOB_ID)
-					return result
+					return true
 				}),
 			),
+		beginDeletion: (input) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(() => startDeletion(input, nowMs)),
+			),
+		driveArchiveTeardown: () => Effect.promise(() => executeArchiveTeardown()),
 		driveDeletionCleanup: () => Effect.promise(() => executeDeletionCleanup()),
 		erase: () =>
 			Effect.promise(async () => {
@@ -1397,8 +1669,10 @@ export const SessionDOLive = SessionDO.make(
 					claimIdempotency: controller.claimIdempotency,
 					flushTenantOutbox: controller.flushTenantOutbox,
 					pendingOutboxCount: controller.pendingOutboxCount,
+					requestDeletion: controller.requestDeletion,
 					beginDeletion: controller.beginDeletion,
 					driveDeletionCleanup: controller.driveDeletionCleanup,
+					driveArchiveTeardown: controller.driveArchiveTeardown,
 					erase: controller.erase,
 					runnerOpenSession: controller.runnerOpenSession,
 					runnerSendInitialMessages: controller.runnerSendInitialMessages,

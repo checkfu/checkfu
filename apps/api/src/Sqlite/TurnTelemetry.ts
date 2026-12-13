@@ -69,16 +69,23 @@ const isLoopbackHttpUrl = (raw: string): boolean => {
 	)
 }
 
+/** Resolve a loopback test collector URL from a read env value, or `undefined` in production. */
+export const loopbackTestUrl = (
+	read: Effect.Effect<Option.Option<string>, Config.ConfigError>,
+): Effect.Effect<string | undefined> =>
+	Effect.gen(function* () {
+		const stage = yield* Config.option(Config.String("ALCHEMY_STAGE"))
+		if (Option.getOrUndefined(stage) === "production") {
+			return undefined
+		}
+		const value = Option.getOrUndefined(yield* read)
+		return value !== undefined && isLoopbackHttpUrl(value) ? value : undefined
+	}).pipe(Effect.orDie)
+
 /** Resolve the loopback telemetry URL if explicitly configured outside production. */
-export const readTurnTelemetryUrl: Effect.Effect<string | undefined> = Effect.gen(function* () {
-	const stage = yield* Config.option(Config.String("ALCHEMY_STAGE"))
-	if (Option.getOrUndefined(stage) === "production") {
-		return undefined
-	}
-	const raw = yield* Config.option(Config.String(TURN_TELEMETRY_URL_ENV))
-	const value = Option.getOrUndefined(raw)
-	return value !== undefined && isLoopbackHttpUrl(value) ? value : undefined
-}).pipe(Effect.orDie)
+export const readTurnTelemetryUrl: Effect.Effect<string | undefined> = loopbackTestUrl(
+	Config.option(Config.String(TURN_TELEMETRY_URL_ENV)),
+)
 
 /** Worker `env` snippet forwarding `CHECKFU_TURN_TELEMETRY_URL` only when configured in dev/test. */
 export const turnTelemetryWorkerEnv: Effect.Effect<Readonly<Record<string, string>>> = Effect.map(

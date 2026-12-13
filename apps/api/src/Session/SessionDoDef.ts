@@ -339,10 +339,14 @@ export type SessionObjectShape = {
 	>
 	readonly flushTenantOutbox: () => Effect.Effect<OutboxFlushResult>
 	readonly pendingOutboxCount: () => Effect.Effect<number>
+	/** Records the intent to delete before any other step, so an alarm finishes a deletion a crash cut short. */
+	readonly requestDeletion: (input: { readonly workspaceId: string }) => Effect.Effect<boolean>
 	readonly beginDeletion: (input?: {
 		readonly workspaceId?: string
 	}) => Effect.Effect<BeginDeletionResult>
 	readonly driveDeletionCleanup: () => Effect.Effect<boolean>
+	/** Stops an archived session's turn and discards its workspace now; the archive alarm retries a failure. */
+	readonly driveArchiveTeardown: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>
 	readonly runnerOpenSession: (input: OpenSessionInput) => Effect.Effect<SessionSnapshot>
 	readonly runnerSendInitialMessages: (

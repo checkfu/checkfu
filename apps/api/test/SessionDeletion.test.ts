@@ -15,7 +15,7 @@ import {
 	DELETION_CLEANUP_JOB_KIND,
 	makeSessionObjectController,
 } from "../src/Session/Session.do.ts"
-import type { SessionDeletionDriverService } from "../src/Session/Session.do.ts"
+import type { SessionTeardownService } from "../src/Session/Session.do.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
@@ -188,6 +188,8 @@ describe("Durable session deletion", () => {
 				dep_cache_key: sessionDepCacheArchiveKey(WORKSPACE_ID, "sesn_mig_01"),
 				dep_cache_prefix: sessionDepCachePrefix(WORKSPACE_ID, "sesn_mig_01"),
 				requested_at: 1_700_000_001_000,
+				runtime_json: null,
+				stop_turn: null,
 			})
 			expect(store.getDeletionMarker()).toEqual(marker)
 
@@ -231,10 +233,16 @@ describe("Durable session deletion", () => {
 			},
 		}
 
-		const deletionDriver: SessionDeletionDriverService = {
-			discardWorkspace: (sessionId) =>
+		// Erasing a session's runtime discards its workspace too.
+		const teardown: SessionTeardownService = {
+			interrupt: () => Effect.void,
+			eraseSession: ({ session_id }) =>
 				Effect.sync(() => {
-					discardedWorkspaces.push(sessionId)
+					discardedWorkspaces.push(session_id)
+				}),
+			discardWorkspace: ({ session_id }) =>
+				Effect.sync(() => {
+					discardedWorkspaces.push(session_id)
 				}),
 		}
 
@@ -253,7 +261,7 @@ describe("Durable session deletion", () => {
 			spillover: r2.port,
 			tenants: tenantMem.service,
 			repos: recordingRepos,
-			deletionDriver,
+			teardown,
 		})
 
 		const sessionId = "sesn_crash_1"
@@ -450,6 +458,8 @@ describe("Durable session deletion", () => {
 				dep_cache_key: depCacheKey,
 				dep_cache_prefix: depCachePrefix,
 				requested_at: clockMs,
+				runtime_json: null,
+				stop_turn: 1,
 			})
 			expect(controller.store.getDeletionMarker()).toEqual(begun.marker)
 
@@ -766,10 +776,15 @@ describe("Durable session deletion", () => {
 		const sessionMem = makeSessionClientMemory(() => clockMs, {
 			tenants: tenantMem.service,
 			repos: repoMem.service,
-			deletionDriver: {
-				discardWorkspace: (sessionId) =>
+			teardown: {
+				interrupt: () => Effect.void,
+				eraseSession: ({ session_id }) =>
 					Effect.sync(() => {
-						discarded.push(sessionId)
+						discarded.push(session_id)
+					}),
+				discardWorkspace: ({ session_id }) =>
+					Effect.sync(() => {
+						discarded.push(session_id)
 					}),
 			},
 		})

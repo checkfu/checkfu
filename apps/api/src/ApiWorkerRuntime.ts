@@ -32,6 +32,7 @@ import { INBOUND_REGISTRATION_ORIGIN_ENV } from "./Incoming/Inbound.ts"
 import { MetricsLive } from "./Metrics.ts"
 import { optionalSecret } from "./Secrets.ts"
 import { turnTelemetryWorkerEnv } from "./Sqlite/TurnTelemetry.ts"
+import { lifecycleKillWorkerEnv } from "./LifecycleBoundary.ts"
 import {
 	CredentialSecretsLive,
 	credentialAccessInVault,
@@ -406,6 +407,7 @@ export const apiWorkerEnvProps = Effect.gen(function* () {
 		...webhookEgressProps.env,
 		...(systemOneKey === null ? {} : { [SYSTEM_ONE_KEY_ENV]: systemOneKey }),
 		...(yield* turnTelemetryWorkerEnv),
+		...(yield* lifecycleKillWorkerEnv),
 	}
 	return {
 		...api,

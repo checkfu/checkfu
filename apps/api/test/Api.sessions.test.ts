@@ -25,6 +25,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Deferred from "effect/Deferred"
 import * as Digest from "effect/crypto/Digest"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
@@ -4484,9 +4485,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 
 describe("Session delete", () => {
 	it("erases every runtime generation and the event history, and keeps the ID taken", async () => {
-		const { layer, closeAll, erasedConversations, unreachable } = makePiDurableTestLayer(
-			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
-		)
+		const { layer, closeAll, erasedConversations, unreachable, sessionClient } =
+			makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -4509,23 +4509,21 @@ describe("Session delete", () => {
 					yield* sendAndSettle(apiFetch, deleted.id, ["Again"], 2)
 
 					unreachable.add(conversationName(deleted.id, 1))
-					const unfinished = yield* call("DELETE", path)
-					expect(unfinished.status).toBe(503)
-					expect(unfinished.headers.get("x-should-retry")).toBe("true")
-					const archived = yield* call("GET", path)
-					expect(archived.status).toBe(200)
-					expect(
-						((yield* Effect.promise(() => archived.json())) as { archived_at: string | null })
-							.archived_at,
-					).not.toBeNull()
-
-					unreachable.delete(conversationName(deleted.id, 1))
 					const removed = yield* call("DELETE", path)
 					expect(removed.status).toBe(200)
 					expect(yield* Effect.promise(() => removed.json())).toEqual({
 						id: deleted.id,
 						type: "session_deleted",
 					})
+					expect((yield* call("GET", path)).status).toBe(404)
+					expect(erasedConversations).not.toContain(conversationName(deleted.id, 1))
+
+					// The deletion alarm keeps erasing until the runtime is reachable again.
+					unreachable.delete(conversationName(deleted.id, 1))
+					const now = yield* Clock.currentTimeMillis
+					yield* Effect.promise(() =>
+						sessionClient.controllerFor(deleted.id).fireAlarm(now + 3_600_000),
+					)
 					expect(new Set(erasedConversations)).toEqual(
 						new Set([deleted.id, conversationName(deleted.id, 1)]),
 					)
@@ -4567,8 +4565,8 @@ describe("Session delete", () => {
 		async (firstAction) => {
 			const modelEntered = Promise.withResolvers<void>()
 			const modelRelease = Promise.withResolvers<void>()
-			const { layer, closeAll, actionDelivery, erasedConversations } = makePiDurableTestLayer(
-				async (model, _context, signal) => {
+			const { layer, closeAll, actionDelivery, erasedConversations, sessionClient } =
+				makePiDurableTestLayer(async (model, _context, signal) => {
 					modelEntered.resolve()
 					await Promise.race([
 						modelRelease.promise,
@@ -4577,8 +4575,7 @@ describe("Session delete", () => {
 						}),
 					])
 					return makeAssistantReply(model, null, "late", 1, 1)
-				},
-			)
+				})
 			actionDelivery.beforeAbort = Effect.never
 			try {
 				await Effect.runPromise(
@@ -4603,16 +4600,28 @@ describe("Session delete", () => {
 									headers: AUTH_HEADERS,
 								})
 							: remove()
-						expect(first.status).toBe(firstAction === "archive" ? 200 : 503)
+						expect(first.status).toBe(200)
 						expect(erasedConversations).toEqual([])
-						const stillWaiting = yield* remove()
-						expect(stillWaiting.status).toBe(503)
-						expect(stillWaiting.headers.get("x-should-retry")).toBe("true")
+						if (firstAction === "archive") {
+							expect((yield* remove()).status).toBe(200)
+							expect(erasedConversations).toEqual([])
+						}
+						expect(
+							(yield* sendRequest(apiFetch, { method: "GET", path, headers: AUTH_HEADERS })).status,
+						).toBe(404)
+						// Each retry backs off up to an hour, so every firing lands past the one before.
+						const fireAlarm = (hours: number) =>
+							Effect.flatMap(Clock.currentTimeMillis, (now) =>
+								Effect.promise(() =>
+									sessionClient.controllerFor(session.id).fireAlarm(now + hours * 3_600_000),
+								),
+							)
+						// The turn must stop before its runtime is erased, so the alarm retries both.
+						yield* fireAlarm(1)
 						expect(erasedConversations).toEqual([])
 
 						actionDelivery.beforeAbort = Effect.void
-						const removed = yield* remove()
-						expect(removed.status).toBe(200)
+						yield* fireAlarm(3)
 						expect(erasedConversations).toEqual([session.id])
 					}).pipe(Effect.scoped, Effect.provide(layer)),
 				)

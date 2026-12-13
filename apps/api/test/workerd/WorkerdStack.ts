@@ -357,6 +357,12 @@ export const webhookFanoutFixture = {
 	worker: "FanoutTestWorker",
 }
 
+export const lifecycleKillFixture = {
+	config: "apps/api/test/workerd/LifecycleKillFixture.stack.ts",
+	stack: "LifecycleKillFixture",
+	worker: "LifecycleKillWorker",
+}
+
 export const outboxCrashFixture = {
 	config: "apps/api/test/workerd/OutboxCrashFixture.stack.ts",
 	stack: "OutboxCrashFixture",
@@ -440,6 +446,7 @@ interface WorkerdDevOptions {
 	readonly waitForApply?: boolean
 	readonly webhookEgressUrl?: string
 	readonly turnTelemetryUrl?: string
+	readonly lifecycleKillUrl?: string
 	readonly oauthProviderUrl?: string
 	readonly oauthProviderOrigin?: string
 	readonly canonicalOpenAI?: boolean
@@ -553,6 +560,9 @@ const startAlchemyDevOnce = async (
 				...(options?.vaultEncryptionKeys === undefined
 					? []
 					: [`CHECKFU_VAULT_ENCRYPTION_KEYS=${options.vaultEncryptionKeys}`]),
+				...(options?.lifecycleKillUrl === undefined
+					? []
+					: [`CHECKFU_LIFECYCLE_KILL_URL=${options.lifecycleKillUrl}`]),
 				"",
 			].join("\n"),
 			{ flag: "wx", mode: 0o600 },
@@ -584,6 +594,7 @@ const startAlchemyDevOnce = async (
 	delete childEnv.CHECKFU_CLOUDFLARE_AI_GATEWAY_BASE_URL
 	delete childEnv.CHECKFU_CLOUDFLARE_WORKERS_AI_BASE_URL
 	delete childEnv.CHECKFU_TURN_TELEMETRY_URL
+	delete childEnv.CHECKFU_LIFECYCLE_KILL_URL
 	delete childEnv.CHECKFU_API_DOMAIN
 	delete childEnv.CHECKFU_MCP_DOMAIN
 	delete childEnv.CHECKFU_GITHUB_BASE_URL
