@@ -1,5 +1,7 @@
 import { LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import { SessionId } from "@checkfu/domain/Session"
+import type { WebhookEventPublication, WebhookPublicationEventType } from "@checkfu/domain/Webhook"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
@@ -62,3 +64,21 @@ export const publishSessionTo = (
 			links,
 		)
 	})
+
+/**
+ * The webhook announcing one session event. Its id is derived from the event, so the request that
+ * publishes it and the alarm that retries it after a failure or a crash enqueue the same delivery.
+ */
+export const sessionWebhookEvent = (
+	workspaceId: string,
+	sessionId: string,
+	event: { readonly seq: number; readonly occurred_at: number },
+	eventType: WebhookPublicationEventType,
+): WebhookEventPublication => ({
+	event_id: `evt_session_${sessionId}_${event.seq}`,
+	event_type: eventType,
+	resource_type: "session",
+	resource_id: sessionId,
+	occurred_at: event.occurred_at,
+	workspace_id: WorkspaceId.make(workspaceId),
+})

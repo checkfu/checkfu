@@ -357,6 +357,8 @@ export type SessionObjectShape = {
 		readonly workspaceId?: string
 	}) => Effect.Effect<BeginDeletionResult>
 	readonly driveDeletionCleanup: () => Effect.Effect<boolean>
+	/** Records that the archive's terminated webhook was delivered, so its alarm stops publishing it. */
+	readonly settleArchiveWebhook: () => Effect.Effect<void>
 	/** Stops an archived session's turn and discards its workspace now; the archive alarm retries a failure. */
 	readonly driveArchiveTeardown: () => Effect.Effect<boolean>
 	readonly erase: () => Effect.Effect<void>

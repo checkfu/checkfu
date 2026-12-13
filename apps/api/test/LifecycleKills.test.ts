@@ -1,5 +1,6 @@
 import { ARCHIVED, DELETED, LISTED } from "@checkfu/domain/Listing"
 import { Harness, SessionId } from "@checkfu/domain/Session"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as ConfigProvider from "effect/ConfigProvider"
@@ -44,7 +45,14 @@ interface Process {
 
 // Everything that outlives a process: each object's SQLite file, R2, platform alarms, and the
 // remote runtime state (Pi conversations, running turns, workspaces) the teardown calls change.
-const makeWorld = () => {
+// How often the fanout refuses a webhook: always from the request, and the first N times from the
+// session object's own retries.
+interface WebhookFaults {
+	readonly fromRequest: boolean
+	fromObject: number
+}
+
+const makeWorld = (faults: WebhookFaults = { fromRequest: false, fromObject: 0 }) => {
 	let clock = 1_700_000_000_000
 	const now = () => clock
 	const files = new Map<string, ReturnType<typeof makeTestDoSql>>()
@@ -52,6 +60,26 @@ const makeWorld = () => {
 	const r2 = new Map<string, Uint8Array>()
 	const tenants = makeTenantClientMemory(now)
 	const repos = makeRepoClientMemory(now)
+	// Webhook deliveries the fanout accepted, by event id; like the remote objects, they outlive kills.
+	const webhooks = new Map<string, { readonly type: string; readonly resource: string }>()
+	const fanout = (failing: () => boolean): WebhookEvents["Service"] => ({
+		publish: (event) =>
+			Effect.suspend(() => {
+				if (failing()) {
+					return Effect.die(new Error("The webhook fanout is unavailable."))
+				}
+				webhooks.set(event.event_id, { type: event.event_type, resource: event.resource_id })
+				return Effect.void
+			}),
+	})
+	const requestFanout = fanout(() => faults.fromRequest)
+	const objectFanout = fanout(() => {
+		if (faults.fromObject > 0) {
+			faults.fromObject -= 1
+			return true
+		}
+		return false
+	})
 	const remote = {
 		conversations: new Set<string>(),
 		turns: new Set<string>(),
@@ -122,6 +150,7 @@ const makeWorld = () => {
 						repos: repos.service,
 						sessionClient: sessions,
 						teardown,
+						webhookEvents: objectFanout,
 						runEffect: run,
 					})
 					controllers.set(sessionId, controller)
@@ -137,6 +166,7 @@ const makeWorld = () => {
 						tenants.layer,
 						repos.layer,
 						SessionEventBusLive,
+						Layer.succeed(WebhookEvents, requestFanout),
 						Layer.succeed(Harness, {
 							runTurn: () => Effect.never,
 							interrupt: () => Effect.void,
@@ -195,6 +225,7 @@ const makeWorld = () => {
 		tenants,
 		repos,
 		remote,
+		webhooks,
 		boot,
 		drainAlarms,
 		tableRows,
@@ -312,6 +343,11 @@ interface Operation {
 	) => Promise<void>
 }
 
+const terminatedWebhooksOf = (world: World, sessionId: string) =>
+	[...world.webhooks.values()].filter(
+		({ type, resource }) => type === "session.status_terminated" && resource === sessionId,
+	).length
+
 const expectPublished = async (world: World, process: Process, sessionId: SessionId) => {
 	const snapshot = await run(process.sessions.forSession(sessionId).getSnapshot())
 	expect(snapshot?.details.title).toBe("Kill me")
@@ -390,6 +426,7 @@ const operations: ReadonlyArray<Operation> = [
 			const events = await run(process.sessions.forSession(sessionId).listEvents({ limit: 50 }))
 			expect(events.data.map(({ type }) => type)).toContain("session.archived")
 			expect(listingStatus(world, sessionId)).toBe(ARCHIVED)
+			expect(terminatedWebhooksOf(world, sessionId)).toBe(1)
 			// Archiving keeps the conversations; it only stops the turn and frees the workspace.
 			expect(remoteStateOf(world, sessionId)).toEqual({
 				conversations: [`${sessionId}#0`, `${sessionId}#1`],
@@ -402,8 +439,10 @@ const operations: ReadonlyArray<Operation> = [
 		name: "delete",
 		prepare: async (world, process, sessionId) => seedRunningSession(world, process, sessionId),
 		act: (process, sessionId) => process.runner.deleteSession(sessionId, WORKSPACE_ID),
-		assertConverged: async (world, process, sessionId, prepared) => {
+		assertConverged: async (world, process, sessionId, prepared, killedAt) => {
 			expect(world.tableRows(sessionId), "rows left in the SessionDO").toEqual({})
+			// Killed before it archived, the session never terminated, so there is nothing to announce.
+			expect(terminatedWebhooksOf(world, sessionId)).toBe(killedAt === "delete.archive" ? 0 : 1)
 			expect(await run(process.sessions.forSession(sessionId).getSnapshot())).toBeNull()
 			expect(listingStatus(world, sessionId)).toBe(DELETED)
 			expect(await directoryOf(world, sessionId)).toBeNull()
@@ -495,5 +534,19 @@ describe("lifecycle operations killed at every cross-object boundary", () => {
 				}
 			},
 		)
+	}
+	for (const operation of operations.filter(
+		({ name }) => name === "archive" || name === "delete",
+	)) {
+		it(`${operation.name} retries its terminated webhook until the fanout takes it`, async () => {
+			const world = makeWorld({ fromRequest: true, fromObject: 2 })
+			const process = await world.boot()
+			const sessionId = SessionId.make(`sesn_webhook_${operation.name}`)
+			const prepared = await operation.prepare(world, process, sessionId)
+			await run(operation.act(process, sessionId))
+			expect(terminatedWebhooksOf(world, sessionId)).toBe(0)
+			await world.drainAlarms(process)
+			await operation.assertConverged(world, process, sessionId, prepared, undefined)
+		})
 	}
 })

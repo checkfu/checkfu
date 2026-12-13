@@ -190,6 +190,7 @@ describe("Durable session deletion", () => {
 				requested_at: 1_700_000_001_000,
 				runtime_json: null,
 				stop_turn: null,
+				terminated_webhook: null,
 			})
 			expect(store.getDeletionMarker()).toEqual(marker)
 
@@ -460,6 +461,7 @@ describe("Durable session deletion", () => {
 				requested_at: clockMs,
 				runtime_json: null,
 				stop_turn: 1,
+				terminated_webhook: null,
 			})
 			expect(controller.store.getDeletionMarker()).toEqual(begun.marker)
 

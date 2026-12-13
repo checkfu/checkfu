@@ -58,7 +58,7 @@ import type {
 	SessionEventBusService,
 	SessionEventStreamChunk,
 } from "./SessionEventBus.ts"
-import { publishSessionTo } from "./SessionPublication.ts"
+import { publishSessionTo, sessionWebhookEvent } from "./SessionPublication.ts"
 import { makeSessionRunner } from "./SessionRunner.ts"
 import type { SessionRunnerService } from "./SessionRunner.ts"
 import {
@@ -86,6 +86,7 @@ import type {
 	SessionSnapshot,
 	SessionSpilloverR2Port,
 	SessionStore,
+	SessionTerminatedEvent,
 } from "./SessionStore.ts"
 
 export { SessionDO } from "./SessionDoDef.ts"
@@ -165,6 +166,8 @@ const ArchiveTeardownPayload = Schema.Struct({
 	turn: Schema.Int,
 	interrupt: Schema.Boolean,
 	runtime_json: Schema.NullOr(Schema.String),
+	// The archive's `session.status_terminated` webhook is still to be delivered.
+	webhook_pending: Schema.Boolean,
 })
 const decodeArchiveTeardownPayload = Schema.decodeUnknownSync(
 	Schema.fromJsonString(ArchiveTeardownPayload),
@@ -312,6 +315,20 @@ export const makeSessionObjectController = (
 		return job === undefined ? undefined : decodeArchiveTeardownPayload(job.payloadJson)
 	}
 
+	const publishTerminatedWebhook = async (
+		workspaceId: string,
+		sessionId: string,
+		event: SessionTerminatedEvent | null,
+	) => {
+		if (options.webhookEvents !== undefined && event !== null) {
+			await runTeardown(
+				options.webhookEvents.publish(
+					sessionWebhookEvent(workspaceId, sessionId, event, "session.status_terminated"),
+				),
+			)
+		}
+	}
+
 	const runArchiveTeardown = async (): Promise<boolean> => {
 		const payload = pendingArchiveTeardown()
 		const snapshot = store().getSnapshot()
@@ -319,6 +336,13 @@ export const makeSessionObjectController = (
 			return false
 		}
 		const sessionId = SessionId.make(snapshot.meta.sessionId)
+		if (payload.webhook_pending) {
+			await publishTerminatedWebhook(
+				snapshot.meta.tenantId,
+				sessionId,
+				store().latestTerminatedEvent(),
+			)
+		}
 		const teardown = await runEffect(getTeardown())
 		if (teardown !== null) {
 			if (payload.interrupt) {
@@ -363,6 +387,7 @@ export const makeSessionObjectController = (
 			{
 				...(input?.workspaceId === undefined ? {} : { workspaceId: input.workspaceId }),
 				...(pending?.interrupt === true ? { unstoppedTurn: pending.turn } : {}),
+				...(pending?.webhook_pending === true ? { webhookPending: true } : {}),
 			},
 			nowMs,
 		)
@@ -441,6 +466,7 @@ export const makeSessionObjectController = (
 			return false
 		}
 		const sessionId = SessionId.make(marker.session_id)
+		await publishTerminatedWebhook(marker.workspace_id, sessionId, marker.terminated_webhook)
 		const teardown = await runEffect(getTeardown())
 		if (teardown !== null) {
 			const runtime = decodeSessionRuntimeJson(marker.runtime_json)
@@ -1248,6 +1274,7 @@ export const makeSessionObjectController = (
 								turn,
 								interrupt: status === "running" || status === "paused",
 								runtime_json: archiving.details.runtime_json,
+								webhook_pending: true,
 							},
 							policy: "retry",
 						})
@@ -1455,6 +1482,25 @@ export const makeSessionObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(() => startDeletion(input, nowMs)),
 			),
+		settleArchiveWebhook: () =>
+			Effect.promise(async () => {
+				const job = alarms()
+					.list()
+					.find((candidate) => candidate.jobId === ARCHIVE_TEARDOWN_JOB_ID)
+				if (job === undefined) {
+					return
+				}
+				const payload = decodeArchiveTeardownPayload(job.payloadJson)
+				if (payload.webhook_pending) {
+					await alarms().schedule({
+						jobId: ARCHIVE_TEARDOWN_JOB_ID,
+						kind: ARCHIVE_TEARDOWN_JOB_KIND,
+						dueAt: job.dueAt,
+						payload: { ...payload, webhook_pending: false },
+						policy: "retry",
+					})
+				}
+			}),
 		driveArchiveTeardown: () => Effect.promise(() => executeArchiveTeardown()),
 		driveDeletionCleanup: () => Effect.promise(() => executeDeletionCleanup()),
 		beginPublish: () =>
@@ -1806,6 +1852,7 @@ export const SessionDOLive = SessionDO.make(
 					beginPublish: controller.beginPublish,
 					finishPublish: controller.finishPublish,
 					abandonFork: controller.abandonFork,
+					settleArchiveWebhook: controller.settleArchiveWebhook,
 					driveArchiveTeardown: controller.driveArchiveTeardown,
 					erase: controller.erase,
 					runnerOpenSession: controller.runnerOpenSession,

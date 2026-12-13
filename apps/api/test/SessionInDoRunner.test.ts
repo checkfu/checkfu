@@ -192,6 +192,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				requestDeletion: w1("requestDeletion", c.requestDeletion),
 				beginDeletion: w1("beginDeletion", c.beginDeletion),
 				driveDeletionCleanup: w0("driveDeletionCleanup", c.driveDeletionCleanup),
+				settleArchiveWebhook: w0("settleArchiveWebhook", c.settleArchiveWebhook),
 				driveArchiveTeardown: w0("driveArchiveTeardown", c.driveArchiveTeardown),
 				beginPublish: w0("beginPublish", c.beginPublish),
 				finishPublish: w0("finishPublish", c.finishPublish),
