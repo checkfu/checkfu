@@ -168,8 +168,9 @@ jobs:
     timeout-minutes: ${{ matrix.leg.jobTimeout || 32 }}
     strategy:
       fail-fast: false
-      # The plan allows 20 runners. Two queue entries build at a time, and with the journeys' four
-      # each takes at most nine, which leaves pull requests the rest.
+      # The plan allows 20 runners. With the journeys' four, a queue entry takes at most nine, so two
+      # entries build at full speed and later ones wait for a runner. The queue's check timeout is
+      # long enough for that wait.
       max-parallel: 5
       # Limits come from measured durations: `bun tools/release/LegDurations.ts` prints each leg's
       # median and 95th percentile in the merge queue. A step limit is about 1.5x the 95th percentile and the
