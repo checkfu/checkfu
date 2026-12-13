@@ -66,7 +66,9 @@ it.for([
 				? { success: true, result: { state: "The service is down.", result: answer } }
 				: answer
 		})
-		const { calls } = provider
+		// Saving a key also checks it against the provider's model list once (#2228); count decisions only.
+		const decisionCalls = () =>
+			provider.calls.filter((call) => call.endpoint === `${origin}${endpoint}`)
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
 			worker = await startJudgmentWorker(
@@ -150,21 +152,21 @@ it.for([
 				return (await read()).body
 			}
 			const accepted = await run()
-			expect(calls).toHaveLength(1)
+			expect(decisionCalls()).toHaveLength(1)
 			expect(accepted).toMatchObject({
 				session_id: null,
 				result: "Page the team",
 				steps: [{ node: "triage", exit: "yes", probability: 0.96 }, { node: "page" }],
 			})
-			expect(calls[0]).toMatchObject({
+			expect(decisionCalls()[0]).toMatchObject({
 				endpoint: `${origin}${endpoint}`,
 				authorization: `Bearer ${key}`,
 			})
-			expect(calls[0]?.body).not.toContain("Never send")
+			expect(decisionCalls()[0]?.body).not.toContain("Never send")
 			expect(JSON.stringify(accepted)).not.toContain(key)
-			const body: unknown = JSON.parse(calls[0]?.body ?? "")
+			const body: unknown = JSON.parse(decisionCalls()[0]?.body ?? "")
 			if (gateway) {
-				expect(calls[0]?.gateway).toBe(cloudflareGateway.gateway)
+				expect(decisionCalls()[0]?.gateway).toBe(cloudflareGateway.gateway)
 				expect(body).toEqual({
 					model: model.slice("cloudflare-ai-gateway/".length),
 					input: {
@@ -201,7 +203,7 @@ it.for([
 					{ node: "unavailable" },
 				],
 			})
-			expect(calls).toHaveLength(1)
+			expect(decisionCalls()).toHaveLength(1)
 		} finally {
 			await worker?.stop()
 			await provider.close()
