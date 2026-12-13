@@ -276,7 +276,16 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
 		...(bundlesDir === undefined ? {} : { bundlesDir }),
 		...(stackPrefix === undefined ? {} : { stackPrefix }),
 	})
-	const encoded = Schema.encodeSync(BenchmarkBaselineJson)(result) + "\n"
+	const kept =
+		writePath !== undefined && existsSync(writePath)
+			? Schema.decodeSync(BenchmarkBaselineJson)(readFileSync(writePath, "utf8"))
+			: undefined
+	const encoded =
+		Schema.encodeSync(BenchmarkBaselineJson)({
+			...result,
+			...(kept?.prompt_cache === undefined ? {} : { prompt_cache: kept.prompt_cache }),
+			...(kept?.machine_start === undefined ? {} : { machine_start: kept.machine_start }),
+		}) + "\n"
 	if (writePath !== undefined) {
 		mkdirSync(resolve(writePath, ".."), { recursive: true })
 		writeFileSync(writePath, encoded, "utf8")

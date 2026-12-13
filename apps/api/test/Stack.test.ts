@@ -36,12 +36,23 @@ const UNENFORCEABLE = "R2 cannot keep artifact files in that jurisdiction"
 const bucketPropsFor = (env: Record<string, string>) =>
 	artifactBucketProps.parse(ConfigProvider.fromUnknown(env, { preserveEmptyStrings: true }))
 
+const BASE_BUCKET = {
+	forceDestroy: true,
+	lifecycleRules: [
+		{
+			id: "expire-environment-layers",
+			prefix: "env-layers/",
+			deleteObjectsTransition: { condition: { type: "Age", maxAge: 2_592_000 } },
+		},
+	],
+}
+
 describe("Alchemy stack and worker entry", () => {
 	it.effect("loads ApiWorker and alchemy.run.ts without workerd and uses local state in dev", () =>
 		Effect.gen(function* () {
 			expect(ApiWorker).toBeDefined()
 			expect(API_WORKER_PROPS.compatibility.date >= "2026-11-17").toBe(true)
-			expect(ARTIFACT_BUCKET_PROPS).toEqual({ forceDestroy: true })
+			expect(ARTIFACT_BUCKET_PROPS).toEqual(BASE_BUCKET)
 			expect(API_WORKER_PROPS.compatibility.flags).toEqual(["global_fetch_strictly_public"])
 			expect(API_WORKER_PROPS.codeUpdateStrategy).toEqual({
 				mode: "deferred",
@@ -144,11 +155,11 @@ describe("Alchemy stack and worker entry", () => {
 
 	it.effect("keeps artifact bytes in the R2 jurisdiction the objects are placed in", () =>
 		Effect.gen(function* () {
-			expect(yield* bucketPropsFor({})).toEqual({ forceDestroy: true })
-			expect(yield* bucketPropsFor({ [JURISDICTION_ENV]: "" })).toEqual({ forceDestroy: true })
+			expect(yield* bucketPropsFor({})).toEqual(BASE_BUCKET)
+			expect(yield* bucketPropsFor({ [JURISDICTION_ENV]: "" })).toEqual(BASE_BUCKET)
 			for (const jurisdiction of ["eu", "fedramp", "us"]) {
 				expect(yield* bucketPropsFor({ [JURISDICTION_ENV]: jurisdiction })).toEqual({
-					forceDestroy: true,
+					...BASE_BUCKET,
 					jurisdiction,
 				})
 			}

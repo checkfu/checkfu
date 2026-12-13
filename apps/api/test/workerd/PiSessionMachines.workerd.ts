@@ -37,6 +37,9 @@ import { sessionInterruptionJourney } from "./SessionInterruptionJourney.ts"
 const reach = (host: string) =>
 	`curl -sS -m 20 --resolve ${host}:443:10.255.255.1 -w ' status=%{http_code}' https://${host}/api/ping`
 
+const countLogged = (logs: ReadonlyArray<string>) => (line: string) =>
+	stripAnsi(logs.join("")).split(line).length - 1
+
 describe("PiSession real Durable Object under workerd: restarts, outputs, machines and connections", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -1051,6 +1054,57 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			names.map((name) => [`${name}.txt`, fileSize]),
 		)
 	}, 180_000)
+
+	it(
+		"sets up a later session's machine from the layer the first one built, without running setup in either",
+		{ timeout: 300_000, tags: ["acceptance"] },
+		async () => {
+			const count = countLogged(workerLogs)
+			const builtBefore = count("Environment layer built")
+			const restoredBefore = count("Machine set up from environment layer")
+			const environment = await createResource<{ readonly id: string }>("/v1/environments", {
+				name: "Layered environment",
+				config: {
+					type: "cloud",
+					setup: { script: "mkdir -p /opt/layered && printf LAYER-77 > /opt/layered/proof.txt" },
+				},
+			})
+			fakeOpenAI.setHandler((req) => {
+				const [output] = req.toolOutputs
+				return output === undefined
+					? {
+							kind: "tool_call",
+							name: "bash",
+							arguments: {
+								command:
+									"cat /opt/layered/proof.txt; test -e /var/lib/checkfu-setup || echo ' NO-SETUP-RUN'",
+							},
+						}
+					: { kind: "reply", text: `The machine says: ${output}` }
+			})
+			const seen: Array<string> = []
+			for (const _ of [1, 2]) {
+				const session = await createResource<SessionResource>("/v1/sessions", {
+					agent: agentId,
+					environment_id: environment.id,
+				})
+				const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+					method: "POST",
+					body: { events: [userMessage("Read the proof file.")] },
+				})
+				expect(sent.status, JSON.stringify(sent.body)).toBe(200)
+				await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 240_000)
+				const events = await listAllEvents(session.id)
+				const result = events.find((e) => e.type === "agent.tool_result")
+				seen.push(result?.content?.map((block) => block.text).join("") ?? "")
+			}
+			for (const output of seen) {
+				expect(output).toContain("LAYER-77 NO-SETUP-RUN")
+			}
+			expect(count("Environment layer built") - builtBefore).toBe(1)
+			expect(count("Machine set up from environment layer") - restoredBefore).toBe(2)
+		},
+	)
 
 	it("runs a script that calls the workspace tools", async () => {
 		const script = [
