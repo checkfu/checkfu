@@ -1,4 +1,6 @@
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import type { JournalStepSummary } from "../Session/SessionState.ts"
 
 export const WORKSPACE_AGENT_UNIX_USER = "workspace-agent"
@@ -147,6 +149,43 @@ export interface WorkspaceAgentClient {
 		readonly dirs?: ReadonlyArray<string>
 	}) => Promise<DepCacheSaveResult>
 }
+
+const AGENT_CALL_TIMEOUT = "10 minutes"
+
+/**
+ * Reaches the workspace agent's control socket through a root command in the running machine: only
+ * root and the agent's own UID can open the socket.
+ */
+export const sandboxAgentTransport = (sandbox: Sandbox): WorkspaceAgentTransport => ({
+	request: async ({ method, path, body }) => {
+		const ran = await Effect.runPromise(
+			sandbox.exec(
+				[
+					"curl",
+					"--silent",
+					"--show-error",
+					"--unix-socket",
+					WORKSPACE_AGENT_SOCKET_PATH,
+					"--request",
+					method,
+					...(body === undefined
+						? []
+						: ["--header", "content-type: application/json", "--data-binary", "@-"]),
+					"--write-out",
+					"\n%{http_code}",
+					`http://agent${path}`,
+				],
+				{ timeout: AGENT_CALL_TIMEOUT, ...(body === undefined ? {} : { stdin: body }) },
+			),
+		)
+		const split = ran.stdout.lastIndexOf("\n")
+		const status = Number(ran.stdout.slice(split + 1))
+		if (ran.exitCode !== 0 || split === -1 || !Number.isInteger(status)) {
+			throw new Error(`The workspace agent did not answer ${method} ${path}: ${ran.stderr.trim()}`)
+		}
+		return { status, body: ran.stdout.slice(0, split) }
+	},
+})
 
 export const makeWorkspaceAgentClient = (
 	transport: WorkspaceAgentTransport,

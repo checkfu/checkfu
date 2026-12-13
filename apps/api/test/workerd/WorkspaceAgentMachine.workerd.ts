@@ -15,8 +15,13 @@ import {
 	WORKSPACE_AGENT_BINARY,
 } from "../../src/Sandbox/CloudflareSandboxes.do.ts"
 import { sandboxCommand } from "../../src/Sandbox/Sandboxes.ts"
+import type { Sandbox } from "../../src/Sandbox/Sandboxes.ts"
 import { WORKSPACE_STORAGE_ORIGIN } from "../../src/Workspace/MachineEgress.ts"
-import { WORKSPACE_AGENT_SOCKET_PATH } from "../../src/Workspace/WorkspaceAgentBridge.ts"
+import {
+	WORKSPACE_AGENT_SOCKET_PATH,
+	makeWorkspaceAgentClient,
+	sandboxAgentTransport,
+} from "../../src/Workspace/WorkspaceAgentBridge.ts"
 import {
 	makeRepoStoragePortFromStore,
 	makeWorkspaceStorageProxy,
@@ -237,19 +242,36 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 	}, 120_000)
 
 	it("lets the workspace agent hydrate and commit through the storage proxy", async () => {
-		const hydrated = await askAgent("POST", "/hydrate", { ref: "refs/heads/main" })
-		expect(hydrated.exitCode, hydrated.stdout + hydrated.stderr).toBe(0)
+		// The host reaches the agent the way the workspace does: a root command in the machine.
+		const machine: Sandbox = {
+			incarnation: container,
+			exec: (command, options = {}) =>
+				Effect.promise(() =>
+					docker(
+						[
+							"exec",
+							...(options.stdin === undefined ? [] : ["--interactive"]),
+							container,
+							...sandboxCommand(command, options),
+						],
+						typeof options.stdin === "string" ? options.stdin : undefined,
+					),
+				),
+			readFile: () => Effect.die(new Error("not used")),
+			readTextFile: () => Effect.die(new Error("not used")),
+			writeFile: () => Effect.die(new Error("not used")),
+		}
+		const agent = makeWorkspaceAgentClient(sandboxAgentTransport(machine))
+		const hydrated = await agent.hydrate({ ref: "refs/heads/main" })
+		expect(hydrated.total_files).toBe(1)
 		expect((await exec("cat /workspace/seeded.txt", { user: "agent" })).stdout).toBe("seeded\n")
 
 		const wrote = await exec(String.raw`printf 'from the agent\n' > /workspace/made.txt`, {
 			user: "agent",
 		})
 		expect(wrote.exitCode, wrote.stderr).toBe(0)
-		const committed = await askAgent("POST", "/commit", {
-			ref: "refs/heads/main",
-			message: "machine commit",
-		})
-		expect(committed.exitCode, committed.stdout + committed.stderr).toBe(0)
+		const committed = await agent.commit({ ref: "refs/heads/main", message: "machine commit" })
+		expect(committed.changed_files).toBe(1)
 		const paths = repo.entriesOfRef("refs/heads/main").map((entry) => entry.path)
 		expect(paths.toSorted()).toEqual(["made.txt", "seeded.txt"])
 	}, 120_000)

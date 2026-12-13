@@ -5,6 +5,7 @@ import {
 	CredentialSecretsLive,
 	makeConnectionExecutorLayer,
 } from "@checkfu/api/Connection/CredentialCustody"
+import { CustodyRewrapper } from "@checkfu/api/Connection/CustodyRewrapper"
 import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
 import {
 	VaultCustodySettler,
@@ -84,6 +85,11 @@ export const WorkflowToolInTest = Context.Reference<WorkflowTool["Service"] | nu
 	{ defaultValue: () => null },
 )
 
+// Every stored secret here is already sealed under the only key.
+const sealedCustody = Layer.succeed(CustodyRewrapper, {
+	vault: () => Effect.succeed({ updated: 0, skipped: 1, locked: 0 }),
+	session: () => Effect.succeed({ updated: 0, skipped: 1, locked: 0 }),
+})
 export const makeTestServer = Effect.gen(function* () {
 	const providerCredentials = yield* ProviderCredentialRegistry
 	const judgmentNetwork = yield* JudgmentNetworkInTest
@@ -214,6 +220,7 @@ export const makeTestServer = Effect.gen(function* () {
 		Layer.provideMerge(fileStore.layer),
 		Layer.provideMerge(skillReaderLayer),
 		Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
+		Layer.provideMerge(sealedCustody),
 		Layer.provide(
 			Layer.effectDiscard(
 				Effect.addFinalizer(() =>

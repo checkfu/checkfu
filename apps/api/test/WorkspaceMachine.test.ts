@@ -1090,11 +1090,11 @@ describe("workspace machine", () => {
 			},
 		})
 		const { machine, content } = makeMachine(undefined, {
-			workspaceAgent: {
-				client,
+			workspaceAgent: () => ({
+				client: () => client,
 				refName: "refs/heads/main",
 				depCache: { depDirs: ["node_modules", ".venv"] },
-			},
+			}),
 		})
 		await content(machine)
 		await machine.checkpoint()
@@ -1103,6 +1103,112 @@ describe("workspace machine", () => {
 			target_dir: "/workspace",
 			dep_dirs: ["node_modules", ".venv"],
 		})
+	})
+
+	it("commits each command's changes through the workspace agent and starts from its commit", async () => {
+		const calls: Array<string> = []
+		let failCommits = false
+		let commits = 0
+		const client = makeWorkspaceAgentClient({
+			request: async ({ path, body }) => {
+				calls.push(
+					`${path} ${(JSON.parse(body ?? "{}") as { message?: string }).message ?? ""}`.trim(),
+				)
+				if (path === "/commit") {
+					if (failCommits) {
+						return { status: 502, body: "storage unavailable" }
+					}
+					commits += 1
+					return {
+						status: 200,
+						body: JSON.stringify({
+							commit_id: `c${commits}`,
+							ref: "refs/heads/main",
+							changed_files: 1,
+							deleted_files: 0,
+							uploaded_blobs: 1,
+							hashed_files: 1,
+							total_files: 1,
+							scan_ms: 1,
+							commit_ms: 1,
+						}),
+					}
+				}
+				if (path === "/hydrate") {
+					return {
+						status: 200,
+						body: JSON.stringify({
+							ref: "refs/heads/main",
+							commit_id: `c${commits}`,
+							target_dir: "/workspace",
+							total_files: 1,
+							downloaded_files: 1,
+							skipped_files: 0,
+							removed_files: 0,
+							bytes_downloaded: 3,
+							duration_ms: 1,
+						}),
+					}
+				}
+				if (path === "/dep-cache/restore") {
+					return { status: 200, body: JSON.stringify({ source: "none", restored: false }) }
+				}
+				return { status: 413, body: "dependency archive too large" }
+			},
+		})
+		const events: Array<WorkspaceMachineEvent> = []
+		const { machine, state, again, saved } = makeMachine(undefined, {
+			workspaceAgent: () => ({ client: () => client, refName: "refs/heads/main", depCache: {} }),
+			onEvent: (event) => {
+				events.push(event)
+			},
+		})
+		const ran = (target: ReturnType<typeof makeWorkspaceMachine>) =>
+			target.command(["bash", "-c", "make"], { cwd: "/workspace", seconds: 5 }, undefined)
+		state.answer = () => Promise.resolve({ exitCode: 0, stdout: "built\n", stderr: "6 0" })
+
+		// The first start restores the workspace's earlier save; the agent has saved nothing yet.
+		expect(await ran(machine)).toEqual({
+			content: [{ type: "text", text: "built" }],
+			isError: false,
+		})
+		expect(calls).toEqual(["/commit workspace command"])
+
+		// A commit that fails leaves the command's answer alone and is reported.
+		failCommits = true
+		expect(await ran(machine)).toEqual({
+			content: [{ type: "text", text: "built" }],
+			isError: false,
+		})
+		expect(events.at(-1)).toMatchObject({
+			event: "workspace.save.failed",
+			fields: { mode: "command" },
+		})
+		failCommits = false
+
+		// Sleep commits once more; a dependency archive that is refused does not fail the save.
+		expect(await machine.sleep()).toBe(true)
+		expect(calls.slice(-2)).toEqual(["/commit workspace sleep", "/dep-cache/save"])
+
+		// The next machine starts from the agent's commit.
+		calls.length = 0
+		expect(await ran(again())).toEqual({
+			content: [{ type: "text", text: "built" }],
+			isError: false,
+		})
+		expect(calls).toEqual(["/hydrate", "/dep-cache/restore", "/commit workspace command"])
+
+		// A workspace the agent cannot commit is saved as an archive, and the next machine starts from it.
+		const archived = again()
+		failCommits = true
+		await ran(archived)
+		expect(saved.archive).toBeUndefined()
+		expect(await archived.sleep()).toBe(true)
+		expect(saved.archive).toBeDefined()
+		failCommits = false
+		calls.length = 0
+		await ran(again())
+		expect(calls).toEqual(["/commit workspace command"])
 	})
 
 	it("answers a command with the end of its output, what was cut, and how it ended", async () => {

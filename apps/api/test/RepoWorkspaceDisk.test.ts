@@ -108,11 +108,11 @@ describe("RepoWorkspaceDisk & WorkspaceMachine repo-backed sync", () => {
 		}
 	})
 
-	it("uses WorkspaceAgentClient hydrate/commit fast-path without invoking tar when configured", async () => {
+	it("uses WorkspaceAgentClient hydrate/commit fast-path without invoking tar once the agent saved", async () => {
 		const testSql = makeTestDoSql()
 		try {
 			const disk = makeRepoWorkspaceDisk(testSql.sql, { lineageId: "lin_agent_sync" })
-			const kv = new Map<string, unknown>()
+			const kv = new Map<string, unknown>([["machine-agent-commit", "commit_1"]])
 			const calls: Array<string> = []
 			const tarInvocations: Array<string> = []
 
@@ -208,11 +208,11 @@ describe("RepoWorkspaceDisk & WorkspaceMachine repo-backed sync", () => {
 					},
 				},
 				disk,
-				workspaceAgent: {
-					client: agentClient,
+				workspaceAgent: () => ({
+					client: () => agentClient,
 					refName: "refs/heads/main",
 					depCache: {},
-				},
+				}),
 				directory: "/workspace",
 				stored: emptyStored,
 				settled: async () => undefined,
@@ -224,9 +224,11 @@ describe("RepoWorkspaceDisk & WorkspaceMachine repo-backed sync", () => {
 			await machine.sleep()
 
 			expect(tarInvocations).toEqual([])
+			expect(kv.get("machine-agent-commit")).toBe("commit_2")
 			expect(calls).toEqual([
 				"hydrate:refs/heads/main",
 				"restoreDepCache:/workspace",
+				"commit:refs/heads/main:workspace command",
 				"commit:refs/heads/main:workspace checkpoint",
 				"saveDepCache:/workspace",
 				"commit:refs/heads/main:workspace sleep",

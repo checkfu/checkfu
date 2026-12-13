@@ -15,6 +15,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Layer from "effect/Layer"
 import * as ManagedRuntime from "effect/ManagedRuntime"
+import type { EndpointJsonResult, RequestBody } from "../src/Runtime.ts"
 import { isUint8Array } from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
@@ -2673,6 +2674,14 @@ describe("@checkfu/sdk", () => {
 				"sesn_1",
 			])
 		})
+	})
+
+	it("takes in request bodies the plain string IDs its results return", () => {
+		type ChannelBody = RequestBody<"inbound_channels", "create">
+		type CreatedAgent = EndpointJsonResult<"agents", "create">
+		expectTypeOf<CreatedAgent["id"]>().toEqualTypeOf<string>()
+		expectTypeOf<ChannelBody["agent_id"]>().toEqualTypeOf<string>()
+		expectTypeOf<ChannelBody["credential"]["vault_id"]>().toEqualTypeOf<string>()
 	})
 
 	describe("safety & lifecycle regression coverage", () => {
