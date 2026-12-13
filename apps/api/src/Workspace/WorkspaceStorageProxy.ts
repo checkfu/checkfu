@@ -45,13 +45,13 @@ const decodeCreateCommit = Schema.decodeUnknownSync(Schema.fromJsonString(Create
 const utf8Decoder = new TextDecoder()
 const utf8Encoder = new TextEncoder()
 
-/** Deploy setting that turns on saving workspaces through the machine's workspace agent. */
+/** Deploy setting that turns off saving workspaces through the machine's workspace agent. */
 export const WORKSPACE_AGENT_SAVES_ENV = "CHECKFU_WORKSPACE_AGENT_SAVES"
 
-/** Whether workspaces save through the workspace agent into their session's repository (default off). */
+/** Whether workspaces save through the workspace agent into their session's repository (default on). */
 export const workspaceAgentSaves = Config.withDefault(
 	Config.Boolean(WORKSPACE_AGENT_SAVES_ENV),
-	false,
+	true,
 )
 
 /** Where a session's workspace commits: its tenant, repository lineage and ref. */

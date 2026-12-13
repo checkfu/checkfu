@@ -78,7 +78,6 @@ export const makeRepoWorkspaceDisk = (
 		readonly lineageId?: string
 		readonly refName?: string
 		readonly r2?: RepoR2Port
-		readonly retainHistory?: boolean
 	} = {},
 ): RepoWorkspaceDisk => {
 	const refName = options.refName ?? DEFAULT_CHECKPOINT_REF
@@ -140,11 +139,9 @@ export const makeRepoWorkspaceDisk = (
 			author: "workspace-machine",
 			message: "workspace checkpoint",
 			metadata: { compressed: archive.compressed, parts: part },
-			orphan: options.retainHistory !== true,
+			orphan: true,
 		})
-		if (options.retainHistory !== true) {
-			await repo.collectGarbage()
-		}
+		await repo.collectGarbage()
 	}
 
 	return {
