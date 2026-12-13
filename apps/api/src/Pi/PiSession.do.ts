@@ -1,5 +1,4 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { SessionId } from "@checkfu/domain/Session"
 import type { durableSessionMcp } from "@checkfu/pi/mcp"
 import type { HarnessSession } from "@checkfu/pi"
 import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/pi/pi"
@@ -15,7 +14,6 @@ import type { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import { ApiWorker, bindApiAs } from "../Api.ts"
-import type { ApiShape } from "../Api.ts"
 import { Connection } from "../Connection/Connection.do.ts"
 import { allowLoopbackMcp, makeMcpNetwork } from "../Connection/McpDestination.ts"
 import { makeProviderCredentialClient } from "../Connection/ProviderCredentialClient.ts"
@@ -26,6 +24,9 @@ import {
 	readTurnTelemetryReporter,
 	traceRpcEffect,
 } from "../Sqlite/TurnTelemetry.ts"
+import type { TurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
+import { SessionDO } from "../Session/SessionDoDef.ts"
+import type { SessionObjectShape } from "../Session/SessionDoDef.ts"
 import {
 	isSessionAutomationAddress,
 	SESSION_AUTOMATION_MCP_MAX_BODY,
@@ -60,20 +61,33 @@ type SessionAutomationMcp = (
 	signal: AbortSignal,
 ) => Promise<SessionAutomationMcpReply>
 
-const inCheckfuSession = <Usage extends { readonly session_id: string }>(usage: Usage) => ({
-	...usage,
-	session_id: SessionId.make(usage.session_id),
-})
-
+// Usage goes straight to the session's own object, which admits and settles each request.
 const recordHarnessUsage = (
-	api: Pick<ApiShape, "beginModelUsage" | "settleModelUsage">,
+	session: (sessionId: string) => Cloudflare.DurableObjectStub<SessionObjectShape>,
+	telemetry: TurnTelemetryReporter | undefined,
 	run: typeof Effect.runPromise,
 ) =>
 	makeModelUsageRecorder({
 		begin: (input) =>
-			run(api.beginModelUsage(inCheckfuSession(input)).pipe(Effect.retry({ times: 2 }))),
+			run(
+				traceRpcEffect(
+					telemetry,
+					"PiSession",
+					"SessionDO",
+					"beginModelUsage",
+					session(input.session_id).beginModelUsage(input),
+				).pipe(Effect.retry({ times: 2 })),
+			),
 		settle: (input) =>
-			run(api.settleModelUsage(inCheckfuSession(input)).pipe(Effect.retry({ times: 2 }))),
+			run(
+				traceRpcEffect(
+					telemetry,
+					"PiSession",
+					"SessionDO",
+					"settleModelUsage",
+					session(input.session_id).settleModelUsage(input),
+				).pipe(Effect.retry({ times: 2 })),
+			),
 	})
 
 const sessionMcpNetwork =
@@ -170,28 +184,13 @@ export const PiSessionLive = PiSession.make(
 			: yield* loadEnvPiProviderRuntime
 		const workspaces = yield* SessionWorkspace
 		const connections = yield* Connection
+		const sessions = yield* SessionDO.from(Cloudflare.Worker.ref(ApiWorker))
 		const rawApi = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 		const api: typeof rawApi =
 			telemetry === undefined
 				? rawApi
 				: {
 						...rawApi,
-						beginModelUsage: (...args) =>
-							traceRpcEffect(
-								telemetry,
-								"PiSession",
-								"ApiWorker",
-								"beginModelUsage",
-								rawApi.beginModelUsage(...args),
-							),
-						settleModelUsage: (...args) =>
-							traceRpcEffect(
-								telemetry,
-								"PiSession",
-								"ApiWorker",
-								"settleModelUsage",
-								rawApi.settleModelUsage(...args),
-							),
 						credentialAccess: (...args) =>
 							traceRpcEffect(
 								telemetry,
@@ -216,6 +215,7 @@ export const PiSessionLive = PiSession.make(
 		const workspace = placedStub(workspaces, where)
 		const connection = placedStub(connections, where)
 		const sandbox = placedStub(sandboxes, where)
+		const sessionObject = placedStub(sessions, where)
 
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
@@ -298,7 +298,7 @@ export const PiSessionLive = PiSession.make(
 								),
 						}
 					},
-					usage: recordHarnessUsage(api, run),
+					usage: recordHarnessUsage(sessionObject, telemetry, run),
 					createMcp: guardedSessionMcp(
 						raw.storage,
 						(vaultId) => {

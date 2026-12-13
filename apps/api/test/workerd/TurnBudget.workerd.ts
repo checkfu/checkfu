@@ -40,6 +40,7 @@ const TurnBudgetFileSchema = Schema.Struct({
 	scenarios: Schema.Struct({
 		plain_turn: ScenarioBudgetSchema,
 		tool_call_turn: ScenarioBudgetSchema,
+		turn_50: ScenarioBudgetSchema,
 	}),
 })
 type TurnBudgetFile = typeof TurnBudgetFileSchema.Type
@@ -222,7 +223,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 	it(
 		"keeps SQLite rows read/written and object-to-object calls within budget for plain and tool-call turns",
 		{
-			timeout: 180_000,
+			timeout: 420_000,
 			tags: ["acceptance"],
 		},
 		async () => {
@@ -233,6 +234,28 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				'[call:write {"path":"/workspace/notes/budget.txt","content":"budget-check"}][reply:Tool budget reply]',
 				"Tool budget reply",
 			)
+			// The fiftieth turn of one session costs what a first turn costs: no read, write or call
+			// grows with the session's history.
+			const long = await createSession()
+			let lastEventId: string | undefined
+			let fiftieth: TurnTelemetrySnapshot | undefined
+			for (let turn = 1; turn <= 50; turn += 1) {
+				if (turn === 50) {
+					// Let the earlier turns' outbox flush land before the measured window opens.
+					await sleep(3200)
+				}
+				const measured = await runMeasuredTurnOn(
+					long.id,
+					`[reply:Long session reply ${turn}]`,
+					`Long session reply ${turn}`,
+					lastEventId,
+				)
+				lastEventId = measured.lastEventId
+				fiftieth = measured.snapshot
+			}
+			if (fiftieth === undefined) {
+				throw new Error("The fiftieth turn was not measured.")
+			}
 
 			const report: TurnBudgetFile = {
 				schema_version: 1,
@@ -246,6 +269,11 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 						objects: toolCall.objects,
 						totalRpcCalls: toolCall.totalRpcCalls,
 						rpcByEdge: toolCall.rpcByEdge,
+					},
+					turn_50: {
+						objects: fiftieth.objects,
+						totalRpcCalls: fiftieth.totalRpcCalls,
+						rpcByEdge: fiftieth.rpcByEdge,
 					},
 				},
 			}
@@ -262,6 +290,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			for (const [name, measured, limit] of [
 				["plain_turn", plain, budget.scenarios.plain_turn],
 				["tool_call_turn", toolCall, budget.scenarios.tool_call_turn],
+				["turn_50", fiftieth, budget.scenarios.turn_50],
 			] as const) {
 				const limitEdgeSum = Object.values(limit.rpcByEdge).reduce((acc, count) => acc + count, 0)
 				expect(
@@ -302,7 +331,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 				expect(
 					measured.rpcByEdge["SessionDO->TenantDO.settleWorkspaceBudgets"] ?? 0,
 					`${name}: per-request budget settlement must use settleWorkspaceBudgets`,
-				).toBe(name === "plain_turn" ? 1 : 2)
+				).toBe(name === "tool_call_turn" ? 2 : 1)
 				for (const eliminatedEdge of [
 					"SessionDO->TenantDO.getWorkspace",
 					"SessionDO->TenantDO.getAgentVersionV2",
@@ -335,6 +364,7 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					measured.rpcByEdge["SessionHostWorker->PiSession.recoverTurn"] ?? 0,
 					`${name}: fresh turn must skip initial SessionHostWorker->PiSession.recoverTurn`,
 				).toBe(0)
+				// Only a first turn without tool calls has no workspace changes to checkpoint.
 				const expectedCheckpoints = name === "plain_turn" ? 0 : 1
 				expect(
 					measured.rpcByEdge["SessionDO->SessionHostWorker.checkpointWorkspace"] ?? 0,

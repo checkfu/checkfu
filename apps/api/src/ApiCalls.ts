@@ -1,5 +1,3 @@
-import { beginModelUsageInput, ModelUsageCalls, settleModelUsageInput } from "@checkfu/pi/usage"
-import { SessionId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { McpPreview, McpPreviewRequest } from "./Connection/McpPreview.ts"
 import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
@@ -25,14 +23,6 @@ export type CredentialAccess = typeof CredentialAccess.Type
 
 /** Schema definitions for RPC calls exposed by `ApiWorker`. */
 export const ApiCalls = {
-	beginModelUsage: {
-		...ModelUsageCalls.beginModelUsage,
-		args: Schema.Tuple([Schema.Struct({ ...beginModelUsageInput, session_id: SessionId })]),
-	},
-	settleModelUsage: {
-		...ModelUsageCalls.settleModelUsage,
-		args: Schema.Tuple([Schema.Struct({ ...settleModelUsageInput, session_id: SessionId })]),
-	},
 	...OAuthApiCalls,
 	previewMcpTools: { args: Schema.Tuple([McpPreviewRequest]), result: McpPreview },
 	previewOpenApi: { args: Schema.Tuple([Schema.JsonObject]), result: OpenApiPreview },

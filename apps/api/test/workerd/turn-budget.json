@@ -4,8 +4,8 @@
 		"plain_turn": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 84,
-					"rowsWritten": 62,
+					"rowsRead": 82,
+					"rowsWritten": 63,
 					"statements": 60,
 					"kvReads": 0,
 					"kvWrites": 0
@@ -18,33 +18,31 @@
 					"kvWrites": 6
 				},
 				"TenantDO": {
-					"rowsRead": 4,
+					"rowsRead": 5,
 					"rowsWritten": 0,
-					"statements": 8,
+					"statements": 9,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 22,
+			"totalRpcCalls": 20,
 			"rpcByEdge": {
 				"ApiWorker->SessionDO.getDetails": 1,
 				"ApiWorker->SessionDO.getSnapshot": 2,
-				"ApiWorker->SessionDO.runnerBeginModelUsage": 1,
 				"ApiWorker->SessionDO.runnerSendUserMessage": 1,
-				"ApiWorker->SessionDO.runnerSettleModelUsage": 1,
 				"ApiWorker->SessionDO.subscribeEvents": 1,
-				"PiSession->ApiWorker.beginModelUsage": 1,
-				"PiSession->ApiWorker.settleModelUsage": 1,
+				"PiSession->SessionDO.beginModelUsage": 1,
+				"PiSession->SessionDO.settleModelUsage": 1,
 				"PiSession->SessionWorkspace.enter": 1,
 				"SessionDO->SessionDO.getDetails": 1,
 				"SessionDO->SessionHostWorker.listOutputs": 1,
 				"SessionDO->SessionHostWorker.prepareWorkspace": 1,
 				"SessionDO->SessionHostWorker.runTurn": 1,
-				"SessionDO->TenantDO.workspaceBudgetAdmission": 1,
 				"SessionDO->TenantDO.listWebhookEndpoints": 1,
 				"SessionDO->TenantDO.pageListingRows": 1,
 				"SessionDO->TenantDO.readTurnContext": 1,
 				"SessionDO->TenantDO.settleWorkspaceBudgets": 1,
+				"SessionDO->TenantDO.workspaceBudgetAdmission": 1,
 				"SessionHostWorker->PiSession.runTurn": 1,
 				"SessionHostWorker->SessionWorkspace.listOutputs": 1,
 				"SessionHostWorker->SessionWorkspace.prepare": 1
@@ -53,8 +51,8 @@
 		"tool_call_turn": {
 			"objects": {
 				"SessionDO": {
-					"rowsRead": 107,
-					"rowsWritten": 78,
+					"rowsRead": 103,
+					"rowsWritten": 79,
 					"statements": 74,
 					"kvReads": 0,
 					"kvWrites": 0
@@ -67,23 +65,21 @@
 					"kvWrites": 10
 				},
 				"TenantDO": {
-					"rowsRead": 4,
+					"rowsRead": 8,
 					"rowsWritten": 0,
-					"statements": 10,
+					"statements": 11,
 					"kvReads": 0,
 					"kvWrites": 0
 				}
 			},
-			"totalRpcCalls": 31,
+			"totalRpcCalls": 27,
 			"rpcByEdge": {
 				"ApiWorker->SessionDO.getDetails": 1,
 				"ApiWorker->SessionDO.getSnapshot": 2,
-				"ApiWorker->SessionDO.runnerBeginModelUsage": 2,
 				"ApiWorker->SessionDO.runnerSendUserMessage": 1,
-				"ApiWorker->SessionDO.runnerSettleModelUsage": 2,
 				"ApiWorker->SessionDO.subscribeEvents": 1,
-				"PiSession->ApiWorker.beginModelUsage": 2,
-				"PiSession->ApiWorker.settleModelUsage": 2,
+				"PiSession->SessionDO.beginModelUsage": 2,
+				"PiSession->SessionDO.settleModelUsage": 2,
 				"PiSession->SessionWorkspace.enter": 1,
 				"PiSession->SessionWorkspace.runTool": 1,
 				"SessionDO->SessionDO.getDetails": 1,
@@ -91,11 +87,60 @@
 				"SessionDO->SessionHostWorker.listOutputs": 1,
 				"SessionDO->SessionHostWorker.prepareWorkspace": 1,
 				"SessionDO->SessionHostWorker.runTurn": 1,
-				"SessionDO->TenantDO.workspaceBudgetAdmission": 2,
 				"SessionDO->TenantDO.listWebhookEndpoints": 1,
 				"SessionDO->TenantDO.pageListingRows": 1,
 				"SessionDO->TenantDO.readTurnContext": 1,
 				"SessionDO->TenantDO.settleWorkspaceBudgets": 2,
+				"SessionDO->TenantDO.workspaceBudgetAdmission": 2,
+				"SessionHostWorker->PiSession.runTurn": 1,
+				"SessionHostWorker->SessionWorkspace.checkpoint": 1,
+				"SessionHostWorker->SessionWorkspace.listOutputs": 1,
+				"SessionHostWorker->SessionWorkspace.prepare": 1
+			}
+		},
+		"turn_50": {
+			"objects": {
+				"SessionDO": {
+					"rowsRead": 83,
+					"rowsWritten": 63,
+					"statements": 60,
+					"kvReads": 0,
+					"kvWrites": 0
+				},
+				"PiSession": {
+					"rowsRead": 224,
+					"rowsWritten": 90,
+					"statements": 100,
+					"kvReads": 13,
+					"kvWrites": 5
+				},
+				"TenantDO": {
+					"rowsRead": 5,
+					"rowsWritten": 0,
+					"statements": 9,
+					"kvReads": 0,
+					"kvWrites": 0
+				}
+			},
+			"totalRpcCalls": 22,
+			"rpcByEdge": {
+				"ApiWorker->SessionDO.getDetails": 1,
+				"ApiWorker->SessionDO.getSnapshot": 2,
+				"ApiWorker->SessionDO.runnerSendUserMessage": 1,
+				"ApiWorker->SessionDO.subscribeEvents": 1,
+				"PiSession->SessionDO.beginModelUsage": 1,
+				"PiSession->SessionDO.settleModelUsage": 1,
+				"PiSession->SessionWorkspace.enter": 1,
+				"SessionDO->SessionDO.getDetails": 1,
+				"SessionDO->SessionHostWorker.checkpointWorkspace": 1,
+				"SessionDO->SessionHostWorker.listOutputs": 1,
+				"SessionDO->SessionHostWorker.prepareWorkspace": 1,
+				"SessionDO->SessionHostWorker.runTurn": 1,
+				"SessionDO->TenantDO.listWebhookEndpoints": 1,
+				"SessionDO->TenantDO.pageListingRows": 1,
+				"SessionDO->TenantDO.readTurnContext": 1,
+				"SessionDO->TenantDO.settleWorkspaceBudgets": 1,
+				"SessionDO->TenantDO.workspaceBudgetAdmission": 1,
 				"SessionHostWorker->PiSession.runTurn": 1,
 				"SessionHostWorker->SessionWorkspace.checkpoint": 1,
 				"SessionHostWorker->SessionWorkspace.listOutputs": 1,

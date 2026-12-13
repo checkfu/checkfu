@@ -6,7 +6,6 @@ import { DEFAULT_WORKSPACE_ID } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
-import { ApiCalls } from "../src/ApiCalls.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
@@ -23,7 +22,7 @@ import {
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
 
-it("validates Checkfu Session IDs where portable model receipts enter the API", () => {
+it("accepts portable session names in harness model receipts", () => {
 	const begin = {
 		session_id: "team/session",
 		turn: 1,
@@ -41,12 +40,6 @@ it("validates Checkfu Session IDs where portable model receipts enter the API", 
 	}
 	expect(Schema.is(ModelUsageCalls.beginModelUsage.args)([begin])).toBe(true)
 	expect(Schema.is(ModelUsageCalls.settleModelUsage.args)([settle])).toBe(true)
-	expect(Schema.is(ApiCalls.beginModelUsage.args)([begin])).toBe(false)
-	expect(Schema.is(ApiCalls.settleModelUsage.args)([settle])).toBe(false)
-	expect(Schema.is(ApiCalls.beginModelUsage.args)([{ ...begin, session_id: "sess_z" }])).toBe(true)
-	expect(Schema.is(ApiCalls.settleModelUsage.args)([{ ...settle, session_id: "sess_z" }])).toBe(
-		true,
-	)
 })
 
 it(

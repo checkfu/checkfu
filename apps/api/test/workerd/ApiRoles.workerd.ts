@@ -12,8 +12,6 @@ const readOnly = { ok: false, code: "EROFS", message: "No memory store is mounte
 const storedBody: unknown = expect.stringMatching(/^file_[0-9a-f]{24}$/u)
 const idle = { ok: false, message: "The turn is no longer running." }
 const expected = {
-	beginModelUsage: ["harness", { ok: false }],
-	settleModelUsage: ["harness", { ok: false }],
 	startMcpAuthorization: ["app", { type: "refused", reason: "unavailable", credential_id: null }],
 	stageMcpAuthorization: ["app", false],
 	confirmMcpAuthorization: ["app", { type: "refused", reason: "unavailable" }],

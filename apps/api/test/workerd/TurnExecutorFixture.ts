@@ -8,12 +8,16 @@ import * as Schema from "effect/Schema"
 import { PositiveInt } from "@checkfu/domain/Session"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { ApiWorker } from "../../src/Api.ts"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { TurnExecutor, TurnExecutorLive } from "../../src/Harness/TurnExecutor.ts"
+import { placedStub, placement } from "../../src/Placement.ts"
+import { SessionDO } from "../../src/Session/SessionDoDef.ts"
 import {
 	HarnessActionAnswer,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
+	canonicalSessionOf,
 } from "@checkfu/pi/session-protocol"
 
 const operationFields = {
@@ -86,6 +90,40 @@ export default TurnExecutorTestWorker.make(
 	Effect.gen(function* () {
 		const turns = yield* TurnExecutor
 		const token = yield* Config.String("CHECKFU_API_KEY")
+		const sessions = placedStub(
+			yield* SessionDO.from(Cloudflare.Worker.ref(ApiWorker)),
+			yield* Effect.orDie(placement),
+		)
+		// The harness admits and settles each model request with the session's own object, so
+		// every contract conversation gets a real session held at the turn the probe runs. The
+		// session is paused so its recovery alarm leaves the harness alone.
+		const holdTurn = Effect.fn("TurnExecutorFixture.holdTurn")(function* (
+			conversation: string,
+			turn: number,
+		) {
+			const sessionId = canonicalSessionOf(conversation) ?? conversation
+			const session = sessions(sessionId)
+			if ((yield* session.getSnapshot()) === null) {
+				yield* session.init({
+					sessionId,
+					tenantId: "wksp_turn_contract",
+					agentId: "agnt_turn_contract",
+					agentVersion: 1,
+					environmentId: "env_turn_contract",
+					harness: "pi",
+					model: "turn-contract",
+				})
+				yield* session.patchDetails({ paused: true })
+			}
+			let state = yield* session.getState()
+			while (state.turn < turn) {
+				if (state.status === "running") {
+					yield* session.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+				}
+				yield* session.applyAction({ type: "start_turn", runId: `run_${state.turn + 1}` })
+				state = yield* session.getState()
+			}
+		})
 		return {
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
@@ -106,6 +144,7 @@ export default TurnExecutorTestWorker.make(
 				const input = probe.value
 				switch (input.kind) {
 					case "run":
+						yield* holdTurn(input.conversation, input.request.turn)
 						return HttpServerResponse.jsonUnsafe(
 							encodeOutcome(yield* turns.runTurn(input.conversation, input.request)),
 						)

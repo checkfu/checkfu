@@ -2,6 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { DELETED } from "@checkfu/domain/Listing"
 import { Harness, OutputsSaver, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
+import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
@@ -13,6 +14,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
@@ -809,6 +811,75 @@ export const makeSessionObjectController = (
 		})
 	}
 
+	const runnerBeginModelUsage: SessionObjectShape["runnerBeginModelUsage"] = (input) =>
+		withInDoRunner((runner) =>
+			Effect.gen(function* () {
+				const snapshot = store().getSnapshot()
+				// A report naming another session than this object's own is refused.
+				if (
+					snapshot === null ||
+					snapshot.meta.tenantId === "" ||
+					snapshot.meta.sessionId !== input.session_id
+				) {
+					return { allowed: false as const, reason: "not_found" as const }
+				}
+				localSessionId = input.session_id
+				if (snapshot.state.status !== "running" || snapshot.state.turn !== input.turn) {
+					return { allowed: false as const, reason: "turn_ended" as const }
+				}
+				const workspaceId = input.workspace_id ?? WorkspaceId.make(snapshot.meta.tenantId)
+				return yield* runner.beginModelUsage({
+					session_id: input.session_id,
+					workspace_id: workspaceId,
+					agent_id: snapshot.meta.agentId,
+					request_id: input.request_id,
+					turn: input.turn,
+					provider: input.provider,
+					model: input.model,
+					...(input.pricing_json === undefined ? {} : { pricing_json: input.pricing_json }),
+				})
+			}),
+		)
+	const runnerSettleModelUsage: SessionObjectShape["runnerSettleModelUsage"] = (input) =>
+		withInDoRunner((runner) =>
+			Effect.gen(function* () {
+				const snapshot = store().getSnapshot()
+				if (snapshot !== null && snapshot.meta.sessionId !== input.session_id) {
+					return { ok: false, abortRunaway: false }
+				}
+				localSessionId = input.session_id
+				if (snapshot === null || snapshot.meta.tenantId === "") {
+					if (input.workspace_id === undefined) {
+						return { ok: false, abortRunaway: false }
+					}
+				}
+				const meta = snapshot?.meta
+				const workspaceId =
+					input.workspace_id ?? WorkspaceId.make(meta === undefined ? "" : meta.tenantId)
+				const agentId =
+					input.agent_id ?? (meta === undefined || meta.agentId === "" ? "unknown" : meta.agentId)
+				const prev = input.model === undefined ? store().getModelRequest(input.request_id) : null
+				const model = input.model ?? (prev === null || prev.model === "" ? "unknown" : prev.model)
+				const nowMs = yield* readNow(Clock.currentTimeMillis)
+				const settled = yield* runner.settleModelUsage({
+					session_id: input.session_id,
+					workspace_id: workspaceId,
+					agent_id: agentId,
+					request_id: input.request_id,
+					model,
+					status: input.status,
+					input_tokens: input.input_tokens,
+					output_tokens: input.output_tokens,
+					total_tokens: input.total_tokens,
+					cost_micro_usd: input.cost_micro_usd,
+					priced: input.priced,
+					record_workspace_budgets: input.record_workspace_budgets === true,
+					now_ms: nowMs,
+				})
+				return settled
+			}),
+		)
+
 	const shape: SessionObjectShape = {
 		init: (input) =>
 			Effect.sync(() => {
@@ -1088,62 +1159,41 @@ export const makeSessionObjectController = (
 					}
 				}),
 			),
-		runnerBeginModelUsage: (input) =>
-			withInDoRunner((runner) =>
-				Effect.gen(function* () {
-					localSessionId = input.session_id
-					const snapshot = store().getSnapshot()
-					if (snapshot === null || snapshot.meta.tenantId === "") {
-						return { allowed: false as const, reason: "not_found" as const }
-					}
-					const workspaceId = input.workspace_id ?? WorkspaceId.make(snapshot.meta.tenantId)
-					return yield* runner.beginModelUsage({
-						session_id: input.session_id,
-						workspace_id: workspaceId,
-						request_id: input.request_id,
-						turn: input.turn,
-						provider: input.provider,
-						model: input.model,
-						...(input.pricing_json === undefined ? {} : { pricing_json: input.pricing_json }),
-					})
-				}),
-			),
-		runnerSettleModelUsage: (input) =>
-			withInDoRunner((runner) =>
-				Effect.gen(function* () {
-					localSessionId = input.session_id
-					const snapshot = store().getSnapshot()
-					if (snapshot === null || snapshot.meta.tenantId === "") {
-						if (input.workspace_id === undefined) {
-							return { ok: false, abortRunaway: false }
-						}
-					}
-					const meta = snapshot?.meta
-					const workspaceId =
-						input.workspace_id ?? WorkspaceId.make(meta === undefined ? "" : meta.tenantId)
-					const agentId =
-						input.agent_id ?? (meta === undefined || meta.agentId === "" ? "unknown" : meta.agentId)
-					const prev = input.model === undefined ? store().getModelRequest(input.request_id) : null
-					const model = input.model ?? (prev === null || prev.model === "" ? "unknown" : prev.model)
-					const nowMs = yield* readNow(Clock.currentTimeMillis)
-					const settled = yield* runner.settleModelUsage({
-						session_id: input.session_id,
-						workspace_id: workspaceId,
-						agent_id: agentId,
-						request_id: input.request_id,
-						model,
-						status: input.status,
-						input_tokens: input.input_tokens,
-						output_tokens: input.output_tokens,
-						total_tokens: input.total_tokens,
-						cost_micro_usd: input.cost_micro_usd,
-						priced: input.priced,
-						record_workspace_budgets: input.record_workspace_budgets === true,
-						now_ms: nowMs,
-					})
-					return settled
-				}),
-			),
+		runnerBeginModelUsage,
+		runnerSettleModelUsage,
+		beginModelUsage: (input) =>
+			Effect.gen(function* () {
+				yield* decodeUsagePricing(input.pricing_json)
+				const outcome = yield* runnerBeginModelUsage({
+					session_id: SessionId.make(input.session_id),
+					request_id: input.request_id,
+					turn: input.turn,
+					provider: input.provider,
+					model: input.model,
+					pricing_json: input.pricing_json,
+				})
+				if (outcome.allowed) {
+					return { ok: true as const }
+				}
+				return outcome.reason === "not_found" || outcome.reason === "turn_ended"
+					? { ok: false as const }
+					: { ok: false as const, stop_reason: outcome.reason }
+			}).pipe(Effect.orElseSucceed(() => ({ ok: false as const }))),
+		settleModelUsage: (input) => {
+			const inputTokens =
+				input.input_tokens + input.cache_creation_input_tokens + input.cache_read_input_tokens
+			return runnerSettleModelUsage({
+				session_id: SessionId.make(input.session_id),
+				request_id: input.request_id,
+				status: input.close_unadmitted === true ? "failed" : "settled",
+				input_tokens: inputTokens,
+				output_tokens: input.output_tokens,
+				total_tokens: inputTokens + input.output_tokens,
+				cost_micro_usd: input.cost.micro_usd ?? 0,
+				priced: input.cost.type !== "unknown",
+				record_workspace_budgets: input.usage_known,
+			}).pipe(Effect.map(({ ok }) => ({ ok })))
+		},
 	}
 
 	return {
@@ -1154,6 +1204,10 @@ export const makeSessionObjectController = (
 		},
 	}
 }
+
+const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelPricingSnapshot), {
+	onExcessProperty: "error",
+})
 
 /** Live `SessionDO` Durable Object implementation backed by SQLite, R2 spillover, in-DO runner, and tenant outbox delivery. */
 export const SessionDOLive = SessionDO.make(
@@ -1356,6 +1410,8 @@ export const SessionDOLive = SessionDO.make(
 					runnerWaitForTurnSettlement: controller.runnerWaitForTurnSettlement,
 					runnerBeginModelUsage: controller.runnerBeginModelUsage,
 					runnerSettleModelUsage: controller.runnerSettleModelUsage,
+					beginModelUsage: controller.beginModelUsage,
+					settleModelUsage: controller.settleModelUsage,
 				} satisfies SessionObjectShape & Cloudflare.DurableObjectShape
 			}),
 	),

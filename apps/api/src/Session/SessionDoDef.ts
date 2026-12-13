@@ -1,5 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { MessageImage, SessionId, TextBlock, ToolResultContent } from "@checkfu/domain/Session"
+import type { BeginUsageInput, ModelUsageCalls, SettleUsageInput } from "@checkfu/pi/usage"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
@@ -379,6 +380,14 @@ export type SessionObjectShape = {
 	readonly runnerSettleModelUsage: (
 		input: RunnerSettleModelUsageInput,
 	) => Effect.Effect<RunnerSettleModelUsageResult>
+	/** Admits a model request a harness is about to send, called by the harness directly. */
+	readonly beginModelUsage: (
+		input: BeginUsageInput,
+	) => Effect.Effect<typeof ModelUsageCalls.beginModelUsage.result.Type>
+	/** Settles a model request a harness sent, called by the harness directly. */
+	readonly settleModelUsage: (
+		input: SettleUsageInput,
+	) => Effect.Effect<typeof ModelUsageCalls.settleModelUsage.result.Type>
 }
 
 /** Durable Object binding for authoritative per-session state, events, and step journals. */

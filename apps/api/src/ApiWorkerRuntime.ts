@@ -11,10 +11,8 @@ import {
 	SkillReaderLive,
 } from "./Harness/SessionHostClient.ts"
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
-import { SessionId as DomainSessionId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook"
-import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Alchemy from "alchemy"
@@ -26,7 +24,6 @@ import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import { TRACE_SAMPLING_RATE } from "./Compatibility.ts"
 import { customDomains } from "./CustomDomain.ts"
@@ -107,10 +104,6 @@ import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
-
-const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelPricingSnapshot), {
-	onExcessProperty: "error",
-})
 
 const ArtifactStoreLive = ArtifactStoreR2.pipe(
 	Layer.provide(ArtifactObjectsLive),
@@ -536,59 +529,6 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		previewOpenApi: (request) =>
 			from("app")(previewOpenApiToolset(request).pipe(Effect.provide(services))),
 		fetch: handler.fetch,
-		beginModelUsage: (input) =>
-			fromHarness(
-				Effect.gen(function* () {
-					yield* decodeUsagePricing(input.pricing_json)
-					const client = yield* SessionClient
-					const outcome = yield* client.forSession(input.session_id).runnerBeginModelUsage({
-						session_id: DomainSessionId.make(input.session_id),
-						request_id: input.request_id,
-						turn: input.turn,
-						provider: input.provider,
-						model: input.model,
-						pricing_json: input.pricing_json,
-					})
-					if (outcome.allowed) {
-						return { ok: true as const }
-					}
-					return outcome.reason === "not_found" || outcome.reason === "turn_ended"
-						? { ok: false as const }
-						: { ok: false as const, stop_reason: outcome.reason }
-				}).pipe(
-					Effect.provide(services),
-					Effect.provideService(RuntimeContext, runtime),
-					Effect.orElseSucceed(() => ({ ok: false as const })),
-				),
-			),
-		settleModelUsage: (input) =>
-			fromHarness(
-				Effect.gen(function* () {
-					const client = yield* SessionClient
-					const inputTokens =
-						input.input_tokens + input.cache_creation_input_tokens + input.cache_read_input_tokens
-					const outputTokens = input.output_tokens
-					const totalTokens = inputTokens + outputTokens
-					const priced = input.cost.type !== "unknown"
-					const costMicroUsd = input.cost.micro_usd ?? 0
-					const outcome = yield* client.forSession(input.session_id).runnerSettleModelUsage({
-						session_id: DomainSessionId.make(input.session_id),
-						request_id: input.request_id,
-						status: input.close_unadmitted === true ? "failed" : "settled",
-						input_tokens: inputTokens,
-						output_tokens: outputTokens,
-						total_tokens: totalTokens,
-						cost_micro_usd: costMicroUsd,
-						priced,
-						record_workspace_budgets: input.usage_known,
-					})
-					return { ok: outcome.ok }
-				}).pipe(
-					Effect.provide(services),
-					Effect.provideService(RuntimeContext, runtime),
-					Effect.orElseSucceed(() => ({ ok: false as const })),
-				),
-			),
 		credentialAccess: (vaultId, credentialId) =>
 			fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
 		credentialReconnectRequired: (vaultId, credentialId, epoch, reason) =>
