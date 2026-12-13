@@ -24,7 +24,7 @@ export const extractWebAi = (workerEnv: unknown): PiWebBindings["ai"] | undefine
  * The bindings `web_fetch` and `web_search` run through. The deployment binds `AI` when an AI
  * Gateway is configured; searches go through that gateway.
  */
-export const readWebBindings = Effect.gen(function* () {
+export const readWebBindings: Effect.Effect<PiWebBindings | undefined> = Effect.gen(function* () {
 	const env = yield* Effect.serviceOption(Cloudflare.Workers.WorkerEnvironment)
 	const ai = extractWebAi(Option.getOrUndefined(env))
 	if (ai === undefined) {
