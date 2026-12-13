@@ -124,6 +124,10 @@ export const SessionHostCalls = {
 	},
 	eraseSecret: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Void },
 	sealVault: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
+	unregisterMcpProxyUpstreams: {
+		args: Schema.Tuple([Schema.String, Schema.String]),
+		result: Schema.Void,
+	},
 	readSkill: { args: Schema.Tuple([Schema.String]), result: SkillReading },
 	leaseWork: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int, Schema.Int]),

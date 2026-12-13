@@ -1,6 +1,119 @@
-import { readBoundedBodyResult } from "@checkfu/sdk/Security"
+import { canonicalJson, readBoundedBodyResult } from "@checkfu/sdk/Security"
+import type { CanonicalJsonValue } from "@checkfu/sdk/Security"
+import { hash as sha256 } from "fast-sha256"
 import { scrubValue, secretForms } from "./Scrub.ts"
 import { scrubStream } from "./ScrubStream.ts"
+
+const utf8 = new TextEncoder()
+
+const toHex = (bytes: Uint8Array): string => {
+	let out = ""
+	for (const byte of bytes) {
+		out += byte.toString(16).padStart(2, "0")
+	}
+	return out
+}
+
+const normalizeParsedJson = (value: unknown): CanonicalJsonValue => {
+	if (value === null || value === undefined) {
+		return null
+	}
+	if (typeof value === "boolean" || typeof value === "string") {
+		return value
+	}
+	if (typeof value === "number") {
+		return Number.isFinite(value) ? value : null
+	}
+	if (Array.isArray(value)) {
+		return value.map((item) => normalizeParsedJson(item))
+	}
+	if (typeof value === "object") {
+		const record: Record<string, CanonicalJsonValue> = {}
+		for (const [key, entry] of Object.entries(value)) {
+			if (entry !== undefined) {
+				Object.defineProperty(record, key, {
+					value: normalizeParsedJson(entry),
+					enumerable: true,
+					configurable: true,
+					writable: true,
+				})
+			}
+		}
+		return record
+	}
+	return null
+}
+
+const normalizeCanonicalJsonValue = (value: unknown): CanonicalJsonValue => {
+	if (value === null || value === undefined) {
+		return null
+	}
+	const serialized = JSON.stringify(value)
+	if (serialized === undefined) {
+		return null
+	}
+	const parsed: unknown = JSON.parse(serialized)
+	return normalizeParsedJson(parsed)
+}
+
+export const MCP_APPROVAL_DIGEST_PATTERN = /^[0-9a-f]{64}$/u
+
+export interface McpToolApprovalRequest {
+	readonly serverName: string
+	readonly toolName: string
+	readonly callId: string
+	readonly argsDigest: string
+	readonly callKey: string
+}
+
+/**
+ * Computes a deterministic SHA-256 hex digest over canonical sorted-keys JSON of
+ * `{ serverName, toolName, arguments }` so approvals cannot be replayed across different arguments.
+ */
+export const mcpToolCallArgumentsDigest = (
+	serverName: string,
+	toolName: string,
+	args?: unknown,
+): string => {
+	const canonical = canonicalJson({
+		serverName,
+		toolName,
+		arguments: normalizeCanonicalJsonValue(args),
+	})
+	return toHex(sha256(utf8.encode(canonical)))
+}
+
+/**
+ * Builds the bound approval key combining a JSON-RPC call identifier and its canonical
+ * `{ serverName, toolName, arguments }` digest.
+ */
+export const mcpBoundToolCallKey = (callId: string, argsDigest: string): string =>
+	`call:${callId}:${argsDigest}`
+
+/**
+ * Derives the approval identity and canonical arguments digest for a single MCP `tools/call`.
+ */
+export const buildMcpToolApprovalRequest = (
+	serverName: string,
+	toolName: string,
+	rpcId: unknown,
+	args?: unknown,
+): McpToolApprovalRequest => {
+	const callId =
+		typeof rpcId === "string" && rpcId.length > 0
+			? rpcId
+			: typeof rpcId === "number" && Number.isFinite(rpcId)
+				? String(rpcId)
+				: `${serverName}:${toolName}`
+	const argsDigest = mcpToolCallArgumentsDigest(serverName, toolName, args)
+	return {
+		serverName,
+		toolName,
+		callId,
+		argsDigest,
+		callKey: mcpBoundToolCallKey(callId, argsDigest),
+	}
+}
 
 export type McpToolPolicy = "always_allow" | "always_ask" | "never"
 
@@ -38,7 +151,11 @@ export interface McpProxyPorts {
 		serverName: string,
 		toolName: string,
 		callKey: string,
+		details: McpToolApprovalRequest,
 	) => Promise<boolean>
+	readonly authorizeToolCalls?: (
+		calls: ReadonlyArray<McpToolApprovalRequest>,
+	) => Promise<McpToolApprovalRequest | null>
 	readonly signCallerJwt?: (claims: {
 		readonly tenantId: string
 		readonly sessionId: string
@@ -57,10 +174,15 @@ const SSE_DECODE_SLICE_BYTES = 64 * 1024
 
 const isHighSurrogate = (code: number): boolean => code >= 0xd8_00 && code <= 0xdb_ff
 
+interface JsonRpcParams {
+	readonly name?: unknown
+	readonly arguments?: unknown
+}
+
 interface JsonRpcBody {
-	readonly method?: string
+	readonly method?: unknown
 	readonly id?: unknown
-	readonly params?: { readonly name?: string }
+	readonly params?: unknown
 }
 
 const STRIPPED_REQUEST_HEADERS = [
@@ -78,6 +200,9 @@ const STRIPPED_REQUEST_HEADERS = [
 ] as const
 
 const isJsonRpcRecord = (value: unknown): value is JsonRpcBody =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+
+const isJsonRpcParams = (value: unknown): value is JsonRpcParams =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
 
 const parseJsonRpcMessages = (text: string): ReadonlyArray<JsonRpcBody> => {
@@ -320,11 +445,20 @@ export const makeMcpProxy = (
 			}
 		}
 		const messages = bodyText.length > 0 ? parseJsonRpcMessages(bodyText) : []
-		const firstId = messages[0]?.id ?? null
+		const firstMessage = messages[0]
+		const firstId =
+			firstMessage !== undefined && Object.hasOwn(firstMessage, "id") ? firstMessage.id : null
+
+		const askCalls: Array<{
+			readonly rpcId: unknown
+			readonly request: McpToolApprovalRequest
+		}> = []
 
 		for (const rpc of messages) {
 			if (rpc.method === "tools/call") {
-				const toolName = typeof rpc.params?.name === "string" ? rpc.params.name : ""
+				const params = isJsonRpcParams(rpc.params) ? rpc.params : null
+				const toolName = params !== null && typeof params.name === "string" ? params.name : ""
+				const rpcId = Object.hasOwn(rpc, "id") ? rpc.id : null
 				const policy =
 					(upstream.policyByTool !== undefined && Object.hasOwn(upstream.policyByTool, toolName)
 						? upstream.policyByTool[toolName]
@@ -333,29 +467,66 @@ export const makeMcpProxy = (
 					return new Response(
 						JSON.stringify({
 							jsonrpc: "2.0",
-							id: rpc.id ?? null,
+							id: rpcId,
 							error: { code: -32_003, message: `Tool "${toolName}" is disabled by policy.` },
 						}),
 						{ status: 403, headers: { "content-type": "application/json" } },
 					)
 				}
 				if (policy === "always_ask") {
-					const callKey = String(rpc.id ?? `${serverName}:${toolName}`)
-					const approved = (await ports.isToolApproved?.(serverName, toolName, callKey)) ?? false
+					const toolArgs =
+						params !== null && Object.hasOwn(params, "arguments") ? params.arguments : null
+					askCalls.push({
+						rpcId,
+						request: buildMcpToolApprovalRequest(serverName, toolName, rpcId, toolArgs),
+					})
+				}
+			}
+		}
+
+		const approvalRequiredResponse = (
+			rpcId: unknown,
+			approvalRequest: McpToolApprovalRequest,
+		): Response =>
+			new Response(
+				JSON.stringify({
+					jsonrpc: "2.0",
+					id: rpcId,
+					error: {
+						code: -32_002,
+						message: `Tool "${approvalRequest.toolName}" requires explicit approval before execution.`,
+						data: {
+							serverName: approvalRequest.serverName,
+							toolName: approvalRequest.toolName,
+							callKey: approvalRequest.callId,
+							argumentsDigest: approvalRequest.argsDigest,
+						},
+					},
+				}),
+				{ status: 409, headers: { "content-type": "application/json" } },
+			)
+
+		if (askCalls.length > 0) {
+			if (ports.authorizeToolCalls !== undefined) {
+				const denied = await ports.authorizeToolCalls(askCalls.map((entry) => entry.request))
+				if (denied !== null) {
+					const matching = askCalls.find((entry) => entry.request === denied) ?? askCalls[0]
+					return approvalRequiredResponse(matching?.rpcId ?? null, denied)
+				}
+			} else if (ports.isToolApproved !== undefined) {
+				for (const entry of askCalls) {
+					const approved = await ports.isToolApproved(
+						entry.request.serverName,
+						entry.request.toolName,
+						entry.request.callKey,
+						entry.request,
+					)
 					if (!approved) {
-						return new Response(
-							JSON.stringify({
-								jsonrpc: "2.0",
-								id: rpc.id ?? null,
-								error: {
-									code: -32_002,
-									message: `Tool "${toolName}" requires explicit approval before execution.`,
-								},
-							}),
-							{ status: 409, headers: { "content-type": "application/json" } },
-						)
+						return approvalRequiredResponse(entry.rpcId, entry.request)
 					}
 				}
+			} else if (askCalls[0] !== undefined) {
+				return approvalRequiredResponse(askCalls[0].rpcId, askCalls[0].request)
 			}
 		}
 
