@@ -1,3 +1,4 @@
+import { createRequire } from "node:module"
 import { describe, expect, it } from "vitest"
 import { browserExtension } from "../src/Pi/PiBrowser.ts"
 import {
@@ -22,6 +23,13 @@ const toolset = (rest: Omit<BrowserToolsetConfig, "type"> = {}): BrowserToolsetC
 })
 
 describe("browser toolset", () => {
+	it("has the package the browser module loads when a session opens its browser", () => {
+		// agents/browser imports it but lists it as an optional peer, so nothing else installs it;
+		// without it a deployed session's browser fails to load.
+		const agents = createRequire(import.meta.url).resolve("agents")
+		expect(() => createRequire(agents).resolve("@cloudflare/codemode")).not.toThrow()
+	})
+
 	it("is off unless the agent declares it", () => {
 		expect(browserToolsetOf([{ type: "agent_toolset" }])).toBeUndefined()
 		expect(enabledBrowserTools(undefined)).toEqual([])
