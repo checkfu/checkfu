@@ -35,6 +35,7 @@ const expected = {
 	machineCredentials: ["harness", []],
 	newWorkPaused: ["harness", false],
 	workspaceStorage: ["harness", "refs/heads/main"],
+	recordWorkspaceCommit: ["harness", undefined],
 	memoryList: ["harness", []],
 	memoryStat: ["harness", null],
 	memoryRead: ["harness", null],

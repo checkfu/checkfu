@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { MAX_PARALLEL_CHILDREN } from "../src/Session/SessionState.ts"
-import { MAX_INLINE_TOOL_RESULT_BYTES, makeSessionStore } from "../src/Session/SessionStore.ts"
+import {
+	MAX_INLINE_TOOL_RESULT_BYTES,
+	WORKSPACE_COMMIT_STEP,
+	makeSessionStore,
+} from "../src/Session/SessionStore.ts"
 import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
 import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
@@ -31,6 +35,38 @@ describe("SessionDO SQLite store", () => {
 				model: "openrouter/test",
 			})
 			expect(second.meta.sessionId).toBe(first.meta.sessionId)
+		} finally {
+			close()
+		}
+	})
+
+	it("records workspace commits for forks without counting them as the turn's steps", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeSessionStore(sql)
+			store.initSession({
+				sessionId: "sess_saved",
+				tenantId: "t_1",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openrouter/test",
+				maxSteps: 1,
+			})
+			store.applyAction({ type: "start_turn", runId: "run_1" })
+			await store.appendEvent({ eventId: "evt_1", turn: 1, type: "agent.message", payload: {} })
+			for (const commitId of ["commit_turn_1", "commit_turn_1_later"]) {
+				await store.recordStep({
+					runId: "",
+					turn: 1,
+					kind: WORKSPACE_COMMIT_STEP,
+					commitId,
+					payload: {},
+				})
+			}
+			expect(store.getState()).toMatchObject({ status: "running", stepsInTurn: 0 })
+			expect(store.exportForkSnapshot(1).commitIdAtSeq).toBe("commit_turn_1_later")
 		} finally {
 			close()
 		}

@@ -262,8 +262,8 @@ const MACHINE = "machine"
 const SETUP = "machine-setup"
 const SAVE_STATE = "machine-save"
 const SLEEP_FAILURES = "machine-sleep-failures"
-// The commit the workspace agent last saved: once there is one, the machine starts from it.
-const AGENT_COMMIT = "machine-agent-commit"
+/** The commit the workspace agent last saved: once there is one, the machine starts from it. */
+export const AGENT_COMMIT = "machine-agent-commit"
 const SLEEP_SAVE_ATTEMPTS = 4
 const SLEEP_RETRY_MS = 60_000
 

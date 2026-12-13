@@ -59,6 +59,8 @@ export const WorkspaceStorageTarget = Schema.Struct({
 	tenantId: Schema.String,
 	lineageId: Schema.String,
 	refName: Schema.String,
+	/** The commit a forked session's workspace starts from, or null. */
+	headCommitId: Schema.NullOr(Schema.String),
 })
 
 /** Platform-resolved storage ownership scope bound to a single `SessionWorkspace` instance. */

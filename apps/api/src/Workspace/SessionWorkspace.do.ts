@@ -71,7 +71,7 @@ import type { WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
 import { machineSetupOf, runSetup } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import { buildLayer, layerBuildKey, layerStoreOf, provisionFromLayer } from "./EnvironmentLayers.ts"
-import { makeWorkspaceMachine } from "./WorkspaceMachine.ts"
+import { AGENT_COMMIT, makeWorkspaceMachine } from "./WorkspaceMachine.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
 import type {
@@ -100,6 +100,7 @@ import type {
 	WorkspaceStorageConfig,
 	WorkspaceStorageRepoPort,
 	WorkspaceStorageScope,
+	WorkspaceStorageTarget,
 } from "./WorkspaceStorageProxy.ts"
 import {
 	ARTIFACT_TOOL,
@@ -232,9 +233,11 @@ export const clearPersistedMountState = (kv: WorkspaceKvStore): void => {
  * session commits, initializes that lineage, and stores the scope unless the workspace was discarded
  * meanwhile. Returns whether a scope is bound.
  */
+const RECORDED_COMMIT = "workspace-recorded-commit"
+
 export const bindWorkspaceStorage = async (input: {
 	readonly kv: Pick<WorkspaceKvStore, "get" | "put">
-	readonly target: () => Promise<WorkspaceStorageConfig>
+	readonly target: () => Promise<typeof WorkspaceStorageTarget.Type>
 	readonly initLineage: (tenantId: string, lineageId: string) => Promise<void>
 }): Promise<boolean> => {
 	if (input.kv.get(DISCARDED) === true) {
@@ -248,7 +251,15 @@ export const bindWorkspaceStorage = async (input: {
 	if (input.kv.get(DISCARDED) === true) {
 		return false
 	}
-	input.kv.put(STORAGE_SCOPE, target)
+	input.kv.put(STORAGE_SCOPE, {
+		tenantId: target.tenantId,
+		lineageId: target.lineageId,
+		refName: target.refName,
+	} satisfies WorkspaceStorageConfig)
+	// A fork's ref already holds the commit its parent had saved; its machine starts from there.
+	if (target.headCommitId !== null) {
+		input.kv.put(AGENT_COMMIT, target.headCommitId)
+	}
 	return true
 }
 
@@ -851,6 +862,15 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									runObject(Effect.asVoid(repoStubs(lineageId).init(tenantId, lineageId))),
 							})
 						: Promise.resolve(false)
+				// The commit that saved the workspace by a turn's end is the session's state at that turn.
+				const recordCommit = async (turn: number, signal: AbortSignal): Promise<void> => {
+					const commitId = storage.kv.get<string>(AGENT_COMMIT)
+					if (commitId === undefined || storage.kv.get<string>(RECORDED_COMMIT) === commitId) {
+						return
+					}
+					await call(api.recordWorkspaceCommit(sessionId, turn, commitId), { signal })
+					storage.kv.put(RECORDED_COMMIT, commitId)
+				}
 				const workspaceFetch = createWorkspaceFetch({
 					sessionId,
 					egress,
@@ -1234,6 +1254,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 												}
 											})
 											await machine.checkpoint(bounded.signal)
+											await recordCommit(token.turn, bounded.signal)
 										} catch (error: unknown) {
 											if (!bounded.signal.aborted) {
 												throw error
