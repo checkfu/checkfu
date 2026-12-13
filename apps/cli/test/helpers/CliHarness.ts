@@ -6,6 +6,7 @@ import {
 	CredentialSecretsLive,
 	makeConnectionExecutorLayer,
 } from "@checkfu/api/Connection/CredentialCustody"
+import { CustodyRewrapper } from "@checkfu/api/Connection/CustodyRewrapper"
 import { ProviderCredentialRegistry } from "@checkfu/api/Connection/ProviderCredentialRegistry"
 import {
 	VaultCustodySettler,
@@ -91,6 +92,11 @@ const TEST_RUNTIME = {
 }
 const TestRuntimeContext = Layer.succeed(RuntimeContext, TEST_RUNTIME)
 
+// These clients never reach the root-only rewrap sweep.
+const noCustodyRewraps = Layer.succeed(CustodyRewrapper, {
+	vault: () => Effect.die(new Error("No custody rewrap runs in this harness.")),
+	session: () => Effect.die(new Error("No custody rewrap runs in this harness.")),
+})
 export const TEST_API_KEY = "ck_cli_test_secret"
 
 const notFoundError = (method: string, filePath: string) =>
@@ -407,6 +413,7 @@ export const makeTestServer = (
 			Layer.provideMerge(fileStore.layer),
 			Layer.provideMerge(skillReaderLayer),
 			Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, providerCredentials)),
+			Layer.provideMerge(noCustodyRewraps),
 			Layer.provide(
 				Layer.effectDiscard(
 					Effect.addFinalizer(() =>
