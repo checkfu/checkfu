@@ -399,6 +399,12 @@ it.skipIf(!required && !chrome).for([
 								if (scheduled) {
 									await click("On a schedule")
 									await fill("Schedule", "0 9 * * 1-5")
+									await until(
+										() =>
+											evaluate<boolean>(`document.querySelector('section[aria-label="Next scheduled times"] time') !== null &&
+												[...document.querySelectorAll("button")].some(button => button.textContent.trim() === "Create automation" && !button.disabled)`),
+										"the checked draft with its schedule preview",
+									)
 									expect(
 										await evaluate<number>(
 											'fetch("/auth/sign-out",{method:"POST"}).then(reply => reply.status)',
