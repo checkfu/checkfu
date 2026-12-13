@@ -9,7 +9,12 @@ import type { DurableObjectSqlLike, SqlRow } from "./SqlStorage.ts"
 export const TURN_TELEMETRY_URL_ENV = "CHECKFU_TURN_TELEMETRY_URL"
 
 /** Durable Object names reported in SQLite row-budget telemetry. */
-export type TelemetryObjectName = "SessionDO" | "PiSession" | "TenantDO"
+export type TelemetryObjectName =
+	| "SessionDO"
+	| "PiSession"
+	| "TenantDO"
+	| "AutomationDO"
+	| "AutomationRunDO"
 
 /** Structured telemetry event posted to the local `workerd` test collector. */
 export type TurnTelemetryEvent =

@@ -187,6 +187,11 @@ jobs:
             timeout: 16
           - name: automation-workflow-restarts
             group: workflow-restarts
+          # One ten-minute wait that only the run's own alarms may finish.
+          - name: automation-long-delay
+            group: workflow-long-delay
+            timeout: 24
+            jobTimeout: 40
           - name: provider-turns
             group: provider-turns
             mode: --full

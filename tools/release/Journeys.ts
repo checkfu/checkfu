@@ -63,6 +63,7 @@ const workerdGroups = {
 		"WorkflowModel",
 	]),
 	"workflow-restarts": workerd("acceptance", ["AutomationWorkflowRestarts"]),
+	"workflow-long-delay": workerd("acceptance", ["AutomationLongDelay"]),
 	sandboxes: workerd("acceptance", [
 		"Sandboxes",
 		"PlatformSandboxes",

@@ -11,7 +11,7 @@ import { piSessionHelpers } from "./PiSessionStack.ts"
 import { makeScriptedOpenAIHandler } from "./ScriptedOpenAIHandler.ts"
 import { startTurnTelemetryCollector } from "./TurnTelemetryCollector.ts"
 import type {
-	TelemetryObjectKey,
+	TurnObjectKey,
 	TurnTelemetryCollector,
 	TurnTelemetrySnapshot,
 } from "./TurnTelemetryCollector.ts"
@@ -61,7 +61,7 @@ type SseEventPayload = typeof SseEventPayloadSchema.Type
 const decodeSseEventPayload = Schema.decodeUnknownSync(Schema.fromJsonString(SseEventPayloadSchema))
 
 const BUDGET_FILE_PATH = join(import.meta.dirname, "turn-budget.json")
-const TRACKED_OBJECTS: ReadonlyArray<TelemetryObjectKey> = ["SessionDO", "PiSession", "TenantDO"]
+const TRACKED_OBJECTS: ReadonlyArray<TurnObjectKey> = ["SessionDO", "PiSession", "TenantDO"]
 
 // Allow a small integer tolerance (+10% or +4) only for async background ticks / timer jitter,
 // while strictly locking exact call counts and row budgets against structural regressions.
