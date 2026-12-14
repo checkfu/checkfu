@@ -3391,17 +3391,9 @@ export const UsageGroupBy = Schema.Literals(["agent", "model", "session"])
 export type UsageGroupBy = typeof UsageGroupBy.Type
 
 export const UsageGroup = Schema.Struct({
-	key: Schema.NullOr(Schema.String).annotate({
-		description:
-			"The agent ID, model or session ID the totals belong to; null for requests that have none, such as the agent of an automation run's request.",
-	}),
-	requests: NonNegativeInt,
-	input_tokens: NonNegativeInt,
-	output_tokens: NonNegativeInt,
-	total_tokens: NonNegativeInt,
-	cost_micro_usd: NonNegativeInt,
+	key: Schema.NullOr(Schema.String),
+	...UsageTotals.fields,
 })
-export type UsageGroup = typeof UsageGroup.Type
 
 export const ListUsageResponse = Schema.Struct({
 	workspace_id: WorkspaceId,
@@ -3409,7 +3401,7 @@ export const ListUsageResponse = Schema.Struct({
 	groups: Schema.optionalKey(
 		Schema.Array(UsageGroup).annotate({
 			description:
-				"Totals per group_by value, highest cost first, at most 100. Present only when group_by is set.",
+				"Totals per group_by value, highest cost first, at most 100. Present only when group_by is set. A null key holds requests that have no such resource.",
 		}),
 	),
 	data: Schema.Array(UsageEntry),

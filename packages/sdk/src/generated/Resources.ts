@@ -9292,9 +9292,9 @@ export class EffectUsageResource {
 							...(params?.["automation_id"] === undefined
 								? {}
 								: { automation_id: params["automation_id"] }),
-							...(params?.["group_by"] === undefined ? {} : { group_by: params["group_by"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["group_by"] === undefined ? {} : { group_by: params["group_by"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),

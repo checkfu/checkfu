@@ -9526,14 +9526,6 @@ const usageListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
-			propName: "groupBy",
-			flagName: "group-by",
-			wireName: "group_by",
-			location: "query",
-			kind: "literals",
-			required: false,
-		},
-		{
 			propName: "limit",
 			flagName: "limit",
 			wireName: "limit",
@@ -9547,6 +9539,14 @@ const usageListCommandSpec: GeneratedOperationDescriptor = {
 			wireName: "page",
 			location: "query",
 			kind: "string",
+			required: false,
+		},
+		{
+			propName: "groupBy",
+			flagName: "group-by",
+			wireName: "group_by",
+			location: "query",
+			kind: "literals",
 			required: false,
 		},
 	],
@@ -9572,15 +9572,15 @@ const usageListCommand = CommandMake(
 			FlagWithDescription("Filter to one automation ID."),
 			FlagOptional,
 		),
-		groupBy: FlagLiterals("group-by", ["agent", "model", "session"]).pipe(
-			FlagWithDescription('Also return totals per "agent", "model" or "session".'),
-			FlagOptional,
-		),
 		limit: FlagString("limit").pipe(
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
 			FlagOptional,
 		),
 		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		groupBy: FlagLiterals("group-by", ["agent", "model", "session"]).pipe(
+			FlagWithDescription('Also return totals per "agent", "model" or "session".'),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(usageListCommandSpec, flags),
 ).pipe(

@@ -8998,13 +8998,13 @@ const Usage = HttpApiGroup.make("usage")
 		HttpApiEndpoint.get("list", "/v1/usage", {
 			query: {
 				...usageRangeQuery,
+				limit: Schema.optionalKey(ListLimitFromString),
+				page: Schema.optionalKey(Schema.String),
 				group_by: Schema.optionalKey(
 					UsageGroupBy.annotate({
 						description: 'Also return totals per "agent", "model" or "session".',
 					}),
 				),
-				limit: Schema.optionalKey(ListLimitFromString),
-				page: Schema.optionalKey(Schema.String),
 			},
 			success: ListUsageResponse,
 			error: [...HandlerErrors, ERRORS[403]],

@@ -440,7 +440,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		"GET",
 		"/v1/usage",
 		0,
-		["from", "to", "agent_id", "session_id", "automation_id", "group_by", "limit", "page"],
+		["from", "to", "agent_id", "session_id", "automation_id", "limit", "page", "group_by"],
 	],
 	[
 		"usage.series",
@@ -3835,9 +3835,9 @@ export class UsageResource {
 					"agent_id",
 					"session_id",
 					"automation_id",
-					"group_by",
 					"limit",
 					"page",
+					"group_by",
 				],
 			},
 			{ query: params },
@@ -12255,9 +12255,9 @@ export interface PromiseOperationTypes {
 			readonly agent_id?: string | undefined
 			readonly session_id?: string | undefined
 			readonly automation_id?: string | undefined
-			readonly group_by?: "agent" | "model" | "session" | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
+			readonly group_by?: "agent" | "model" | "session" | undefined
 		}
 		readonly body: never
 		readonly result: {
