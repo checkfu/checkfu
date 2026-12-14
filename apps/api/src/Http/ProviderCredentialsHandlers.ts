@@ -18,6 +18,7 @@ import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegi
 import type { StoredProviderDefinition } from "../Connection/ProviderCredentialRegistry.ts"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
+import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { canonicalJsonDigest, idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
@@ -162,7 +163,16 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 						if (credential === "key_refused") {
 							return yield* keyRefused
 						}
-						return credential ?? (yield* reusedKey)
+						if (credential === null) {
+							return yield* reusedKey
+						}
+						yield* appendWorkspaceAudit({
+							workspace_id: workspaceId,
+							action: "provider_credential.created",
+							resource_id: id,
+							detail: { provider: payload.provider },
+						})
+						return credential
 					}),
 				)
 				.handle("list", ({ query }) =>
@@ -202,6 +212,12 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 							workspaceId,
 						)
 						if (result.status === "updated") {
+							yield* appendWorkspaceAudit({
+								workspace_id: workspaceId,
+								action: "provider_credential.updated",
+								resource_id: params.credential_id,
+								detail: { key_replaced: payload.key !== undefined },
+							})
 							return result.credential
 						}
 						if (result.status === "key_refused") {
@@ -219,6 +235,11 @@ export const ProviderCredentialsLive = HttpApiBuilder.group(
 						if (!(yield* services.deleteProviderCredential(params.credential_id, workspaceId))) {
 							return yield* notFound(params.credential_id)
 						}
+						yield* appendWorkspaceAudit({
+							workspace_id: workspaceId,
+							action: "provider_credential.deleted",
+							resource_id: params.credential_id,
+						})
 						return { id: params.credential_id, type: "provider_credential_deleted" as const }
 					}),
 				)
