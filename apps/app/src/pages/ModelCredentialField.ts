@@ -1,17 +1,14 @@
-import type { ProviderCredentialId, ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
+import type { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { Button, Field, Select } from "@checkfu/ui/controls"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { credentialLabels, isProviderCredentialId } from "../model-provider-credentials.ts"
+import type { CredentialChoice } from "../model-provider-credentials.ts"
 
 interface ModelCredentialFieldOptions<Message> {
 	readonly id: string
 	readonly selected: string
-	readonly keys: ReadonlyArray<{
-		readonly id: string
-		readonly display_name: string
-		readonly provider: ProviderCredentialProvider
-	}>
+	readonly keys: ReadonlyArray<CredentialChoice>
 	readonly waiting: boolean
 	readonly description: string
 	readonly change: (id: ProviderCredentialId | null) => Message

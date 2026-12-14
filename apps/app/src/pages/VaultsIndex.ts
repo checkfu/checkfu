@@ -11,15 +11,20 @@ import { AgentCredentials, ListModels } from "../effect-ui/AgentData.ts"
 import { catalogQueries } from "../effect-ui/catalog-queries.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import {
+	Credential,
 	credentialLabels,
 	isProvider,
 	listProviderCredentials,
 	Provider,
-	providerName,
 	deleteProviderCredential,
 } from "../model-provider-credentials.ts"
 import { Catalog } from "./Catalog.ts"
-import { ProviderCredentialForm } from "./ProviderCredentialForm.ts"
+
+const CredentialForm = Component.lazy("ProviderCredentialForm", () =>
+	import("./ProviderCredentialForm.ts").then(
+		({ ProviderCredentialForm }) => ProviderCredentialForm,
+	),
+)
 
 const styles = stylex.create({
 	root: { display: "contents" },
@@ -41,12 +46,6 @@ const styles = stylex.create({
 	},
 	confirmText: { marginBlockEnd: space.md },
 	actions: { display: "flex", gap: space.md },
-})
-
-const Credential = Schema.Struct({
-	id: Schema.String,
-	provider: Provider,
-	display_name: Schema.String,
 })
 
 class ListCredentials extends Query.Service<ListCredentials>()(
@@ -219,7 +218,7 @@ export const ProviderCredentialsPanel = Html.component({
 								h.p
 									.attrs({ id: "revoke-provider-description", ...sx(styles.confirmText) })
 									.children(
-										`Revoke ${target.display_name} for ${providerName(target.provider)}? Credential ID ${target.id}. Every Agent version that uses it, including those pinned by existing Sessions, will lose access.`,
+										`Revoke ${target.display_name} for ${target.provider_label}? Credential ID ${target.id}. Every Agent version that uses it, including those pinned by existing Sessions, will lose access.`,
 									),
 								!inventoryReady
 									? h.p
@@ -247,9 +246,15 @@ export const ProviderCredentialsPanel = Html.component({
 										.children("Cancel"),
 								),
 							]).attrs({ role: "group", "aria-labelledby": "revoke-provider-description" }),
-					ProviderCredentialForm(h, {
+					CredentialForm(h, {
 						props: h.props,
 						onEmit: { Saved: () => Message.ClickedRefresh(), Canceled: () => undefined },
+						fallback: (result) =>
+							result._tag === "Failure"
+								? Callout(h, "error", ["Could not load the credential form."])
+								: h.p
+										.attrs({ role: "status", ...sx(ui.hint) })
+										.children("Loading credential form…"),
 					}),
 				)
 		},

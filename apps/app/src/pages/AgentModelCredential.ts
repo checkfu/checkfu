@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
-import { Provider } from "../model-provider-credentials.ts"
+import { Credential } from "../model-provider-credentials.ts"
 import { ModelCredentialField } from "./ModelCredentialField.ts"
 import { addProviderKey } from "./ProviderKeySetup.ts"
 
@@ -17,9 +17,7 @@ export const AgentModelCredential = Html.component({
 	name: "AgentModelCredential",
 	props: Schema.Struct({
 		selected: Schema.String,
-		keys: Schema.Array(
-			Schema.Struct({ id: Schema.String, display_name: Schema.String, provider: Provider }),
-		),
+		keys: Schema.Array(Credential),
 		waiting: Schema.Boolean,
 		loadFailed: Schema.Boolean,
 		restoreFocus: Schema.Boolean,
