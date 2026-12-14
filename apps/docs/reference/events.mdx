@@ -201,7 +201,7 @@ The `session.status_idle` event includes `stop_details`. It is null when Checkfu
 | `409`                           | Sending `user.interrupt` with no running turn, answering a call that is not waiting, or writing to an archived/terminated Session. |
 | `409` `idempotency_key_reused`  | Same `Idempotency-Key` sent with a different batch.                                                                                |
 
-To retry safely, give each event an `id` (up to 128 characters) or pass an `Idempotency-Key`; resending returns the original receipts. If a later event in a batch fails (`index > 0`), the error body includes `accepted` (receipts for earlier events) and `failed_index`. If the server could not confirm whether an event was recorded, you get `unconfirmed_index` (including `0`, plus `accepted` when earlier events succeeded); resend with the same IDs.
+To retry safely, give each event an `id` (up to 128 characters) or pass an `Idempotency-Key`; resending within 24 hours returns the original receipts. If a later event in a batch fails (`index > 0`), the error body includes `accepted` (receipts for earlier events) and `failed_index`. If the server could not confirm whether an event was recorded, you get `unconfirmed_index` (including `0`, plus `accepted` when earlier events succeeded); resend with the same IDs.
 
 User messages preserve the order and boundaries of their content blocks in receipts, history, and streams. Keep the same blocks when you retry a message with the same ID or key.
 
