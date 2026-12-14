@@ -1,3 +1,4 @@
+import { filesDelete } from "@checkfu/sdk/fetch"
 import { MAX_FILE_NAME_LENGTH } from "@checkfu/sdk/Limits"
 import { DataTable, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
@@ -168,7 +169,7 @@ class DeleteSavedFile extends Command.Service<DeleteSavedFile>()("dashboard/Dele
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const receipt = await apiRequest("files.delete", { path: { file_id: id }, signal })
+				const receipt = await apiRequest(filesDelete, { path: { file_id: id }, signal })
 				if (receipt.id !== id) {
 					throw new Error("The delete response identified a different File.")
 				}

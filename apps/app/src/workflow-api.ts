@@ -1,3 +1,13 @@
+import {
+	automationRunsCancel,
+	automationRunsDelivery,
+	automationRunsResolveApproval,
+	automationRunsRetrieve,
+	automationsResetState,
+	automationsRetrieveState,
+	automationsTest,
+	automationsTestTools,
+} from "@checkfu/sdk/fetch"
 import type { FetchInput } from "@checkfu/sdk/fetch"
 import { ApiError, apiRequest, withSignal } from "./api.ts"
 
@@ -16,7 +26,7 @@ const resolveApproval = async (
 		...(branchId === undefined ? {} : { branch_id: branchId }),
 	}
 	const submit = (signal?: AbortSignal) =>
-		apiRequest("automationRuns.resolveApproval", { path, body, ...withSignal(signal) })
+		apiRequest(automationRunsResolveApproval, { path, body, ...withSignal(signal) })
 	try {
 		await submit()
 	} catch (error) {
@@ -33,7 +43,7 @@ const resolveApproval = async (
 				})
 			}
 			try {
-				const run = await apiRequest("automationRuns.retrieve", {
+				const run = await apiRequest(automationRunsRetrieve, {
 					path,
 					...(branchId === undefined ? {} : { query: { branch_id: branchId } }),
 					signal,
@@ -70,7 +80,7 @@ const resolveApproval = async (
 }
 
 const cancelRun = (automation_run_id: string, node?: string, visit?: number) =>
-	apiRequest("automationRuns.cancel", { path: { automation_run_id }, query: { node, visit } })
+	apiRequest(automationRunsCancel, { path: { automation_run_id }, query: { node, visit } })
 
 const answerWait = async (
 	runId: string,
@@ -90,15 +100,15 @@ const answerWait = async (
 
 export const workflowApi = {
 	state: (automation_id: string, signal?: AbortSignal) =>
-		apiRequest("automations.retrieveState", { path: { automation_id }, ...withSignal(signal) }),
+		apiRequest(automationsRetrieveState, { path: { automation_id }, ...withSignal(signal) }),
 	resetState: (automation_id: string, signal?: AbortSignal) =>
-		apiRequest("automations.resetState", { path: { automation_id }, ...withSignal(signal) }),
+		apiRequest(automationsResetState, { path: { automation_id }, ...withSignal(signal) }),
 	test: (body: FetchInput<"automations.test">["body"], signal?: AbortSignal) =>
-		apiRequest("automations.test", { body, ...withSignal(signal) }),
+		apiRequest(automationsTest, { body, ...withSignal(signal) }),
 	testTools: (body: FetchInput<"automations.testTools">["body"], signal?: AbortSignal) =>
-		apiRequest("automations.testTools", { body, ...withSignal(signal) }),
+		apiRequest(automationsTestTools, { body, ...withSignal(signal) }),
 	delivery: (automation_run_id: string, signal?: AbortSignal) =>
-		apiRequest("automationRuns.delivery", { path: { automation_run_id }, ...withSignal(signal) }),
+		apiRequest(automationRunsDelivery, { path: { automation_run_id }, ...withSignal(signal) }),
 	resolveApproval,
 	cancelRun,
 	answerWait,

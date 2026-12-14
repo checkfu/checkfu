@@ -4,11 +4,15 @@ import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { MAX_EVENTS_BODY_BYTES } from "./Limits.ts"
-import { SDK_FETCH_ROUTES, SdkFetchFlags } from "./generated/FetchBindings.ts"
+import { SdkFetchFlags } from "./generated/FetchBindings.ts"
+import type { SdkFetchRoute } from "./generated/FetchBindings.ts"
 import type { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
 import type { CheckfuOperations } from "./generated/Resources.ts"
 import { isPathParameterValue, isSinglePathSegment, pathParameterMessage } from "./PathSegment.ts"
 import type { JsonBodyOf, JsonResultOf, PathOf, QueryOf } from "./Runtime.ts"
+
+export type { SdkFetchRoute } from "./generated/FetchBindings.ts"
+export * from "./generated/FetchRoutes.ts"
 
 type Binding = (typeof SDK_OPERATION_BINDINGS)[number]
 type BindingOf<Op extends OperationId> = Extract<Binding, { readonly operationId: Op }>
@@ -78,7 +82,7 @@ export type UrlInputArgs<Op extends OperationId> =
 	IsUnion<Op> extends true ? [input: never] : OptionalWhenEmpty<UrlInput<Op>>
 
 export type FetchClient = <Op extends JsonOperationId>(
-	operationId: Op,
+	route: SdkFetchRoute<Op>,
 	...input: FetchInputArgs<Op>
 ) => Promise<FetchResult<Op>>
 
@@ -163,34 +167,19 @@ const indexOr = (value: unknown): number | undefined =>
 const listOr = (value: unknown): ReadonlyArray<unknown> | undefined =>
 	Array.isArray(value) ? value : undefined
 
-const bindings = new Map(
-	SDK_FETCH_ROUTES.map(
-		([operationId, httpMethod, path, flags, queryParams = [], requiredQueryParams = []]) =>
-			[
-				operationId,
-				{
-					operationId,
-					httpMethod,
-					path,
-					stream: Boolean(flags & SdkFetchFlags.stream),
-					supportsIdempotencyKey: Boolean(flags & SdkFetchFlags.supportsIdempotencyKey),
-					requiresIdempotencyKey: Boolean(flags & SdkFetchFlags.requiresIdempotencyKey),
-					hasBody: Boolean(flags & SdkFetchFlags.hasBody),
-					bodyRequired: Boolean(flags & SdkFetchFlags.bodyRequired),
-					pathParams: (path.match(/\{[^{}]+\}/gu) ?? []).map((field) => field.slice(1, -1)),
-					queryParams,
-					requiredQueryParams,
-				},
-			] as const,
-	),
-)
-
-const bindingOf = (operationId: string) => {
-	const binding = bindings.get(operationId)
-	if (binding === undefined) {
-		throw new Error(`Unknown operation ${operationId}.`)
+const parseRoute = (route: SdkFetchRoute) => {
+	const [operationId = "", httpMethod = "", path = "", flags = "", ...query] = route.split(" ")
+	return {
+		operationId,
+		httpMethod,
+		path,
+		flags: Number(flags),
+		pathParams: (path.match(/\{[^{}]+\}/gu) ?? []).map((field) => field.slice(1, -1)),
+		queryParams: query.map((name) => (name.endsWith("!") ? name.slice(0, -1) : name)),
+		requiredQueryParams: query
+			.filter((name) => name.endsWith("!"))
+			.map((name) => name.slice(0, -1)),
 	}
-	return binding
 }
 
 const undeclaredIn = <Value>(
@@ -198,7 +187,7 @@ const undeclaredIn = <Value>(
 	declared: ReadonlyArray<string>,
 ): ReadonlyArray<string> => Object.keys(supplied ?? {}).filter((name) => !declared.includes(name))
 
-const urlOf = (binding: ReturnType<typeof bindingOf>, input: RawInput): string => {
+const urlOf = (binding: ReturnType<typeof parseRoute>, input: RawInput): string => {
 	const extraPath = undeclaredIn(input.path, binding.pathParams)
 	if (extraPath.length > 0) {
 		throw new Error(`${binding.operationId} takes no path parameter ${extraPath.join(", ")}.`)
@@ -253,11 +242,6 @@ const checkedOptions = (operationId: string, input: RawInput, allowed: ReadonlyA
 	return input
 }
 
-export const operationUrl = <Op extends OperationId>(
-	operationId: Op,
-	...[input]: UrlInputArgs<Op>
-): string => urlOf(bindingOf(operationId), checkedOptions(operationId, input ?? {}, URL_OPTIONS))
-
 const ERROR_BODY_TIMEOUT_MS = 2000
 const MAX_ERROR_BODY_BYTES = 16 * 1024
 
@@ -310,6 +294,14 @@ const readErrorEnvelope = async (body: Response["body"], byteLimit: number) => {
 	}
 }
 
+export const operationUrl = <Op extends OperationId>(
+	route: SdkFetchRoute<Op>,
+	...[input]: UrlInputArgs<Op>
+): string => {
+	const binding = parseRoute(route)
+	return urlOf(binding, checkedOptions(binding.operationId, input ?? {}, URL_OPTIONS))
+}
+
 export const createFetchClient = (options: FetchClientOptions = {}): FetchClient => {
 	const send: typeof globalThis.fetch =
 		options.fetch ?? ((input, init) => globalThis.fetch(input, init))
@@ -319,17 +311,19 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 			"An idempotency key identifies one request; pass idempotencyKey with each call, not in the client's headers.",
 		)
 	}
-	return async (operationId, ...[input]) => {
-		const binding = bindingOf(operationId)
-		if (binding.stream) {
-			throw new Error(
-				`${operationId} streams events; open operationUrl("${operationId}") with an EventSource.`,
-			)
+	return async <Op extends JsonOperationId>(
+		route: SdkFetchRoute<Op>,
+		...[input]: FetchInputArgs<Op>
+	): Promise<FetchResult<Op>> => {
+		const binding = parseRoute(route)
+		const { operationId } = binding
+		if (binding.flags & SdkFetchFlags.stream) {
+			throw new Error(`${operationId} streams events; open its operationUrl with an EventSource.`)
 		}
 		const fields = checkedOptions(operationId, input ?? {}, REQUEST_OPTIONS)
 		const headers = new Headers(defaults)
 		if (fields.idempotencyKey !== undefined) {
-			if (!binding.supportsIdempotencyKey) {
+			if (!(binding.flags & SdkFetchFlags.supportsIdempotencyKey)) {
 				throw new Error(
 					`${operationId} takes no idempotency key; retrying it with one would not prevent a duplicate.`,
 				)
@@ -339,13 +333,13 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 				throw new Error(`Invalid idempotencyKey: ${error}.`)
 			}
 			headers.set("idempotency-key", fields.idempotencyKey)
-		} else if (binding.requiresIdempotencyKey) {
+		} else if (binding.flags & SdkFetchFlags.requiresIdempotencyKey) {
 			throw new Error(`${operationId} needs an idempotency key.`)
 		}
-		if (!binding.hasBody && fields.body !== undefined) {
+		if (!(binding.flags & SdkFetchFlags.hasBody) && fields.body !== undefined) {
 			throw new Error(`${operationId} takes no body.`)
 		}
-		if (binding.bodyRequired && fields.body === undefined) {
+		if (binding.flags & SdkFetchFlags.bodyRequired && fields.body === undefined) {
 			throw new Error(`${operationId} needs a body.`)
 		}
 		if (fields.body !== undefined) {
@@ -392,6 +386,6 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 		if (text === "") {
 			throw new Error(`${operationId} answered ${response.status} with an empty body.`)
 		}
-		return parseJsonAs<FetchResult<typeof operationId>>(text)
+		return parseJsonAs<FetchResult<Op>>(text)
 	}
 }

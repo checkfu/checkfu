@@ -1,3 +1,4 @@
+import { workspacesCreate, workspacesList } from "@checkfu/sdk/fetch"
 import { Button, Input } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, screen, space } from "@checkfu/ui/tokens.stylex"
@@ -117,7 +118,7 @@ class LoadWorkspaces extends Command.Service<LoadWorkspaces>()("dashboard/LoadWo
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
 			try: async () => {
-				const page = await apiRequest("workspaces.list", { query: { limit: 100, order: "desc" } })
+				const page = await apiRequest(workspacesList, { query: { limit: 100, order: "desc" } })
 				return page.data.map(({ id, name }) => ({ id, name }))
 			},
 			catch: errorMessage,
@@ -186,7 +187,7 @@ class CreateWorkspace extends Command.Service<CreateWorkspace>()("dashboard/Crea
 	static readonly layer = this.toLayer(({ name }) =>
 		Effect.tryPromise({
 			try: () =>
-				apiRequest("workspaces.create", {
+				apiRequest(workspacesCreate, {
 					body: { name },
 					idempotencyKey: newIdempotencyKey(),
 				}),

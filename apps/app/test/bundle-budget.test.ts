@@ -5,12 +5,13 @@ import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { brotliCompressSync } from "node:zlib"
 import { promisify } from "node:util"
-import { build } from "vite"
+import * as routes from "@checkfu/sdk/generated/FetchRoutes"
+import { build, parseAst } from "vite"
 import type { Rolldown } from "vite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { DashboardRoute } from "../src/effect-ui/routes.ts"
 
-const COLD_ENTRY_JS = 155_200
+const COLD_ENTRY_JS = 153_300
 const ROUTE_JS = 50_000
 const FIRST_VIEW_CSS = 20_000
 
@@ -79,6 +80,7 @@ const chunkFileNames = (chunk: Rolldown.PreRenderedChunk) => `assets/${chunkId(c
 const outDir = mkdtempSync(join(tmpdir(), "checkfu-app-build-"))
 let manifest: Record<string, Chunk> = {}
 const legacyModules = new Set<string>()
+const chunkModules = new Map<string, ReadonlyArray<string>>()
 
 beforeAll(async () => {
 	// The build resolves production package exports before applying source definitions.
@@ -104,6 +106,7 @@ beforeAll(async () => {
 							if (chunk.type !== "chunk") {
 								continue
 							}
+							chunkModules.set(chunk.fileName, Object.keys(chunk.modules))
 							for (const id of Object.keys(chunk.modules)) {
 								if (
 									/[/\\]node_modules[/\\](?:react(?:-dom)?|@tanstack[/\\]react-[^/\\]+)[/\\]/u.test(
@@ -168,6 +171,39 @@ const ROUTES = Object.keys(DashboardRoute.routes)
 	.filter((tag) => tag !== "Home" && tag !== "NotFound")
 	.sort()
 
+const coldEntry = () => {
+	const runtime = "src/effect-ui/entry.ts"
+	expect(manifest[runtime], `No manifest entry for ${runtime}`).toBeDefined()
+	return closure([...Object.keys(manifest).filter((key) => manifest[key]?.isEntry), runtime])
+}
+
+const ROUTE_BY_NAME = new Map<string, string>(Object.entries(routes))
+const pathOf = (route: string) => route.split(" ")[2] ?? route
+
+const fetchImportsOf = (id: string): ReadonlyArray<string> => {
+	const file = id.split("?")[0] ?? id
+	if (!file.startsWith(repo) || !/\.[cm]?[jt]s$/u.test(file)) {
+		return []
+	}
+	const source = readFileSync(file, "utf8")
+	if (!source.includes("@checkfu/sdk/fetch")) {
+		return []
+	}
+	return parseAst(source, { lang: "ts" }).body.flatMap((node) =>
+		node.type === "ImportDeclaration" &&
+		node.importKind !== "type" &&
+		node.source.value === "@checkfu/sdk/fetch"
+			? node.specifiers.flatMap((specifier) =>
+					specifier.type === "ImportSpecifier" &&
+					specifier.importKind !== "type" &&
+					specifier.imported.type === "Identifier"
+						? (ROUTE_BY_NAME.get(specifier.imported.name) ?? [])
+						: [],
+				)
+			: [],
+	)
+}
+
 function expectWithinBudget(
 	route: string,
 	name: string,
@@ -177,10 +213,8 @@ function expectWithinBudget(
 	if (page === undefined) {
 		throw new Error(`Dashboard route has no Effect UI page: ${route}`)
 	}
-	const runtime = "src/effect-ui/entry.ts"
-	expect(manifest[runtime], `No manifest entry for ${runtime}`).toBeDefined()
 	expect(manifest[page], `No manifest entry for ${page}`).toBeDefined()
-	const entry = closure([...Object.keys(manifest).filter((key) => manifest[key]?.isEntry), runtime])
+	const entry = coldEntry()
 	for (const chunk of initialDynamic) {
 		expect(manifest[chunk], `No manifest chunk for ${chunk}`).toBeDefined()
 	}
@@ -232,6 +266,23 @@ await access(join(build.clientDirectory, browserEntry))
 }, 60_000)
 
 describe("first view", () => {
+	it("carries in its cold entry only the API routes that cold modules import", () => {
+		const files = jsOf(coldEntry())
+		const imported = new Set(
+			files
+				.flatMap((file) => chunkModules.get(file) ?? [])
+				.flatMap(fetchImportsOf)
+				.map(pathOf),
+		)
+		const code = files.map((file) => readFileSync(join(outDir, file), "utf8")).join("\n")
+		const carried = [...new Set([...ROUTE_BY_NAME.values()].map(pathOf))].filter((path) =>
+			[" ", '"', "'", "`"].some((end) => code.includes(`${path}${end}`)),
+		)
+		expect(imported.size).toBeGreaterThan(0)
+		expect(carried.length).toBeGreaterThan(0)
+		expect(carried.filter((path) => !imported.has(path))).toEqual([])
+	})
+
 	it("measures every screen in the production manifest", () => {
 		expect(ROUTES).toEqual([...NATIVE_PAGES.keys()].sort())
 		expect(Object.keys(manifest).filter((key) => key.startsWith("src/routes/"))).toEqual([])

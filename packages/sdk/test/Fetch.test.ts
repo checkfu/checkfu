@@ -2,7 +2,27 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
 import { vi } from "vitest"
 import { ClientEventId, ERRORS, UserMessageEventReceipt } from "../src/Api.ts"
-import { CheckfuFetchError, createFetchClient, operationUrl } from "../src/Fetch.ts"
+import {
+	CheckfuFetchError,
+	createFetchClient,
+	operationUrl,
+	agentsCreate,
+	agentsList,
+	agentsRetrieve,
+	artifactsDelete,
+	artifactsRetrieve,
+	artifactsVersionsFile,
+	automationsRetrieve,
+	automationsRun,
+	automationsRunsRetrieve,
+	environmentsArchive,
+	inboundBindingsRevoke,
+	modelsRetrieve,
+	sessionsEventsSend,
+	sessionsEventsStream,
+	sessionsRetrieve,
+	webhooksDeliveriesRedeliver,
+} from "../src/Fetch.ts"
 import type {
 	FetchInput,
 	FetchInputArgs,
@@ -11,7 +31,8 @@ import type {
 	UrlInput,
 	UrlInputArgs,
 } from "../src/Fetch.ts"
-import { SDK_FETCH_ROUTES, SdkFetchFlags } from "../src/generated/FetchBindings.ts"
+import { SdkFetchFlags } from "../src/generated/FetchBindings.ts"
+import * as routes from "../src/generated/FetchRoutes.ts"
 import { SDK_OPERATION_BINDINGS } from "../src/generated/OperationBindings.ts"
 import { isClientEventId } from "../src/IdempotencyKey.ts"
 import {
@@ -20,24 +41,28 @@ import {
 	MAX_SESSION_EVENTS_PER_BATCH,
 } from "../src/Limits.ts"
 
-it("derives the compact request table from every public operation", () => {
+it("derives one compact route from every public operation", () => {
 	expect(
-		SDK_FETCH_ROUTES.map(
-			([operationId, httpMethod, path, flags, queryParams = [], requiredQueryParams = []]) => ({
+		Object.values(routes).map((route) => {
+			const [operationId, httpMethod, path = "", flagText = "", ...query] = route.split(" ")
+			const flags = Number(flagText)
+			return {
 				operationId,
 				httpMethod,
 				path,
+				pathParams: Array.from(path.matchAll(/\{([^{}]+)\}/gu), ([, field]) => field),
+				queryParams: query.map((name) => name.replace(/!$/u, "")),
+				requiredQueryParams: query
+					.filter((name) => name.endsWith("!"))
+					.map((name) => name.slice(0, -1)),
 				stream: Boolean(flags & SdkFetchFlags.stream),
 				supportsIdempotencyKey: Boolean(flags & SdkFetchFlags.supportsIdempotencyKey),
 				requiresIdempotencyKey: Boolean(flags & SdkFetchFlags.requiresIdempotencyKey),
 				hasBody: Boolean(flags & SdkFetchFlags.hasBody),
 				bodyRequired: Boolean(flags & SdkFetchFlags.bodyRequired),
 				noContent: Boolean(flags & SdkFetchFlags.noContent),
-				pathParams: Array.from(path.matchAll(/\{([^{}]+)\}/gu), ([, field]) => field),
-				queryParams,
-				requiredQueryParams,
-			}),
-		),
+			}
+		}),
 	).toEqual(
 		SDK_OPERATION_BINDINGS.map((binding) => ({
 			operationId: binding.operationId,
@@ -58,10 +83,10 @@ it("derives the compact request table from every public operation", () => {
 
 it("rejects HTTP 204 for operations that answer with a body", async () => {
 	const fetch = createFetchClient({ fetch: async () => new Response(null, { status: 204 }) })
-	await expect(
-		fetch("inboundBindings.revoke", { path: { binding_id: "binding_1" } }),
-	).rejects.toThrow("inboundBindings.revoke answered 204 with an empty body.")
-	await expect(fetch("artifacts.retrieve", { path: { artifact_id: "art_1" } })).rejects.toThrow(
+	await expect(fetch(inboundBindingsRevoke, { path: { binding_id: "binding_1" } })).rejects.toThrow(
+		"inboundBindings.revoke answered 204 with an empty body.",
+	)
+	await expect(fetch(artifactsRetrieve, { path: { artifact_id: "art_1" } })).rejects.toThrow(
 		"artifacts.retrieve answered 204 with an empty body.",
 	)
 })
@@ -120,7 +145,7 @@ interface LooseInput {
 }
 
 const untyped = (request: ReturnType<typeof createFetchClient>) =>
-	request as unknown as (operationId: string, input?: LooseInput) => Promise<void>
+	request as unknown as (route: string, input?: LooseInput) => Promise<void>
 
 describe("the fetch client", () => {
 	it.each([
@@ -143,7 +168,7 @@ describe("the fetch client", () => {
 		)
 		const client = createFetchClient({ fetch })
 		await expect(
-			client("environments.archive", { path: { environment_id: "env_1" }, query: { version: 1 } }),
+			client(environmentsArchive, { path: { environment_id: "env_1" }, query: { version: 1 } }),
 		).rejects.toMatchObject({
 			status: 409,
 			code,
@@ -154,17 +179,17 @@ describe("the fetch client", () => {
 
 	it("addresses the API on the page's own origin, filling and encoding each path parameter", () => {
 		expect(
-			operationUrl("automations.runs.retrieve", {
+			operationUrl(automationsRunsRetrieve, {
 				path: { automation_id: "auto 1", run: 7 },
 			}),
 		).toBe("/v1/automations/auto%201/runs/7")
 		expect(
-			operationUrl("sessions.events.stream", {
+			operationUrl(sessionsEventsStream, {
 				path: { session_id: "sess_1" },
 				query: { after: 0 },
 			}),
 		).toBe("/v1/sessions/sess_1/events/stream?after=0")
-		expect(operationUrl("agents.list", { query: { order: "desc", page: undefined } })).toBe(
+		expect(operationUrl(agentsList, { query: { order: "desc", page: undefined } })).toBe(
 			"/v1/agents?order=desc",
 		)
 	})
@@ -175,18 +200,18 @@ describe("the fetch client", () => {
 		for (const agent_id of ["", ".", "..", "a/b", String.raw`a\b`, "\uD83D", "\uDE42"]) {
 			const options = { path: { agent_id } }
 			const message = "Invalid agent_id: must be a single non-empty path segment"
-			expect(() => operationUrl("agents.retrieve", options)).toThrow(message)
-			await expect(request("agents.retrieve", options)).rejects.toThrow(message)
+			expect(() => operationUrl(agentsRetrieve, options)).toThrow(message)
+			await expect(request(agentsRetrieve, options)).rejects.toThrow(message)
 		}
 		expect(sent).toEqual([])
 	})
 
 	it("sends model IDs that contain a slash as one encoded path value", () => {
-		expect(operationUrl("models.retrieve", { path: { model_id: "lab/model-1" } })).toBe(
+		expect(operationUrl(modelsRetrieve, { path: { model_id: "lab/model-1" } })).toBe(
 			"/v1/models/lab%2Fmodel-1",
 		)
 		for (const model_id of ["", ".", ".."]) {
-			expect(() => operationUrl("models.retrieve", { path: { model_id } })).toThrow(
+			expect(() => operationUrl(modelsRetrieve, { path: { model_id } })).toThrow(
 				"Invalid model_id:",
 			)
 		}
@@ -202,8 +227,8 @@ describe("the fetch client", () => {
 			const request = createFetchClient({ fetch })
 			const options = { path: { automation_id, run: 7 } }
 			const url = `/v1/automations/${encoded}/runs/7`
-			expect(operationUrl("automations.runs.retrieve", options)).toBe(url)
-			await request("automations.runs.retrieve", options)
+			expect(operationUrl(automationsRunsRetrieve, options)).toBe(url)
+			await request(automationsRunsRetrieve, options)
 			expect(sent.map(({ method, url }) => [method, url])).toEqual([["GET", url]])
 		},
 	)
@@ -211,8 +236,8 @@ describe("the fetch client", () => {
 	it("refuses a missing or misspelled path parameter instead of leaving a placeholder in the URL", async () => {
 		const { sent, fetch } = recording(200, "{}")
 		const request = untyped(createFetchClient({ fetch }))
-		await expect(request("sessions.retrieve")).rejects.toThrow("Missing session_id")
-		await expect(request("sessions.retrieve", { path: { sesion_id: "sess_1" } })).rejects.toThrow(
+		await expect(request(sessionsRetrieve)).rejects.toThrow("Missing session_id")
+		await expect(request(sessionsRetrieve, { path: { sesion_id: "sess_1" } })).rejects.toThrow(
 			"sessions.retrieve takes no path parameter sesion_id.",
 		)
 		expect(sent).toEqual([])
@@ -239,7 +264,7 @@ describe("the fetch client", () => {
 
 		const { sent, fetch } = recording(200, "{}")
 		const request = untyped(createFetchClient({ fetch }))
-		await expect(request("agents.create", {})).rejects.toThrow("agents.create needs a body.")
+		await expect(request(agentsCreate, {})).rejects.toThrow("agents.create needs a body.")
 		expect(sent).toEqual([])
 
 		expect(() => createFetchClient({ fetch, headers: { "Idempotency-Key": "shared" } })).toThrow(
@@ -252,7 +277,7 @@ describe("the fetch client", () => {
 		const request = createFetchClient({ fetch })
 		const body = { name: "Helper", model: "claude-opus-5-5" }
 		for (const idempotencyKey of ["job ", " job", "", "k".repeat(129)]) {
-			await expect(request("agents.create", { body, idempotencyKey })).rejects.toThrow(
+			await expect(request(agentsCreate, { body, idempotencyKey })).rejects.toThrow(
 				"Invalid idempotencyKey: must be 1 to 128 characters with no leading or trailing whitespace.",
 			)
 		}
@@ -263,13 +288,13 @@ describe("the fetch client", () => {
 			"job\u0001key",
 			"job\u007fkey",
 		]) {
-			await expect(request("agents.create", { body, idempotencyKey })).rejects.toThrow(
+			await expect(request(agentsCreate, { body, idempotencyKey })).rejects.toThrow(
 				new Error("Invalid idempotencyKey: must be valid text for an HTTP header."),
 			)
 		}
 		expect(sent).toEqual([])
-		await request("agents.create", { body, idempotencyKey: "k".repeat(128) })
-		await request("agents.create", { body, idempotencyKey: "café\tjob" })
+		await request(agentsCreate, { body, idempotencyKey: "k".repeat(128) })
+		await request(agentsCreate, { body, idempotencyKey: "café\tjob" })
 		expect(sent.map((call) => call.headers.get("idempotency-key"))).toEqual([
 			"k".repeat(128),
 			"café\tjob",
@@ -280,7 +305,7 @@ describe("the fetch client", () => {
 		const { sent, fetch } = recording(202, JSON.stringify({ run: 1 }))
 		const request = untyped(createFetchClient({ fetch }))
 		const input: LooseInput = { path: { automation_id: "auto_1" }, idempotencyKey: "run-once" }
-		await expect(request("automations.retrieve", input)).rejects.toThrow(
+		await expect(request(automationsRetrieve, input)).rejects.toThrow(
 			"automations.retrieve takes no idempotency key",
 		)
 		expect(sent).toEqual([])
@@ -291,7 +316,7 @@ describe("the fetch client", () => {
 		const { sent, fetch } = recording(201, JSON.stringify(queued))
 		const request = createFetchClient({ fetch })
 		expect(
-			await request("automations.run", {
+			await request(automationsRun, {
 				path: { automation_id: "auto_1" },
 				idempotencyKey: "run-once",
 			}),
@@ -306,7 +331,7 @@ describe("the fetch client", () => {
 			path: { webhook_id: "whe_test", delivery_id: "wdel_old" },
 			idempotencyKey: "retry",
 		}
-		await expect(request("webhooks.deliveries.redeliver", input)).rejects.toThrow(
+		await expect(request(webhooksDeliveriesRedeliver, input)).rejects.toThrow(
 			"webhooks.deliveries.redeliver takes no idempotency key",
 		)
 		expect(sent).toEqual([])
@@ -319,8 +344,8 @@ describe("the fetch client", () => {
 		shared.set("idempotency-key", "added-later")
 		shared.set("x-trace", "changed")
 		const body = { name: "Helper", model: "claude-opus-5-5" }
-		await request("agents.create", { body })
-		await request("agents.create", { body })
+		await request(agentsCreate, { body })
+		await request(agentsCreate, { body })
 		expect(
 			sent.map((call) => [call.headers.get("idempotency-key"), call.headers.get("x-trace")]),
 		).toEqual([
@@ -387,13 +412,13 @@ describe("the fetch client", () => {
 		const { sent, fetch } = recording(200, "{}")
 		const request = untyped(createFetchClient({ fetch }))
 		await expect(
-			request("agents.retrieve", { path: { agent_id: "a" }, body: { name: "x" } }),
+			request(agentsRetrieve, { path: { agent_id: "a" }, body: { name: "x" } }),
 		).rejects.toThrow("agents.retrieve takes no body.")
-		const loose = operationUrl as (operationId: string, input: LooseInput) => string
-		expect(() => loose("agents.create", { query: { order: "desc" } })).toThrow(
+		const loose = operationUrl as (route: string, input: LooseInput) => string
+		expect(() => loose(agentsCreate, { query: { order: "desc" } })).toThrow(
 			"agents.create takes no query parameter order.",
 		)
-		expect(() => loose("agents.list", { query: { order: "desc", sort: "name" } })).toThrow(
+		expect(() => loose(agentsList, { query: { order: "desc", sort: "name" } })).toThrow(
 			"agents.list takes no query parameter sort.",
 		)
 		expect(sent).toEqual([])
@@ -406,7 +431,7 @@ describe("the fetch client", () => {
 		)
 		const versioned = { artifact_id: "art_1", version: 2 }
 		await expect(
-			createFetchClient({ fetch })("artifacts.delete", { path: versioned }),
+			createFetchClient({ fetch })(artifactsDelete, { path: versioned }),
 		).rejects.toThrow("artifacts.delete takes no path parameter version.")
 		expect(sent).toEqual([])
 	})
@@ -417,20 +442,20 @@ describe("the fetch client", () => {
 				(binding) => [binding.operationId, binding.requiredQueryParams],
 			),
 		).toEqual([["artifacts.versions.file", ["file"]]])
-		const loose = operationUrl as (operationId: string, input: LooseInput) => string
+		const loose = operationUrl as (route: string, input: LooseInput) => string
 		const path = { artifact_id: "art_1", version: "1" }
-		expect(() => loose("artifacts.versions.file", { path })).toThrow(
+		expect(() => loose(artifactsVersionsFile, { path })).toThrow(
 			"Missing file for artifacts.versions.file.",
 		)
 		const { sent, fetch } = recording(200, "{}")
 		await expect(
-			untyped(createFetchClient({ fetch }))("artifacts.versions.file", {
+			untyped(createFetchClient({ fetch }))(artifactsVersionsFile, {
 				path,
 				query: { file: null },
 			}),
 		).rejects.toThrow("Missing file for artifacts.versions.file.")
 		expect(sent).toEqual([])
-		expect(loose("artifacts.versions.file", { path, query: { file: "index.html" } })).toBe(
+		expect(loose(artifactsVersionsFile, { path, query: { file: "index.html" } })).toBe(
 			"/v1/artifacts/art_1/versions/1/file?file=index.html",
 		)
 	})
@@ -451,7 +476,7 @@ describe("the fetch client", () => {
 
 	it("sends the operation's method, a JSON body and the idempotency key, and returns the parsed reply", async () => {
 		const { sent, fetch } = recording(201, JSON.stringify({ id: "agent_1", type: "agent" }))
-		const created = await createFetchClient({ fetch })("agents.create", {
+		const created = await createFetchClient({ fetch })(agentsCreate, {
 			body: { name: "Helper", model: "claude-opus-5-5" },
 			idempotencyKey: "create-helper",
 		})
@@ -468,7 +493,7 @@ describe("the fetch client", () => {
 			200,
 			JSON.stringify({ id: "art_1", type: "artifact_deleted" }),
 		)
-		await createFetchClient({ fetch })("artifacts.delete", { path: { artifact_id: "art_1" } })
+		await createFetchClient({ fetch })(artifactsDelete, { path: { artifact_id: "art_1" } })
 		expect([
 			sent[0]?.method,
 			sent[0]?.url,
@@ -480,17 +505,17 @@ describe("the fetch client", () => {
 	it("refuses the event stream at run time too, without sending a request", async () => {
 		const { sent, fetch } = recording(200, "event: message\ndata: {}\n\n")
 		await expect(
-			untyped(createFetchClient({ fetch }))("sessions.events.stream", {
+			untyped(createFetchClient({ fetch }))(sessionsEventsStream, {
 				path: { session_id: "sess_1" },
 			}),
-		).rejects.toThrow('open operationUrl("sessions.events.stream") with an EventSource')
+		).rejects.toThrow("open its operationUrl with an EventSource")
 		expect(sent).toEqual([])
 	})
 
 	it("refuses an empty reply from an operation that promises JSON", async () => {
 		const { fetch } = recording(200, "")
 		await expect(
-			createFetchClient({ fetch })("artifacts.delete", { path: { artifact_id: "art_1" } }),
+			createFetchClient({ fetch })(artifactsDelete, { path: { artifact_id: "art_1" } }),
 		).rejects.toThrow("artifacts.delete answered 200 with an empty body.")
 	})
 
@@ -506,7 +531,7 @@ describe("the fetch client", () => {
 				unconfirmed_index: 1,
 			}),
 		)
-		const failure = await untyped(createFetchClient({ fetch }))("sessions.events.send", {
+		const failure = await untyped(createFetchClient({ fetch }))(sessionsEventsSend, {
 			path: { session_id: "sess_1" },
 			body: { name: "x" },
 		}).catch((error: unknown) => error)
@@ -529,7 +554,7 @@ describe("the fetch client", () => {
 			}),
 		)
 		await expect(
-			untyped(createFetchClient({ fetch: refused.fetch }))("sessions.events.send", {
+			untyped(createFetchClient({ fetch: refused.fetch }))(sessionsEventsSend, {
 				path: { session_id: "sess_1" },
 				body: { name: "x" },
 			}),
@@ -578,8 +603,8 @@ describe("the fetch client", () => {
 			try {
 				const attempt =
 					status === 401
-						? request("agents.list")
-						: request("agents.create", {
+						? request(agentsList)
+						: request(agentsCreate, {
 								idempotencyKey: "one-write",
 								body: { name: "New Agent", model: "fixture-model" },
 							})
@@ -619,7 +644,7 @@ describe("the fetch client", () => {
 			fetch: async () =>
 				new Response(body, { status: 503, headers: { "request-id": "req_empty" } }),
 		})
-		const settled = expect(request("agents.list")).rejects.toMatchObject({
+		const settled = expect(request(agentsList)).rejects.toMatchObject({
 			status: 503,
 			requestId: "req_empty",
 		})
@@ -673,7 +698,7 @@ describe("the fetch client", () => {
 			expect(bytes).toBeLessThanOrEqual(MAX_EVENTS_BODY_BYTES + 64 * 1024)
 			const fixture = recording(status, text, { "request-id": "req_header" })
 			await expect(
-				createFetchClient({ fetch: fixture.fetch })("sessions.events.send", {
+				createFetchClient({ fetch: fixture.fetch })(sessionsEventsSend, {
 					path: { session_id: "sess_1" },
 					body: {
 						events: [
@@ -715,7 +740,7 @@ describe("the fetch client", () => {
 				fetch: async () =>
 					new Response(stream, { status: 503, headers: { "content-length": "1" } }),
 			})
-			await expect(request("agents.list")).rejects.toMatchObject({
+			await expect(request(agentsList)).rejects.toMatchObject({
 				status: 503,
 				message: size === boundary ? "Résumé" : "Request failed with status 503.",
 			})
@@ -723,9 +748,9 @@ describe("the fetch client", () => {
 		}
 		const success = { data: [], note: "a".repeat(32 * 1024) }
 		const large = createFetchClient({ fetch: async () => Response.json(success) })
-		expect(await large("agents.list")).toEqual(success)
+		expect(await large(agentsList)).toEqual(success)
 		const empty = createFetchClient({ fetch: async () => new Response(null, { status: 502 }) })
-		await expect(empty("agents.list")).rejects.toMatchObject({
+		await expect(empty(agentsList)).rejects.toMatchObject({
 			status: 502,
 			message: "Request failed with status 502.",
 		})
@@ -738,11 +763,11 @@ describe("the fetch client", () => {
 			}
 		}
 		const path = { artifact_id: "art_1", version: 1 }
-		expect(operationUrl("artifacts.versions.file", { path, query: new FileQuery() })).toBe(
+		expect(operationUrl(artifactsVersionsFile, { path, query: new FileQuery() })).toBe(
 			"/v1/artifacts/art_1/versions/1/file?file=index.html",
 		)
-		const loose = operationUrl as (operationId: string, input: NonScalarQueryInput) => string
-		expect(() => loose("agents.list", { query: { order: { by: "name" } } })).toThrow(
+		const loose = operationUrl as (route: string, input: NonScalarQueryInput) => string
+		expect(() => loose(agentsList, { query: { order: { by: "name" } } })).toThrow(
 			"Invalid order: must be a string, number or boolean.",
 		)
 	})
@@ -750,21 +775,21 @@ describe("the fetch client", () => {
 	it("refuses a null or non-scalar path value instead of sending its string form", async () => {
 		const { sent, fetch } = recording(200, "{}")
 		const request = untyped(createFetchClient({ fetch })) as unknown as (
-			operationId: string,
+			route: string,
 			input: LoosePathInput,
 		) => Promise<void>
-		await expect(request("artifacts.delete", { path: { artifact_id: null } })).rejects.toThrow(
+		await expect(request(artifactsDelete, { path: { artifact_id: null } })).rejects.toThrow(
 			"Missing artifact_id for artifacts.delete.",
 		)
 		await expect(
-			request("artifacts.delete", { path: { artifact_id: { id: "art_1" } } }),
+			request(artifactsDelete, { path: { artifact_id: { id: "art_1" } } }),
 		).rejects.toThrow("Invalid artifact_id: must be a string or a number.")
 		expect(sent).toEqual([])
 	})
 
 	it("asks fetch for same-origin delivery, so a base URL or redirect elsewhere fails instead", async () => {
 		const { sent, fetch } = recording(201, JSON.stringify({ id: "agent_1", type: "agent" }))
-		await createFetchClient({ fetch })("agents.create", {
+		await createFetchClient({ fetch })(agentsCreate, {
 			body: { name: "Helper", model: "claude-opus-5-5" },
 			idempotencyKey: "create-helper",
 		})
@@ -777,13 +802,13 @@ describe("the fetch client", () => {
 			body: { name: "Helper", model: "claude-opus-5-5" },
 			idempotency_key: "create-helper",
 		}
-		await expect(createFetchClient({ fetch })("agents.create", misspelled)).rejects.toThrow(
+		await expect(createFetchClient({ fetch })(agentsCreate, misspelled)).rejects.toThrow(
 			"agents.create takes no option idempotency_key.",
 		)
 		const withSignal = { path: { agent_id: "a" }, signal: new AbortController().signal }
 		expect(() =>
-			(operationUrl as (operationId: string, input: SignalUrlInput) => string)(
-				"agents.retrieve",
+			(operationUrl as (route: string, input: SignalUrlInput) => string)(
+				agentsRetrieve,
 				withSignal,
 			),
 		).toThrow("agents.retrieve takes no option signal.")
@@ -794,7 +819,7 @@ describe("the fetch client", () => {
 		const fetch: typeof globalThis.fetch = async () =>
 			new Response("<html>Bad gateway</html>", { status: 502, headers: { "request-id": "req_9" } })
 		await expect(
-			createFetchClient({ fetch })("agents.retrieve", { path: { agent_id: "agent_1" } }),
+			createFetchClient({ fetch })(agentsRetrieve, { path: { agent_id: "agent_1" } }),
 		).rejects.toMatchObject({ status: 502, requestId: "req_9" })
 	})
 
@@ -807,7 +832,7 @@ describe("the fetch client", () => {
 				{ status: 401 },
 			)
 		await expect(
-			createFetchClient({ fetch })("agents.retrieve", { path: { agent_id: "agent_1" } }),
+			createFetchClient({ fetch })(agentsRetrieve, { path: { agent_id: "agent_1" } }),
 		).rejects.toMatchObject({
 			status: 401,
 			type: null,
@@ -823,7 +848,7 @@ describe("the fetch client", () => {
 				error: { type: "not_found_error", message: "Agent agent_9 not found." },
 			}),
 		)
-		const failure = await createFetchClient({ fetch: refused.fetch })("agents.retrieve", {
+		const failure = await createFetchClient({ fetch: refused.fetch })(agentsRetrieve, {
 			path: { agent_id: "agent_9" },
 		}).catch((error: unknown) => error)
 		expect(failure).toBeInstanceOf(CheckfuFetchError)
@@ -834,7 +859,7 @@ describe("the fetch client", () => {
 		})
 
 		const broken = recording(502, "<html>Bad gateway</html>")
-		const gateway = await createFetchClient({ fetch: broken.fetch })("agents.retrieve", {
+		const gateway = await createFetchClient({ fetch: broken.fetch })(agentsRetrieve, {
 			path: { agent_id: "agent_1" },
 		}).catch((error: unknown) => error)
 		expect(gateway).toMatchObject({
@@ -853,7 +878,7 @@ describe("the fetch client", () => {
 			JSON.stringify({ error: { type: "conflict_error", message: "Conflict.", code } }),
 		)
 		await expect(
-			createFetchClient({ fetch: reply.fetch })("agents.retrieve", {
+			createFetchClient({ fetch: reply.fetch })(agentsRetrieve, {
 				path: { agent_id: "agent_1" },
 			}),
 		).rejects.toMatchObject({
@@ -865,11 +890,12 @@ describe("the fetch client", () => {
 	})
 
 	it("fills every placeholder of every generated operation from its listed path parameters", () => {
+		const routeOf = new Map(Object.values(routes).map((route) => [route.split(" ")[0], route]))
 		for (const binding of SDK_OPERATION_BINDINGS) {
 			const path = Object.fromEntries(binding.pathParams.map((name) => [name, "x"]))
 			const query = Object.fromEntries(binding.requiredQueryParams.map((name) => [name, "x"]))
-			const url = (operationUrl as (operationId: string, input: LooseInput) => string)(
-				binding.operationId,
+			const url = (operationUrl as (route: string, input: LooseInput) => string)(
+				routeOf.get(binding.operationId) ?? "",
 				{ path, query },
 			)
 			expect([binding.operationId, url.includes("{")]).toEqual([binding.operationId, false])

@@ -1,3 +1,4 @@
+import { filesList, sessionsList } from "@checkfu/sdk/fetch"
 import {
 	MAX_AGENT_NAME_LENGTH,
 	MAX_ARTIFACT_NAME_LENGTH,
@@ -165,7 +166,7 @@ class SearchWorkspace extends Query.InfiniteService<SearchWorkspace>()(
 						)
 					case "file":
 						return from(
-							await apiRequest("files.list", {
+							await apiRequest(filesList, {
 								query: { ...query, ...(term === undefined ? {} : { filename: term }) },
 								signal,
 							}),
@@ -173,7 +174,7 @@ class SearchWorkspace extends Query.InfiniteService<SearchWorkspace>()(
 						)
 					case "session":
 						return from(
-							await apiRequest("sessions.list", {
+							await apiRequest(sessionsList, {
 								query: {
 									...query,
 									statuses: ["idle", "running"],

@@ -1,3 +1,8 @@
+import {
+	automationsRestoreDraft,
+	automationsRetrieve,
+	automationsRetrieveDraft,
+} from "@checkfu/sdk/fetch"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -32,8 +37,8 @@ class CheckDraft extends Command.Service<CheckDraft>()("dashboard/CheckAutomatio
 				const client = scopedAutomationClient(scope)
 				const request = { path: { automation_id: id }, signal }
 				const [current, draft] = await Promise.all([
-					client("automations.retrieve", request),
-					client("automations.retrieveDraft", request),
+					client(automationsRetrieve, request),
+					client(automationsRetrieveDraft, request),
 				])
 				const state =
 					current.status === "archived" || source >= current.revision
@@ -56,7 +61,7 @@ class SaveDraft extends Command.Service<SaveDraft>()("dashboard/RestoreAutomatio
 	static readonly layer = this.toLayer(({ id, source, scope, revision, base }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await scopedAutomationClient(scope)("automations.restoreDraft", {
+				await scopedAutomationClient(scope)(automationsRestoreDraft, {
 					path: { automation_id: id },
 					body: { revision, base_revision: base, source_revision: source },
 					signal,

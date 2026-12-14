@@ -1,3 +1,10 @@
+import {
+	automationRunsRetrieve,
+	automationRunsStepOutput,
+	automationsRetrieveSample,
+	automationsRetrieveVersion,
+	automationsUpdateSample,
+} from "@checkfu/sdk/fetch"
 import { workflowOutputBranches } from "@checkfu/domain/Automation"
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -26,7 +33,7 @@ class ReadSample extends Query.Service<ReadSample>()("dashboard/ReadWorkflowSamp
 		Effect.tryPromise({
 			try: async (signal) =>
 				decodePin(
-					await apiRequest("automations.retrieveSample", { path: { automation_id: id }, signal }),
+					await apiRequest(automationsRetrieveSample, { path: { automation_id: id }, signal }),
 				),
 			catch: errorMessage,
 		}),
@@ -61,7 +68,7 @@ class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadWorkflowSa
 			try: async (signal) => {
 				const client = scopedAutomationClient(await readAutomationScope(signal))
 				const path = { automation_run_id: run }
-				const root = await client("automationRuns.retrieve", { path, signal })
+				const root = await client(automationRunsRetrieve, { path, signal })
 				const traces: Array<{
 					steps: typeof root.steps
 					branch_id?: string
@@ -77,7 +84,7 @@ class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadWorkflowSa
 					root.automation_revision !== undefined &&
 					root.steps?.some((step) => step.branch_runs !== undefined) === true
 				) {
-					const version = await client("automations.retrieveVersion", {
+					const version = await client(automationsRetrieveVersion, {
 						path: { automation_id: root.automation_id, revision: root.automation_revision },
 						signal,
 					}).catch((error: unknown) => {
@@ -108,7 +115,7 @@ class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadWorkflowSa
 						for (const [name, id] of Object.entries(step.branch_runs ?? {})) {
 							if (wanted.has(`${step.node}/${name}`) && !seen.has(id)) {
 								seen.add(id)
-								const { branch_steps } = await client("automationRuns.retrieve", {
+								const { branch_steps } = await client(automationRunsRetrieve, {
 									path,
 									query: { branch_id: id },
 									signal,
@@ -148,7 +155,7 @@ class WriteSample extends Command.Service<WriteSample>()("dashboard/WriteWorkflo
 	static readonly layer = this.toLayer(({ id, revision, run }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await apiRequest("automations.updateSample", {
+				await apiRequest(automationsUpdateSample, {
 					path: { automation_id: id },
 					body: { revision, run_id: run },
 					signal,
@@ -169,7 +176,7 @@ class LoadOutput extends Command.Service<LoadOutput>()("dashboard/LoadWorkflowSa
 		Effect.promise(async (signal) => {
 			try {
 				const scope = await readAutomationScope(signal)
-				const { output } = await scopedAutomationClient(scope)("automationRuns.stepOutput", {
+				const { output } = await scopedAutomationClient(scope)(automationRunsStepOutput, {
 					path: { automation_run_id: run, position: step },
 					...(branch_id === undefined ? {} : { query: { branch_id } }),
 					signal,

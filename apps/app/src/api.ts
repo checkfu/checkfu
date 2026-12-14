@@ -1,4 +1,23 @@
-import { CheckfuFetchError, createFetchClient } from "@checkfu/sdk/fetch"
+import {
+	agentsList,
+	agentsRetrieve,
+	artifactsList,
+	artifactsRetrieve,
+	automationsList,
+	automationsRetrieve,
+	CheckfuFetchError,
+	createFetchClient,
+	environmentsList,
+	environmentsRetrieve,
+	filesRetrieve,
+	memoryStoresList,
+	memoryStoresRetrieve,
+	sessionsRetrieve,
+	vaultsCredentialsList,
+	vaultsCredentialsRetrieve,
+	vaultsList,
+	vaultsRetrieve,
+} from "@checkfu/sdk/fetch"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import type {
 	JsonAgent,
@@ -46,7 +65,7 @@ const retrieveAgent = (
 	agent_id: string,
 	options?: { readonly version?: number | undefined; readonly signal?: AbortSignal },
 ): Promise<JsonAgent> =>
-	request("agents.retrieve", {
+	request(agentsRetrieve, {
 		path: { agent_id },
 		...(options?.version === undefined ? {} : { query: { version: options.version } }),
 		...withSignal(options?.signal),
@@ -55,17 +74,17 @@ const retrieveEnvironment = (
 	environment_id: string,
 	signal?: AbortSignal,
 ): Promise<JsonEnvironment> =>
-	request("environments.retrieve", {
+	request(environmentsRetrieve, {
 		path: { environment_id },
 		...withSignal(signal),
 	})
 const retrieveAutomation = (automation_id: string, signal?: AbortSignal): Promise<JsonAutomation> =>
-	request("automations.retrieve", {
+	request(automationsRetrieve, {
 		path: { automation_id },
 		...withSignal(signal),
 	})
 const retrieveSession = (session_id: string, signal?: AbortSignal): Promise<JsonSession> =>
-	request("sessions.retrieve", {
+	request(sessionsRetrieve, {
 		path: { session_id },
 		...withSignal(signal),
 	})
@@ -76,24 +95,24 @@ const retrieveMemoryStore = (
 	memory_store_id: string,
 	signal?: AbortSignal,
 ): Promise<JsonMemoryStore> =>
-	request("memoryStores.retrieve", { path: { memory_store_id }, ...withSignal(signal) })
+	request(memoryStoresRetrieve, { path: { memory_store_id }, ...withSignal(signal) })
 const retrieveVault = (vault_id: string, signal?: AbortSignal) =>
-	request("vaults.retrieve", { path: { vault_id }, ...withSignal(signal) })
+	request(vaultsRetrieve, { path: { vault_id }, ...withSignal(signal) })
 const retrieveCredential = (vault_id: string, credential_id: string, signal?: AbortSignal) =>
-	request("vaults.credentials.retrieve", {
+	request(vaultsCredentialsRetrieve, {
 		path: { vault_id, credential_id },
 		...withSignal(signal),
 	})
 const vaults = {
 	list: (token?: string, signal?: AbortSignal, includeArchived = false) =>
-		request("vaults.list", {
+		request(vaultsList, {
 			query: catalogPage(token, includeArchived),
 			...withSignal(signal),
 		}),
 	retrieve: retrieveVault,
 	credentials: {
 		list: (vault_id: string, includeArchived: boolean, token?: string, signal?: AbortSignal) =>
-			request("vaults.credentials.list", {
+			request(vaultsCredentialsList, {
 				path: { vault_id },
 				query: catalogPage(token, includeArchived),
 				...withSignal(signal),
@@ -105,11 +124,11 @@ const vaults = {
 export const checkfu = {
 	files: {
 		retrieve: (file_id: string, signal?: AbortSignal) =>
-			request("files.retrieve", { path: { file_id }, ...withSignal(signal) }),
+			request(filesRetrieve, { path: { file_id }, ...withSignal(signal) }),
 	},
 	agents: {
 		list: (page?: string, signal?: AbortSignal, includeArchived = false, name?: string) =>
-			request("agents.list", {
+			request(agentsList, {
 				query: catalogPage(page, includeArchived, name),
 				...withSignal(signal),
 			}),
@@ -117,7 +136,7 @@ export const checkfu = {
 	},
 	environments: {
 		list: (page?: string, signal?: AbortSignal, includeArchived = false, name?: string) =>
-			request("environments.list", {
+			request(environmentsList, {
 				query: catalogPage(page, includeArchived, name),
 				...withSignal(signal),
 			}),
@@ -125,7 +144,7 @@ export const checkfu = {
 	},
 	automations: {
 		list: (page?: string, signal?: AbortSignal, includeArchived = false, name?: string) =>
-			request("automations.list", {
+			request(automationsList, {
 				query: catalogPage(page, includeArchived, name),
 				...withSignal(signal),
 			}),
@@ -137,7 +156,7 @@ export const checkfu = {
 	},
 	memoryStores: {
 		list: (page?: string, signal?: AbortSignal, includeArchived = false) =>
-			request("memoryStores.list", {
+			request(memoryStoresList, {
 				query: catalogPage(page, includeArchived),
 				...withSignal(signal),
 			}),
@@ -145,9 +164,9 @@ export const checkfu = {
 	},
 	artifacts: {
 		list: (page?: string, signal?: AbortSignal, name?: string) =>
-			request("artifacts.list", { query: catalogPage(page, false, name), ...withSignal(signal) }),
+			request(artifactsList, { query: catalogPage(page, false, name), ...withSignal(signal) }),
 		retrieve: (artifact_id: string, signal?: AbortSignal): Promise<JsonArtifact> =>
-			request("artifacts.retrieve", { path: { artifact_id }, ...withSignal(signal) }),
+			request(artifactsRetrieve, { path: { artifact_id }, ...withSignal(signal) }),
 	},
 }
 

@@ -61,49 +61,65 @@ const fetchFlags = {
 	noContent: 32,
 } as const
 
-const emitFetchRoutes = (
-	out: ReturnType<typeof file>,
-	operations: ReadonlyArray<SurfaceOperation>,
-): void => {
-	out("// The route of every operation, and the Promise client's resources that send them.")
-	out("export const SdkFetchFlags = ", JSON.stringify(fetchFlags), " as const")
-	out("export type SdkFetchBinding = readonly [")
-	out.indent(() => {
-		out("operationId: string,")
-		out("httpMethod: string,")
-		out("path: string,")
-		out("flags: number,")
-		out("queryParams?: ReadonlyArray<string>,")
-		out("requiredQueryParams?: ReadonlyArray<string>,")
-	})
-	out("]")
-	out("export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [")
-	out.indent(() => {
-		for (const op of operations) {
-			const flags =
-				(op.kind === "sse" ? fetchFlags.stream : 0) |
-				(op.supportsIdempotencyKey ? fetchFlags.supportsIdempotencyKey : 0) |
-				(op.requiresIdempotencyKey ? fetchFlags.requiresIdempotencyKey : 0) |
-				(op.hasBody ? fetchFlags.hasBody : 0) |
-				(op.bodyRequired ? fetchFlags.bodyRequired : 0) |
-				(op.noContent ? fetchFlags.noContent : 0)
-			const query = op.queryParams.map(({ wireName }) => wireName)
-			const required = op.queryParams
-				.filter(({ required }) => required)
-				.map(({ wireName }) => wireName)
-			out(
-				JSON.stringify([
-					op.operationId,
-					op.httpMethod,
-					op.path,
-					flags,
-					...(required.length > 0 ? [query, required] : query.length > 0 ? [query] : []),
-				]),
-				",",
-			)
+const routeExportName = (operationId: string): string =>
+	operationId
+		.split(".")
+		.map((part, index) => (index === 0 ? part : part.charAt(0).toUpperCase() + part.slice(1)))
+		.join("")
+
+// One string per operation, and no table of them: a bundle holds only the routes its code names.
+const generateFetchRoutesFile = (operations: ReadonlyArray<SurfaceOperation>): GeneratedFile => {
+	const out = file("FetchRoutes.ts")
+	const SdkFetchRoute = module("FetchBindings.ts").ident("SdkFetchRoute").ty()
+	const names = operations.map((op) => routeExportName(op.operationId))
+	const repeated = names.find((name, index) => names.indexOf(name) !== index)
+	if (repeated !== undefined) {
+		throw new Error(`Two operations share the route export ${repeated}.`)
+	}
+	for (const op of operations) {
+		const flags =
+			(op.kind === "sse" ? fetchFlags.stream : 0) |
+			(op.supportsIdempotencyKey ? fetchFlags.supportsIdempotencyKey : 0) |
+			(op.requiresIdempotencyKey ? fetchFlags.requiresIdempotencyKey : 0) |
+			(op.hasBody ? fetchFlags.hasBody : 0) |
+			(op.bodyRequired ? fetchFlags.bodyRequired : 0) |
+			(op.noContent ? fetchFlags.noContent : 0)
+		const fields = [
+			op.operationId,
+			op.httpMethod,
+			op.path,
+			String(flags),
+			...op.queryParams.map(({ wireName, required }) => (required ? `${wireName}!` : wireName)),
+		]
+		if (fields.some((field) => field.includes(" ") || field.slice(0, -1).includes("!"))) {
+			throw new Error(`${op.operationId} has a route field the compact form cannot hold.`)
 		}
+		out(
+			"export const ",
+			routeExportName(op.operationId),
+			" = ",
+			JSON.stringify(fields.join(" ")),
+			" as ",
+			SdkFetchRoute,
+			"<",
+			JSON.stringify(op.operationId),
+			">",
+		)
+	}
+	return { path: "FetchRoutes.ts", content: cleanGeneratedHeader(out.content) }
+}
+
+const emitFetchRouteTypes = (out: ReturnType<typeof file>): void => {
+	out("export const SdkFetchFlags = ", JSON.stringify(fetchFlags), " as const")
+	out("declare const routeOperation: unique symbol")
+	out(
+		"/** `<operation id> <method> <path> <flags> <query names>`, a required query name ending in `!`. */",
+	)
+	out("export type SdkFetchRoute<Id extends string = string> = string & {")
+	out.indent(() => {
+		out("readonly [routeOperation]?: Id")
 	})
-	out("]")
+	out("}")
 	out()
 }
 
@@ -920,7 +936,6 @@ const operationSpec = (op: SurfaceOperation): string =>
 	].join(", ")} }`
 
 // The Promise client sends requests with fetch alone, so this file imports no package at runtime.
-// One dependency-free file holds the route table and the Promise resources that bind those routes.
 const generateFetchBindingsFile = (
 	operations: ReadonlyArray<SurfaceOperation>,
 	root: SurfaceGroupNode,
@@ -945,7 +960,7 @@ const generateFetchBindingsFile = (
 	const streamSessionEventsPromise = promiseRuntimeMod.ident("streamSessionEventsPromise")
 
 	const out = file("FetchBindings.ts")
-	emitFetchRoutes(out, operations)
+	emitFetchRouteTypes(out)
 
 	const emitOperation = (op: SurfaceOperation): void => {
 		const types = `PromiseOperationTypes[${JSON.stringify(op.operationId)}]`
@@ -1251,6 +1266,7 @@ export const generateSdkFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 	return [
 		generateOperationBindingsFile(catalog.operations),
 		generateFetchBindingsFile(catalog.operations, catalog.root),
+		generateFetchRoutesFile(catalog.operations),
 		generateResourcesFile(catalog.root, catalog.operations),
 		generateParamsFile(catalog.operations),
 		{

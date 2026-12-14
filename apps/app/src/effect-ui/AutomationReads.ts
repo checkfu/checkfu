@@ -1,3 +1,4 @@
+import { automationsRunsList, automationsRunsRetrieve } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import {
@@ -162,7 +163,7 @@ export class GetAutomationRun extends Query.Service<GetAutomationRun>()(
 					scope === undefined
 						? apiRequest
 						: (await import("../automation-write-scope.ts")).scopedAutomationClient(scope)
-				const result = await request("automations.runs.retrieve", {
+				const result = await request(automationsRunsRetrieve, {
 					path: { automation_id: id, run },
 					signal,
 				})
@@ -203,7 +204,7 @@ export class ListAutomationRuns extends Query.InfiniteService<ListAutomationRuns
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor) ?? firstPage
-				const response = await apiRequest("automations.runs.list", {
+				const response = await apiRequest(automationsRunsList, {
 					path: { automation_id: id },
 					query: {
 						order: "desc",

@@ -1,3 +1,4 @@
+import { sessionsUpdate } from "@checkfu/sdk/fetch"
 import { SessionModelSpendLimit } from "@checkfu/sdk/Schemas"
 import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -94,7 +95,7 @@ class SaveLimit extends Command.Service<SaveLimit>()("dashboard/SaveSessionModel
 	static readonly layer = this.toLayer(({ sessionId, limit }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await apiRequest("sessions.update", {
+				await apiRequest(sessionsUpdate, {
 					path: { session_id: sessionId },
 					body: { model_spend_limit_micro_usd: limit },
 					signal,

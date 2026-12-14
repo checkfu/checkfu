@@ -1,3 +1,4 @@
+import { automationsCreate } from "@checkfu/sdk/fetch"
 import { CreateAutomationBody } from "@checkfu/sdk/Api"
 import { Schema } from "effect"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -63,7 +64,7 @@ export const saveAutomation = async (
 					: decodeCreateAutomation(
 							Object.fromEntries([...Object.entries(defaults), ...Object.entries(recipe)]),
 						)
-			const saved = await client("automations.create", {
+			const saved = await client(automationsCreate, {
 				body: eventDriven ? { ...body, schedule: null } : body,
 				idempotencyKey: key,
 				signal,

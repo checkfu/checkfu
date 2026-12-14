@@ -1,3 +1,4 @@
+import { filesList } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
@@ -47,7 +48,7 @@ export class ListSavedFiles extends Query.InfiniteService<ListSavedFiles>()(
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor)
-				const response = await apiRequest("files.list", {
+				const response = await apiRequest(filesList, {
 					query: {
 						limit: 25,
 						order: "desc",

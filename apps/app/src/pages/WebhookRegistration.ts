@@ -1,3 +1,4 @@
+import { webhooksCreate } from "@checkfu/sdk/fetch"
 import {
 	WEBHOOK_EVENT_TYPES,
 	WebhookDescription,
@@ -65,7 +66,7 @@ class CreateWebhook extends Command.Service<CreateWebhook>()("dashboard/CreateWe
 	static readonly layer = this.toLayer(({ url, description, events, key, replay }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const created = await apiRequest("webhooks.create", {
+				const created = await apiRequest(webhooksCreate, {
 					body: { url, description, event_types: events },
 					idempotencyKey: key,
 					signal,

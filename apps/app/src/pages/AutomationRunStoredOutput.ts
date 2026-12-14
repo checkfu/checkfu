@@ -1,3 +1,4 @@
+import { automationRunsStepOutput } from "@checkfu/sdk/fetch"
 import { AutomationStoredOutput, PositiveInt } from "@checkfu/sdk/Schemas"
 import { Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -32,7 +33,7 @@ class ReadStepOutput extends Query.Service<ReadStepOutput>()("dashboard/ReadAuto
 		Effect.tryPromise({
 			try: async (signal) => {
 				const scope = await readAutomationScope(signal)
-				return scopedAutomationClient(scope)("automationRuns.stepOutput", {
+				return scopedAutomationClient(scope)(automationRunsStepOutput, {
 					path: { automation_run_id: run, position },
 					...(branchId === undefined ? {} : { query: { branch_id: branchId } }),
 					signal,

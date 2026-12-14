@@ -1,3 +1,4 @@
+import { automationRunsList } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
@@ -30,7 +31,7 @@ export class ListWorkspaceWorkflowRuns extends Query.InfiniteService<ListWorkspa
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor)
-				const response = await apiRequest("automationRuns.list", {
+				const response = await apiRequest(automationRunsList, {
 					query: { ...filters, ...(page === undefined ? {} : { page }) },
 					signal,
 				})

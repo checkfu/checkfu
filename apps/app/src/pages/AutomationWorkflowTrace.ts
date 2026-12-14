@@ -1,3 +1,4 @@
+import { automationRunsRetrieve } from "@checkfu/sdk/fetch"
 import type { AutomationActionAttempt, AutomationRunStep } from "@checkfu/sdk/Schemas"
 import { AutomationRunStep as WorkflowStepSchema } from "@checkfu/sdk/Schemas"
 import { Callout } from "@checkfu/ui/controls"
@@ -50,7 +51,7 @@ class ReadBranchTrace extends Query.Service<ReadBranchTrace>()(
 		Effect.tryPromise({
 			try: async (signal) => {
 				const scope = await readAutomationScope(signal)
-				const trace = await scopedAutomationClient(scope)("automationRuns.retrieve", {
+				const trace = await scopedAutomationClient(scope)(automationRunsRetrieve, {
 					path: { automation_run_id: run },
 					query: { branch_id: branchId },
 					signal,

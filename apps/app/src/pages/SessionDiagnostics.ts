@@ -1,3 +1,4 @@
+import { sessionsEventsList } from "@checkfu/sdk/fetch"
 import { SessionEventFields } from "@checkfu/sdk/Schemas"
 import type { SessionEventType } from "@checkfu/sdk/Schemas"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
@@ -363,7 +364,7 @@ class ReadEvents extends Query.Service<ReadEvents>()("dashboard/ReadDiagnosticEv
 							: filter === ""
 								? undefined
 								: [filter]
-				return apiRequest("sessions.events.list", {
+				return apiRequest(sessionsEventsList, {
 					path: { session_id: sessionId },
 					query: {
 						order: "desc",

@@ -1,4 +1,13 @@
-import { createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
+import {
+	createFetchClient,
+	operationUrl,
+	webhooksDeliveriesList,
+	webhooksDeliveriesRetrieve,
+	webhooksList,
+	webhooksRetrieve,
+	webhooksRotateSecret,
+	webhooksTest,
+} from "@checkfu/sdk/fetch"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import {
 	DASHBOARD_SCOPE_HEADER,
@@ -15,7 +24,7 @@ export const signedInForWebhookRotation = async (
 	signal: AbortSignal,
 ): Promise<boolean> => {
 	const response = await fetch(
-		operationUrl("webhooks.rotateSecret", { path: { webhook_id: endpoint } }),
+		operationUrl(webhooksRotateSecret, { path: { webhook_id: endpoint } }),
 		{
 			method: "HEAD",
 			headers: { [DASHBOARD_SCOPE_HEADER]: scope },
@@ -41,28 +50,28 @@ export const readWebhookDetails = async (webhook_id: string, signal: AbortSignal
 			return response
 		},
 	})
-	const webhook = await scoped("webhooks.retrieve", { path: { webhook_id }, signal })
+	const webhook = await scoped(webhooksRetrieve, { path: { webhook_id }, signal })
 	return { webhook, scope }
 }
 
 export const webhooks = {
 	list: (page?: string, signal?: AbortSignal) =>
-		request("webhooks.list", {
+		request(webhooksList, {
 			query: { limit: 100, order: "desc", ...(page === undefined ? {} : { page }) },
 			...withSignal(signal),
 		}),
 	retrieve: (webhook_id: string, signal?: AbortSignal) =>
-		request("webhooks.retrieve", { path: { webhook_id }, ...withSignal(signal) }),
+		request(webhooksRetrieve, { path: { webhook_id }, ...withSignal(signal) }),
 	test: (webhook_id: string, signal?: AbortSignal) =>
-		request("webhooks.test", { path: { webhook_id }, ...withSignal(signal) }),
+		request(webhooksTest, { path: { webhook_id }, ...withSignal(signal) }),
 	deliveries: (webhook_id: string, page?: string, signal?: AbortSignal) =>
-		request("webhooks.deliveries.list", {
+		request(webhooksDeliveriesList, {
 			path: { webhook_id },
 			query: page === undefined ? {} : { page },
 			...withSignal(signal),
 		}),
 	delivery: (webhook_id: string, delivery_id: string, signal?: AbortSignal) =>
-		request("webhooks.deliveries.retrieve", {
+		request(webhooksDeliveriesRetrieve, {
 			path: { webhook_id, delivery_id },
 			...withSignal(signal),
 		}),

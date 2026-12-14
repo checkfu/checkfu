@@ -1,3 +1,11 @@
+import {
+	inboundBindingsCreateMcpEventSubscription,
+	inboundBindingsDiscoverMcpEvents,
+	inboundBindingsListMcpEventProfiles,
+	inboundBindingsListMcpEventSubscriptions,
+	inboundBindingsRetrieveMcpEventSubscription,
+	inboundBindingsRevokeMcpEventSubscription,
+} from "@checkfu/sdk/fetch"
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -124,7 +132,7 @@ class ListProfiles extends Query.Service<ListProfiles>()("dashboard/ListMcpEvent
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
 			try: async (signal) =>
-				(await apiRequest("inboundBindings.listMcpEventProfiles", { signal })).profiles,
+				(await apiRequest(inboundBindingsListMcpEventProfiles, { signal })).profiles,
 			catch: collectionError,
 		}),
 	)
@@ -143,7 +151,7 @@ class ListSubscriptions extends Query.Service<ListSubscriptions>()(
 		Effect.tryPromise({
 			try: async (signal) =>
 				(
-					await apiRequest("inboundBindings.listMcpEventSubscriptions", {
+					await apiRequest(inboundBindingsListMcpEventSubscriptions, {
 						query: { automation_id: automationId },
 						signal,
 					})
@@ -164,7 +172,7 @@ class DiscoverEvents extends Command.Service<DiscoverEvents>()("dashboard/Discov
 	static readonly layer = this.toLayer(({ mcpServerUrl, vaultId, credentialId }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const { events } = await apiRequest("inboundBindings.discoverMcpEvents", {
+				const { events } = await apiRequest(inboundBindingsDiscoverMcpEvents, {
 					body: {
 						mcp_server_url: mcpServerUrl,
 						credential: { vault_id: vaultId, credential_id: credentialId },
@@ -199,7 +207,7 @@ class CreateSubscription extends Command.Service<CreateSubscription>()(
 		({ automationId, mcpServerUrl, vaultId, credentialId, event, arguments: args, key }) =>
 			Effect.promise(async (signal) => {
 				try {
-					const subscription = await apiRequest("inboundBindings.createMcpEventSubscription", {
+					const subscription = await apiRequest(inboundBindingsCreateMcpEventSubscription, {
 						body: {
 							automation_id: automationId,
 							mcp_server_url: mcpServerUrl,
@@ -229,7 +237,7 @@ class RefreshSubscription extends Command.Service<RefreshSubscription>()(
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const subscription = await apiRequest("inboundBindings.retrieveMcpEventSubscription", {
+				const subscription = await apiRequest(inboundBindingsRetrieveMcpEventSubscription, {
 					path: { binding_id: id },
 					signal,
 				})
@@ -252,7 +260,7 @@ class RevokeSubscription extends Command.Service<RevokeSubscription>()(
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const subscription = await apiRequest("inboundBindings.revokeMcpEventSubscription", {
+				const subscription = await apiRequest(inboundBindingsRevokeMcpEventSubscription, {
 					path: { binding_id: id },
 					signal,
 				})
