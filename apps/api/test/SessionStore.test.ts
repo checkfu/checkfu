@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
+import { sessionCreateKey } from "../src/Session/SessionRuntimeStore.ts"
 import { MAX_PARALLEL_CHILDREN } from "../src/Session/SessionState.ts"
 import {
 	MAX_INLINE_TOOL_RESULT_BYTES,
@@ -586,6 +587,40 @@ describe("SessionDO SQLite store", () => {
 			clock += 25 * ONE_HOUR_MS
 			expect(store.pruneIdempotency(clock, { limit: 1 })).toBe(1)
 			expect(listIdempotencyKeys()).toHaveLength(1)
+		} finally {
+			close()
+		}
+	})
+
+	it("keeps the record of the request that created the session past the 24h window", () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1_700_000_000_000
+		try {
+			const store = makeSessionStore(sql, { now: () => clock })
+			store.initSession({
+				sessionId: "sess_idem_create",
+				tenantId: "t_acme",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			const created = { key_hash: sessionCreateKey("order-17"), fingerprint: "body_a" }
+			expect(store.claimIdempotency({ ...created, result_json: '{"created":true}' })).toEqual({
+				status: "claimed",
+			})
+
+			clock += 40 * 24 * 60 * 60 * 1000
+			store.claimIdempotency({ key_hash: "evt:later", fingerprint: "fp", result_json: "{}" })
+			expect(store.pruneIdempotency(clock)).toBe(0)
+			expect(store.claimIdempotency({ ...created, result_json: "{}" })).toEqual({
+				status: "reused",
+				result_json: '{"created":true}',
+			})
+			expect(
+				store.claimIdempotency({ ...created, fingerprint: "body_b", result_json: "{}" }),
+			).toEqual({ status: "conflict" })
 		} finally {
 			close()
 		}

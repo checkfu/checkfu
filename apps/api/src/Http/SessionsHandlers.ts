@@ -177,6 +177,7 @@ import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import { sessionCreateKey } from "../Session/SessionRuntimeStore.ts"
 import {
 	buildSessionViewSnapshot,
 	decodeSessionExtendedContext,
@@ -1741,7 +1742,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						const existingSnap = yield* runner.getSession(id, workspaceId)
 						if (existingSnap !== null) {
 							const claim = yield* sessions.forSession(id).claimIdempotency({
-								key_hash: `create:${idempotencyKey}`,
+								key_hash: sessionCreateKey(idempotencyKey),
 								fingerprint: bodyFingerprint,
 								result_json: "{}",
 							})
@@ -1829,7 +1830,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								archived_at: null,
 							}
 							yield* sessions.forSession(id).claimIdempotency({
-								key_hash: `create:${idempotencyKey}`,
+								key_hash: sessionCreateKey(idempotencyKey),
 								fingerprint: bodyFingerprint,
 								result_json: encodeSessionCreateReceipt(creationReceipt),
 							})
@@ -1949,7 +1950,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? {}
 							: {
 									idempotency: {
-										key_hash: `create:${idempotencyKey}`,
+										key_hash: sessionCreateKey(idempotencyKey),
 										fingerprint: bodyFingerprint,
 									},
 								}),
@@ -2016,7 +2017,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 					if (idempotencyKey !== undefined) {
 						yield* sessions.forSession(id).claimIdempotency({
-							key_hash: `create:${idempotencyKey}`,
+							key_hash: sessionCreateKey(idempotencyKey),
 							fingerprint: bodyFingerprint,
 							result_json: encodeSessionCreateReceipt(creationReceipt),
 						})
@@ -3179,7 +3180,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? {}
 							: {
 									idempotency: {
-										key_hash: `create:${idempotencyKey}`,
+										key_hash: sessionCreateKey(idempotencyKey),
 										fingerprint: bodyFingerprint,
 									},
 								}),
