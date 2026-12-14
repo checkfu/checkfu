@@ -4378,21 +4378,14 @@
 							"receiver_url",
 							"recipient",
 							"resource_state",
+							"senders",
 							"settings",
 							"space",
 							"team_id",
 							"type"
 						],
-						"requiredFields": [
-							"agent_id",
-							"bot_user_id",
-							"environment_id",
-							"id",
-							"path",
-							"space",
-							"type"
-						],
-						"schemaHash": "d98905965b1215543f4580fc40aae4d899da7da76d1755a0df6d7e294388d5ac"
+						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
+						"schemaHash": "d14ad98e653d63bd8980e7f15a4a06e465ecba52992039022cb9932e65f11b5f"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10824,6 +10817,7 @@
 						"reply_signing_secret",
 						"resource_subscription",
 						"resources",
+						"senders",
 						"settings",
 						"signing_secret",
 						"space",
@@ -10832,8 +10826,8 @@
 						"vault_ids",
 						"verification_token"
 					],
-					"requiredFields": ["agent_id", "credential", "environment_id", "space", "type"],
-					"schemaHash": "08394c6d1aa277f1b470c939ec17e7976d6cd7cd45b2feba3b1e6a203a714100"
+					"requiredFields": ["agent_id", "credential", "environment_id", "type"],
+					"schemaHash": "36298c7e4bdfd1a5066b570d995278756600893a069171b0cb097f00767de6df"
 				},
 				"responses": {
 					"201": {
@@ -10849,21 +10843,14 @@
 							"receiver_url",
 							"recipient",
 							"resource_state",
+							"senders",
 							"settings",
 							"space",
 							"team_id",
 							"type"
 						],
-						"requiredFields": [
-							"agent_id",
-							"bot_user_id",
-							"environment_id",
-							"id",
-							"path",
-							"space",
-							"type"
-						],
-						"schemaHash": "d98905965b1215543f4580fc40aae4d899da7da76d1755a0df6d7e294388d5ac"
+						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
+						"schemaHash": "d14ad98e653d63bd8980e7f15a4a06e465ecba52992039022cb9932e65f11b5f"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -22598,6 +22585,12 @@
 				},
 				{
 					"name": "resources",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "senders",
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"

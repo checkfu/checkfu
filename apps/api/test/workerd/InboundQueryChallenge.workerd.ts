@@ -51,9 +51,6 @@ it(
 				if (request.method === "GET" && url.pathname === "/v27.0/me") {
 					return Response.json({ id: page, name: "Fixture page" })
 				}
-				if (request.method === "GET" && url.pathname === `/v27.0/${user}`) {
-					return Response.json({ id: user })
-				}
 				if (request.method === "POST" && url.pathname === "/v27.0/me/messages") {
 					replies.push((await request.json()) as (typeof replies)[number])
 					return Response.json({ recipient_id: user, message_id: "m_fixture_reply" })
@@ -116,7 +113,6 @@ it(
 			const input = {
 				type: messenger.id,
 				identity_id: page,
-				space: user,
 				agent_id: agent.id,
 				environment_id: environment.id,
 				signing_secret: example.secret,
@@ -202,11 +198,7 @@ it(
 			expect(model.requests.map((request) => request.lastUserText)).toEqual([
 				"Hello from the fixture",
 			])
-			expect(requests).toEqual([
-				"GET /v27.0/me?fields=id%2Cname",
-				`GET /v27.0/${user}?fields=id`,
-				"POST /v27.0/me/messages",
-			])
+			expect(requests).toEqual(["GET /v27.0/me?fields=id%2Cname", "POST /v27.0/me/messages"])
 			expect(
 				(await api.apiFetch(`/v1/inbound_channels/${binding.id}`, { method: "DELETE", signal }))
 					.status,
@@ -227,13 +219,13 @@ it(
 					...input,
 					type: whatsApp.id,
 					identity_id: business,
-					space: recipient,
+					senders: { type: "listed", ids: [recipient] },
 					signing_secret: signedText.secret,
 					verification_token: verificationToken,
 					credential: { vault_id: vault.id, credential_id: batchCredential.id },
 				},
 			)
-			expect(requests.slice(3)).toEqual([`GET ${businessPath}`])
+			expect(requests.slice(2)).toEqual([`GET ${businessPath}`])
 			expect((await verify(verificationToken, false, privateBatch.path)).status).toBe(200)
 			expect((await verify(signedText.secret, false, privateBatch.path)).status).toBe(404)
 
@@ -296,7 +288,7 @@ it(
 				.poll(() => businessReplies, { timeout: 60_000 })
 				.toEqual(Array.from({ length: turns }, () => expected))
 			expect(model.requests).toHaveLength(turns + 1)
-			expect(requests.slice(3)).toEqual([
+			expect(requests.slice(2)).toEqual([
 				`GET ${businessPath}`,
 				...Array.from({ length: turns }, () => `POST ${businessPath}/messages`),
 			])

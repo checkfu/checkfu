@@ -384,7 +384,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 												? "Choose a Vault credential scoped to the custom reply URL."
 												: input.identity_id === undefined
 													? "Choose a bot credential for the specified team in this workspace."
-													: "Choose a bot credential for the specified private conversation in this workspace.",
+													: "Choose a credential in this workspace that answers for the installation in identity_id.",
 							)
 						}
 						if (created === "unsupported_channel") {
@@ -402,7 +402,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						if (created === "invalid_form_coordinates") {
 							return yield* reject(
 								400,
-								"Choose a catalog channel with a message lookup, an account, a receiving number, and a separate sender number. The server also needs a public callback origin.",
+								"Choose a catalog channel with a message lookup, an account and a receiving number. The server also needs a public callback origin.",
 							)
 						}
 						if (created === "invalid_coordinates") {
@@ -410,7 +410,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 								400,
 								input.type === "discord"
 									? "A Discord channel takes only its application ID as space."
-									: "Choose either an application and team or a private conversation identity.",
+									: "Name the installation with either an application and team or an identity. Give space only for a channel proven by the vendor's signed token or one that follows a shared thread.",
 							)
 						}
 						if (created === "invalid_public_key") {

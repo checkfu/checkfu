@@ -6,8 +6,10 @@ import {
 	channelSigningKeys,
 	fakeService,
 	signedChannelDelivery,
+	signedRequest,
 } from "@checkfu/integrations/testing"
 import type { ChannelSigningKeys } from "@checkfu/integrations/testing"
+import type { WebhookRequest } from "@checkfu/integrations/webhooks"
 import {
 	channelBridgeOptions,
 	readChannelBridgeReply,
@@ -93,7 +95,7 @@ const callbackHost = Effect.gen(function* () {
 })
 
 it(
-	"keeps shared-token messages and replies within the checked private conversation and mounts its memory store",
+	"gives each private conversation of a shared-token installation its own session and reply, and admits only listed senders",
 	{ timeout: 90_000 },
 	async () => {
 		const inputs: Array<string> = []
@@ -133,9 +135,9 @@ it(
 									checkCustom: () => Effect.succeed(null),
 									tokenSigner: () => Effect.die("Unexpected token signer lookup."),
 									call: () => Effect.die("Unexpected credential call."),
-									checkPrivate: (_, __, { identity, space }) =>
+									checkPrivate: (_, __, identity) =>
 										Effect.succeed(
-											identity === "123456" && space === "654321"
+											identity === "123456"
 												? { identity, authorization: "private-revision" }
 												: null,
 										),
@@ -181,7 +183,6 @@ it(
 						agent_id: agent.id,
 						environment_id: environment.id,
 						identity_id: "123456",
-						space: "654321",
 						signing_secret: secret,
 						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
 						resources: [{ type: "memory_store", memory_store_id: memory.id }],
@@ -191,9 +192,18 @@ it(
 							.status,
 					).toBe(400)
 					expect(
-						(yield* api("POST", "/v1/inbound_channels", { ...target, space: "999" })).status,
+						(yield* api("POST", "/v1/inbound_channels", { ...target, space: "654321" })).status,
 					).toBe(400)
-					const binding = yield* create("/v1/inbound_channels", target)
+					expect(
+						(yield* api("POST", "/v1/inbound_channels", {
+							...target,
+							senders: { type: "listed", ids: [] },
+						})).status,
+					).toBe(400)
+					const binding = yield* create("/v1/inbound_channels", {
+						...target,
+						senders: { type: "listed", ids: ["654321", "654322"] },
+					})
 					// https://core.telegram.org/bots/api#update
 					const post = ({
 						id = 1,
@@ -218,26 +228,32 @@ it(
 							headers: { "x-telegram-bot-api-secret-token": token },
 						})
 					expect((yield* post({ token: "bad-private-secret" })).status).toBe(401)
-					for (const candidate of [{ chat: 654_322 }, { kind: "group" }, { topic: 9 }]) {
+					for (const candidate of [{ kind: "group" }, { topic: 9 }, { chat: 654_323 }]) {
 						const response = yield* post(candidate)
 						expect(yield* Effect.promise(() => response.json())).toEqual({ status: "ignored" })
 					}
 					expect((yield* post()).status).toBe(200)
 					expect((yield* post()).status).toBe(200)
+					const other = yield* post({ chat: 654_322 })
+					expect(yield* Effect.promise(() => other.json())).toEqual({ status: "accepted" })
 					const advance = host.fire
 					yield* advance.pipe(
 						Effect.repeat({
 							times: 45,
 							schedule: Schedule.spaced("150 millis"),
-							until: () => replies.length === 1,
+							until: () => replies.length === 2,
 						}),
 					)
-					expect(inputs).toEqual(["Private message 1"])
-					expect(replies).toEqual([{ space: "654321", thread: null }])
+					expect(inputs).toEqual(["Private message 1", "Private message 1"])
+					expect(replies.toSorted((left, right) => left.space.localeCompare(right.space))).toEqual([
+						{ space: "654321", thread: null },
+						{ space: "654322", thread: null },
+					])
 					const listed = yield* api("GET", `/v1/inbound_channels/${binding.id}/conversations`)
 					const conversations = (yield* Effect.promise(() => listed.json())) as {
 						readonly data: ReadonlyArray<{ readonly session_id: string }>
 					}
+					expect(new Set(conversations.data.map(({ session_id }) => session_id)).size).toBe(2)
 					const sessionId = conversations.data[0]?.session_id
 					expect(sessionId).toBeDefined()
 					const mounted = yield* api("GET", `/v1/sessions/${sessionId}/resources`)
@@ -247,8 +263,8 @@ it(
 					active = false
 					expect((yield* post({ id: 2 })).status).toBe(200)
 					yield* advance
-					expect(inputs).toEqual(["Private message 1"])
-					expect(replies).toHaveLength(1)
+					expect(inputs).toHaveLength(2)
+					expect(replies).toHaveLength(2)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -1449,7 +1465,7 @@ it(
 			modelInputs.push(input)
 			return makeAssistantReply(model, null, `Reply to ${input}`, 1, 1)
 		})
-		const replies: Array<{ thread: string | null; text: string }> = []
+		const replies: Array<{ space: string; thread: string | null; text: string }> = []
 		let access: "active" | "ended" | "unavailable" = "active"
 		let credentialChecks = 0
 		const test = Effect.gen(function* () {
@@ -1492,7 +1508,7 @@ it(
 							reply: (scope, _source, address, text) =>
 								Effect.sync(() => {
 									expect(scope.authorization).toBe("bound-vault")
-									replies.push({ thread: address.thread, text })
+									replies.push({ space: address.space, thread: address.thread, text })
 									return true
 								}),
 						}),
@@ -1526,7 +1542,6 @@ it(
 				environment_id: environment.id,
 				application_id: "ALOCAL",
 				team_id: "TLOCAL",
-				space: "DLOCAL",
 				signing_secret: secret,
 				credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
 			}
@@ -1568,7 +1583,13 @@ it(
 			expect(yield* Effect.promise(() => accepted.text())).toBe(challenge.challenge)
 			const root = "1750000000.000001"
 			const other = "1750000000.000003"
-			const message = (id: string, ts: string, text: string, parent?: string) => ({
+			const message = (
+				id: string,
+				ts: string,
+				text: string,
+				parent?: string,
+				person = { channel: "DLOCAL", user: "UHUMAN" },
+			) => ({
 				type: "event_callback",
 				api_app_id: "ALOCAL",
 				team_id: "TLOCAL",
@@ -1580,8 +1601,7 @@ it(
 				event: {
 					type: "message",
 					channel_type: "im",
-					channel: "DLOCAL",
-					user: "UHUMAN",
+					...person,
 					text,
 					ts,
 					...(parent === undefined ? {} : { thread_ts: parent }),
@@ -1604,22 +1624,26 @@ it(
 
 			access = "active"
 			expect((yield* signed(message("ETHREE", other, "Another root"))).status).toBe(200)
+			const stranger = { channel: "DOTHER", user: "UOTHER" }
+			expect(
+				(yield* signed(message("EOTHER", root, "Another person", undefined, stranger))).status,
+			).toBe(200)
 			yield* advance.pipe(
 				Effect.repeat({
 					times: 30,
 					schedule: Schedule.spaced("75 millis"),
-					until: () => replies.length >= 3,
+					until: () => replies.length >= 4,
 				}),
 			)
 			expect(
 				replies
-					.map((reply) => reply.thread ?? "")
+					.map(({ space, thread, text }) => `${space} ${thread} ${text}`)
 					.toSorted((left, right) => left.localeCompare(right)),
-			).toEqual([root, root, other])
-			expect(modelInputs.toSorted((left, right) => left.localeCompare(right))).toEqual([
-				"Another root",
-				"Follow-up",
-				"Root",
+			).toEqual([
+				`DLOCAL ${root} Reply to Follow-up`,
+				`DLOCAL ${root} Reply to Root`,
+				`DLOCAL ${other} Reply to Another root`,
+				`DOTHER ${root} Reply to Another person`,
 			])
 			expect(host.storage.peek("pending")).toBe(0)
 			const response = yield* api("GET", "/v1/sessions")
@@ -1627,7 +1651,7 @@ it(
 			expect(
 				(yield* Effect.promise(() => response.json()) as Effect.Effect<{ data: Array<unknown> }>)
 					.data,
-			).toHaveLength(2)
+			).toHaveLength(3)
 
 			access = "ended"
 			expect((yield* signed(message("EFOUR", "1750000000.000004", "Do not admit"))).status).toBe(
@@ -1635,8 +1659,8 @@ it(
 			)
 			yield* advance
 			expect(host.storage.peek("pending")).toBe(0)
-			expect(replies).toHaveLength(3)
-			expect(modelInputs).toHaveLength(3)
+			expect(replies).toHaveLength(4)
+			expect(modelInputs).toHaveLength(4)
 			expect((yield* api("DELETE", `/v1/inbound_channels/${binding.id}`)).status).toBe(200)
 			expect((yield* signed(second)).status).toBe(404)
 		})
@@ -2042,7 +2066,6 @@ it.each(["acknowledged", "revoked", "lost", "lost-revoked", "late", "recreated"]
 						type: "microsoft-teams",
 						agent_id: agent.id,
 						environment_id: environment.id,
-						space: "fixture-channel",
 						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
 						resource_subscription: {
 							tenant,
@@ -2356,7 +2379,6 @@ it(
 					const input = {
 						type: "custom",
 						identity_id: "account",
-						space: "conversation",
 						agent_id: agent.id,
 						environment_id: environment.id,
 						signing_secret: incoming,
@@ -3075,4 +3097,288 @@ it(
 			await closeAll()
 		}
 	},
+)
+
+type ChannelBody = Readonly<
+	Record<string, string | { readonly type: string; readonly ids: ReadonlyArray<string> }>
+>
+
+const installationFixture =
+	(
+		run: (fixture: {
+			readonly inputs: Array<string>
+			readonly replies: Array<string>
+			readonly post: (path: string, delivery: WebhookRequest) => Effect.Effect<Response>
+			readonly create: (
+				body: ChannelBody,
+			) => Effect.Effect<{ id: string; path: string; receiver_url?: string }>
+			readonly refused: (body: ChannelBody) => Effect.Effect<number>
+			readonly sessions: (id: string) => Effect.Effect<ReadonlyArray<string>>
+			readonly settle: (count: number) => Effect.Effect<void>
+		}) => Effect.Effect<void>,
+		messages: Readonly<Record<string, { readonly sender: string; readonly text: string }>> = {},
+	) =>
+	async () => {
+		const inputs: Array<string> = []
+		const replies: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			inputs.push(text)
+			return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+		})
+		const unexpected = () => Effect.die("Unexpected Vault call in the installation fixture.")
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								ConfigProvider.layer(
+									ConfigProvider.fromUnknown({
+										CHECKFU_INBOUND_REGISTRATION_ORIGIN: "https://hooks.example.test",
+									}),
+								),
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, {
+									resource: {
+										identity: unexpected,
+										setup: unexpected,
+										subscription: unexpected,
+										discover: unexpected,
+										read: unexpected,
+										reply: unexpected,
+									},
+									checkShared: unexpected,
+									check: unexpected,
+									checkCustom: unexpected,
+									tokenSigner: unexpected,
+									call: unexpected,
+									file: unexpected,
+									checkForm: (_, __, address) =>
+										Effect.succeed({ identity: address.account, authorization: "revision" }),
+									checkPrivate: (_, __, identity) =>
+										Effect.succeed({ identity, authorization: "revision" }),
+									active: () => Effect.succeed("active"),
+									readForm: (_, __, prepared) => {
+										const message = messages[prepared.resourceId]
+										return Effect.succeed({
+											status: "ok",
+											message:
+												message === undefined
+													? null
+													: {
+															kind: "direct",
+															id: prepared.resourceId,
+															route: prepared.recipient,
+															space: message.sender,
+															sender: message.sender,
+															text: message.text,
+															thread: null,
+														},
+										} as const)
+									},
+									replyForm: (_, __, address, sender, text) =>
+										Effect.sync(() => {
+											replies.push(`${address.recipient} ${sender} ${text}`)
+											return true
+										}),
+									reply: (_, __, address, text) =>
+										Effect.sync(() => {
+											replies.push(`${address.route} ${address.space} ${text}`)
+											return true
+										}),
+								}),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+					const resource = Effect.fnUntraced(function* (path: string, body: unknown) {
+						const response = yield* api("POST", path, body)
+						const created = yield* Effect.promise(() => response.json())
+						expect(response.status, JSON.stringify(created)).toBe(201)
+						return created as { id: string; path: string; receiver_url?: string }
+					})
+					const agent = yield* resource("/v1/agents", {
+						name: "Installation agent",
+						model: "gpt-4o-mini",
+					})
+					const environment = yield* resource("/v1/environments", {
+						name: "Installation environment",
+					})
+					const target = (body: ChannelBody) => ({
+						agent_id: agent.id,
+						environment_id: environment.id,
+						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+						...body,
+					})
+					yield* run({
+						inputs,
+						replies,
+						create: (body) => resource("/v1/inbound_channels", target(body)),
+						refused: (body) =>
+							Effect.map(
+								api("POST", "/v1/inbound_channels", target(body)),
+								(response) => response.status,
+							),
+						post: (path, delivery) =>
+							sendRequest(fetch, {
+								method: "POST",
+								path,
+								rawBody: new TextDecoder().decode(delivery.body),
+								headers: Object.fromEntries(delivery.headers),
+							}),
+						sessions: (id) =>
+							Effect.gen(function* () {
+								const listed = yield* api("GET", `/v1/inbound_channels/${id}/conversations`)
+								const page = (yield* Effect.promise(() => listed.json())) as {
+									readonly data: ReadonlyArray<{ readonly session_id: string }>
+								}
+								return page.data.map(({ session_id }) => session_id)
+							}),
+						settle: (count) =>
+							Effect.asVoid(
+								host.fire.pipe(
+									Effect.repeat({
+										times: 45,
+										schedule: Schedule.spaced("150 millis"),
+										until: () => replies.length === count,
+									}),
+								),
+							),
+					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	}
+
+it(
+	"gives each sender to a signed number its own session and replies from that number to that sender",
+	{ timeout: 90_000 },
+	installationFixture(({ create, refused, post, sessions, settle, inputs, replies }) =>
+		Effect.gen(function* () {
+			const number = "106540352242922"
+			const secret = "fixture-signed-number-secret"
+			const input = {
+				type: "whatsapp",
+				identity_id: number,
+				signing_secret: secret,
+				verification_token: "fixture-signed-number-setup",
+			}
+			expect(yield* refused({ ...input, space: "US.1" })).toBe(400)
+			const binding = yield* create(input)
+			const deliver = (sender: string, account = number) =>
+				Effect.flatMap(
+					Effect.promise(() =>
+						signedRequest(
+							"whatsapp",
+							JSON.stringify({
+								object: "whatsapp_business_account",
+								entry: [
+									{
+										id: "fixture-account",
+										changes: [
+											{
+												field: "messages",
+												value: {
+													messaging_product: "whatsapp",
+													metadata: { phone_number_id: account },
+													messages: [
+														{
+															id: "wamid.Zmlyc3Q=",
+															from_user_id: sender,
+															type: "text",
+															text: { body: `From ${sender}` },
+														},
+													],
+												},
+											},
+										],
+									},
+								],
+							}),
+							secret,
+						),
+					),
+					(delivery) =>
+						Effect.flatMap(post(binding.path, delivery), (response) =>
+							Effect.promise(() => response.json()),
+						),
+				)
+			expect(yield* deliver("US.1", "106540352242921")).toEqual({ status: "ignored" })
+			expect(yield* deliver("US.1")).toEqual({ status: "accepted" })
+			expect(yield* deliver("US.1")).toEqual({ status: "accepted" })
+			expect(yield* deliver("US.2")).toEqual({ status: "accepted" })
+			yield* settle(2)
+			expect(inputs.toSorted()).toEqual(["From US.1", "From US.2"])
+			expect(replies.toSorted()).toEqual([
+				`${number} US.1 Reply to From US.1`,
+				`${number} US.2 Reply to From US.2`,
+			])
+			expect(new Set(yield* sessions(binding.id)).size).toBe(2)
+		}),
+	),
+)
+
+const textAccount = `AC${"0".repeat(32)}`
+const textMessage = (index: number) => `SM${String(index).padStart(32, "0")}`
+
+it(
+	"gives each listed sender to a text message number its own session and reply",
+	{ timeout: 90_000 },
+	installationFixture(
+		({ create, refused, post, sessions, settle, inputs, replies }) =>
+			Effect.gen(function* () {
+				const recipient = "+15550001111"
+				const secret = "fixture-text-message-auth-token0"
+				const input = {
+					type: "twilio",
+					identity_id: textAccount,
+					recipient,
+					signing_secret: secret,
+					senders: { type: "listed", ids: ["+15550002222", "+15550003333"] },
+				}
+				expect(yield* refused({ ...input, space: "sender" })).toBe(400)
+				const binding = yield* create(input)
+				const deliver = (index: number) =>
+					Effect.flatMap(
+						Effect.promise(() =>
+							signedRequest("twilio", `MessageSid=${textMessage(index)}`, secret, {
+								receiverUrl: binding.receiver_url ?? "",
+							}),
+						),
+						(delivery) => post(binding.path, delivery),
+					)
+				for (const index of [1, 1, 2, 3]) {
+					expect((yield* deliver(index)).status).toBe(200)
+				}
+				yield* settle(2)
+				expect(inputs.toSorted()).toEqual(["First sender", "Second sender"])
+				expect(replies.toSorted()).toEqual([
+					`${recipient} +15550002222 Reply to First sender`,
+					`${recipient} +15550003333 Reply to Second sender`,
+				])
+				expect(new Set(yield* sessions(binding.id)).size).toBe(2)
+			}),
+		{
+			[textMessage(1)]: { sender: "+15550002222", text: "First sender" },
+			[textMessage(2)]: { sender: "+15550003333", text: "Second sender" },
+			[textMessage(3)]: { sender: "+15550004444", text: "Unlisted sender" },
+		},
+	),
 )

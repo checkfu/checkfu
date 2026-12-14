@@ -13,8 +13,10 @@ const application = "A123ABC456"
 const bot = "U23456789"
 const space = "D024BE91L"
 const root = "1355517523.000005"
+const person = { user: "U123ABC456", channel: space }
+const stranger = { user: "U987ZYX654", channel: "D987ZYX65" }
 
-function message(id: string, text: string, ts: string, thread?: string) {
+function message(id: string, text: string, ts: string, thread?: string, from = person) {
 	return {
 		type: "event_callback",
 		team_id: team,
@@ -25,8 +27,7 @@ function message(id: string, text: string, ts: string, thread?: string) {
 		event: {
 			type: "message",
 			channel_type: "im",
-			user: "U123ABC456",
-			channel: space,
+			...from,
 			text,
 			ts,
 			...(thread === undefined ? {} : { thread_ts: thread }),
@@ -45,7 +46,7 @@ const sign = (body: string) => {
 }
 
 it(
-	"routes signed Slack DMs through a bound Vault credential and isolates Sessions by thread",
+	"routes every signed Slack DM of an installation through a bound Vault credential and isolates Sessions by person and thread",
 	{
 		timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 180_000,
 		tags: ["acceptance"],
@@ -54,6 +55,7 @@ it(
 		const calls: Array<{
 			path: string
 			credential: string | undefined
+			channel: string | null
 			thread: string | null
 			text: string | null
 		}> = []
@@ -76,6 +78,7 @@ it(
 				calls.push({
 					path: url.pathname,
 					credential: request.headers.authorization,
+					channel: form.get("channel"),
 					thread: form.get("thread_ts"),
 					text: form.get("text"),
 				})
@@ -146,7 +149,6 @@ it(
 				type: "slack",
 				team_id: team,
 				application_id: application,
-				space,
 				agent_id: agent.id,
 				environment_id: environment.id,
 				signing_secret: secret,
@@ -157,6 +159,15 @@ it(
 					await api.apiJson("/v1/inbound_channels", {
 						method: "POST",
 						body: { ...input, team_id: "TFOREIGN" },
+						signal,
+					})
+				).status,
+			).toBe(400)
+			expect(
+				(
+					await api.apiJson("/v1/inbound_channels", {
+						method: "POST",
+						body: { ...input, space },
 						signal,
 					})
 				).status,
@@ -174,13 +185,13 @@ it(
 				team_id: team,
 				bot_user_id: bot,
 				application_id: application,
-				space,
 			})
+			expect(created.body).not.toHaveProperty("space")
 			expect(JSON.stringify(created.body)).not.toContain(secret)
 			expect(JSON.stringify(created.body)).not.toContain(credential.id)
-			const post = (payload: JsonObject, tampered = false) => {
+			const post = (payload: JsonObject, tampered = false, path = created.body.path) => {
 				const body = JSON.stringify(payload)
-				return fetch(baseUrl + created.body.path, {
+				return fetch(baseUrl + path, {
 					method: "POST",
 					headers: sign(body),
 					body: tampered ? body + " " : body,
@@ -199,7 +210,6 @@ it(
 			for (const foreign of [
 				{ ...first, api_app_id: "AOTHER" },
 				{ ...first, authorizations: [{ ...first.authorizations[0], user_id: "UOTHER" }] },
-				{ ...first, event: { ...first.event, channel: "DOTHER" } },
 				{ ...first, is_ext_shared_channel: true },
 			]) {
 				expect(await (await post(foreign)).json()).toEqual({ status: "ignored" })
@@ -232,7 +242,37 @@ it(
 			expect(replies.map((call) => call.text)).toEqual(
 				provider.requests.map((request) => `Reply to ${request.lastUserText}`),
 			)
+			expect(replies.map((call) => call.channel)).toEqual(replies.map(() => space))
 			expect(calls.every((call) => call.credential === `Bearer ${token}`)).toBe(true)
+
+			const guarded = await api.createResource<{ id: string; path: string }>(
+				"/v1/inbound_channels",
+				{ ...input, senders: { type: "listed", ids: [person.user] } },
+			)
+			const unlisted = message("EvFixtureUnlisted", "unlisted DM", root, undefined, stranger)
+			expect(await (await post(unlisted, false, guarded.path)).json()).toEqual({
+				status: "ignored",
+			})
+			const [firstSession] = (await list()).body.data
+			expect(
+				await (
+					await post(message("EvFixtureStranger", "second person DM", root, undefined, stranger))
+				).json(),
+			).toEqual({ status: "accepted" })
+			await expect
+				.poll(() => calls.filter((call) => call.path === "/api/chat.postMessage").length, {
+					timeout: 45_000,
+				})
+				.toBe(turns + 1)
+			expect(calls.at(-1)).toMatchObject({
+				channel: stranger.channel,
+				thread: root,
+				text: "Reply to second person DM",
+			})
+			expect(provider.requests.at(-1)?.userTexts).toEqual(["second person DM"])
+			const sessions = (await list()).body.data
+			expect(sessions).toHaveLength(2)
+			expect(sessions.filter(({ id }) => id !== firstSession?.id)).toHaveLength(1)
 			expect(
 				await (await post(message("EvFixtureOther", "different root", "1355517525.000005"))).json(),
 			).toEqual({ status: "accepted" })
@@ -240,8 +280,9 @@ it(
 				.poll(() => calls.filter((call) => call.path === "/api/chat.postMessage").length, {
 					timeout: 45_000,
 				})
-				.toBe(turns + 1)
-			expect((await list()).body.data).toHaveLength(2)
+				.toBe(turns + 2)
+			expect(calls.at(-1)).toMatchObject({ channel: space, text: "Reply to different root" })
+			expect((await list()).body.data).toHaveLength(3)
 
 			expect(
 				await (
@@ -275,7 +316,7 @@ it(
 				setTimeout(resolve, 3000)
 			})
 			expect(calls).toHaveLength(previousCalls)
-			expect((await list()).body.data).toHaveLength(2)
+			expect((await list()).body.data).toHaveLength(3)
 			expect(provider.requests.some((request) => request.lastUserText === "after removal")).toBe(
 				false,
 			)

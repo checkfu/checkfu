@@ -44,9 +44,6 @@ it(
 				if (request.method === "GET" && url.pathname === "/v2/bot/info") {
 					return Response.json({ userId: bot })
 				}
-				if (request.method === "GET" && url.pathname === `/v2/bot/profile/${user}`) {
-					return Response.json({ userId: user })
-				}
 				if (request.method === "POST" && url.pathname === "/v2/bot/message/push") {
 					replies.push((await request.json()) as (typeof replies)[number])
 					return Response.json({ sentMessages: [{ id: "fixture-response" }] })
@@ -104,7 +101,7 @@ it(
 				{
 					type: line.id,
 					identity_id: bot,
-					space: user,
+					senders: { type: "listed", ids: [user] },
 					agent_id: agent.id,
 					environment_id: environment.id,
 					signing_secret: example.secret,
@@ -152,7 +149,6 @@ it(
 			expect(model.requests).toHaveLength(turns)
 			expect(paths).toEqual([
 				"/v2/bot/info",
-				`/v2/bot/profile/${user}`,
 				...Array.from({ length: turns }, () => "/v2/bot/message/push"),
 			])
 			expect(

@@ -45,6 +45,7 @@ export function sharedChannelDelivery(
 		event.proof !== "signature" ||
 		event.account !== channel.identity_id ||
 		message.kind !== "shared" ||
+		channel.space === undefined ||
 		message.space !== channel.space ||
 		message.thread !== null ||
 		message.sender === channel.bot_user_id ||

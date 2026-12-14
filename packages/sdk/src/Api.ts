@@ -4207,12 +4207,30 @@ const inboundChannelTarget = {
 	application_id: Schema.optionalKey(channelCoordinate),
 	team_id: Schema.optionalKey(channelCoordinate),
 	identity_id: Schema.optionalKey(channelResource).annotate({
-		description: "The credential identity or organization that owns the conversation.",
-	}),
-	space: Schema.Union([channelResource, channelPhone]).annotate({
 		description:
-			"The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID; every channel and direct message that uses its commands becomes a conversation.",
+			"The installation the credential answers for, such as the bot, page, number or account ID the vendor's deliveries name, or the organization that owns a shared thread.",
 	}),
+	space: Schema.optionalKey(channelResource).annotate({
+		description:
+			"Given only when no other field names what the binding covers. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID. For a channel that follows one shared thread, that thread. Every other channel covers its whole installation, named by identity_id or by application_id and team_id, and gives each person who writes to it a conversation of their own.",
+	}),
+	senders: Schema.optionalKey(
+		Schema.Union([
+			Schema.Struct({ type: Schema.Literal("any") }),
+			Schema.Struct({
+				type: Schema.Literal("listed"),
+				ids: Schema.Array(Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u)))
+					.check(Schema.isMinLength(1), Schema.isMaxLength(256))
+					.annotate({
+						description:
+							"The vendor's IDs for the people admitted, as its deliveries name them: a user ID, or a phone number for a text message channel.",
+					}),
+			}),
+		]).annotate({
+			description:
+				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest.",
+		}),
+	),
 	recipient: Schema.optionalKey(channelPhone).annotate({
 		description: "Receiving number for a catalog channel using a credentialed message lookup.",
 	}),
@@ -4232,7 +4250,7 @@ const InboundCustomChannelOptions = Schema.Record(
 	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
 	Schema.String.check(Schema.isMaxLength(2048)),
 ).check(Schema.makeFilter((options) => Object.keys(options).length <= 32))
-/** Request body schema for binding an agent to an inbound conversation channel. */
+/** Request body schema for binding an agent to an inbound channel installation. */
 export const CreateInboundChannel = Schema.Struct({
 	...inboundChannelTarget,
 	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
@@ -4335,7 +4353,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			success: InboundChannel.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Bind an agent to a conversation")
+			.annotate(OpenApi.Summary, "Bind an agent to an incoming channel")
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "create",

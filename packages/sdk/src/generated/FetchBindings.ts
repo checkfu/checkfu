@@ -2480,7 +2480,7 @@ export class InboundChannelsResource {
 		this.#runtime = runtime
 	}
 
-	/** Bind an agent to a conversation */
+	/** Bind an agent to an incoming channel */
 	create(
 		params: PromiseOperationTypes["inboundChannels.create"]["body"],
 		options?: PromiseRequestOptions<never>,
@@ -6766,7 +6766,10 @@ export type JsonInboundChannel = {
 	readonly application_id?: string
 	readonly team_id?: string
 	readonly identity_id?: string
-	readonly space: string
+	readonly space?: string
+	readonly senders?:
+		| { readonly type: "any" }
+		| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
 	readonly recipient?: string
 	readonly settings?: { readonly [key: string]: string }
 	readonly bot_user_id: string
@@ -10078,7 +10081,11 @@ export interface PromiseOperationTypes {
 			readonly application_id?: string | undefined
 			readonly team_id?: string | undefined
 			readonly identity_id?: string | undefined
-			readonly space: string
+			readonly space?: string | undefined
+			readonly senders?:
+				| { readonly type: "any" }
+				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
+				| undefined
 			readonly recipient?: string | undefined
 			readonly settings?: { readonly [key: string]: string } | undefined
 			readonly credential: { readonly vault_id: string; readonly credential_id: string }
@@ -10103,7 +10110,10 @@ export interface PromiseOperationTypes {
 			readonly application_id?: string
 			readonly team_id?: string
 			readonly identity_id?: string
-			readonly space: string
+			readonly space?: string
+			readonly senders?:
+				| { readonly type: "any" }
+				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
 			readonly recipient?: string
 			readonly settings?: { readonly [key: string]: string }
 			readonly bot_user_id: string

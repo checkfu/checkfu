@@ -6,10 +6,10 @@ import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
 it(
-	"admits a private conversation and sends its reply with a scoped path credential",
+	"gives each private conversation of a bot its own Session and reply, and admits only listed senders",
 	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 180_000, tags: ["acceptance"] },
 	async ({ signal }) => {
-		// Telegram documents both checks and the reply as methods under the same bot token.
+		// Telegram documents the bot check and the reply as methods under the same bot token.
 		// https://core.telegram.org/bots/api
 		const origin = "https://api.telegram.org"
 		const bot = 123_456
@@ -31,11 +31,6 @@ it(
 				if (request.method === "GET" && url.pathname === botPrefix + "/getMe") {
 					return Response.json({ ok: true, result: { id: bot, is_bot: true } })
 				}
-				if (request.method === "GET" && url.pathname === botPrefix + "/getChat") {
-					return url.searchParams.get("chat_id") === String(chat)
-						? Response.json({ ok: true, result: { id: chat, type: "private" } })
-						: new Response(null, { status: 404 })
-				}
 				if (request.method === "POST" && url.pathname === botPrefix + "/sendMessage") {
 					replies.push(Object.fromEntries(new URLSearchParams(await request.text())))
 					return Response.json({ ok: true, result: { message_id: 100 } })
@@ -50,9 +45,9 @@ it(
 		if (address === null || typeof address === "string") {
 			throw new Error("The private conversation fixture did not bind a port.")
 		}
-		const model = await startFakeOpenAIResponsesServer(() => ({
+		const model = await startFakeOpenAIResponsesServer((request) => ({
 			kind: "reply",
-			text: "Private reply",
+			text: `Reply to ${request.lastUserText}`,
 		}))
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
@@ -88,20 +83,32 @@ it(
 					send: { type: "path_prefix", prefix: "/bot{token}" },
 				},
 			})
-			const binding = await api.createResource<{ id: string; path: string }>(
-				"/v1/inbound_channels",
-				{
-					type: "telegram",
-					identity_id: String(bot),
-					space: String(chat),
-					agent_id: agent.id,
-					environment_id: environment.id,
-					signing_secret: callbackSecret,
-					credential: { vault_id: vault.id, credential_id: credential.id },
-				},
-			)
-			const post = (chatId: number) =>
-				fetch(baseUrl + binding.path, {
+			const input = {
+				type: "telegram",
+				identity_id: String(bot),
+				agent_id: agent.id,
+				environment_id: environment.id,
+				signing_secret: callbackSecret,
+				credential: { vault_id: vault.id, credential_id: credential.id },
+			}
+			expect(
+				(
+					await api.apiJson("/v1/inbound_channels", {
+						method: "POST",
+						body: { ...input, space: String(chat) },
+						signal,
+					})
+				).status,
+			).toBe(400)
+			type Binding = { id: string; path: string }
+			const binding = await api.createResource<Binding>("/v1/inbound_channels", input)
+			const guarded = await api.createResource<Binding>("/v1/inbound_channels", {
+				...input,
+				senders: { type: "listed", ids: [String(chat)] },
+			})
+			const other = chat + 1
+			const post = (chatId: number, path = binding.path) =>
+				fetch(baseUrl + path, {
 					method: "POST",
 					headers: {
 						"content-type": "application/json",
@@ -113,24 +120,38 @@ it(
 							message_id: 1,
 							chat: { id: chatId, type: "private" },
 							from: { id: chatId },
-							text: "Native private conversation message",
+							text: `Message from ${chatId}`,
 						},
 					}),
 					signal,
 				})
-			expect(await (await post(chat + 1)).json()).toEqual({ status: "ignored" })
+			expect(await (await post(other, guarded.path)).json()).toEqual({ status: "ignored" })
 			expect(await (await post(chat)).json()).toEqual({ status: "accepted" })
 			expect(await (await post(chat)).json()).toEqual({ status: "accepted" })
-			await model.waitForRequest(
-				(request) => request.lastUserText === "Native private conversation message",
-				45_000,
-			)
+			expect(await (await post(other)).json()).toEqual({ status: "accepted" })
 			await expect
-				.poll(() => replies, { timeout: 45_000 })
-				.toEqual([{ chat_id: String(chat), text: "Private reply" }])
+				.poll(
+					() =>
+						replies.toSorted((left, right) =>
+							(left["chat_id"] ?? "").localeCompare(right["chat_id"] ?? ""),
+						),
+					{
+						timeout: 45_000,
+					},
+				)
+				.toEqual([
+					{ chat_id: String(chat), text: `Reply to Message from ${chat}` },
+					{ chat_id: String(other), text: `Reply to Message from ${other}` },
+				])
+			const conversations = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly session_id: string }>
+			}>(`/v1/inbound_channels/${binding.id}/conversations`, { signal })
+			expect(new Set(conversations.body.data.map(({ session_id }) => session_id)).size).toBe(2)
+			expect(model.requests.map((request) => request.userTexts)).toHaveLength(2)
 			expect(calls.map((url) => url.pathname)).toEqual([
 				botPrefix + "/getMe",
-				botPrefix + "/getChat",
+				botPrefix + "/getMe",
+				botPrefix + "/sendMessage",
 				botPrefix + "/sendMessage",
 			])
 		} finally {

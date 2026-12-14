@@ -156,7 +156,6 @@ it(
 				"/v1/inbound_channels",
 				{
 					type: "microsoft-teams",
-					space: "fixture-channel",
 					agent_id: agent.id,
 					environment_id: environment.id,
 					credential: { vault_id: vault.id, credential_id: credential.id },

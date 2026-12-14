@@ -5847,6 +5847,14 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "senders",
+			flagName: "senders",
+			wireName: "senders",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "recipient",
 			flagName: "recipient",
 			wireName: "recipient",
@@ -5942,12 +5950,21 @@ const inboundChannelsCreateCommand = CommandMake(
 		),
 		identityId: FlagString("identity-id").pipe(
 			FlagWithMetavar("ID"),
-			FlagWithDescription("The credential identity or organization that owns the conversation."),
+			FlagWithDescription(
+				"The installation the credential answers for, such as the bot, page, number or account ID the vendor's deliveries name, or the organization that owns a shared thread.",
+			),
 			FlagOptional,
 		),
 		space: FlagString("space").pipe(
 			FlagWithDescription(
-				"The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID; every channel and direct message that uses its commands becomes a conversation.",
+				"Given only when no other field names what the binding covers. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID. For a channel that follows one shared thread, that thread. Every other channel covers its whole installation, named by identity_id or by application_id and team_id, and gives each person who writes to it a conversation of their own.",
+			),
+			FlagOptional,
+		),
+		senders: FlagString("senders").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -5998,7 +6015,7 @@ const inboundChannelsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(inboundChannelsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Bind an agent to a conversation (accepts flags and/or JSON/YAML on stdin; signing_secret, reply_signing_secret, verification_token are read only from stdin because they carry a secret)",
+		"Bind an agent to an incoming channel (accepts flags and/or JSON/YAML on stdin; signing_secret, reply_signing_secret, verification_token are read only from stdin because they carry a secret)",
 	),
 )
 
