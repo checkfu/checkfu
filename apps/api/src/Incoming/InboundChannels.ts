@@ -81,6 +81,7 @@ import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/Webhook
 import {
 	catalogChannel,
 	channelRequiresVerificationToken,
+	channelWebhookEvents,
 	customChannel,
 	signedDirectChannel,
 	sharedChannelDelivery,
@@ -102,6 +103,7 @@ import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.t
 import { channelSendFailure, InboundChannelVault } from "./InboundChannelVault.ts"
 import type { ChannelSendOutcome } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
+import { InboundSubscription } from "./InboundSubscription.ts"
 import { ChannelNetwork, INBOUND_REGISTRATION_ORIGIN_ENV, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import { canActivateResourceRegistration } from "./ResourceChannelRegistration.ts"
 import type { ResourceRegistrationAttempt } from "./ResourceChannelRegistration.ts"
@@ -119,7 +121,11 @@ import type { Bearer } from "../Connection/TokenResponse.ts"
 type ChannelInput = Omit<
 	CreateInboundChannel,
 	"signing_secret" | "verification_token" | "reply_signing_secret"
-> & { readonly connect_origin?: string }
+> & {
+	readonly connect_origin?: string
+	/** The server made the signing secret, so the vendor must be told it or the channel reads it. */
+	readonly generated_secret?: true
+}
 type CreateChannelResult =
 	| InboundChannel
 	| "invalid_credential"
@@ -132,6 +138,7 @@ type CreateChannelResult =
 	| "invalid_settings"
 	| "invalid_public_key"
 	| "unsupported_channel"
+	| "registration_unavailable"
 	| null
 export type ChannelReply =
 	| {
@@ -145,6 +152,8 @@ export type ChannelReply =
 	  }
 
 interface Service {
+	/** The deployment's configured public origin, which every channel's receiver URL is under when set. */
+	readonly receiverOrigin?: string
 	readonly create: (
 		id: string,
 		input: ChannelInput,
@@ -483,6 +492,7 @@ const keysUnavailable: ChannelReply = {
 	body: { error: "The vendor's signing keys are temporarily unavailable." },
 }
 const isBotUser = Schema.is(InboundChannelSchema.fields.bot_user_id)
+const isTeam = Schema.is(InboundChannelSchema.fields.team_id)
 
 function formAddress(channel: Pick<InboundChannel, "identity_id" | "recipient">) {
 	return channel.identity_id === undefined || channel.recipient === undefined
@@ -675,6 +685,54 @@ const channelObject = Effect.gen(function* () {
 	const random = yield* SecureRandom.SecureRandom
 	const network = yield* ChannelNetwork
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+	const subscription = yield* InboundSubscription
+
+	/** Points the vendor's deliveries at the channel with the secret the server made for it. */
+	const registerWebhook = Effect.fnUntraced(function* (
+		id: string,
+		type: string,
+		scope: { readonly workspaceId: WorkspaceId; readonly credential: ChannelInput["credential"] },
+		events: ReadonlyArray<string>,
+		secret: string,
+	) {
+		if (subscription === null) {
+			return { status: "failed", detail: "The deployment has no public API origin." } as const
+		}
+		const result = yield* subscription.operations.register(
+			scope,
+			type,
+			{
+				url: new URL(`/v1/incoming/${id}`, subscription.origin).href,
+				events,
+				secret,
+				nowMs: yield* Clock.currentTimeMillis,
+			},
+			`channel:${id}:register`,
+		)
+		return result.status === "registered"
+			? ({ status: "registered" } as const)
+			: ({
+					status: "failed",
+					detail:
+						result.status === "uncertain"
+							? "The vendor did not confirm the webhook. Delete the channel and create it again."
+							: "The credential could not register the webhook. Check its scope, then delete the channel and create it again.",
+				} as const)
+	})
+
+	/** Best-effort and bounded: the channel is gone whatever the vendor answers. */
+	const unregisterWebhook = (owned: Binding) =>
+		subscription === null || owned.channel.registration?.status !== "registered"
+			? Effect.void
+			: subscription.operations
+					.remove(
+						{ workspaceId: owned.workspaceId, credential: owned.credential },
+						owned.channel.type,
+						{ id: null },
+						`channel:${owned.channel.id}:unregister`,
+						owned.authorization,
+					)
+					.pipe(Effect.timeoutOption("10 seconds"), Effect.ignore)
 
 	const target = Effect.fnUntraced(function* (input: ChannelInput, workspace: WorkspaceId) {
 		const tenant = tenants.forTenant(workspace)
@@ -786,6 +844,9 @@ const channelObject = Effect.gen(function* () {
 		target,
 		network,
 		webhookEvents,
+		subscription,
+		registerWebhook,
+		unregisterWebhook,
 	}
 }).pipe(
 	Effect.map((services) =>
@@ -805,6 +866,9 @@ const channelObject = Effect.gen(function* () {
 				target,
 				network,
 				webhookEvents,
+				subscription,
+				registerWebhook,
+				unregisterWebhook,
 			} = services
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
@@ -2321,14 +2385,14 @@ const channelObject = Effect.gen(function* () {
 				replySigningSecret: string | undefined,
 			): Effect.fn.Return<CreateChannelResult> {
 				const { space } = input
+				const namedKey = input.generated_secret === true ? undefined : publicKey
 				if (
 					input.application_id !== undefined ||
 					input.team_id !== undefined ||
 					input.identity_id !== undefined ||
 					input.recipient !== undefined ||
 					input.resource_subscription !== undefined ||
-					space === undefined ||
-					!isDiscordId(space)
+					(space !== undefined && !isDiscordId(space))
 				) {
 					return "invalid_coordinates"
 				}
@@ -2344,7 +2408,7 @@ const channelObject = Effect.gen(function* () {
 				if (replySigningSecret !== undefined) {
 					return "invalid_reply_signing_secret"
 				}
-				if (!isDiscordPublicKey(publicKey)) {
+				if (namedKey !== undefined && !isDiscordPublicKey(namedKey)) {
 					return "invalid_public_key"
 				}
 				if ((yield* target(input, workspaceId)) === null) {
@@ -2357,23 +2421,24 @@ const channelObject = Effect.gen(function* () {
 					undefined,
 					DISCORD_APPLICATION_LIMIT,
 				)
-				const botUser =
+				const application =
 					checked === null
 						? null
-						: yield* Effect.promise(() =>
-								readDiscordApplication(checked.response, space, publicKey),
-							)
-				if (checked === null || botUser === null) {
+						: yield* Effect.promise(() => readDiscordApplication(checked.response, space, namedKey))
+				if (checked === null || application === null) {
 					return "invalid_credential"
+				}
+				if (!isDiscordId(application.id) || !isDiscordPublicKey(application.publicKey)) {
+					return "invalid_public_key"
 				}
 				const channel: InboundChannel = {
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
-					space,
+					space: application.id,
 					...channelSenders(input),
-					bot_user_id: botUser,
+					bot_user_id: application.botUser,
 					path: `/v1/incoming/${id}`,
 				}
 				return (yield* insert({
@@ -2381,7 +2446,7 @@ const channelObject = Effect.gen(function* () {
 					workspaceId,
 					credential: input.credential,
 					authorization: checked.authorization,
-					sealed: yield* secrets.seal(id, publicKey),
+					sealed: yield* secrets.seal(id, application.publicKey),
 					...channelSessions(input),
 				}))
 					? channel
@@ -2435,20 +2500,37 @@ const channelObject = Effect.gen(function* () {
 						resourceNonce,
 					)
 				}
+				const registers =
+					input.generated_secret === true ? channelWebhookEvents(input.type) : undefined
+				if (registers === null) {
+					return "unsupported_channel" as const
+				}
+				if (registers !== undefined && subscription === null) {
+					return "registration_unavailable" as const
+				}
 				const { application_id, team_id, identity_id } = input
-				const coordinates =
-					identity_id === undefined && application_id !== undefined && team_id !== undefined
-						? { application_id, team_id }
-						: identity_id !== undefined && application_id === undefined && team_id === undefined
-							? { identity_id }
-							: null
-				if (coordinates === null) {
+				const surface = catalogChannel(input.type)?.surface
+				const shared = surface?.shared_conversation !== undefined
+				// The bot check of a private conversation channel reads the installation it answers for.
+				const readsIdentity =
+					identity_id === undefined &&
+					application_id === undefined &&
+					team_id === undefined &&
+					input.recipient === undefined &&
+					input.space === undefined &&
+					!shared &&
+					surface?.private_conversation_check !== undefined
+				const named = identity_id !== undefined || readsIdentity
+				// The credential check reads the team; only the application ID is not in its answer.
+				if (
+					identity_id === undefined
+						? application_id === undefined && !readsIdentity
+						: application_id !== undefined || team_id !== undefined
+				) {
 					return "invalid_coordinates" as const
 				}
 				const { options } = input
 				const custom = options === undefined ? undefined : customChannel(options)
-				const surface = catalogChannel(input.type)?.surface
-				const shared = surface?.shared_conversation !== undefined
 				const form = formAddress(input)
 				const formTransport = formMessageTransport(input.type)
 				if (
@@ -2470,7 +2552,7 @@ const channelObject = Effect.gen(function* () {
 					}
 					const supported =
 						formTransport !== null ||
-						(identity_id === undefined
+						(!named
 							? signedDirectChannel(input.type)
 							: shared ||
 								surface?.private_conversation_check !== undefined ||
@@ -2507,35 +2589,54 @@ const channelObject = Effect.gen(function* () {
 				}
 				const scope = { workspaceId, credential: input.credential }
 				const checkId = `channel:${id}:check`
-				const proof = yield* form !== null
-					? vault.checkForm(scope, input.type, form, checkId)
-					: identity_id === undefined
-						? Effect.map(vault.check(scope, input.type, checkId), (receipt) =>
-								receipt !== null && receipt.installation.team === team_id
-									? {
-											identity: receipt.installation.botUser,
-											authorization: receipt.authorization,
-										}
+				const proof = yield* identity_id === undefined
+					? readsIdentity
+						? Effect.map(vault.checkPrivate(scope, input.type, undefined, checkId), (checked) =>
+								checked !== null && isBotUser(checked.identity)
+									? { ...checked, coordinates: { identity_id: checked.identity } }
 									: null,
 							)
-						: custom !== undefined
-							? vault.checkCustom(
-									scope,
-									identity_id,
-									custom.replyUrl,
-									custom.source.reference.surfaces.channel?.reply.idempotency_key === true,
-								)
-							: sharedThread !== undefined
-								? vault.checkShared(
-										scope,
-										input.type,
-										{ identity: identity_id, space: sharedThread },
-										checkId,
-									)
-								: vault.checkPrivate(scope, input.type, identity_id, checkId)
+						: Effect.map(vault.check(scope, input.type, checkId), (receipt) => {
+								const team = receipt?.installation.team
+								return receipt === null ||
+									team === undefined ||
+									!isTeam(team) ||
+									application_id === undefined ||
+									(team_id !== undefined && team_id !== team)
+									? null
+									: {
+											identity: receipt.installation.botUser,
+											authorization: receipt.authorization,
+											coordinates: { application_id, team_id: team },
+										}
+							})
+					: Effect.map(
+							form !== null
+								? vault.checkForm(scope, input.type, form, checkId)
+								: custom !== undefined
+									? vault.checkCustom(
+											scope,
+											identity_id,
+											custom.replyUrl,
+											custom.source.reference.surfaces.channel?.reply.idempotency_key === true,
+										)
+									: sharedThread !== undefined
+										? vault.checkShared(
+												scope,
+												input.type,
+												{ identity: identity_id, space: sharedThread },
+												checkId,
+											)
+										: vault.checkPrivate(scope, input.type, identity_id, checkId),
+							(checked) => (checked === null ? null : { ...checked, coordinates: { identity_id } }),
+						)
 				if (proof === null) {
 					return "invalid_credential" as const
 				}
+				const registration =
+					registers === undefined
+						? undefined
+						: yield* registerWebhook(id, input.type, scope, registers, secret)
 				const sealed = yield* secrets.seal(id, secret)
 				const sealedVerificationToken =
 					verificationToken === undefined
@@ -2550,7 +2651,7 @@ const channelObject = Effect.gen(function* () {
 					type: input.type,
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
-					...coordinates,
+					...proof.coordinates,
 					...(sharedThread === undefined ? {} : { space: sharedThread }),
 					...channelSenders(input),
 					...(form === null
@@ -2561,8 +2662,9 @@ const channelObject = Effect.gen(function* () {
 							}),
 					bot_user_id: proof.identity,
 					path: `/v1/incoming/${id}`,
+					...(registration === undefined ? {} : { registration }),
 				}
-				return (yield* insert({
+				const owned: Binding = {
 					channel,
 					workspaceId,
 					credential: input.credential,
@@ -2572,9 +2674,12 @@ const channelObject = Effect.gen(function* () {
 					...(sealedVerificationToken === undefined ? {} : { sealedVerificationToken }),
 					...(sealedReplySigningSecret === undefined ? {} : { sealedReplySigningSecret }),
 					...channelSessions(input),
-				}))
-					? channel
-					: null
+				}
+				if (yield* insert(owned)) {
+					return channel
+				}
+				yield* unregisterWebhook(owned)
+				return null
 			})
 			const enqueue = Effect.fnUntraced(function* (
 				incoming: Omit<DeliveryJob, "position">,
@@ -3362,34 +3467,41 @@ const channelObject = Effect.gen(function* () {
 				revoke: (workspace: WorkspaceId) =>
 					reportDefects(
 						Effect.orDie(
-							hold.withPermits(1)(
-								storage.transaction(
-									Effect.gen(function* () {
-										const owned = yield* binding
-										if (owned === undefined) {
-											return (yield* storage.get(REVOKED)) === workspace
-										}
-										if (owned.workspaceId !== workspace) {
-											return false
-										}
-										yield* storage.put(REVOKED, workspace)
-										yield* storage.delete(BINDING)
-										const linked = yield* storage.list({ prefix: IDENTITY })
-										for (const key of linked.keys()) {
-											yield* storage.delete(key)
-										}
-										if (owned.resource?.receipt !== undefined) {
-											yield* queueResourceCleanup(
-												owned,
-												owned.channel,
-												owned.resource,
-												owned.resource.receipt,
-											)
-										}
-										return true
-									}),
-								),
-							),
+							Effect.gen(function* () {
+								const revoked = yield* hold.withPermits(1)(
+									storage.transaction(
+										Effect.gen(function* () {
+											const owned = yield* binding
+											if (owned === undefined) {
+												return (yield* storage.get(REVOKED)) === workspace
+											}
+											if (owned.workspaceId !== workspace) {
+												return false
+											}
+											yield* storage.put(REVOKED, workspace)
+											yield* storage.delete(BINDING)
+											const linked = yield* storage.list({ prefix: IDENTITY })
+											for (const key of linked.keys()) {
+												yield* storage.delete(key)
+											}
+											if (owned.resource?.receipt !== undefined) {
+												yield* queueResourceCleanup(
+													owned,
+													owned.channel,
+													owned.resource,
+													owned.resource.receipt,
+												)
+											}
+											return owned
+										}),
+									),
+								)
+								if (typeof revoked === "boolean") {
+									return revoked
+								}
+								yield* unregisterWebhook(revoked)
+								return true
+							}),
 						),
 					),
 				update: (workspace: WorkspaceId, patch: UpdateInboundChannel) =>
@@ -3455,6 +3567,7 @@ export const InboundChannelsLive = Layer.effect(
 		const withdraw = (id: string, workspace: WorkspaceId) =>
 			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id)
 		return {
+			...(formOrigin === undefined ? {} : { receiverOrigin: formOrigin }),
 			// Enrolled before it is bound: an entry whose channel never bound is dropped when listed.
 			create: Effect.fnUntraced(
 				function* (

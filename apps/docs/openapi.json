@@ -42718,6 +42718,41 @@
 										"resource_state": {
 											"type": "string",
 											"enum": ["pending", "registered", "uncertain"]
+										},
+										"registration": {
+											"type": "object",
+											"properties": {
+												"status": {
+													"type": "string",
+													"enum": ["registered", "manual", "failed"]
+												},
+												"detail": {
+													"type": "string"
+												}
+											},
+											"required": ["status"],
+											"additionalProperties": false,
+											"description": "Whether Checkfu pointed the vendor at receiver_url (registered, or failed with a detail) or the developer does (manual)."
+										},
+										"setup": {
+											"type": "object",
+											"properties": {
+												"steps": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
+												"values": {
+													"type": "object",
+													"additionalProperties": {
+														"type": "string"
+													}
+												}
+											},
+											"required": ["steps", "values"],
+											"additionalProperties": false,
+											"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left."
 										}
 									},
 									"required": ["id", "type", "agent_id", "environment_id", "bot_user_id", "path"],
@@ -43828,6 +43863,41 @@
 													"resource_state": {
 														"type": "string",
 														"enum": ["pending", "registered", "uncertain"]
+													},
+													"registration": {
+														"type": "object",
+														"properties": {
+															"status": {
+																"type": "string",
+																"enum": ["registered", "manual", "failed"]
+															},
+															"detail": {
+																"type": "string"
+															}
+														},
+														"required": ["status"],
+														"additionalProperties": false,
+														"description": "Whether Checkfu pointed the vendor at receiver_url (registered, or failed with a detail) or the developer does (manual)."
+													},
+													"setup": {
+														"type": "object",
+														"properties": {
+															"steps": {
+																"type": "array",
+																"items": {
+																	"type": "string"
+																}
+															},
+															"values": {
+																"type": "object",
+																"additionalProperties": {
+																	"type": "string"
+																}
+															}
+														},
+														"required": ["steps", "values"],
+														"additionalProperties": false,
+														"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left."
 													}
 												},
 												"required": [
@@ -44435,6 +44505,41 @@
 										"resource_state": {
 											"type": "string",
 											"enum": ["pending", "registered", "uncertain"]
+										},
+										"registration": {
+											"type": "object",
+											"properties": {
+												"status": {
+													"type": "string",
+													"enum": ["registered", "manual", "failed"]
+												},
+												"detail": {
+													"type": "string"
+												}
+											},
+											"required": ["status"],
+											"additionalProperties": false,
+											"description": "Whether Checkfu pointed the vendor at receiver_url (registered, or failed with a detail) or the developer does (manual)."
+										},
+										"setup": {
+											"type": "object",
+											"properties": {
+												"steps": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
+												"values": {
+													"type": "object",
+													"additionalProperties": {
+														"type": "string"
+													}
+												}
+											},
+											"required": ["steps", "values"],
+											"additionalProperties": false,
+											"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left."
 										}
 									},
 									"required": ["id", "type", "agent_id", "environment_id", "bot_user_id", "path"],
@@ -45007,6 +45112,41 @@
 										"resource_state": {
 											"type": "string",
 											"enum": ["pending", "registered", "uncertain"]
+										},
+										"registration": {
+											"type": "object",
+											"properties": {
+												"status": {
+													"type": "string",
+													"enum": ["registered", "manual", "failed"]
+												},
+												"detail": {
+													"type": "string"
+												}
+											},
+											"required": ["status"],
+											"additionalProperties": false,
+											"description": "Whether Checkfu pointed the vendor at receiver_url (registered, or failed with a detail) or the developer does (manual)."
+										},
+										"setup": {
+											"type": "object",
+											"properties": {
+												"steps": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
+												"values": {
+													"type": "object",
+													"additionalProperties": {
+														"type": "string"
+													}
+												}
+											},
+											"required": ["steps", "values"],
+											"additionalProperties": false,
+											"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left."
 										}
 									},
 									"required": ["id", "type", "agent_id", "environment_id", "bot_user_id", "path"],

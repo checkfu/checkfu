@@ -601,16 +601,18 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			}
 			return { installation, authorization }
 		}),
+		/** Reads the installation the credential answers for; when one is named, it must be that one. */
 		checkPrivate: Effect.fnUntraced(function* (
 			scope: Scope,
 			source: string,
-			installation: string,
+			installation: string | undefined,
 			callId: string,
 		) {
-			// The library plans the identity read beside a conversation read this check does not send.
-			const requests = channelPrivateConversationChecks(source, installation)
+			// The library plans the identity read beside a conversation read this check does not send,
+			// so an unnamed installation plans it with a placeholder conversation.
+			const requests = channelPrivateConversationChecks(source, installation ?? "0")
 			const signed =
-				requests === null
+				requests === null && installation !== undefined
 					? channelSignedConversationCheck(source, installation, installation)
 					: null
 			const identityRequest = requests?.identity ?? signed?.identity
@@ -618,7 +620,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 				return null
 			}
 			let replyRequest: Request | undefined
-			if (signed !== null) {
+			if (signed !== null && installation !== undefined) {
 				const prepared = yield* Effect.try({
 					try: () =>
 						channelReplyRequest(
@@ -652,7 +654,8 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 					? readChannelPrivateIdentity(source, identityResponse)
 					: readChannelSignedConversationIdentity(source, identityResponse),
 			)
-			return identity === installation &&
+			return identity !== null &&
+				(installation === undefined || identity === installation) &&
 				(yield* active(bound, destination, reservedHeader)) === "active"
 				? { identity, authorization: bound.authorization }
 				: null

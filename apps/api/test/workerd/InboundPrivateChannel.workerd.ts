@@ -238,3 +238,159 @@ it(
 		}
 	},
 )
+
+it(
+	"registers a Telegram bot's webhook with a secret it makes, admits the deliveries Telegram signs with it, and removes the webhook on revoke",
+	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 180_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		// https://core.telegram.org/bots/api#setwebhook
+		const origin = "https://api.telegram.org"
+		const bot = 223_456
+		const chat = 754_321
+		const token = `${bot}:fixture-registered-bot-token`
+		const botPrefix = `/bot${token}`
+		const hooks: Array<{
+			readonly url?: string
+			readonly allowed_updates?: ReadonlyArray<string>
+			readonly secret_token?: string
+		}> = []
+		const removed: Array<string> = []
+		const replies: Array<Record<string, string>> = []
+		const gateway = serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: async (request) => {
+				const url = URL.parse(request.headers.get("x-fixture-provider-url") ?? "")
+				if (url?.origin !== origin || request.headers.has("authorization")) {
+					return new Response(null, { status: 403 })
+				}
+				if (request.method === "GET" && url.pathname === botPrefix + "/getMe") {
+					return Response.json({ ok: true, result: { id: bot, is_bot: true } })
+				}
+				if (request.method === "POST" && url.pathname === botPrefix + "/setWebhook") {
+					hooks.push((await request.json()) as (typeof hooks)[number])
+					return Response.json({ ok: true, result: true })
+				}
+				if (request.method === "POST" && url.pathname === botPrefix + "/deleteWebhook") {
+					removed.push(url.pathname)
+					return Response.json({ ok: true, result: true })
+				}
+				if (request.method === "POST" && url.pathname === botPrefix + "/sendMessage") {
+					replies.push(Object.fromEntries(new URLSearchParams(await request.text())))
+					return Response.json({ ok: true, result: { message_id: 100 } })
+				}
+				if (request.method === "POST" && url.pathname === botPrefix + "/sendChatAction") {
+					return Response.json({ ok: true, result: true })
+				}
+				return new Response(null, { status: 404 })
+			},
+		})
+		if (!gateway.listening) {
+			await once(gateway, "listening")
+		}
+		const address = gateway.address()
+		if (address === null || typeof address === "string") {
+			throw new Error("The Telegram registration fixture did not bind a port.")
+		}
+		const model = await startFakeOpenAIResponsesServer(async (request) => ({
+			kind: "reply",
+			text: `Reply to ${request.lastUserText}`,
+		}))
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startAlchemyDev(model.baseUrl, model.baseUrl, undefined, {
+				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+				oauthProviderOrigin: origin,
+				waitForApply: true,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/InboundRegistrationFixture.stack.ts",
+					stack: "InboundRegistrationFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const [agent, environment, vault] = await Promise.all([
+				api.createResource("/v1/agents", { name: "Telegram agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/environments", { name: "Telegram environment" }),
+				api.createResource("/v1/vaults", { display_name: "Telegram vault" }),
+			])
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				auth: {
+					type: "static_secret",
+					token,
+					scope: { match: "prefix", targets: [origin] },
+					send: { type: "path_prefix", prefix: "/bot{token}" },
+				},
+			})
+			const binding = await api.createResource<{
+				id: string
+				path: string
+				identity_id: string
+				receiver_url: string
+				registration: { status: string }
+			}>("/v1/inbound_channels", {
+				type: "telegram",
+				agent_id: agent.id,
+				environment_id: environment.id,
+				credential: { vault_id: vault.id, credential_id: credential.id },
+			})
+			expect(binding).toMatchObject({
+				identity_id: String(bot),
+				receiver_url: `https://inbound-registration.example.com${binding.path}`,
+				registration: { status: "registered" },
+				setup: { steps: [], values: {} },
+			})
+			expect(hooks).toHaveLength(1)
+			const [hook] = hooks
+			expect(hook).toMatchObject({ url: binding.receiver_url, allowed_updates: ["message"] })
+			const secret = hook?.secret_token
+			if (typeof secret !== "string") {
+				throw new Error("The webhook was registered without a secret.")
+			}
+			expect(JSON.stringify(binding)).not.toContain(secret)
+			const post = (header: string) =>
+				fetch(baseUrl + binding.path, {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						"x-telegram-bot-api-secret-token": header,
+					},
+					body: JSON.stringify({
+						update_id: 1,
+						message: {
+							message_id: 1,
+							chat: { id: chat, type: "private" },
+							from: { id: chat },
+							text: "Hello registered bot",
+						},
+					}),
+					signal,
+				})
+			expect((await post("not-the-registered-secret")).status).toBe(401)
+			expect(await (await post(secret)).json()).toEqual({ status: "accepted" })
+			await expect
+				.poll(() => replies, { timeout: 45_000 })
+				.toEqual([{ chat_id: String(chat), text: "Reply to Hello registered bot" }])
+			expect(
+				(await api.apiJson(`/v1/inbound_channels/${binding.id}`, { method: "DELETE", signal }))
+					.status,
+			).toBe(200)
+			expect(removed).toEqual([botPrefix + "/deleteWebhook"])
+		} finally {
+			await worker?.stop()
+			await model.close()
+			await new Promise<void>((resolve) => {
+				gateway.close(() => resolve())
+				gateway.closeAllConnections()
+			})
+		}
+	},
+)

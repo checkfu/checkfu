@@ -1,9 +1,10 @@
 import { interactionVerificationHeaders } from "@checkfu/integrations/channels"
 import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
-import { allWebhookHeaders, webhookPollEvent } from "@checkfu/integrations/webhooks"
+import { allWebhookHeaders, setupSteps, webhookPollEvent } from "@checkfu/integrations/webhooks"
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { InboundChannelId } from "@checkfu/sdk/Api"
+import type { InboundChannel } from "@checkfu/sdk/Api"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
@@ -17,7 +18,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { tokenChannel } from "../Incoming/CatalogChannels.ts"
+import { channelWebhookEvents, tokenChannel } from "../Incoming/CatalogChannels.ts"
 import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
@@ -336,6 +337,38 @@ const channelService = Effect.gen(function* () {
 	return channels === null ? yield* reject(503, "Incoming channels are unavailable.") : channels
 })
 
+/** The origin a channel's receiver URL is under: the configured public one, else the request's. */
+const receiverOrigin = (configured: string | undefined) =>
+	Effect.gen(function* () {
+		if (configured !== undefined) {
+			return configured
+		}
+		const request = yield* HttpServerRequest.HttpServerRequest
+		return (URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request)))
+			?.origin
+	})
+
+const presentChannel = (channel: InboundChannel, origin: string | undefined): InboundChannel => {
+	const receiverUrl =
+		channel.receiver_url ?? (origin === undefined ? undefined : new URL(channel.path, origin).href)
+	// A channel whose subscription the server keeps reports it in resource_state instead.
+	const registration =
+		channel.registration ??
+		(channel.resource_state === undefined ? { status: "manual" as const } : undefined)
+	return {
+		...channel,
+		...(receiverUrl === undefined ? {} : { receiver_url: receiverUrl }),
+		...(registration === undefined ? {} : { registration }),
+		setup:
+			registration?.status === "manual" && receiverUrl !== undefined
+				? {
+						steps: setupSteps(channel.type, { url: receiverUrl }),
+						values: { receiver_url: receiverUrl },
+					}
+				: { steps: [], values: {} },
+	}
+}
+
 const identityResource = (channelId: string, identity: ChannelIdentity) => ({
 	type: "channel_identity" as const,
 	id: identity.id,
@@ -359,7 +392,15 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const { signing_secret, reply_signing_secret, verification_token, ...input } = payload
 						const resource = input.resource_subscription !== undefined
 						const token = !resource && tokenChannel(input.type) !== undefined
-						if ((signing_secret === undefined) !== (resource || token)) {
+						// A Discord channel reads its public key from the application its bot token belongs to,
+						// and a channel whose webhook the server registers gets a secret made for it.
+						const readsSecret =
+							!resource &&
+							!token &&
+							(input.type === "discord" || channelWebhookEvents(input.type) !== null)
+						if (
+							signing_secret === undefined ? !(resource || token || readsSecret) : resource || token
+						) {
 							return yield* reject(
 								400,
 								resource
@@ -381,7 +422,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						)?.origin
 						const created = yield* channels.create(
 							yield* randomId(random, "inc"),
-							input,
+							signing_secret === undefined && readsSecret
+								? { ...input, generated_secret: true }
+								: input,
 							signing_secret === undefined
 								? yield* newWebhookSecretSalt(random)
 								: Redacted.value(signing_secret),
@@ -399,12 +442,18 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 									: token
 										? "Choose a Vault credential scoped to the channel's token address that the address accepts: the bot's app ID and password as Basic auth, or a jwt_bearer service account key."
 										: input.type === "discord"
-											? "Choose the Discord application's bot token, scoped to https://discord.com/api/ and sent as Bot {token}, for the application in space with the public key in signing_secret."
+											? "Choose the Discord application's bot token, scoped to https://discord.com/api/ and sent as Bot {token}. When given, space must be its application ID and signing_secret its public key."
 											: input.type === "custom"
 												? "Choose a Vault credential scoped to the custom reply URL."
 												: input.identity_id === undefined
-													? "Choose a bot credential for the specified team in this workspace."
+													? "Choose a bot credential in this workspace that answers for the installation, and for team_id when it is given."
 													: "Choose a credential in this workspace that answers for the installation in identity_id.",
+							)
+						}
+						if (created === "registration_unavailable") {
+							return yield* reject(
+								400,
+								"Automatic webhook setup requires the deployment's public API origin. Provide signing_secret and register the webhook yourself.",
 							)
 						}
 						if (created === "unsupported_channel") {
@@ -429,8 +478,8 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							return yield* reject(
 								400,
 								input.type === "discord"
-									? "A Discord channel takes only its application ID as space."
-									: "Name the installation with either an application and team or an identity. Give space only for a channel proven by the vendor's signed token or one that follows a shared thread.",
+									? "A Discord channel takes only its application ID as space, and reads it from the bot token when space is omitted."
+									: "Name the installation with an application, whose team the credential check reads when team_id is omitted, or with an identity, which a private conversation channel's bot check reads when it is omitted. Give space only for a channel proven by the vendor's signed token or one that follows a shared thread.",
 							)
 						}
 						if (created === "invalid_public_key") {
@@ -465,7 +514,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						}
 						return created === null
 							? yield* reject(404, "Active agent or environment not found.")
-							: created
+							: presentChannel(created, yield* receiverOrigin(channels.receiverOrigin))
 					}),
 				)
 				.handle("list", ({ query }) =>
@@ -473,7 +522,11 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
 						const page = yield* channels.list(workspace, query.page, query.limit ?? 50)
-						return { data: page.data, next_page: page.next }
+						const origin = yield* receiverOrigin(channels.receiverOrigin)
+						return {
+							data: page.data.map((channel) => presentChannel(channel, origin)),
+							next_page: page.next,
+						}
 					}),
 				)
 				.handle("get", ({ params }) =>
@@ -481,7 +534,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
 						const channel = yield* channels.get(params.channel_id, workspace)
-						return channel === null ? yield* reject(404, "Incoming channel not found.") : channel
+						return channel === null
+							? yield* reject(404, "Incoming channel not found.")
+							: presentChannel(channel, yield* receiverOrigin(channels.receiverOrigin))
 					}),
 				)
 				.handle("update", ({ params, payload }) =>
@@ -498,7 +553,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						if (updated === "invalid_target") {
 							return yield* reject(404, "Active agent or environment not found.")
 						}
-						return updated === null ? yield* reject(404, "Incoming channel not found.") : updated
+						return updated === null
+							? yield* reject(404, "Incoming channel not found.")
+							: presentChannel(updated, yield* receiverOrigin(channels.receiverOrigin))
 					}),
 				)
 				.handle("revoke", ({ params }) =>

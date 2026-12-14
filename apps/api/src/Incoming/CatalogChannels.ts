@@ -2,6 +2,7 @@ import type { ChannelDelivery, ChannelMessage } from "@checkfu/integrations/chan
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { channels } from "@checkfu/integrations/channels"
 import type { ChannelDefinition } from "@checkfu/integrations/channels"
+import { subscriptionSetup } from "@checkfu/integrations/subscriptions"
 import { forms, fromForm } from "@checkfu/integrations/validate"
 import type { ServiceDefinition } from "@checkfu/integrations/validate"
 import { webhookKeysUrl, webhooks } from "@checkfu/integrations/webhooks"
@@ -26,6 +27,32 @@ export function catalogChannel(source: string) {
 export function tokenChannel(source: string) {
 	const keys = catalogChannel(source) === undefined ? null : webhookKeysUrl(source)
 	return keys === null ? undefined : { keys }
+}
+
+/**
+ * The message events a channel's webhook is registered for, when the library describes registering it
+ * with the bot credential alone and a secret the caller makes. Null when the developer registers it.
+ */
+export function channelWebhookEvents(source: string): ReadonlyArray<string> | null {
+	const surface = catalogChannel(source)?.surface
+	const setup = surface === undefined ? null : subscriptionSetup(source)
+	if (
+		surface === undefined ||
+		setup === null ||
+		setup.secret !== "supplied" ||
+		setup.inputs.length > 0 ||
+		setup.settings.length > 0 ||
+		setup.expires ||
+		!setup.canRemove ||
+		setup.accountInput !== undefined ||
+		setup.canActivate === true ||
+		setup.requiresProvisioningAcknowledgement === true
+	) {
+		return null
+	}
+	const read = new Set(surface.messages.map(({ event }) => event))
+	const events = setup.events.filter((event) => read.has(event))
+	return events.length === 0 ? null : events
 }
 
 export function signedDirectChannel(source: string): boolean {

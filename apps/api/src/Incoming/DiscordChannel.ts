@@ -150,16 +150,24 @@ export const discordMessageRequest = (channelId: string, text: string) =>
 		userAgent,
 	)
 
-/** The bot user of the application a bot token belongs to, when it matches the bound application and key. */
+/**
+ * The application a bot token belongs to, with its public key and bot user. Null when it is not the
+ * application or key the caller named.
+ */
 export async function readDiscordApplication(
 	response: Response,
-	applicationId: string,
-	publicKey: string,
-): Promise<string | null> {
+	applicationId: string | undefined,
+	publicKey: string | undefined,
+): Promise<{ readonly id: string; readonly publicKey: string; readonly botUser: string } | null> {
 	const body: unknown = await response.json().catch(() => null)
 	const application = Option.getOrNull(decodeApplication(body))
-	return application?.id === applicationId &&
-		application.verify_key.toLowerCase() === publicKey.toLowerCase()
-		? (application.bot?.id ?? application.id)
+	return application !== null &&
+		(applicationId === undefined || application.id === applicationId) &&
+		(publicKey === undefined || application.verify_key.toLowerCase() === publicKey.toLowerCase())
+		? {
+				id: application.id,
+				publicKey: application.verify_key,
+				botUser: application.bot?.id ?? application.id,
+			}
 		: null
 }

@@ -4283,7 +4283,7 @@ export const CreateInboundChannel = Schema.Struct({
 	}),
 	signing_secret: Schema.optionalKey(InboundSigningSecret).annotate({
 		description:
-			"The secret that proves deliveries came from the vendor. For Discord, the application's public key in hex.",
+			"The secret that proves deliveries came from the vendor. For Discord, the application's public key in hex; omitted, it is read from the bot token. Omitted for Telegram, one is made and the webhook registered.",
 	}),
 	resource_subscription: Schema.optionalKey(
 		Schema.Struct({
@@ -4315,6 +4315,24 @@ export const InboundChannel = Schema.Struct({
 	path: Schema.String,
 	receiver_url: Schema.optionalKey(Schema.String),
 	resource_state: Schema.optionalKey(Schema.Literals(["pending", "registered", "uncertain"])),
+	registration: Schema.optionalKey(
+		Schema.Struct({
+			status: Schema.Literals(["registered", "manual", "failed"]),
+			detail: Schema.optionalKey(Schema.String),
+		}),
+	).annotate({
+		description:
+			"Whether Checkfu pointed the vendor at receiver_url (registered, or failed with a detail) or the developer does (manual).",
+	}),
+	setup: Schema.optionalKey(
+		Schema.Struct({
+			steps: Schema.Array(Schema.String),
+			values: Schema.Record(Schema.String, Schema.String),
+		}),
+	).annotate({
+		description:
+			"What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left.",
+	}),
 })
 /** Decoded API resource type for a bound inbound conversation channel. */
 export type InboundChannel = typeof InboundChannel.Type

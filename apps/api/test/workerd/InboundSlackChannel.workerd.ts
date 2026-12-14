@@ -183,20 +183,34 @@ it(
 					})
 				).status,
 			).toBe(400)
-			const created = await api.apiJson<{ readonly id: string; readonly path: string }>(
-				"/v1/inbound_channels",
-				{
-					method: "POST",
-					body: input,
-					signal,
-				},
-			)
+			// The credential check reads the team, so only the app ID is carried by hand.
+			const { team_id: _, ...unteamed } = input
+			const created = await api.apiJson<{
+				readonly id: string
+				readonly path: string
+				readonly setup?: {
+					readonly steps: ReadonlyArray<string>
+					readonly values: Readonly<Record<string, string>>
+				}
+			}>("/v1/inbound_channels", {
+				method: "POST",
+				body: unteamed,
+				signal,
+			})
 			expect(created.status, JSON.stringify(created.body)).toBe(201)
 			expect(created.body).toMatchObject({
 				team_id: team,
 				bot_user_id: bot,
 				application_id: application,
+				receiver_url: new URL(created.body.path, baseUrl).href,
+				registration: { status: "manual" },
 			})
+			expect(created.body.setup?.values).toEqual({
+				receiver_url: new URL(created.body.path, baseUrl).href,
+			})
+			expect(created.body.setup?.steps).toContain(
+				`Enter this address as the Request URL: ${new URL(created.body.path, baseUrl).href}`,
+			)
 			expect(created.body).not.toHaveProperty("space")
 			expect(JSON.stringify(created.body)).not.toContain(secret)
 			expect(JSON.stringify(created.body)).not.toContain(credential.id)

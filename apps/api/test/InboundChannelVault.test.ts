@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema"
 import { credentialRefused, staticCredential } from "../src/Connection/CredentialResolver.ts"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { HarnessCallFailed } from "../src/HarnessCall.ts"
-import { sharedChannelDelivery } from "../src/Incoming/CatalogChannels.ts"
+import { channelWebhookEvents, sharedChannelDelivery } from "../src/Incoming/CatalogChannels.ts"
 import { makeInboundChannelVault } from "../src/Incoming/InboundChannelVault.ts"
 
 it.effect(
@@ -235,6 +235,13 @@ it.effect("checks an installation's bot against one held credential revision", (
 			identity: bot,
 		})
 		expect(captured.splice(0)).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
+		expect(yield* channel.checkPrivate(scope, "telegram", undefined, "read")).toEqual({
+			authorization: revision,
+			identity: bot,
+		})
+		expect(captured.splice(0)).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
+		expect(yield* channel.checkPrivate(scope, "whatsapp", undefined, "unnamed")).toBeNull()
+		expect(captured).toEqual([])
 		rotateAfterIdentity = true
 		expect(yield* channel.checkPrivate(scope, "telegram", bot, "revoked")).toBeNull()
 		expect(captured).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
@@ -555,6 +562,13 @@ it.effect(
 			expect(sent).toEqual([read])
 		}),
 )
+
+it("registers a channel's webhook only where the bot credential and a made secret suffice", () => {
+	expect(channelWebhookEvents("telegram")).toEqual(["message"])
+	for (const source of ["slack", "linq", "agentmail", "viber", "discord", "custom"]) {
+		expect(channelWebhookEvents(source)).toBeNull()
+	}
+})
 
 it("admits only signed human messages from the bound shared conversation", () => {
 	const channel = { identity_id: "organization==", space: "thread=", bot_user_id: "bot==" }

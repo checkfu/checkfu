@@ -127,6 +127,13 @@ it(
 				input,
 			)
 			expect(binding.bot_user_id).toBe(botId)
+			// The bot token's application names the channel and the key its interactions are signed with.
+			const { space: _, signing_secret: __, ...unnamed } = input
+			const read = await api.createResource<{ id: string; path: string; space: string }>(
+				"/v1/inbound_channels",
+				unnamed,
+			)
+			expect(read.space).toBe(appId)
 
 			let sequence = 0
 			const interact = async (
@@ -134,7 +141,8 @@ it(
 				{
 					key = keys.privateKey,
 					ageSeconds = 0,
-				}: { readonly key?: KeyObject; readonly ageSeconds?: number } = {},
+					path = binding.path,
+				}: { readonly key?: KeyObject; readonly ageSeconds?: number; readonly path?: string } = {},
 			) => {
 				sequence += 1
 				const raw = JSON.stringify({
@@ -144,7 +152,7 @@ it(
 					...body,
 				})
 				const timestamp = String(Math.floor(Date.now() / 1000) - ageSeconds)
-				const response = await fetch(baseUrl + binding.path, {
+				const response = await fetch(baseUrl + path, {
 					method: "POST",
 					headers: {
 						"content-type": "application/json",
@@ -174,6 +182,18 @@ it(
 				status: 200,
 				body: { type: 1 },
 			})
+			expect(await interact({ type: 1, token: "ping-token" }, { path: read.path })).toEqual({
+				status: 200,
+				body: { type: 1 },
+			})
+			expect(
+				(
+					await interact(
+						{ type: 1, token: "ping-token" },
+						{ key: strangers.privateKey, path: read.path },
+					)
+				).status,
+			).toBe(401)
 			expect(
 				(await interact({ type: 1, token: "ping-token" }, { key: strangers.privateKey })).status,
 			).toBe(401)
