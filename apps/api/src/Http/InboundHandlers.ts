@@ -468,6 +468,14 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							: created
 					}),
 				)
+				.handle("list", ({ query }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const page = yield* channels.list(workspace, query.page, query.limit ?? 50)
+						return { data: page.data, next_page: page.next }
+					}),
+				)
 				.handle("get", ({ params }) =>
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace

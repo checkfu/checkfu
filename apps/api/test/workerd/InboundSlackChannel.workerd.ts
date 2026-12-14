@@ -189,6 +189,13 @@ it(
 			expect(created.body).not.toHaveProperty("space")
 			expect(JSON.stringify(created.body)).not.toContain(secret)
 			expect(JSON.stringify(created.body)).not.toContain(credential.id)
+			const bindings = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string }>
+				readonly next_page: string | null
+			}>("/v1/inbound_channels", { signal })
+			expect(bindings.status).toBe(200)
+			expect(bindings.body).toEqual({ data: [created.body], next_page: null })
+			expect(JSON.stringify(bindings.body)).not.toContain(secret)
 			const post = (payload: JsonObject, tampered = false, path = created.body.path) => {
 				const body = JSON.stringify(payload)
 				return fetch(baseUrl + path, {
@@ -324,6 +331,14 @@ it(
 				(await api.apiJson(`/v1/inbound_channels/${created.body.id}`, { method: "DELETE", signal }))
 					.status,
 			).toBe(200)
+			expect(
+				(
+					await api.apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+						"/v1/inbound_channels",
+						{ signal },
+					)
+				).body.data.map(({ id }) => id),
+			).toEqual([guarded.id])
 			expect((await post(first)).status).toBe(404)
 		} finally {
 			release.resolve(null)

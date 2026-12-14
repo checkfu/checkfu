@@ -262,6 +262,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["inboundBindings.setup", "GET", "/v1/inbound_bindings/{binding_id}/setup", 0],
 	["inboundBindings.update", "POST", "/v1/inbound_bindings/{binding_id}", 24],
 	["inboundChannels.create", "POST", "/v1/inbound_channels", 24],
+	["inboundChannels.list", "GET", "/v1/inbound_channels", 0, ["page", "limit"]],
 	[
 		"inboundChannels.listConversations",
 		"GET",
@@ -2610,6 +2611,28 @@ export class InboundChannelsResource {
 				safety: "pre-commit-only",
 			},
 			{ body: params },
+			options,
+		)
+	}
+
+	/** List the workspace's bound incoming channels, in ID order, without credential material. */
+	list(
+		params?: PromiseOperationTypes["inboundChannels.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["inboundChannels.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["inboundChannels.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.list",
+				method: "GET",
+				path: "/v1/inbound_channels",
+				safety: "idempotent",
+				query: ["page", "limit"],
+			},
+			{ query: params },
 			options,
 		)
 	}
@@ -6905,6 +6928,10 @@ export type JsonInboundChannel = {
 	readonly receiver_url?: string
 	readonly resource_state?: "pending" | "registered" | "uncertain"
 }
+export type JsonListInboundChannelsResponse = {
+	readonly data: ReadonlyArray<JsonInboundChannel>
+	readonly next_page: string | null
+}
 export type JsonSendChannelMessageInput = { readonly text: string }
 export type JsonCreateChannelIdentityInput = {
 	readonly sender: string
@@ -10267,6 +10294,12 @@ export interface PromiseOperationTypes {
 			readonly receiver_url?: string
 			readonly resource_state?: "pending" | "registered" | "uncertain"
 		}
+	}
+	"inboundChannels.list": {
+		readonly path: never
+		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly body: never
+		readonly result: JsonListInboundChannelsResponse
 	}
 	"inboundChannels.listConversations": {
 		readonly path: { readonly channel_id: string }

@@ -6049,6 +6049,50 @@ const inboundChannelsCreateCommand = CommandMake(
 	),
 )
 
+const inboundChannelsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels list",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const inboundChannelsListCommand = CommandMake(
+	"list",
+	{
+		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the workspace's bound incoming channels, in ID order, without credential material.",
+	),
+)
+
 const inboundChannelsListConversationsCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-channels list-conversations",
 	apiGroup: "inbound_channels",
@@ -11727,6 +11771,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Manage inbound-channels"),
 			CommandWithSubcommands([
 				inboundChannelsCreateCommand,
+				inboundChannelsListCommand,
 				inboundChannelsListConversationsCommand,
 				inboundChannelsRetrieveCommand,
 				inboundChannelsRevokeCommand,

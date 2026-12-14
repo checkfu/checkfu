@@ -3123,6 +3123,7 @@ const installationFixture =
 			readonly refused: (body: ChannelBody) => Effect.Effect<number>
 			readonly sessions: (id: string) => Effect.Effect<ReadonlyArray<string>>
 			readonly settle: (count: number) => Effect.Effect<void>
+			readonly api: (method: string, path: string) => Effect.Effect<Response>
 		}) => Effect.Effect<void>,
 		messages: Readonly<Record<string, { readonly sender: string; readonly text: string }>> = {},
 	) =>
@@ -3233,9 +3234,16 @@ const installationFixture =
 						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
 						...body,
 					})
+					const until = (done: () => boolean) =>
+						Effect.asVoid(
+							host.fire.pipe(
+								Effect.repeat({ times: 45, schedule: Schedule.spaced("150 millis"), until: done }),
+							),
+						)
 					yield* run({
 						inputs,
 						replies,
+						api,
 						create: (body) => resource("/v1/inbound_channels", target(body)),
 						refused: (body) =>
 							Effect.map(
@@ -3257,16 +3265,7 @@ const installationFixture =
 								}
 								return page.data.map(({ session_id }) => session_id)
 							}),
-						settle: (count) =>
-							Effect.asVoid(
-								host.fire.pipe(
-									Effect.repeat({
-										times: 45,
-										schedule: Schedule.spaced("150 millis"),
-										until: () => replies.length === count,
-									}),
-								),
-							),
+						settle: (count) => until(() => replies.length === count),
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
@@ -3339,6 +3338,38 @@ it(
 				`${number} US.2 Reply to From US.2`,
 			])
 			expect(new Set(yield* sessions(binding.id)).size).toBe(2)
+		}),
+	),
+)
+
+it(
+	"lists a workspace's bound channels without secrets until they are revoked",
+	{ timeout: 90_000 },
+	installationFixture(({ create, refused, api }) =>
+		Effect.gen(function* () {
+			const list = (query = "") =>
+				Effect.flatMap(api("GET", `/v1/inbound_channels${query}`), (response) =>
+					Effect.promise(() => response.json()),
+				)
+			const input = {
+				type: "whatsapp",
+				identity_id: "106540352242922",
+				signing_secret: "fixture-signed-number-secret",
+				verification_token: "fixture-signed-number-setup",
+			}
+			expect(yield* list()).toEqual({ data: [], next_page: null })
+			expect(yield* refused({ ...input, space: "US.1" })).toBe(400)
+			expect(yield* list()).toEqual({ data: [], next_page: null })
+			const binding = yield* create(input)
+			const { signing_secret: _, verification_token: __, ...shown } = input
+			expect(yield* list("?limit=1")).toEqual({
+				data: [{ ...binding, ...shown }],
+				next_page: null,
+			})
+			expect(yield* list(`?page=${binding.id}`)).toEqual({ data: [], next_page: null })
+			expect((yield* api("GET", "/v1/inbound_channels?limit=0")).status).toBe(400)
+			expect((yield* api("DELETE", `/v1/inbound_channels/${binding.id}`)).status).toBe(200)
+			expect(yield* list()).toEqual({ data: [], next_page: null })
 		}),
 	),
 )

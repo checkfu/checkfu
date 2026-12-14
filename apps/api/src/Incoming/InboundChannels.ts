@@ -159,6 +159,11 @@ interface Service {
 		bytes: Uint8Array,
 	) => Effect.Effect<ChannelReply>
 	readonly get: (id: string, workspace: WorkspaceId) => Effect.Effect<InboundChannel | null>
+	readonly list: (
+		workspace: WorkspaceId,
+		after: string | undefined,
+		limit: number,
+	) => Effect.Effect<ChannelPage>
 	readonly revoke: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
 	readonly challenge: (id: string, query: string) => Effect.Effect<ChannelReply>
 	readonly customVerificationHeaders: (id: string) => Effect.Effect<ReadonlyArray<string>>
@@ -315,6 +320,11 @@ export interface ChannelIdentity {
 	readonly creating?: true
 }
 
+interface ChannelPage {
+	readonly data: ReadonlyArray<InboundChannel>
+	readonly next: string | null
+}
+
 interface IdentityPage {
 	readonly data: ReadonlyArray<ChannelIdentity>
 	readonly next: string | null
@@ -373,6 +383,11 @@ const CONVERSATION = "conversation:"
 const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
 const IDENTITY = "identity:"
+// A workspace's channels are listed from one object of this class that holds only their IDs.
+const ENROLLED = "enrolled:"
+const enrolledKey = (id: string) => `${ENROLLED}${id}`
+const directoryOf = (workspace: WorkspaceId) => `directory:${workspace}`
+const LIST_READS = 6
 const identityKey = (id: string) => `${IDENTITY}${id}`
 const SENDER_SCAN = 256
 const SENDER_VAULTS = "sender-vaults"
@@ -3029,6 +3044,21 @@ const channelObject = Effect.gen(function* () {
 				return sent ? { status: "sent", id, createdAt: now } : { status: "refused" }
 			})
 			return {
+				enroll: (id: string) => reportDefects(Effect.orDie(storage.put(enrolledKey(id), true))),
+				withdraw: (id: string) => reportDefects(Effect.orDie(storage.delete(enrolledKey(id)))),
+				enrolled: (after: string | undefined, limit: number) =>
+					reportDefects(
+						Effect.orDie(
+							Effect.map(
+								storage.list<true>({
+									prefix: ENROLLED,
+									...(after === undefined ? {} : { startAfter: enrolledKey(after) }),
+									limit,
+								}),
+								(listed) => [...listed.keys()].map((key) => key.slice(ENROLLED.length)),
+							),
+						),
+					),
 				create: (
 					id: string,
 					input: ChannelInput,
@@ -3166,35 +3196,78 @@ export const InboundChannelsLive = Layer.effect(
 		const formOrigin =
 			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
 		const objects = yield* host.declare("InboundChannels", yield* channelObject)
+		const get = (id: string, workspace: WorkspaceId) =>
+			callPlacedObject<InboundChannel | null>(objects, id, "get", workspace)
+		const withdraw = (id: string, workspace: WorkspaceId) =>
+			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id)
 		return {
-			create: (
-				id,
-				input,
-				secret,
-				workspace,
-				verificationToken,
-				resourceNonce,
-				replySigningSecret,
-				connectOrigin,
-			) =>
-				callPlacedObject<CreateChannelResult>(
-					objects,
+			// Enrolled before it is bound: an entry whose channel never bound is dropped when listed.
+			create: Effect.fnUntraced(
+				function* (
 					id,
-					"create",
-					id,
-					connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
+					input,
 					secret,
 					workspace,
 					verificationToken,
-					formOrigin,
 					resourceNonce,
 					replySigningSecret,
-				),
+					connectOrigin,
+				) {
+					yield* callPlacedObject<void>(objects, directoryOf(workspace), "enroll", id)
+					const created = yield* callPlacedObject<CreateChannelResult>(
+						objects,
+						id,
+						"create",
+						id,
+						connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
+						secret,
+						workspace,
+						verificationToken,
+						formOrigin,
+						resourceNonce,
+						replySigningSecret,
+					)
+					if (created === null || typeof created === "string") {
+						yield* withdraw(id, workspace)
+					}
+					return created
+				},
+			),
+			list: Effect.fnUntraced(function* (workspace, after, limit) {
+				const ids = yield* callPlacedObject<ReadonlyArray<string>>(
+					objects,
+					directoryOf(workspace),
+					"enrolled",
+					after,
+					limit + 1,
+				)
+				const page = ids.slice(0, limit)
+				const data = yield* Effect.forEach(
+					page,
+					Effect.fnUntraced(function* (id) {
+						const channel = yield* get(id, workspace)
+						if (channel === null) {
+							yield* withdraw(id, workspace)
+						}
+						return channel
+					}),
+					{ concurrency: LIST_READS },
+				)
+				return {
+					data: data.filter((channel) => channel !== null),
+					next: ids.length > limit ? (page.at(-1) ?? null) : null,
+				}
+			}),
 			receiveResource: (id, url, bytes) =>
 				callPlacedObject<ChannelReply>(objects, id, "receiveResource", url, Base64.encode(bytes)),
-			get: (id, workspace) =>
-				callPlacedObject<InboundChannel | null>(objects, id, "get", workspace),
-			revoke: (id, workspace) => callPlacedObject<boolean>(objects, id, "revoke", workspace),
+			get,
+			revoke: Effect.fnUntraced(function* (id, workspace) {
+				const revoked = yield* callPlacedObject<boolean>(objects, id, "revoke", workspace)
+				if (revoked) {
+					yield* withdraw(id, workspace)
+				}
+				return revoked
+			}),
 			challenge: (id, query) => callPlacedObject<ChannelReply>(objects, id, "challenge", query),
 			customVerificationHeaders: (id) =>
 				callPlacedObject<ReadonlyArray<string>>(objects, id, "customVerificationHeaders"),

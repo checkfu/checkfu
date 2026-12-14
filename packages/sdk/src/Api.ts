@@ -4315,6 +4315,10 @@ export const InboundChannel = Schema.Struct({
 })
 /** Decoded API resource type for a bound inbound conversation channel. */
 export type InboundChannel = typeof InboundChannel.Type
+/** Paginated response schema for listing a workspace's bound inbound channels. */
+export const ListInboundChannelsResponse = listResponse(InboundChannel)
+/** Decoded paginated response type for listing a workspace's bound inbound channels. */
+export type ListInboundChannelsResponse = typeof ListInboundChannelsResponse.Type
 const InboundChannelParams = Schema.Struct({ channel_id: InboundChannelId })
 
 /** Schema for a channel conversation identifier issued by Checkfu (`chc_` followed by 48 lowercase hex characters). */
@@ -4423,6 +4427,28 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-method-name": "create",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "create" },
 				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list", "/v1/inbound_channels", {
+			query: {
+				page: Schema.optionalKey(InboundChannelId),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: ListInboundChannelsResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List bound incoming channels")
+			.annotate(
+				OpenApi.Description,
+				"List the workspace's bound incoming channels, in ID order, without credential material.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "list" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": resourceListCli,
 			}),
 	)
 	.add(
