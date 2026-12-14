@@ -2111,6 +2111,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							"The page cursor is outside the requested creation time range.",
 						)
 					}
+					const wanted = (query.metadata ?? []).map((pair) => {
+						const at = pair.indexOf("=")
+						return [pair.slice(0, at), pair.slice(at + 1)] as const
+					})
 					const previous = marker?.[3] === "prev"
 					const reverseOrder = order === "asc" ? "desc" : "asc"
 					const pinned = yield* Cache.make({
@@ -2138,7 +2142,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							(resource) =>
 								(query.statuses?.includes(resource.status) ?? true) &&
 								(query.requires_action === undefined ||
-									query.requires_action === resource.requires_action),
+									query.requires_action === resource.requires_action) &&
+								wanted.every(([key, value]) => resource.metadata[key] === value),
 						)
 					const { page, lastScanned } = yield* readPage(
 						previous ? reverseOrder : order,

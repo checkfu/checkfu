@@ -379,6 +379,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 			"vault_id",
 			"statuses",
 			"requires_action",
+			"metadata",
 			"created_at[gt]",
 			"created_at[gte]",
 			"created_at[lt]",
@@ -3782,6 +3783,7 @@ export class SessionsResource {
 					"vault_id",
 					"statuses",
 					"requires_action",
+					"metadata",
 					"created_at[gt]",
 					"created_at[gte]",
 					"created_at[lt]",
@@ -11130,6 +11132,7 @@ export interface PromiseOperationTypes {
 			readonly vault_id?: string | undefined
 			readonly statuses?: ReadonlyArray<JsonSessionStatus> | undefined
 			readonly requires_action?: boolean | undefined
+			readonly metadata?: ReadonlyArray<string> | undefined
 			readonly "created_at[gt]"?: string | undefined
 			readonly "created_at[gte]"?: string | undefined
 			readonly "created_at[lt]"?: string | undefined

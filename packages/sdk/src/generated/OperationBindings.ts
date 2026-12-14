@@ -1814,6 +1814,7 @@ export const SDK_FETCH_BINDINGS = [
 			"vault_id",
 			"statuses",
 			"requires_action",
+			"metadata",
 			"created_at[gt]",
 			"created_at[gte]",
 			"created_at[lt]",

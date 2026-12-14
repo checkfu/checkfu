@@ -5468,6 +5468,12 @@
 					},
 					{
 						"in": "query",
+						"name": "metadata",
+						"required": false,
+						"schemaHash": "14138e6e6d795db37dcfc079f18f5a87ae8f91b416bb2be27c5d03bdbb090bd1"
+					},
+					{
+						"in": "query",
 						"name": "order",
 						"required": false,
 						"schemaHash": "9b8522343e904a6908f65ec7db95490a63e30e948de8cb97c708687370b0bb03"
@@ -24264,6 +24270,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "ID"
+				},
+				{
+					"name": "metadata",
+					"aliases": [],
+					"required": false,
+					"type": "string"
 				},
 				{
 					"name": "order",
