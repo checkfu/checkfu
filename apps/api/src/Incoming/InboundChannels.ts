@@ -1166,6 +1166,24 @@ const channelObject = Effect.gen(function* () {
 					: { source, catalog, form, maxReplyCharacters }
 			}
 
+			const indicateTyping = Effect.fnUntraced(function* (
+				owned: Binding,
+				route: NonNullable<ReturnType<typeof replyRoute>>,
+				address: ChannelAddress | undefined,
+				callId: string,
+			) {
+				if (
+					address === undefined ||
+					owned.resource !== undefined ||
+					route.form !== null ||
+					owned.channel.type === "discord" ||
+					(typeof route.source === "string" && tokenChannel(route.source) !== undefined)
+				) {
+					return
+				}
+				yield* vault.typing(owned, route.source, address, callId)
+			})
+
 			const deliverText = Effect.fnUntraced(function* (
 				owned: Binding,
 				{ source, catalog, form }: NonNullable<ReturnType<typeof replyRoute>>,
@@ -1309,6 +1327,13 @@ const channelObject = Effect.gen(function* () {
 				}
 				const text = yield* readPublishedTurnReply(job.session, job.turn)
 				if (text === undefined) {
+					// Polled every two seconds; an indication every other poll keeps it showing.
+					const polls = (yield* reply.getStatus(key))?.progress ?? 0
+					if (polls % 2 === 0) {
+						yield* indicateTyping(owned, route, job.address, `${key}:typing:${polls}`).pipe(
+							Effect.catchDefect(() => Effect.void),
+						)
+					}
 					yield* reschedule(reply, key, key)
 					return
 				}
