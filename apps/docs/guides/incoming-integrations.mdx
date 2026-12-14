@@ -391,6 +391,18 @@ An agent posts with the `send_channel_message` [built-in tool](/concepts/tools#b
 }
 ```
 
+## What a conversation sees while a turn runs
+
+While the agent works, a channel whose catalog entry defines a typing indication shows one, renewed about every four seconds. A failed indication never affects the reply.
+
+A turn the model refuses answers with one short line, so the person is not left waiting. A turn that stops on a tool call needing approval tells the conversation which tools are waiting, once for each call. Approve or deny the call with a `user.tool_confirmation` event on the conversation's Session, the one its `session_id` names; the turn then carries on and its reply is sent to the conversation. The reply window still applies: an approval that arrives after it sends no reply.
+
+## Change a channel
+
+`POST /v1/inbound_channels/{channel_id}` changes `agent_id`, `environment_id` or `senders`; the CLI form is `checkfu inbound-channels update --channel-id <id>`. Omitted fields keep their value. The agent and environment must be active, or the request answers `404`.
+
+A conversation's Session belongs to the agent and environment it was opened with. After either changes, each conversation's next message opens a new Session with the new ones. Sessions already open are left as they are, and conversations and sender identities stay on the channel.
+
 ## Register a vendor webhook through a Vault
 
 After creating a supported endpoint, open its receipt and choose **Set up with Vault**. Select a credential that covers the vendor’s registration and removal requests. Checkfu uses its configured public API origin for the callback. The binding’s selected event determines which registration event you can send.

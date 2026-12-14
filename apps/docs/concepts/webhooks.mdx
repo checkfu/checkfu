@@ -204,7 +204,7 @@ Each payload identifies what happened and which resource changed. Nested resourc
 
 ## Delivery
 
-Checkfu waits 10 seconds for a response, and any `2xx` counts as delivered. Failed deliveries get up to 6 attempts spread over about 5 hours. For both direct and proxied delivery, the first retry is scheduled about 30 seconds after the response. An HTTP `429` follows the same schedule regardless of the receiver's `Retry-After` header. Redirects (`3xx`) are never followed and disable the Webhook immediately.
+Checkfu waits 10 seconds for a response, and any `2xx` counts as delivered. Failed deliveries get up to 6 attempts spread over about 5 hours. For both direct and proxied delivery, the first retry is scheduled about 30 seconds after the response. When a `429` or `503` response carries `Retry-After`, in seconds or as an HTTP date, the next attempt waits at least that long, up to 4 hours; a shorter value keeps the schedule. Redirects (`3xx`) are never followed and disable the Webhook immediately.
 
 Completed deliveries are retained for up to 14 days (up to 500 per Webhook). Inspect them in the Dashboard or use the CLI or HTTP API to redeliver a historical event. The HTTP redelivery operation is `POST /v1/webhooks/{webhook_id}/deliveries/{delivery_id}/redeliver`.
 
