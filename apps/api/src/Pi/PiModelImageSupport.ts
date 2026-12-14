@@ -13,7 +13,12 @@ export const makePiModelImageSupport = Effect.gen(function* () {
 	)
 	return (provider: string, model: string) =>
 		Effect.map(
-			getModels,
+			Effect.andThen(
+				Effect.promise(async () =>
+					(await import("@checkfu/pi/provider-runtime")).loadModelTables([provider]),
+				),
+				getModels,
+			),
 			(models) => models.getModel(provider, model)?.input.includes("image") === true,
 		)
 })

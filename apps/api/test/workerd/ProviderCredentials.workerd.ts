@@ -55,6 +55,8 @@ const openRouterResponsesEndpoint = "https://openrouter.ai/api/v1/responses"
 const deepSeekEndpoint = "https://api.deepseek.com/anthropic/v1/messages"
 const openRouterMessagesEndpoint = "https://openrouter.ai/api/v1/messages"
 const openRouterChatEndpoint = "https://openrouter.ai/api/v1/chat/completions"
+const catalogEndpoint = "https://api.x.ai/v1/responses"
+const catalogModel = "grok-4.3"
 const describedBaseUrl = "https://llm.described-fixture.example/v1"
 const describedEndpoint = `${describedBaseUrl}/responses`
 const describedModel = "any-model-the-vendor-names"
@@ -71,6 +73,7 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 		[`${openRouterMessagesEndpoint}?beta=true`, `${messagesUrl}/api/v1/messages`],
 		[openRouterChatEndpoint, `${messagesUrl}/api/v1/chat/completions`],
 		[describedEndpoint, `${openAIUrl}/responses`],
+		[catalogEndpoint, `${openAIUrl}/responses`],
 	])
 	const calls: Array<{
 		readonly url: string | undefined
@@ -451,6 +454,90 @@ it(
 				({ type }) => type === "session.error",
 			)
 			expect(failures).toEqual([])
+		} finally {
+			try {
+				await worker?.stop()
+			} finally {
+				await Promise.all([custody.close(), provider.close()])
+			}
+		}
+	},
+)
+
+it(
+	"runs priced requests one after another under a spend limit on a saved catalog provider key",
+	{
+		tags: ["acceptance"],
+		timeout: 300_000,
+	},
+	async ({ signal }) => {
+		const provider = await startFakeOpenAIResponsesServer((request) => ({
+			kind: "reply",
+			text: `Echo: ${request.lastUserText}`,
+			inputTokens: 17,
+			outputTokens: 9,
+		}))
+		const custody = await startCustodyProxy(provider.baseUrl, provider.baseUrl)
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startProviderWorker(provider.baseUrl, signal, {
+				custodyUrl: custody.url,
+				fallbackMessagesUrl: provider.baseUrl,
+			})
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
+				name: "Catalog provider test",
+			})
+			const key = "catalog-provider-fixture-key"
+			const { id } = await saveProviderCredential(api, {
+				provider: "xai",
+				display_name: "Catalog provider",
+				key,
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: "Catalog provider agent",
+				harness: "pi",
+				model: { id: `xai/${catalogModel}`, provider_credential_id: id },
+			})
+			const session = await api.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+				model_spend_limit_micro_usd: 1_000_000,
+			})
+			const prompts = ["Read the first title aloud.", "Read the second title aloud."]
+			for (const [index, prompt] of prompts.entries()) {
+				expect(await api.replyAfterTurn(session.id, prompt, index + 1)).toBe(`Echo: ${prompt}`)
+			}
+			expect(custody.calls.map(({ url, authorization }) => ({ url, authorization }))).toEqual(
+				prompts.map(() => ({ url: catalogEndpoint, authorization: `Bearer ${key}` })),
+			)
+			expect(provider.requests.map(({ body }) => body.model)).toEqual(
+				prompts.map(() => catalogModel),
+			)
+			const usagePath = `/v1/sessions/${session.id}/usage`
+			expect(await api.apiJson(usagePath)).toMatchObject({
+				status: 200,
+				body: { requests_started: 2, requests_settled: 2, unpriced_requests: 0 },
+			})
+			const receipts = await api.apiJson<{
+				readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
+			}>(`${usagePath}/requests`)
+			expect(receipts.body.data.map(({ turn, status }) => ({ turn, status }))).toEqual([
+				{ turn: 1, status: "settled" },
+				{ turn: 2, status: "settled" },
+			])
+			for (const { cost } of receipts.body.data) {
+				expect(cost?.type).not.toBe("unknown")
+				expect(cost?.micro_usd).toBeGreaterThan(0)
+			}
+			const stops = (await api.listAllEvents(session.id)).filter(
+				({ type }) => type === "session.status_idle",
+			)
+			expect(JSON.stringify(stops)).not.toContain("budget_unavailable")
 		} finally {
 			try {
 				await worker?.stop()
