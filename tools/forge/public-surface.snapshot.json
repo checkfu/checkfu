@@ -301,7 +301,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "8bea348b8b2681d18029f96535e88097a696d1e01e8e44ba769f920b9a3180d2"
+						"schemaHash": "fb8575002953e0488cc410f278bd94a20ae0f637d4d1c1c5a7d6f1de4cc727a9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3580,7 +3580,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "24f3033efcc57a03b05c5fbc5cb54eb4fe49b9bc3eee9afbc918dc732b8c9a8d"
+						"schemaHash": "1b7a8cc849b09f5b4433af468745e0ef8eb582acf11f39ab26ace42254882a60"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3654,7 +3654,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "8bea348b8b2681d18029f96535e88097a696d1e01e8e44ba769f920b9a3180d2"
+						"schemaHash": "fb8575002953e0488cc410f278bd94a20ae0f637d4d1c1c5a7d6f1de4cc727a9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9681,7 +9681,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "20b91e28fb7cb6bc9226dc5474f5ebc16290298d5c19a8ee0ddbbab284b6f71f"
+					"schemaHash": "5c00f0f33e6b405eda48c82282996518297ff91a2204a238b8fb44f4151aea36"
 				},
 				"responses": {
 					"201": {
@@ -9711,7 +9711,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "8bea348b8b2681d18029f96535e88097a696d1e01e8e44ba769f920b9a3180d2"
+						"schemaHash": "fb8575002953e0488cc410f278bd94a20ae0f637d4d1c1c5a7d6f1de4cc727a9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9770,7 +9770,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name", "version"],
 					"requiredFields": [],
-					"schemaHash": "80cb81c1ccf0f5b1bb2eaa13c04a8495cedec1cedf167877b7958ca68770b11c"
+					"schemaHash": "3dabb00c5046e0524e381510b1149be41bc65501ef0d2708516573a48a035e99"
 				},
 				"responses": {
 					"200": {
@@ -9800,7 +9800,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "8bea348b8b2681d18029f96535e88097a696d1e01e8e44ba769f920b9a3180d2"
+						"schemaHash": "fb8575002953e0488cc410f278bd94a20ae0f637d4d1c1c5a7d6f1de4cc727a9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -9888,7 +9888,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "8bea348b8b2681d18029f96535e88097a696d1e01e8e44ba769f920b9a3180d2"
+						"schemaHash": "fb8575002953e0488cc410f278bd94a20ae0f637d4d1c1c5a7d6f1de4cc727a9"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16994,6 +16994,8 @@
 					"EnvironmentDeleted",
 					"EnvironmentDescription",
 					"EnvironmentId",
+					"EnvironmentInstanceType",
+					"EnvironmentMachine",
 					"EnvironmentName",
 					"EnvironmentNetworking",
 					"EnvironmentPackages",
@@ -17139,6 +17141,7 @@
 					"MAX_INLINE_FILE_BYTES",
 					"MAX_INLINE_TOTAL_BYTES",
 					"MAX_MACHINE_CREDENTIALS",
+					"MAX_MACHINE_IDLE_TIMEOUT_SECONDS",
 					"MAX_MCP_SERVER_NAME_LENGTH",
 					"MAX_MCP_SERVER_URL_LENGTH",
 					"MAX_MCP_SERVERS",
@@ -17223,6 +17226,7 @@
 					"MicroUsd",
 					"MIN_AUTOMATION_POLL_SECONDS",
 					"MIN_CREDENTIAL_SECRET_LENGTH",
+					"MIN_MACHINE_IDLE_TIMEOUT_SECONDS",
 					"ModelPricingSnapshot",
 					"ModelRequestCost",
 					"ModelRequestUsage",
@@ -17550,7 +17554,9 @@
 					"EnvironmentConfigInput",
 					"EnvironmentCreateParams",
 					"EnvironmentId",
+					"EnvironmentInstanceType",
 					"EnvironmentListParams",
+					"EnvironmentMachine",
 					"EnvironmentNetworking",
 					"EnvironmentPackages",
 					"EnvironmentRunnerKey",
@@ -18144,6 +18150,8 @@
 					"EnvironmentConfigInput",
 					"EnvironmentDescription",
 					"EnvironmentId",
+					"EnvironmentInstanceType",
+					"EnvironmentMachine",
 					"EnvironmentName",
 					"EnvironmentNetworking",
 					"EnvironmentPackages",
@@ -18275,6 +18283,7 @@
 					"MAX_INLINE_FILE_BYTES",
 					"MAX_INLINE_TOTAL_BYTES",
 					"MAX_MACHINE_CREDENTIALS",
+					"MAX_MACHINE_IDLE_TIMEOUT_SECONDS",
 					"MAX_MCP_SERVER_NAME_LENGTH",
 					"MAX_MCP_SERVER_URL_LENGTH",
 					"MAX_MCP_SERVERS",
@@ -18359,6 +18368,7 @@
 					"MicroUsd",
 					"MIN_AUTOMATION_POLL_SECONDS",
 					"MIN_CREDENTIAL_SECRET_LENGTH",
+					"MIN_MACHINE_IDLE_TIMEOUT_SECONDS",
 					"ModelRequestCost",
 					"ModelUsage",
 					"MountPath",
@@ -18569,6 +18579,8 @@
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentId",
+					"EnvironmentInstanceType",
+					"EnvironmentMachine",
 					"EnvironmentNetworking",
 					"EnvironmentPackages",
 					"EnvironmentRunnerKey",
@@ -25021,7 +25033,7 @@
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
 			"required": ["name"],
 			"defs": [],
-			"schemaHash": "92ab36d38f95d1efe7766ec69a04ff7f09d6fa2cc7c8aa211bd86d15f0175524"
+			"schemaHash": "e2e640facb18a1282569f60c45da6ff676b86f529c85309582bac70be9798522"
 		},
 		"memory_store": {
 			"fields": ["$schema", "description", "metadata", "name", "type"],

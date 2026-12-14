@@ -6551,6 +6551,10 @@ export type JsonEnvironmentConfig = {
 	}
 	readonly setup?: { readonly script?: string }
 	readonly browser?: { readonly type: "cloud" }
+	readonly machine?: {
+		readonly instance_type?: "standard-1" | "standard-2" | "standard-3" | "standard-4"
+		readonly idle_timeout_seconds?: number
+	}
 }
 export type JsonEnvironmentRunnerKey = { readonly created_at: string }
 export type JsonEnvironmentTypeInput = "cloud" | "self_hosted"
@@ -6579,6 +6583,17 @@ export type JsonCreateEnvironmentBodyInput = {
 					| undefined
 				readonly setup?: { readonly script?: string | undefined } | undefined
 				readonly browser?: { readonly type: "cloud" } | undefined
+				readonly machine?:
+					| {
+							readonly instance_type?:
+								| "standard-1"
+								| "standard-2"
+								| "standard-3"
+								| "standard-4"
+								| undefined
+							readonly idle_timeout_seconds?: number | undefined
+					  }
+					| undefined
 		  }
 		| undefined
 }
@@ -6609,6 +6624,17 @@ export type JsonUpdateEnvironmentBodyInput = {
 					| undefined
 				readonly setup?: { readonly script?: string | undefined } | undefined
 				readonly browser?: { readonly type: "cloud" } | undefined
+				readonly machine?:
+					| {
+							readonly instance_type?:
+								| "standard-1"
+								| "standard-2"
+								| "standard-3"
+								| "standard-4"
+								| undefined
+							readonly idle_timeout_seconds?: number | undefined
+					  }
+					| undefined
 		  }
 		| undefined
 }

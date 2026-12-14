@@ -4,11 +4,15 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
+import * as Duration from "effect/Duration"
 import {
+	machineInactivityMs,
+	machineStartOptions,
 	makeBoundedDestroy,
 	ORPHAN_DESTROY_RETRY_MS,
 	TRUST_EGRESS_SCRIPT,
 } from "../src/Sandbox/CloudflareSandboxes.do.ts"
+import { machineSizeOf } from "../src/Sandbox/Sandboxes.ts"
 
 const createSelfSignedCert = (dir: string) => {
 	const cert = join(dir, "ca.crt")
@@ -35,6 +39,28 @@ const createSelfSignedCert = (dir: string) => {
 }
 
 describe("CloudflareSandboxes direct CA setup and bounded destroy", () => {
+	it("starts the machine at its environment's size and keeps it up for its idle time", () => {
+		const deployment = Duration.minutes(10)
+		expect(machineSizeOf(undefined, deployment)).toEqual({
+			instanceType: "standard-1",
+			idleMs: 600_000,
+		})
+		expect(machineSizeOf({ instance_type: "standard-4" }, deployment)).toEqual({
+			instanceType: "standard-4",
+			idleMs: 600_000,
+		})
+		const sized = machineSizeOf(
+			{ instance_type: "standard-2", idle_timeout_seconds: 90 },
+			deployment,
+		)
+		expect(sized).toEqual({ instanceType: "standard-2", idleMs: 90_000 })
+		expect(machineStartOptions(sized)).toMatchObject({
+			enableInternet: false,
+			instance: "standard-2",
+		})
+		expect(machineInactivityMs(sized)).toBe(90_000 + 20 * 60 * 1000)
+	})
+
 	it("installs the egress CA cert idempotently without update-ca-certificates", () => {
 		const root = mkdtempSync(join(tmpdir(), "checkfu-ca-"))
 		try {

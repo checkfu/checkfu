@@ -26,7 +26,7 @@ import type {
 import { placedStub, placement } from "../Placement.ts"
 import { RepoLineageDO } from "../Repo/RepoLineage.do.ts"
 import { RepoWorker } from "../Repo/RepoWorkerDef.ts"
-import { SandboxError, Sandboxes, machineIdle } from "../Sandbox/Sandboxes.ts"
+import { SandboxError, Sandboxes, machineIdle, machineSizeOf } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"
 import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
@@ -493,8 +493,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						drop: (fileId) => bodyCall(() => call(api.dropWorkBody(fileId))),
 					})
 				})
+				const machineSize = () => machineSizeOf(environmentConfig()?.machine, idleAfter)
 				const sandboxes: Sandboxes["Service"] = {
-					open: (key) => Effect.flatMap(machines, (chosen) => chosen.open(key)),
+					open: (key) => Effect.flatMap(machines, (chosen) => chosen.open(key, machineSize())),
 					remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
 				}
 				const allowedHosts = (): ReadonlyArray<string> | null =>
@@ -1188,9 +1189,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							.schedule(SLEEP, { after, payload: null })
 							.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
 					)
-				const stayAwake = sleepAfter(idleAfter)
+				const stayAwake = Effect.suspend(() => sleepAfter(Duration.millis(machineSize().idleMs)))
 				const retrySleep = Effect.suspend(() =>
-					sleepAfter(Duration.millis(machine.sleepRetryMs(Duration.toMillis(idleAfter)))),
+					sleepAfter(Duration.millis(machine.sleepRetryMs(machineSize().idleMs))),
 				)
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
 					Effect.suspend(() =>
