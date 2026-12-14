@@ -58,6 +58,8 @@ import {
 	MAX_SESSION_RUN_PATCH_BYTES,
 	MAX_SESSION_RUN_TOOL_CALLS,
 	MAX_WORKSPACE_FILE_CONTENT_BYTES,
+	MAX_OUTPUT_SCHEMA_LENGTH,
+	MAX_OUTPUT_SCHEMA_RETRIES,
 	MIN_FILE_LIFETIME_SECONDS,
 	MAX_FILE_LIFETIME_SECONDS,
 	MAX_WORK_BODY_BYTES,
@@ -1475,6 +1477,26 @@ export const CreateSessionRunBody = Schema.Struct({
 		}),
 	),
 	while_running: Schema.optionalKey(WhileRunning),
+	output_schema: Schema.optionalKey(
+		Schema.JsonObject.check(
+			Schema.makeFilter(
+				(schema) =>
+					JSON.stringify(schema).length <= MAX_OUTPUT_SCHEMA_LENGTH ||
+					`An output_schema is at most ${MAX_OUTPUT_SCHEMA_LENGTH} characters of JSON.`,
+			),
+		).annotate({
+			description:
+				"A JSON Schema the agent's final reply must match. The agent is told to end with only a JSON value of this shape, the reply is checked, and the parsed value is returned as the run's output.",
+		}),
+	),
+	output_schema_retries: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isGreaterThanOrEqualTo(0),
+			Schema.isLessThanOrEqualTo(MAX_OUTPUT_SCHEMA_RETRIES),
+		).annotate({
+			description: `How many times a reply that does not match output_schema is sent back to the agent with the errors, in the same run (default 0, at most ${MAX_OUTPUT_SCHEMA_RETRIES}).`,
+		}),
+	),
 })
 /** Decoded request body type for submitting a prompt run to a session. */
 export type CreateSessionRunBody = typeof CreateSessionRunBody.Type
@@ -1547,6 +1569,26 @@ export const SessionRunResource = Schema.Struct({
 	completed_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
 		description:
 			"When the run last stopped. Null while it is queued or running, and for a fork's copy of a run that had not stopped.",
+	}),
+	output: Schema.NullOr(Schema.Json).annotate({
+		description:
+			"The agent's final reply parsed as JSON, when the run asked for output_schema and the reply matched it. Null otherwise.",
+	}),
+	output_grade: Schema.NullOr(
+		Schema.Struct({
+			status: Schema.Literals(["valid", "invalid"]).annotate({
+				description: "valid: the final reply matched output_schema. invalid: it did not.",
+			}),
+			attempts: PositiveInt.annotate({
+				description: "Replies checked: the first and one for each correction sent back.",
+			}),
+			errors: Schema.Array(Schema.String).annotate({
+				description: "Why the final reply did not match, or empty when it did.",
+			}),
+		}),
+	).annotate({
+		description:
+			"How the final reply measured against output_schema. Null when the run asked for none or has not completed.",
 	}),
 }).annotate({ identifier: "SessionRunResource" })
 /** Decoded response type for a session run. */

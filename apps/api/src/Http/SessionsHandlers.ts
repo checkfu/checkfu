@@ -197,6 +197,7 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { keyedSessionId } from "../Session/SessionKey.ts"
+import { CustomToolFaults } from "./ToolSchemas.ts"
 import { sessionCreateKey } from "../Session/SessionRuntimeStore.ts"
 import {
 	buildSessionViewSnapshot,
@@ -1188,6 +1189,11 @@ const serializeSessionRun = (sessionId: SessionId, run: SessionRunRecord): Sessi
 		last_event_seq: run.lastSeq,
 		started_at: run.startedAt === null ? null : DateTime.makeUnsafe(run.startedAt),
 		completed_at: settledBy?.created_at ?? null,
+		output: run.output?.value ?? null,
+		output_grade:
+			run.output === undefined
+				? null
+				: { status: run.output.status, attempts: run.output.attempts, errors: run.output.errors },
 	}
 }
 
@@ -3188,6 +3194,29 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							reject(400, `prompt must be between 1 and ${MAX_MESSAGE_TEXT_LENGTH} characters.`),
 						),
 					)
+					const outputSchema = payload.output_schema
+					if (outputSchema !== undefined) {
+						if (payload.while_running === "steer") {
+							return yield* reject(
+								400,
+								"A run with output_schema starts its own turn: it cannot steer.",
+							)
+						}
+						const [fault] = yield* (yield* CustomToolFaults)(
+							[{ name: "output_schema", input_schema: outputSchema }],
+							[],
+						).pipe(
+							Effect.catchTag("CustomToolsUncheckable", () =>
+								reject(503, "The output_schema could not be checked. Try again."),
+							),
+						)
+						if (fault !== null && fault !== undefined) {
+							return yield* reject(
+								400,
+								`output_schema is not a usable JSON Schema: ${fault.slice(fault.indexOf(": ") + 2)}`,
+							)
+						}
+					}
 					const commandId =
 						idempotencyKey === undefined
 							? yield* randomId(random, "run")
@@ -3202,6 +3231,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...(payload.while_running === undefined
 							? {}
 							: { while_running: payload.while_running }),
+						...(outputSchema === undefined
+							? {}
+							: {
+									output: {
+										schema: outputSchema,
+										retries: payload.output_schema_retries ?? 0,
+									},
+								}),
 					})
 					if (sent.status === "not_found") {
 						return yield* reject(404, `Session ${params.session_id} not found.`)

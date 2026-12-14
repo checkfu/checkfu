@@ -76367,6 +76367,15 @@
 										"type": "string",
 										"enum": ["queue", "steer"],
 										"description": "What the message does when a turn is running. queue (default) holds it for the next turn. steer shows it to the running turn before its next model call. A message with images, or one the running turn can no longer read, queues."
+									},
+									"output_schema": {
+										"type": "object"
+									},
+									"output_schema_retries": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 5,
+										"description": "How many times a reply that does not match output_schema is sent back to the agent with the errors, in the same run (default 0, at most 5)."
 									}
 								},
 								"required": ["prompt"],
@@ -165836,6 +165845,48 @@
 							}
 						],
 						"description": "When the run last stopped. Null while it is queued or running, and for a fork's copy of a run that had not stopped."
+					},
+					"output": {
+						"anyOf": [
+							{},
+							{
+								"type": "null"
+							}
+						],
+						"description": "The agent's final reply parsed as JSON, when the run asked for output_schema and the reply matched it. Null otherwise."
+					},
+					"output_grade": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"status": {
+										"type": "string",
+										"enum": ["valid", "invalid"],
+										"description": "valid: the final reply matched output_schema. invalid: it did not."
+									},
+									"attempts": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 9007199254740991,
+										"description": "Replies checked: the first and one for each correction sent back."
+									},
+									"errors": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										},
+										"description": "Why the final reply did not match, or empty when it did."
+									}
+								},
+								"required": ["status", "attempts", "errors"],
+								"additionalProperties": false
+							},
+							{
+								"type": "null"
+							}
+						],
+						"description": "How the final reply measured against output_schema. Null when the run asked for none or has not completed."
 					}
 				},
 				"required": [
@@ -165853,7 +165904,9 @@
 					"first_event_seq",
 					"last_event_seq",
 					"started_at",
-					"completed_at"
+					"completed_at",
+					"output",
+					"output_grade"
 				],
 				"additionalProperties": false
 			},

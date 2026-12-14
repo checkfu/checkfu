@@ -1,5 +1,6 @@
 import { MAX_SESSION_RUN_PAGE_SIZE, MAX_SESSION_RUN_TOOL_CALLS } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
+import { TurnOutput } from "@checkfu/pi/session-protocol"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
 import type { SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
@@ -349,6 +350,7 @@ const SessionRunRecordSchema = Schema.Struct({
 	error: Schema.NullOr(SessionEventRowSchema),
 	toolCalls: Schema.Array(SessionRunToolCallSchema),
 	toolCallCount: Schema.Int,
+	output: Schema.optionalKey(TurnOutput),
 })
 
 /** One turn of a session read as a run: where it stands and the events that describe its outcome. */
@@ -1055,6 +1057,7 @@ export const makeSessionStore = (
 		readonly type: string
 		readonly payload: unknown
 		readonly commitId?: string | null
+		readonly runOutput?: TurnOutput
 	}): Promise<SessionEventRow> => {
 		const rawJson = JSON.stringify(input.payload)
 		const rawBytes = textEncoder.encode(rawJson)
@@ -1098,7 +1101,7 @@ export const makeSessionStore = (
 		)
 		if (inserted !== undefined) {
 			if (input.type === "session.status_idle" || input.type === "session.status_terminated") {
-				storeSettledRun(input.turn)
+				storeSettledRun(input.turn, input.runOutput)
 			}
 			return {
 				seq: rowNumber(inserted, "seq"),
@@ -1247,13 +1250,13 @@ export const makeSessionStore = (
 	}
 
 	// Written once when the settle event lands, so a settled run is read as one row.
-	const storeSettledRun = (turn: number): void => {
+	const storeSettledRun = (turn: number, output?: TurnOutput): void => {
 		const run = summarizeTurn(turn)
 		if (run.status === "settled") {
 			sql.exec(
 				"INSERT INTO run_records (turn, record_json) VALUES (?, ?) ON CONFLICT(turn) DO UPDATE SET record_json = excluded.record_json",
 				turn,
-				JSON.stringify(run),
+				JSON.stringify(output === undefined ? run : { ...run, output }),
 			)
 		}
 	}

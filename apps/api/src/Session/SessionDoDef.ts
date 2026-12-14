@@ -5,6 +5,8 @@ import type {
 	HistorySearchInput,
 	HistorySearchPage,
 	HistoryTurnPage,
+	TurnOutput,
+	TurnOutputContract,
 } from "@checkfu/pi/session-protocol"
 import type { BeginUsageInput, ModelUsageCalls, SettleUsageInput } from "@checkfu/pi/usage"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -77,6 +79,7 @@ export interface RunnerSendUserMessageInput {
 	readonly incoming_event?: unknown
 	readonly event_id?: string
 	readonly while_running?: "queue" | "steer"
+	readonly output?: TurnOutputContract
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendUserMessage`. */
@@ -233,6 +236,8 @@ export type SessionObjectShape = {
 		readonly type: string
 		readonly payload: unknown
 		readonly commitId?: string | null
+		/** On a settle event: the turn's final reply checked against its output schema, kept on its run. */
+		readonly runOutput?: TurnOutput
 	}) => Effect.Effect<SessionEventRow>
 	readonly listEvents: (options?: {
 		readonly afterSeq?: number

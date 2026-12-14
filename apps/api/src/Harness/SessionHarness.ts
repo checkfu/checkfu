@@ -1181,6 +1181,7 @@ export const SessionHarnessLive = boundedHarness(
 						...(subagents === undefined ? {} : { subagents }),
 						...(!repliesOnly ? { allowWebSearch, networking: environmentNetworking } : {}),
 						...(connectionRequests ? { connectionRequests: true as const } : {}),
+						...(args.output === undefined ? {} : { output: args.output }),
 						unpublishedOperationIds: unpublishedTurns(
 							args.last_context_turn ?? args.last_reply_turn,
 							args.turn,

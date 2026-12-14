@@ -154,6 +154,24 @@ export const SubagentDoc = defineDoc<SubagentState>({
 	initial: (): SubagentState => ({ agent: "" }),
 })
 
+const TurnOutputState = Schema.Struct({
+	operation: Schema.String,
+	/** The JSON Schema as JSON text; empty when the turn has none. */
+	schema: Schema.String,
+	retries: NonNegativeInt,
+})
+/** The output contract of the turn the root conversation runs; `operation` is empty when it has none. */
+export type TurnOutputState = typeof TurnOutputState.Type
+
+/** Session-scoped Pi document holding the output schema of the running turn and its correction rounds. */
+export const TurnOutputDoc = defineDoc<TurnOutputState>({
+	kind: "checkfu.turn-output",
+	version: 1,
+	checkpointWhen: () => true,
+	scope: "session",
+	initial: (): TurnOutputState => ({ operation: "", schema: "", retries: 0 }),
+})
+
 /** Frozen registry of all Checkfu custom Pi durable document definitions and schemas. */
 export const CHECKFU_PI_DOCS: ReadonlyArray<CheckfuPiDocSpec> = Object.freeze([
 	{ token: ActiveUsage, schema: ActiveUsageState },
@@ -163,6 +181,7 @@ export const CHECKFU_PI_DOCS: ReadonlyArray<CheckfuPiDocSpec> = Object.freeze([
 	{ token: TurnSteers, schema: TurnSteersState },
 	{ token: SessionSystemContext, schema: SystemContextState },
 	{ token: SubagentDoc, schema: SubagentState },
+	{ token: TurnOutputDoc, schema: TurnOutputState },
 ])
 
 type ServiceFreeSchema = Schema.Top & {

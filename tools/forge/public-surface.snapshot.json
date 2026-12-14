@@ -13337,9 +13337,16 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["prompt", "timeout_ms", "wait", "while_running"],
+					"fields": [
+						"output_schema",
+						"output_schema_retries",
+						"prompt",
+						"timeout_ms",
+						"wait",
+						"while_running"
+					],
 					"requiredFields": ["prompt"],
-					"schemaHash": "f92fdaed985a068e8589ba2aa04bbf3a25d27ff293a9026dfc0cd89ceae1edbb"
+					"schemaHash": "99fd53156e3ef0ea189c29f8f11eaa43029f68653b87bd600972fff28263e4f4"
 				},
 				"responses": {
 					"201": {
@@ -16179,6 +16186,8 @@
 					"first_event_seq",
 					"id",
 					"last_event_seq",
+					"output",
+					"output_grade",
 					"session_id",
 					"started_at",
 					"status",
@@ -16196,6 +16205,8 @@
 					"first_event_seq",
 					"id",
 					"last_event_seq",
+					"output",
+					"output_grade",
 					"session_id",
 					"started_at",
 					"status",
@@ -16207,7 +16218,7 @@
 					"type",
 					"usage"
 				],
-				"schemaHash": "5f56931abdbd55cb80c660baa4d584a741fe09e0ab8a97039458e9c15b76a7fd"
+				"schemaHash": "3aacc1b14981f64b1d241c58794ae482d2d2ca3fd619667e548804e0309c5f1f"
 			},
 			"SessionWorkspaceCommit": {
 				"fields": ["created_at", "id", "message", "type"],
@@ -19076,6 +19087,8 @@
 					"MAX_MODEL_USAGE_PAGE_SIZE",
 					"MAX_MULTIPART_FILE_BYTES",
 					"MAX_OUTPUT_HISTORY_PAGE_SIZE",
+					"MAX_OUTPUT_SCHEMA_LENGTH",
+					"MAX_OUTPUT_SCHEMA_RETRIES",
 					"MAX_QUERY_INTEGER",
 					"MAX_SESSION_BODY_BYTES",
 					"MAX_SESSION_EVENTS_PER_BATCH",
@@ -25529,6 +25542,18 @@
 					"aliases": [],
 					"required": false,
 					"type": "KEY"
+				},
+				{
+					"name": "output-schema",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "output-schema-retries",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
 				},
 				{
 					"name": "prompt",

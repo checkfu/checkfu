@@ -29,6 +29,7 @@ export {
 	unpublishedTurns,
 } from "../Harness/TurnContract.ts"
 export type { HarnessParkedCall } from "../Harness/TurnContract.ts"
+export { TurnOutput, TurnOutputContract } from "../Protocol/TurnOutput.ts"
 export {
 	BUILTIN_TOOL_NAMES,
 	BUILTIN_TOOL_SERVER,

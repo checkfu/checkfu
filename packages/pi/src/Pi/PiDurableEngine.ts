@@ -61,7 +61,13 @@ import {
 	mapAssistantMessageToOutcome,
 	mapUnansweredToError,
 } from "./PiRefusals.ts"
-import { ActiveUsage, OperationTurn, SessionSystemContext, TurnSteers } from "./PiDocRegistry.ts"
+import {
+	ActiveUsage,
+	OperationTurn,
+	SessionSystemContext,
+	TurnOutputDoc,
+	TurnSteers,
+} from "./PiDocRegistry.ts"
 import { MCP_UNCONFIRMED_KEY, publishedIn } from "./PiMcpTypes.ts"
 import { machineTimeIn } from "../Workspace/PiWorkspace.ts"
 import { detailsWereCut } from "./PiResultBounds.ts"
@@ -91,6 +97,8 @@ import type {
 	HarnessTurnRequest,
 } from "../Harness/TurnContract.ts"
 import { hasImages, imageRefusal, userInput } from "./PiImages.ts"
+import { contractOf, correctionsSent, gradeReply, outputInstruction } from "./PiOutputSchema.ts"
+import type { TurnOutput } from "../Protocol/TurnOutput.ts"
 import { SUBAGENT_TOOL_NAME, subagentCredentialConflict } from "../Protocol/Subagents.ts"
 import { subagentChildren, subagentRequestId } from "./Subagent.ts"
 
@@ -1445,11 +1453,26 @@ const admitPiTurnUnderWay = (
 							}
 						}, BACKGROUND_CONTEXT)
 					}
+					const output = request.output
+					if (output !== undefined) {
+						await pi.commit(async (tx) => {
+							const stored = await tx.doc(TurnOutputDoc)
+							stored.operation = operationId
+							stored.schema = JSON.stringify(output.schema)
+							stored.retries = output.retries
+						}, BACKGROUND_CONTEXT)
+					}
 					await seedPublishedHistory(pi, request)
 					if (backend.isCancelled(operationId)) {
 						return false
 					}
-					await backend.submit(userInput(request.text, request.images), operationId)
+					await backend.submit(
+						userInput(
+							output === undefined ? request.text : request.text + outputInstruction(output.schema),
+							request.images,
+						),
+						operationId,
+					)
 					return true
 				}),
 			)
@@ -1563,6 +1586,29 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 	)
 })
 
+const gradeTurnOutput = async (
+	pi: Harness,
+	operationId: string,
+	snapshot: TurnSnapshot,
+	text: string,
+): Promise<TurnOutput | undefined> => {
+	const contract = contractOf(await pi.snapshot(TurnOutputDoc, BACKGROUND_CONTEXT), operationId)
+	if (contract === null) {
+		return undefined
+	}
+	const conversation = snapshot.conversation
+	const answer = snapshot.record?.status === "done" ? snapshot.record.answer : undefined
+	const corrections =
+		conversation === undefined
+			? 0
+			: await correctionsSent(
+					(query, limit, cursor, context) => conversation.entries(query, limit, cursor, context),
+					BACKGROUND_CONTEXT,
+					answer,
+				)
+	return { ...gradeReply(text, contract.schema), attempts: corrections + 1 }
+}
+
 const settledOutcome = (
 	pi: Harness,
 	operationId: string,
@@ -1644,11 +1690,19 @@ const settledOutcome = (
 		if (!outcome.ok) {
 			yield* Effect.promise(() => omitTurnEntries(pi, operationId, restoredLimit, preloadedOmit))
 		}
+		const output = outcome.ok
+			? yield* Effect.promise(() => gradeTurnOutput(pi, operationId, snapshot, outcome.reply.text))
+			: undefined
 		const usage = yield* Effect.promise(() => settleTurnUsage(pi, operationId))
 		return outcome.ok
 			? {
 					...outcome,
-					reply: { ...outcome.reply, ...usage, response_started_at: assistantMessage.timestamp },
+					reply: {
+						...outcome.reply,
+						...usage,
+						response_started_at: assistantMessage.timestamp,
+						...(output === undefined ? {} : { output }),
+					},
 				}
 			: { ...outcome, error: { ...outcome.error, model_usage: usage } }
 	})

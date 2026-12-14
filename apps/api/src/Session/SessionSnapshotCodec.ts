@@ -10,7 +10,7 @@ import type {
 	SessionRuntime,
 	SessionViewSnapshot,
 } from "@checkfu/domain/Session"
-import { Unattended } from "@checkfu/pi/session-protocol"
+import { TurnOutputContract, Unattended } from "@checkfu/pi/session-protocol"
 import type { PublishedTurn } from "@checkfu/pi/session-protocol"
 import {
 	AutomationId,
@@ -63,6 +63,8 @@ export interface SessionExtendedContext {
 	/** A fork whose source could not hand over its context starts its conversation from `published`. */
 	readonly seed_published?: true
 	readonly turn_completed_at?: Readonly<Record<string, number>>
+	/** The output schema each turn that asked for one must match, by turn number. */
+	readonly output_contracts?: Readonly<Record<string, TurnOutputContract>>
 }
 
 /** Zero-initialized model token usage baseline. */
@@ -156,6 +158,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	published: Schema.optionalKey(Schema.Array(StoredPublishedTurnSchema)),
 	seed_published: Schema.optionalKey(Schema.Literal(true)),
 	turn_completed_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
+	output_contracts: Schema.optionalKey(Schema.Record(Schema.String, TurnOutputContract)),
 })
 
 const decodeSessionResourcesOpt = Schema.decodeUnknownOption(
@@ -226,6 +229,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		...(record.turn_completed_at === undefined
 			? {}
 			: { turn_completed_at: record.turn_completed_at }),
+		...(record.output_contracts === undefined ? {} : { output_contracts: record.output_contracts }),
 	}
 }
 
