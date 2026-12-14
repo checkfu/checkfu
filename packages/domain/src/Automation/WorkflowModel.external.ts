@@ -13,10 +13,20 @@ const ModelRequest = Schema.Struct({
 })
 export type WorkflowModelRequest = typeof ModelRequest.Type
 
+/** What a model request used, as the provider reported it; a cost it did not state is absent. */
+export const WorkflowModelUsage = Schema.Struct({
+	input_tokens: Schema.optionalKey(NonNegativeInt),
+	output_tokens: Schema.optionalKey(NonNegativeInt),
+	cost_micro_usd: Schema.optionalKey(NonNegativeInt),
+})
+export type WorkflowModelUsage = typeof WorkflowModelUsage.Type
+
 export const WorkflowModelRefused = Schema.TaggedStruct("WorkflowModelRefused", {
 	error_type: ErrorType,
 	message: ErrorMessage,
 	unrecoverable: Schema.Literal(false),
+	/** Present when the provider answered and its reply was refused, so the request was billed. */
+	usage: Schema.optionalKey(WorkflowModelUsage),
 })
 export type WorkflowModelRefused = typeof WorkflowModelRefused.Type
 
@@ -26,23 +36,11 @@ export const WORKFLOW_MODEL_OUTCOME_UNCONFIRMED = WorkflowModelRefused.make({
 	unrecoverable: false,
 })
 
-export const WorkflowModelUsage = Schema.Struct({
-	input_tokens: Schema.optionalKey(NonNegativeInt),
-	output_tokens: Schema.optionalKey(NonNegativeInt),
-})
-
 export interface WorkflowModelService {
 	readonly complete: (args: {
 		readonly workspace_id: WorkspaceId
 		readonly request: WorkflowModelRequest
-	}) => Effect.Effect<
-		{
-			readonly output: Schema.Json
-			readonly input_tokens?: number
-			readonly output_tokens?: number
-		},
-		WorkflowModelRefused
-	>
+	}) => Effect.Effect<{ readonly output: Schema.Json } & WorkflowModelUsage, WorkflowModelRefused>
 }
 
 export class WorkflowModel extends Context.Service<WorkflowModel, WorkflowModelService>()(

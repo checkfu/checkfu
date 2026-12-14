@@ -1,4 +1,6 @@
 import * as BigDecimal from "effect/BigDecimal"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import type { ModelRequestCost } from "../Protocol/ProtocolSchemas.ts"
 import type { ModelPriceEvidence } from "../Providers/Runtime.ts"
 import { MAX_QUERY_INTEGER } from "../Protocol/Limits.ts"
@@ -73,6 +75,45 @@ export const providerReportedCost = (reported: number): ModelRequestCost => {
 	return amount === null
 		? { type: "unknown", micro_usd: null }
 		: { type: "provider_reported", micro_usd: amount }
+}
+
+const BilledUsd = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))
+const OpenRouterAccounting = Schema.Struct({
+	cost: BilledUsd,
+	is_byok: Schema.Boolean,
+	cost_details: Schema.optionalKey(Schema.Unknown),
+})
+const OpenRouterUpstreamCost = Schema.Struct({
+	upstream_inference_cost: Schema.NullOr(BilledUsd),
+	upstream_inference_prompt_cost: Schema.optionalKey(BilledUsd),
+	upstream_inference_completions_cost: Schema.optionalKey(BilledUsd),
+})
+const decodeAccounting = Schema.decodeUnknownOption(OpenRouterAccounting)
+const decodeUpstreamCost = Schema.decodeUnknownOption(OpenRouterUpstreamCost)
+const UNKNOWN_COST: ModelRequestCost = { type: "unknown", micro_usd: null }
+
+/**
+ * What OpenRouter billed for a reply, plus the upstream charge when the caller's own key was used;
+ * unknown unless the reply states both. Kept free of pi-ai so the API Worker can read it.
+ */
+export const openRouterReplyCost = (usage: unknown): ModelRequestCost => {
+	const accounting = Option.getOrUndefined(decodeAccounting(usage))
+	if (accounting === undefined) {
+		return UNKNOWN_COST
+	}
+	if (!accounting.is_byok) {
+		return providerReportedCost(accounting.cost)
+	}
+	const details = Option.getOrUndefined(decodeUpstreamCost(accounting.cost_details))
+	const upstream =
+		details === undefined
+			? undefined
+			: (details.upstream_inference_cost ??
+				(details.upstream_inference_prompt_cost === undefined ||
+				details.upstream_inference_completions_cost === undefined
+					? undefined
+					: details.upstream_inference_prompt_cost + details.upstream_inference_completions_cost))
+	return upstream === undefined ? UNKNOWN_COST : providerReportedCost(accounting.cost + upstream)
 }
 
 /** Calculates a request's settled cost in micro-USD from provider totals or a catalog pricing snapshot. */

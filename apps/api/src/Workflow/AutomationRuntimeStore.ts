@@ -67,6 +67,8 @@ export interface AutomationRunDetailsRecord {
 	readonly delivery_sealed: boolean
 	readonly delivery_erased: boolean
 	readonly cancel_requested: boolean
+	/** Set once the run's model spend reached twice a budget's limit; the run stops at its next step. */
+	readonly spend_stopped: boolean
 	readonly position_json: string
 	readonly progress_json: string
 	readonly recovery_json: string | null
@@ -98,6 +100,7 @@ const DEFAULT_RUN_DETAILS: AutomationRunDetailsRecord = {
 	delivery_sealed: false,
 	delivery_erased: false,
 	cancel_requested: false,
+	spend_stopped: false,
 	position_json: "{}",
 	progress_json: "{}",
 	recovery_json: null,
@@ -155,6 +158,7 @@ const decodeRunDetails = (row: SqlRow): AutomationRunDetailsRecord => ({
 	delivery_sealed: rowNumber(row, "delivery_sealed") !== 0,
 	delivery_erased: rowNumber(row, "delivery_erased") !== 0,
 	cancel_requested: rowNumber(row, "cancel_requested") !== 0,
+	spend_stopped: rowNumber(row, "spend_stopped") !== 0,
 	position_json: rowString(row, "position_json"),
 	progress_json: rowString(row, "progress_json"),
 	recovery_json: rowNullableString(row, "recovery_json"),
@@ -508,7 +512,10 @@ export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
 
 	// The details row as it is stored: its progress column is empty while chunks hold the progress.
 	const readRow = (): AutomationRunDetailsRecord | undefined => {
-		const row = sqlOne(sql, "SELECT * FROM run_details WHERE id = 1")
+		const row = sqlOne(
+			sql,
+			"SELECT run_details.*, EXISTS (SELECT 1 FROM run_spend_stop) AS spend_stopped FROM run_details WHERE id = 1",
+		)
 		return row === undefined ? undefined : decodeRunDetails(row)
 	}
 
@@ -534,6 +541,7 @@ export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
 				delivery_sealed: patch.delivery_sealed ?? current.delivery_sealed,
 				delivery_erased: patch.delivery_erased ?? current.delivery_erased,
 				cancel_requested: patch.cancel_requested ?? current.cancel_requested,
+				spend_stopped: current.spend_stopped || patch.spend_stopped === true,
 				position_json: patch.position_json ?? current.position_json,
 				progress_json: patch.progress_json ?? readProgress(current.progress_json),
 				recovery_json:
@@ -553,11 +561,15 @@ export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
 					: writeProgress(patch.progress_json),
 				next.recovery_json,
 			)
+			if (next.spend_stopped && !current.spend_stopped) {
+				sql.exec("INSERT INTO run_spend_stop (id) VALUES (1)")
+			}
 			return next
 		})
 
 	const eraseRuntimeTables = (): void => {
 		sql.exec("DELETE FROM run_details")
+		sql.exec("DELETE FROM run_spend_stop")
 		sql.exec("DELETE FROM run_progress_chunks")
 	}
 

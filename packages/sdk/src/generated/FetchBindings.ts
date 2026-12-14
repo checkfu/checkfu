@@ -406,13 +406,19 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		0,
 		["page", "limit", "order"],
 	],
-	["usage.list", "GET", "/v1/usage", 0, ["from", "to", "agent_id", "session_id", "limit", "page"]],
+	[
+		"usage.list",
+		"GET",
+		"/v1/usage",
+		0,
+		["from", "to", "agent_id", "session_id", "automation_id", "limit", "page"],
+	],
 	[
 		"usage.series",
 		"GET",
 		"/v1/usage/series",
 		0,
-		["from", "to", "agent_id", "session_id", "granularity"],
+		["from", "to", "agent_id", "session_id", "automation_id", "granularity"],
 	],
 	["vaults.archive", "POST", "/v1/vaults/{vault_id}/archive", 0, ["configuration_sha256"]],
 	["vaults.create", "POST", "/v1/vaults", 26],
@@ -3614,7 +3620,7 @@ export class UsageResource {
 				method: "GET",
 				path: "/v1/usage",
 				safety: "idempotent",
-				query: ["from", "to", "agent_id", "session_id", "limit", "page"],
+				query: ["from", "to", "agent_id", "session_id", "automation_id", "limit", "page"],
 			},
 			{ query: params },
 			options,
@@ -3633,7 +3639,7 @@ export class UsageResource {
 				method: "GET",
 				path: "/v1/usage/series",
 				safety: "idempotent",
-				query: ["from", "to", "agent_id", "session_id", "granularity"],
+				query: ["from", "to", "agent_id", "session_id", "automation_id", "granularity"],
 			},
 			{ query: params },
 			options,
@@ -11835,6 +11841,7 @@ export interface PromiseOperationTypes {
 			readonly to?: string | undefined
 			readonly agent_id?: string | undefined
 			readonly session_id?: string | undefined
+			readonly automation_id?: string | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
 		}
@@ -11846,8 +11853,10 @@ export interface PromiseOperationTypes {
 				readonly id: string
 				readonly type: "usage_entry"
 				readonly workspace_id: string
-				readonly session_id: string
-				readonly agent_id: string
+				readonly session_id: string | null
+				readonly agent_id: string | null
+				readonly automation_id: string | null
+				readonly automation_run_id: string | null
 				readonly model: string
 				readonly input_tokens: number
 				readonly output_tokens: number
@@ -11865,6 +11874,7 @@ export interface PromiseOperationTypes {
 			readonly to?: string | undefined
 			readonly agent_id?: string | undefined
 			readonly session_id?: string | undefined
+			readonly automation_id?: string | undefined
 			readonly granularity?: "hour" | "day" | undefined
 		}
 		readonly body: never

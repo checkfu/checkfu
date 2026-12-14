@@ -11,7 +11,7 @@ import type {
 	AutomationRunObjectController,
 } from "./AutomationRun.do.ts"
 import { makeAutomationStore } from "./AutomationStore.ts"
-import type { AutomationRunStore, AutomationStore } from "./AutomationStore.ts"
+import type { AutomationRunStore, AutomationStore, RunModelUsage } from "./AutomationStore.ts"
 
 const MAX_TIMER_DELAY_MS = 2_147_483_647
 
@@ -53,6 +53,7 @@ export const makeAutomationClientMemory = (
 	const scheduledAlarmAt = new Map<string, number | null>()
 	const autoFireAlarms = options?.autoFireAlarms ?? true
 	let activeDriver: AutomationRunDriverService | undefined = options?.driver
+	let activeUsageDelivery: ((usage: RunModelUsage) => Effect.Effect<void>) | undefined
 	let latestClock: Clock.Clock | undefined
 	let closed = false
 
@@ -116,6 +117,8 @@ export const makeAutomationClientMemory = (
 					resumeAfterWait: (input) =>
 						activeDriver === undefined ? Effect.void : activeDriver.resumeAfterWait(input),
 				},
+				deliverUsage: (usage) =>
+					activeUsageDelivery === undefined ? Effect.void : activeUsageDelivery(usage),
 				runEffect: runDriverEffect,
 				alarmPlatform: {
 					setAlarm: (atMs) => {
@@ -195,6 +198,9 @@ export const makeAutomationClientMemory = (
 					withCapturedClock(Effect.suspend(() => c().claimDispatch(marker))),
 				isDispatchClaimed: (marker) =>
 					withCapturedClock(Effect.suspend(() => c().isDispatchClaimed(marker))),
+				recordModelUsage: (usage, priced) =>
+					withCapturedClock(Effect.suspend(() => c().recordModelUsage(usage, priced))),
+				getModelSpend: () => withCapturedClock(Effect.suspend(() => c().getModelSpend())),
 				finishRun: (status, outputsJson, error) =>
 					withCapturedClock(Effect.suspend(() => c().finishRun(status, outputsJson, error))),
 				getDetails: () => withCapturedClock(Effect.suspend(() => c().getDetails())),
@@ -208,6 +214,12 @@ export const makeAutomationClientMemory = (
 
 	const setDriver = (driver: AutomationRunDriverService | undefined) => {
 		activeDriver = driver
+	}
+
+	const setUsageDelivery = (
+		deliver: ((usage: RunModelUsage) => Effect.Effect<void>) | undefined,
+	) => {
+		activeUsageDelivery = deliver
 	}
 
 	const fireRunAlarm = (runId: string, atMs?: number) => runControllerFor(runId).fireAlarm(atMs)
@@ -237,6 +249,7 @@ export const makeAutomationClientMemory = (
 		runStoreFor,
 		runControllerFor,
 		setDriver,
+		setUsageDelivery,
 		fireRunAlarm,
 		getScheduledRunAlarm,
 		close,

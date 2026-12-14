@@ -1386,6 +1386,11 @@ export const WORKFLOW_DEADLINE = {
 	message: "The workflow exceeded its run deadline.",
 	unrecoverable: false,
 } as const
+const WORKFLOW_BUDGET_EXCEEDED = {
+	error_type: "budget_exceeded",
+	message: "The run's model spend reached twice a budget's limit, so the run was stopped.",
+	unrecoverable: false,
+} as const
 
 export interface JudgmentAnswer {
 	readonly probabilities: ReadonlyArray<number>
@@ -2554,6 +2559,9 @@ export const walkGraph = <R>(
 				}
 				if (started.stop === "timed_out") {
 					return { kind: "failed", steps, ...WORKFLOW_DEADLINE } satisfies GraphOutcome
+				}
+				if (started.stop === "budget_exceeded") {
+					return { kind: "failed", steps, ...WORKFLOW_BUDGET_EXCEEDED } satisfies GraphOutcome
 				}
 				if (!(yield* reserveSteps(activity, 1))) {
 					return { kind: "failed", steps, ...stepLimit } satisfies GraphOutcome

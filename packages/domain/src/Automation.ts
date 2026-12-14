@@ -147,7 +147,10 @@ export {
 	WorkflowModel,
 	WorkflowModelRefused,
 } from "./Automation/WorkflowModel.external.ts"
-export type { WorkflowModelService } from "./Automation/WorkflowModel.external.ts"
+export type {
+	WorkflowModelService,
+	WorkflowModelUsage,
+} from "./Automation/WorkflowModel.external.ts"
 export {
 	isWorkflowOutputSchema,
 	matchesWorkflowOutputSchema,

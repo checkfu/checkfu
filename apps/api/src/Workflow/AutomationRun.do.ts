@@ -4,7 +4,10 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
+import { Metrics } from "../Metrics.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
@@ -17,6 +20,8 @@ import type {
 	AutomationRunMeta,
 	AutomationRunStore,
 	RunForkBranchRecord,
+	RunModelSpend,
+	RunModelUsage,
 	RunStepRecord,
 	RunWaitRecord,
 } from "./AutomationStore.ts"
@@ -31,6 +36,11 @@ export const WAIT_TIMEOUT_JOB_KIND = "automation_run_wait_timeout"
 export const RUN_DRIVE_JOB_ID = "automation-run:drive"
 /** Stable `alarm_jobs.kind` for the alarm that drives an automation run's next piece. */
 export const RUN_DRIVE_JOB_KIND = "automation_run_drive"
+
+/** Stable `alarm_jobs.job_id` for the alarm that delivers a run's model usage to its workspace. */
+export const RUN_USAGE_JOB_ID = "automation-run:usage"
+/** Stable `alarm_jobs.kind` for the alarm that delivers a run's model usage to its workspace. */
+export const RUN_USAGE_JOB_KIND = "automation_run_usage"
 
 /** Strict zero-default payload stored in `alarm_jobs.payload_json` for wait timeout/delay jobs. */
 export const AutomationWaitTimeoutPayload = Schema.Struct({
@@ -160,6 +170,13 @@ export type AutomationRunObjectShape = {
 	/** Claims a non-idempotent action before it is sent; false when an earlier attempt claimed it. */
 	readonly claimDispatch: (marker: string) => Effect.Effect<boolean>
 	readonly isDispatchClaimed: (marker: string) => Effect.Effect<boolean>
+	/**
+	 * Keeps a model request the run or one of its branches made, on the run they belong to, and
+	 * delivers it to the workspace's usage ledger and budgets, again from the run's alarm until the
+	 * workspace has it. Returns the run's model spend with it.
+	 */
+	readonly recordModelUsage: (usage: RunModelUsage, priced: boolean) => Effect.Effect<RunModelSpend>
+	readonly getModelSpend: () => Effect.Effect<RunModelSpend>
 	readonly finishRun: (
 		status: "completed" | "failed" | "cancelled",
 		outputsJson: string,
@@ -178,6 +195,8 @@ export interface AutomationRunObjectControllerOptions {
 	readonly alarmPlatform: AlarmPlatformPort
 	readonly now?: () => number
 	readonly driver?: AutomationRunDriverService
+	readonly deliverUsage?: (usage: RunModelUsage) => Effect.Effect<void>
+	readonly onUsageStuck?: () => void
 	readonly waitUntil?: (promise: Promise<unknown>) => void
 	readonly runEffect?: <A>(effect: Effect.Effect<A>) => Promise<A>
 }
@@ -292,6 +311,29 @@ export const makeAutomationRunObjectController = (
 	const scheduleDrive = (dueAt: number) =>
 		alarms().schedule({ jobId: RUN_DRIVE_JOB_ID, kind: RUN_DRIVE_JOB_KIND, dueAt, policy: "retry" })
 
+	const flushUsage = async (nowMs: number): Promise<void> => {
+		const { deliverUsage } = options
+		if (deliverUsage === undefined) {
+			return
+		}
+		await store().flushUsageOutbox(
+			(usage) => runEffect(deliverUsage(usage)),
+			nowMs,
+			options.onUsageStuck,
+		)
+		const next = store().nextUsageAttemptAt()
+		if (next === null) {
+			await alarms().cancel(RUN_USAGE_JOB_ID)
+		} else {
+			await alarms().schedule({
+				jobId: RUN_USAGE_JOB_ID,
+				kind: RUN_USAGE_JOB_KIND,
+				dueAt: Math.max(next, nowMs + 1),
+				policy: "retry",
+			})
+		}
+	}
+
 	const fireAlarm = async (atMs?: number): Promise<void> => {
 		const nowMs = atMs ?? (options.now !== undefined ? options.now() : Date.now())
 		const currentStore = store()
@@ -344,6 +386,7 @@ export const makeAutomationRunObjectController = (
 					// Recovery alarm remains armed for bounded retry.
 				}
 			},
+			[RUN_USAGE_JOB_KIND]: () => flushUsage(nowMs),
 			[RUN_DRIVE_JOB_KIND]: async () => {
 				const meta = currentStore.getRun()
 				if (meta === null || meta.status !== "running") {
@@ -453,6 +496,15 @@ export const makeAutomationRunObjectController = (
 		listForkBranches: (forkNodeId) => Effect.sync(() => store().listForkBranches(forkNodeId)),
 		claimDispatch: (marker) => Effect.sync(() => store().claimDispatch(marker)),
 		isDispatchClaimed: (marker) => Effect.sync(() => store().isDispatchClaimed(marker)),
+		recordModelUsage: (usage, priced) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const spend = store().recordModelRequest(usage, priced)
+					await flushUsage(nowMs)
+					return spend
+				}),
+			),
+		getModelSpend: () => Effect.sync(() => store().getModelSpend()),
 		finishRun: (status, outputsJson, error) =>
 			Effect.promise(async () => {
 				store().finishRun(status, outputsJson, error)
@@ -491,10 +543,12 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 		Effect.gen(function* () {
 			const state = yield* Cloudflare.DurableObjectState
 			const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationRunDriver))
+			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+			const metrics = yield* Metrics
 			const telemetry = yield* readTurnTelemetryReporter
-			return { state, driver, telemetry }
+			return { state, driver, tenants, metrics, telemetry }
 		}),
-		({ state, driver, telemetry }) =>
+		({ state, driver, tenants, metrics, telemetry }) =>
 			Effect.gen(function* () {
 				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
 				const { storage } = state.raw
@@ -511,6 +565,19 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 						deleteAlarm: () => storage.deleteAlarm(),
 					},
 					...(driver === undefined ? {} : { driver }),
+					...(tenants === undefined
+						? {}
+						: {
+								deliverUsage: (usage: RunModelUsage) =>
+									tenants
+										.forTenant(WorkspaceId.make(usage.workspace_id))
+										.recordUsageSettlement(usage),
+							}),
+					onUsageStuck: () => {
+						void runWith(
+							metrics.outboxDeliveryStuck({ object: "AutomationRunDO", item: "usage_settlement" }),
+						)
+					},
 					waitUntil: (p) => state.raw.waitUntil(p),
 					runEffect: runWith,
 				})
@@ -536,6 +603,8 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					listForkBranches: controller.listForkBranches,
 					claimDispatch: controller.claimDispatch,
 					isDispatchClaimed: controller.isDispatchClaimed,
+					recordModelUsage: controller.recordModelUsage,
+					getModelSpend: controller.getModelSpend,
 					finishRun: controller.finishRun,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,

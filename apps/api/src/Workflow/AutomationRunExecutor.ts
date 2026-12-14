@@ -11,6 +11,7 @@ import {
 	ENVIRONMENT_UNAVAILABLE_MESSAGE,
 	JUDGMENT_UNAVAILABLE,
 	Judgment,
+	JudgmentRefused,
 	NO_SESSION_INPUTS,
 	PlatformAutomationOrigin,
 	RESOURCE_UNAVAILABLE,
@@ -56,6 +57,7 @@ import type {
 	AutomationGraph,
 	AutomationGuardSnapshot,
 	AutomationSessionPosition,
+	WorkflowModelUsage,
 	WorkflowParked,
 } from "@checkfu/domain/Automation"
 import { ARCHIVED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
@@ -84,11 +86,13 @@ import type {
 	AutomationQuestion,
 	AutomationSchedule,
 } from "@checkfu/sdk/Schemas"
+import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -693,6 +697,20 @@ export const parseRunOutcome = (raw: string): StoredRunOutcome | null => {
 		return null
 	}
 	return Option.getOrNull(decodeRunOutcomeJson(raw))
+}
+
+const MODEL_BUDGET_REACHED = {
+	error_type: "budget_reached",
+	message: "A budget that applies to the run is spent, so the model call was refused.",
+}
+const MODEL_BUDGETS_UNREADABLE = {
+	error_type: "budget_unavailable",
+	message: "The workspace's budgets could not be read, so the model call was refused.",
+}
+const MODEL_PRICE_UNKNOWN = {
+	error_type: "budget_unavailable",
+	message:
+		"An earlier model call of this run has no known price, so under a budget the model call was refused.",
 }
 
 export const parseRunPosition = (raw: string): StoredRunPosition => {
@@ -1963,6 +1981,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					if (at >= executionDeadline) {
 						return { at, stop: "timed_out" as const }
 					}
+					if (d.spend_stopped) {
+						return { at, stop: "budget_exceeded" as const }
+					}
 					return { at, stop: null }
 				})
 
@@ -2009,6 +2030,128 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				Effect.flatMap(runStub.claimDispatch(`${params.runId}/${marker}`), (claimed) =>
 					claimed ? effect : Effect.fail(unconfirmed),
 				)
+
+			// The run's own model and decision calls are held to the workspace's budgets as a session's
+			// are. Their spend is kept on the run they belong to and debited from the budgets.
+			const rootStub = automations.forRun(params.rootRunId)
+			const workspaceBudgets = { workspace_id: params.workspaceId, agent_id: "", session_id: "" }
+			const admitModelCall = Effect.gen(function* () {
+				const admission = yield* tenants
+					.forTenant(params.workspaceId)
+					.workspaceBudgetAdmission({
+						...workspaceBudgets,
+						now_ms: yield* Clock.currentTimeMillis,
+					})
+					.pipe(Effect.catchDefect(() => Effect.succeed("unavailable" as const)))
+				if (admission === "blocked") {
+					return yield* Effect.fail(MODEL_BUDGET_REACHED)
+				}
+				if (admission === "unavailable") {
+					return yield* Effect.fail(MODEL_BUDGETS_UNREADABLE)
+				}
+				if (admission === "guarded" && (yield* rootStub.getModelSpend()).unpriced_requests > 0) {
+					return yield* Effect.fail(MODEL_PRICE_UNKNOWN)
+				}
+				return admission
+			})
+			// Usage the provider did not report at all is a request of unknown price. Only a blocking
+			// budget can stop a run that spends past it.
+			const recordModelRequest = (
+				id: string,
+				model: string,
+				usage: WorkflowModelUsage | undefined,
+				priced: boolean,
+				admission: "open" | "guarded",
+			) =>
+				Effect.gen(function* () {
+					const input_tokens = usage?.input_tokens ?? 0
+					const output_tokens = usage?.output_tokens ?? 0
+					yield* rootStub.recordModelUsage(
+						{
+							id,
+							workspace_id: params.workspaceId,
+							session_id: "",
+							agent_id: "",
+							automation_id: params.automationId,
+							automation_run_id: params.rootRunId,
+							model,
+							input_tokens,
+							output_tokens,
+							total_tokens: input_tokens + output_tokens,
+							cost_micro_usd: usage?.cost_micro_usd ?? 0,
+							occurred_at_ms: yield* Clock.currentTimeMillis,
+						},
+						priced,
+					)
+					if (admission === "open") {
+						return
+					}
+					const runaway = yield* tenants
+						.forTenant(params.workspaceId)
+						.isRunawayOverWorkspaceBudget({
+							...workspaceBudgets,
+							now_ms: yield* Clock.currentTimeMillis,
+						})
+						.pipe(Effect.catchDefect(() => Effect.succeed(false)))
+					if (runaway) {
+						// Calls already sent finish; the run and the branch that spent stop at their next step.
+						yield* rootStub.patchDetails({ spend_stopped: true })
+						if (params.rootRunId !== params.runId) {
+							yield* runStub.patchDetails({ spend_stopped: true })
+						}
+					}
+				})
+			const recordModelCall = (
+				step: string,
+				model: string,
+				admission: "open" | "guarded",
+				outcome: Exit.Exit<WorkflowModelUsage, WorkflowModelRefused>,
+			) => {
+				const id = `${params.runId}/${step}`
+				if (Exit.isSuccess(outcome)) {
+					const priced = outcome.value.cost_micro_usd !== undefined
+					return recordModelRequest(id, model, outcome.value, priced, admission)
+				}
+				const refused = Cause.findErrorOption(outcome.cause)
+				if (Option.isNone(refused)) {
+					return Effect.void
+				}
+				if (refused.value.error_type === WORKFLOW_MODEL_OUTCOME_UNCONFIRMED.error_type) {
+					return recordModelRequest(id, model, undefined, false, admission)
+				}
+				const billed = refused.value.usage
+				return billed === undefined
+					? Effect.void
+					: recordModelRequest(id, model, billed, billed.cost_micro_usd !== undefined, admission)
+			}
+			const judgmentService = Option.getOrUndefined(judgmentOpt)
+			// A decision service reports the tokens it read and no price. Its calls are counted in
+			// tokens and are held to the budgets, and are not what makes a later call's price unknown.
+			const judged = <A extends { readonly input_tokens?: number }>(
+				model: string,
+				ask: Effect.Effect<A, JudgmentRefused>,
+			): Effect.Effect<A, JudgmentRefused> =>
+				Effect.gen(function* () {
+					const admission = yield* Effect.mapError(admitModelCall, (refused) =>
+						JudgmentRefused.make({ ...refused, unrecoverable: false }),
+					)
+					const answer = yield* ask
+					yield* recordModelRequest(
+						`${params.runId}/${yield* nextUuid()}`,
+						model,
+						answer.input_tokens === undefined ? {} : { input_tokens: answer.input_tokens },
+						true,
+						admission,
+					)
+					return answer
+				})
+			const judgment: Judgment["Service"] | undefined =
+				judgmentService === undefined
+					? undefined
+					: {
+							ask: (args) => judged(args.model, judgmentService.ask(args)),
+							askMany: (args) => judged(args.model, judgmentService.askMany(args)),
+						}
 
 			const decodedGraph = decodeGraph(params.graphJson || undefined)
 			if (Option.isNone(decodedGraph)) {
@@ -2058,7 +2201,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				},
 				state: string,
 			) => {
-				const judgment = Option.getOrUndefined(judgmentOpt)
 				if (judgment === undefined) {
 					return Effect.fail({
 						error_type: JUDGMENT_UNAVAILABLE,
@@ -2397,7 +2539,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 										...(trace.length === 0 ? {} : { criteria: trace }),
 									}
 								}
-								const judgment = Option.getOrUndefined(judgmentOpt)
 								if (judgment === undefined) {
 									return {
 										...reply,
@@ -2602,16 +2743,26 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 									}),
 								)
 							}
+							const admission = yield* Effect.mapError(admitModelCall, (refused) =>
+								WorkflowModelRefused.make({ ...refused, unrecoverable: false }),
+							)
 							yield* markInFlight
-							const completed = yield* dispatchOnce(
-								step,
-								withRuntime(
-									model.complete({
-										workspace_id: params.workspaceId,
-										request,
-									}),
+							const outcome = yield* Effect.exit(
+								dispatchOnce(
+									step,
+									withRuntime(
+										model.complete({
+											workspace_id: params.workspaceId,
+											request,
+										}),
+									),
+									WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
 								),
-								WORKFLOW_MODEL_OUTCOME_UNCONFIRMED,
+							)
+							yield* recordModelCall(step, request.model, admission, outcome)
+							const completed = yield* Effect.mapError(
+								outcome,
+								({ usage: _billed, ...refused }) => refused,
 							)
 							if (outputStorage === undefined) {
 								return completed

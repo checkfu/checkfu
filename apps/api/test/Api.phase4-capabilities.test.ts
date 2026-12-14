@@ -181,7 +181,11 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						cost_micro_usd: 1200,
 						occurred_at_ms: nowMs,
 					}
-					yield* harness.usageStore.service.record(settlement)
+					yield* harness.usageStore.service.record({
+						...settlement,
+						automation_id: null,
+						automation_run_id: null,
+					})
 					yield* tenants.forTenant(wsA).recordUsageSettlement(settlement)
 					expect(
 						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),
@@ -309,6 +313,38 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					expect(
 						(seriesRes.body as { readonly buckets: ReadonlyArray<unknown> }).buckets.length,
 					).toBe(1)
+
+					yield* harness.usageStore.service.record({
+						id: "auto_req_1",
+						workspace_id: wsA,
+						session_id: null,
+						agent_id: null,
+						automation_id: AutomationId.make("auto_spend"),
+						automation_run_id: "arun_spend",
+						model: "lab/small",
+						input_tokens: 8,
+						output_tokens: 3,
+						total_tokens: 11,
+						cost_micro_usd: 2500,
+						occurred_at_ms: nowMs,
+					})
+					expect(
+						yield* call("GET", "/v1/usage?automation_id=auto_spend", undefined, wsAHeaders),
+					).toMatchObject({
+						status: 200,
+						body: {
+							totals: { requests: 1, cost_micro_usd: 2500 },
+							data: [
+								{
+									id: "auto_req_1",
+									session_id: null,
+									agent_id: null,
+									automation_id: "auto_spend",
+									automation_run_id: "arun_spend",
+								},
+							],
+						},
+					})
 
 					// 4. 4C — Audit chain list, verify, export, and tamper detection
 					const auditList = yield* call("GET", "/v1/audit", undefined, wsAHeaders)

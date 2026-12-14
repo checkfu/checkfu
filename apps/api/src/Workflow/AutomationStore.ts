@@ -11,6 +11,8 @@ import {
 import { automationRunId } from "@checkfu/domain/Automation"
 import { MAX_AUTOMATION_INFLIGHT_RUNS } from "@checkfu/sdk/Schemas"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
+import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
+import type { SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
 import {
 	RECOVERY_STRIKE_EXHAUSTED_MESSAGE,
 	recordWindowedRecoveryStrike,
@@ -23,6 +25,40 @@ import {
 } from "./AutomationRuntimeStore.ts"
 
 export * from "./AutomationRuntimeStore.ts"
+
+/** A model request an Automation run made, kept by the run until its workspace has it. */
+export const RunModelUsage = Schema.Struct({
+	id: Schema.String,
+	workspace_id: Schema.String,
+	session_id: Schema.Literal(""),
+	agent_id: Schema.Literal(""),
+	automation_id: Schema.String,
+	automation_run_id: Schema.String,
+	model: Schema.String,
+	input_tokens: Schema.Int,
+	output_tokens: Schema.Int,
+	total_tokens: Schema.Int,
+	cost_micro_usd: Schema.Int,
+	occurred_at_ms: Schema.Int,
+})
+export type RunModelUsage = typeof RunModelUsage.Type
+
+const decodeRunModelUsage = Schema.decodeUnknownSync(Schema.fromJsonString(RunModelUsage))
+
+interface RunUsageOutboxItem {
+	readonly requestId: string
+	readonly payloadJson: string
+	readonly queuedAt: number
+	readonly attempts: number
+}
+
+/** The model spend an Automation run and its branches settled, and its requests of unknown price. */
+export interface RunModelSpend {
+	readonly spent_micro_usd: number
+	readonly unpriced_requests: number
+}
+
+const MAX_USAGE_FLUSH_BATCH = 50
 
 export const deterministicScheduleSlotId = (automationId: string, scheduledForMs: number): string =>
 	`slot:${automationId}:${Math.floor(scheduledForMs)}`
@@ -702,6 +738,91 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		sqlOne(sql, "SELECT 1 AS claimed FROM run_dispatch_claims WHERE marker = ?", marker) !==
 		undefined
 
+	const getModelSpend = (): RunModelSpend => {
+		const row = sqlOne(
+			sql,
+			"SELECT COALESCE(SUM(cost_micro_usd), 0) AS spent, COALESCE(SUM(1 - priced), 0) AS unpriced FROM run_model_requests",
+		)
+		return row === undefined
+			? { spent_micro_usd: 0, unpriced_requests: 0 }
+			: { spent_micro_usd: rowNumber(row, "spent"), unpriced_requests: rowNumber(row, "unpriced") }
+	}
+
+	// A request is kept once, so one taken up again after a crash is neither counted nor sent twice.
+	const recordModelRequest = (usage: RunModelUsage, priced: boolean): RunModelSpend =>
+		sql.transaction(() => {
+			const ts = now()
+			sql.exec(
+				"INSERT INTO run_model_requests (request_id, payload_json, cost_micro_usd, priced, queued_at, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (request_id) DO NOTHING",
+				usage.id,
+				JSON.stringify(usage),
+				usage.cost_micro_usd,
+				priced ? 1 : 0,
+				ts,
+				ts,
+			)
+			return getModelSpend()
+		})
+
+	const nextUsageAttemptAt = (): number | null => {
+		const row = sqlOne(sql, "SELECT MIN(next_attempt_at) AS at FROM run_model_requests")
+		return row === undefined ? null : rowNullableNumber(row, "at")
+	}
+
+	const flushUsageOutbox = (
+		deliver: (usage: RunModelUsage) => Promise<void>,
+		nowMs: number,
+		onStuck?: () => void,
+	): Promise<SqlOutboxDrainResult> =>
+		drainSqlOutbox<RunUsageOutboxItem>({
+			sql,
+			nowMs,
+			batchSize: MAX_USAGE_FLUSH_BATCH,
+			selectDue: (ts, limit) =>
+				sqlAll(
+					sql,
+					"SELECT request_id, payload_json, queued_at, attempts FROM run_model_requests WHERE next_attempt_at <= ? ORDER BY queued_at ASC LIMIT ?",
+					ts,
+					limit,
+				).map((row) => ({
+					requestId: rowString(row, "request_id"),
+					payloadJson: rowString(row, "payload_json"),
+					queuedAt: rowNumber(row, "queued_at"),
+					attempts: rowNumber(row, "attempts"),
+				})),
+			claimRow: (item, claimUntilMs) => {
+				sql.exec(
+					"UPDATE run_model_requests SET next_attempt_at = ? WHERE request_id = ?",
+					claimUntilMs,
+					item.requestId,
+				)
+			},
+			deliver: (item) => deliver(decodeRunModelUsage(item.payloadJson)),
+			deleteRow: (item) => {
+				sql.exec(
+					"UPDATE run_model_requests SET next_attempt_at = NULL, last_error = NULL WHERE request_id = ?",
+					item.requestId,
+				)
+			},
+			recordFailure: (item, failure) => {
+				sql.exec(
+					"UPDATE run_model_requests SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE request_id = ?",
+					failure.attempts,
+					failure.nextAttemptAt,
+					failure.lastError,
+					item.requestId,
+				)
+			},
+			countRemaining: () => {
+				const row = sqlOne(
+					sql,
+					"SELECT COUNT(*) AS count FROM run_model_requests WHERE next_attempt_at IS NOT NULL",
+				)
+				return row === undefined ? 0 : rowNumber(row, "count")
+			},
+			...(onStuck === undefined ? {} : { onStuck }),
+		})
+
 	const runRuntimeStore = makeAutomationRunRuntimeStore(sql)
 
 	const eraseAll = (): void => {
@@ -711,6 +832,7 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 			sql.exec("DELETE FROM run_waits")
 			sql.exec("DELETE FROM run_branches")
 			sql.exec("DELETE FROM run_dispatch_claims")
+			sql.exec("DELETE FROM run_model_requests")
 			sql.exec("DELETE FROM alarm_jobs")
 			sql.exec("DELETE FROM run_meta")
 		})
@@ -732,6 +854,10 @@ export const makeAutomationRunStore = (sql: DoSql, now: () => number = Date.now)
 		recordRecoveryStrike,
 		claimDispatch,
 		isDispatchClaimed,
+		getModelSpend,
+		recordModelRequest,
+		nextUsageAttemptAt,
+		flushUsageOutbox,
 		finishRun,
 		eraseAll,
 	}

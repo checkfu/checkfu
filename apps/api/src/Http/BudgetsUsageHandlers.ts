@@ -272,6 +272,9 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 								...(query.to === undefined ? {} : { to_ms: DateTime.toEpochMillis(query.to) }),
 								...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 								...(query.session_id === undefined ? {} : { session_id: query.session_id }),
+								...(query.automation_id === undefined
+									? {}
+									: { automation_id: query.automation_id }),
 							},
 							{
 								...(query.limit === undefined ? {} : { limit: query.limit }),
@@ -284,6 +287,8 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 							workspace_id: row.workspace_id,
 							session_id: row.session_id,
 							agent_id: row.agent_id,
+							automation_id: row.automation_id,
+							automation_run_id: row.automation_run_id,
 							model: row.model,
 							input_tokens: row.input_tokens,
 							output_tokens: row.output_tokens,
@@ -314,6 +319,9 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 								...(query.to === undefined ? {} : { to_ms: DateTime.toEpochMillis(query.to) }),
 								...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
 								...(query.session_id === undefined ? {} : { session_id: query.session_id }),
+								...(query.automation_id === undefined
+									? {}
+									: { automation_id: query.automation_id }),
 							},
 							granularity,
 						)

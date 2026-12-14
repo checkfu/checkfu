@@ -9106,6 +9106,14 @@ const usageListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "limit",
 			flagName: "limit",
 			wireName: "limit",
@@ -9137,6 +9145,11 @@ const usageListCommand = CommandMake(
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Filter to one session ID."),
+			FlagOptional,
+		),
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Filter to one automation ID."),
 			FlagOptional,
 		),
 		limit: FlagString("limit").pipe(
@@ -9191,6 +9204,14 @@ const usageSeriesCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "granularity",
 			flagName: "granularity",
 			wireName: "granularity",
@@ -9214,6 +9235,11 @@ const usageSeriesCommand = CommandMake(
 		sessionId: FlagString("session-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Filter to one session ID."),
+			FlagOptional,
+		),
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Filter to one automation ID."),
 			FlagOptional,
 		),
 		granularity: FlagLiterals("granularity", ["hour", "day"]).pipe(
