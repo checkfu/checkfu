@@ -50,6 +50,7 @@ const expected = {
 	sessionFileSave: ["harness", idle],
 	sessionArtifactSave: ["harness", idle],
 	sessionChannelMessage: ["harness", idle],
+	sessionConnectionRequest: ["harness", idle],
 	sessionAutomationMcp: [
 		"harness",
 		{ status: 403, body: '{"error":"The Session turn is no longer running."}' },

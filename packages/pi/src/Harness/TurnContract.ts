@@ -101,6 +101,8 @@ export const HarnessTurnRequest = Schema.Struct({
 	builtins: Schema.optionalKey(BuiltinTools),
 	subagents: Schema.optionalKey(Subagents),
 	allowWebSearch: Schema.optionalKey(Schema.Boolean),
+	/** The session can hand the person in its chat conversation a link to connect an account. */
+	connectionRequests: Schema.optionalKey(Schema.Literal(true)),
 })
 export type HarnessTurnRequest = typeof HarnessTurnRequest.Type
 

@@ -34,6 +34,7 @@ export {
 	BUILTIN_TOOL_SERVER,
 	BuiltinToolName,
 	BuiltinTools,
+	REQUEST_CONNECTION_TOOL,
 } from "../Protocol/BuiltinTools.ts"
 export type { BuiltinToolConfig } from "../Protocol/BuiltinTools.ts"
 export {

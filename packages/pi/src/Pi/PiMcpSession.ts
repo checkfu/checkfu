@@ -57,6 +57,7 @@ import {
 	McpTurn,
 } from "../Harness/TurnContract.ts"
 import type { McpServerError } from "../Harness/TurnContract.ts"
+import { connectionNeeded } from "../Protocol/BuiltinTools.ts"
 import { truncateText } from "../Protocol/TextBounds.ts"
 
 const MCP_DISCOVERY_RETRY_MS = 300_000
@@ -723,7 +724,11 @@ export const makeSessionMcp = (options: {
 			...built.success,
 			headers: built.success.headers.map(([name, value]) => [name, value] as const),
 		}
-		const { vault_id, credential_id } = binding
+		const { vault_id, credential_id, connect } = binding
+		// The person's account is the only way in: nothing is sent to the API without it.
+		if (credential_id === null && connect !== undefined) {
+			return { ok: false, kind: "authentication", message: connectionNeeded(connect, false) }
+		}
 		const timedOut = uncertainApiAnswer(
 			request.method,
 			`The API did not answer within ${API_CALL_TIMEOUT_MS / 1000} seconds.`,
@@ -753,7 +758,14 @@ export const makeSessionMcp = (options: {
 						)
 		return answer.ok
 			? outcomeOf(operation, answer)
-			: { ok: false, kind: "kind" in answer ? answer.kind : "connection", message: answer.message }
+			: {
+					ok: false,
+					kind: "kind" in answer ? answer.kind : "connection",
+					message:
+						connect !== undefined && "reconnect" in answer && answer.reconnect === true
+							? `${answer.message} ${connectionNeeded(connect, true)}`
+							: answer.message,
+				}
 	}
 
 	const dispatch: McpDispatch = async (binding, tool, args, signal, authorization) => {

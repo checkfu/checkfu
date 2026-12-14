@@ -66,7 +66,7 @@ import { MCP_UNCONFIRMED_KEY, publishedIn } from "./PiMcpTypes.ts"
 import { machineTimeIn } from "../Workspace/PiWorkspace.ts"
 import { detailsWereCut } from "./PiResultBounds.ts"
 import { filteredTool } from "./PiBrands.ts"
-import { disabledBuiltinTools } from "../Protocol/BuiltinTools.ts"
+import { REQUEST_CONNECTION_TOOL, disabledBuiltinTools } from "../Protocol/BuiltinTools.ts"
 import { decodeAgentTools } from "../Protocol/Connectors.ts"
 import { rejectionIn } from "./PiRejection.ts"
 import {
@@ -1323,6 +1323,7 @@ const admitPiTurnUnderWay = (
 							),
 						),
 						...(request.subagents === undefined ? [SUBAGENT_TOOL_NAME] : []),
+						...(request.connectionRequests === true ? [] : [REQUEST_CONNECTION_TOOL]),
 					]),
 		model: { provider: request.provider, modelId: request.modelId },
 		thinkingLevel: turnThinkingLevel(request.effort, resolvedModel),

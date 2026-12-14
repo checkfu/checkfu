@@ -97,6 +97,7 @@ import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { PreloadedTurnReads } from "../Session/SessionRunner.ts"
 import {
 	buildSessionViewSnapshot,
+	decodeSessionExtendedContext,
 	decodeSessionRuntimeJson,
 } from "../Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -478,7 +479,11 @@ export const SessionHarnessLive = boundedHarness(
 				if (snapshot === null || snapshot.details.deleted) {
 					return null
 				}
-				return buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details)
+				return {
+					...buildSessionViewSnapshot(snapshot.meta, snapshot.state, snapshot.details),
+					connect_vault: decodeSessionExtendedContext(snapshot.details.system_context_json)
+						.connect_vault,
+				}
 			}).pipe(Effect.catchDefect(() => Effect.succeed(null)))
 
 		const storedRuntime = (sessionId: SessionId) =>
@@ -1110,6 +1115,12 @@ export const SessionHarnessLive = boundedHarness(
 					const allowWebSearch =
 						!repliesOnly &&
 						(environmentNetworking === null || environmentNetworking.type === "unrestricted")
+					const connectionRequests = !repliesOnly && sessionView?.connect_vault !== undefined
+					// An API named for a catalog service is one the person in the conversation can connect.
+					const connectable =
+						connectionRequests && apis.length > 0
+							? (yield* Effect.promise(() => import("../Connection/Catalog.ts"))).connectService
+							: undefined
 					const mcp =
 						toolServers.length === 0 || sessionView === null
 							? undefined
@@ -1119,6 +1130,12 @@ export const SessionHarnessLive = boundedHarness(
 										[...opened, ...late],
 										(server) =>
 											configured.mcp_servers.includes(server) && isCatalogMcpServer(server),
+									).map((binding) =>
+										apis.some(({ name }) => name === binding.name) &&
+										connectable !== undefined &&
+										connectable(binding.name) !== null
+											? { ...binding, connect: binding.name }
+											: binding,
 									),
 									networking: environmentNetworking,
 								}
@@ -1155,6 +1172,7 @@ export const SessionHarnessLive = boundedHarness(
 						...(builtins === undefined ? {} : { builtins }),
 						...(subagents === undefined ? {} : { subagents }),
 						...(!repliesOnly ? { allowWebSearch, networking: environmentNetworking } : {}),
+						...(connectionRequests ? { connectionRequests: true as const } : {}),
 						unpublishedOperationIds: unpublishedTurns(
 							args.last_context_turn ?? args.last_reply_turn,
 							args.turn,

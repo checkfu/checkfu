@@ -124,6 +124,8 @@ const probes: Record<
 		),
 	sessionChannelMessage: (api, session) =>
 		probe(api.sessionChannelMessage(session, 1, "", "Probe")),
+	sessionConnectionRequest: (api, session) =>
+		probe(api.sessionConnectionRequest(session, 1, "probe")),
 	storeWorkBody: (api) => probe(api.storeWorkBody(new Uint8Array())),
 	takeWorkBody: (api) => probe(api.takeWorkBody("file_00000000000000000000000000000000")),
 	dropWorkBody: (api) => probe(api.dropWorkBody("file_00000000000000000000000000000000")),

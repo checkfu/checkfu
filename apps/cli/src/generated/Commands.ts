@@ -5855,6 +5855,22 @@ const inboundChannelsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "senderVaults",
+			flagName: "sender-vaults",
+			wireName: "sender_vaults",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "connectionRequests",
+			flagName: "connection-requests",
+			wireName: "connection_requests",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "recipient",
 			flagName: "recipient",
 			wireName: "recipient",
@@ -5965,6 +5981,20 @@ const inboundChannelsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		senderVaults: FlagString("sender-vaults").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Gives each sender a vault of their own. create makes a vault and an identity linking the sender to it the first time an admitted sender without an identity writes in a direct conversation. The vault's metadata names the channel and the sender as channel_id and channel_sender. One channel creates at most 10000 vaults; senders past that run with the channel's vault_ids. Not accepted with senders.linked. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		connectionRequests: FlagString("connection-requests").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Lets the agent hand a sender a link to connect an account. reply gives sessions of direct conversations whose sender is linked to exactly one vault the request_connection tool: it returns a connect link for that vault and one catalog service, valid for 15 minutes, for the agent to put in its reply. A credential the sender saves there is used from their next message. Shared conversations never get the tool. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

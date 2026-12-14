@@ -68,6 +68,8 @@ const session = (options: {
 	readonly hosts?: ReadonlyArray<string>
 	readonly tools?: ReadonlyArray<OpenApiToolset>
 	readonly send?: CredentialAuth["send"]
+	readonly connect?: string
+	readonly reconnect?: string
 }) => {
 	const kv = new Map<string, string>()
 	const fetched: Array<Request> = []
@@ -94,6 +96,13 @@ const session = (options: {
 		async (input) =>
 			options.answer?.(new Request(input)) ??
 			new Response(new TextEncoder().encode("from the vault")),
+		options.reconnect === undefined
+			? undefined
+			: async () => ({
+					refused: options.reconnect ?? "",
+					kind: "authentication" as const,
+					reconnect: true as const,
+				}),
 	)
 	const vaults = vaultsOver(
 		() => ({
@@ -139,6 +148,7 @@ const session = (options: {
 				credential_id: options.credential?.credential_id ?? null,
 				vault_id: options.credential?.vault_id ?? null,
 				catalog: false,
+				...(options.connect === undefined ? {} : { connect: options.connect }),
 			},
 		],
 		networking:
@@ -546,6 +556,54 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			isError: false,
 			output: [{ type: "text", text: `HTTP 200\ncontent-type: ${type}\n\n${text}` }],
 		})
+	})
+
+	it("asks the person to connect before sending anything when the turn names a service to connect", async () => {
+		const ask =
+			'Call request_connection with service "billing-service" and give them the link it returns. Their next message can use the account.'
+		const args = { path: { id: "inv_1" } }
+		const unconnected = session({ connect: "billing-service" })
+		expect(await unconnected.call("mcp__billing__getInvoice", args)).toEqual({
+			isError: true,
+			output: [
+				{
+					type: "text",
+					text: expect.stringContaining(
+						`The person in this conversation has not connected a billing-service account. ${ask}`,
+					),
+				},
+			],
+		})
+		expect([unconnected.fetched, unconnected.vaulted]).toEqual([[], []])
+
+		const refused = "This connection needs authorization."
+		const ended = session({
+			connect: "billing-service",
+			credential: VAULT_CREDENTIAL,
+			reconnect: refused,
+		})
+		expect(await ended.call("mcp__billing__getInvoice", args)).toEqual({
+			isError: true,
+			output: [
+				{
+					type: "text",
+					text: expect.stringContaining(
+						`${refused} The billing-service account connected for the person in this conversation no longer works. ${ask}`,
+					),
+				},
+			],
+		})
+
+		const quiet = [
+			session({ answer: () => new Response("no", { status: 401 }) }),
+			session({ connect: "billing-service", credential: VAULT_CREDENTIAL }),
+			session({ credential: VAULT_CREDENTIAL, reconnect: refused }),
+		]
+		const results = await Promise.all(
+			quiet.map(({ call }) => call("mcp__billing__getInvoice", args)),
+		)
+		expect(JSON.stringify(results)).not.toContain("request_connection")
+		expect(results[1]).toMatchObject({ isError: false })
 	})
 
 	it("sends a call through the vault when the session bound a credential", async () => {

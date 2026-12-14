@@ -6887,6 +6887,8 @@ export type JsonInboundChannel = {
 		| { readonly type: "any" }
 		| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
 		| { readonly type: "linked" }
+	readonly sender_vaults?: { readonly type: "create" }
+	readonly connection_requests?: { readonly type: "reply" }
 	readonly recipient?: string
 	readonly settings?: { readonly [key: string]: string }
 	readonly bot_user_id: string
@@ -10208,6 +10210,8 @@ export interface PromiseOperationTypes {
 				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
 				| { readonly type: "linked" }
 				| undefined
+			readonly sender_vaults?: { readonly type: "create" } | undefined
+			readonly connection_requests?: { readonly type: "reply" } | undefined
 			readonly recipient?: string | undefined
 			readonly settings?: { readonly [key: string]: string } | undefined
 			readonly credential: { readonly vault_id: string; readonly credential_id: string }
@@ -10237,6 +10241,8 @@ export interface PromiseOperationTypes {
 				| { readonly type: "any" }
 				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
 				| { readonly type: "linked" }
+			readonly sender_vaults?: { readonly type: "create" }
+			readonly connection_requests?: { readonly type: "reply" }
 			readonly recipient?: string
 			readonly settings?: { readonly [key: string]: string }
 			readonly bot_user_id: string

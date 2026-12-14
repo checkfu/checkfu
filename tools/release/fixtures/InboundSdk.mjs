@@ -136,6 +136,8 @@ const channelTarget = {
 	environment_id: "env_fixture",
 	application_id: "A0123456789",
 	team_id: "T0123456789",
+	sender_vaults: { type: "create" },
+	connection_requests: { type: "reply" },
 }
 const channelInput = {
 	...channelTarget,

@@ -46,6 +46,8 @@ export interface SessionExtendedContext {
 		readonly node: string
 	}
 	readonly channel_conversation?: string
+	/** The one vault of the person in the session's chat conversation, where a link they are handed saves their account. */
+	readonly connect_vault?: string
 	readonly unattended?: Unattended
 	readonly usage: ModelUsage
 	readonly turn_usage: ModelUsage
@@ -138,6 +140,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	automation_run: Schema.optionalKey(StoredAutomationRunSchema),
 	channel_conversation: Schema.optionalKey(Schema.String),
+	connect_vault: Schema.optionalKey(Schema.String),
 	unattended: Schema.optionalKey(Unattended),
 	usage: Schema.optionalKey(StoredModelUsageSchema),
 	turn_usage: Schema.optionalKey(StoredModelUsageSchema),
@@ -196,6 +199,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		...(record.channel_conversation === undefined
 			? {}
 			: { channel_conversation: record.channel_conversation }),
+		...(record.connect_vault === undefined ? {} : { connect_vault: record.connect_vault }),
 		...(record.unattended === undefined ? {} : { unattended: record.unattended }),
 		usage: record.usage ?? EMPTY_MODEL_USAGE,
 		turn_usage: record.turn_usage ?? EMPTY_MODEL_USAGE,

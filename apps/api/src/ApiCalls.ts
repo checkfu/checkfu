@@ -8,6 +8,7 @@ import { MachineCredentialBinding } from "./Workspace/MachineCredentials.ts"
 import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
 import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
 import { ChannelMessageCalls } from "./Workspace/ChannelMessageTool.ts"
+import { ConnectionRequestCalls } from "./Workspace/ConnectionRequestTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
 import { WorkspaceStorageTarget } from "./Workspace/WorkspaceStorageProxy.ts"
 
@@ -65,4 +66,5 @@ export const ApiCalls = {
 	...SessionArtifactCalls,
 	...SessionArtifactToolCalls,
 	...ChannelMessageCalls,
+	...ConnectionRequestCalls,
 } as const

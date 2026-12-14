@@ -369,6 +369,16 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 										: "Provide a signing secret for this channel.",
 							)
 						}
+						if (input.sender_vaults !== undefined && input.senders?.type === "linked") {
+							return yield* reject(
+								400,
+								"sender_vaults gives every new sender an identity, so senders.linked would admit everyone. Choose one of them.",
+							)
+						}
+						const request = yield* HttpServerRequest.HttpServerRequest
+						const origin = (
+							URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+						)?.origin
 						const created = yield* channels.create(
 							yield* randomId(random, "inc"),
 							input,
@@ -379,6 +389,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							verification_token === undefined ? undefined : Redacted.value(verification_token),
 							resource ? yield* newWebhookSecretSalt(random) : undefined,
 							reply_signing_secret === undefined ? undefined : Redacted.value(reply_signing_secret),
+							origin,
 						)
 						if (created === "invalid_credential") {
 							return yield* reject(

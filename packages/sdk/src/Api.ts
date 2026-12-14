@@ -683,6 +683,7 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	"run_code",
 	"tool_search",
 	"subagent",
+	"request_connection",
 ]
 
 const McpToolsetInput = Schema.Struct({
@@ -4199,6 +4200,8 @@ const channelResource = Schema.String.check(
 )
 const channelPhone = Schema.String.check(Schema.isPattern(/^\+[1-9][0-9]{1,14}$/u))
 const channelSender = Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u))
+/** The most vaults one inbound channel creates for its senders. */
+export const MAX_CHANNEL_SENDER_VAULTS = 10_000
 const inboundChannelTarget = {
 	type: Schema.String.check(
 		Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
@@ -4232,6 +4235,17 @@ const inboundChannelTarget = {
 		]).annotate({
 			description:
 				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest.",
+		}),
+	),
+	sender_vaults: Schema.optionalKey(
+		Schema.Struct({ type: Schema.Literal("create") }).annotate({
+			description: `Gives each sender a vault of their own. create makes a vault and an identity linking the sender to it the first time an admitted sender without an identity writes in a direct conversation. The vault's metadata names the channel and the sender as channel_id and channel_sender. One channel creates at most ${MAX_CHANNEL_SENDER_VAULTS} vaults; senders past that run with the channel's vault_ids. Not accepted with senders.linked.`,
+		}),
+	),
+	connection_requests: Schema.optionalKey(
+		Schema.Struct({ type: Schema.Literal("reply") }).annotate({
+			description:
+				"Lets the agent hand a sender a link to connect an account. reply gives sessions of direct conversations whose sender is linked to exactly one vault the request_connection tool: it returns a connect link for that vault and one catalog service, valid for 15 minutes, for the agent to put in its reply. A credential the sender saves there is used from their next message. Shared conversations never get the tool.",
 		}),
 	),
 	recipient: Schema.optionalKey(channelPhone).annotate({

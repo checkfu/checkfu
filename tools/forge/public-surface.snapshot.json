@@ -4428,6 +4428,7 @@
 							"agent_id",
 							"application_id",
 							"bot_user_id",
+							"connection_requests",
 							"environment_id",
 							"id",
 							"identity_id",
@@ -4435,6 +4436,7 @@
 							"receiver_url",
 							"recipient",
 							"resource_state",
+							"sender_vaults",
 							"senders",
 							"settings",
 							"space",
@@ -4442,7 +4444,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "2c1e3a243f1dcb5d21301c15bcb383d2f052edc0c43f1262d94cbfb7b6a8421e"
+						"schemaHash": "e8aa3f4ee172cead94517171398a8ca1509ac78baddef02eceb3807bfd073ac7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10991,6 +10993,7 @@
 					"fields": [
 						"agent_id",
 						"application_id",
+						"connection_requests",
 						"credential",
 						"environment_id",
 						"identity_id",
@@ -11000,6 +11003,7 @@
 						"reply_signing_secret",
 						"resource_subscription",
 						"resources",
+						"sender_vaults",
 						"senders",
 						"settings",
 						"signing_secret",
@@ -11010,7 +11014,7 @@
 						"verification_token"
 					],
 					"requiredFields": ["agent_id", "credential", "environment_id", "type"],
-					"schemaHash": "39df3f2645ac33c3e0ec13dc2435ed29b11d832d2720d9d58b0d130bc1ba2fbc"
+					"schemaHash": "96b376bbde598cf81958659e856365d64f62ba4a4c9737bc39c516aa50fd07d2"
 				},
 				"responses": {
 					"201": {
@@ -11019,6 +11023,7 @@
 							"agent_id",
 							"application_id",
 							"bot_user_id",
+							"connection_requests",
 							"environment_id",
 							"id",
 							"identity_id",
@@ -11026,6 +11031,7 @@
 							"receiver_url",
 							"recipient",
 							"resource_state",
+							"sender_vaults",
 							"senders",
 							"settings",
 							"space",
@@ -11033,7 +11039,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "2c1e3a243f1dcb5d21301c15bcb383d2f052edc0c43f1262d94cbfb7b6a8421e"
+						"schemaHash": "e8aa3f4ee172cead94517171398a8ca1509ac78baddef02eceb3807bfd073ac7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16474,6 +16480,7 @@
 					"ListWebhooksResponse",
 					"makeCheckfuHttpApiClient",
 					"makeCheckfuHttpApiClientWith",
+					"MAX_CHANNEL_SENDER_VAULTS",
 					"MAX_OPENAPI_DOCUMENT_BYTES",
 					"MAX_SELECTED_OPENAPI_DOCUMENT_BYTES",
 					"MemoryBodyLimit",
@@ -16837,6 +16844,7 @@
 					"ListWebhooksResponse",
 					"makeCheckfuHttpApiClient",
 					"makeCheckfuHttpApiClientWith",
+					"MAX_CHANNEL_SENDER_VAULTS",
 					"MAX_OPENAPI_DOCUMENT_BYTES",
 					"MAX_SELECTED_OPENAPI_DOCUMENT_BYTES",
 					"MemoryBodyLimit",
@@ -22829,6 +22837,12 @@
 					"type": "ID"
 				},
 				{
+					"name": "connection-requests",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
 					"name": "credential",
 					"aliases": [],
 					"required": false,
@@ -22872,6 +22886,12 @@
 				},
 				{
 					"name": "resources",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "sender-vaults",
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
