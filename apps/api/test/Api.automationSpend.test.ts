@@ -228,7 +228,11 @@ it(
 					const stopped2x = yield* runOnce(runaway.body.id)
 					expect(stopped2x).toMatchObject({
 						status: "failed",
-						error: { type: "budget_exceeded" },
+						error: {
+							type: "budget_exceeded",
+							message:
+								"One of the run's requests took a budget's spend to twice its limit, so the run was stopped.",
+						},
 						steps: [{ node: "costly", exit: "out" }],
 					})
 					expect(stopped2x.steps).toHaveLength(1)

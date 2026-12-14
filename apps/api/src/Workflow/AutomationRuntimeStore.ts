@@ -67,7 +67,7 @@ export interface AutomationRunDetailsRecord {
 	readonly delivery_sealed: boolean
 	readonly delivery_erased: boolean
 	readonly cancel_requested: boolean
-	/** Set once the run's model spend reached twice a budget's limit; the run stops at its next step. */
+	/** Set once a request of the run took a budget's spend to twice its limit; the run stops at its next step. */
 	readonly spend_stopped: boolean
 	readonly position_json: string
 	readonly progress_json: string
