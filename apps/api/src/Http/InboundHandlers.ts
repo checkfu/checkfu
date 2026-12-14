@@ -18,7 +18,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { tokenChannel } from "../Incoming/CatalogChannels.ts"
+import { channelWebhookEvents, tokenChannel } from "../Incoming/CatalogChannels.ts"
 import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
@@ -348,10 +348,16 @@ const receiverOrigin = (configured: string | undefined) =>
 			?.origin
 	})
 
-const presentChannel = (channel: InboundChannel, origin: string | undefined): InboundChannel =>
-	channel.receiver_url !== undefined || origin === undefined
-		? channel
-		: { ...channel, receiver_url: new URL(channel.path, origin).href }
+const presentChannel = (channel: InboundChannel, origin: string | undefined): InboundChannel => ({
+	...channel,
+	...(channel.receiver_url !== undefined || origin === undefined
+		? {}
+		: { receiver_url: new URL(channel.path, origin).href }),
+	// A channel whose subscription the server keeps reports it in resource_state instead.
+	...(channel.registration !== undefined || channel.resource_state !== undefined
+		? {}
+		: { registration: { status: "manual" as const } }),
+})
 
 const identityResource = (channelId: string, identity: ChannelIdentity) => ({
 	type: "channel_identity" as const,
@@ -376,8 +382,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const { signing_secret, reply_signing_secret, verification_token, ...input } = payload
 						const resource = input.resource_subscription !== undefined
 						const token = !resource && tokenChannel(input.type) !== undefined
-						// A Discord channel reads its public key from the application its bot token belongs to.
-						const readsSecret = !resource && !token && input.type === "discord"
+						// A Discord channel reads its public key from the application its bot token belongs to,
+						// and a channel whose webhook the server registers gets a secret made for it.
+						const readsSecret =
+							!resource &&
+							!token &&
+							(input.type === "discord" || channelWebhookEvents(input.type) !== null)
 						if (
 							signing_secret === undefined ? !(resource || token || readsSecret) : resource || token
 						) {
@@ -428,6 +438,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 												: input.identity_id === undefined
 													? "Choose a bot credential in this workspace that answers for the installation, and for team_id when it is given."
 													: "Choose a credential in this workspace that answers for the installation in identity_id.",
+							)
+						}
+						if (created === "registration_unavailable") {
+							return yield* reject(
+								400,
+								"Automatic webhook setup requires the deployment's public API origin. Provide signing_secret and register the webhook yourself.",
 							)
 						}
 						if (created === "unsupported_channel") {

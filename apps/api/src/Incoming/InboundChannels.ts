@@ -81,6 +81,7 @@ import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/Webhook
 import {
 	catalogChannel,
 	channelRequiresVerificationToken,
+	channelWebhookEvents,
 	customChannel,
 	signedDirectChannel,
 	sharedChannelDelivery,
@@ -102,6 +103,7 @@ import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.t
 import { channelSendFailure, InboundChannelVault } from "./InboundChannelVault.ts"
 import type { ChannelSendOutcome } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
+import { InboundSubscription } from "./InboundSubscription.ts"
 import { ChannelNetwork, INBOUND_REGISTRATION_ORIGIN_ENV, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import { canActivateResourceRegistration } from "./ResourceChannelRegistration.ts"
 import type { ResourceRegistrationAttempt } from "./ResourceChannelRegistration.ts"
@@ -136,6 +138,7 @@ type CreateChannelResult =
 	| "invalid_settings"
 	| "invalid_public_key"
 	| "unsupported_channel"
+	| "registration_unavailable"
 	| null
 export type ChannelReply =
 	| {
@@ -676,6 +679,54 @@ const channelObject = Effect.gen(function* () {
 	const random = yield* SecureRandom.SecureRandom
 	const network = yield* ChannelNetwork
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+	const subscription = yield* InboundSubscription
+
+	/** Points the vendor's deliveries at the channel with the secret the server made for it. */
+	const registerWebhook = Effect.fnUntraced(function* (
+		id: string,
+		type: string,
+		scope: { readonly workspaceId: WorkspaceId; readonly credential: ChannelInput["credential"] },
+		events: ReadonlyArray<string>,
+		secret: string,
+	) {
+		if (subscription === null) {
+			return { status: "failed", detail: "The deployment has no public API origin." } as const
+		}
+		const result = yield* subscription.operations.register(
+			scope,
+			type,
+			{
+				url: new URL(`/v1/incoming/${id}`, subscription.origin).href,
+				events,
+				secret,
+				nowMs: yield* Clock.currentTimeMillis,
+			},
+			`channel:${id}:register`,
+		)
+		return result.status === "registered"
+			? ({ status: "registered" } as const)
+			: ({
+					status: "failed",
+					detail:
+						result.status === "uncertain"
+							? "The vendor did not confirm the webhook. Delete the channel and create it again."
+							: "The credential could not register the webhook. Check its scope, then delete the channel and create it again.",
+				} as const)
+	})
+
+	/** Best-effort and bounded: the channel is gone whatever the vendor answers. */
+	const unregisterWebhook = (owned: Binding) =>
+		subscription === null || owned.channel.registration?.status !== "registered"
+			? Effect.void
+			: subscription.operations
+					.remove(
+						{ workspaceId: owned.workspaceId, credential: owned.credential },
+						owned.channel.type,
+						{ id: null },
+						`channel:${owned.channel.id}:unregister`,
+						owned.authorization,
+					)
+					.pipe(Effect.timeoutOption("10 seconds"), Effect.ignore)
 
 	const target = Effect.fnUntraced(function* (input: ChannelInput, workspace: WorkspaceId) {
 		const tenant = tenants.forTenant(workspace)
@@ -775,6 +826,9 @@ const channelObject = Effect.gen(function* () {
 		target,
 		network,
 		webhookEvents,
+		subscription,
+		registerWebhook,
+		unregisterWebhook,
 	}
 }).pipe(
 	Effect.map((services) =>
@@ -793,6 +847,9 @@ const channelObject = Effect.gen(function* () {
 				target,
 				network,
 				webhookEvents,
+				subscription,
+				registerWebhook,
+				unregisterWebhook,
 			} = services
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
@@ -2393,6 +2450,14 @@ const channelObject = Effect.gen(function* () {
 						resourceNonce,
 					)
 				}
+				const registers =
+					input.generated_secret === true ? channelWebhookEvents(input.type) : undefined
+				if (registers === null) {
+					return "unsupported_channel" as const
+				}
+				if (registers !== undefined && subscription === null) {
+					return "registration_unavailable" as const
+				}
 				const { application_id, team_id, identity_id } = input
 				const surface = catalogChannel(input.type)?.surface
 				const shared = surface?.shared_conversation !== undefined
@@ -2518,6 +2583,10 @@ const channelObject = Effect.gen(function* () {
 				if (proof === null) {
 					return "invalid_credential" as const
 				}
+				const registration =
+					registers === undefined
+						? undefined
+						: yield* registerWebhook(id, input.type, scope, registers, secret)
 				const sealed = yield* secrets.seal(id, secret)
 				const sealedVerificationToken =
 					verificationToken === undefined
@@ -2543,8 +2612,9 @@ const channelObject = Effect.gen(function* () {
 							}),
 					bot_user_id: proof.identity,
 					path: `/v1/incoming/${id}`,
+					...(registration === undefined ? {} : { registration }),
 				}
-				return (yield* insert({
+				const owned: Binding = {
 					channel,
 					workspaceId,
 					credential: input.credential,
@@ -2554,9 +2624,12 @@ const channelObject = Effect.gen(function* () {
 					...(sealedVerificationToken === undefined ? {} : { sealedVerificationToken }),
 					...(sealedReplySigningSecret === undefined ? {} : { sealedReplySigningSecret }),
 					...channelSessions(input),
-				}))
-					? channel
-					: null
+				}
+				if (yield* insert(owned)) {
+					return channel
+				}
+				yield* unregisterWebhook(owned)
+				return null
 			})
 			const enqueue = Effect.fnUntraced(function* (
 				incoming: Omit<DeliveryJob, "position">,
@@ -3344,34 +3417,41 @@ const channelObject = Effect.gen(function* () {
 				revoke: (workspace: WorkspaceId) =>
 					reportDefects(
 						Effect.orDie(
-							hold.withPermits(1)(
-								storage.transaction(
-									Effect.gen(function* () {
-										const owned = yield* binding
-										if (owned === undefined) {
-											return (yield* storage.get(REVOKED)) === workspace
-										}
-										if (owned.workspaceId !== workspace) {
-											return false
-										}
-										yield* storage.put(REVOKED, workspace)
-										yield* storage.delete(BINDING)
-										const linked = yield* storage.list({ prefix: IDENTITY })
-										for (const key of linked.keys()) {
-											yield* storage.delete(key)
-										}
-										if (owned.resource?.receipt !== undefined) {
-											yield* queueResourceCleanup(
-												owned,
-												owned.channel,
-												owned.resource,
-												owned.resource.receipt,
-											)
-										}
-										return true
-									}),
-								),
-							),
+							Effect.gen(function* () {
+								const revoked = yield* hold.withPermits(1)(
+									storage.transaction(
+										Effect.gen(function* () {
+											const owned = yield* binding
+											if (owned === undefined) {
+												return (yield* storage.get(REVOKED)) === workspace
+											}
+											if (owned.workspaceId !== workspace) {
+												return false
+											}
+											yield* storage.put(REVOKED, workspace)
+											yield* storage.delete(BINDING)
+											const linked = yield* storage.list({ prefix: IDENTITY })
+											for (const key of linked.keys()) {
+												yield* storage.delete(key)
+											}
+											if (owned.resource?.receipt !== undefined) {
+												yield* queueResourceCleanup(
+													owned,
+													owned.channel,
+													owned.resource,
+													owned.resource.receipt,
+												)
+											}
+											return owned
+										}),
+									),
+								)
+								if (typeof revoked === "boolean") {
+									return revoked
+								}
+								yield* unregisterWebhook(revoked)
+								return true
+							}),
 						),
 					),
 				update: (workspace: WorkspaceId, patch: UpdateInboundChannel) =>

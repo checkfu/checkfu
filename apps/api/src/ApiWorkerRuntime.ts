@@ -540,6 +540,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 			PlacedObjectHost,
 			InboundSecretsLive,
 			InboundChannelVaultLive.pipe(Layer.provide(TenantClientLive)),
+			InboundSubscriptionLive.pipe(Layer.provide(TenantClientLive)),
 			WebhookEventsRuntimeLive,
 		]),
 	),
