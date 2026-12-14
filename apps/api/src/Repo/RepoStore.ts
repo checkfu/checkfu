@@ -1582,20 +1582,21 @@ export const makeRepoStore = (
 		})
 	}
 
+	const filesOfCommit = (commitId: string | null): Map<string, TreeEntry> => {
+		const commit = commitId === null ? null : getCommit(commitId)
+		return new Map(
+			(commit === null ? [] : (getTree(commit.treeId) ?? []))
+				.filter((entry) => !isDirectoryMode(entry.mode))
+				.map((entry) => [entry.path, entry]),
+		)
+	}
+
 	const diffCommits = (
 		fromCommitId: string | null,
 		toCommitId: string,
 	): ReadonlyArray<DiffEntry> => {
-		const filesOf = (commitId: string | null) => {
-			const commit = commitId === null ? null : getCommit(commitId)
-			return new Map(
-				(commit === null ? [] : (getTree(commit.treeId) ?? []))
-					.filter((entry) => !isDirectoryMode(entry.mode))
-					.map((entry) => [entry.path, entry]),
-			)
-		}
-		const before = filesOf(fromCommitId)
-		const after = filesOf(toCommitId)
+		const before = filesOfCommit(fromCommitId)
+		const after = filesOfCommit(toCommitId)
 		const paths = [...new Set([...before.keys(), ...after.keys()])].toSorted()
 		const diffs: Array<DiffEntry> = []
 		for (const path of paths) {

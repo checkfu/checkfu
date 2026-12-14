@@ -592,6 +592,11 @@ assert.equal(
 	).turn,
 	singleRun.turn,
 )
+assert.equal(
+	(await run(["sessions:runs", "diff", "--session-id", forkedSession.id, "--run-id", singleRun.id]))
+		.type,
+	"session_run_diff",
+)
 assert.ok(
 	(await run(["sessions:runs", "list", "--session-id", forkedSession.id])).data.some(
 		({ id }) => id === singleRun.id,

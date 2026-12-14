@@ -1352,27 +1352,25 @@ export const makeSessionStore = (
 		return snapshot === null ? null : readRun(turn, snapshot.state)
 	}
 
+	const commitSavedBy = (lastTurn: number): string | null => {
+		const row = sqlOne(
+			sql,
+			"SELECT commit_id FROM steps WHERE kind = ? AND turn <= ? AND commit_id IS NOT NULL ORDER BY turn DESC, step_seq DESC LIMIT 1",
+			WORKSPACE_COMMIT_STEP,
+			lastTurn,
+		)
+		return row === undefined ? getState().headCommitId : rowNullableString(row, "commit_id")
+	}
+
 	/**
 	 * The workspace commits a turn started from and ended with: the same when it saved no change,
 	 * and a fork's starting commit for the turns it copied.
 	 */
-	const getRunCommits = (turn: number): SessionRunCommits => {
-		const savedBy = (lastTurn: number): string | null => {
-			const row = sqlOne(
-				sql,
-				"SELECT commit_id FROM steps WHERE kind = ? AND turn <= ? AND commit_id IS NOT NULL ORDER BY turn DESC, step_seq DESC LIMIT 1",
-				WORKSPACE_COMMIT_STEP,
-				lastTurn,
-			)
-			return row === undefined ? getState().headCommitId : rowNullableString(row, "commit_id")
-		}
-		const meta = getMeta()
-		return {
-			lineageId: meta.lineageId,
-			fromCommitId: savedBy(turn - 1),
-			toCommitId: savedBy(turn),
-		}
-	}
+	const getRunCommits = (turn: number): SessionRunCommits => ({
+		lineageId: getMeta().lineageId,
+		fromCommitId: commitSavedBy(turn - 1),
+		toCommitId: commitSavedBy(turn),
+	})
 
 	/** Reads the run that holds a submitted event: a message carried into a later turn reads as that turn. */
 	const getRunForEvent = (eventId: string): SessionRunRecord | null => {
