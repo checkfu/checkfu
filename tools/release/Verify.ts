@@ -63,7 +63,7 @@ if (action === "release") {
 	}
 	await mkdir(resolve(output), { recursive: true })
 	const { writeDeploymentAssets } = await import("./DeploymentAssets.ts")
-	await writeDeploymentAssets({
+	const written = await writeDeploymentAssets({
 		root,
 		directory: resolve(output),
 		tag,
@@ -71,6 +71,13 @@ if (action === "release") {
 		source: verifySource(root),
 		packages: await qualifiedPackages(resolve(directory, QUALIFIED_RECORD), integrity, "commit"),
 		requireOwner: () => {},
+	})
+	const { writeReleaseNotes } = await import("./ReleaseNotes.ts")
+	writeReleaseNotes({
+		root,
+		directory: resolve(output),
+		since: written.previous,
+		commit: written.revision,
 	})
 } else {
 	const selected = groupNames.filter((group) => action === "all" || group === action)

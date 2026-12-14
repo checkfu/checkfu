@@ -132,4 +132,5 @@ export const writeDeploymentAssets = async (input: {
 		await rm(directory, { recursive: true, force: true })
 		throw error
 	}
+	return { revision: commit, previous: previous.revision }
 }
