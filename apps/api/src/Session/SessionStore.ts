@@ -337,7 +337,8 @@ export type SessionRunToolCall = typeof SessionRunToolCallSchema.Type
 
 const SessionRunRecordSchema = Schema.Struct({
 	turn: Schema.Int,
-	status: Schema.Literals(["queued", "running", "paused", "settled"]),
+	/** stopped: the run ended without running to a settle event of its own. */
+	status: Schema.Literals(["queued", "running", "paused", "settled", "stopped"]),
 	firstSeq: Schema.NullOr(Schema.Int),
 	lastSeq: Schema.NullOr(Schema.Int),
 	startedAt: Schema.NullOr(Schema.Finite),
@@ -1249,30 +1250,56 @@ export const makeSessionStore = (
 		}
 	}
 
-	const queuedRun = (turn: number, state: SessionCoreState): SessionRunRecord | null => {
-		if (state.status === "terminated") {
-			return null
+	// A turn a fork copied before it ended never runs in the fork, so its run is stored as stopped.
+	const storeCutRuns = (lastTurn: number): void => {
+		for (let turn = endedTurnAt(getLatestSeq()) + 1; turn <= lastTurn; turn += 1) {
+			const run = summarizeTurn(turn)
+			if (run.firstSeq !== null) {
+				sql.exec(
+					"INSERT INTO run_records (turn, record_json) VALUES (?, ?) ON CONFLICT(turn) DO UPDATE SET record_json = excluded.record_json",
+					turn,
+					JSON.stringify({ ...run, status: "stopped" }),
+				)
+			}
 		}
+	}
+
+	const queuedRun = (turn: number, state: SessionCoreState): SessionRunRecord | null => {
 		const bounds = sqlOne(
 			sql,
 			"SELECT MIN(seq) AS first_seq, MAX(seq) AS last_seq FROM events WHERE turn = ?",
 			turn,
 		)
 		const firstSeq = bounds === undefined ? null : rowNullableNumber(bounds, "first_seq")
-		return firstSeq === null
-			? null
-			: {
-					turn,
-					status: "queued",
-					firstSeq,
-					lastSeq: bounds === undefined ? null : rowNullableNumber(bounds, "last_seq"),
-					startedAt: null,
-					settledBy: null,
-					message: null,
-					error: null,
-					toolCalls: [],
-					toolCallCount: 0,
-				}
+		if (firstSeq === null) {
+			return null
+		}
+		const queued: SessionRunRecord = {
+			turn,
+			status: "queued",
+			firstSeq,
+			lastSeq: bounds === undefined ? null : rowNullableNumber(bounds, "last_seq"),
+			startedAt: null,
+			settledBy: null,
+			message: null,
+			error: null,
+			toolCalls: [],
+			toolCallCount: 0,
+		}
+		if (state.status !== "terminated") {
+			return queued
+		}
+		// Ending the session drops the messages still waiting for a turn, so their run stops without starting.
+		const ended = sqlOne(
+			sql,
+			"SELECT seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at FROM events WHERE turn = ? AND type = 'session.status_terminated' ORDER BY seq DESC LIMIT 1",
+			state.turn,
+		)
+		return {
+			...queued,
+			status: "stopped",
+			settledBy: ended === undefined ? null : decodeEventRow(ended),
+		}
 	}
 
 	const storedRuns = (from: number, to: number): Map<number, SessionRunRecord> =>
@@ -1671,6 +1698,7 @@ export const makeSessionStore = (
 						JSON.stringify({ ...state, turn: nextTurn, headCommitId }),
 						now(),
 					)
+					storeCutRuns(nextTurn)
 				}
 				return true
 			})

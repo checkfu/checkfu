@@ -1120,7 +1120,7 @@ const runStatus = (
 	run: SessionRunRecord,
 	stopType: string | undefined,
 ): SessionRunResource["status"] => {
-	if (run.status === "queued" || run.status === "running") {
+	if (run.status === "queued" || run.status === "running" || run.status === "stopped") {
 		return run.status
 	}
 	if (run.status === "paused") {
@@ -1135,9 +1135,7 @@ const runStatus = (
 		case "retries_exhausted":
 			return "failed"
 		case undefined:
-			return run.settledBy?.type === "session.status_terminated" && run.error === null
-				? "stopped"
-				: "failed"
+			return run.error === null ? "stopped" : "failed"
 		default:
 			return "stopped"
 	}
@@ -3164,7 +3162,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						}
 					}
 					if (run === null) {
-						return yield* Effect.die(new Error(`Run for ${eventId} missing after send`))
+						return yield* reject(404, `Session ${params.session_id} not found.`)
 					}
 					return serializeSessionRun(params.session_id, run)
 				}).pipe(handled),

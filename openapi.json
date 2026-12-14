@@ -156981,7 +156981,7 @@
 					"status": {
 						"type": "string",
 						"enum": ["queued", "running", "requires_action", "completed", "stopped", "failed"],
-						"description": "queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt, a spend limit or archiving the session ended it. failed: an error ended it."
+						"description": "queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt, a spend limit or archiving the session ended it, or the session was archived before it started. A fork stops its copy of a run that had not ended. failed: an error ended it."
 					},
 					"stop_reason": {
 						"anyOf": [
@@ -157197,7 +157197,7 @@
 								"type": "null"
 							}
 						],
-						"description": "When the run last stopped. Null while it is queued or running."
+						"description": "When the run last stopped. Null while it is queued or running, and for a fork's copy of a run that had not stopped."
 					}
 				},
 				"required": [
