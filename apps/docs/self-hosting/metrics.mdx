@@ -4,7 +4,7 @@ sidebarTitle: "Metrics"
 description: "The counts a Checkfu deployment writes to Workers Analytics Engine, and how to query them."
 ---
 
-The API Worker writes three metrics to a [Workers Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/) dataset named `checkfu_<stage>_metrics`, such as `checkfu_production_metrics`. Any character of the stage name other than a letter, digit, or underscore becomes `_`. Cloudflare keeps the data for three months.
+The API Worker writes four metrics to a [Workers Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/) dataset named `checkfu_<stage>_metrics`, such as `checkfu_production_metrics`. Any character of the stage name other than a letter, digit, or underscore becomes `_`. Cloudflare keeps the data for three months.
 
 Writing a metric never fails a request. If the write fails, the Worker logs a warning and carries on.
 
@@ -22,11 +22,12 @@ Every data point has the same columns:
 
 Tags only take values from the fixed sets below. No metric carries an ID, a workspace name, or text from a user or a model.
 
-| Metric             | `blob2`     | `blob3`     | `double1`     |
-| :----------------- | :---------- | :---------- | :------------ |
-| `turn_finished`    | `harness`   | `outcome`   | Duration (ms) |
-| `tool_call_failed` | `tool`      | `reason`    | `1`           |
-| `command_rejected` | `aggregate` | `rejection` | `1`           |
+| Metric                  | `blob2`     | `blob3`     | `double1`     |
+| :---------------------- | :---------- | :---------- | :------------ |
+| `turn_finished`         | `harness`   | `outcome`   | Duration (ms) |
+| `tool_call_failed`      | `tool`      | `reason`    | `1`           |
+| `command_rejected`      | `aggregate` | `rejection` | `1`           |
+| `outbox_delivery_stuck` | `object`    | `item`      | `1`           |
 
 ### `turn_finished`
 
@@ -48,6 +49,13 @@ Written when the API answers a request with an error because the domain rejected
 
 - `rejection`: the rejection's type name, such as `SessionTerminated` or `AgentArchivedError`.
 - `aggregate`: the aggregate whose command declares that rejection, such as `Session`. It is `decision` when only a decision that spans several aggregates declares it.
+
+### `outbox_delivery_stuck`
+
+Written each time a delivery from a Durable Object's outbox fails after it has already failed 11 times. The object keeps retrying it, at most an hour apart, so a count that keeps growing means the delivery is stuck.
+
+- `object`: `SessionDO` or `AutomationRunDO`.
+- `item`: `usage_settlement` (a model request's usage row and budget debit) or `status_sync` (a Session's status in its workspace's lists).
 
 ## Query the dataset
 
