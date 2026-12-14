@@ -433,11 +433,11 @@ describe("Durable session deletion", () => {
 			const siblingDepKey = sessionDepCacheArchiveKey(WORKSPACE_ID, siblingSessionId)
 			const siblingDepExtra = `${sessionDepCachePrefix(WORKSPACE_ID, siblingSessionId)}extra`
 			const siblingSpillover = `${sessionSpilloverPrefix(WORKSPACE_ID, siblingSessionId)}evt.json`
-			const envSeedKey = `dep-cache/${WORKSPACE_ID}/seeds/env_1/seed.tar.gz`
+			const otherDepCacheKey = `dep-cache/${WORKSPACE_ID}/other/env_1.tar.gz`
 			r2.objects.set(siblingDepKey, encodeUtf8("sibling-tar-gz"))
 			r2.objects.set(siblingDepExtra, encodeUtf8("sibling-extra"))
 			r2.objects.set(siblingSpillover, encodeUtf8("sibling-spillover"))
-			r2.objects.set(envSeedKey, encodeUtf8("env-seed"))
+			r2.objects.set(otherDepCacheKey, encodeUtf8("other-archive"))
 
 			expect(await Effect.runPromise(controller.pendingOutboxCount())).toBeGreaterThan(0)
 
@@ -548,11 +548,11 @@ describe("Durable session deletion", () => {
 				expect(key.startsWith(depCachePrefix)).toBe(false)
 			}
 
-			// 5. Sibling session & shared seed R2 objects MUST remain intact.
+			// 5. Sibling session and other dependency-cache R2 objects MUST remain intact.
 			expect(r2.objects.has(siblingDepKey)).toBe(true)
 			expect(r2.objects.has(siblingDepExtra)).toBe(true)
 			expect(r2.objects.has(siblingSpillover)).toBe(true)
-			expect(r2.objects.has(envSeedKey)).toBe(true)
+			expect(r2.objects.has(otherDepCacheKey)).toBe(true)
 
 			// 6. Final wipe cleared marker, alarm_jobs, and platform alarm.
 			expect(controller.store.getDeletionMarker()).toBeNull()

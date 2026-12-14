@@ -279,7 +279,7 @@ export const makeWorkspaceStorageProxy = (options: {
 
 		if (pathname === "/dep-cache" || pathname.startsWith("/dep-cache/")) {
 			if (request.method !== "GET" && request.method !== "HEAD") {
-				return jsonResponse({ error: "writing shared dependency cache paths is forbidden" }, 403)
+				return jsonResponse({ error: "a session can write only its own dependency archive" }, 403)
 			}
 			return jsonResponse({ error: "not found" }, 404)
 		}
