@@ -1,0 +1,124 @@
+name: Main triage
+
+# After each CI run on main: a red run has its failed legs rerun at its commit and at the last green
+# commit. A leg that passes when rerun is recorded on the flake issue. A leg that fails again but
+# passes at the last green commit is a break: the commits in between are rerun to find the one that
+# broke it, and a pull request reverting that commit is opened. Everything else goes on the
+# "main is red" issue for a person, which a green run closes. A cancelled run is ignored.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      signal: ${{ steps.plan.outputs.signal }}
+      state: ${{ steps.plan.outputs.state }}
+      reruns: ${{ steps.plan.outputs.reruns }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - id: plan
+        run: bun tools/release/MainTriage.ts plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          TIP: ${{ github.event.workflow_run.head_sha }}
+
+  rerun:
+    needs: plan
+    if: needs.plan.outputs.signal == 'red' && needs.plan.outputs.reruns != '[]'
+    uses: ./.github/workflows/main-triage-rerun.yml
+    with:
+      reruns: ${{ needs.plan.outputs.reruns }}
+
+  bisect-plan:
+    name: bisect plan
+    needs: [plan, rerun]
+    if: ${{ !cancelled() && needs.plan.outputs.signal == 'red' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      reruns: ${{ steps.bisect.outputs.reruns }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: bisect
+        run: bun tools/release/MainTriage.ts bisect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.plan.outputs.state }}
+
+  bisect:
+    needs: bisect-plan
+    if: ${{ !cancelled() && needs.bisect-plan.result == 'success' && needs.bisect-plan.outputs.reruns != '[]' }}
+    uses: ./.github/workflows/main-triage-rerun.yml
+    with:
+      reruns: ${{ needs.bisect-plan.outputs.reruns }}
+
+  conclude:
+    needs: [plan, rerun, bisect-plan, bisect]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.signal != 'none' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - id: conclude
+        run: |
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bun tools/release/MainTriage.ts conclude
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          STATE: ${{ needs.plan.outputs.state }}
+      - name: Start CI on the revert pull requests
+        if: steps.conclude.outputs.heads != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEADS: ${{ steps.conclude.outputs.heads }}
+        # A pull request opened by this workflow starts its pull_request runs held for approval, as
+        # for a first-time contributor. Approving them runs CI as the pull request's own checks.
+        run: |
+          for SHA in $HEADS; do
+            for attempt in $(seq 1 18); do
+              held="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=pull_request&status=action_required" --jq '.workflow_runs[].id')"
+              for id in $held; do gh api -X POST "repos/$GH_REPO/actions/runs/$id/approve"; done
+              started="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=pull_request" --jq '[.workflow_runs[] | select(.status != "action_required")] | length')"
+              if [ "$started" -gt 0 ] && [ -z "$held" ]; then continue 2; fi
+              sleep 10
+            done
+            echo "No pull_request run started for $SHA" >&2
+            exit 1
+          done

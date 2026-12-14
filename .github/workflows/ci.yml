@@ -404,8 +404,10 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/npm-packages.yml
 
-  report:
-    name: report main
+  # Runs last in every main run that was not cancelled or replaced. The Main triage workflow reads a
+  # run as a result for its commit only when this job succeeded, then reruns what failed.
+  main-result:
+    name: main result
     needs:
       [
         static,
@@ -419,20 +421,8 @@ jobs:
       ]
     if: ${{ !cancelled() && github.event_name == 'push' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 3
-    permissions:
-      contents: read
-      issues: write
-      actions: read
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - run: bash .github/scripts/report-main.sh "$TITLE" "$NEEDS"
+      - run: echo "$NEEDS"
         env:
-          TITLE: "main is red: CI"
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          WORKFLOW_FILE: ci.yml
           NEEDS: ${{ toJSON(needs) }}

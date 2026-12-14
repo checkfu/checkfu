@@ -1,0 +1,58 @@
+name: Main triage rerun
+
+# Runs CI legs again at given commits. Main triage reads each job's result by its name.
+on:
+  workflow_call:
+    inputs:
+      reruns:
+        description: JSON list of legs from tools/release/MainTriage.ts, each with the commit to run at
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  leg:
+    name: ${{ matrix.commit }} ${{ matrix.name }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: ${{ matrix.jobTimeout }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include: ${{ fromJSON(inputs.reruns) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          machine-images: ${{ matrix.machineImages }}
+      - if: matrix.chrome != ''
+        name: Keep container interfaces from changing host addresses
+        run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1 net.ipv6.conf.docker0.disable_ipv6=1
+      - if: matrix.chrome != ''
+        name: Install pinned Chrome
+        shell: bash
+        run: |
+          chrome=""
+          for attempt in 1 2 3; do
+            chrome=$(bun x @puppeteer/browsers@3.3.1 install "chrome@$CHROME_VERSION" --path "$RUNNER_TEMP/chrome" | tail -1 | sed 's/^[^ ]* //') && [ -x "$chrome" ] && break
+            chrome=""
+            sleep 10
+          done
+          [ -n "$chrome" ]
+          "$chrome" --version
+          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+        env:
+          CHROME_VERSION: ${{ matrix.chrome }}
+      - name: Run the leg
+        shell: bash
+        timeout-minutes: ${{ matrix.timeout }}
+        run: |
+          printf '%s\n' "$COMMAND" > "$RUNNER_TEMP/leg.sh"
+          bash -eo pipefail "$RUNNER_TEMP/leg.sh"
+        env:
+          COMMAND: ${{ matrix.command }}
