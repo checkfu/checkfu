@@ -265,13 +265,10 @@ export interface CommitRecord {
 	readonly createdAt: number
 }
 
-/** Mutable named branch/ref record with optional fencing lease state. */
+/** Mutable named branch/ref record. */
 export interface RefRecord {
 	readonly refName: string
 	readonly commitId: string
-	readonly leaseHolder: string | null
-	readonly leaseEpoch: number
-	readonly leaseExpiresAt: number | null
 	readonly updatedAt: number
 }
 
@@ -336,7 +333,6 @@ export interface ApplyFileChangesInput {
 	}>
 	readonly deletes?: ReadonlyArray<string>
 	readonly metadata?: unknown
-	readonly leaseEpoch?: number
 }
 
 /** Result summary returned when draining the `r2_outbox` upload queue. */
@@ -396,9 +392,6 @@ const decodeCommit = (row: SqlRow): CommitRecord => ({
 const decodeRef = (row: SqlRow): RefRecord => ({
 	refName: rowString(row, "ref_name"),
 	commitId: rowString(row, "commit_id"),
-	leaseHolder: rowNullableString(row, "lease_holder"),
-	leaseEpoch: rowNumber(row, "lease_epoch"),
-	leaseExpiresAt: rowNullableNumber(row, "lease_expires_at"),
 	updatedAt: rowNumber(row, "updated_at"),
 })
 
@@ -406,17 +399,9 @@ const verifyCommitPreconditions = (
 	input: {
 		readonly refName: string
 		readonly expectedParentId?: string | null
-		readonly leaseEpoch?: number
 	},
 	ref: RefRecord | null,
 ): string | null => {
-	if (input.leaseEpoch !== undefined) {
-		if (ref === null || ref.leaseEpoch !== input.leaseEpoch) {
-			throw new Error(
-				`Stale lease epoch for ${input.refName}: expected ${ref?.leaseEpoch ?? 0}, got ${input.leaseEpoch}`,
-			)
-		}
-	}
 	const head = ref === null || ref.commitId === "" ? null : ref.commitId
 	if (input.expectedParentId !== undefined && input.expectedParentId !== head) {
 		throw new RepoParentConflict({
@@ -1126,63 +1111,16 @@ export const makeRepoStore = (
 	const getRef = (refName: string): RefRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT ref_name, commit_id, lease_holder, lease_epoch, lease_expires_at, updated_at FROM refs WHERE ref_name = ?",
+			"SELECT ref_name, commit_id, updated_at FROM refs WHERE ref_name = ?",
 			refName,
 		)
 		return row === undefined ? null : decodeRef(row)
 	}
 
 	const listRefs = (): ReadonlyArray<RefRecord> =>
-		sqlAll(
-			sql,
-			"SELECT ref_name, commit_id, lease_holder, lease_epoch, lease_expires_at, updated_at FROM refs ORDER BY ref_name ASC",
-		).map(decodeRef)
-
-	const acquireRefLease = (input: {
-		readonly refName: string
-		readonly holder: string
-		readonly ttlMs: number
-	}):
-		| { readonly ok: true; readonly epoch: number; readonly expiresAt: number }
-		| { readonly ok: false; readonly holder: string; readonly expiresAt: number } => {
-		const ts = now()
-		const existing = getRef(input.refName)
-		if (
-			existing !== null &&
-			existing.leaseHolder !== null &&
-			existing.leaseHolder !== input.holder &&
-			existing.leaseExpiresAt !== null &&
-			existing.leaseExpiresAt > ts
-		) {
-			return {
-				ok: false,
-				holder: existing.leaseHolder,
-				expiresAt: existing.leaseExpiresAt,
-			}
-		}
-		const nextEpoch = (existing?.leaseEpoch ?? 0) + 1
-		const expiresAt = ts + input.ttlMs
-		if (existing === null) {
-			sql.exec(
-				"INSERT INTO refs (ref_name, commit_id, lease_holder, lease_epoch, lease_expires_at, updated_at) VALUES (?, '', ?, ?, ?, ?)",
-				input.refName,
-				input.holder,
-				nextEpoch,
-				expiresAt,
-				ts,
-			)
-		} else {
-			sql.exec(
-				"UPDATE refs SET lease_holder = ?, lease_epoch = ?, lease_expires_at = ?, updated_at = ? WHERE ref_name = ?",
-				input.holder,
-				nextEpoch,
-				expiresAt,
-				ts,
-				input.refName,
-			)
-		}
-		return { ok: true, epoch: nextEpoch, expiresAt }
-	}
+		sqlAll(sql, "SELECT ref_name, commit_id, updated_at FROM refs ORDER BY ref_name ASC").map(
+			decodeRef,
+		)
 
 	// `blobsChecked` is for a caller that checked every blob the tree adds to its ref's head while
 	// holding the shared lock, so that checking the whole tree again is not needed.
@@ -1194,7 +1132,6 @@ export const makeRepoStore = (
 			readonly message: string
 			readonly metadata?: unknown
 			readonly expectedParentId?: string | null
-			readonly leaseEpoch?: number
 			readonly orphan?: boolean
 		},
 		blobsChecked = false,
@@ -1224,7 +1161,7 @@ export const makeRepoStore = (
 				():
 					| { readonly committed: true }
 					| { readonly committed: false; readonly latestHead: string | null } => {
-					// Re-verify tree existence, lease epoch, and parent atomically across the sha256 await.
+					// Re-verify tree existence and parent atomically across the sha256 await.
 					if (!treeExists(input.treeId)) {
 						throw new Error(`Unknown tree ${input.treeId}`)
 					}
@@ -1281,7 +1218,6 @@ export const makeRepoStore = (
 		readonly message: string
 		readonly metadata?: unknown
 		readonly expectedParentId?: string | null
-		readonly leaseEpoch?: number
 		readonly orphan?: boolean
 	}) => withSharedLock(() => commitRefUnlocked(input))
 
@@ -1568,7 +1504,6 @@ export const makeRepoStore = (
 			treeId,
 			author: input.author,
 			message: input.message,
-			...(input.leaseEpoch === undefined ? {} : { leaseEpoch: input.leaseEpoch }),
 			...(input.metadata === undefined ? {} : { metadata: input.metadata }),
 		})
 		return { ...committed, queuedOutbox }
@@ -1576,32 +1511,6 @@ export const makeRepoStore = (
 
 	const applyFileChanges = (input: ApplyFileChangesInput) =>
 		withSharedLock(() => applyFileChangesUnlocked(input))
-
-	const editFileAtRef = async (input: {
-		readonly refName: string
-		readonly path: string
-		readonly oldText: string
-		readonly newText: string
-		readonly author: string
-	}) => {
-		const existing = await readFileAtRef(input.refName, input.path)
-		if (existing === null) {
-			throw new Error(`File not found: ${input.path}`)
-		}
-		const content = new TextDecoder().decode(existing.bytes)
-		if (!content.includes(input.oldText)) {
-			throw new Error(`Target text not found in ${input.path}`)
-		}
-		const updated = content.replace(input.oldText, input.newText)
-		return applyFileChanges({
-			refName: input.refName,
-			author: input.author,
-			message: `edit ${input.path}`,
-			writes: [
-				{ path: input.path, bytes: new TextEncoder().encode(updated), mode: existing.entry.mode },
-			],
-		})
-	}
 
 	const filesOfCommit = (commitId: string | null): Map<string, TreeEntry> => {
 		const commit = commitId === null ? null : getCommit(commitId)
@@ -1921,7 +1830,6 @@ export const makeRepoStore = (
 		getCommit,
 		getRef,
 		listRefs,
-		acquireRefLease,
 		commitRef,
 		commitChanges,
 		forkRef,
@@ -1930,7 +1838,6 @@ export const makeRepoStore = (
 		entriesOfRef,
 		readFileAtRef,
 		applyFileChanges,
-		editFileAtRef,
 		diffCommits,
 		restoreCommit,
 		grepRef,
