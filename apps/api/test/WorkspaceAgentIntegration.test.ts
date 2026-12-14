@@ -433,6 +433,32 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				).status,
 			).toBe(201)
 			expect([...kvMap.keys()].some((k) => k.endsWith(shaNew))).toBe(false)
+
+			// A commit on another parent than the ref's head is a conflict that names the head; any
+			// other refusal is not, whatever its wording.
+			const head = repo.getRef("refs/heads/main")?.commitId
+			const stale = await req("/repo/commits", {
+				method: "POST",
+				body: JSON.stringify({
+					parent_commit_id: init.commit.commitId,
+					entries: [{ path: "a.txt", sha256: shaNew, size: bytesNew.byteLength }],
+				}),
+			})
+			expect([stale.status, await stale.json()]).toEqual([
+				409,
+				{ error: "the ref's head is not the expected parent commit", head_commit_id: head },
+			])
+			expect(repo.getRef("refs/heads/main")?.commitId).toBe(head)
+			const twice = await req("/repo/commits", {
+				method: "POST",
+				body: JSON.stringify({
+					entries: [
+						{ path: "expected/parent.txt", sha256: shaNew, size: bytesNew.byteLength },
+						{ path: "expected/parent.txt", sha256: shaNew, size: bytesNew.byteLength },
+					],
+				}),
+			})
+			expect(twice.status).toBe(400)
 			const readNew = await recreated(
 				new Request(`http://checkfu-storage.internal/repo/blobs/${shaNew}`),
 			)

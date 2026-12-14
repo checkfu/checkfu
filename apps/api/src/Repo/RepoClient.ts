@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer"
 import { placedStub, placement } from "../Placement.ts"
 import { RepoLineageDO } from "./RepoLineage.do.ts"
 import type { RepoLineageShape } from "./RepoLineage.do.ts"
+import { commitOutcome } from "./RepoStore.ts"
 import type { RepoStore } from "./RepoStore.ts"
 import { RepoWorker } from "./RepoWorkerDef.ts"
 
@@ -102,7 +103,7 @@ export const makeRepoClientFromStores = (
 			getRef: (refName) => Effect.sync(() => s().getRef(refName)),
 			listRefs: () => Effect.sync(() => s().listRefs()),
 			acquireRefLease: (input) => Effect.sync(() => s().acquireRefLease(input)),
-			commitRef: (input) => Effect.promise(() => s().commitRef(input)),
+			commitRef: (input) => Effect.promise(() => commitOutcome(s().commitRef(input))),
 			forkRef: (input) => Effect.sync(() => s().forkRef(input)),
 			deleteRef: (refName) => Effect.sync(() => s().deleteRef(refName)),
 			listCommitHistory: (refName, limit) =>

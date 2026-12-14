@@ -447,7 +447,10 @@ describe("RepoClient + RepoClientMemory + VersionedMemoryStore", () => {
 			expect(result.missingBefore).toEqual(["f".repeat(64)])
 			expect(decoder.decode(result.loaded!)).toBe("export const marker = 7\n")
 			expect(result.tree).toHaveLength(1)
-			expect(result.ref?.commitId).toBe(result.committed.commit.commitId)
+			expect(result.committed).toMatchObject({
+				committed: true,
+				commit: { commitId: result.ref?.commitId },
+			})
 			expect(result.grep.matches).toEqual([
 				{ path: "src/index.ts", line: 1, text: "export const marker = 7" },
 			])

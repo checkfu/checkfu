@@ -1,7 +1,14 @@
 import * as Config from "effect/Config"
 import * as Mac from "effect/crypto/Mac"
 import * as Schema from "effect/Schema"
-import type { CommitRecord, RefRecord, RepoStore, TreeEntry } from "../Repo/RepoStore.ts"
+import { commitOutcome } from "../Repo/RepoStore.ts"
+import type {
+	CommitOutcome,
+	CommitRecord,
+	RefRecord,
+	RepoStore,
+	TreeEntry,
+} from "../Repo/RepoStore.ts"
 import { readRequestBodyBounded } from "./BoundedBody.ts"
 
 const SHA256_RE = /^[0-9a-f]{64}$/u
@@ -111,7 +118,7 @@ export interface WorkspaceStorageRepoPort {
 		readonly author: string
 		readonly message: string
 		readonly expectedParentId?: string | null
-	}) => Promise<{ readonly commit: CommitRecord; readonly durationMs: number }>
+	}) => Promise<CommitOutcome>
 }
 
 type WorkspaceStorageDepCacheBody = ReadableStream<Uint8Array> | Uint8Array
@@ -241,7 +248,7 @@ export const makeRepoStoragePortFromStore = (repo: RepoStore): WorkspaceStorageR
 	getBlob: async (sha256) => (await repo.getBlob(sha256))?.bytes ?? null,
 	putBlob: (bytes, expectedSha256) => repo.putBlob(bytes, expectedSha256),
 	createTree: (entries) => repo.createTree(entries),
-	commitRef: (input) => repo.commitRef(input),
+	commitRef: (input) => commitOutcome(repo.commitRef(input)),
 })
 
 const jsonResponse = (body: unknown, status = 200): Response =>
@@ -264,9 +271,6 @@ const depCacheResponse = (body: WorkspaceStorageDepCacheBody): Response =>
 
 const storageScopeKey = (scope: WorkspaceStorageScope): string =>
 	`${encodeURIComponent(scope.tenantId)}:${encodeURIComponent(scope.lineageId)}:${encodeURIComponent(scope.refName)}`
-
-const isParentConflictError = (error: unknown): boolean =>
-	error instanceof Error && /parent|conflict|mismatch|expected/iu.test(error.message)
 
 /**
  * Bounded internal HTTP proxy serving container workspace storage from host-owned DO/R2 bindings.
@@ -528,6 +532,15 @@ export const makeWorkspaceStorageProxy = (options: {
 						? { expectedParentId: parsed.parent_commit_id }
 						: {}),
 				})
+				if (!committed.committed) {
+					return jsonResponse(
+						{
+							error: "the ref's head is not the expected parent commit",
+							head_commit_id: committed.headCommitId ?? "",
+						},
+						409,
+					)
+				}
 				uploadedBlobs.deleteMany(
 					scopeKey,
 					entries.map((entry) => entry.sha256),
@@ -541,10 +554,7 @@ export const makeWorkspaceStorageProxy = (options: {
 					201,
 				)
 			} catch (error) {
-				return jsonResponse(
-					{ error: error instanceof Error ? error.message : String(error) },
-					isParentConflictError(error) ? 409 : 400,
-				)
+				return jsonResponse({ error: error instanceof Error ? error.message : String(error) }, 400)
 			}
 		}
 

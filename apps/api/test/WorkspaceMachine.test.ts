@@ -1176,15 +1176,29 @@ describe("workspace machine", () => {
 		})
 		expect(calls).toEqual(["/commit workspace command"])
 
-		// A commit that fails leaves the command's answer alone and is reported.
+		// A commit that fails is told to the model with the command's answer, once while it keeps failing.
 		failCommits = true
+		const unsaved = await ran(machine)
+		expect(unsaved.isError).toBe(false)
+		expect(unsaved.content).toEqual([
+			{
+				type: "text",
+				text: expect.stringMatching(
+					/^Note: the last automatic save of this workspace failed.*\nbuilt$/su,
+				),
+			},
+		])
+		expect(events.at(-1)).toMatchObject({
+			event: "workspace.save.failed",
+			fields: { mode: "command", attempt: 1 },
+		})
 		expect(await ran(machine)).toEqual({
 			content: [{ type: "text", text: "built" }],
 			isError: false,
 		})
 		expect(events.at(-1)).toMatchObject({
 			event: "workspace.save.failed",
-			fields: { mode: "command" },
+			fields: { mode: "command", attempt: 2 },
 		})
 		failCommits = false
 

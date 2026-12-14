@@ -591,7 +591,8 @@ export const makeWorkspaceMachine = (options: {
 	}
 
 	// Each command's changes are committed when it ends, so a machine lost before it sleeps loses
-	// nothing a command finished. A commit that fails is reported, and the next save covers it.
+	// nothing a command finished. A commit that fails is told to the model with the command's answer,
+	// once for as long as it keeps failing the same way, and the next save covers it.
 	const commitCommand = async (sandbox: Sandbox): Promise<void> => {
 		const agent = options.workspaceAgent?.()
 		if (agent === undefined) {
@@ -605,20 +606,21 @@ export const makeWorkspaceMachine = (options: {
 				await commitThroughAgent(agent, sandbox, "workspace command"),
 			)
 		} catch (error) {
-			emit({
-				level: "warning",
-				event: "workspace.save.failed",
-				fields: {
-					session_id: options.key,
-					mode: "command",
-					duration_ms: Math.max(0, clock() - startedAt),
-					cause: errorMessage(error),
-				},
-			})
+			const previous = storedSave()
+			const repeated =
+				previous !== undefined &&
+				previous.failedCount > 0 &&
+				previous.lastFailure === errorMessage(error)
+			saveFailed("command", startedAt, error, repeated ? previous.noticePending : true)
 		}
 	}
 
-	const saveFailed = (mode: "sleep" | "checkpoint", startedAt: number, error: unknown): void => {
+	const saveFailed = (
+		mode: "sleep" | "checkpoint" | "command",
+		startedAt: number,
+		error: unknown,
+		noticePending = true,
+	): void => {
 		const finishedAt = clock()
 		const previous = storedSave()
 		const failedCount = (previous?.failedCount ?? 0) + 1
@@ -626,7 +628,7 @@ export const makeWorkspaceMachine = (options: {
 		options.store.put(SAVE_STATE, {
 			lastSavedAt: previous?.lastSavedAt ?? null,
 			failedCount,
-			noticePending: true,
+			noticePending,
 			lastFailure: cause,
 		} satisfies StoredSaveState)
 		emit({
