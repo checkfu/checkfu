@@ -36,6 +36,12 @@ export const AUDIT_RECORD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 export const IDEMPOTENCY_KEY_RETENTION_MS = 24 * 60 * 60 * 1000
 /** Retention window in milliseconds for workspace budget settlement deduplication rows (35 days). */
 export const BUDGET_SPEND_DEDUP_RETENTION_MS = 35 * 24 * 60 * 60 * 1000
+/** Days of raw `usage_ledger` rows kept; older usage is read from the daily rollup. */
+export const USAGE_LEDGER_RETENTION_DAYS = 35
+/** Days of `usage_day_totals` rollup rows kept. */
+export const USAGE_DAILY_RETENTION_DAYS = 400
+/** Most groups one grouped usage read returns. */
+export const MAX_USAGE_GROUPS = 100
 /** Grace window in milliseconds before soft-deleted `listing` tombstones are pruned (30 days). */
 export const LISTING_TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 /** Retention window in milliseconds for superseded or deleted webhook subscription history rows (30 days). */
@@ -204,6 +210,21 @@ export interface TenantUsageLedgerFilter {
 	readonly automation_id?: string
 }
 
+/** Paging and grouping options of a usage ledger read. */
+export interface TenantUsageListOptions {
+	readonly limit?: number
+	readonly page?: string
+	readonly group_by?: TenantUsageGroupBy
+}
+
+/** Dimension a usage read can be grouped by. */
+export type TenantUsageGroupBy = "agent" | "model" | "session"
+
+/** Totals of one group of a grouped usage read; an empty key is a request with no such resource. */
+export interface TenantUsageGroup extends TenantUsageTotals {
+	readonly key: string
+}
+
 /** Aggregated request, token, and micro-USD cost totals for a usage ledger query. */
 export interface TenantUsageTotals {
 	readonly requests: number
@@ -315,6 +336,8 @@ export interface TenantRetentionPruneReport {
 	readonly session_listing_memory_pruned: number
 	readonly webhook_subscription_history_pruned: number
 	readonly webhook_outcome_dedup_pruned: number
+	readonly usage_ledger_pruned: number
+	readonly usage_daily_pruned: number
 	readonly has_more: boolean
 	readonly has_retained_data: boolean
 }
@@ -323,6 +346,7 @@ export interface TenantRetentionPruneReport {
 export interface TenantUsageListResult {
 	readonly totals: TenantUsageTotals
 	readonly entries: ReadonlyArray<TenantUsageLedgerRow>
+	readonly groups?: ReadonlyArray<TenantUsageGroup>
 	readonly next_page: string | null
 }
 
@@ -378,17 +402,21 @@ const decodeUsageLedgerRow = (row: SqlRow): TenantUsageLedgerRow => ({
 	occurred_at_ms: rowNumber(row, "occurred_at_ms"),
 })
 
-const usageLedgerPredicates = (filter: TenantUsageLedgerFilter) => {
+const DAY_MS = 86_400_000
+const HOUR_MS = 3_600_000
+
+const floorDay = (ms: number): number => Math.floor(ms / DAY_MS) * DAY_MS
+
+const bucketStartSql = (sizeMs: number): string =>
+	`CASE
+		WHEN CAST(occurred_at_ms AS INTEGER) >= 0 OR (CAST(occurred_at_ms AS INTEGER) % ${sizeMs}) = 0
+			THEN (CAST(occurred_at_ms AS INTEGER) / ${sizeMs}) * ${sizeMs}
+		ELSE ((CAST(occurred_at_ms AS INTEGER) / ${sizeMs}) - 1) * ${sizeMs}
+	END`
+
+const usageScopePredicates = (filter: TenantUsageLedgerFilter) => {
 	const clauses: Array<string> = ["workspace_id = ?"]
 	const bindings: Array<SqlBinding> = [filter.workspace_id]
-	if (filter.from_ms !== undefined) {
-		clauses.push("occurred_at_ms >= ?")
-		bindings.push(filter.from_ms)
-	}
-	if (filter.to_ms !== undefined) {
-		clauses.push("occurred_at_ms <= ?")
-		bindings.push(filter.to_ms)
-	}
 	if (filter.agent_id !== undefined) {
 		clauses.push("agent_id = ?")
 		bindings.push(filter.agent_id)
@@ -403,6 +431,109 @@ const usageLedgerPredicates = (filter: TenantUsageLedgerFilter) => {
 	}
 	return { clauses, bindings }
 }
+
+const usageLedgerPredicates = (filter: TenantUsageLedgerFilter) => {
+	const { clauses, bindings } = usageScopePredicates(filter)
+	if (filter.from_ms !== undefined) {
+		clauses.push("occurred_at_ms >= ?")
+		bindings.push(filter.from_ms)
+	}
+	if (filter.to_ms !== undefined) {
+		clauses.push("occurred_at_ms <= ?")
+		bindings.push(filter.to_ms)
+	}
+	return { clauses, bindings }
+}
+
+const USAGE_SOURCE_COLUMNS = "agent_id, session_id, model"
+const USAGE_SUM_COLUMNS = `COALESCE(SUM(requests), 0) AS requests,
+	COALESCE(SUM(input_tokens), 0) AS input_tokens,
+	COALESCE(SUM(output_tokens), 0) AS output_tokens,
+	COALESCE(SUM(total_tokens), 0) AS total_tokens,
+	COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd`
+
+const usageLedgerSource = (
+	clauses: ReadonlyArray<string>,
+	bindings: ReadonlyArray<SqlBinding>,
+	bucketMs: number,
+) => ({
+	sql: `SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, ${USAGE_SOURCE_COLUMNS},
+		1 AS requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+		FROM usage_ledger WHERE ${clauses.join(" AND ")}`,
+	bindings,
+})
+
+/**
+ * Rows to aggregate for a day-resolution read: whole days come from `usage_day_totals`, and the partial
+ * days at either end of the range from `usage_ledger`. A partial day whose raw rows are past
+ * retention is read whole from the rollup.
+ */
+const usageDailySource = (filter: TenantUsageLedgerFilter, nowMs: number) => {
+	const horizon = floorDay(nowMs) - USAGE_LEDGER_RETENTION_DAYS * DAY_MS
+	const { from_ms: from, to_ms: to } = filter
+	const fromDay =
+		from === undefined
+			? undefined
+			: floorDay(from) < horizon
+				? floorDay(from)
+				: floorDay(from + DAY_MS - 1)
+	const toDayExclusive =
+		to === undefined ? undefined : floorDay(to) < horizon ? floorDay(to) + DAY_MS : floorDay(to + 1)
+	const scope = usageScopePredicates(filter)
+	if (fromDay !== undefined && toDayExclusive !== undefined && fromDay >= toDayExclusive) {
+		const ledger = usageLedgerPredicates(filter)
+		return usageLedgerSource(ledger.clauses, ledger.bindings, DAY_MS)
+	}
+	const dailyClauses = [...scope.clauses]
+	const dailyBindings = [...scope.bindings]
+	const covered: Array<string> = []
+	const coveredBindings: Array<SqlBinding> = []
+	if (fromDay !== undefined) {
+		dailyClauses.push("day_start_ms >= ?")
+		dailyBindings.push(fromDay)
+		covered.push("occurred_at_ms >= ?")
+		coveredBindings.push(fromDay)
+	}
+	if (toDayExclusive !== undefined) {
+		dailyClauses.push("day_start_ms < ?")
+		dailyBindings.push(toDayExclusive)
+		covered.push("occurred_at_ms < ?")
+		coveredBindings.push(toDayExclusive)
+	}
+	const daily = `SELECT day_start_ms AS bucket_start_ms, ${USAGE_SOURCE_COLUMNS},
+		requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+		FROM usage_day_totals WHERE ${dailyClauses.join(" AND ")}`
+	if (covered.length === 0) {
+		return { sql: daily, bindings: dailyBindings }
+	}
+	const ledger = usageLedgerPredicates(filter)
+	const edges = usageLedgerSource(
+		[...ledger.clauses, `NOT (${covered.join(" AND ")})`],
+		[...ledger.bindings, ...coveredBindings],
+		DAY_MS,
+	)
+	return {
+		sql: `${daily} UNION ALL ${edges.sql}`,
+		bindings: [...dailyBindings, ...edges.bindings],
+	}
+}
+
+const USAGE_GROUP_COLUMN = {
+	agent: "agent_id",
+	model: "model",
+	session: "session_id",
+} as const satisfies Record<TenantUsageGroupBy, string>
+
+const decodeUsageTotals = (row: SqlRow | undefined): TenantUsageTotals =>
+	row === undefined
+		? { requests: 0, input_tokens: 0, output_tokens: 0, total_tokens: 0, cost_micro_usd: 0 }
+		: {
+				requests: rowNumber(row, "requests"),
+				input_tokens: rowNumber(row, "input_tokens"),
+				output_tokens: rowNumber(row, "output_tokens"),
+				total_tokens: rowNumber(row, "total_tokens"),
+				cost_micro_usd: rowNumber(row, "cost_micro_usd"),
+			}
 
 /** Persisted tenant API key metadata record (excluding raw secret material). */
 export interface ApiKeyRecord {
@@ -880,25 +1011,56 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	const recordUsageSettlement = (
 		entry: TenantUsageLedgerRow,
 	): TenantSettleWorkspaceBudgetsResult => {
-		sql.exec(
-			`INSERT INTO usage_ledger (
-				id, workspace_id, session_id, agent_id, automation_id, automation_run_id, model,
-				input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO NOTHING`,
-			entry.id,
-			entry.workspace_id,
-			entry.session_id,
-			entry.agent_id,
-			entry.automation_id ?? "",
-			entry.automation_run_id ?? "",
-			entry.model,
-			entry.input_tokens,
-			entry.output_tokens,
-			entry.total_tokens,
-			entry.cost_micro_usd,
-			entry.occurred_at_ms,
-		)
+		const automationId = entry.automation_id ?? ""
+		sql.transaction(() => {
+			const inserted = sqlAll(
+				sql,
+				`INSERT INTO usage_ledger (
+					id, workspace_id, session_id, agent_id, automation_id, automation_run_id, model,
+					input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (id) DO NOTHING
+				RETURNING 1`,
+				entry.id,
+				entry.workspace_id,
+				entry.session_id,
+				entry.agent_id,
+				automationId,
+				entry.automation_run_id ?? "",
+				entry.model,
+				entry.input_tokens,
+				entry.output_tokens,
+				entry.total_tokens,
+				entry.cost_micro_usd,
+				entry.occurred_at_ms,
+			)
+			if (inserted.length === 0) {
+				return
+			}
+			sql.exec(
+				`INSERT INTO usage_day_totals (
+					workspace_id, day_start_ms, agent_id, session_id, automation_id, model,
+					requests, input_tokens, output_tokens, total_tokens, cost_micro_usd
+				) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+				ON CONFLICT (workspace_id, day_start_ms, agent_id, session_id, automation_id, model)
+				DO UPDATE SET
+					requests = requests + 1,
+					input_tokens = input_tokens + excluded.input_tokens,
+					output_tokens = output_tokens + excluded.output_tokens,
+					total_tokens = total_tokens + excluded.total_tokens,
+					cost_micro_usd = cost_micro_usd + excluded.cost_micro_usd`,
+				entry.workspace_id,
+				floorDay(entry.occurred_at_ms),
+				entry.agent_id,
+				entry.session_id,
+				automationId,
+				entry.model,
+				entry.input_tokens,
+				entry.output_tokens,
+				entry.total_tokens,
+				entry.cost_micro_usd,
+			)
+		})
 		return controlPlane.settleWorkspaceBudgets({
 			workspace_id: entry.workspace_id,
 			agent_id: entry.agent_id,
@@ -915,29 +1077,26 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 
 	const listUsageLedgerRows = (
 		filter: TenantUsageLedgerFilter,
-		options?: { readonly limit?: number; readonly page?: string },
+		options?: TenantUsageListOptions,
 	): TenantUsageListResult => {
 		const base = usageLedgerPredicates(filter)
-		const totalsRow = sqlOne(
-			sql,
-			`SELECT COUNT(*) AS requests,
-				COALESCE(SUM(input_tokens), 0) AS input_tokens,
-				COALESCE(SUM(output_tokens), 0) AS output_tokens,
-				COALESCE(SUM(total_tokens), 0) AS total_tokens,
-				COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd
-			FROM usage_ledger WHERE ${base.clauses.join(" AND ")}`,
-			...base.bindings,
+		const source = usageDailySource(filter, now())
+		const totals = decodeUsageTotals(
+			sqlOne(sql, `SELECT ${USAGE_SUM_COLUMNS} FROM (${source.sql})`, ...source.bindings),
 		)
-		const totals: TenantUsageTotals =
-			totalsRow === undefined
-				? { requests: 0, input_tokens: 0, output_tokens: 0, total_tokens: 0, cost_micro_usd: 0 }
-				: {
-						requests: rowNumber(totalsRow, "requests"),
-						input_tokens: rowNumber(totalsRow, "input_tokens"),
-						output_tokens: rowNumber(totalsRow, "output_tokens"),
-						total_tokens: rowNumber(totalsRow, "total_tokens"),
-						cost_micro_usd: rowNumber(totalsRow, "cost_micro_usd"),
-					}
+		const groupColumn =
+			options?.group_by === undefined ? undefined : USAGE_GROUP_COLUMN[options.group_by]
+		const groups =
+			groupColumn === undefined
+				? undefined
+				: sqlAll(
+						sql,
+						`SELECT ${groupColumn} AS group_key, ${USAGE_SUM_COLUMNS} FROM (${source.sql})
+						GROUP BY ${groupColumn}
+						ORDER BY cost_micro_usd DESC, total_tokens DESC, group_key ASC LIMIT ?`,
+						...source.bindings,
+						MAX_USAGE_GROUPS,
+					).map((row) => ({ key: rowString(row, "group_key"), ...decodeUsageTotals(row) }))
 		const cursor = options?.page === undefined ? null : parseUsageLedgerCursor(options.page)
 		const limit = Math.max(1, Math.min(options?.limit ?? 50, 100))
 		const pageClauses = [...base.clauses]
@@ -961,6 +1120,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		return {
 			totals,
 			entries,
+			...(groups === undefined ? {} : { groups }),
 			next_page: hasMore && last !== undefined ? formatUsageLedgerCursor(last) : null,
 		}
 	}
@@ -969,26 +1129,17 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		filter: TenantUsageLedgerFilter,
 		granularity: TenantUsageSeriesGranularity,
 	): TenantUsageSeriesResult => {
-		const bucketSizeSql = granularity === "hour" ? "3600000" : "86400000"
-		const base = usageLedgerPredicates(filter)
+		const hourly = usageLedgerPredicates(filter)
+		const source =
+			granularity === "hour"
+				? usageLedgerSource(hourly.clauses, hourly.bindings, HOUR_MS)
+				: usageDailySource(filter, now())
 		const rows = sqlAll(
 			sql,
-			`SELECT
-				CASE
-					WHEN CAST(occurred_at_ms AS INTEGER) >= 0 OR (CAST(occurred_at_ms AS INTEGER) % ${bucketSizeSql}) = 0
-						THEN (CAST(occurred_at_ms AS INTEGER) / ${bucketSizeSql}) * ${bucketSizeSql}
-					ELSE ((CAST(occurred_at_ms AS INTEGER) / ${bucketSizeSql}) - 1) * ${bucketSizeSql}
-				END AS bucket_start_ms,
-				COUNT(*) AS requests,
-				COALESCE(SUM(input_tokens), 0) AS input_tokens,
-				COALESCE(SUM(output_tokens), 0) AS output_tokens,
-				COALESCE(SUM(total_tokens), 0) AS total_tokens,
-				COALESCE(SUM(cost_micro_usd), 0) AS cost_micro_usd
-			FROM usage_ledger
-			WHERE ${base.clauses.join(" AND ")}
+			`SELECT bucket_start_ms, ${USAGE_SUM_COLUMNS} FROM (${source.sql})
 			GROUP BY bucket_start_ms
 			ORDER BY bucket_start_ms ASC`,
-			...base.bindings,
+			...source.bindings,
 		)
 		let requests = 0
 		let input_tokens = 0
@@ -999,11 +1150,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		for (const row of rows) {
 			const bucket: TenantUsageSeriesBucket = {
 				bucket_start_ms: rowNumber(row, "bucket_start_ms"),
-				requests: rowNumber(row, "requests"),
-				input_tokens: rowNumber(row, "input_tokens"),
-				output_tokens: rowNumber(row, "output_tokens"),
-				total_tokens: rowNumber(row, "total_tokens"),
-				cost_micro_usd: rowNumber(row, "cost_micro_usd"),
+				...decodeUsageTotals(row),
 			}
 			buckets.push(bucket)
 			requests += bucket.requests
@@ -1296,7 +1443,31 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			limit,
 		).length
 
+		const usageDay = floorDay(nowMs)
+		const usageLedgerPruned = sqlAll(
+			sql,
+			`DELETE FROM usage_ledger
+			 WHERE id IN (
+				SELECT id FROM usage_ledger WHERE occurred_at_ms < ? LIMIT ?
+			 )
+			 RETURNING 1`,
+			usageDay - USAGE_LEDGER_RETENTION_DAYS * DAY_MS,
+			limit,
+		).length
+		const usageDailyPruned = sqlAll(
+			sql,
+			`DELETE FROM usage_day_totals
+			 WHERE rowid IN (
+				SELECT rowid FROM usage_day_totals WHERE day_start_ms < ? LIMIT ?
+			 )
+			 RETURNING 1`,
+			usageDay - USAGE_DAILY_RETENTION_DAYS * DAY_MS,
+			limit,
+		).length
+
 		const hasMore =
+			usageLedgerPruned >= limit ||
+			usageDailyPruned >= limit ||
 			auditPruned >= limit ||
 			idempotencyPruned >= limit ||
 			budgetDedupPruned >= limit ||
@@ -1308,6 +1479,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 
 		const hasRetainedData =
 			hasMore ||
+			sqlOne(sql, "SELECT 1 AS present FROM usage_day_totals LIMIT 1") !== undefined ||
 			sqlOne(sql, "SELECT 1 AS present FROM audit_records LIMIT 1") !== undefined ||
 			sqlOne(sql, "SELECT 1 AS present FROM idempotency_keys LIMIT 1") !== undefined ||
 			sqlOne(sql, "SELECT 1 AS present FROM budget_spend_dedup LIMIT 1") !== undefined ||
@@ -1339,6 +1511,8 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			session_listing_memory_pruned: sessionListingMemoryPruned,
 			webhook_subscription_history_pruned: webhookHistoryPruned,
 			webhook_outcome_dedup_pruned: webhookDedupPruned,
+			usage_ledger_pruned: usageLedgerPruned,
+			usage_daily_pruned: usageDailyPruned,
 			has_more: hasMore,
 			has_retained_data: hasRetainedData,
 		}
@@ -1356,6 +1530,11 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			workspaceId,
 			sessionId,
 		)
+		sql.exec(
+			"DELETE FROM usage_day_totals WHERE workspace_id = ? AND session_id = ?",
+			workspaceId,
+			sessionId,
+		)
 		return countRow === undefined ? 0 : rowNumber(countRow, "n")
 	}
 
@@ -1366,6 +1545,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			workspaceId,
 		)
 		sql.exec("DELETE FROM usage_ledger WHERE workspace_id = ?", workspaceId)
+		sql.exec("DELETE FROM usage_day_totals WHERE workspace_id = ?", workspaceId)
 		return countRow === undefined ? 0 : rowNumber(countRow, "n")
 	}
 

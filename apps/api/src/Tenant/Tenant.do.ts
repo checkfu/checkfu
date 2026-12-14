@@ -80,6 +80,7 @@ import type {
 	TenantTurnContextResult,
 	TenantUsageLedgerFilter,
 	TenantUsageLedgerRow,
+	TenantUsageListOptions,
 	TenantUsageListResult,
 	TenantUsageSeriesGranularity,
 	TenantUsageSeriesResult,
@@ -203,7 +204,7 @@ export type TenantObjectShape = {
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	readonly listUsageLedgerRows: (
 		filter: TenantUsageLedgerFilter,
-		options?: { readonly limit?: number; readonly page?: string },
+		options?: TenantUsageListOptions,
 	) => Effect.Effect<TenantUsageListResult>
 	readonly aggregateUsageLedgerSeries: (
 		filter: TenantUsageLedgerFilter,
@@ -1054,9 +1055,7 @@ export const TenantDOLive = TenantDO.make(
 				recordUsageSettlement: (entry) =>
 					Effect.promise(async () => {
 						const settled = store().recordUsageSettlement(entry)
-						if (settled.recorded_budget_ids.length > 0) {
-							await ensureRetentionAlarmArmed(entry.occurred_at_ms)
-						}
+						await ensureRetentionAlarmArmed(entry.occurred_at_ms)
 						return settled.alerts
 					}),
 				listUsageLedgerRows: (filter, options) =>

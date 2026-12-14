@@ -374,6 +374,21 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						},
 					})
 
+					const byAgent = yield* call("GET", "/v1/usage?group_by=agent", undefined, wsAHeaders)
+					expect(byAgent).toMatchObject({
+						status: 200,
+						body: {
+							totals: { cost_micro_usd: 3700 },
+							groups: [
+								{ key: null, requests: 1, cost_micro_usd: 2500 },
+								{ key: agentAId, cost_micro_usd: 1200 },
+							],
+						},
+					})
+					expect(
+						(yield* call("GET", "/v1/usage?group_by=team", undefined, wsAHeaders)).status,
+					).toBe(400)
+
 					// 4. 4C — Audit chain list, verify, export, and tamper detection
 					const auditList = yield* call("GET", "/v1/audit", undefined, wsAHeaders)
 					expect(auditList.status).toBe(200)

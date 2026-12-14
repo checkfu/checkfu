@@ -275,4 +275,14 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE workspace_budgets ADD COLUMN active_since INTEGER NOT NULL DEFAULT 0",
 		],
 	},
+	{
+		version: 21,
+		name: "usage_day_totals",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS usage_day_totals (workspace_id TEXT NOT NULL, day_start_ms INTEGER NOT NULL, agent_id TEXT NOT NULL, session_id TEXT NOT NULL, automation_id TEXT NOT NULL, model TEXT NOT NULL, requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL, cost_micro_usd INTEGER NOT NULL, PRIMARY KEY (workspace_id, day_start_ms, agent_id, session_id, automation_id, model))",
+			"INSERT INTO usage_day_totals SELECT workspace_id, (occurred_at_ms / 86400000) * 86400000, agent_id, session_id, automation_id, model, COUNT(*), SUM(input_tokens), SUM(output_tokens), SUM(total_tokens), SUM(cost_micro_usd) FROM usage_ledger GROUP BY 1, 2, 3, 4, 5, 6",
+			"CREATE INDEX IF NOT EXISTS usage_day_totals_by_day ON usage_day_totals (day_start_ms)",
+			"CREATE INDEX IF NOT EXISTS usage_ledger_by_time ON usage_ledger (occurred_at_ms)",
+		],
+	},
 ]

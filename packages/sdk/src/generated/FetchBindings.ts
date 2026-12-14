@@ -440,7 +440,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		"GET",
 		"/v1/usage",
 		0,
-		["from", "to", "agent_id", "session_id", "automation_id", "limit", "page"],
+		["from", "to", "agent_id", "session_id", "automation_id", "group_by", "limit", "page"],
 	],
 	[
 		"usage.series",
@@ -3814,7 +3814,7 @@ export class UsageResource {
 		this.#runtime = runtime
 	}
 
-	/** List model usage ledger entries and aggregate totals for the current workspace. */
+	/** List model usage ledger entries and aggregate totals for the current workspace. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. */
 	list(
 		params?: PromiseOperationTypes["usage.list"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -3829,14 +3829,23 @@ export class UsageResource {
 				method: "GET",
 				path: "/v1/usage",
 				safety: "idempotent",
-				query: ["from", "to", "agent_id", "session_id", "automation_id", "limit", "page"],
+				query: [
+					"from",
+					"to",
+					"agent_id",
+					"session_id",
+					"automation_id",
+					"group_by",
+					"limit",
+					"page",
+				],
 			},
 			{ query: params },
 			options,
 		)
 	}
 
-	/** Return hourly or daily aggregated token and spend buckets for the current workspace. */
+	/** Return hourly or daily aggregated token and spend buckets for the current workspace. Daily buckets cover 400 days; hourly buckets cover the last 35 days. */
 	series(
 		params?: PromiseOperationTypes["usage.series"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -7174,6 +7183,14 @@ export type JsonModelRequestCost =
 	| { readonly type: "unknown"; readonly micro_usd: null }
 	| { readonly type: "cancelled_before_dispatch"; readonly micro_usd: 0 }
 export type JsonUsageTotals = {
+	readonly requests: number
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly total_tokens: number
+	readonly cost_micro_usd: number
+}
+export type JsonUsageGroup = {
+	readonly key: string | null
 	readonly requests: number
 	readonly input_tokens: number
 	readonly output_tokens: number
@@ -12238,6 +12255,7 @@ export interface PromiseOperationTypes {
 			readonly agent_id?: string | undefined
 			readonly session_id?: string | undefined
 			readonly automation_id?: string | undefined
+			readonly group_by?: "agent" | "model" | "session" | undefined
 			readonly limit?: number | undefined
 			readonly page?: string | undefined
 		}
@@ -12245,6 +12263,7 @@ export interface PromiseOperationTypes {
 		readonly result: {
 			readonly workspace_id: string
 			readonly totals: JsonUsageTotals
+			readonly groups?: ReadonlyArray<JsonUsageGroup>
 			readonly data: ReadonlyArray<{
 				readonly id: string
 				readonly type: "usage_entry"

@@ -3,6 +3,7 @@ import type {
 	AgentId,
 	AutomationId,
 	SessionId,
+	UsageGroupBy,
 	UsageSeriesGranularity,
 	UsageTotals,
 	WorkspaceId,
@@ -40,9 +41,14 @@ export interface UsageFilter {
 	readonly automation_id?: AutomationId
 }
 
+export interface UsageGroup extends UsageTotals {
+	readonly key: string
+}
+
 export interface UsageListResult {
 	readonly totals: UsageTotals
 	readonly entries: ReadonlyArray<UsageLedgerRow>
+	readonly groups?: ReadonlyArray<UsageGroup>
 	readonly next_page: string | null
 }
 
@@ -64,7 +70,11 @@ export interface UsageStoreService {
 	readonly record: (entry: UsageLedgerRow) => Effect.Effect<void>
 	readonly list: (
 		filter: UsageFilter,
-		options?: { readonly limit?: number; readonly page?: string },
+		options?: {
+			readonly limit?: number
+			readonly page?: string
+			readonly group_by?: UsageGroupBy
+		},
 	) => Effect.Effect<UsageListResult>
 	readonly series: (
 		filter: UsageFilter,
@@ -137,6 +147,28 @@ const buildSeries = (
 	return { totals: aggregateTotals(rows), buckets }
 }
 
+const groupKey = (row: UsageLedgerRow, groupBy: UsageGroupBy): string =>
+	(groupBy === "agent" ? row.agent_id : groupBy === "session" ? row.session_id : row.model) ?? ""
+
+const buildGroups = (
+	rows: ReadonlyArray<UsageLedgerRow>,
+	groupBy: UsageGroupBy,
+): ReadonlyArray<UsageGroup> => {
+	const byKey = new Map<string, Array<UsageLedgerRow>>()
+	for (const row of rows) {
+		const key = groupKey(row, groupBy)
+		byKey.set(key, [...(byKey.get(key) ?? []), row])
+	}
+	return [...byKey]
+		.map(([key, group]) => ({ key, ...aggregateTotals(group) }))
+		.toSorted(
+			(a, b) =>
+				b.cost_micro_usd - a.cost_micro_usd ||
+				b.total_tokens - a.total_tokens ||
+				a.key.localeCompare(b.key),
+		)
+}
+
 const parseUsageCursor = (
 	cursor: string,
 ): { readonly occurred_at_ms: number; readonly id: string } | null => {
@@ -197,6 +229,9 @@ export const makeUsageStoreMemory = () => {
 				return {
 					totals,
 					entries,
+					...(options?.group_by === undefined
+						? {}
+						: { groups: buildGroups(matching, options.group_by) }),
 					next_page: after.length > limit && last !== undefined ? formatUsageCursor(last) : null,
 				}
 			}),
