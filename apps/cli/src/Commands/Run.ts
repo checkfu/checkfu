@@ -26,8 +26,6 @@ import {
 const DEFAULT_AGENT_NAME = "default"
 const AGENT_ID_PREFIX = "agent_"
 const DEFAULT_RUN_TIMEOUT_SECONDS = 60
-const MIN_SERVER_RUN_TIMEOUT_MS = 100
-const MAX_SERVER_RUN_TIMEOUT_MS = 120_000
 const POLL_INTERVAL_MS = 250
 const MAX_AGENT_LIST_PAGES = 20
 const MAX_EVENT_LIST_PAGES = 20
@@ -298,34 +296,18 @@ const executeRun = (
 	timeoutSeconds: number,
 ): Effect.Effect<SettledRun, CliFailure> =>
 	Effect.gen(function* () {
-		const totalTimeoutMs = timeoutSeconds * 1000
-		const serverWaitMs = Math.max(
-			MIN_SERVER_RUN_TIMEOUT_MS,
-			Math.min(totalTimeoutMs, MAX_SERVER_RUN_TIMEOUT_MS),
-		)
-		const deadlineMs = (yield* Clock.currentTimeMillis) + totalTimeoutMs
+		const deadlineMs = (yield* Clock.currentTimeMillis) + timeoutSeconds * 1000
 		const idempotencyKey = yield* client.generateIdempotencyKey
-		const runResult = yield* client.api.sessions
-			.createRun({
+		const sent = yield* client.api.sessions
+			.sendEvents({
 				params: { session_id: sessionId },
 				headers: { "idempotency-key": idempotencyKey },
-				payload: {
-					prompt,
-					wait: true,
-					timeout_ms: serverWaitMs,
-				},
+				payload: { events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }] },
 			})
 			.pipe(Effect.mapError(formatClientError))
-
-		if (runResult.status !== "running") {
-			return {
-				type: "session_run",
-				session_id: runResult.session_id,
-				status: runResult.status,
-				text: runResult.text,
-				stop_reason: runResult.stop_reason,
-				event_id: runResult.event_id,
-			} satisfies SettledRun
+		const runEventId = sent.data[0]?.id
+		if (runEventId === undefined) {
+			return yield* networkFailure(`Session ${sessionId} did not accept the prompt.`)
 		}
 
 		while (true) {
@@ -333,12 +315,7 @@ const executeRun = (
 				.get({ params: { session_id: sessionId } })
 				.pipe(Effect.mapError(formatClientError))
 			if (snapshot.status === "idle" || snapshot.status === "terminated") {
-				return yield* collectTurnOutcomeAfterEvent(
-					client,
-					sessionId,
-					runResult.event_id,
-					snapshot.status,
-				)
+				return yield* collectTurnOutcomeAfterEvent(client, sessionId, runEventId, snapshot.status)
 			}
 			const remainingMs = deadlineMs - (yield* Clock.currentTimeMillis)
 			if (remainingMs <= 0) {
