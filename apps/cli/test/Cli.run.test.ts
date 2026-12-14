@@ -232,45 +232,29 @@ describe("checkfu run", () => {
 	)
 
 	it.live(
-		"polls until settled when createRun returns running and supports --format / --transform",
+		"reads the settled turn from the session's events and supports --format / --transform",
 		() =>
 			Effect.scoped(
 				Effect.gen(function* () {
 					const cli = yield* makeTestServer()
 					const env = { CHECKFU_API_KEY: TEST_API_KEY }
 
-					// Force the initial /runs response to report status="running" so the CLI exercises its polling + event extraction fallback.
-					let interceptedRun = false
+					const requests: Array<string> = []
 					const polled = yield* cli.run(["run", "--timeout", "10", "hello via poll"], {
 						env,
-						interceptFetch: async (next, request) => {
-							const response = await next(request)
-							if (
-								!interceptedRun &&
-								request.method === "POST" &&
-								new URL(request.url).pathname.endsWith("/runs")
-							) {
-								interceptedRun = true
-								const body = (await response.json()) as RunOutput
-								return Response.json(
-									{
-										...body,
-										status: "running",
-										text: null,
-										stop_reason: null,
-									},
-									{ status: response.status },
-								)
-							}
-							return response
+						interceptFetch: (next, request) => {
+							requests.push(`${request.method} ${new URL(request.url).pathname}`)
+							return next(request)
 						},
 					})
-					expect(interceptedRun).toBe(true)
 					expect(polled.exitCode, polled.stderr).toBe(0)
 					const polledOutput = JSON.parse(polled.stdout) as RunOutput
 					expect(polledOutput.status).toBe("idle")
 					expect(polledOutput.text).toBe("Echo: hello via poll")
 					expect(polledOutput.stop_reason).toBe("end_turn")
+					expect(requests).toContain(`POST /v1/sessions/${polledOutput.session_id}/events`)
+					expect(requests).toContain(`GET /v1/sessions/${polledOutput.session_id}/events`)
+					expect(requests.some((entry) => entry.endsWith("/runs"))).toBe(false)
 
 					// Verify --format json in a terminal, --format raw, and --transform text -r.
 					const jsonInTty = yield* cli.run(
