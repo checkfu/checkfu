@@ -1,6 +1,6 @@
-import type { connectableService } from "../Connection/Catalog.ts"
+import type { connectService } from "../Connection/Catalog.ts"
 
-type Service = NonNullable<ReturnType<typeof connectableService>>
+type Service = NonNullable<ReturnType<typeof connectService>>
 
 export const CONNECT_PAGE_STYLE =
 	"body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem}label{display:block;margin:1rem 0}input,select,button{display:block;width:100%;box-sizing:border-box;font:inherit;padding:.5rem;margin-top:.25rem}small{color:#555}.error{color:#b00020}"
@@ -45,7 +45,7 @@ const options = (
 		.join("")
 
 const signInForm = (service: Service) =>
-	`<form method="post"><input type="hidden" name="service" value="${escapeHtml(service.id)}"><input type="hidden" name="intent" value="sign_in"><button>Sign in with ${escapeHtml(service.name)}</button></form><p>Or connect with a key.</p>`
+	`<form method="post"><input type="hidden" name="service" value="${escapeHtml(service.id)}"><input type="hidden" name="intent" value="sign_in"><button>Sign in with ${escapeHtml(service.name)}</button></form>`
 
 export const formPage = (
 	service: Service,
@@ -64,6 +64,13 @@ export const formPage = (
 			item.help,
 		)
 	})
+	const heading = [
+		error === undefined ? "" : `<p class="error" role="alert">${escapeHtml(error)}</p>`,
+		signIn ? signInForm(service) : "",
+	]
+	if (service.credentials.length === 0) {
+		return page(`Connect ${service.name}`, heading.join(""))
+	}
 	const single = service.credentials.length === 1 ? service.credentials[0] : undefined
 	const kind =
 		single === undefined
@@ -78,8 +85,8 @@ export const formPage = (
 	return page(
 		`Connect ${service.name}`,
 		[
-			error === undefined ? "" : `<p class="error" role="alert">${escapeHtml(error)}</p>`,
-			signIn ? signInForm(service) : "",
+			...heading,
+			signIn ? "<p>Or connect with a key.</p>" : "",
 			`<form method="post"><input type="hidden" name="service" value="${escapeHtml(service.id)}">`,
 			...settings,
 			kind,

@@ -53,6 +53,7 @@ import * as Struct from "effect/Struct"
 import { CheckfuApi } from "./Api.ts"
 import { connectSigningSecret, mintConnectToken } from "../Connection/ConnectToken.ts"
 import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
+import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
 import { oauthEndpoint, oauthScopes } from "../Connection/OAuthHttp.ts"
 import type { SuppliedOAuthGrant } from "../Connection/SuppliedOAuth.ts"
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
@@ -60,6 +61,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantCredentialRecord, TenantVaultRecord } from "../Tenant/TenantStore.ts"
 import { publishVaultEvent } from "./VaultEvents.ts"
 import { listPage } from "./Listing.ts"
+import { offeredSignIns } from "./OAuthClientsHandlers.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 import {
@@ -518,6 +520,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 		const random = yield* SecureRandom.SecureRandom
 		const credentials = yield* CredentialCreator
 		const connectSecret = yield* connectSigningSecret
+		const clients = yield* OAuthClientRegistry
 
 		const publishEvent = (input: Parameters<typeof publishVaultEvent>[1]) =>
 			publishVaultEvent({ webhookEvents, random }, input)
@@ -922,12 +925,25 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					}
 					const services = payload.services === undefined ? null : [...new Set(payload.services)]
 					if (services !== null) {
-						const { connectableService } = yield* Effect.promise(
+						const { connectService } = yield* Effect.promise(
 							() => import("../Connection/Catalog.ts"),
 						)
-						const refused = services.find((id) => connectableService(id) === null)
+						const unknown = services.find((id) => connectService(id) === null)
+						if (unknown !== undefined) {
+							return yield* reject(
+								400,
+								`Service ${unknown} is not a catalog service an end user can connect.`,
+							)
+						}
+						const keyless = services.filter((id) => connectService(id)?.credentials.length === 0)
+						const signIns =
+							keyless.length === 0 ? null : yield* offeredSignIns(clients, workspaceId, keyless)
+						const refused = keyless.find((id) => signIns?.has(id) !== true)
 						if (refused !== undefined) {
-							return yield* reject(400, `Service ${refused} has no key an end user can connect.`)
+							return yield* reject(
+								400,
+								`Service ${refused} has no key an end user can connect, and the workspace has no OAuth client that can sign them in to it. Register one at /v1/oauth_clients first.`,
+							)
 						}
 					}
 					const request = yield* HttpServerRequest.HttpServerRequest

@@ -169,7 +169,9 @@ export const catalogEntry = (id: string) => {
 	}
 }
 
-export const connectableService = (id: string) => {
+// A curated API as a connect page shows it. `credentials` holds the keys Checkfu can check and is
+// empty for a service an end user can only sign in to.
+export const connectService = (id: string) => {
 	const summary = summaries.get(id)
 	const api = summary?.tier === "curated" ? apiSetup(id) : null
 	if (summary === undefined || api === null) {
@@ -178,15 +180,13 @@ export const connectableService = (id: string) => {
 	const credentials = api.credentials.flatMap(({ id: credential, label }) =>
 		catalogCredentialCheckable(id, credential) ? [{ id: credential, label }] : [],
 	)
-	return credentials.length === 0
-		? null
-		: { id, name: summary.name, settings: api.settings.map(setting), credentials }
+	return { id, name: summary.name, settings: api.settings.map(setting), credentials }
 }
 
-let connectable: ReadonlyArray<NonNullable<ReturnType<typeof connectableService>>> | undefined
+let services: ReadonlyArray<NonNullable<ReturnType<typeof connectService>>> | undefined
 
-export const connectableServices = () =>
-	(connectable ??= curated.flatMap(({ id }) => connectableService(id) ?? []))
+export const connectServices = () =>
+	(services ??= curated.flatMap(({ id }) => connectService(id) ?? []))
 
 const displayName = (name: string, account: string | null) => {
 	if (account === null) {

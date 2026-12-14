@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import github from "@checkfu/integrations/services/github"
 import gitlab from "@checkfu/integrations/services/gitlab"
+import ringcentral from "@checkfu/integrations/services/ringcentral"
 import { fakeService } from "@checkfu/integrations/testing"
 import { VaultId } from "@checkfu/domain/Vault"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -44,8 +45,9 @@ const world = async <A, E>(
 		grantOf: ReturnType<typeof makeVaultsTestLayer>["grantOf"],
 	) => Effect.Effect<A, E>,
 	definition: Parameters<typeof fakeService>[0] = github,
+	credential = "app",
 ) => {
-	const vendor = fakeService(definition, { credentials: {}, oauth: { app: CLIENT } })
+	const vendor = fakeService(definition, { credentials: {}, oauth: { [credential]: CLIENT } })
 	const sent: Array<Request> = []
 	const store = makeOAuthClientTestStore()
 	const transcript: Array<string> = []
@@ -119,13 +121,17 @@ const setup = (send: Send, services: ReadonlyArray<string>, returnUrl?: string) 
 		return { vault, path: new URL(session.url).pathname }
 	})
 
-const registerClient = (send: Send, service = "github", scopes = ["repo", "read:user"]) =>
+const registerClient = (
+	send: Send,
+	service = "github",
+	scopes: ReadonlyArray<string> | null = ["repo", "read:user"],
+) =>
 	Effect.gen(function* () {
 		const response = yield* send("POST", "/v1/oauth_clients", {
 			service,
 			client_id: CLIENT.clientId,
 			client_secret: CLIENT.clientSecret,
-			scopes,
+			...(scopes === null ? {} : { scopes }),
 		})
 		expect(response.status).toBe(201)
 		return yield* json<{ id: string; redirect_uri: string }>(response)
@@ -406,6 +412,82 @@ describe("Connect page OAuth sign-in", () => {
 				expect(yield* credentialsOf(send, vault)).toEqual([])
 			}),
 		)
+	})
+
+	it("offers a service that has no key by its sign-in alone, while the workspace has a client for it", async () => {
+		const { transcript } = await world(
+			(send, vendor) =>
+				Effect.gen(function* () {
+					const vault = (yield* json<{ id: string }>(
+						yield* send("POST", "/v1/vaults", { display_name: "Alice" }),
+					)).id
+					const sessions = `/v1/vaults/${vault}/connect_sessions`
+					const early = yield* send("POST", sessions, { services: ["ringcentral"] })
+					expect(early.status).toBe(400)
+					expect((yield* json<{ error: { message: string } }>(early)).error.message).toContain(
+						"no OAuth client",
+					)
+					const every = new URL(
+						(yield* json<{ url: string }>(yield* send("POST", sessions, {}))).url,
+					).pathname
+					const listed = 'href="?service=ringcentral"'
+					expect((yield* html(send, "GET", every)).body).not.toContain(listed)
+					expect((yield* html(send, "GET", `${every}?service=ringcentral`)).status).toBe(404)
+
+					const client = yield* registerClient(send, "ringcentral", null)
+					expect((yield* html(send, "GET", every)).body).toContain(listed)
+					const link = yield* send("POST", sessions, { services: ["ringcentral"] })
+					expect(link.status).toBe(201)
+					const path = new URL((yield* json<{ url: string }>(link)).url).pathname
+					const shown = yield* html(send, "GET", path)
+					expect(shown.status).toBe(200)
+					expect(shown.body).toContain(
+						"<button>Sign in with RingCentral RingEX</button></form></body>",
+					)
+					expect(shown.body).not.toContain('name="token"')
+					expect(shown.formAction).toBe("https://platform.ringcentral.com")
+					const keyed = yield* html(send, "POST", path, {
+						service: "ringcentral",
+						credential: "ringex_oauth",
+						token: "not-a-key-this-service-takes",
+					})
+					expect(keyed.status).toBe(400)
+					expect(keyed.body).not.toContain('name="token"')
+
+					const authorization = yield* signIn(send, path, "ringcentral")
+					expect(authorization.searchParams.get("redirect_uri")).toBe(client.redirect_uri)
+					const callback = new URL(
+						vendor.authorize("ringex_oauth", authorization.searchParams).redirectUrl ?? "",
+					)
+					const done = yield* html(send, "GET", `${callback.pathname}${callback.search}`)
+					expect(done.status).toBe(200)
+					expect(done.body).toContain("RingCentral RingEX is connected.")
+					expect(yield* credentialsOf(send, vault)).toMatchObject([
+						{
+							display_name: "RingCentral RingEX",
+							auth: {
+								type: "api_oauth",
+								scope: { match: "prefix", targets: ["https://platform.ringcentral.com/"] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								refresh: {
+									token_endpoint: "https://platform.ringcentral.com/restapi/oauth/token",
+									client_id: CLIENT.clientId,
+									token_endpoint_auth: "client_secret_basic",
+								},
+							},
+						},
+					])
+
+					expect((yield* send("DELETE", `/v1/oauth_clients/${client.id}`)).status).toBe(200)
+					expect((yield* html(send, "GET", path)).status).toBe(404)
+					expect((yield* html(send, "GET", every)).body).not.toContain(listed)
+				}),
+			ringcentral,
+			"ringex_oauth",
+		)
+		const text = transcript.join("\n")
+		expect(text).not.toContain(CLIENT.clientSecret)
+		expect(text).not.toContain("access_fixture_1")
 	})
 
 	it("refuses an expired link, a service outside the link, and a service without an OAuth client", async () => {
