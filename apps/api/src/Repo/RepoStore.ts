@@ -40,6 +40,8 @@ export const MAX_R2_OUTBOX_BATCH = 500
 export const DEFAULT_GREP_MAX_R2_FETCHES = 24
 /** Default cap on total bytes scanned during a single `grepRef` call (4 MiB). */
 export const DEFAULT_GREP_MAX_SCAN_BYTES = 4 * 1024 * 1024
+/** How far back in a ref's history `restoreCommit` looks for its target. */
+const MAX_RESTORE_HISTORY = 10_000
 /** Default maximum matching lines returned by `grepRef`. */
 export const DEFAULT_GREP_MAX_MATCHES = 200
 
@@ -1637,23 +1639,33 @@ export const makeRepoStore = (
 		return diffs
 	}
 
+	/**
+	 * Commits the tree of an earlier commit of a ref as the ref's new head, so the history keeps
+	 * what the restore replaced. Null when the commit is not within the ref's last
+	 * `MAX_RESTORE_HISTORY` commits.
+	 */
 	const restoreCommit = (input: {
 		readonly refName: string
 		readonly targetCommitId: string
 		readonly author: string
-	}) =>
+	}): Promise<CommitRecord | null> =>
 		withSharedLock(async () => {
-			const target = getCommit(input.targetCommitId)
-			if (target === null) {
-				throw new Error(`Cannot restore unknown commit ${input.targetCommitId}`)
+			const history = listCommitHistory(input.refName, MAX_RESTORE_HISTORY)
+			const target = history.find((commit) => commit.commitId === input.targetCommitId)
+			if (target === undefined) {
+				return null
 			}
-			return commitRefUnlocked({
+			if (history[0] === target) {
+				return target
+			}
+			const restored = await commitRefUnlocked({
 				refName: input.refName,
 				treeId: target.treeId,
 				author: input.author,
 				message: `restore ${input.targetCommitId.slice(0, 12)}`,
 				metadata: { restored_from: input.targetCommitId },
 			})
+			return restored.commit
 		})
 
 	/**

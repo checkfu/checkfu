@@ -73,12 +73,14 @@ import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import { buildLayer, layerBuildKey, layerStoreOf, provisionFromLayer } from "./EnvironmentLayers.ts"
 import { storeInParts } from "./PartUpload.ts"
 import { AGENT_COMMIT, makeWorkspaceMachine } from "./WorkspaceMachine.ts"
+import { restoreWorkspace } from "./WorkspaceRestore.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
 import type {
 	RepositoryMount,
 	WorkspaceEnvironment,
 	WorkspacePreparation,
+	WorkspaceRestore,
 } from "./WorkspaceShapes.ts"
 import {
 	decodePersistedMountState,
@@ -330,6 +332,7 @@ export interface SessionWorkspaceShape {
 		taskId: number,
 	) => Effect.Effect<WorkspaceToolResult>
 	readonly stopTask: (token: TurnToken, taskId: WorkspaceTaskId) => Effect.Effect<void>
+	readonly restore: (commitId: string, turn: number) => Effect.Effect<WorkspaceRestore>
 	readonly listOutputs: (turn: number) => Effect.Effect<OutputsListing | null>
 	readonly readOutputs: (
 		turn: number,
@@ -1191,28 +1194,25 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const retrySleep = Effect.suspend(() =>
 					sleepAfter(Duration.millis(machine.sleepRetryMs(machineSize().idleMs))),
 				)
+				const sleepNow = async (): Promise<boolean> => {
+					await syncActiveMemoryMounts(readPersistedMountState(storage.kv).snapshot).catch(
+						(error: unknown) => {
+							void runPromise(
+								Effect.logWarning("Memory mount sync failed before sleep", sessionId, error),
+							)
+						},
+					)
+					const slept = await machine.sleep()
+					if (slept) {
+						clearPersistedMountState(storage.kv)
+					}
+					return slept
+				}
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
 					Effect.suspend(() =>
 						machine.busy()
 							? stayAwake
-							: Effect.promise(async () => {
-									await syncActiveMemoryMounts(readPersistedMountState(storage.kv).snapshot).catch(
-										(error: unknown) => {
-											void runPromise(
-												Effect.logWarning(
-													"Memory mount sync failed before sleep",
-													sessionId,
-													error,
-												),
-											)
-										},
-									)
-									const slept = await machine.sleep()
-									if (slept) {
-										clearPersistedMountState(storage.kv)
-									}
-									return slept
-								}).pipe(
+							: Effect.promise(sleepNow).pipe(
 									Effect.flatMap((slept) =>
 										slept ? Effect.logInfo("Machine asleep", sessionId) : Effect.void,
 									),
@@ -1294,6 +1294,28 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								})
 							}
 						}),
+					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
+						Effect.promise((signal) =>
+							restoreWorkspace({
+								saves: async () => storage.kv.get(DISCARDED) !== true && (await bindStorage()),
+								busy: machine.busy,
+								sleep: sleepNow,
+								restore: async () => {
+									const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
+									return scope === null
+										? null
+										: runObject(
+												repoStubs(scope.lineageId).restoreCommit({
+													refName: scope.refName,
+													targetCommitId: commitId,
+													author: "restore",
+												}),
+											)
+								},
+								adopt: (restored) => storage.kv.put(AGENT_COMMIT, restored),
+								record: () => recordCommit(turn, signal),
+							}),
+						),
 					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>
 						Effect.promise(async (interrupted) => {
 							if (storage.kv.get(DISCARDED) === true) {

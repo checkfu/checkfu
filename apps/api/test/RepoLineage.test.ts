@@ -343,11 +343,38 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 
 			// Restore back to c1
 			clock += 10
-			await store.restoreCommit({
+			const restoredCommit = await store.restoreCommit({
 				refName: "refs/heads/main",
 				targetCommitId: c1.commit.commitId,
 				author: "agent",
 			})
+			expect(restoredCommit).toMatchObject({
+				parentId: c2.commit.commitId,
+				treeId: c1.commit.treeId,
+			})
+			expect(store.getRef("refs/heads/main")?.commitId).toBe(restoredCommit?.commitId)
+			// Restoring to the head changes nothing, and a commit outside the ref's history is refused.
+			expect(
+				await store.restoreCommit({
+					refName: "refs/heads/main",
+					targetCommitId: restoredCommit?.commitId ?? "",
+					author: "agent",
+				}),
+			).toEqual(restoredCommit)
+			const elsewhere = await store.applyFileChanges({
+				refName: "refs/heads/other",
+				author: "agent",
+				message: "another ref",
+				writes: [{ path: "x.txt", bytes: new TextEncoder().encode("x\n") }],
+			})
+			expect(
+				await store.restoreCommit({
+					refName: "refs/heads/main",
+					targetCommitId: elsewhere.commit.commitId,
+					author: "agent",
+				}),
+			).toBeNull()
+			expect(store.getRef("refs/heads/main")?.commitId).toBe(restoredCommit?.commitId)
 			const restored = await store.readFileAtRef("refs/heads/main", "src/app.ts")
 			expect(new TextDecoder().decode(restored!.bytes)).toBe("export const needle = 1\n")
 

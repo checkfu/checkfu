@@ -129,6 +129,11 @@ export type RepoLineageShape = {
 	readonly applyFileChanges: (
 		input: ApplyFileChangesInput,
 	) => Effect.Effect<{ readonly commit: CommitRecord; readonly durationMs: number }>
+	readonly restoreCommit: (input: {
+		readonly refName: string
+		readonly targetCommitId: string
+		readonly author: string
+	}) => Effect.Effect<CommitRecord | null>
 	readonly diffCommits: (
 		fromCommitId: string | null,
 		toCommitId: string,
@@ -348,6 +353,7 @@ export const makeRepoLineageController = (options: {
 					}
 				}),
 			),
+		restoreCommit: (input) => Effect.promise(() => store().restoreCommit(input)),
 		diffCommits: (fromCommitId, toCommitId) =>
 			Effect.sync(() => store().diffCommits(fromCommitId, toCommitId)),
 		grepRef: (input) => Effect.promise(() => store().grepRef(input)),

@@ -615,6 +615,9 @@ assert.deepEqual(
 await assert.rejects(
 	run(["sessions:workspace", "read-file", ...sessionId, "--path", "/workspace/missing.txt"]),
 )
+await assert.rejects(
+	run(["sessions:workspace", "restore", ...sessionId], { commit_id: "0".repeat(64) }),
+)
 await run(["sessions", "delete", "--session-id", forkedSession.id])
 await run(["sessions", "archive", ...sessionId])
 const events = (await run(["sessions:events", "list", ...sessionId, "--limit", "100"])).data

@@ -24,7 +24,12 @@ import { OAuthClientCalls } from "../Connection/OAuthClientRegistry.ts"
 import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
 import { OpenApiImportOptions, OpenApiImportOutcome } from "@checkfu/pi/openapi"
-import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
+import {
+	RepositoryMount,
+	TurnToken,
+	WorkspacePreparation,
+	WorkspaceRestore,
+} from "../Workspace/WorkspaceShapes.ts"
 import { CloudflareDecisionCalls } from "../Judgment/CloudflareDecisionGateway.ts"
 import { Heartbeat, ResultReceipt, WorkItem, WorkResult } from "../SelfHosted/WorkQueue.ts"
 
@@ -122,6 +127,10 @@ export const SessionHostCalls = {
 	},
 	interruptWorkspace: { args: Schema.Tuple([Schema.String, TurnToken]), result: Schema.Void },
 	checkpointWorkspace: { args: Schema.Tuple([Schema.String, TurnToken]), result: Schema.Void },
+	restoreWorkspace: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int]),
+		result: WorkspaceRestore,
+	},
 	discardWorkspace: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
 	putSecret: {
 		args: PutSecretCall,

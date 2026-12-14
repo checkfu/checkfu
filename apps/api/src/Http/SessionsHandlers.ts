@@ -3271,6 +3271,41 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					listWorkspaceCommits(saved, query),
 				).pipe(handled),
 			)
+			.handle("restoreWorkspace", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const session = yield* existing(params.session_id)
+					if (session.status === "running") {
+						return yield* reject(
+							409,
+							`Session ${params.session_id} has a run going. Restore its workspace once the run stops.`,
+						)
+					}
+					const outcome = Option.isNone(workspaces)
+						? { status: "unknown_commit" as const }
+						: yield* workspaces.value.restoreWorkspace(
+								params.session_id,
+								payload.commit_id,
+								session.turn,
+							)
+					if (outcome.status !== "restored") {
+						return yield* outcome.status === "busy"
+							? reject(
+									409,
+									`The machine of session ${params.session_id} is running a command. Restore its workspace once the command ends.`,
+								)
+							: reject(
+									404,
+									`Commit ${payload.commit_id} is not in the workspace history of session ${params.session_id}.`,
+								)
+					}
+					return {
+						type: "session_workspace_commit" as const,
+						id: outcome.commit.id,
+						message: outcome.commit.message,
+						created_at: DateTime.makeUnsafe(outcome.commit.created_at),
+					}
+				}).pipe(handled),
+			)
 			.handle("fork", ({ params, payload, headers }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace

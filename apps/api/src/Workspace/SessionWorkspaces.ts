@@ -3,7 +3,12 @@ import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 import type { HarnessCallFailed } from "../HarnessCall.ts"
 import type { OutputBytes, OutputRead, OutputsListing } from "./SessionOutputs.ts"
-import type { RepositoryMount, TurnToken, WorkspacePreparation } from "./WorkspaceShapes.ts"
+import type {
+	RepositoryMount,
+	TurnToken,
+	WorkspacePreparation,
+	WorkspaceRestore,
+} from "./WorkspaceShapes.ts"
 
 export interface SessionWorkspacesService {
 	readonly prepareWorkspace: (
@@ -27,6 +32,12 @@ export interface SessionWorkspacesService {
 		sessionId: string,
 		token: TurnToken,
 	) => Effect.Effect<void, HarnessCallFailed>
+	/** Puts the saved workspace back to an earlier commit, recorded against `turn`. */
+	readonly restoreWorkspace: (
+		sessionId: string,
+		commitId: string,
+		turn: number,
+	) => Effect.Effect<WorkspaceRestore, HarnessCallFailed>
 	readonly listOutputs: (
 		sessionId: string,
 		turn: number,

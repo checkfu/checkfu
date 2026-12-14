@@ -43,3 +43,13 @@ export const WorkspacePreparation = Schema.Union([
 	Schema.Struct({ ok: Schema.Literal(false), credentials_unavailable: Schema.Literal(true) }),
 ])
 export type WorkspacePreparation = typeof WorkspacePreparation.Type
+
+/** What a request to put a session's workspace back to an earlier commit came to. */
+export const WorkspaceRestore = Schema.Union([
+	Schema.Struct({
+		status: Schema.Literal("restored"),
+		commit: Schema.Struct({ id: Schema.String, message: Schema.String, created_at: Schema.Finite }),
+	}),
+	Schema.Struct({ status: Schema.Literals(["busy", "unknown_commit"]) }),
+])
+export type WorkspaceRestore = typeof WorkspaceRestore.Type

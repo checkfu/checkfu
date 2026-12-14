@@ -76,6 +76,7 @@ const makeRepoClientLayer = <E, R>(
 					entriesOfRef: (refName) => call((s) => s.entriesOfRef(refName)),
 					readFileAtRef: (refName, path) => call((s) => s.readFileAtRef(refName, path)),
 					applyFileChanges: (input) => call((s) => s.applyFileChanges(input)),
+					restoreCommit: (input) => call((s) => s.restoreCommit(input)),
 					diffCommits: (fromCommitId, toCommitId) =>
 						call((s) => s.diffCommits(fromCommitId, toCommitId)),
 					grepRef: (input) => call((s) => s.grepRef(input)),
@@ -142,6 +143,7 @@ export const makeRepoClientFromStores = (
 			entriesOfRef: (refName) => Effect.sync(() => s().entriesOfRef(refName)),
 			readFileAtRef: (refName, path) => Effect.promise(() => s().readFileAtRef(refName, path)),
 			applyFileChanges: (input) => Effect.promise(() => s().applyFileChanges(input)),
+			restoreCommit: (input) => Effect.promise(() => s().restoreCommit(input)),
 			diffCommits: (fromCommitId, toCommitId) =>
 				Effect.sync(() => s().diffCommits(fromCommitId, toCommitId)),
 			grepRef: (input) => Effect.promise(() => s().grepRef(input)),

@@ -9866,6 +9866,51 @@ const sessionsWorkspaceReadFileCommand = CommandMake(
 	),
 )
 
+const sessionsWorkspaceRestoreCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:workspace restore",
+	apiGroup: "sessions",
+	apiEndpoint: "restoreWorkspace",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "commitId",
+			flagName: "commit-id",
+			wireName: "commit_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsWorkspaceRestoreCommand = CommandMake(
+	"restore",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		commitId: FlagString("commit-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("A commit of this session's workspace to put its files back to"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsWorkspaceRestoreCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Put the session's saved files back to an earlier commit of its workspace. The session's machine is put to sleep first, which saves its current files, and the restore is saved as a new commit on top of them, so it can itself be undone; the response is that commit. The next run starts from the restored files. Dependency directories such as node_modules are kept as they were. A session with a run going answers 409, and a commit that is not in the session's workspace history answers 404. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const sessionsWorkspaceSearchCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:workspace search",
 	apiGroup: "sessions",
@@ -12303,11 +12348,12 @@ export const buildGeneratedResourceCommands = <
 			]),
 		),
 		CommandMake("sessions:workspace").pipe(
-			CommandWithDescription("Read the files a session saved in its workspace"),
+			CommandWithDescription("Read and restore the files a session saved in its workspace"),
 			CommandWithSubcommands([
 				sessionsWorkspaceListCommitsCommand,
 				sessionsWorkspaceListFilesCommand,
 				sessionsWorkspaceReadFileCommand,
+				sessionsWorkspaceRestoreCommand,
 				sessionsWorkspaceSearchCommand,
 				...(extras?.["sessions:workspace"] ?? ([] as const)),
 			]),

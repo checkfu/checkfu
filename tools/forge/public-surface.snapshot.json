@@ -13546,6 +13546,72 @@
 					}
 				}
 			},
+			"POST /v1/sessions/{session_id}/workspace/restore": {
+				"operationId": "sessions.restoreWorkspace",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["commit_id"],
+					"requiredFields": ["commit_id"],
+					"schemaHash": "ca87bbfe549121f24015d6bc938b83fd4bf18810096e8ee5cc83e258cf1e2640"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "3f66e9fa5463f72f531773b789bdd7314ae392a8080b173d34bce3efcbfbd631"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/vaults": {
 				"operationId": "vaults.create",
 				"parameters": [
@@ -16853,6 +16919,7 @@
 					"SessionWorkspaceListCommitsParams",
 					"SessionWorkspaceListFilesParams",
 					"SessionWorkspaceReadFileParams",
+					"SessionWorkspaceRestoreParams",
 					"SessionWorkspaceSearchParams",
 					"StreamSessionEventsParams",
 					"TaggedErrorArgs",
@@ -17041,6 +17108,7 @@
 					"RequestValidation",
 					"RESERVED_TOOL_NAMES",
 					"RestoreAutomationDraftBody",
+					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
 					"RunnerAuthentication",
 					"RunnerCredential",
@@ -17222,6 +17290,7 @@
 					"RegisterInboundSubscriptionBody",
 					"RequestId",
 					"RestoreAutomationDraftBody",
+					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
 					"RunnerKeyCreated",
 					"SaveAutomationDraftBody",
@@ -17419,6 +17488,7 @@
 					"RequestValidation",
 					"RESERVED_TOOL_NAMES",
 					"RestoreAutomationDraftBody",
+					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
 					"RunnerAuthentication",
 					"RunnerCredential",
@@ -17600,6 +17670,7 @@
 					"RegisterInboundSubscriptionBody",
 					"RequestId",
 					"RestoreAutomationDraftBody",
+					"RestoreSessionWorkspaceBody",
 					"RewrapCustodyBody",
 					"RunnerKeyCreated",
 					"SaveAutomationDraftBody",
@@ -18617,6 +18688,7 @@
 					"SessionWorkspaceListCommitsParams",
 					"SessionWorkspaceListFilesParams",
 					"SessionWorkspaceReadFileParams",
+					"SessionWorkspaceRestoreParams",
 					"SessionWorkspaceSearchParams",
 					"SkillMount",
 					"StopReason",
@@ -18909,6 +18981,7 @@
 					"sessionsWorkspaceListCommits",
 					"sessionsWorkspaceListFiles",
 					"sessionsWorkspaceReadFile",
+					"sessionsWorkspaceRestore",
 					"sessionsWorkspaceSearch",
 					"usageList",
 					"usageSeries",
@@ -20687,6 +20760,11 @@
 			"sessions.workspace.readFile": {
 				"httpMethod": "GET",
 				"path": "/v1/sessions/{session_id}/workspace/files/content",
+				"kind": "unary"
+			},
+			"sessions.workspace.restore": {
+				"httpMethod": "POST",
+				"path": "/v1/sessions/{session_id}/workspace/restore",
 				"kind": "unary"
 			},
 			"sessions.workspace.search": {
@@ -25645,6 +25723,24 @@
 				}
 			]
 		},
+		"checkfu sessions:workspace restore": {
+			"command": "checkfu sessions:workspace restore",
+			"args": [],
+			"flags": [
+				{
+					"name": "commit-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu sessions:workspace search": {
 			"command": "checkfu sessions:workspace search",
 			"args": [],
@@ -27463,6 +27559,13 @@
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false
+			},
+			"sessions_restoreWorkspace": {
+				"method": "POST",
+				"path": "/v1/sessions/{session_id}/workspace/restore",
+				"readOnly": false,
+				"idempotent": false,
+				"destructive": true
 			},
 			"sessions_searchWorkspace": {
 				"method": "GET",

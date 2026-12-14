@@ -1635,6 +1635,15 @@ export const SessionWorkspaceCommit = Schema.Struct({
 /** Decoded response type for a saved commit of a session's workspace. */
 export type SessionWorkspaceCommit = typeof SessionWorkspaceCommit.Type
 
+/** Request body schema for restoring a session's workspace to an earlier commit. */
+export const RestoreSessionWorkspaceBody = Schema.Struct({
+	commit_id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+		description: "A commit of this session's workspace to put its files back to",
+	}),
+})
+/** Decoded request body type for restoring a session's workspace. */
+export type RestoreSessionWorkspaceBody = typeof RestoreSessionWorkspaceBody.Type
+
 /** Request body schema for forking a session at an optional sequence number. */
 export const ForkSessionBody = Schema.Struct({
 	at_seq: Schema.optionalKey(
@@ -6228,7 +6237,7 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "listWorkspaceFiles" },
 				"x-checkfu-mcp": { name: "sessions_listWorkspaceFiles" },
 				"x-checkfu-cli": {
-					groupDescription: "Read the files a session saved in its workspace",
+					groupDescription: "Read and restore the files a session saved in its workspace",
 					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
 				},
 			}),
@@ -6314,6 +6323,24 @@ const Sessions = HttpApiGroup.make("sessions")
 					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
 				},
 			}),
+		HttpApiEndpoint.post("restoreWorkspace", "/v1/sessions/:session_id/workspace/restore", {
+			params: sessionParams,
+			payload: RestoreSessionWorkspaceBody,
+			success: SessionWorkspaceCommit,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Restore a session's workspace")
+			.annotate(
+				OpenApi.Description,
+				"Put the session's saved files back to an earlier commit of its workspace. The session's machine is put to sleep first, which saves its current files, and the restore is saved as a new commit on top of them, so it can itself be undone; the response is that commit. The next run starts from the restored files. Dependency directories such as node_modules are kept as they were. A session with a run going answers 409, and a commit that is not in the session's workspace history answers 404.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.workspace",
+				"x-forge-method-name": "restore",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "restoreWorkspace" },
+				"x-checkfu-mcp": { name: "sessions_restoreWorkspace", destructive: true },
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.post("fork", "/v1/sessions/:session_id/fork", {
