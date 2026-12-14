@@ -1,0 +1,51 @@
+---
+title: "Workspaces"
+description: "Keep each team's or customer's Agents, Sessions and spend apart in one deployment."
+---
+
+A workspace holds its own Agents, Environments, Sessions, Vaults, Memory Stores, Files, Artifacts, Automations, Webhooks, budgets, usage and audit log. Resources in one workspace cannot see or use another's. Every deployment has a default workspace, `ws_default`, which cannot be archived or deleted.
+
+## Choose the workspace of a request
+
+Send the workspace ID in the `X-Checkfu-Workspace` header. Without it, a request runs in `ws_default`. The SDK sends `workspace` from its options, or `CHECKFU_WORKSPACE`.
+
+<CodeGroup>
+
+```ts TypeScript
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu({ workspace: "ws_123" })
+const agents = await client.agents.list()
+```
+
+```sh curl
+curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/agents" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "X-Checkfu-Workspace: ws_123"
+```
+
+</CodeGroup>
+
+To keep a caller inside one workspace, give it an [API key pinned to that workspace](/concepts/api-keys#pin-a-key-to-a-workspace).
+
+## Create and list workspaces
+
+`POST /v1/workspaces` takes a `name`, an optional `description` and `metadata`. `GET /v1/workspaces` lists them newest first and filters by `name`, a case-insensitive substring. Archived workspaces are left out unless you pass `include_archived=true`.
+
+```sh
+curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/workspaces" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: create-acme-workspace" \
+  -d '{"name": "Acme", "metadata": {"customer_id": "cus_42"}}'
+```
+
+`POST /v1/workspaces/{workspace_id}` updates `name`, `description` and `metadata`. `metadata` is a patch: a key set to `null` is removed.
+
+## Archive, restore and delete
+
+`POST /v1/workspaces/{workspace_id}/archive` makes a workspace read-only: writes in it return `409` until `POST /v1/workspaces/{workspace_id}/restore`. `DELETE /v1/workspaces/{workspace_id}` removes a workspace and everything in it for good; see [Delete a workspace](/self-hosting/configuration#delete-a-workspace).
+
+## Limits and pausing
+
+Each workspace has a request rate and a cap on Sessions running a turn at once, and can be paused so it starts no new work. Only the root key can change them. See [Workspace limits](/self-hosting/configuration#workspace-limits) and [Pause a workspace](/self-hosting/configuration#pause-a-workspace). To cap model spend in a workspace, add a [budget](/concepts/budgets).

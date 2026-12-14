@@ -3,7 +3,7 @@ title: "API keys"
 description: "Give each app its own key, and rotate or revoke it without touching the others."
 ---
 
-Every deployment has one root key, `CHECKFU_API_KEY`. Named API keys are extra keys you create for each app, script or CI job that calls Checkfu. A named key can call every route the root key can, except the `/v1/api_keys` routes: only the root key can create, list or archive keys. A named key that calls them gets `403 permission_error`.
+Every deployment has one root key, `CHECKFU_API_KEY`. Named API keys are extra keys you create for each app, script or CI job that calls Checkfu. A named key can call every route the root key can, except the `/v1/api_keys` routes, changes to a workspace's `limits` or `admission`, and `/v1/custody/rewrap`: only the root key can call them. A named key that does gets `403 permission_error`. A named key can also be [pinned to one workspace](#pin-a-key-to-a-workspace).
 
 Send a named key the same way as the root key, as `Authorization: Bearer <key>` or `x-api-key: <key>`.
 
@@ -36,6 +36,19 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys" \
 </CodeGroup>
 
 The response holds the key in `secret`. Later reads of the key (`GET /v1/api_keys/{api_key_id}` and `GET /v1/api_keys`) return its `name`, `status`, `created_at` and a short `hint`, the key's first characters, so you can tell keys apart without exposing them.
+
+## Pin a key to a workspace
+
+Pass `workspace_id` when you create a key to limit it to one [workspace](/concepts/workspaces). Its requests run in that workspace without an `X-Checkfu-Workspace` header. A request that names another workspace, in the header or in a `/v1/workspaces/{workspace_id}` path, gets `403`, and so does creating a workspace. Without `workspace_id`, a named key can reach every workspace.
+
+```sh
+curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "acme-backend", "workspace_id": "ws_123"}'
+```
+
+The key reports its `workspace_id`, `null` for a key that is not pinned. `GET /v1/api_keys?workspace_id=ws_123` lists the keys pinned to one workspace.
 
 ## Archive a key
 
