@@ -136,6 +136,9 @@ const WEB_TOOLS = new Set([
 ])
 const CHECKFU_TOOLS = new Set([
 	"save_artifact",
+	"workspace_history",
+	"workspace_diff",
+	"workspace_restore",
 	"send_channel_message",
 	"request_connection",
 	"codemode",

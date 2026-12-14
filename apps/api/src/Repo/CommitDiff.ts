@@ -2,9 +2,9 @@ import { MAX_SESSION_RUN_DIFF_FILES, MAX_SESSION_RUN_PATCH_BYTES } from "@checkf
 import type { SessionRunDiffResource } from "@checkfu/sdk/Api"
 import { FILE_HEADERS_ONLY, createTwoFilesPatch } from "diff"
 import * as Effect from "effect/Effect"
-import type { RepoStub } from "../Repo/RepoClient.ts"
-import { isSymlinkMode } from "../Repo/RepoStore.ts"
-import type { DiffEntry } from "../Repo/RepoStore.ts"
+import type { RepoStub } from "./RepoClient.ts"
+import { isSymlinkMode } from "./RepoStore.ts"
+import type { DiffEntry } from "./RepoStore.ts"
 
 const MAX_COMPARED_FILE_BYTES = 256 * 1024
 // A comparison's cost grows with the square of its edits, so a file changed more than this is listed without a patch.
@@ -55,9 +55,10 @@ const machinePath = (treePath: string): string => `/${treePath}`
 
 /** The files changed between two commits of a lineage, and a unified diff of the text ones. */
 export const diffOfCommits = (
-	repo: RepoStub,
+	repo: Pick<RepoStub, "diffCommits" | "getBlob">,
 	fromCommitId: string | null,
 	toCommitId: string | null,
+	maxPatchBytes: number = MAX_SESSION_RUN_PATCH_BYTES,
 ): Effect.Effect<
 	Pick<SessionRunDiffResource, "files" | "file_count" | "patch" | "patch_truncated">
 > =>
@@ -78,7 +79,7 @@ export const diffOfCommits = (
 			if (!comparable(entry)) {
 				continue
 			}
-			if (patchBytes >= MAX_SESSION_RUN_PATCH_BYTES || compared >= MAX_COMPARED_FILES) {
+			if (patchBytes >= maxPatchBytes || compared >= MAX_COMPARED_FILES) {
 				truncated = true
 				break
 			}
@@ -101,7 +102,7 @@ export const diffOfCommits = (
 							entry.status === "added",
 						)
 			const bytes = filePatch === undefined ? 0 : encoder.encode(filePatch).byteLength
-			if (filePatch === undefined || patchBytes + bytes > MAX_SESSION_RUN_PATCH_BYTES) {
+			if (filePatch === undefined || patchBytes + bytes > maxPatchBytes) {
 				truncated = true
 				continue
 			}

@@ -130,13 +130,13 @@ import {
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
 import type { AgentToolInput } from "@checkfu/sdk/Api"
 import { RepoClient } from "../Repo/RepoClient.ts"
-import { diffOfCommits } from "./SessionRunDiff.ts"
 import {
 	listWorkspaceCommits,
 	listWorkspaceFiles,
 	readWorkspaceFile,
 	searchWorkspace,
 } from "./SessionWorkspaceFiles.ts"
+import { diffOfCommits } from "../Repo/CommitDiff.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import {
 	declaredMcpServers,

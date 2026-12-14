@@ -46,7 +46,14 @@ describe("workspace tool parameters", () => {
 			.filter((tool) => tool.parallel === true)
 			.map((tool) => tool.name)
 			.toSorted()
-		expect(parallelNames).toEqual(["find", "grep", "ls", "read"])
+		expect(parallelNames).toEqual([
+			"find",
+			"grep",
+			"ls",
+			"read",
+			"workspace_diff",
+			"workspace_history",
+		])
 	})
 })
 
