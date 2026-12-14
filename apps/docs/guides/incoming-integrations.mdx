@@ -409,6 +409,20 @@ Either way, the turn then carries on and its reply is sent to the conversation. 
 
 A conversation's Session belongs to the agent and environment it was opened with. After either changes, each conversation's next message opens a new Session with the new ones. Sessions already open are left as they are, and conversations and sender identities stay on the channel.
 
+## See what happened to a delivery
+
+`GET /v1/inbound_channels/{channel_id}/events`, or `checkfu inbound-channels list-events --channel-id <id>`, lists what happened to the channel's verified deliveries, newest first. Page with `page` and `limit` as on the other lists.
+
+| `outcome`      | Meaning                                                                   |
+| :------------- | :------------------------------------------------------------------------ |
+| `received`     | A verified message was queued for the agent.                              |
+| `deduplicated` | The vendor delivered a message the channel already had.                   |
+| `ignored`      | A verified message the channel does not take. `reason` says why.          |
+| `replied`      | The agent's reply was sent. `session_id` names the Session that wrote it. |
+| `failed`       | A message was dropped or its reply could not be sent. `reason` says why.  |
+
+An ignored message has the reason `sender_not_admitted`, when `senders` does not admit whoever wrote it, or `not_covered`, when it came from a conversation the binding does not cover. A failed one has `queue_full`, `reply_refused`, `reply_throttled`, `reply_unavailable`, `reply_unconfirmed`, `credential_unavailable`, `message_expired` or `session_unavailable`. Events carry the conversation and the sender's ID where known, and never message content. A delivery whose signature does not verify is not logged. Events are kept for 14 days, the latest 1,000 for each channel.
+
 ## Register a vendor webhook through a Vault
 
 After creating a supported endpoint, open its receipt and choose **Set up with Vault**. Select a credential that covers the vendor’s registration and removal requests. Checkfu uses its configured public API origin for the callback. The binding’s selected event determines which registration event you can send.
