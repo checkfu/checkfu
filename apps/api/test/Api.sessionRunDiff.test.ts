@@ -110,6 +110,10 @@ describe("Session run diff", () => {
 								{ path: "workspace/notes.txt", bytes: text("one\ntwo\n") },
 								{ path: "workspace/old.txt", bytes: text("gone soon\n") },
 								{ path: "workspace/image.bin", bytes: Uint8Array.of(1, 0, 2) },
+								{
+									path: "workspace/long.txt",
+									bytes: text(Array.from({ length: 3000 }, (_, i) => `line ${i}`).join("\n")),
+								},
 							],
 						}),
 					)
@@ -118,16 +122,28 @@ describe("Session run diff", () => {
 					expect(firstDiff.commit_id).toBe(firstCommit)
 					expect(firstDiff.files).toEqual([
 						{ path: "/workspace/image.bin", status: "added", size: 3, previous_size: null },
+						{ path: "/workspace/long.txt", status: "added", size: 28_889, previous_size: null },
 						{ path: "/workspace/notes.txt", status: "added", size: 8, previous_size: null },
 						{ path: "/workspace/old.txt", status: "added", size: 10, previous_size: null },
 					])
 					expect(firstDiff.patch).toContain("--- /dev/null\n+++ b/workspace/notes.txt\n")
 					expect(firstDiff.patch).not.toContain("image.bin")
+					// A long new file is patched whole, and one rewritten past the comparison bound is only listed.
+					expect(firstDiff.patch).toContain(
+						"+++ b/workspace/long.txt\n@@ -0,0 +1,3000 @@\n+line 0\n",
+					)
+					expect(firstDiff.patch).toContain("+line 2999\n\\ No newline at end of file\n")
 
 					const second = yield* run(apiFetch, session.id)
 					const secondCommit = yield* Effect.promise(() =>
 						save(session.id, 2, {
-							writes: [{ path: "workspace/notes.txt", bytes: text("one\nthree\n") }],
+							writes: [
+								{ path: "workspace/notes.txt", bytes: text("one\nthree\n") },
+								{
+									path: "workspace/long.txt",
+									bytes: text(Array.from({ length: 3000 }, (_, i) => `changed ${i}`).join("\n")),
+								},
+							],
 							deletes: ["workspace/old.txt"],
 						}),
 					)
@@ -136,11 +152,12 @@ describe("Session run diff", () => {
 						base_commit_id: firstCommit,
 						commit_id: secondCommit,
 						files: [
+							{ path: "/workspace/long.txt", status: "modified" },
 							{ path: "/workspace/notes.txt", status: "modified", size: 10, previous_size: 8 },
 							{ path: "/workspace/old.txt", status: "deleted", size: null, previous_size: 10 },
 						],
-						file_count: 2,
-						patch_truncated: false,
+						file_count: 3,
+						patch_truncated: true,
 					})
 					expect(secondDiff.patch).toBe(
 						[
@@ -158,7 +175,7 @@ describe("Session run diff", () => {
 						].join("\n"),
 					)
 					// The first run still reads as it did.
-					expect((yield* diffOf(apiFetch, session.id, first.id)).body.files).toHaveLength(3)
+					expect((yield* diffOf(apiFetch, session.id, first.id)).body.files).toHaveLength(4)
 
 					// A run that saved nothing changed nothing.
 					const third = yield* run(apiFetch, session.id)

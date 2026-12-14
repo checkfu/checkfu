@@ -7,9 +7,10 @@ import { isSymlinkMode } from "../Repo/RepoStore.ts"
 import type { DiffEntry } from "../Repo/RepoStore.ts"
 
 const MAX_COMPARED_FILE_BYTES = 256 * 1024
-const MAX_EDIT_LENGTH = 20_000
+// A comparison's cost grows with the square of its edits, so a file changed more than this is listed without a patch.
+const MAX_EDIT_LENGTH = 500
 // Each compared file costs up to two calls to the lineage.
-const MAX_COMPARED_FILES = 200
+const MAX_COMPARED_FILES = 100
 
 const decoder = new TextDecoder("utf-8", { fatal: true })
 const encoder = new TextEncoder()
@@ -29,6 +30,25 @@ const comparable = (entry: DiffEntry): boolean =>
 	!isSymlinkMode(entry.mode) &&
 	(entry.beforeSize ?? 0) <= MAX_COMPARED_FILE_BYTES &&
 	(entry.afterSize ?? 0) <= MAX_COMPARED_FILE_BYTES
+
+// A file that was added or deleted needs no comparison: every line is on one side.
+const wholeFilePatch = (path: string, text: string, added: boolean): string => {
+	if (text === "") {
+		return ""
+	}
+	const lines = text.split("\n")
+	const ended = lines.at(-1) === ""
+	const body = ended ? lines.slice(0, -1) : lines
+	const sign = added ? "+" : "-"
+	return [
+		added ? "--- /dev/null" : `--- a${path}`,
+		added ? `+++ b${path}` : "+++ /dev/null",
+		added ? `@@ -0,0 +1,${body.length} @@` : `@@ -1,${body.length} +0,0 @@`,
+		...body.map((line) => `${sign}${line}`),
+		...(ended ? [] : [String.raw`\ No newline at end of file`]),
+		"",
+	].join("\n")
+}
 
 /** The path a tree entry has in the session's machine. */
 const machinePath = (treePath: string): string => `/${treePath}`
@@ -69,15 +89,17 @@ export const diffOfCommits = (
 				continue
 			}
 			const path = machinePath(entry.path)
-			const filePatch = createTwoFilesPatch(
-				entry.status === "added" ? "/dev/null" : `a${path}`,
-				entry.status === "deleted" ? "/dev/null" : `b${path}`,
-				before,
-				after,
-				undefined,
-				undefined,
-				{ headerOptions: FILE_HEADERS_ONLY, maxEditLength: MAX_EDIT_LENGTH },
-			)
+			const filePatch =
+				entry.status === "modified"
+					? createTwoFilesPatch(`a${path}`, `b${path}`, before, after, undefined, undefined, {
+							headerOptions: FILE_HEADERS_ONLY,
+							maxEditLength: MAX_EDIT_LENGTH,
+						})
+					: wholeFilePatch(
+							path,
+							entry.status === "added" ? after : before,
+							entry.status === "added",
+						)
 			const bytes = filePatch === undefined ? 0 : encoder.encode(filePatch).byteLength
 			if (filePatch === undefined || patchBytes + bytes > MAX_SESSION_RUN_PATCH_BYTES) {
 				truncated = true
