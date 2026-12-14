@@ -109,6 +109,25 @@ await client.sessions.selectRuntime(session.id, {
 checkfu sessions select-runtime --session-id "$SESSION_ID" --model gpt-5.4
 ```
 
+## Fork
+
+Forking creates a new Session that continues from this one. Pass `at_seq` to fork at an earlier event, or leave it out to fork at the latest event. The fork starts with:
+
+- the events up to that point, and the `/workspace` files saved by then
+- the agent's conversation through the last turn that had ended by then, including the summary of any compacted history
+- the context of the `system.message` events up to that point, which counts toward the fork's limit
+- the model chosen with [Change model](#change-model), and the Session's Agent version, Environment, resources, Vaults, and spend limit
+
+The source Session doesn't change. Send an `Idempotency-Key` to make a retry return the same fork.
+
+```ts
+const fork = await client.sessions.fork(session.id, { at_seq: 42, title: "Try the refund" })
+```
+
+```sh
+checkfu sessions fork --session-id "$SESSION_ID" --at-seq 42 --title "Try the refund"
+```
+
 ## Filesystem
 
 | Path                          | Contents                                 |

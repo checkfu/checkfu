@@ -74,7 +74,7 @@ Send `Idempotency-Key` (1 to 128 characters, no leading or trailing whitespace) 
 
 Use the same key to recover a manual Automation Run after an uncertain response. Each unkeyed call can start a new run. Session events can also carry their own `id`.
 
-Idempotency keys are retained indefinitely, with a few lifecycle exceptions: retrying after deleting an Artifact or Vault returns `404` (and `409` for a deleted File), retrying a Webhook create or secret rotation after a subsequent rotation returns `409`, and Artifact data collection idempotency keys are cleared if the document is deleted (or return its current contents if updated via `PUT`).
+Keys sent to `POST /v1/sessions/{session_id}/events` and `POST /v1/sessions/{session_id}/runs`, and the `id` of each Session event, are retained for at least 24 hours. All other idempotency keys, including those that create or fork a Session, are retained indefinitely, with a few lifecycle exceptions: retrying after deleting an Artifact or Vault returns `404` (and `409` for a deleted File), retrying a Webhook create or secret rotation after a subsequent rotation returns `409`, and Artifact data collection idempotency keys are cleared if the document is deleted (or return its current contents if updated via `PUT`).
 
 ## Write responses
 
