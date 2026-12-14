@@ -64,7 +64,6 @@ const makeRepoClientLayer = <E, R>(
 					getCommit: (commitId) => call((s) => s.getCommit(commitId)),
 					getRef: (refName) => call((s) => s.getRef(refName)),
 					listRefs: () => call((s) => s.listRefs()),
-					acquireRefLease: (input) => call((s) => s.acquireRefLease(input)),
 					commitRef: (input) => call((s) => s.commitRef(input)),
 					commitChanges: (input, changes) => call((s) => s.commitChanges(input, changes)),
 					forkRef: (input) => call((s) => s.forkRef(input)),
@@ -126,7 +125,6 @@ export const makeRepoClientFromStores = (
 			getCommit: (commitId) => Effect.sync(() => s().getCommit(commitId)),
 			getRef: (refName) => Effect.sync(() => s().getRef(refName)),
 			listRefs: () => Effect.sync(() => s().listRefs()),
-			acquireRefLease: (input) => Effect.sync(() => s().acquireRefLease(input)),
 			commitRef: (input) => Effect.promise(() => commitOutcome(s().commitRef(input))),
 			commitChanges: (input, changes) =>
 				Effect.promise(() =>

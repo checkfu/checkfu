@@ -72,14 +72,6 @@ export type RepoLineageShape = {
 	readonly getCommit: (commitId: string) => Effect.Effect<CommitRecord | null>
 	readonly getRef: (refName: string) => Effect.Effect<RefRecord | null>
 	readonly listRefs: () => Effect.Effect<ReadonlyArray<RefRecord>>
-	readonly acquireRefLease: (input: {
-		readonly refName: string
-		readonly holder: string
-		readonly ttlMs: number
-	}) => Effect.Effect<
-		| { readonly ok: true; readonly epoch: number; readonly expiresAt: number }
-		| { readonly ok: false; readonly holder: string; readonly expiresAt: number }
-	>
 	readonly commitRef: (input: {
 		readonly refName: string
 		readonly treeId: string
@@ -87,7 +79,6 @@ export type RepoLineageShape = {
 		readonly message: string
 		readonly metadata?: unknown
 		readonly expectedParentId?: string | null
-		readonly leaseEpoch?: number
 	}) => Effect.Effect<CommitOutcome>
 	/**
 	 * Commits changes read from `changes`, one JSON object per line in strictly ascending path
@@ -305,7 +296,6 @@ export const makeRepoLineageController = (options: {
 		getCommit: (commitId) => Effect.sync(() => store().getCommit(commitId)),
 		getRef: (refName) => Effect.sync(() => store().getRef(refName)),
 		listRefs: () => Effect.sync(() => store().listRefs()),
-		acquireRefLease: (input) => Effect.sync(() => store().acquireRefLease(input)),
 		commitRef: (input) => Effect.promise(() => commitOutcome(store().commitRef(input))),
 		commitChanges: (input, changes) =>
 			Effect.promise(() =>

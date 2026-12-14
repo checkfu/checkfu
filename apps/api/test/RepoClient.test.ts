@@ -397,7 +397,7 @@ describe("RepoClient + RepoClientMemory + VersionedMemoryStore", () => {
 		}
 	})
 
-	it("round-trips low-level blob, tree, lease, commit, and grep RPC methods via RepoStub", async () => {
+	it("round-trips low-level blob, tree, commit, and grep RPC methods via RepoStub", async () => {
 		let clock = 40_000
 		const repoMemory = makeRepoClientMemory(() => {
 			clock += 10
@@ -418,21 +418,11 @@ describe("RepoClient + RepoClientMemory + VersionedMemoryStore", () => {
 					])
 					const tree = yield* stub.getTree(treeId)
 
-					const lease = yield* stub.acquireRefLease({
-						refName: "refs/heads/main",
-						holder: "worker-1",
-						ttlMs: 30_000,
-					})
-					if (!lease.ok) {
-						return yield* Effect.die(new Error("Expected lease acquisition to succeed"))
-					}
-
 					const committed = yield* stub.commitRef({
 						refName: "refs/heads/main",
 						treeId,
 						author: "worker-1",
 						message: "initial commit",
-						leaseEpoch: lease.epoch,
 					})
 					const grep = yield* stub.grepRef({
 						refName: "refs/heads/main",

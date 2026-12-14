@@ -80,7 +80,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		expect(sessionDepCacheKey("t1", "sess_1")).toBe("dep-cache/t1/sessions/sess_1.tar.gz")
 	})
 
-	it("enforces CAS ref leases, flushes R2 outbox with <=6 concurrency, and recovers from R2 errors", async () => {
+	it("commits a ref, flushes R2 outbox with <=6 concurrency, and recovers from R2 errors", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = makeMemoryR2()
 		let clock = 10_000
@@ -108,39 +108,14 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			expect(secondFlush.remaining).toBe(0)
 			expect(r2.objects.size).toBe(20)
 
-			// CAS ref leases: holder A acquires epoch 1; holder B rejected while unexpired.
-			const leaseA = store.acquireRefLease({
-				refName: "refs/heads/main",
-				holder: "worker-a",
-				ttlMs: 30_000,
-			})
-			expect(leaseA).toMatchObject({ ok: true, epoch: 1 })
-			const leaseB = store.acquireRefLease({
-				refName: "refs/heads/main",
-				holder: "worker-b",
-				ttlMs: 30_000,
-			})
-			expect(leaseB.ok).toBe(false)
-
 			const treeId = await store.createTree([
 				{ path: "a.txt", sha256: shas[0]!, size: 14, mode: 0o644 },
 			])
-			await expect(
-				store.commitRef({
-					refName: "refs/heads/main",
-					treeId,
-					author: "agent",
-					message: "stale",
-					leaseEpoch: 99,
-				}),
-			).rejects.toThrow(/Stale lease epoch/)
-
 			const committed = await store.commitRef({
 				refName: "refs/heads/main",
 				treeId,
 				author: "agent",
 				message: "valid",
-				leaseEpoch: 1,
 			})
 			expect(committed.commit.treeId).toBe(treeId)
 		} finally {
@@ -308,7 +283,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		}
 	})
 
-	it("runs 0-VM file tools (read/write/edit/delete/diff/restore) and bounded 0-VM grep with wake hint", async () => {
+	it("runs 0-VM file tools (read/write/delete/diff/restore) and bounded 0-VM grep with wake hint", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = makeMemoryR2()
 		let clock = 5000
@@ -330,12 +305,13 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 
 			// Edit & diff
 			clock += 10
-			const c2 = await store.editFileAtRef({
+			const c2 = await store.applyFileChanges({
 				refName: "refs/heads/main",
-				path: "src/app.ts",
-				oldText: "needle = 1",
-				newText: "needle = 42",
 				author: "agent",
+				message: "edit src/app.ts",
+				writes: [
+					{ path: "src/app.ts", bytes: new TextEncoder().encode("export const needle = 42\n") },
+				],
 			})
 			expect(store.diffCommits(c1.commit.commitId, c2.commit.commitId)).toMatchObject([
 				{ path: "src/app.ts", status: "modified" },
@@ -1026,7 +1002,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		}
 	})
 
-	it("enforces commitRef CAS expectedParentId and leaseEpoch atomically across concurrent commits", async () => {
+	it("enforces commitRef CAS expectedParentId atomically across concurrent commits", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = makeMemoryR2()
 		let clock = 200_000
@@ -1071,30 +1047,6 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			expect(fulfilled).toHaveLength(1)
 			expect(rejected).toHaveLength(1)
 			expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(RepoParentConflict)
-
-			// A commit racing with acquireRefLease (bumping leaseEpoch across sha256) must fail.
-			const lease1 = store.acquireRefLease({
-				refName: "refs/heads/leased",
-				holder: "holder-a",
-				ttlMs: 1000,
-			})
-			expect(lease1).toMatchObject({ ok: true, epoch: 1 })
-			const racingCommit = store.commitRef({
-				refName: "refs/heads/leased",
-				treeId: t1,
-				author: "holder-a",
-				message: "stale-after-await",
-				leaseEpoch: 1,
-			})
-			// Lease expires and holder-b takes epoch 2 before holder-a finishes sha256 + SQLite commit.
-			clock += 2000
-			const lease2 = store.acquireRefLease({
-				refName: "refs/heads/leased",
-				holder: "holder-b",
-				ttlMs: 10_000,
-			})
-			expect(lease2).toMatchObject({ ok: true, epoch: 2 })
-			await expect(racingCommit).rejects.toThrow(/Stale lease epoch/)
 		} finally {
 			close()
 		}
