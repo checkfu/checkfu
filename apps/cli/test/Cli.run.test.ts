@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
-import { NOT_FOUND_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { ACTION_REQUIRED_EXIT_CODE, NOT_FOUND_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunResult } from "./helpers/CliHarness.ts"
 
@@ -287,6 +287,36 @@ describe("checkfu run", () => {
 					expect(transformed.stdout).toBe("Echo: transform check\n")
 				}),
 			),
+	)
+
+	it.live("exits with the action-required code when the turn waits for a tool call", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer({
+					asks: (args) =>
+						args.turn === 1
+							? [
+									{
+										tool_use_id: "tu_deploy",
+										name: "deploy",
+										mcp_server_name: "docs",
+										input: { target: "prod" },
+									},
+								]
+							: [],
+				})
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+
+				const paused = yield* cli.run(["run", "deploy it"], { env })
+				expect(paused.exitCode, paused.stderr).toBe(ACTION_REQUIRED_EXIT_CODE)
+				const output = JSON.parse(paused.stdout) as RunOutput
+				expect(output.status).toBe("paused")
+				expect(output.stop_reason).toBe("requires_action")
+				expect(paused.errorMessage).toContain(
+					`Session ${output.session_id} is waiting for a tool call to be answered.`,
+				)
+			}),
+		),
 	)
 
 	it.live("validates flag combinations and missing targets", () =>

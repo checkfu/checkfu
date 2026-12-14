@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Stdio from "effect/Stdio"
 import type { CheckfuClient } from "../Client.ts"
-import { formatClientError, networkFailure, usageError } from "../Errors.ts"
+import { actionRequired, formatClientError, networkFailure, usageError } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import { decodePayload } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
@@ -452,13 +452,18 @@ export const runCommand = Command.make("run", runFlags, (input) =>
 				yield* writeStdoutLine(
 					isTerminal ? escapeTerminalControlCharacters(settled.text) : settled.text,
 				)
-			} else if (settled.status !== "idle") {
+			} else if (settled.status === "terminated") {
 				yield* writeStderrLine(
 					`Session ${sessionId} settled with status ${settled.status}${settled.stop_reason === null ? "" : ` (${settled.stop_reason})`}.`,
 				)
 			}
 		} else {
 			yield* renderOutput(settled)
+		}
+		if (settled.status === "paused") {
+			return yield* actionRequired(
+				`Session ${sessionId} is waiting for a tool call to be answered. Send the answer with ${COMMAND} sessions:events send --session-id ${sessionId}, and the turn continues.`,
+			)
 		}
 	}),
 ).pipe(
