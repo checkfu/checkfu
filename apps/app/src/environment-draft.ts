@@ -236,7 +236,13 @@ export const changesOf = (
 		...(name === base.name ? {} : { name }),
 		...(description === base.description ? {} : { description }),
 		...(policyChanged || setupChanged
-			? { config: configInput(policy, setup, base.config.type) }
+			? {
+					config: {
+						...configInput(policy, setup, base.config.type),
+						...(base.config.browser === undefined ? {} : { browser: base.config.browser }),
+						...(base.config.machine === undefined ? {} : { machine: base.config.machine }),
+					},
+				}
 			: {}),
 	}
 }

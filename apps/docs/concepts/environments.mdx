@@ -54,6 +54,21 @@ Preinstalled tools include `git`, `gh`, `node`, `npm`, `python3`, `uv`, `ripgrep
 
 Set `config.packages.apt`, `config.packages.npm`, or `config.packages.pip` to install packages whenever a machine starts. Set `config.setup.script` to run Bash after the packages install. Setup runs after repository mounts are ready, uses the same networking rules as the turn, and has a five-minute limit. With `limited` networking, enable `allow_package_managers` or include the package registries you use in `allowed_hosts`.
 
+## Machine size
+
+Set `config.machine.instance_type` to choose the size of each Session's machine on a `cloud` environment:
+
+| `instance_type`        | vCPU | Memory | Disk  |
+| ---------------------- | ---- | ------ | ----- |
+| `standard-1` (default) | 1/2  | 4 GiB  | 8 GB  |
+| `standard-2`           | 1    | 6 GiB  | 12 GB |
+| `standard-3`           | 2    | 8 GiB  | 16 GB |
+| `standard-4`           | 4    | 12 GiB | 20 GB |
+
+`config.machine.idle_timeout_seconds`, from 60 to 3600, sets how long a machine stays up after its last command before Checkfu saves its workspace and it sleeps. Without it, the deployment's `CHECKFU_MACHINE_IDLE` applies (10 minutes unless the deployment changes it). A longer idle time keeps running processes and `/tmp` through a slow turn, and the machine runs the whole time it waits.
+
+A new size applies when a Session's machine next starts: a running machine keeps its size until it sleeps. A new idle time applies from the Session's next turn. A `self_hosted` environment refuses `machine`, because its runner chooses its machines.
+
 ## Browser
 
 Set `config.browser` to `{ "type": "cloud" }` to give the environment's Sessions a Cloudflare Browser Run browser. An Agent uses it through the [`browser_toolset`](/concepts/tools#browser-tools), and a Session whose Agent has one is refused on an environment without a browser.
@@ -93,7 +108,7 @@ The runner long-polls for work, starts one container per Session from the Checkf
 
 ## Updates
 
-An update applies to the latest version. To guard against concurrent edits, pass the `version` you last read; the update then fails with `409` if someone changed the Environment in the meantime. A `config` without `networking` keeps the saved networking, and keeps `packages` or `setup` when you leave them out. Environments are not pinned to a Session, so running Sessions pick up updated rules on their next turn.
+An update applies to the latest version. To guard against concurrent edits, pass the `version` you last read; the update then fails with `409` if someone changed the Environment in the meantime. A `config` without `networking` keeps the saved networking, and keeps `packages`, `setup`, `browser` or `machine` when you leave them out. Environments are not pinned to a Session, so running Sessions pick up updated rules on their next turn.
 
 ```ts
 await client.environments.update(environment.id, {
