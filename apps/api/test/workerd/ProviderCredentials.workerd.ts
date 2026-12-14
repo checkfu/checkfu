@@ -6,6 +6,9 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import { text } from "node:stream/consumers"
 import { pipeline } from "node:stream/promises"
+import { FIREWORKS_MODELS } from "@earendil-works/pi-ai/providers/fireworks.models"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -61,6 +64,20 @@ const describedBaseUrl = "https://llm.described-fixture.example/v1"
 const describedEndpoint = `${describedBaseUrl}/responses`
 const describedModel = "any-model-the-vendor-names"
 const rejectedCredentialPrefix = "rejected-model-credential-"
+// An indexed provider: saved by ID with a key, run at the address the index names.
+const savedProvider = "fireworks-ai"
+const savedChatEndpoint = "https://api.fireworks.ai/inference/v1/chat/completions"
+const savedModel = Object.values(FIREWORKS_MODELS).find(
+	({ api, cost }) => api === "openai-completions" && cost.input > 0 && cost.output > 0,
+)
+// A model step names its model `provider/model`, so it runs on a provider whose names fit that.
+const workflowChatEndpoint = "https://api.groq.com/openai/v1/chat/completions"
+const workflowModel = "a-chat-model-the-provider-names"
+const workflowReply = "The saved provider answered the step."
+const streamOf = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ stream: Schema.Literal(true) })),
+)
+const isStreamed = (body: string) => Option.isSome(streamOf(body))
 
 const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 	const targets = new Map([
@@ -74,6 +91,7 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 		[openRouterChatEndpoint, `${messagesUrl}/api/v1/chat/completions`],
 		[describedEndpoint, `${openAIUrl}/responses`],
 		[catalogEndpoint, `${openAIUrl}/responses`],
+		[savedChatEndpoint, `${messagesUrl}/api/v1/chat/completions`],
 	])
 	const calls: Array<{
 		readonly url: string | undefined
@@ -107,6 +125,16 @@ const startCustodyProxy = async (openAIUrl: string, messagesUrl: string) => {
 				return
 			}
 			calls.push({ url, authorization, apiKey, body })
+			// A workflow model step reads one whole reply; a turn streams its reply.
+			if (url === workflowChatEndpoint && !isStreamed(body)) {
+				response.writeHead(200, { "content-type": "application/json" }).end(
+					JSON.stringify({
+						choices: [{ finish_reason: "stop", message: { content: workflowReply } }],
+						usage: { prompt_tokens: 8, completion_tokens: 3 },
+					}),
+				)
+				return
+			}
 			if (request.method !== "POST" || target === undefined) {
 				response.writeHead(404).end()
 				return
@@ -205,6 +233,9 @@ const includesBudgetWrite = (contains: (prompt: string) => boolean) =>
 	AGENT_HARNESSES.some(
 		(harness) => contains(budgetWritePrompt(harness)) && !contains(budgetContinuePrompt(harness)),
 	)
+const delegatePrompt = "Ask the reader to check the note on the saved provider."
+const delegatedTask = "Check the note and report what it says."
+const delegate = { name: "saved-provider-reader", callId: "call_delegate_saved_provider" }
 const configuredGatewayPrompt = (harness: AgentHarness) =>
 	`Confirm the configured gateway route for ${harness}.`
 
@@ -543,6 +574,178 @@ it(
 				await worker?.stop()
 			} finally {
 				await Promise.all([custody.close(), provider.close()])
+			}
+		}
+	},
+)
+
+it(
+	"runs a priced subagent and an automation model step on a saved provider's model",
+	{
+		tags: ["acceptance"],
+		timeout: 300_000,
+	},
+	async ({ signal }) => {
+		if (savedModel === undefined) {
+			throw new Error("The saved provider's table lists no priced model.")
+		}
+		const provider = await startFakeOpenAIResponsesServer((request) =>
+			request.userTexts.includes(delegatePrompt) &&
+			!JSON.stringify(request.body.input).includes(delegate.callId)
+				? {
+						kind: "tool_call",
+						name: "subagent",
+						callId: delegate.callId,
+						arguments: { task: delegatedTask, agent: delegate.name },
+					}
+				: { kind: "reply", text: `Echo: ${request.lastUserText}` },
+		)
+		const messages = await startScriptedMessagesServer(() => ({ text: credentialReply }))
+		const custody = await startCustodyProxy(provider.baseUrl, messages.baseUrl)
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startProviderWorker(provider.baseUrl, signal, {
+				custodyUrl: custody.url,
+				fallbackMessagesUrl: messages.baseUrl,
+			})
+			const api = piSessionHelpers({
+				baseUrl: () => worker?.baseUrl ?? "",
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
+				name: "Saved provider test",
+			})
+			const key = "saved-provider-fixture-key"
+			const { id } = await saveProviderCredential(api, {
+				provider: savedProvider,
+				key,
+				display_name: "Saved provider",
+			})
+			const { id: coordinatorKey } = await saveProviderCredential(api, {
+				provider: "openai",
+				key: "saved-provider-coordinator-key",
+				display_name: "Coordinator",
+			})
+			const model = `${savedProvider}/${savedModel.id}`
+			const reader = await api.createResource("/v1/agents", {
+				name: delegate.name,
+				harness: "pi",
+				model: { id: model, provider_credential_id: id },
+			})
+			const coordinator = await api.createResource("/v1/agents", {
+				name: "Saved provider coordinator",
+				harness: "pi",
+				model: { id: "gpt-4o-mini", provider_credential_id: coordinatorKey },
+				subagents: { max_concurrent: 1, agents: [{ agent_id: reader.id }] },
+			})
+			const session = await api.createResource("/v1/sessions", {
+				agent: coordinator.id,
+				environment_id: environment.id,
+			})
+			const sentToSavedProvider = () => custody.calls.filter(({ url }) => url === savedChatEndpoint)
+			const before = sentToSavedProvider().length
+			expect(await api.replyAfterTurn(session.id, delegatePrompt, 1)).toBe(
+				`Echo: ${delegatePrompt}`,
+			)
+			const delegated = sentToSavedProvider().slice(before)
+			expect(
+				delegated.map(({ authorization, body }) => ({
+					authorization,
+					model: (JSON.parse(body) as { readonly model?: string }).model,
+					hasTask: body.includes(delegatedTask),
+				})),
+			).toEqual([{ authorization: `Bearer ${key}`, model: savedModel.id, hasTask: true }])
+			const usagePath = `/v1/sessions/${session.id}/usage`
+			await expect
+				.poll(
+					async () => {
+						const { body } = await api.apiJson<{
+							readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
+						}>(`${usagePath}/requests`)
+						return body.data
+							.filter(({ provider }) => provider === savedProvider)
+							.map(({ status, usage, cost }) => ({
+								status,
+								usage,
+								priced: cost?.type !== "unknown" && (cost?.micro_usd ?? 0) > 0,
+							}))
+					},
+					{ timeout: 30_000 },
+				)
+				.toMatchObject([
+					{ status: "settled", usage: { input_tokens: 19, output_tokens: 7 }, priced: true },
+				])
+			expect(await api.apiJson(usagePath)).toMatchObject({
+				status: 200,
+				body: { unpriced_requests: 0 },
+			})
+			const failures = (await api.listAllEvents(session.id)).filter(
+				({ type }) => type === "session.error",
+			)
+			expect(failures).toEqual([])
+
+			// A workflow model step runs on a saved key too, its model named as the workspace lists it.
+			const workflowKey = "saved-provider-workflow-key"
+			const { id: workflowCredential } = await saveProviderCredential(api, {
+				provider: "groq",
+				key: workflowKey,
+				display_name: "Workflow provider",
+			})
+			const automation = await api.createResource("/v1/automations", {
+				name: "Read the note on the saved provider",
+				start: "read",
+				nodes: {
+					read: {
+						type: "model",
+						model: `groq/${workflowModel}`,
+						provider_credential_id: workflowCredential,
+						prompt: "Read the note.",
+						then: { out: "done", error: null },
+					},
+					done: { type: "end", result: "{{nodes.read.output}}" },
+				},
+			})
+			const sentToWorkflowProvider = () =>
+				custody.calls.filter(({ url }) => url === workflowChatEndpoint)
+			const queued = await api.apiJson<{ readonly id: string }>(
+				`/v1/automations/${automation.id}/run`,
+				{ method: "POST", body: {}, signal },
+			)
+			expect(queued.status).toBe(201)
+			const run = () =>
+				api.apiJson<{ readonly status: string }>(`/v1/automation_runs/${queued.body.id}`)
+			await expect
+				.poll(async () => (await run()).body.status, { timeout: 60_000, interval: 500 })
+				.toMatch(/^(succeeded|failed|cancelled)$/u)
+			expect((await run()).body).toMatchObject({
+				status: "succeeded",
+				result: workflowReply,
+				steps: [
+					{ node: "read", exit: "out", output: workflowReply, input_tokens: 8, output_tokens: 3 },
+					{ node: "done" },
+				],
+			})
+			expect(
+				sentToWorkflowProvider().map(({ authorization, body }) => ({
+					authorization,
+					body: JSON.parse(body) as unknown,
+				})),
+			).toEqual([
+				{
+					authorization: `Bearer ${workflowKey}`,
+					body: {
+						model: workflowModel,
+						messages: [{ role: "user", content: "Read the note." }],
+						max_completion_tokens: 2048,
+					},
+				},
+			])
+		} finally {
+			try {
+				await worker?.stop()
+			} finally {
+				await Promise.all([custody.close(), provider.close(), messages.close()])
 			}
 		}
 	},

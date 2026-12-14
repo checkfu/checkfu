@@ -17,6 +17,7 @@ import type { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import type { ListedTokenPrice } from "../Connection/ProviderCredentials.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 
 const responseOf = Schema.decodeUnknownOption(
@@ -47,14 +48,23 @@ const unavailable = refuse(
 	"The model or its provider credential is unavailable.",
 )
 
-// What the provider billed for an answered request: tokens it reported and the cost it stated.
-const usageOf = (usage: unknown): WorkflowModelUsage => {
+// What the provider billed for an answered request: the tokens it reported and the cost it
+// stated. A reply that states no cost is priced from its model's listed price, every prompt
+// token at the full input price: USD per million tokens is micro-USD per token.
+const usageOf = (usage: unknown, listed: ListedTokenPrice | undefined): WorkflowModelUsage => {
 	const tokens = Option.getOrUndefined(tokensOf(usage))
-	const cost = openRouterReplyCost(usage)
+	const stated = openRouterReplyCost(usage).micro_usd
+	const cost =
+		stated !== null ||
+		listed === undefined ||
+		tokens?.prompt_tokens === undefined ||
+		tokens.completion_tokens === undefined
+			? stated
+			: Math.ceil(tokens.prompt_tokens * listed.input + tokens.completion_tokens * listed.output)
 	return {
 		...(tokens?.prompt_tokens === undefined ? {} : { input_tokens: tokens.prompt_tokens }),
 		...(tokens?.completion_tokens === undefined ? {} : { output_tokens: tokens.completion_tokens }),
-		...(cost.micro_usd === null ? {} : { cost_micro_usd: cost.micro_usd }),
+		...(cost === null ? {} : { cost_micro_usd: cost }),
 	}
 }
 
@@ -69,7 +79,12 @@ export interface WorkflowModelDispatch {
 		providerCredentialId: ProviderCredentialId,
 		body: string,
 	) => Effect.Effect<
-		{ readonly status: number; readonly text: string; readonly outcome_unconfirmed?: boolean },
+		{
+			readonly status: number
+			readonly text: string
+			readonly outcome_unconfirmed?: boolean
+			readonly listed_price?: ListedTokenPrice
+		},
 		WorkflowModelRefused
 	>
 }
@@ -91,11 +106,6 @@ export const makeAutomationModelService = (deps: WorkflowModelDispatch): Workflo
 				model,
 				messages: [{ role: "user", content: prompt }],
 				max_completion_tokens: 2048,
-				usage: { include: true },
-				provider: {
-					allow_fallbacks: false,
-					...(output_schema === undefined ? {} : { require_parameters: true }),
-				},
 				...(output_schema === undefined
 					? {}
 					: {
@@ -114,7 +124,7 @@ export const makeAutomationModelService = (deps: WorkflowModelDispatch): Workflo
 			}
 			const answer = Option.getOrUndefined(responseOf(response.text))
 			// An answered request is billed whether or not its reply is used.
-			const usage = usageOf(answer?.usage)
+			const usage = usageOf(answer?.usage, response.listed_price)
 			const refuseBilled = (error_type: string, message: string) =>
 				Effect.fail(WorkflowModelRefused.make({ ...refuse(error_type, message), usage }))
 			const choice = answer?.choices[0]

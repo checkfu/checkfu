@@ -41,6 +41,9 @@ export const SessionHostCalls = {
 			status: Schema.Int,
 			text: Schema.String,
 			outcome_unconfirmed: Schema.optionalKey(Schema.Literal(true)),
+			listed_price: Schema.optionalKey(
+				Schema.Struct({ input: Schema.Finite, output: Schema.Finite }),
+			),
 		}),
 	},
 	recoverTurn: {

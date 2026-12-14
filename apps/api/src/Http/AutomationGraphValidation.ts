@@ -13,7 +13,10 @@ import {
 	CloudflareDecisionGateway,
 } from "../Judgment/CloudflareDecisionGateway.ts"
 import { optionalSecret } from "../Secrets.ts"
-import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
+import {
+	ProviderCredentialRegistry,
+	runsWorkflowModel,
+} from "../Connection/ProviderCredentialRegistry.ts"
 import type {
 	WorkspaceCredential,
 	WorkspaceCredentialCheck,
@@ -115,10 +118,10 @@ export const workflowCredentialValidation = (hasCredential: WorkspaceCredentialC
 					registry === null
 						? null
 						: yield* registry.getProviderCredential(node.provider_credential_id, workspaceId)
-				if (credential?.provider !== "openrouter") {
+				if (credential === null || !runsWorkflowModel(credential)) {
 					return yield* reject(
 						400,
-						`${id}: choose an available OpenRouter provider credential in this workspace.`,
+						`${id}: choose an available provider credential in this workspace whose provider serves Chat Completions.`,
 						{
 							code: ERROR_CODES.automationGraphUnusable,
 						},

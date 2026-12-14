@@ -7,7 +7,13 @@ import {
 	deriveStoredProvider,
 } from "@checkfu/pi/catalog-providers"
 import { createProviderModels } from "@checkfu/pi/provider-runtime"
-import { HOST_CREDENTIAL_PROVIDER, ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import {
+	DEFAULT_WORKSPACE_ID,
+	HOST_CREDENTIAL_PROVIDER,
+	ProviderCredentialId,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
+import { FIREWORKS_MODELS } from "@earendil-works/pi-ai/providers/fireworks.models"
 import * as Redacted from "effect/Redacted"
 import { expect, it, vi } from "vitest"
 import {
@@ -135,6 +141,140 @@ it("forwards a catalog provider's inference address and refuses every other addr
 		const sent = new Request(network.mock.calls[0]?.[0] ?? dest)
 		expect(sent.url).toBe(chat)
 		expect(sent.headers.get("authorization")).toBe(`Bearer ${tokenA}`)
+	} finally {
+		db.close()
+	}
+})
+
+it("sends a workflow model step to its credential's provider when that provider serves Chat Completions", async () => {
+	const db = makeCustodyDatabase()
+	const network = vi.fn<typeof fetch>(async () => Response.json({ choices: [] }))
+	const store = makeProviderCredentials(db.sql, network, () => 0, encryption)
+	const [router, curated, indexed, described, responses] = [1, 2, 3, 4, 5].map((n) =>
+		ProviderCredentialId.make(`pcrd_${String(n).padStart(32, "0")}`),
+	)
+	if (!router || !curated || !indexed || !described || !responses) {
+		throw new Error("The credential IDs were not made.")
+	}
+	const saved = (base_url: string, format: "openai-completions" | "openai-responses") => ({
+		source: "custom" as const,
+		base_url,
+		format,
+		header: "x-api-key",
+		value: "{key}",
+	})
+	const fireworks = "https://api.fireworks.ai/inference/v1"
+	const listed = Object.values(FIREWORKS_MODELS).find(
+		({ api, cost }) => api === "openai-completions" && cost.input > 0,
+	)
+	if (listed === undefined) {
+		throw new Error("The table lists no priced model.")
+	}
+	const key = Redacted.make(tokenA)
+	const body = (
+		model: string,
+		extra: { readonly response_format?: { readonly type: string } } = {},
+	) => JSON.stringify({ model, messages: [{ role: "user", content: "Hi" }], ...extra })
+	const sent = async () => {
+		const [input, init] = network.mock.calls.at(-1) ?? []
+		const request = new Request(input ?? dest, init)
+		return {
+			url: request.url,
+			authorization: request.headers.get("authorization"),
+			apiKey: request.headers.get("x-api-key"),
+			body: JSON.parse(await request.text()) as unknown,
+		}
+	}
+	try {
+		store.create(router, "openrouter", "Router", {}, key, null)
+		store.create(curated, "groq", "Curated", {}, key, null)
+		store.create(indexed, "fireworks-ai", "Indexed", {}, key, null, undefined, {
+			...saved(fireworks, "openai-completions"),
+			source: "indexed",
+		})
+		store.create(
+			described,
+			"acme",
+			"Described",
+			{},
+			key,
+			null,
+			undefined,
+			saved("https://llm.acme.example/v1", "openai-completions"),
+		)
+		store.create(
+			responses,
+			"acme-responses",
+			"Responses only",
+			{},
+			key,
+			null,
+			undefined,
+			saved("https://llm.acme.example/v1", "openai-responses"),
+		)
+
+		// A router bills the reply's cost itself and is held to one provider.
+		const routed = await store.dispatchWorkflowModel(
+			DEFAULT_WORKSPACE_ID,
+			router,
+			body("openai/gpt-4o-mini", { response_format: { type: "json_schema" } }),
+		)
+		expect(routed.response.status).toBe(200)
+		expect(routed.listed_price).toBeUndefined()
+		expect(await sent()).toMatchObject({
+			url: "https://openrouter.ai/api/v1/chat/completions",
+			authorization: `Bearer ${tokenA}`,
+			body: {
+				model: "openai/gpt-4o-mini",
+				usage: { include: true },
+				provider: { allow_fallbacks: false, require_parameters: true },
+			},
+		})
+
+		const groq = await store.dispatchWorkflowModel(
+			DEFAULT_WORKSPACE_ID,
+			curated,
+			body("groq/a-model-no-table-lists"),
+		)
+		expect(groq.response.status).toBe(200)
+		expect(groq.listed_price).toBeUndefined()
+		expect(await sent()).toEqual({
+			url: `${providers.groq.routes["openai-completions"].base_url}/chat/completions`,
+			authorization: `Bearer ${tokenA}`,
+			apiKey: null,
+			body: { model: "a-model-no-table-lists", messages: [{ role: "user", content: "Hi" }] },
+		})
+
+		// The workspace's name for a model and the provider's own name reach the same model.
+		for (const model of [listed.id, `fireworks-ai/${listed.id}`]) {
+			const priced = await store.dispatchWorkflowModel(DEFAULT_WORKSPACE_ID, indexed, body(model))
+			expect(priced.listed_price).toEqual({ input: listed.cost.input, output: listed.cost.output })
+			expect(await sent()).toMatchObject({
+				url: `${fireworks}/chat/completions`,
+				apiKey: tokenA,
+				body: { model: listed.id },
+			})
+		}
+
+		const unlisted = await store.dispatchWorkflowModel(
+			DEFAULT_WORKSPACE_ID,
+			described,
+			body("acme/any-model"),
+		)
+		expect(unlisted.listed_price).toBeUndefined()
+		expect(await sent()).toMatchObject({
+			url: "https://llm.acme.example/v1/chat/completions",
+			body: { model: "any-model" },
+		})
+
+		const calls = network.mock.calls.length
+		const refused = [
+			await store.dispatchWorkflowModel(DEFAULT_WORKSPACE_ID, responses, body("acme-responses/m")),
+			await store.dispatchWorkflowModel(DEFAULT_WORKSPACE_ID, described, "not json"),
+			await store.dispatchWorkflowModel(WorkspaceId.make("ws_other"), described, body("m")),
+		]
+		expect(refused.map(({ response }) => response.status)).toEqual([403, 403, 403])
+		expect(network).toHaveBeenCalledTimes(calls)
 	} finally {
 		db.close()
 	}

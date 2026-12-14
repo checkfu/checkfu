@@ -183,5 +183,15 @@ export const storedProviderSpec = (
 	address: StoredProviderAddress,
 ): ProviderSpec | undefined => deriveStoredProvider(id, { ...address, ...BEARER_KEY_ROUTE })?.spec
 
+const CHAT_COMPLETIONS_PATH = WIRE_REQUEST_PATHS["openai-completions"][0]
+
+/** The address a provider serves Chat Completions at, if it serves that format. */
+export const chatCompletionsRoute = (
+	provider: CatalogProvider | undefined,
+): CatalogInferenceRoute | undefined =>
+	provider?.spec.formats.includes("openai-completions") === true
+		? provider.routes.find(({ url }) => url.endsWith(CHAT_COMPLETIONS_PATH))
+		: undefined
+
 export const catalogInferenceRoutes = (provider: string): ReadonlyArray<CatalogInferenceRoute> =>
 	CATALOG_PROVIDERS.get(provider)?.routes ?? []
