@@ -133935,6 +133935,7 @@
 												"memory_store.deleted",
 												"file.created",
 												"file.deleted",
+												"inbound_channel.delivery_failed",
 												"budget.threshold_reached",
 												"budget.exceeded",
 												"webhook.test"
@@ -135748,6 +135749,7 @@
 												"memory_store.deleted",
 												"file.created",
 												"file.deleted",
+												"inbound_channel.delivery_failed",
 												"budget.threshold_reached",
 												"budget.exceeded",
 												"webhook.test"
@@ -160604,6 +160606,7 @@
 									"memory_store.deleted",
 									"file.created",
 									"file.deleted",
+									"inbound_channel.delivery_failed",
 									"budget.threshold_reached",
 									"budget.exceeded",
 									"webhook.test"

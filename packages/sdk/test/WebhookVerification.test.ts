@@ -84,6 +84,45 @@ describe("SDK WebhookVerification", () => {
 		).rejects.toBeInstanceOf(WebhookVerificationError)
 	})
 
+	it("keeps the reason and conversation of an inbound channel delivery failure", async () => {
+		const now = 1_800_000_000
+		const failed = {
+			type: "event",
+			id: "evt_inbound_channel_1",
+			created_at: "2026-02-02T00:00:00.000Z",
+			data: {
+				type: "inbound_channel.delivery_failed",
+				id: "inc_0123456789abcdef01234567",
+				reason: "reply_refused",
+				conversation_id: "chc_0123456789abcdef0123456789abcdef0123456789abcdef",
+			},
+		}
+		const unwrap = async (event: unknown) => {
+			const body = JSON.stringify(event)
+			return unwrapWebhookEvent(
+				body,
+				{
+					"webhook-id": failed.id,
+					"webhook-timestamp": String(now),
+					"webhook-signature": await sign(SECRET_A, failed.id, now, body),
+				},
+				{ secret: SECRET_A, nowSeconds: now },
+			)
+		}
+		await expect(unwrap({ ...failed, data: { ...failed.data, text: "dropped" } })).resolves.toEqual(
+			failed,
+		)
+		const { conversation_id: _, ...unstored } = failed.data
+		await expect(unwrap({ ...failed, data: unstored })).resolves.toEqual({
+			...failed,
+			data: unstored,
+		})
+		const { reason: __, ...unexplained } = failed.data
+		await expect(unwrap({ ...failed, data: unexplained })).rejects.toBeInstanceOf(
+			WebhookVerificationError,
+		)
+	})
+
 	it("verifies and unwraps valid Standard Webhooks payloads including vault_id and automation_id", async () => {
 		const now = 1_770_000_000
 		const body = JSON.stringify({

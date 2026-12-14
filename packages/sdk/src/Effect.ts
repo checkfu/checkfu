@@ -102,6 +102,7 @@ export {
 	verifyWebhookSignature,
 } from "./WebhookVerification.ts"
 export type {
+	InboundChannelDeliveryFailedEvent,
 	UnknownWebhookEvent,
 	VerifyWebhookOptions,
 	WebhookEvent,

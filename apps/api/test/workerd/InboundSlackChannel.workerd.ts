@@ -101,7 +101,9 @@ it(
 									team: "Fixture",
 									user: "bot",
 								}
-							: { ok: true, ts: "1355517600.000005" }
+							: form.get("text") === "Reply to refuse this"
+								? { ok: false, error: "channel_not_found" }
+								: { ok: true, ts: "1355517600.000005" }
 				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(receipt))
 			})
 		})
@@ -322,6 +324,29 @@ it(
 				.poll(() => repliesAfter(before), { timeout: 45_000 })
 				.toEqual(["Reply to throttle once"])
 			expect(throttled).toBe(1)
+
+			const hook = await api.createResource<{ readonly id: string }>("/v1/webhooks", {
+				url: "https://127.0.0.1.nip.io/channel-failures",
+				event_types: ["inbound_channel.delivery_failed"],
+			})
+			before = calls.length
+			await followUp("EvFixtureRefused", "refuse this", "1355517528.000005")
+			await expect
+				.poll(
+					async () =>
+						(
+							await api.apiJson<{
+								readonly data: ReadonlyArray<{ readonly event_type: string }>
+							}>(`/v1/webhooks/${hook.id}/deliveries?limit=50`, { signal })
+						).body.data.map((delivery) => delivery.event_type),
+					{ timeout: 45_000 },
+				)
+				.toEqual(["inbound_channel.delivery_failed"])
+			expect(repliesAfter(before)).toEqual(["Reply to refuse this"])
+			expect(throttled).toBe(1)
+			expect(
+				(await api.apiJson(`/v1/webhooks/${hook.id}`, { method: "DELETE", signal })).status,
+			).toBe(200)
 
 			expect(
 				await (

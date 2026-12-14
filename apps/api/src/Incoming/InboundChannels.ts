@@ -378,6 +378,22 @@ const queueKey = (thread: string) => `queue:${thread}`
 const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 const REPLY_MS = 10 * 60 * 1000
+/** Why a message from the chat was dropped or a reply to it was not sent, as the webhook event names it. */
+type DeliveryFailure =
+	| "reply_refused"
+	| "reply_throttled"
+	| "reply_unavailable"
+	| "reply_unconfirmed"
+	| "credential_unavailable"
+	| "message_expired"
+	| "session_unavailable"
+const REPLY_FAILURES = {
+	refused: "reply_refused",
+	throttled: "reply_throttled",
+	unavailable: "reply_unavailable",
+	uncertain: "reply_unconfirmed",
+	credential: "credential_unavailable",
+} as const satisfies Record<Exclude<ChannelSendOutcome["status"], "sent">, DeliveryFailure>
 const MAX_REPLY_PARTS = 10
 const MAX_REPLY_ATTEMPTS = 5
 const REPLY_BACKOFF_MS = 2000
@@ -768,6 +784,33 @@ const channelObject = Effect.gen(function* () {
 			const hold = Semaphore.makeUnsafe(1)
 			const binding = storage.get<Binding>(BINDING)
 
+			// Tells the workspace's webhooks; the same failure of the same job is one event however often it is reported.
+			const reportFailure = Effect.fnUntraced(function* (
+				{ channel, workspaceId }: Pick<Binding, "channel" | "workspaceId">,
+				thread: string,
+				job: string,
+				reason: DeliveryFailure,
+			) {
+				if (webhookEvents === undefined) {
+					return
+				}
+				const conversation = yield* conversationIdOf(digest, channel.id, thread)
+				const stored = yield* storage.get<Conversation>(conversationKey(conversation))
+				const id = yield* sha256Json(digest, [channel.id, job, reason])
+				yield* webhookEvents
+					.publish({
+						event_id: `evt_inbound_channel_${id.slice(0, 32)}`,
+						event_type: "inbound_channel.delivery_failed",
+						resource_type: "inbound_channel",
+						resource_id: channel.id,
+						workspace_id: workspaceId,
+						occurred_at: yield* Clock.currentTimeMillis,
+						data: { reason, ...(stored === undefined ? {} : { conversation_id: conversation }) },
+					})
+					.pipe(
+						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
+					)
+			})
 			let bearer: (Bearer & { readonly authorization: string }) | undefined
 
 			const keysFor = Effect.fnUntraced(function* (
@@ -1256,6 +1299,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const access = yield* vault.active(owned)
 				if (access === "ended") {
+					yield* reportFailure(owned, job.thread, key, "credential_unavailable")
 					yield* storage.delete(key)
 					return
 				}
@@ -1328,6 +1372,7 @@ const channelObject = Effect.gen(function* () {
 						attempts,
 						state: outcome.status === "uncertain" ? "uncertain" : "failed",
 					} satisfies ReplyJob)
+					yield* reportFailure(owned, job.thread, key, REPLY_FAILURES[outcome.status])
 					return
 				}
 				yield* storage.put(key, { ...job, state: "sent" } satisfies ReplyJob)
@@ -1344,14 +1389,17 @@ const channelObject = Effect.gen(function* () {
 
 			const admitMessage = Effect.fnUntraced(function* (
 				job: DeliveryJob,
-			): Effect.fn.Return<ReplyJob | "retry" | null> {
+			): Effect.fn.Return<ReplyJob | "retry" | DeliveryFailure | null> {
 				const owned = yield* binding
-				if (owned === undefined || (yield* Clock.currentTimeMillis) - job.receivedAt >= REPLY_MS) {
+				if (owned === undefined) {
 					return null
+				}
+				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= REPLY_MS) {
+					return "message_expired"
 				}
 				const access = yield* vault.active(owned)
 				if (access !== "active") {
-					return access === "unavailable" ? "retry" : null
+					return access === "unavailable" ? "retry" : "credential_unavailable"
 				}
 				// An identity deleted since the delivery arrived no longer admits its sender.
 				if (owned.channel.senders?.type === "linked" && !(yield* admitsSender(owned, job.sender))) {
@@ -1362,7 +1410,7 @@ const channelObject = Effect.gen(function* () {
 					return "retry"
 				}
 				if (session === null) {
-					return null
+					return "session_unavailable"
 				}
 				const commandId = yield* idempotentCommandId(digest, "channel-message", [
 					owned.channel.id,
@@ -1395,7 +1443,7 @@ const channelObject = Effect.gen(function* () {
 				const text = job.text === "" ? "Image attachment" : job.text
 				const snapshot = yield* sessionRunner.getSession(session, owned.workspaceId)
 				if (snapshot === null || snapshot.status === "terminated") {
-					return null
+					return "session_unavailable"
 				}
 				const messageState = yield* readSessionMessageState(session, snapshot.turn, commandId)
 				if (messageState.alreadySent) {
@@ -1416,7 +1464,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const current = yield* vault.active(owned)
 				if (current !== "active") {
-					return current === "unavailable" ? "retry" : null
+					return current === "unavailable" ? "retry" : "credential_unavailable"
 				}
 				const sent = yield* sessionRunner.sendUserMessage({
 					session_id: session,
@@ -1431,7 +1479,7 @@ const channelObject = Effect.gen(function* () {
 					sent.status === "terminated" ||
 					sent.status === "workspace_paused"
 				) {
-					return null
+					return "session_unavailable"
 				}
 				if (sent.status === "queue_full" || sent.status === "concurrency_limited") {
 					return "retry"
@@ -1459,14 +1507,19 @@ const channelObject = Effect.gen(function* () {
 					yield* reschedule(deliver, id, id)
 					return
 				}
-				const replyJob = yield* admitMessage(job).pipe(
+				const admitted = yield* admitMessage(job).pipe(
 					Effect.catchDefect(() => Effect.succeed("retry" as const)),
 				)
-				if (replyJob === "retry") {
+				if (admitted === "retry") {
 					yield* reschedule(deliver, id, id)
 					return
 				}
-				const channel = (yield* binding)?.channel
+				const owned = yield* binding
+				const replyJob = typeof admitted === "string" ? null : admitted
+				if (typeof admitted === "string" && owned !== undefined) {
+					yield* reportFailure(owned, job.thread, jobKey(id), admitted)
+				}
+				const channel = owned?.channel
 				const conversation: Conversation | undefined =
 					replyJob === null || job.kind === undefined || channel === undefined
 						? undefined
