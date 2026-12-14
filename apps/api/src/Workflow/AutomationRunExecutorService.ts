@@ -84,6 +84,8 @@ export interface AutomationRunExecutorService {
 		readonly timedOut: boolean
 	}) => Effect.Effect<void>
 	readonly resumeInterruptedRun: (input: { readonly runId: string }) => Effect.Effect<void>
+	/** Settles a run its recovery strikes failed: its slot, listing, event and parent. */
+	readonly settleExhaustedRun: (input: { readonly runId: string }) => Effect.Effect<void>
 	/**
 	 * Drives one piece of a run inside its run object's alarm, from the run as the object read it.
 	 * A piece the recovery tick drives takes up an action a cut drive left in flight.

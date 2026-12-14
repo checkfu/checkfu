@@ -236,6 +236,14 @@ const AutomationRunDriverLive = Layer.succeed(AutomationRunDriver, {
 					)
 				: automationRunDriverExecutor.resumeInterruptedRun(input),
 		),
+	settleExhaustedRun: (input) =>
+		Effect.suspend(() =>
+			automationRunDriverExecutor === undefined
+				? Effect.die(
+						new Error("AutomationRunExecutor is not initialized yet to settle a struck-out run."),
+					)
+				: automationRunDriverExecutor.settleExhaustedRun(input),
+		),
 	drivePiece: (input) =>
 		Effect.suspend(() =>
 			automationRunDriverExecutor === undefined

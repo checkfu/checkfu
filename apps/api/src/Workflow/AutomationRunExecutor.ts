@@ -103,6 +103,7 @@ import { forkBackground } from "../CloudflareWaitUntil.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
+import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
 import { decodeSessionExtendedContext } from "../Session/SessionSnapshotCodec.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
@@ -4044,9 +4045,11 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const prepareAndStartRun = (
 		input: StartAutomationRunInput,
 		extra?: StartRunInternalExtra,
-	): Effect.Effect<PreparedStartRunResult> =>
-		Effect.gen(function* () {
-			const autoStub = automations.forAutomation(input.automation_id)
+	): Effect.Effect<PreparedStartRunResult> => {
+		const autoStub = automations.forAutomation(input.automation_id)
+		// the admitted run, until its run object holds it: nothing else would give its slot back
+		let unheldRunId: string | undefined
+		return Effect.gen(function* () {
 			const config = yield* autoStub.getConfig()
 			if (config === null || config.tenantId !== input.workspace_id) {
 				return { status: "not_found" as const }
@@ -4088,6 +4091,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return { status: "at_capacity" as const, retry_at_ms: nowMs + 5000 }
 			}
 			const runId = admission.runId
+			unheldRunId = runId
 			const runNumber = admission.runNumber ?? details.runs_count + 1
 			// Claimed only once admitted, so a slot refused for capacity can be tried again.
 			if (scheduledAt !== undefined) {
@@ -4182,6 +4186,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				triggerJson: JSON.stringify(storedTrigger),
 				graphJson,
 			})
+			unheldRunId = undefined
 			yield* runStub.patchDetails({
 				automation_version: revision,
 				trigger_type: input.trigger_type,
@@ -4258,7 +4263,14 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				})
 
 			return { status: "started" as const, run_id: runId, run_number: runNumber, forkWork }
-		})
+		}).pipe(
+			Effect.onError(() =>
+				unheldRunId === undefined
+					? Effect.void
+					: Effect.ignoreCause(autoStub.releaseRun(unheldRunId, "failed")),
+			),
+		)
+	}
 
 	const startRunInternal = (
 		input: StartAutomationRunInput,
@@ -4752,6 +4764,41 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				)
 				activeRunFibers.set(runId, yield* forkBackground(work, scope))
 			}
+		})
+
+	// The run's recovery alarm calls this once its strikes have failed the run, which no drive is
+	// left to settle.
+	const settleExhaustedRun: AutomationRunExecutorService["settleExhaustedRun"] = ({ runId }) =>
+		Effect.gen(function* () {
+			const meta = yield* automations.forRun(runId).getRun()
+			if (
+				meta === null ||
+				meta.status !== "failed" ||
+				meta.error !== RECOVERY_STRIKE_EXHAUSTED_MESSAGE
+			) {
+				return
+			}
+			const trigger = parseRunTrigger(meta.triggerJson)
+			if (trigger === null) {
+				return
+			}
+			yield* settleRunOutcome(
+				{
+					runId,
+					automationId: AutomationId.make(meta.automationId),
+					workspaceId: WorkspaceId.make(meta.tenantId),
+					trigger,
+					createdAt: meta.createdAt,
+					isInlineBranch: trigger.is_inline_branch === true || runId.startsWith("wfbranch_"),
+				},
+				"failed",
+				"failed",
+				{
+					public_status: "failed",
+					error: { type: "recovery_exhausted", message: RECOVERY_STRIKE_EXHAUSTED_MESSAGE },
+				},
+				RECOVERY_STRIKE_EXHAUSTED_MESSAGE,
+			)
 		})
 
 	// One piece of a run, driven inside its run object's alarm: the run goes on until it ends, parks
@@ -5311,6 +5358,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		resolveWait,
 		resumeAfterWait,
 		resumeInterruptedRun,
+		settleExhaustedRun,
 		drivePiece,
 		requestCancel,
 		recoverRun,

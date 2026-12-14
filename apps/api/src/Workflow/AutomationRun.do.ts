@@ -12,6 +12,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
+import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
@@ -95,6 +96,8 @@ export interface AutomationRunDriverService {
 	readonly resumeAfterWait: (input: AutomationRunWaitResumeInput) => Effect.Effect<void>
 	/** Resumes a running run whose executor fell silent mid-action, as after a Worker crash. */
 	readonly resumeInterruptedRun?: (input: { readonly runId: string }) => Effect.Effect<void>
+	/** Settles a run its recovery strikes have just failed: its slot, listing, event and parent. */
+	readonly settleExhaustedRun?: (input: { readonly runId: string }) => Effect.Effect<void>
 	/**
 	 * Drives one piece of a run from where it stands, inside its run object's alarm. A piece that
 	 * leaves the run waiting on an agent's turn rings the alarm again with `armDrive`.
@@ -308,6 +311,20 @@ export const makeAutomationRunObjectController = (
 				: local.pipe(Effect.provideService(BackgroundWaitUntil, options.waitUntil))
 		await runEffect(retained)
 	}
+	const settleExhausted = async (nowMs: number, runId: string): Promise<void> => {
+		try {
+			await runDriver(runId, (driver) => driver.settleExhaustedRun?.({ runId }))
+		} catch (error) {
+			// finishing the run cancels this job, so a settle that failed puts it back to be retried
+			await alarms().schedule({
+				jobId: RUN_RECOVERY_JOB_ID,
+				kind: RUN_RECOVERY_JOB_KIND,
+				dueAt: nowMs,
+				policy: "retry",
+			})
+			throw error
+		}
+	}
 	const invokeDriver = (input: AutomationRunWaitResumeInput) =>
 		runDriver(input.runId, (driver) => driver.resumeAfterWait(input))
 	const scheduleDrive = (dueAt: number) =>
@@ -362,12 +379,21 @@ export const makeAutomationRunObjectController = (
 		currentAlarms.runDue(nowMs, {
 			[RUN_RECOVERY_JOB_KIND]: async () => {
 				const meta = currentStore.getRun()
-				if (meta === null || meta.status !== "running") {
+				if (meta === null) {
+					return
+				}
+				// only a settle that failed leaves this job with a run its strikes have ended
+				if (meta.status === "failed" && meta.error === RECOVERY_STRIKE_EXHAUSTED_MESSAGE) {
+					await settleExhausted(nowMs, meta.runId)
+					return
+				}
+				if (meta.status !== "running") {
 					return
 				}
 				const unresumed = findUnresumedResolvedWait(currentStore)
 				const outcome = currentStore.recordRecoveryStrike(nowMs)
 				if (outcome.exhausted) {
+					await settleExhausted(nowMs, meta.runId)
 					return
 				}
 				await syncRecoveryAlarm(nowMs, meta)
