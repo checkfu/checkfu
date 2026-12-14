@@ -5,6 +5,8 @@ import {
 	sessionEventId,
 	modelEventId,
 	submittedSessionEventId,
+	sessionRunId,
+	turnOfSessionRunId,
 	toolUseEventId,
 	toolUseIdFromEvent,
 	Harness,
@@ -147,7 +149,12 @@ import {
 	apiError,
 	statusOf,
 } from "./Api.ts"
-import type { ClientEventId, CreateSessionResource, SessionResourceItem } from "./Api.ts"
+import type {
+	ClientEventId,
+	CreateSessionResource,
+	SessionResourceItem,
+	SessionRunResource,
+} from "./Api.ts"
 import {
 	reusedKey,
 	currentRequestId,
@@ -183,7 +190,7 @@ import {
 	decodeSessionResourcesJson,
 	decodeSessionRuntimeJson,
 } from "../Session/SessionSnapshotCodec.ts"
-import type { SessionEventRow } from "../Session/SessionStore.ts"
+import type { SessionEventRow, SessionRunRecord } from "../Session/SessionStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow } from "../Tenant/TenantStore.ts"
 import {
@@ -1092,6 +1099,80 @@ const serializeStoredEventRow = (
 			}
 			return serializeSessionEvent(entry, undefined, startEventId)
 		}
+	}
+}
+
+const RUN_TOOL_CALL_TYPES = [
+	"agent.tool_use",
+	"agent.mcp_tool_use",
+	"agent.custom_tool_use",
+] as const
+
+// A terminated session ends its running turn: archiving it stops the run, a terminal error fails it.
+const runStatus = (
+	run: SessionRunRecord,
+	stopType: string | undefined,
+): SessionRunResource["status"] => {
+	if (run.status === "queued" || run.status === "running") {
+		return run.status
+	}
+	if (run.status === "paused") {
+		return "requires_action"
+	}
+	switch (stopType) {
+		case "requires_action":
+			return "requires_action"
+		case "end_turn":
+		case "refusal":
+			return "completed"
+		case "retries_exhausted":
+			return "failed"
+		case undefined:
+			return run.settledBy?.type === "session.status_terminated" && run.error === null
+				? "stopped"
+				: "failed"
+		default:
+			return "stopped"
+	}
+}
+
+const serializeSessionRun = (sessionId: SessionId, run: SessionRunRecord): SessionRunResource => {
+	const settledBy =
+		run.settledBy === null ? null : serializeStoredEventRow(sessionId, run.settledBy)
+	const idle = settledBy?.type === "session.status_idle" ? settledBy : null
+	const message = run.message === null ? null : serializeStoredEventRow(sessionId, run.message)
+	const failure = run.error === null ? null : serializeStoredEventRow(sessionId, run.error)
+	const status = runStatus(run, idle?.stop_reason.type)
+	return {
+		type: "session_run",
+		id: sessionRunId(sessionId, run.turn),
+		session_id: sessionId,
+		turn: run.turn,
+		status,
+		stop_reason: idle?.stop_reason ?? null,
+		text:
+			message?.type === "agent.message"
+				? message.content.map((block) => block.text).join("")
+				: null,
+		usage: idle?.usage ?? null,
+		tool_calls: run.toolCalls.map((call) => ({
+			id: call.toolUseId.startsWith("sevt_")
+				? call.toolUseId
+				: toolUseEventId(sessionId, call.toolUseId),
+			type: RUN_TOOL_CALL_TYPES.find((type) => type === call.type) ?? "agent.tool_use",
+			name: call.name,
+			...(call.serverName === null ? {} : { mcp_server_name: call.serverName }),
+			is_error: call.isError,
+		})),
+		tool_call_count: run.toolCallCount,
+		error:
+			status === "failed" && failure?.type === "session.error"
+				? { type: failure.error.type, message: failure.error.message }
+				: null,
+		first_event_seq: run.firstSeq,
+		last_event_seq: run.lastSeq,
+		started_at: run.startedAt === null ? null : DateTime.makeUnsafe(run.startedAt),
+		completed_at: settledBy?.created_at ?? null,
 	}
 }
 
@@ -3050,9 +3131,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("createRun", ({ params, payload, headers }) =>
 				Effect.gen(function* () {
 					const workspaceId = yield* CurrentWorkspace
-					const session = yield* existing(params.session_id)
+					yield* existing(params.session_id)
 					const idempotencyKey = headers["idempotency-key"]
-					const baselineSeq = yield* sessions.forSession(params.session_id).getLatestSeq()
 					const sendContent = yield* messageContent(
 						[{ type: "text", text: payload.prompt }],
 						false,
@@ -3093,53 +3173,59 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						}
 						return yield* reject(429, `Session ${params.session_id} has too many queued messages.`)
 					}
-					if (payload.wait !== true) {
-						return {
-							type: "session_run" as const,
-							session_id: params.session_id,
-							status: "running" as const,
-							text: null,
-							stop_reason: null,
-							event_id: eventId,
+					// The run is read through the message, which moves to a later turn when the one it joined ends unread.
+					const readRun = sessions.forSession(params.session_id).getRunForEvent(eventId)
+					let run = yield* readRun
+					if (payload.wait === true) {
+						const deadline = (yield* Clock.currentTimeMillis) + (payload.timeout_ms ?? 30_000)
+						while (run !== null && (run.status === "queued" || run.status === "running")) {
+							const remaining = deadline - (yield* Clock.currentTimeMillis)
+							if (remaining <= 0) {
+								break
+							}
+							yield* runner.waitForTurnSettlement(
+								params.session_id,
+								run.turn,
+								Duration.millis(remaining),
+							)
+							const next = yield* readRun
+							const waited = next?.turn === run.turn && next.status === run.status
+							run = next
+							if (waited) {
+								break
+							}
 						}
 					}
-					const targetTurn = Math.max(sent.turn, session.turn + 1)
-					const timeoutMs = payload.timeout_ms ?? 30_000
-					yield* runner.waitForTurnSettlement(
-						params.session_id,
-						targetTurn,
-						Duration.millis(timeoutMs),
-					)
-					const page = yield* sessions.forSession(params.session_id).listEvents({
-						afterSeq: baselineSeq,
-						limit: 200,
-						order: "asc",
+					if (run === null) {
+						return yield* Effect.die(new Error(`Run for ${eventId} missing after send`))
+					}
+					return serializeSessionRun(params.session_id, run)
+				}).pipe(handled),
+			)
+			.handle("listRuns", ({ params, query }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					const page = yield* sessions.forSession(params.session_id).listRuns({
+						...(query.page === undefined ? {} : { afterTurn: Number(query.page) }),
+						limit: query.limit ?? 20,
+						order: query.order ?? "asc",
 					})
-					let assistantText: string | null = null
-					let stopReason: string | null = null
-					let settledStatus: "running" | "idle" | "paused" | "terminated" = "running"
-					for (const row of page.data) {
-						const parsed = parseJsonObj(row.payloadJson)
-						if (row.type === "agent.message" && Array.isArray(parsed.content)) {
-							assistantText = extractTextBlocks(parsed.content)
-								.map((block) => block.text)
-								.join("")
-						} else if (row.type === "session.status_idle") {
-							const rawStop = extractStopReasonType(parsed.stop_reason)
-							stopReason = rawStop
-							settledStatus = rawStop === "requires_action" ? "paused" : "idle"
-						} else if (row.type === "session.status_terminated") {
-							settledStatus = "terminated"
-						}
+					return listPage(
+						page.data.map((run) => serializeSessionRun(params.session_id, run)),
+						page.nextAfterTurn,
+					)
+				}).pipe(handled),
+			)
+			.handle("getRun", ({ params }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					const turn = turnOfSessionRunId(params.session_id, params.run_id)
+					const run =
+						turn === null ? null : yield* sessions.forSession(params.session_id).getRun(turn)
+					if (run === null) {
+						return yield* reject(404, `Session run ${params.run_id} not found.`)
 					}
-					return {
-						type: "session_run" as const,
-						session_id: params.session_id,
-						status: settledStatus,
-						text: assistantText,
-						stop_reason: stopReason,
-						event_id: eventId,
-					}
+					return serializeSessionRun(params.session_id, run)
 				}).pipe(handled),
 			)
 			.handle("fork", ({ params, payload, headers }) =>

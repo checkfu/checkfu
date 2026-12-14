@@ -7615,90 +7615,6 @@ const sessionsCreateCommand = CommandMake(
 	]),
 )
 
-const sessionsCreateRunCommandSpec: GeneratedOperationDescriptor = {
-	cliLabel: "sessions create-run",
-	apiGroup: "sessions",
-	apiEndpoint: "createRun",
-	hasBody: true,
-	flags: [
-		{
-			propName: "sessionId",
-			flagName: "session-id",
-			wireName: "session_id",
-			location: "path",
-			kind: "string",
-			required: true,
-		},
-		{
-			propName: "prompt",
-			flagName: "prompt",
-			wireName: "prompt",
-			location: "body",
-			kind: "string",
-			required: false,
-		},
-		{
-			propName: "wait",
-			flagName: "wait",
-			wireName: "wait",
-			location: "body",
-			kind: "boolean",
-			required: false,
-		},
-		{
-			propName: "timeoutMs",
-			flagName: "timeout-ms",
-			wireName: "timeout_ms",
-			location: "body",
-			kind: "int",
-			required: false,
-		},
-		{
-			propName: "idempotencyKey",
-			flagName: "idempotency-key",
-			wireName: "idempotency-key",
-			location: "header",
-			kind: "string",
-			required: false,
-		},
-	],
-}
-
-const sessionsCreateRunCommand = CommandMake(
-	"create-run",
-	{
-		sessionId: FlagString("session-id").pipe(
-			FlagWithMetavar("ID"),
-			FlagWithDescription("Session ID"),
-		),
-		prompt: FlagString("prompt").pipe(
-			FlagWithDescription("User prompt to submit to the session."),
-			FlagOptional,
-		),
-		wait: FlagBoolean("wait").pipe(
-			FlagWithDescription(
-				"When true, waits synchronously for the turn to settle (up to timeout_ms) and returns the assistant response.",
-			),
-			FlagOptional,
-		),
-		timeoutMs: FlagInt("timeout-ms").pipe(
-			FlagWithMetavar("INT"),
-			FlagWithDescription("Maximum wait time in milliseconds when wait is true (default 30000)."),
-			FlagOptional,
-		),
-		idempotencyKey: FlagString("idempotency-key").pipe(
-			FlagWithMetavar("KEY"),
-			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
-			FlagOptional,
-		),
-	},
-	(flags) => invokeGeneratedOperation(sessionsCreateRunCommandSpec, flags),
-).pipe(
-	CommandWithDescription(
-		"Submit a user prompt to the session in a single call and optionally wait synchronously until the turn settles. (accepts flags and/or JSON/YAML on stdin)",
-	),
-)
-
 const sessionsCreateTokenCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions create-token",
 	apiGroup: "sessions",
@@ -8961,6 +8877,202 @@ const sessionsResourcesUpdateCommand = CommandMake(
 ).pipe(
 	CommandWithDescription(
 		"Replace the GitHub token a mounted repository clones and pushes with (accepts flags and/or JSON/YAML on stdin; authorization_token is read only from stdin because it carries a secret)",
+	),
+)
+
+const sessionsRunsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:runs create",
+	apiGroup: "sessions",
+	apiEndpoint: "createRun",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "prompt",
+			flagName: "prompt",
+			wireName: "prompt",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "wait",
+			flagName: "wait",
+			wireName: "wait",
+			location: "body",
+			kind: "boolean",
+			required: false,
+		},
+		{
+			propName: "timeoutMs",
+			flagName: "timeout-ms",
+			wireName: "timeout_ms",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const sessionsRunsCreateCommand = CommandMake(
+	"create",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		prompt: FlagString("prompt").pipe(
+			FlagWithDescription("User prompt to submit to the session."),
+			FlagOptional,
+		),
+		wait: FlagBoolean("wait").pipe(
+			FlagWithDescription(
+				"When true, holds the request until the run settles or timeout_ms passes, then returns the run as it stands. A run still running or queued when the time is up is returned with that status: retrieve it by ID to follow it.",
+			),
+			FlagOptional,
+		),
+		timeoutMs: FlagInt("timeout-ms").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Maximum wait time in milliseconds when wait is true (default 30000)."),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsRunsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. Repeating the request with the same Idempotency-Key returns the same run. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const sessionsRunsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:runs list",
+	apiGroup: "sessions",
+	apiEndpoint: "listRuns",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const sessionsRunsListCommand = CommandMake(
+	"list",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of runs to return (1-100, default 20)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Query parameter order"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsRunsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null.",
+	),
+)
+
+const sessionsRunsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:runs retrieve",
+	apiGroup: "sessions",
+	apiEndpoint: "getRun",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "runId",
+			flagName: "run-id",
+			wireName: "run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsRunsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		runId: FlagString("run-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Session run ID")),
+	},
+	(flags) => invokeGeneratedOperation(sessionsRunsRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made.",
 	),
 )
 
@@ -10999,6 +11111,7 @@ export const buildGeneratedResourceCommands = <
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsUsageExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsUsageRequestsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const UsageExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -11036,6 +11149,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:events"?: SessionsEventsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
+	readonly "sessions:runs"?: SessionsRunsExtras
 	readonly "sessions:usage"?: SessionsUsageExtras
 	readonly "sessions:usage:requests"?: SessionsUsageRequestsExtras
 	readonly usage?: UsageExtras
@@ -11299,7 +11413,6 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				sessionsArchiveCommand,
 				sessionsCreateCommand,
-				sessionsCreateRunCommand,
 				sessionsCreateTokenCommand,
 				sessionsDeleteCommand,
 				sessionsForkCommand,
@@ -11343,6 +11456,15 @@ export const buildGeneratedResourceCommands = <
 				sessionsResourcesRetrieveCommand,
 				sessionsResourcesUpdateCommand,
 				...(extras?.["sessions:resources"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:runs").pipe(
+			CommandWithDescription("Create, retrieve, and list session runs"),
+			CommandWithSubcommands([
+				sessionsRunsCreateCommand,
+				sessionsRunsListCommand,
+				sessionsRunsRetrieveCommand,
+				...(extras?.["sessions:runs"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("sessions:usage").pipe(

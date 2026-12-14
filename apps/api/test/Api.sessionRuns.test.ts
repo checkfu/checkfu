@@ -1,0 +1,285 @@
+import type { AssistantMessage, Api, Model, TranscriptContext } from "@earendil-works/pi-ai"
+import { createPiTestRegistry, extractLastUserText } from "@checkfu/pi/testing/pi"
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	AUTH_HEADERS,
+	createIdleSession,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+	waitForSession,
+} from "./helpers/ApiHarness.ts"
+
+interface Run {
+	readonly type: string
+	readonly id: string
+	readonly session_id: string
+	readonly turn: number
+	readonly status: string
+	readonly stop_reason: { readonly type: string } | null
+	readonly text: string | null
+	readonly usage: { readonly input_tokens: number; readonly output_tokens: number } | null
+	readonly tool_calls: ReadonlyArray<{
+		readonly id: string
+		readonly type: string
+		readonly name: string
+		readonly is_error: boolean | null
+	}>
+	readonly tool_call_count: number
+	readonly error: { readonly type: string; readonly message: string } | null
+	readonly first_event_seq: number | null
+	readonly last_event_seq: number | null
+	readonly started_at: string | null
+	readonly completed_at: string | null
+}
+
+type ApiFetch = Parameters<typeof sendRequest>[0]
+
+const createRun = (
+	apiFetch: ApiFetch,
+	sessionId: string,
+	body: { readonly prompt: string; readonly wait?: boolean; readonly timeout_ms?: number },
+	idempotencyKey?: string,
+) =>
+	Effect.gen(function* () {
+		const res = yield* sendRequest(apiFetch, {
+			method: "POST",
+			path: `/v1/sessions/${sessionId}/runs`,
+			headers: {
+				...AUTH_HEADERS,
+				...(idempotencyKey === undefined ? {} : { "idempotency-key": idempotencyKey }),
+			},
+			body,
+		})
+		expect(res.status).toBe(201)
+		return (yield* Effect.promise(() => res.json())) as Run
+	})
+
+const getJson = <A>(apiFetch: ApiFetch, path: string) =>
+	Effect.gen(function* () {
+		const res = yield* sendRequest(apiFetch, { method: "GET", path, headers: AUTH_HEADERS })
+		return { status: res.status, body: (yield* Effect.promise(() => res.json())) as A }
+	})
+
+const getRun = (apiFetch: ApiFetch, sessionId: string, runId: string) =>
+	Effect.map(getJson<Run>(apiFetch, `/v1/sessions/${sessionId}/runs/${runId}`), ({ body }) => body)
+
+const registryWithLookup = () => {
+	const registry = createPiTestRegistry()
+	registry.install({
+		name: "probe",
+		tools: [
+			{
+				name: "lookup",
+				description: "Look a key up.",
+				parameters: { type: "object", properties: { key: { type: "string" } } },
+				replay: "safe",
+				execute: () => Promise.resolve({ output: [{ type: "text", text: "found" }] }),
+			},
+		],
+	})
+	return registry
+}
+
+const callLookup = (model: Model<Api>): AssistantMessage => ({
+	...makeAssistantReply(model, null, "", 3, 2),
+	content: [{ type: "toolCall" as const, id: "call-1", name: "lookup", arguments: { key: "a" } }],
+	stopReason: "toolUse",
+})
+
+const toolResultCount = (context: TranscriptContext): number =>
+	context.messages.filter((message) => message.role === "toolResult").length
+
+describe("Session runs", () => {
+	it("returns the settled run from a waiting create, and the same record by ID and in the list", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model, context) =>
+				Promise.resolve(
+					toolResultCount(context) === 0
+						? callLookup(model)
+						: makeAssistantReply(model, null, "Looked it up.", 8, 4),
+				),
+			{ registry: registryWithLookup },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const other = yield* createIdleSession(apiFetch)
+
+					const run = yield* createRun(apiFetch, session.id, {
+						prompt: "Look a up",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					expect(run).toMatchObject({
+						type: "session_run",
+						session_id: session.id,
+						turn: 1,
+						status: "completed",
+						stop_reason: { type: "end_turn" },
+						text: "Looked it up.",
+						tool_calls: [{ type: "agent.tool_use", name: "lookup", is_error: false }],
+						tool_call_count: 1,
+						error: null,
+						first_event_seq: 1,
+					})
+					expect(run.usage).toMatchObject({ input_tokens: 11, output_tokens: 6 })
+					expect(run.last_event_seq).toBeGreaterThan(run.first_event_seq ?? 0)
+					expect(run.started_at).not.toBeNull()
+					expect(run.completed_at).not.toBeNull()
+
+					expect(yield* getRun(apiFetch, session.id, run.id)).toEqual(run)
+					const listed = yield* getJson<{
+						readonly data: ReadonlyArray<Run>
+						readonly next_page: string | null
+					}>(apiFetch, `/v1/sessions/${session.id}/runs`)
+					expect(listed.body).toEqual({ data: [run], next_page: null })
+
+					const toolEvent = yield* getJson<{
+						readonly data: ReadonlyArray<{ readonly id: string }>
+					}>(apiFetch, `/v1/sessions/${session.id}/events?types=agent.tool_use`)
+					expect(toolEvent.body.data.map((event) => event.id)).toEqual([run.tool_calls[0]?.id])
+
+					// A run is addressed inside its own session only.
+					for (const path of [
+						`/v1/sessions/${other.id}/runs/${run.id}`,
+						`/v1/sessions/${session.id}/runs/${run.id.slice(0, -1)}2`,
+						`/v1/sessions/${session.id}/runs/nope`,
+					]) {
+						expect((yield* getJson(apiFetch, path)).status).toBe(404)
+					}
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("reports a settled run however many events its turn recorded", async () => {
+		let sessionId = ""
+		const world = makePiDurableTestLayer(async (model) => {
+			const store = world.sessionClient.storeFor(sessionId)
+			for (let i = 0; i < 260; i += 1) {
+				await store.appendEvent({
+					eventId: `filler_${i}`,
+					turn: 1,
+					type: "span.model_request_start",
+					payload: { type: "span.model_request_start", model_request_start_id: `filler_${i}` },
+				})
+			}
+			return makeAssistantReply(model, null, "After a long turn.", 8, 4)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					sessionId = session.id
+					const run = yield* createRun(apiFetch, session.id, {
+						prompt: "Long one",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					expect(run.last_event_seq).toBeGreaterThan(260)
+					expect(run).toMatchObject({
+						status: "completed",
+						stop_reason: { type: "end_turn" },
+						text: "After a long turn.",
+					})
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	})
+
+	it("returns the same settled run when a waiting create is repeated with its idempotency key", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer((model, context) =>
+			Promise.resolve(makeAssistantReply(model, null, `Re: ${extractLastUserText(context)}`, 8, 4)),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const body = { prompt: "Once", wait: true, timeout_ms: 400 }
+					const first = yield* createRun(apiFetch, session.id, body, "run-key-1")
+					expect(first).toMatchObject({ turn: 1, status: "completed", text: "Re: Once" })
+					expect(yield* createRun(apiFetch, session.id, body, "run-key-1")).toEqual(first)
+					const session2 = yield* getJson<{ readonly turn: number }>(
+						apiFetch,
+						`/v1/sessions/${session.id}`,
+					)
+					expect(session2.body.turn).toBe(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("returns a run still running when the wait times out, and a queued run for a message sent behind it", async () => {
+		const released = Promise.withResolvers<void>()
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			if (text === "Hold") {
+				await released.promise
+			}
+			return makeAssistantReply(model, null, `Re: ${text}`, 8, 4)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+
+					const held = yield* createRun(apiFetch, session.id, {
+						prompt: "Hold",
+						wait: true,
+						timeout_ms: 150,
+					})
+					expect(held).toMatchObject({
+						turn: 1,
+						status: "running",
+						stop_reason: null,
+						text: null,
+						usage: null,
+						completed_at: null,
+					})
+
+					const behind = yield* createRun(apiFetch, session.id, { prompt: "Next" })
+					expect(behind).toMatchObject({ turn: 2, status: "queued", started_at: null })
+					expect(behind.id).not.toBe(held.id)
+
+					released.resolve()
+					yield* waitForSession(
+						apiFetch,
+						session.id,
+						(current) => current.status === "idle" && current.turn === 2,
+					)
+					expect(yield* getRun(apiFetch, session.id, held.id)).toMatchObject({
+						status: "completed",
+						text: "Re: Hold",
+					})
+					expect(yield* getRun(apiFetch, session.id, behind.id)).toMatchObject({
+						status: "completed",
+						text: "Re: Next",
+					})
+					const newestFirst = yield* getJson<{
+						readonly data: ReadonlyArray<Run>
+						readonly next_page: string | null
+					}>(apiFetch, `/v1/sessions/${session.id}/runs?order=desc&limit=1`)
+					expect(newestFirst.body.data.map((run) => run.id)).toEqual([behind.id])
+					expect(newestFirst.body.next_page).not.toBeNull()
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			released.resolve()
+			await closeAll()
+		}
+	})
+})

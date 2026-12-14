@@ -14,6 +14,17 @@ export const sessionEventId = (sessionId: string, position: string | number): st
 export const submittedSessionEventId = (sessionId: string, commandId: string): string =>
 	sessionEventId(sessionId, `input_${commandId.slice(4)}`)
 
+// A run is one turn of its session, so its ID names the turn.
+export const sessionRunId = (sessionId: string, turn: number): string => `srun_${sessionId}_${turn}`
+
+export const turnOfSessionRunId = (sessionId: string, runId: string): number | null => {
+	const prefix = sessionRunId(sessionId, 0).slice(0, -1)
+	const turn = runId.startsWith(prefix) ? Number(runId.slice(prefix.length)) : Number.NaN
+	return Number.isSafeInteger(turn) && turn >= 1 && sessionRunId(sessionId, turn) === runId
+		? turn
+		: null
+}
+
 export const toolUseEventId = (sessionId: string, toolUseId: string): string =>
 	sessionEventId(sessionId, `tool_${toolUseId}`)
 

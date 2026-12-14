@@ -15,6 +15,14 @@ interface SessionEvent {
 	readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>
 }
 
+interface SessionRun {
+	readonly id: string
+	readonly turn: number
+	readonly status: string
+	readonly text: string | null
+	readonly tool_call_count: number
+}
+
 const PNG =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 
@@ -121,6 +129,29 @@ afterAll(async () => {
 	}
 })
 
+const waitingRun = async (first: string, prompt: string, then?: FakeOpenAIAction) => {
+	const session = await created("/v1/sessions", { agent, environment_id })
+	const hold = holdOn(first, then)
+	expect((await send(session, userMessage(first))).status).toBe(200)
+	await model.waitForRequest((request) => request.lastUserText === first, 120_000)
+	const pending = apiJson<SessionRun>(`/v1/sessions/${session}/runs`, {
+		method: "POST",
+		body: { prompt, wait: true, timeout_ms: 120_000 },
+		headers: { [WORKSPACE_HEADER]: workspace },
+	})
+	await expect
+		.poll(() => messages(session), { timeout: 120_000, interval: 500 })
+		.toContain(`user.message: ${prompt}`)
+	hold.resolve()
+	const run = await pending
+	expect(run.status).toBe(201)
+	const runs = await apiJson<{ readonly data: ReadonlyArray<SessionRun> }>(
+		`/v1/sessions/${session}/runs`,
+		{ headers: { [WORKSPACE_HEADER]: workspace } },
+	)
+	return { run: run.body, runs: runs.body.data }
+}
+
 describe(
 	"messages sent to a session on the whole stack",
 	{ timeout: 300_000, tags: ["acceptance"] },
@@ -173,6 +204,34 @@ describe(
 				"user.message: And compare it to last year",
 				"agent.message: First answer to Summarize the quarter",
 				"agent.message: Answer after: Summarize the quarter | And compare it to last year",
+			])
+		})
+
+		it("returns from a waiting run the turn that read its prompt", async () => {
+			// Read before the turn's next model call: the prompt is answered by the turn it joined.
+			const joined = await waitingRun("Find the invoice", "Only the paid one", {
+				kind: "tool_call",
+				name: "write",
+				arguments: { path: "/workspace/notes/invoice.txt", content: "found" },
+			})
+			expect(joined.run).toMatchObject({
+				turn: 1,
+				status: "completed",
+				text: "Answer after: Find the invoice | Only the paid one",
+				tool_call_count: 1,
+			})
+			expect(joined.runs).toEqual([joined.run])
+
+			// Sent after the turn's last model call: the prompt is carried into a turn of its own.
+			const carried = await waitingRun("Summarize the month", "And compare it to last month")
+			expect(carried.run).toMatchObject({
+				turn: 2,
+				status: "completed",
+				text: "Answer after: Summarize the month | And compare it to last month",
+			})
+			expect(carried.runs.map((run) => [run.turn, run.status, run.text])).toEqual([
+				[1, "completed", "First answer to Summarize the month"],
+				[2, "completed", "Answer after: Summarize the month | And compare it to last month"],
 			])
 		})
 

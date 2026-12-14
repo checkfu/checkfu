@@ -1405,6 +1405,9 @@ export const makeSessionObjectController = (
 			}),
 		listEvents: (opts) => Effect.sync(() => store().listEvents(opts)),
 		getLatestSeq: () => Effect.sync(() => store().getLatestSeq()),
+		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
+		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
+		listRuns: (opts) => Effect.sync(() => store().listRuns(opts)),
 		subscribeEvents: (sessionId) =>
 			Stream.unwrap(
 				Effect.acquireRelease(Effect.result(localBus.open(sessionId)), (opened) =>
@@ -1870,6 +1873,9 @@ export const SessionDOLive = SessionDO.make(
 					appendEvent: controller.appendEvent,
 					listEvents: controller.listEvents,
 					getLatestSeq: controller.getLatestSeq,
+					getRun: controller.getRun,
+					getRunForEvent: controller.getRunForEvent,
+					listRuns: controller.listRuns,
 					subscribeEvents: controller.subscribeEvents,
 					recordStep: controller.recordStep,
 					rebuildSeedForContainer: controller.rebuildSeedForContainer,

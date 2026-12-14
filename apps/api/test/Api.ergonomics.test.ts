@@ -112,11 +112,11 @@ describe("Ergonomic API surface (optional environment_id, /runs, /token, /fork)"
 						readonly type: string
 						readonly status: string
 						readonly text: string | null
-						readonly stop_reason: string | null
+						readonly stop_reason: { readonly type: string } | null
 					}
 					expect(run.type).toBe("session_run")
-					expect(run.status).toBe("idle")
-					expect(run.stop_reason).toBe("end_turn")
+					expect(run.status).toBe("completed")
+					expect(run.stop_reason).toEqual({ type: "end_turn" })
 					expect(run.text).toBe("Answer: 42")
 
 					// 4. POST /v1/sessions/:id/fork

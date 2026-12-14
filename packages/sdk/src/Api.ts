@@ -53,6 +53,8 @@ import {
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	MAX_QUERY_INTEGER,
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
+	MAX_SESSION_RUN_PAGE_SIZE,
+	MAX_SESSION_RUN_TOOL_CALLS,
 	MIN_FILE_LIFETIME_SECONDS,
 	MAX_FILE_LIFETIME_SECONDS,
 	MAX_WORK_BODY_BYTES,
@@ -1426,7 +1428,7 @@ export const CreateSessionRunBody = Schema.Struct({
 	wait: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:
-				"When true, waits synchronously for the turn to settle (up to timeout_ms) and returns the assistant response.",
+				"When true, holds the request until the run settles or timeout_ms passes, then returns the run as it stands. A run still running or queued when the time is up is returned with that status: retrieve it by ID to follow it.",
 		}),
 	),
 	timeout_ms: Schema.optionalKey(
@@ -1441,16 +1443,76 @@ export const CreateSessionRunBody = Schema.Struct({
 /** Decoded request body type for submitting a prompt run to a session. */
 export type CreateSessionRunBody = typeof CreateSessionRunBody.Type
 
-/** Response schema for a session prompt run result. */
+/** Schema for one tool call in a session run's summary. */
+export const SessionRunToolCall = Schema.Struct({
+	id: Schema.String.annotate({ description: "The ID of the tool call's event." }),
+	type: Schema.Literals(["agent.tool_use", "agent.mcp_tool_use", "agent.custom_tool_use"]),
+	name: Schema.String,
+	mcp_server_name: Schema.optionalKey(Schema.String),
+	is_error: Schema.NullOr(Schema.Boolean).annotate({
+		description: "Whether the call's result was an error. Null while the call has no result.",
+	}),
+})
+/** Decoded type for one tool call in a session run's summary. */
+export type SessionRunToolCall = typeof SessionRunToolCall.Type
+
+/** Statuses a session run moves through. */
+export const SessionRunStatus = Schema.Literals([
+	"queued",
+	"running",
+	"requires_action",
+	"completed",
+	"stopped",
+	"failed",
+]).annotate({
+	description:
+		"queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt, a spend limit or archiving the session ended it. failed: an error ended it.",
+})
+/** Decoded status of a session run. */
+export type SessionRunStatus = typeof SessionRunStatus.Type
+
+/** Response schema for a session run: one turn of the session and its outcome. */
 export const SessionRunResource = Schema.Struct({
 	type: Schema.Literal("session_run"),
+	id: Schema.String,
 	session_id: SessionId,
-	status: Schema.Literals(["running", "idle", "paused", "terminated"]),
-	text: Schema.NullOr(Schema.String),
-	stop_reason: Schema.NullOr(Schema.String),
-	event_id: Schema.String,
-})
-/** Decoded response type for a session prompt run result. */
+	turn: PositiveInt,
+	status: SessionRunStatus,
+	stop_reason: Schema.NullOr(Schema.Union([StopReason, RequiresActionStopReason])).annotate({
+		description:
+			"Why the run stopped, as on its session.status_idle event. Null while it is queued or running, and when the session was terminated.",
+	}),
+	text: Schema.NullOr(Schema.String).annotate({
+		description:
+			"The text of the last message the agent wrote in the run. Null while it is queued or running, or when the agent wrote none.",
+	}),
+	usage: Schema.NullOr(ModelUsage).annotate({
+		description:
+			"Tokens the run's model requests used. A requires_action run reports the turn so far. Null while it is queued or running.",
+	}),
+	tool_calls: Schema.Array(SessionRunToolCall).annotate({
+		description: `The tool calls the run made, oldest first, up to ${MAX_SESSION_RUN_TOOL_CALLS}. tool_call_count counts them all.`,
+	}),
+	tool_call_count: NonNegativeInt,
+	error: Schema.NullOr(
+		Schema.Struct({
+			type: Schema.String,
+			message: Schema.String,
+		}),
+	).annotate({ description: "The error that ended a failed run, as on its session.error event." }),
+	first_event_seq: Schema.NullOr(PositiveInt).annotate({
+		description: "The sequence number of the run's first event.",
+	}),
+	last_event_seq: Schema.NullOr(PositiveInt).annotate({
+		description:
+			"The sequence number of the run's latest event. A message sent while the run was going belongs to the run that reads it, so two runs' ranges can overlap.",
+	}),
+	started_at: Schema.NullOr(Schema.DateTimeUtc),
+	completed_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
+		description: "When the run last stopped. Null while it is queued or running.",
+	}),
+}).annotate({ identifier: "SessionRunResource" })
+/** Decoded response type for a session run. */
 export type SessionRunResource = typeof SessionRunResource.Type
 
 /** Request body schema for forking a session at an optional sequence number. */
@@ -3247,6 +3309,20 @@ const EventListLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]
 			decode: SchemaGetter.transform(Number),
 			encode: SchemaGetter.transform(String),
 		}),
+	)
+
+const SessionRunLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|100)$/u))
+	.annotate({
+		description: `Maximum number of runs to return (1-${MAX_SESSION_RUN_PAGE_SIZE}, default 20)`,
+	})
+	.pipe(
+		Schema.decodeTo(
+			Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_SESSION_RUN_PAGE_SIZE })),
+			{
+				decode: SchemaGetter.transform(Number),
+				encode: SchemaGetter.transform(String),
+			},
+		),
 	)
 
 const ListLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|100)$/u))
@@ -5559,18 +5635,68 @@ const Sessions = HttpApiGroup.make("sessions")
 			success: SessionRunResource.pipe(HttpApiSchema.status(201)),
 			error: BodyErrors,
 		})
-			.annotate(OpenApi.Summary, "Run a prompt on a session")
+			.annotate(OpenApi.Summary, "Create a session run")
 			.annotate(
 				OpenApi.Description,
-				"Submit a user prompt to the session in a single call and optionally wait synchronously until the turn settles.",
+				"Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. Repeating the request with the same Idempotency-Key returns the same run.",
 			)
 			.annotate(OpenApi.Override, {
-				"x-forge-group-name": "sessions",
-				"x-forge-method-name": "createRun",
+				"x-forge-group-name": "sessions.runs",
+				"x-forge-method-name": "create",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "createRun" },
 				"x-checkfu-mcp": { name: "sessions_createRun", destructive: false },
+				"x-checkfu-cli": {
+					groupDescription: "Create, retrieve, and list session runs",
+				},
 			})
 			.middleware(SessionBodyLimit),
+	)
+	.add(
+		HttpApiEndpoint.get("listRuns", "/v1/sessions/:session_id/runs", {
+			params: sessionParams,
+			query: {
+				page: Schema.optionalKey(EventListPage),
+				limit: Schema.optionalKey(SessionRunLimitFromString),
+				order: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+			},
+			success: listResponse(SessionRunResource),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List session runs")
+			.annotate(
+				OpenApi.Description,
+				"List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.runs",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listRuns" },
+				"x-checkfu-mcp": { name: "sessions_listRuns" },
+				"x-checkfu-cli": {
+					intQueryParams: { limit: { min: 1, max: MAX_SESSION_RUN_PAGE_SIZE, metavar: "N" } },
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getRun", "/v1/sessions/:session_id/runs/:run_id", {
+			params: {
+				...sessionParams,
+				run_id: Schema.String.annotate({ description: "Session run ID" }),
+			},
+			success: SessionRunResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a session run")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.runs",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "getRun" },
+				"x-checkfu-mcp": { name: "sessions_getRun" },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("fork", "/v1/sessions/:session_id/fork", {

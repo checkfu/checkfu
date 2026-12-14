@@ -675,12 +675,6 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "sessions", name: "create", httpMethod: "POST", path: "/v1/sessions" },
 			{
 				group: "sessions",
-				name: "create-run",
-				httpMethod: "POST",
-				path: "/v1/sessions/{session_id}/runs",
-			},
-			{
-				group: "sessions",
 				name: "create-token",
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/token",
@@ -771,6 +765,24 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/resources/{resource_id}",
+			},
+			{
+				group: "sessions:runs",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/runs",
+			},
+			{
+				group: "sessions:runs",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/runs",
+			},
+			{
+				group: "sessions:runs",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/runs/{run_id}",
 			},
 			{
 				group: "sessions:usage",
@@ -1182,7 +1194,7 @@ describe("Cloudflare Forge pipeline", () => {
 		)
 		expect(sdk?.path).toBe("sdk-resources.mdx")
 		expect(sdk?.content).toContain(
-			"| `sessions` | `browser`, `events`, `outputs`, `resources`, `usage`, `usage.requests` |\n",
+			"| `sessions` | `browser`, `events`, `outputs`, `resources`, `runs`, `usage`, `usage.requests` |\n",
 		)
 		expect(sdk?.content).toContain("| `environments` |  |\n")
 	})

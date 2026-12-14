@@ -65,6 +65,9 @@ const makeSessionClientLayer = <E, R>(
 					appendEvent: (input) => call("appendEvent", (s) => s.appendEvent(input)),
 					listEvents: (options) => call("listEvents", (s) => s.listEvents(options)),
 					getLatestSeq: () => call("getLatestSeq", (s) => s.getLatestSeq()),
+					getRun: (turn) => call("getRun", (s) => s.getRun(turn)),
+					getRunForEvent: (eventId) => call("getRunForEvent", (s) => s.getRunForEvent(eventId)),
+					listRuns: (options) => call("listRuns", (s) => s.listRuns(options)),
 					subscribeEvents: (sid) =>
 						Stream.unwrap(
 							traceRpcEffect(
@@ -185,6 +188,9 @@ export const makeSessionClientFromStores = (
 			appendEvent: (input) => Effect.promise(() => s().appendEvent(input)),
 			listEvents: (options) => Effect.sync(() => s().listEvents(options)),
 			getLatestSeq: () => Effect.sync(() => s().getLatestSeq()),
+			getRun: (turn) => Effect.sync(() => s().getRun(turn)),
+			getRunForEvent: (eventId) => Effect.sync(() => s().getRunForEvent(eventId)),
+			listRuns: (options) => Effect.sync(() => s().listRuns(options)),
 			subscribeEvents: () =>
 				Stream.fromEffect(
 					Effect.sync((): SessionEventStreamChunk => ({
