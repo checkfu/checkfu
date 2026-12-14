@@ -7359,7 +7359,11 @@ export type JsonUpdateWorkspaceBodyInput = {
 	readonly description?: string | null | undefined
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 	readonly admission?:
-		| { readonly new_work: JsonWorkspaceNewWorkInput; readonly reason?: string | null | undefined }
+		| {
+				readonly new_work: JsonWorkspaceNewWorkInput
+				readonly reason?: string | null | undefined
+				readonly stop_running_work?: boolean | undefined
+		  }
 		| undefined
 	readonly limits?:
 		| {
@@ -13433,6 +13437,11 @@ export interface PromiseOperationTypes {
 				readonly new_work: "allowed" | "paused"
 				readonly reason: string | null
 				readonly changed_at: string | null
+				readonly stop: {
+					readonly status: "in_progress" | "completed"
+					readonly requested_at: string
+					readonly completed_at: string | null
+				} | null
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly metadata: JsonResourceMetadata
@@ -13456,6 +13465,11 @@ export interface PromiseOperationTypes {
 				readonly new_work: "allowed" | "paused"
 				readonly reason: string | null
 				readonly changed_at: string | null
+				readonly stop: {
+					readonly status: "in_progress" | "completed"
+					readonly requested_at: string
+					readonly completed_at: string | null
+				} | null
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly metadata: JsonResourceMetadata
@@ -13492,6 +13506,11 @@ export interface PromiseOperationTypes {
 					readonly new_work: "allowed" | "paused"
 					readonly reason: string | null
 					readonly changed_at: string | null
+					readonly stop: {
+						readonly status: "in_progress" | "completed"
+						readonly requested_at: string
+						readonly completed_at: string | null
+					} | null
 				}
 				readonly limits: JsonWorkspaceLimits
 				readonly metadata: JsonResourceMetadata
@@ -13517,6 +13536,11 @@ export interface PromiseOperationTypes {
 				readonly new_work: "allowed" | "paused"
 				readonly reason: string | null
 				readonly changed_at: string | null
+				readonly stop: {
+					readonly status: "in_progress" | "completed"
+					readonly requested_at: string
+					readonly completed_at: string | null
+				} | null
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly metadata: JsonResourceMetadata
@@ -13540,6 +13564,11 @@ export interface PromiseOperationTypes {
 				readonly new_work: "allowed" | "paused"
 				readonly reason: string | null
 				readonly changed_at: string | null
+				readonly stop: {
+					readonly status: "in_progress" | "completed"
+					readonly requested_at: string
+					readonly completed_at: string | null
+				} | null
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly metadata: JsonResourceMetadata
@@ -13563,6 +13592,11 @@ export interface PromiseOperationTypes {
 				readonly new_work: "allowed" | "paused"
 				readonly reason: string | null
 				readonly changed_at: string | null
+				readonly stop: {
+					readonly status: "in_progress" | "completed"
+					readonly requested_at: string
+					readonly completed_at: string | null
+				} | null
 			}
 			readonly limits: JsonWorkspaceLimits
 			readonly metadata: JsonResourceMetadata

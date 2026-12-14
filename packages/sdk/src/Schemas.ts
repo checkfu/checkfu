@@ -3196,6 +3196,16 @@ export const WorkspaceAdmission = Schema.Struct({
 	changed_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
 		description: "When new_work or reason last changed. Null until the first change.",
 	}),
+	stop: Schema.NullOr(
+		Schema.Struct({
+			status: Schema.Literals(["in_progress", "completed"]),
+			requested_at: Schema.DateTimeUtc,
+			completed_at: Schema.NullOr(Schema.DateTimeUtc),
+		}),
+	).annotate({
+		description:
+			"The last stop of running work since the workspace was paused. Null when none was asked for; cleared when new work is allowed again.",
+	}),
 })
 
 export const WorkspaceRequestsPerMinute = Schema.Literals(WORKSPACE_REQUESTS_PER_MINUTE)

@@ -1,7 +1,10 @@
 import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
@@ -49,10 +52,14 @@ const tenantsOf = (admission: "readable" | "unreadable") =>
 	)
 
 const inWorld = async (
-	body: (call: Call) => Effect.Effect<void>,
+	body: (call: Call) => Effect.Effect<void, never, TenantClient>,
 	admission: "readable" | "unreadable" = "readable",
+	beforeReply: () => Promise<void> = async () => {},
 ): Promise<void> => {
-	const base = makePiDurableTestLayer(async (model) => makeAssistantReply(model, null, "ok", 1, 1))
+	const base = makePiDurableTestLayer(async (model) => {
+		await beforeReply()
+		return makeAssistantReply(model, null, "ok", 1, 1)
+	})
 	try {
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -193,6 +200,127 @@ it(
 				expect(yield* open.post(path, payload)).toMatchObject(PAUSED)
 			}),
 		)
+	},
+)
+
+it(
+	"stops a paused workspace's running turns and unsettled runs, for the root key only",
+	{ timeout: 60_000 },
+	async () => {
+		let release = () => {}
+		const held = new Promise<void>((resolve) => {
+			release = resolve
+		})
+		try {
+			await inWorld(
+				(call) =>
+					Effect.gen(function* () {
+						const alpha = idOf((yield* call("POST", "/v1/workspaces", { name: "Alpha" })).body)
+						const headers = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: alpha }
+						const post = (path: string, payload?: unknown) => call("POST", path, payload, headers)
+						const statusOf = (path: string) =>
+							Effect.map(
+								call("GET", path, undefined, headers),
+								(res) =>
+									Schema.decodeUnknownSync(Schema.Struct({ status: Schema.String }))(res.body)
+										.status,
+							)
+						const until = (path: string, status: string) =>
+							statusOf(path).pipe(
+								Effect.filterOrFail((seen) => seen === status),
+								Effect.retry({ times: 200, schedule: Schedule.spaced("20 millis") }),
+								Effect.orDie,
+							)
+						const agent = idOf(
+							(yield* post("/v1/agents", { name: "A", model: "gpt-4o-mini" })).body,
+						)
+						const environment_id = idOf((yield* post("/v1/environments", { name: "E" })).body)
+						const automation = idOf(
+							(yield* post("/v1/automations", {
+								name: "W",
+								start: "hold",
+								nodes: {
+									hold: { type: "wait", for: 600, then: { out: "done" } },
+									done: { type: "end", result: "Done" },
+								},
+							})).body,
+						)
+						const run = `/v1/automation_runs/${idOf((yield* post(`/v1/automations/${automation}/run`)).body)}`
+						const session = `/v1/sessions/${idOf((yield* post("/v1/sessions", { agent, environment_id })).body)}`
+						yield* Effect.forkChild(post(`${session}/events`, { events: [message("Start")] }))
+						yield* until(session, "running")
+						// The session object's alarm, which this world does not fire, lists a running turn.
+						yield* (yield* TenantClient).forTenant(alpha).recordListingRows(
+							[
+								{
+									kind: "session",
+									id: session.slice("/v1/sessions/".length),
+									workspace_id: alpha,
+									created_at: yield* Clock.currentTimeMillis,
+									agent_id: null,
+									status: 0,
+									resource_created_at: null,
+									resource_name_search: null,
+									resource_name_version: null,
+									session_agent_version: null,
+									session_title_search: null,
+									file_name_search: null,
+									file_session_id: null,
+									deployment_id: null,
+									run_trigger: null,
+									run_has_error: null,
+									run_status: null,
+									session_status: "running",
+									session_status_seq: yield* Clock.currentTimeMillis,
+									session_requires_action: 0,
+								},
+							],
+							[],
+						)
+						const path = `/v1/workspaces/${alpha}`
+						const stopBody = { admission: { new_work: "paused", stop_running_work: true } }
+						expect(
+							(yield* call("POST", path, {
+								admission: { new_work: "allowed", stop_running_work: true },
+							})).status,
+						).toBe(400)
+						expect((yield* pause(call, alpha, "incident")).status).toBe(200)
+						expect(yield* statusOf(session)).toBe("running")
+						const key = yield* call("POST", "/v1/api_keys", { name: "alpha", workspace_id: alpha })
+						const named = { ...AUTH_HEADERS, authorization: `Bearer ${secretOf(key.body)}` }
+						expect((yield* call("POST", path, stopBody, named)).status).toBe(403)
+
+						const stopping = yield* Effect.forkChild(call("POST", path, stopBody))
+						yield* Effect.sleep("6 seconds")
+						release()
+						const stopped = yield* Fiber.join(stopping)
+						expect(stopped).toMatchObject({
+							status: 200,
+							body: {
+								admission: { new_work: "paused", reason: null, stop: { status: "completed" } },
+							},
+						})
+						yield* until(session, "idle")
+						expect(
+							JSON.stringify((yield* call("GET", `${session}/events`, undefined, headers)).body),
+						).toContain('"user.interrupt"')
+						yield* until(run, "cancelled")
+						expect(
+							(yield* call("GET", "/v1/audit?action=workspace.stop_requested", undefined, headers))
+								.body,
+						).toMatchObject({
+							data: [{ actor_id: "root", resource_id: alpha }],
+						})
+						expect((yield* resume(call, alpha)).body).toMatchObject({
+							admission: { new_work: "allowed", stop: null },
+						})
+					}),
+				"readable",
+				() => held,
+			)
+		} finally {
+			release()
+		}
 	},
 )
 

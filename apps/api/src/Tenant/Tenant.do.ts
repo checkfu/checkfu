@@ -240,6 +240,8 @@ export type TenantObjectShape = {
 	}) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly archiveWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
 	readonly restoreWorkspace: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
+	readonly beginWorkspaceStop: (id: string) => Effect.Effect<TenantWorkspaceMutationResult>
+	readonly completeWorkspaceStop: (id: string, requestedAt: number) => Effect.Effect<boolean>
 	readonly beginWorkspaceErasure: (
 		id: string,
 		allowDefault?: boolean,
@@ -1084,6 +1086,12 @@ export const TenantDOLive = TenantDO.make(
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().archiveWorkspace(id, nowMs)),
 				restoreWorkspace: (id) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) => store().restoreWorkspace(id, nowMs)),
+				beginWorkspaceStop: (id) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) => store().beginWorkspaceStop(id, nowMs)),
+				completeWorkspaceStop: (id, requestedAt) =>
+					Effect.map(Clock.currentTimeMillis, (nowMs) =>
+						store().completeWorkspaceStop(id, requestedAt, nowMs),
+					),
 				beginWorkspaceErasure: (id, allowDefault) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().beginWorkspaceErasure(id, allowDefault, nowMs),

@@ -8513,9 +8513,15 @@ export const UpdateWorkspaceBody = Schema.Struct({
 		Schema.Struct({
 			new_work: WorkspaceNewWork,
 			reason: Schema.optionalKey(Schema.NullOr(WorkspaceAdmissionReason)),
+			stop_running_work: Schema.optionalKey(
+				Schema.Boolean.annotate({
+					description:
+						"With new_work paused, also interrupt every running turn and cancel every queued, running or waiting automation run. The stop continues after the response; admission.stop reports when it completes.",
+				}),
+			),
 		}).annotate({
 			description:
-				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone. An omitted reason is cleared.",
+				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set. An omitted reason is cleared.",
 		}),
 	),
 	limits: Schema.optionalKey(

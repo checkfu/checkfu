@@ -285,4 +285,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS usage_ledger_by_time ON usage_ledger (occurred_at_ms)",
 		],
 	},
+	{
+		version: 22,
+		name: "workspace_stop",
+		statements: [
+			"ALTER TABLE workspaces ADD COLUMN stop_requested_at INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE workspaces ADD COLUMN stop_completed_at INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]

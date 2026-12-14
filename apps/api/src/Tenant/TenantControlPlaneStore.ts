@@ -43,6 +43,10 @@ export type TenantWorkspaceRecord = {
 	readonly admission_reason: string
 	/** Milliseconds of the last admission change, 0 when it never changed. */
 	readonly admission_changed_at: number
+	/** Milliseconds when the last stop of running work was asked for, 0 when none since the last resume. */
+	readonly stop_requested_at: number
+	/** Milliseconds when that stop finished, 0 while it runs. */
+	readonly stop_completed_at: number
 	/** Requests per minute the workspace may make before API calls are refused. */
 	readonly requests_per_minute: WorkspaceRequestsPerMinute
 	/** Sessions that may run a turn at once. */
@@ -70,6 +74,7 @@ export type TenantWorkspaceMutationError =
 	| "erasing"
 	| "archived"
 	| "default_protected"
+	| "not_paused"
 
 /** Outcome of mutating a workspace record. */
 export type TenantWorkspaceMutationResult =
@@ -386,6 +391,8 @@ const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 		paused: rowString(row, "admission") === "paused",
 		admission_reason: rowString(row, "admission_reason"),
 		admission_changed_at: rowNumber(row, "admission_changed_at"),
+		stop_requested_at: rowNumber(row, "stop_requested_at"),
+		stop_completed_at: rowNumber(row, "stop_completed_at"),
 		requests_per_minute: decodeRequestsPerMinute(rowNumber(row, "requests_per_minute")),
 		max_running_sessions: rowNumber(row, "max_running_sessions"),
 		revision: rowNumber(row, "revision"),
@@ -549,7 +556,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	const getWorkspace = (id: string): TenantWorkspaceRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, requests_per_minute, max_running_sessions, revision, created_at, updated_at, archived_at FROM workspaces WHERE id = ?",
+			"SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, revision, created_at, updated_at, archived_at FROM workspaces WHERE id = ?",
 			id,
 		)
 		return row === undefined ? null : decodeWorkspace(row)
@@ -645,6 +652,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					paused: false,
 					admission_reason: "",
 					admission_changed_at: 0,
+					stop_requested_at: 0,
+					stop_completed_at: 0,
 					requests_per_minute: DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
 					max_running_sessions: DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
 					revision: 1,
@@ -702,9 +711,11 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			const ts = input.now_ms ?? now()
 			const admissionChangedAt = admitted ? existing.admission_changed_at : ts
+			const stopRequestedAt = paused ? existing.stop_requested_at : 0
+			const stopCompletedAt = paused ? existing.stop_completed_at : 0
 			const nextRevision = existing.revision + 1
 			sql.exec(
-				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, requests_per_minute = ?, max_running_sessions = ?, revision = ?, updated_at = ? WHERE id = ?",
+				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, stop_requested_at = ?, stop_completed_at = ?, requests_per_minute = ?, max_running_sessions = ?, revision = ?, updated_at = ? WHERE id = ?",
 				nextName,
 				normalizeSearchKey(nextName),
 				nextDescription,
@@ -712,6 +723,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				paused ? "paused" : "",
 				reason,
 				admissionChangedAt,
+				stopRequestedAt,
+				stopCompletedAt,
 				requestsPerMinute,
 				maxRunningSessions,
 				nextRevision,
@@ -728,6 +741,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					paused,
 					admission_reason: reason,
 					admission_changed_at: admissionChangedAt,
+					stop_requested_at: stopRequestedAt,
+					stop_completed_at: stopCompletedAt,
 					requests_per_minute: requestsPerMinute,
 					max_running_sessions: maxRunningSessions,
 					revision: nextRevision,
@@ -805,6 +820,45 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				},
 			}
 		})
+
+	const beginWorkspaceStop = (id: string, nowMs?: number): TenantWorkspaceMutationResult =>
+		sql.transaction(() => {
+			const existing =
+				id === DEFAULT_WORKSPACE_ID_VALUE ? ensureDefaultWorkspace(nowMs) : getWorkspace(id)
+			if (existing === null || existing.status === "erased") {
+				return { ok: false as const, error: "not_found" as const }
+			}
+			if (existing.status === "erasing") {
+				return { ok: false as const, error: "erasing" as const }
+			}
+			if (!existing.paused) {
+				return { ok: false as const, error: "not_paused" as const }
+			}
+			if (existing.stop_requested_at !== 0 && existing.stop_completed_at === 0) {
+				return { ok: true as const, workspace: existing }
+			}
+			const ts = Math.max(nowMs ?? now(), existing.stop_requested_at + 1)
+			sql.exec(
+				"UPDATE workspaces SET stop_requested_at = ?, stop_completed_at = 0, updated_at = ? WHERE id = ?",
+				ts,
+				ts,
+				id,
+			)
+			return {
+				ok: true as const,
+				workspace: { ...existing, stop_requested_at: ts, stop_completed_at: 0, updated_at: ts },
+			}
+		})
+
+	const completeWorkspaceStop = (id: string, requestedAt: number, nowMs?: number): boolean =>
+		sqlAll(
+			sql,
+			"UPDATE workspaces SET stop_completed_at = ?, updated_at = ? WHERE id = ? AND stop_requested_at = ? AND stop_completed_at = 0 RETURNING 1",
+			nowMs ?? now(),
+			nowMs ?? now(),
+			id,
+			requestedAt,
+		).length > 0
 
 	const beginWorkspaceErasure = (
 		id: string,
@@ -907,7 +961,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, requests_per_minute, max_running_sessions, revision, created_at, updated_at, archived_at
+			`SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, revision, created_at, updated_at, archived_at
 			 FROM workspaces WHERE ${clauses.join(" AND ")}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,
@@ -2527,6 +2581,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		updateWorkspace,
 		archiveWorkspace,
 		restoreWorkspace,
+		beginWorkspaceStop,
+		completeWorkspaceStop,
 		beginWorkspaceErasure,
 		completeWorkspaceErasure,
 		listWorkspaces,

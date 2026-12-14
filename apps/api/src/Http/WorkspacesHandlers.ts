@@ -11,8 +11,16 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import * as Option from "effect/Option"
 import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
+import type { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import type { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
+import {
+	WorkspaceStopContinuation,
+	firstWorkspaceStopStep,
+	stopWorkspaceInline,
+} from "../Workspaces/WorkspaceStop.ts"
 import type { TenantWorkspaceMutationError, TenantWorkspaceRecord } from "../Tenant/TenantStore.ts"
 import { ApiCaller, CheckfuApi } from "./Api.ts"
 import { AuthenticatedApiKeyWorkspace } from "./ApiKeyAuth.ts"
@@ -31,6 +39,15 @@ const workspaceResource = (ws: TenantWorkspaceRecord): WorkspaceResource => ({
 		new_work: ws.paused ? "paused" : "allowed",
 		reason: ws.admission_reason === "" ? null : ws.admission_reason,
 		changed_at: ws.admission_changed_at === 0 ? null : DateTime.makeUnsafe(ws.admission_changed_at),
+		stop:
+			ws.stop_requested_at === 0
+				? null
+				: {
+						status: ws.stop_completed_at === 0 ? "in_progress" : "completed",
+						requested_at: DateTime.makeUnsafe(ws.stop_requested_at),
+						completed_at:
+							ws.stop_completed_at === 0 ? null : DateTime.makeUnsafe(ws.stop_completed_at),
+					},
 	},
 	limits: {
 		requests_per_minute: ws.requests_per_minute,
@@ -57,6 +74,8 @@ const rejectWorkspaceMutation = (id: WorkspaceId, error: TenantWorkspaceMutation
 			return reject(409, `Workspace ${id} is archived and cannot be modified.`)
 		case "default_protected":
 			return reject(409, "The default workspace cannot be archived or deleted.")
+		case "not_paused":
+			return reject(409, `Workspace ${id} is not paused.`)
 	}
 }
 
@@ -105,6 +124,10 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const directory = tenants.directory
+		const continuation = yield* Effect.serviceOption(WorkspaceStopContinuation)
+		const stopServices = yield* Effect.context<
+			TenantClient | SessionRunner | AutomationRunExecutor
+		>()
 
 		const requireLive = (id: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -260,6 +283,12 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 						)
 					}
 					if (
+						payload.admission?.stop_running_work === true &&
+						payload.admission.new_work !== "paused"
+					) {
+						return yield* reject(400, "stop_running_work needs new_work paused.")
+					}
+					if (
 						payload.limits?.requests_per_minute !== undefined &&
 						params.workspace_id === DEFAULT_WORKSPACE_ID
 					) {
@@ -326,7 +355,25 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 									},
 								})
 							}
-							return workspaceResource(updated.workspace)
+							if (payload.admission?.stop_running_work !== true) {
+								return workspaceResource(updated.workspace)
+							}
+							const begun = yield* directory.beginWorkspaceStop(params.workspace_id)
+							if (!begun.ok) {
+								return yield* rejectWorkspaceMutation(params.workspace_id, begun.error)
+							}
+							const first = firstWorkspaceStopStep(begun.workspace)
+							yield* appendWorkspaceAudit({
+								workspace_id: params.workspace_id,
+								action: "workspace.stop_requested",
+								resource_id: params.workspace_id,
+							})
+							if (Option.isSome(continuation)) {
+								yield* continuation.value.start(first)
+								return workspaceResource(begun.workspace)
+							}
+							yield* stopWorkspaceInline(first).pipe(Effect.provide(stopServices))
+							return yield* retrieve(params.workspace_id)
 						}),
 					)
 				}),

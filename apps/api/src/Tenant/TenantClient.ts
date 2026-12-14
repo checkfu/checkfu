@@ -268,6 +268,9 @@ const makeTenantClientLayer = <E, R>(
 					updateWorkspace: (input) => call("updateWorkspace", (s) => s.updateWorkspace(input)),
 					archiveWorkspace: (id) => call("archiveWorkspace", (s) => s.archiveWorkspace(id)),
 					restoreWorkspace: (id) => call("restoreWorkspace", (s) => s.restoreWorkspace(id)),
+					beginWorkspaceStop: (id) => call("beginWorkspaceStop", (s) => s.beginWorkspaceStop(id)),
+					completeWorkspaceStop: (id, requestedAt) =>
+						call("completeWorkspaceStop", (s) => s.completeWorkspaceStop(id, requestedAt)),
 					beginWorkspaceErasure: (id, allowDefault) =>
 						call("beginWorkspaceErasure", (s) => s.beginWorkspaceErasure(id, allowDefault)),
 					completeWorkspaceErasure: (id) =>
@@ -612,6 +615,12 @@ export const makeTenantClientFromStores = (
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().archiveWorkspace(id, nowMs)),
 			restoreWorkspace: (id) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().restoreWorkspace(id, nowMs)),
+			beginWorkspaceStop: (id) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) => s().beginWorkspaceStop(id, nowMs)),
+			completeWorkspaceStop: (id, requestedAt) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().completeWorkspaceStop(id, requestedAt, nowMs),
+				),
 			beginWorkspaceErasure: (id, allowDefault) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().beginWorkspaceErasure(id, allowDefault, nowMs),

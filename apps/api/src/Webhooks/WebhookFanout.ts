@@ -4,12 +4,20 @@ import * as Alchemy from "alchemy"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import { callPlacedObject } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { FANOUT_PAGE_CALLBACK, RETRY_SUBSCRIBER_CALLBACK } from "./FanoutPayloads.ts"
+import { WorkspaceStopContinuation, WorkspaceStopDriver } from "../Workspaces/WorkspaceStop.ts"
+import type { WorkspaceStopStep } from "../Workspaces/WorkspaceStop.ts"
+import {
+	FANOUT_PAGE_CALLBACK,
+	RETRY_SUBSCRIBER_CALLBACK,
+	WORKSPACE_STOP_CALLBACK,
+} from "./FanoutPayloads.ts"
 import type { FanoutPagePayload, RetrySubscriberPayload } from "./FanoutPayloads.ts"
 import {
 	WebhookDeliveryStore,
@@ -51,9 +59,10 @@ export const webhookFanoutObject = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const deliveries = yield* WebhookDeliveryStore
 	const digest = yield* Digest.Digest
-	return { tenants, deliveries, digest }
+	const stops = yield* Effect.serviceOption(WorkspaceStopDriver)
+	return { tenants, deliveries, digest, stops }
 }).pipe(
-	Effect.map(({ tenants, deliveries, digest }) =>
+	Effect.map(({ tenants, deliveries, digest, stops }) =>
 		Effect.gen(function* () {
 			const state = yield* ObjectState
 			const onRetrySubscriber = yield* Alchemy.makeCallback(
@@ -128,7 +137,29 @@ export const webhookFanoutObject = Effect.gen(function* () {
 				}),
 			)
 
+			// A workspace's stop walks its listings a page at a time from the object named for it.
+			const scheduleStop = (step: WorkspaceStopStep, at: number | undefined) =>
+				onWorkspaceStop.schedule(`stop:${step.requested_at}`, {
+					...(at === undefined ? { after: "0 seconds" } : { at }),
+					payload: step,
+					progress: step.step,
+				})
+			const onWorkspaceStop: Alchemy.Callback<WorkspaceStopStep> = yield* Alchemy.makeCallback(
+				WORKSPACE_STOP_CALLBACK,
+				Effect.fn(function* (step: WorkspaceStopStep) {
+					if (Option.isNone(stops)) {
+						return yield* Effect.die(new Error("No driver runs workspace stops here."))
+					}
+					const next = yield* stops.value.step(step)
+					if (next !== null) {
+						yield* state.storage.transaction(scheduleStop(next, undefined)).pipe(Effect.orDie)
+					}
+				}),
+			)
+
 			return {
+				startWorkspaceStop: (step: WorkspaceStopStep) =>
+					reportDefects(scheduleStop(step, step.not_before).pipe(Effect.orDie)),
 				enqueue: (event: AnyWebhookEventPublication, work: WebhookFanoutWork) =>
 					reportDefects(
 						state.storage
@@ -147,12 +178,20 @@ export const webhookFanoutObject = Effect.gen(function* () {
 	),
 )
 
-export const WebhookFanoutContinuationObjects = Layer.effect(
-	WebhookFanoutContinuation,
+export const WebhookFanoutContinuationObjects = Layer.effectContext(
 	Effect.gen(function* () {
 		const host = yield* ObjectHost
 		const fanouts = yield* host.declare(WEBHOOK_FANOUT_CLASS, yield* webhookFanoutObject)
-		return {
+		const stop = WorkspaceStopContinuation.of({
+			start: (step) =>
+				callPlacedObject<void>(
+					fanouts,
+					`workspace:${step.workspace_id}`,
+					"startWorkspaceStop",
+					step,
+				).pipe(Effect.orDie),
+		})
+		const fanout = WebhookFanoutContinuation.of({
 			continueFanout: (event, work) =>
 				callPlacedObject<void>(
 					fanouts,
@@ -167,6 +206,9 @@ export const WebhookFanoutContinuationObjects = Layer.effect(
 							: Effect.fail(storeError(Cause.squash(cause))),
 					),
 				),
-		}
+		})
+		return Context.make(WebhookFanoutContinuation, fanout).pipe(
+			Context.add(WorkspaceStopContinuation, stop),
+		)
 	}),
 )
