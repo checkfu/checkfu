@@ -73,6 +73,7 @@ import {
 import type { PiDurableBackend } from "./PiDurableEngine.ts"
 import { previewModelRequests } from "./PiEventPreviews.ts"
 import type { McpResultWorkspace } from "./PiMcp.ts"
+import { dropRejectedImages } from "./PiImageQuarantine.ts"
 import { retryTransientModelFailures } from "./PiModelRetry.ts"
 import { recordModelRequests } from "./PiModelUsage.ts"
 import { createCheckfuRegistry } from "./PiRefusals.ts"
@@ -721,17 +722,19 @@ export const makePiSession = (
 				const models = withCompactionShortCircuit(
 					previewModelRequests(
 						retryTransientModelFailures(
-							recordModelRequests(
-								withStreamLoopGuard(capOutputTokens(harnessModels)),
-								sessionId,
-								admittedTurn,
-								(model) =>
-									sessionProviders.pricingFor(model, {
-										currentOperationId,
-										storedProviders: storedProviders(),
-									}),
-								meteredUsage,
-								currentToolLimitReached,
+							dropRejectedImages(
+								recordModelRequests(
+									withStreamLoopGuard(capOutputTokens(harnessModels)),
+									sessionId,
+									admittedTurn,
+									(model) =>
+										sessionProviders.pricingFor(model, {
+											currentOperationId,
+											storedProviders: storedProviders(),
+										}),
+									meteredUsage,
+									currentToolLimitReached,
+								),
 							),
 						),
 						sessionId,
