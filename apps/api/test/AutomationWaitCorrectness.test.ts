@@ -10,7 +10,6 @@ import { Harness } from "@checkfu/domain/Session"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
-import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
@@ -327,7 +326,6 @@ const makeIsolatedExecutor = (
 				...(harness === undefined ? [SessionInputsUnresolved] : []),
 				...(http === undefined ? [] : [Layer.succeed(WorkflowHttp, http)]),
 				SecureRandom.layerWebCrypto,
-				Digest.layerWebCrypto,
 			]),
 		)
 		const services = yield* Layer.buildWithScope(executorLayer, scope)
@@ -1514,17 +1512,13 @@ describe("Automation runs that keep one session", () => {
 								expect(status()).toBe("completed")
 								expect(ran).toHaveLength(firing)
 							}
-							const keyed = yield* keyedSessionId(
-								yield* Digest.Digest,
-								"triage-thread",
-								WORKSPACE_ID,
-							)
+							const keyed = yield* keyedSessionId("triage-thread", WORKSPACE_ID)
 							expect(ran).toEqual([keyed, keyed])
 						} finally {
 							cluster.setDriver(undefined)
 							yield* iso.close()
 						}
-					}).pipe(Effect.provide(Digest.layerWebCrypto)),
+					}),
 					() => clockMs,
 				),
 			)

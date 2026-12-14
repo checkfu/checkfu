@@ -151717,7 +151717,6 @@
 				"enum": [
 					"session_awaiting_action",
 					"idempotency_key_reused",
-					"session_key_taken",
 					"agent_model_unavailable",
 					"automation_reference_unavailable",
 					"automation_memory_store_archived",

@@ -1,7 +1,6 @@
 export const ERROR_CODES = {
 	sessionAwaitingAction: "session_awaiting_action",
 	idempotencyKeyReused: "idempotency_key_reused",
-	sessionKeyTaken: "session_key_taken",
 	agentModelUnavailable: "agent_model_unavailable",
 	automationReferenceUnavailable: "automation_reference_unavailable",
 	automationMemoryStoreArchived: "automation_memory_store_archived",

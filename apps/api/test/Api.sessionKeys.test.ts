@@ -82,9 +82,6 @@ it(
 
 					const refused = yield* create({ key: "customer-42", if_exists: "fail" })
 					expect(refused.status).toBe(409)
-					expect(
-						(yield* json<{ readonly error: { readonly code: string } }>(refused)).error.code,
-					).toBe("session_key_taken")
 					expect((yield* create({ key: "customer-43", if_exists: "fail" })).status).toBe(201)
 
 					const found = yield* json<{ readonly data: ReadonlyArray<Session> }>(

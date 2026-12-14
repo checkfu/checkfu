@@ -1804,16 +1804,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										body: bodyForFingerprint,
 									})).id,
 								)
-							: yield* keyedSessionId(digest, key, workspaceId)
+							: yield* keyedSessionId(key, workspaceId)
 					const bodyFingerprint = yield* sha256Json(digest, bodyForFingerprint)
 					const retryKey = key === undefined ? idempotencyKey : `key\n${key}`
 
 					if (retryKey !== undefined) {
 						const existingSnap = yield* runner.getSession(id, workspaceId)
 						if (existingSnap !== null && payload.if_exists === "fail") {
-							return yield* reject(409, `A session already holds the key ${key}: ${id}.`, {
-								code: ERROR_CODES.sessionKeyTaken,
-							})
+							return yield* reject(409, `A session already holds the key ${key}: ${id}.`)
 						}
 						const resendInitial = Effect.fnUntraced(function* () {
 							if (messages.length === 0) {
@@ -2127,7 +2125,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							)
 						}
 						const keyed = yield* runner.getSession(
-							yield* keyedSessionId(digest, key, workspaceId),
+							yield* keyedSessionId(key, workspaceId),
 							workspaceId,
 						)
 						const shown =

@@ -88,7 +88,6 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
-import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
@@ -1131,7 +1130,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const sessions = yield* SessionClient
 	const sessionRunner = yield* SessionRunner
-	const digest = yield* Digest.Digest
 	const scope = yield* Effect.scope
 
 	const runtimeOpt = yield* Effect.serviceOption(RuntimeContext)
@@ -1471,7 +1469,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		const sessionId =
 			sessionKey === undefined
 				? params.candidateSessionId
-				: yield* keyedSessionId(digest, sessionKey, params.workspaceId)
+				: yield* keyedSessionId(sessionKey, params.workspaceId)
 		if (sessionKey !== undefined) {
 			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
 			if (existing !== null && existing.status !== "terminated") {
