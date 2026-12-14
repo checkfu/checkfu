@@ -11,6 +11,7 @@ import {
 } from "../Protocol/History.ts"
 import type { HistorySearchPage, HistoryTurnPage, PiHistory } from "../Protocol/History.ts"
 
+/** Name of the Pi extension that adds the history tools. */
 export const HISTORY_EXTENSION = "checkfu.history"
 
 const SEARCH_CURSOR = /^[1-9][0-9]{0,15}$/u
@@ -30,6 +31,7 @@ export const historyTerms = (query: string): ReadonlyArray<string> | undefined =
 	return terms.length === 0 ? undefined : terms.slice(0, HISTORY_MAX_TERMS)
 }
 
+/** Renders a page of history search matches as the tool result text. */
 export const formatSearchPage = (page: HistorySearchPage): string => {
 	const lines = page.matches.map(
 		(match) =>
@@ -51,6 +53,7 @@ export const formatSearchPage = (page: HistorySearchPage): string => {
 	return lines.join("\n")
 }
 
+/** Renders a page of one turn's messages as the tool result text. */
 export const formatTurnPage = (page: HistoryTurnPage): string => {
 	const parts = page.messages.map((message) => {
 		const heading = `[turn ${page.turn}, event ${message.seq}, ${message.author}${message.offset > 0 ? `, from character ${message.offset}` : ""}]`
