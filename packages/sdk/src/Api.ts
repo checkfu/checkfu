@@ -4198,6 +4198,7 @@ const channelResource = Schema.String.check(
 	Schema.isMaxLength(256),
 )
 const channelPhone = Schema.String.check(Schema.isPattern(/^\+[1-9][0-9]{1,14}$/u))
+const channelSender = Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u))
 const inboundChannelTarget = {
 	type: Schema.String.check(
 		Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
@@ -4220,16 +4221,17 @@ const inboundChannelTarget = {
 			Schema.Struct({ type: Schema.Literal("any") }),
 			Schema.Struct({
 				type: Schema.Literal("listed"),
-				ids: Schema.Array(Schema.String.check(Schema.isPattern(/^[!-~]{1,256}$/u)))
+				ids: Schema.Array(channelSender)
 					.check(Schema.isMinLength(1), Schema.isMaxLength(256))
 					.annotate({
 						description:
 							"The vendor's IDs for the people admitted, as its deliveries name them: a user ID, or a phone number for a text message channel.",
 					}),
 			}),
+			Schema.Struct({ type: Schema.Literal("linked") }),
 		]).annotate({
 			description:
-				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest.",
+				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest.",
 		}),
 	),
 	recipient: Schema.optionalKey(channelPhone).annotate({
@@ -4314,6 +4316,17 @@ export const ChannelConversation = Schema.Struct({
 	last_activity_at: Schema.DateTimeUtc.annotate({
 		description: "When the channel last admitted a message from the conversation.",
 	}),
+	sender: Schema.optionalKey(
+		channelSender.annotate({
+			description:
+				"The vendor's ID for whoever wrote the conversation's latest admitted message, as its verified delivery named them. In a direct conversation this is the one person in it.",
+		}),
+	),
+	space: Schema.optionalKey(
+		Schema.String.annotate({
+			description: "The vendor's ID for the chat, room or channel the conversation is in.",
+		}),
+	),
 })
 /** Decoded type of a stored channel conversation. */
 export type ChannelConversation = typeof ChannelConversation.Type
@@ -4345,6 +4358,41 @@ export type ChannelMessage = typeof ChannelMessage.Type
 const ChannelConversationParams = Schema.Struct({
 	channel_id: InboundChannelId,
 	conversation_id: ChannelConversationId,
+})
+
+/** Schema for a channel identity identifier issued by Checkfu (`chi_` followed by 48 lowercase hex characters). */
+export const ChannelIdentityId = Schema.String.check(Schema.isPattern(/^chi_[0-9a-f]{48}$/u))
+/** Request body schema for linking a channel sender to the vaults that hold their accounts. */
+export const CreateChannelIdentity = Schema.Struct({
+	sender: channelSender.annotate({
+		description:
+			"The vendor's ID for the person, as its deliveries name them: a user ID, or a phone number for a text message channel. The same value senders.listed.ids matches.",
+	}),
+	vault_ids: SessionVaultIds.check(Schema.isMinLength(1)).annotate({
+		description:
+			"The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it.",
+	}),
+})
+/** Decoded request body type for linking a channel sender to vaults. */
+export type CreateChannelIdentity = typeof CreateChannelIdentity.Type
+/** A channel sender linked to the vaults their direct conversations use. */
+export const ChannelIdentity = Schema.Struct({
+	type: Schema.Literal("channel_identity"),
+	id: ChannelIdentityId,
+	channel_id: InboundChannelId,
+	sender: channelSender,
+	vault_ids: Schema.Array(VaultId),
+	created_at: Schema.DateTimeUtc,
+})
+/** Decoded type of a channel identity. */
+export type ChannelIdentity = typeof ChannelIdentity.Type
+/** Paginated response schema for listing a channel's identities. */
+export const ListChannelIdentitiesResponse = listResponse(ChannelIdentity)
+/** Decoded paginated response type for listing a channel's identities. */
+export type ListChannelIdentitiesResponse = typeof ListChannelIdentitiesResponse.Type
+const ChannelIdentityParams = Schema.Struct({
+	channel_id: InboundChannelId,
+	identity_id: ChannelIdentityId,
 })
 
 const InboundChannels = HttpApiGroup.make("inbound_channels")
@@ -4399,6 +4447,11 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			query: {
 				page: Schema.optionalKey(ChannelConversationId),
 				limit: Schema.optionalKey(ListLimitFromString),
+				sender: Schema.optionalKey(
+					channelSender.annotate({
+						description: "Only conversations whose latest admitted message this sender wrote.",
+					}),
+				),
 			},
 			success: ListChannelConversationsResponse,
 			error: HandlerErrors,
@@ -4436,6 +4489,94 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "sendMessage",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "send_message" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("create_identity", "/v1/inbound_channels/:channel_id/identities", {
+			params: InboundChannelParams,
+			payload: CreateChannelIdentity,
+			success: ChannelIdentity.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Link a channel sender to vaults")
+			.annotate(
+				OpenApi.Description,
+				"Link a sender to the vaults that hold the accounts they connected. From the sender's next message, each of their direct conversations on the channel runs in a session opened with these vaults, so the agent's tools use that person's credentials. A conversation that already had a session starts a new one. A sender has one identity on a channel; a second answers 409 until the first is deleted.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels.identities",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "create_identity" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": {
+					groupDescription: "Link channel senders to the vaults that hold their accounts",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list_identities", "/v1/inbound_channels/:channel_id/identities", {
+			params: InboundChannelParams,
+			query: {
+				page: Schema.optionalKey(ChannelIdentityId),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: ListChannelIdentitiesResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List a channel's identities")
+			.annotate(
+				OpenApi.Description,
+				"List the senders linked to vaults on the channel, in ID order.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels.identities",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "list_identities" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"get_identity",
+			"/v1/inbound_channels/:channel_id/identities/:identity_id",
+			{
+				params: ChannelIdentityParams,
+				success: ChannelIdentity,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Retrieve a channel identity")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels.identities",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "get_identity" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.delete(
+			"delete_identity",
+			"/v1/inbound_channels/:channel_id/identities/:identity_id",
+			{
+				params: ChannelIdentityParams,
+				success: Schema.Struct({
+					id: ChannelIdentityId,
+					type: Schema.Literal("channel_identity_deleted"),
+				}),
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Delete a channel identity")
+			.annotate(
+				OpenApi.Description,
+				"Unlink a sender. Their next direct message runs in a session without the identity's vaults, or is ignored when the channel admits only linked senders.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels.identities",
+				"x-forge-method-name": "delete",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "delete_identity" },
 				"x-checkfu-mcp": false,
 			}),
 	)

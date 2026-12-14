@@ -555,6 +555,30 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages",
 			},
 			{
+				group: "inbound-channels:identities",
+				name: "create",
+				httpMethod: "POST",
+				path: "/v1/inbound_channels/{channel_id}/identities",
+			},
+			{
+				group: "inbound-channels:identities",
+				name: "delete",
+				httpMethod: "DELETE",
+				path: "/v1/inbound_channels/{channel_id}/identities/{identity_id}",
+			},
+			{
+				group: "inbound-channels:identities",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/inbound_channels/{channel_id}/identities",
+			},
+			{
+				group: "inbound-channels:identities",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/inbound_channels/{channel_id}/identities/{identity_id}",
+			},
+			{
 				group: "memory-stores",
 				name: "archive",
 				httpMethod: "POST",

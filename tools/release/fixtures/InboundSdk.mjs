@@ -173,6 +173,19 @@ const decodedConversations = {
 	data: [{ ...channelConversation, last_activity_at: DateTime.makeUnsafe(at) }],
 }
 const decodedMessage = { ...channelMessage, created_at: DateTime.makeUnsafe(at) }
+const identityId = "chi_0123456789abcdef0123456789abcdef0123456789abcdef"
+const identityInput = { sender: "U0123456789", vault_ids: ["vlt_fixture"] }
+const channelIdentity = {
+	type: "channel_identity",
+	id: identityId,
+	channel_id: channelId,
+	...identityInput,
+	created_at: at,
+}
+const identities = { data: [channelIdentity], next_page: null }
+const identitiesPath = `${channelCollection}/${channelId}/identities`
+const identityDeleted = { id: identityId, type: "channel_identity_deleted" }
+const decodedIdentity = { ...channelIdentity, created_at: DateTime.makeUnsafe(at) }
 const expected = [
 	[`GET ${collection}?page=${token}`, undefined, 200, wirePage],
 	[`POST ${collection}`, input, 201, receipt],
@@ -194,6 +207,10 @@ const expected = [
 	[`DELETE ${channelCollection}/${channelId}`, undefined, 200, channelDeleted],
 	[`GET ${conversationsPath}`, undefined, 200, conversations],
 	[`POST ${messagesPath}`, channelText, 201, channelMessage],
+	[`POST ${identitiesPath}`, identityInput, 201, channelIdentity],
+	[`GET ${identitiesPath}`, undefined, 200, identities],
+	[`GET ${identitiesPath}/${identityId}`, undefined, 200, channelIdentity],
+	[`DELETE ${identitiesPath}/${identityId}`, undefined, 200, identityDeleted],
 ]
 
 assert.match(provenance.openapi.sha256, /^[a-f0-9]{64}$/u)
@@ -238,6 +255,10 @@ for (const [url, method] of [
 	[`${channelCollection}/{channel_id}`, "delete"],
 	[`${channelCollection}/{channel_id}/conversations`, "get"],
 	[`${channelCollection}/{channel_id}/conversations/{conversation_id}/messages`, "post"],
+	[`${channelCollection}/{channel_id}/identities`, "post"],
+	[`${channelCollection}/{channel_id}/identities`, "get"],
+	[`${channelCollection}/{channel_id}/identities/{identity_id}`, "get"],
+	[`${channelCollection}/{channel_id}/identities/{identity_id}`, "delete"],
 ]) {
 	assert.equal(openapi.paths[url][method]["x-checkfu-mcp"], false)
 }
@@ -305,6 +326,14 @@ try {
 		await channels.sendMessage(channelId, conversationId, channelText),
 		channelMessage,
 	)
+	assert.deepEqual(await channels.identities.create(channelId, identityInput), channelIdentity)
+	const listedIdentities = await channels.identities.list(channelId)
+	assert.deepEqual(
+		{ data: listedIdentities.data, next_page: listedIdentities.next_page },
+		identities,
+	)
+	assert.deepEqual(await channels.identities.retrieve(channelId, identityId), channelIdentity)
+	assert.deepEqual(await channels.identities.delete(channelId, identityId), identityDeleted)
 } finally {
 	await client.close()
 }
@@ -353,6 +382,13 @@ await Effect.runPromise(
 			yield* channels.sendMessage(channelId, conversationId, channelText),
 			decodedMessage,
 		)
+		assert.deepEqual(yield* channels.identities.create(channelId, identityInput), decodedIdentity)
+		assert.deepEqual(yield* channels.identities.list(channelId), {
+			...identities,
+			data: [decodedIdentity],
+		})
+		assert.deepEqual(yield* channels.identities.retrieve(channelId, identityId), decodedIdentity)
+		assert.deepEqual(yield* channels.identities.delete(channelId, identityId), identityDeleted)
 	}).pipe(
 		Effect.provide(CheckfuClient.layerFetch({ baseURL: baseUrl, apiKey, fetch, maxRetries: 0 })),
 	),
@@ -422,6 +458,26 @@ assert.deepEqual(
 		body: channelText,
 	}),
 	channelMessage,
+)
+const identityPath = { channel_id: channelId, identity_id: identityId }
+assert.deepEqual(
+	await request("inboundChannels.identities.create", {
+		path: { channel_id: channelId },
+		body: identityInput,
+	}),
+	channelIdentity,
+)
+assert.deepEqual(
+	await request("inboundChannels.identities.list", { path: { channel_id: channelId } }),
+	identities,
+)
+assert.deepEqual(
+	await request("inboundChannels.identities.retrieve", { path: identityPath }),
+	channelIdentity,
+)
+assert.deepEqual(
+	await request("inboundChannels.identities.delete", { path: identityPath }),
+	identityDeleted,
 )
 assert.equal(calls, expected.length * 3)
 
@@ -590,6 +646,24 @@ try {
 			),
 		),
 		channelMessage,
+	)
+	const identityGroup = "inbound-channels:identities"
+	const identityFlags = ["--channel-id", channelId, "--identity-id", identityId]
+	assert.deepEqual(
+		JSON.parse(await run(["create", "--channel-id", channelId], identityInput, identityGroup)),
+		channelIdentity,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["list", "--channel-id", channelId], undefined, identityGroup)),
+		identities,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["retrieve", ...identityFlags], undefined, identityGroup)),
+		channelIdentity,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["delete", ...identityFlags], undefined, identityGroup)),
+		identityDeleted,
 	)
 	assert.equal(calls, expected.length * 4)
 	process.stdout.write(JSON.stringify({ commands }) + "\n")

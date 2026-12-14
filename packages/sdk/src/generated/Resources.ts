@@ -870,6 +870,38 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_channels", "send_message">,
 		EndpointJsonBody<"inbound_channels", "send_message">
 	>
+	readonly "inboundChannels.identities.create": OperationShape<
+		EndpointParams<"inbound_channels", "create_identity">,
+		EndpointQuery<"inbound_channels", "create_identity">,
+		RequestBody<"inbound_channels", "create_identity">,
+		EndpointSuccess<"inbound_channels", "create_identity">,
+		EndpointJsonSuccess<"inbound_channels", "create_identity">,
+		EndpointJsonBody<"inbound_channels", "create_identity">
+	>
+	readonly "inboundChannels.identities.delete": OperationShape<
+		EndpointParams<"inbound_channels", "delete_identity">,
+		EndpointQuery<"inbound_channels", "delete_identity">,
+		RequestBody<"inbound_channels", "delete_identity">,
+		EndpointSuccess<"inbound_channels", "delete_identity">,
+		EndpointJsonSuccess<"inbound_channels", "delete_identity">,
+		EndpointJsonBody<"inbound_channels", "delete_identity">
+	>
+	readonly "inboundChannels.identities.list": OperationShape<
+		EndpointParams<"inbound_channels", "list_identities">,
+		RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_identities">>,
+		RequestBody<"inbound_channels", "list_identities">,
+		EndpointSuccess<"inbound_channels", "list_identities">,
+		EndpointJsonSuccess<"inbound_channels", "list_identities">,
+		EndpointJsonBody<"inbound_channels", "list_identities">
+	>
+	readonly "inboundChannels.identities.retrieve": OperationShape<
+		EndpointParams<"inbound_channels", "get_identity">,
+		EndpointQuery<"inbound_channels", "get_identity">,
+		RequestBody<"inbound_channels", "get_identity">,
+		EndpointSuccess<"inbound_channels", "get_identity">,
+		EndpointJsonSuccess<"inbound_channels", "get_identity">,
+		EndpointJsonBody<"inbound_channels", "get_identity">
+	>
 	readonly "memoryStores.archive": OperationShape<
 		EndpointParams<"memory_stores", "archive">,
 		RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
@@ -6102,11 +6134,250 @@ export class EffectInboundBindingsResource {
 	}
 }
 
-export class EffectInboundChannelsResource {
+export class EffectInboundChannelsIdentitiesResource {
 	readonly #runtime: EffectSdkRuntime
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Link a sender to the vaults that hold the accounts they connected. From the sender's next message, each of their direct conversations on the channel runs in a session opened with these vaults, so the agent's tools use that person's credentials. A conversation that already had a session starts a new one. A sender has one identity on a channel; a second answers 409 until the first is deleted. */
+	create(
+		channelId: PathParam<"inbound_channels", "create_identity", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_identity">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "create_identity">>, CheckfuSdkError>
+	create(
+		channelId: PathParam<"inbound_channels", "create_identity", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_identity">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "create_identity">, CheckfuSdkError>
+	create(
+		channelId: PathParam<"inbound_channels", "create_identity", "channel_id">,
+		params: RequestBody<"inbound_channels", "create_identity">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "create_identity">
+		| WithResponse<EndpointSuccess<"inbound_channels", "create_identity">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "create_identity", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.identities.create", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.identities.create",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.create_identity({
+									params: pathParams,
+									payload: requestPayload("inbound_channels", "create_identity", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, {
+								group: "inbound_channels",
+								endpoint: "create_identity",
+							}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Unlink a sender. Their next direct message runs in a session without the identity's vaults, or is ignored when the channel admits only linked senders. */
+	delete(
+		channelId: PathParam<"inbound_channels", "delete_identity", "channel_id">,
+		identityId: PathParam<"inbound_channels", "delete_identity", "identity_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "delete_identity">>, CheckfuSdkError>
+	delete(
+		channelId: PathParam<"inbound_channels", "delete_identity", "channel_id">,
+		identityId: PathParam<"inbound_channels", "delete_identity", "identity_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "delete_identity">, CheckfuSdkError>
+	delete(
+		channelId: PathParam<"inbound_channels", "delete_identity", "channel_id">,
+		identityId: PathParam<"inbound_channels", "delete_identity", "identity_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "delete_identity">
+		| WithResponse<EndpointSuccess<"inbound_channels", "delete_identity">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "delete_identity", {
+					channel_id: channelId,
+					identity_id: identityId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.identities.delete", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.identities.delete",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.delete_identity({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List the senders linked to vaults on the channel, in ID order. */
+	list(
+		channelId: PathParam<"inbound_channels", "list_identities", "channel_id">,
+		params: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_identities">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "list_identities">>, CheckfuSdkError>
+	list(
+		channelId: PathParam<"inbound_channels", "list_identities", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_identities">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "list_identities">, CheckfuSdkError>
+	list(
+		channelId: PathParam<"inbound_channels", "list_identities", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_identities">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "list_identities">
+		| WithResponse<EndpointSuccess<"inbound_channels", "list_identities">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "list_identities", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.identities.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.identities.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.list_identities({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the senders linked to vaults on the channel, in ID order. */
+	listPages(
+		channelId: PathParam<"inbound_channels", "list_identities", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_identities">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"inbound_channels", "list_identities">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(
+						channelId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the senders linked to vaults on the channel, in ID order. */
+	listStream(
+		channelId: PathParam<"inbound_channels", "list_identities", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_identities">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"inbound_channels", "list_identities">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(
+						channelId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve a channel identity */
+	retrieve(
+		channelId: PathParam<"inbound_channels", "get_identity", "channel_id">,
+		identityId: PathParam<"inbound_channels", "get_identity", "identity_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "get_identity">>, CheckfuSdkError>
+	retrieve(
+		channelId: PathParam<"inbound_channels", "get_identity", "channel_id">,
+		identityId: PathParam<"inbound_channels", "get_identity", "identity_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "get_identity">, CheckfuSdkError>
+	retrieve(
+		channelId: PathParam<"inbound_channels", "get_identity", "channel_id">,
+		identityId: PathParam<"inbound_channels", "get_identity", "identity_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "get_identity">
+		| WithResponse<EndpointSuccess<"inbound_channels", "get_identity">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "get_identity", {
+					channel_id: channelId,
+					identity_id: identityId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.identities.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.identities.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.get_identity({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectInboundChannelsResource {
+	readonly #runtime: EffectSdkRuntime
+	readonly identities: EffectInboundChannelsIdentitiesResource
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+		this.identities = new EffectInboundChannelsIdentitiesResource(runtime)
 	}
 
 	/** Bind an agent to an incoming channel */
@@ -6186,6 +6457,7 @@ export class EffectInboundChannelsResource {
 									query: {
 										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+										...(params?.["sender"] === undefined ? {} : { sender: params["sender"] }),
 									},
 									responseMode: "decoded-and-response",
 								}),

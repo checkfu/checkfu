@@ -23,7 +23,7 @@ import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { conversationChannel, InboundChannels } from "../Incoming/InboundChannels.ts"
-import type { ChannelReply } from "../Incoming/InboundChannels.ts"
+import type { ChannelIdentity, ChannelReply } from "../Incoming/InboundChannels.ts"
 import { McpEventIngress } from "../Incoming/McpEventIngress.ts"
 import { McpEventDiscovery } from "../Incoming/McpEventDiscovery.ts"
 import { McpEventProfiles } from "../Incoming/McpEventProfile.ts"
@@ -336,6 +336,15 @@ const channelService = Effect.gen(function* () {
 	return channels === null ? yield* reject(503, "Incoming channels are unavailable.") : channels
 })
 
+const identityResource = (channelId: string, identity: ChannelIdentity) => ({
+	type: "channel_identity" as const,
+	id: identity.id,
+	channel_id: channelId,
+	sender: identity.sender,
+	vault_ids: identity.vaultIds,
+	created_at: DateTime.makeUnsafe(identity.createdAt),
+})
+
 export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 	CheckfuApi,
 	"inbound_channels",
@@ -474,21 +483,90 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							workspace,
 							query.page,
 							query.limit ?? 50,
+							query.sender,
 						)
 						if (page === null) {
 							return yield* reject(404, "Incoming channel not found.")
 						}
 						return {
-							data: page.data.map(({ id, kind, session_id, last_activity_at }) => ({
+							data: page.data.map(({ session_id, last_activity_at, ...conversation }) => ({
 								type: "channel_conversation" as const,
-								id,
+								...conversation,
 								channel_id: params.channel_id,
-								kind,
 								session_id: SessionId.make(session_id),
 								last_activity_at: DateTime.makeUnsafe(last_activity_at),
 							})),
 							next_page: page.next,
 						}
+					}),
+				)
+				.handle("create_identity", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const created = yield* channels.createIdentity(
+							params.channel_id,
+							workspace,
+							payload.sender,
+							payload.vault_ids,
+						)
+						if (created === null) {
+							return yield* reject(404, "Incoming channel not found.")
+						}
+						if (created === "conflict") {
+							return yield* reject(
+								409,
+								"This sender already has an identity on the channel. Delete it before linking the sender again.",
+							)
+						}
+						return "inactive_vault" in created
+							? yield* reject(400, `Vault ${created.inactive_vault} is not an active vault.`)
+							: identityResource(params.channel_id, created)
+					}),
+				)
+				.handle("list_identities", ({ params, query }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const page = yield* channels.identities(
+							params.channel_id,
+							workspace,
+							query.page,
+							query.limit ?? 50,
+						)
+						return page === null
+							? yield* reject(404, "Incoming channel not found.")
+							: {
+									data: page.data.map((identity) => identityResource(params.channel_id, identity)),
+									next_page: page.next,
+								}
+					}),
+				)
+				.handle("get_identity", ({ params }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const identity = yield* channels.identity(
+							params.channel_id,
+							workspace,
+							params.identity_id,
+						)
+						return identity === null
+							? yield* reject(404, "Channel identity not found.")
+							: identityResource(params.channel_id, identity)
+					}),
+				)
+				.handle("delete_identity", ({ params }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						return (yield* channels.deleteIdentity(
+							params.channel_id,
+							workspace,
+							params.identity_id,
+						))
+							? { id: params.identity_id, type: "channel_identity_deleted" as const }
+							: yield* reject(404, "Channel identity not found.")
 					}),
 				)
 				.handle("send_message", ({ params, payload }) =>
