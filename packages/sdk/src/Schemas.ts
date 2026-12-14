@@ -317,7 +317,13 @@ const permissionConfig = <Policy extends Schema.Top>(policy: Policy) =>
 		permission_policy: Schema.optionalKey(Schema.Struct({ type: policy })),
 	})
 const PermissionConfig = permissionConfig(PermissionPolicy)
-const ConnectorPermissionConfig = permissionConfig(ConnectorPermissionPolicy)
+const ConnectorPermissionConfig = Schema.Struct({
+	...permissionConfig(ConnectorPermissionPolicy).fields,
+	idempotent: Schema.optionalKey(Schema.Boolean).annotate({
+		description:
+			"Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed.",
+	}),
+})
 
 export const McpToolset = Schema.Struct({
 	type: Schema.Literal("mcp_toolset"),

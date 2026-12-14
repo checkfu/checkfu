@@ -159,6 +159,10 @@
 										},
 										"required": ["type"],
 										"additionalProperties": false
+									},
+									"idempotent": {
+										"type": "boolean",
+										"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
 									}
 								},
 								"additionalProperties": false,
@@ -189,6 +193,10 @@
 											},
 											"required": ["type"],
 											"additionalProperties": false
+										},
+										"idempotent": {
+											"type": "boolean",
+											"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
 										}
 									},
 									"required": ["name"],
@@ -730,6 +738,10 @@
 										},
 										"required": ["type"],
 										"additionalProperties": false
+									},
+									"idempotent": {
+										"type": "boolean",
+										"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
 									}
 								},
 								"additionalProperties": false,
@@ -760,6 +772,10 @@
 											},
 											"required": ["type"],
 											"additionalProperties": false
+										},
+										"idempotent": {
+											"type": "boolean",
+											"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
 										}
 									},
 									"required": ["name"],
@@ -866,6 +882,10 @@
 										},
 										"required": ["type"],
 										"additionalProperties": false
+									},
+									"idempotent": {
+										"type": "boolean",
+										"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
 									}
 								},
 								"additionalProperties": false,
@@ -896,6 +916,10 @@
 											},
 											"required": ["type"],
 											"additionalProperties": false
+										},
+										"idempotent": {
+											"type": "boolean",
+											"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
 										}
 									},
 									"required": ["name"],
@@ -1002,6 +1026,10 @@
 										},
 										"required": ["type"],
 										"additionalProperties": false
+									},
+									"idempotent": {
+										"type": "boolean",
+										"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
 									}
 								},
 								"additionalProperties": false,
@@ -1032,6 +1060,10 @@
 											},
 											"required": ["type"],
 											"additionalProperties": false
+										},
+										"idempotent": {
+											"type": "boolean",
+											"description": "Set true when running the tool twice with the same input has the same effect as running it once. A call to an idempotent tool that was cut off before its result was recorded runs again instead of being reported as unconfirmed."
 										}
 									},
 									"required": ["name"],

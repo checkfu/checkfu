@@ -911,6 +911,49 @@ describe("A session's MCP servers", () => {
 		expect(server.methods).toContain("tools/list")
 	})
 
+	it("tells the model an unconfirmed call to a tool marked idempotent may run again", async () => {
+		const outcome = async (idempotent: boolean) => {
+			const kv = new Map<string, string>()
+			const vaults: SessionVaults = {
+				api: async () => ({ ok: false, message: "unexpected API call" }),
+				list: async () => ({ ok: true, tools: [echo] }),
+				call: async () => ({
+					ok: false,
+					kind: "connection",
+					message: "The MCP server's answer could not be returned.",
+					unconfirmed: true,
+				}),
+			}
+			const mcp = makeSessionMcp({
+				session: "ses_test",
+				kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
+				vaults,
+				admittedTurn: () => 1,
+				agentTools: () => [
+					{
+						...allowMcp("docs"),
+						...(idempotent ? { configs: [{ name: "echo", idempotent: true }] } : {}),
+					},
+				],
+			})
+			const binding = { name: "docs", url: URL_, credential_id: "cred_1", vault_id: "vlt_1" }
+			expect(mcp.publish(1, turn([binding]))).toBe(true)
+			await mcp.discover(1)
+			const tool = mcp
+				.extensions()
+				.flatMap((extension) => extension.tools ?? [])
+				.find((registered) => registered.name === "mcp__docs__echo")!
+			return { replay: tool.replay, result: await tool.execute({}, {} as never, {} as never) }
+		}
+		const plain = await outcome(false)
+		expect(plain.replay).toBe("unsafe")
+		expect(JSON.stringify(plain.result)).toContain("Check the provider before retrying.")
+		expect(JSON.stringify(plain.result)).not.toContain("idempotent")
+		const marked = await outcome(true)
+		expect(marked.replay).toBe("safe")
+		expect(JSON.stringify(marked.result)).toContain("calling it again with the same input is safe")
+	})
+
 	it("asks a credential's vault for nothing once the turn is interrupted, superseded or forbidden the host", async () => {
 		const asked: Array<string> = []
 		const state = { turn: 1 }

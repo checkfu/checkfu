@@ -459,6 +459,24 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		}
 	})
 
+	it("reruns an interrupted call only to a tool its owner marked idempotent", () => {
+		const replayOf = (tools: ReadonlyArray<OpenApiToolset>) =>
+			session({ tools }).registered("mcp__billing__getInvoice").replay
+		expect(replayOf([toolset()])).toBe("unsafe")
+		expect(replayOf([toolset({ default_config: { idempotent: true } })])).toBe("safe")
+		expect(replayOf([toolset({ configs: [{ name: "getInvoice", idempotent: true }] })])).toBe(
+			"safe",
+		)
+		expect(
+			replayOf([
+				toolset({
+					default_config: { idempotent: true },
+					configs: [{ name: "getInvoice", idempotent: false }],
+				}),
+			]),
+		).toBe("unsafe")
+	})
+
 	it("negotiates a text reply for a supplied operation without response metadata", async () => {
 		const type = "text/plain; charset=utf-8"
 		const { call, fetched } = session({

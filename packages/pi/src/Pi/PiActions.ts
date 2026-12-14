@@ -134,6 +134,29 @@ export interface PermissionDecision {
 	readonly source: PermissionSource
 }
 
+const connectorToolset = (
+	tools: ReadonlyArray<AgentTool>,
+	server: Pick<McpServerBinding, "name">,
+) =>
+	tools.find(
+		(declared) =>
+			(declared.type === "mcp_toolset" && declared.mcp_server_name === server.name) ||
+			(declared.type === "openapi_toolset" && declared.name === server.name),
+	)
+
+/** Whether the agent's owner marked a tool of an MCP server or OpenAPI toolset idempotent. */
+export const mcpIdempotent = (
+	tools: ReadonlyArray<AgentTool>,
+	server: Pick<McpServerBinding, "name">,
+	tool: string,
+): boolean => {
+	const toolset = connectorToolset(tools, server)
+	const configured =
+		toolset?.type === "mcp_toolset" || toolset?.type === "openapi_toolset" ? toolset : undefined
+	const named = configured?.configs?.find((config) => config.name === tool)
+	return (named?.idempotent ?? configured?.default_config?.idempotent) === true
+}
+
 /**
  * Evaluates the permission policy for a tool of an MCP server or OpenAPI toolset. With no policy,
  * a call whose effect is read runs and every other call asks. An MCP tool's effect comes from its
@@ -144,11 +167,7 @@ export const mcpPermission = (
 	server: Pick<McpServerBinding, "name" | "catalog">,
 	tool: { readonly name: string; readonly annotations?: { readonly readOnlyHint?: boolean } },
 ): PermissionDecision | null => {
-	const toolset = tools.find(
-		(declared) =>
-			(declared.type === "mcp_toolset" && declared.mcp_server_name === server.name) ||
-			(declared.type === "openapi_toolset" && declared.name === server.name),
-	)
+	const toolset = connectorToolset(tools, server)
 	const configured =
 		toolset?.type === "mcp_toolset" || toolset?.type === "openapi_toolset" ? toolset : undefined
 	const named = configured?.configs?.find((config) => config.name === tool.name)
