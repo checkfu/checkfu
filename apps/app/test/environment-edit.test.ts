@@ -686,6 +686,32 @@ it("sends the setup with the unchanged network when only a package is added", as
 	}
 })
 
+it("keeps the saved browser and machine when the network or setup changes", async () => {
+	const machine = { instance_type: "standard-3", idle_timeout_seconds: 900 } as const
+	const page = await editor({
+		...environment,
+		config: { ...environment.config, browser: { type: "cloud" }, machine },
+	})
+	try {
+		await type(setupField(page.container, "apt packages"), "ripgrep")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes().map(({ body }) => body)).toEqual([
+			{
+				version: 1,
+				config: {
+					type: "cloud",
+					networking: environment.config.networking,
+					packages: { apt: ["ripgrep"] },
+					browser: { type: "cloud" },
+					machine,
+				},
+			},
+		])
+	} finally {
+		await page.unmount()
+	}
+})
+
 it("preserves the setup draft until its revised network can reach every required registry", async () => {
 	const page = await editor()
 	try {

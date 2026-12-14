@@ -1614,6 +1614,36 @@ describe("environment desiredBody", () => {
 		expect(Object.keys(configurationChanges(selfHosted, typeDrift.body))).toEqual(["config"])
 	})
 
+	it("sets the machine and keeps it when a later apply leaves it out", () => {
+		const machine = { instance_type: "standard-3", idle_timeout_seconds: 900 } as const
+		const existing = saved({
+			type: "cloud",
+			networking: { type: "unrestricted" },
+			setup: { script: "true" },
+		})
+		const sized = desiredBody(
+			{ kind: "environment", body: { name: "Cloud", config: { type: "cloud", machine } } },
+			existing,
+		)
+		expect(sized.body).toMatchObject({
+			config: {
+				type: "cloud",
+				networking: { type: "unrestricted" },
+				setup: { script: "true" },
+				machine,
+			},
+		})
+		expect(Object.keys(configurationChanges(existing, sized.body))).toEqual(["config"])
+
+		const current = saved({ type: "cloud", networking: { type: "unrestricted" }, machine })
+		const unchanged = desiredBody(
+			{ kind: "environment", body: { name: "Cloud", config: { type: "cloud" } } },
+			current,
+		)
+		expect(unchanged.body).toMatchObject({ config: { machine } })
+		expect(configurationChanges(current, unchanged.body)).toEqual({})
+	})
+
 	it("clears browser when networking is explicitly specified without browser", () => {
 		const existing = saved({
 			type: "cloud",
