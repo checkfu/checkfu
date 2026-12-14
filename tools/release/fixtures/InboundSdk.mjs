@@ -150,6 +150,8 @@ const channelReceipt = {
 	bot_user_id: "U0123456789",
 	path: `/v1/incoming/${channelId}`,
 }
+const channelUpdate = { senders: { type: "any" } }
+const channelUpdated = { ...channelReceipt, ...channelUpdate }
 const channelDeleted = { id: channelId, type: "inbound_channel_deleted" }
 const channelList = { data: [channelReceipt], next_page: null }
 const conversationId = "chc_0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -208,6 +210,7 @@ const expected = [
 	[`POST ${channelCollection}`, channelInput, 201, channelReceipt],
 	[`GET ${channelCollection}`, undefined, 200, channelList],
 	[`GET ${channelCollection}/${channelId}`, undefined, 200, channelReceipt],
+	[`POST ${channelCollection}/${channelId}`, channelUpdate, 200, channelUpdated],
 	[`DELETE ${channelCollection}/${channelId}`, undefined, 200, channelDeleted],
 	[`GET ${conversationsPath}`, undefined, 200, conversations],
 	[`POST ${messagesPath}`, channelText, 201, channelMessage],
@@ -257,6 +260,7 @@ for (const [url, method] of [
 	[channelCollection, "post"],
 	[channelCollection, "get"],
 	[`${channelCollection}/{channel_id}`, "get"],
+	[`${channelCollection}/{channel_id}`, "post"],
 	[`${channelCollection}/{channel_id}`, "delete"],
 	[`${channelCollection}/{channel_id}/conversations`, "get"],
 	[`${channelCollection}/{channel_id}/conversations/{conversation_id}/messages`, "post"],
@@ -323,6 +327,7 @@ try {
 	const listedChannels = await channels.list()
 	assert.deepEqual({ data: listedChannels.data, next_page: listedChannels.next_page }, channelList)
 	assert.deepEqual(await channels.retrieve(channelId), channelReceipt)
+	assert.deepEqual(await channels.update(channelId, channelUpdate), channelUpdated)
 	assert.deepEqual(await channels.revoke(channelId), channelDeleted)
 	const listedConversations = await channels.listConversations(channelId)
 	assert.deepEqual(
@@ -384,6 +389,7 @@ await Effect.runPromise(
 		)
 		assert.deepEqual(yield* channels.list(), channelList)
 		assert.deepEqual(yield* channels.retrieve(channelId), channelReceipt)
+		assert.deepEqual(yield* channels.update(channelId, channelUpdate), channelUpdated)
 		assert.deepEqual(yield* channels.revoke(channelId), channelDeleted)
 		assert.deepEqual(yield* channels.listConversations(channelId), decodedConversations)
 		assert.deepEqual(
@@ -452,6 +458,13 @@ assert.deepEqual(await request("inboundChannels.list", {}), channelList)
 assert.deepEqual(
 	await request("inboundChannels.retrieve", { path: { channel_id: channelId } }),
 	channelReceipt,
+)
+assert.deepEqual(
+	await request("inboundChannels.update", {
+		path: { channel_id: channelId },
+		body: channelUpdate,
+	}),
+	channelUpdated,
 )
 assert.deepEqual(
 	await request("inboundChannels.revoke", { path: { channel_id: channelId } }),
@@ -636,6 +649,10 @@ try {
 	assert.deepEqual(
 		JSON.parse(await run(["retrieve", "--channel-id", channelId], undefined, "inbound-channels")),
 		channelReceipt,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["update", "--channel-id", channelId], channelUpdate, "inbound-channels")),
+		channelUpdated,
 	)
 	assert.deepEqual(
 		JSON.parse(await run(["revoke", "--channel-id", channelId], undefined, "inbound-channels")),

@@ -6275,6 +6275,79 @@ const inboundChannelsSendMessageCommand = CommandMake(
 	),
 )
 
+const inboundChannelsUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels update",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "update",
+	hasBody: true,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "senders",
+			flagName: "senders",
+			wireName: "senders",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const inboundChannelsUpdateCommand = CommandMake(
+	"update",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field agent_id"),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field environment_id"),
+			FlagOptional,
+		),
+		senders: FlagString("senders").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsUpdateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const inboundChannelsIdentitiesCreateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-channels:identities create",
 	apiGroup: "inbound_channels",
@@ -11776,6 +11849,7 @@ export const buildGeneratedResourceCommands = <
 				inboundChannelsRetrieveCommand,
 				inboundChannelsRevokeCommand,
 				inboundChannelsSendMessageCommand,
+				inboundChannelsUpdateCommand,
 				...(extras?.["inbound-channels"] ?? ([] as const)),
 			]),
 		),

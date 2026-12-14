@@ -878,6 +878,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_channels", "send_message">,
 		EndpointJsonBody<"inbound_channels", "send_message">
 	>
+	readonly "inboundChannels.update": OperationShape<
+		EndpointParams<"inbound_channels", "update">,
+		EndpointQuery<"inbound_channels", "update">,
+		RequestBody<"inbound_channels", "update">,
+		EndpointSuccess<"inbound_channels", "update">,
+		EndpointJsonSuccess<"inbound_channels", "update">,
+		EndpointJsonBody<"inbound_channels", "update">
+	>
 	readonly "inboundChannels.identities.create": OperationShape<
 		EndpointParams<"inbound_channels", "create_identity">,
 		EndpointQuery<"inbound_channels", "create_identity">,
@@ -6711,6 +6719,51 @@ export class EffectInboundChannelsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "inbound_channels", endpoint: "send_message" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. */
+	update(
+		channelId: PathParam<"inbound_channels", "update", "channel_id">,
+		params: RequestBody<"inbound_channels", "update">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "update">>, CheckfuSdkError>
+	update(
+		channelId: PathParam<"inbound_channels", "update", "channel_id">,
+		params: RequestBody<"inbound_channels", "update">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "update">, CheckfuSdkError>
+	update(
+		channelId: PathParam<"inbound_channels", "update", "channel_id">,
+		params: RequestBody<"inbound_channels", "update">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "update">
+		| WithResponse<EndpointSuccess<"inbound_channels", "update">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "update", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.update({
+									params: pathParams,
+									payload: requestPayload("inbound_channels", "update", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "inbound_channels", endpoint: "update" }),
 						),
 					),
 			),

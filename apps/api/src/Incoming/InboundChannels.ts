@@ -42,7 +42,7 @@ import {
 	MAX_CHANNEL_SENDER_VAULTS,
 	statusOf,
 } from "@checkfu/sdk/Api"
-import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
+import type { CreateInboundChannel, InboundChannel, UpdateInboundChannel } from "@checkfu/sdk/Api"
 import {
 	MAX_MESSAGE_IMAGES,
 	MAX_VAULT_DISPLAY_NAME_LENGTH,
@@ -161,6 +161,11 @@ interface Service {
 		bytes: Uint8Array,
 	) => Effect.Effect<ChannelReply>
 	readonly get: (id: string, workspace: WorkspaceId) => Effect.Effect<InboundChannel | null>
+	readonly update: (
+		id: string,
+		workspace: WorkspaceId,
+		patch: UpdateInboundChannel,
+	) => Effect.Effect<ChannelUpdate>
 	readonly list: (
 		workspace: WorkspaceId,
 		after: string | undefined,
@@ -299,6 +304,8 @@ interface Conversation {
 	readonly address?: ChannelAddress
 	readonly sender?: string
 }
+
+type ChannelUpdate = InboundChannel | "invalid_target" | "invalid_senders" | null
 
 interface ConversationPage {
 	readonly data: ReadonlyArray<{
@@ -1069,6 +1076,8 @@ const channelObject = Effect.gen(function* () {
 						owned.channel.team_id,
 						owned.channel.bot_user_id,
 						job.thread,
+						owned.channel.agent_id,
+						owned.channel.environment_id,
 						...(identity === undefined ? [] : ["identity", ...identity.vaultIds]),
 					]),
 				)
@@ -3188,6 +3197,43 @@ const channelObject = Effect.gen(function* () {
 				)
 			})
 
+			const update = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+				patch: UpdateInboundChannel,
+			): Effect.fn.Return<ChannelUpdate> {
+				const owned = yield* binding
+				if (owned?.workspaceId !== workspace) {
+					return null
+				}
+				const senders = patch.senders ?? owned.channel.senders
+				if (owned.channel.sender_vaults !== undefined && senders?.type === "linked") {
+					return "invalid_senders"
+				}
+				const channel: InboundChannel = {
+					...owned.channel,
+					...(patch.agent_id === undefined ? {} : { agent_id: patch.agent_id }),
+					...(patch.environment_id === undefined ? {} : { environment_id: patch.environment_id }),
+					...(senders === undefined ? {} : { senders }),
+				}
+				if (
+					(channel.agent_id !== owned.channel.agent_id ||
+						channel.environment_id !== owned.channel.environment_id) &&
+					(yield* target({ ...channel, credential: owned.credential }, workspace)) === null
+				) {
+					return "invalid_target"
+				}
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						const current = yield* binding
+						if (current?.workspaceId !== workspace) {
+							return null
+						}
+						yield* storage.put(BINDING, { ...current, channel } satisfies Binding)
+						return channel
+					}),
+				)
+			})
+
 			const send = Effect.fnUntraced(function* (
 				workspace: WorkspaceId,
 				conversationId: string,
@@ -3346,6 +3392,8 @@ const channelObject = Effect.gen(function* () {
 							),
 						),
 					),
+				update: (workspace: WorkspaceId, patch: UpdateInboundChannel) =>
+					reportDefects(Effect.orDie(hold.withPermits(1)(update(workspace, patch)))),
 				challenge: (query: string) => reportDefects(Effect.orDie(challenge(query))),
 				customVerificationHeaders: () => reportDefects(Effect.orDie(customVerificationHeaders)),
 				receive: (headers: Readonly<Record<string, string>>, bytes: string) =>
@@ -3467,6 +3515,8 @@ export const InboundChannelsLive = Layer.effect(
 			receiveResource: (id, url, bytes) =>
 				callPlacedObject<ChannelReply>(objects, id, "receiveResource", url, Base64.encode(bytes)),
 			get,
+			update: (id, workspace, patch) =>
+				callPlacedObject<ChannelUpdate>(objects, id, "update", workspace, patch),
 			revoke: Effect.fnUntraced(function* (id, workspace) {
 				const revoked = yield* callPlacedObject<boolean>(objects, id, "revoke", workspace)
 				if (revoked) {

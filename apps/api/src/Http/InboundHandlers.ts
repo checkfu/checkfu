@@ -484,6 +484,23 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						return channel === null ? yield* reject(404, "Incoming channel not found.") : channel
 					}),
 				)
+				.handle("update", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const updated = yield* channels.update(params.channel_id, workspace, payload)
+						if (updated === "invalid_senders") {
+							return yield* reject(
+								400,
+								"sender_vaults gives every new sender an identity, so senders.linked would admit everyone.",
+							)
+						}
+						if (updated === "invalid_target") {
+							return yield* reject(404, "Active agent or environment not found.")
+						}
+						return updated === null ? yield* reject(404, "Incoming channel not found.") : updated
+					}),
+				)
 				.handle("revoke", ({ params }) =>
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace
