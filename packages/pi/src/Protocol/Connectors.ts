@@ -17,6 +17,12 @@ export const McpServerBinding = Schema.Struct({
 		description:
 			"Whether the host matched url to an MCP server of the curated catalog, whose tool annotations it trusts.",
 	}),
+	connect: Schema.optionalKey(
+		Schema.String.check(Schema.isMinLength(1)).annotate({
+			description:
+				"The catalog service the person in the session's chat conversation can connect to give this API their account.",
+		}),
+	),
 })
 export type McpServerBinding = typeof McpServerBinding.Type
 

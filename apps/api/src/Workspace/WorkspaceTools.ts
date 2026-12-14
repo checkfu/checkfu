@@ -16,6 +16,7 @@ export {
 	workspaceOutputLimits,
 } from "@checkfu/pi/workspace"
 import type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "@checkfu/pi/workspace"
+import { REQUEST_CONNECTION_TOOL } from "@checkfu/pi/session-protocol"
 export type { WorkspaceTool, WorkspaceToolCall, WorkspaceToolResult } from "@checkfu/pi/workspace"
 import { MAX_ARTIFACT_PATH_LENGTH, MAX_INLINE_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { MAX_MOUNT_PATH_LENGTH } from "@checkfu/sdk/Schemas"
@@ -24,6 +25,7 @@ import { SESSION_OUTPUTS_PATH, WORKSPACE_PROMPT } from "./WorkspacePolicy.ts"
 import * as Schema from "effect/Schema"
 import { ArtifactToolArguments } from "./ArtifactTool.ts"
 import { ChannelMessageArguments } from "./ChannelMessageTool.ts"
+import { ConnectionRequestArguments } from "./ConnectionRequestTool.ts"
 import {
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
 	MAX_TOOL_ARTIFACT_FILES,
@@ -81,6 +83,13 @@ export const CHANNEL_MESSAGE_TOOL: WorkspaceTool = {
 	description:
 		"Post a message to a chat conversation without waiting for a message from it, such as a report when long work finishes. Leave conversation_id out to post to the conversation this session started from. Pass a conversation_id (chc_...) to post to another conversation of a channel bound to this session's agent; only conversations the channel has received messages from can be reached. A person approves each message unless the agent allows this tool, and each conversation takes at most 5 messages a minute.",
 	parameters: toolParameters(ChannelMessageArguments),
+}
+
+export const CONNECTION_REQUEST_TOOL: WorkspaceTool = {
+	name: REQUEST_CONNECTION_TOOL,
+	description:
+		"Get a link the person in this conversation opens to connect their account of one service, such as when a tool fails because no account is connected. Pass the service's catalog ID. Put the link in your reply to them. It works for a short time and only for their account, so never post it anywhere else. After they sign in, their next message can use the account.",
+	parameters: toolParameters(ConnectionRequestArguments),
 }
 
 const encoder = new TextEncoder()
@@ -177,6 +186,7 @@ export const workspaceToolDeclarations = async (): Promise<ReadonlyArray<Workspa
 		COPY_FILE_TOOL,
 		ARTIFACT_TOOL,
 		CHANNEL_MESSAGE_TOOL,
+		CONNECTION_REQUEST_TOOL,
 	]
 }
 

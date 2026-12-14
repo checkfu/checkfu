@@ -16,10 +16,7 @@ import type {
 	MachineCredentialPlace,
 	RequestedMachineCredential,
 } from "../Workspace/MachineCredentials.ts"
-import {
-	environmentVariableBinding,
-	scopedCredentialAuth,
-} from "@checkfu/sdk/CredentialRepresentation"
+import { environmentVariableBinding } from "@checkfu/sdk/CredentialRepresentation"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { statusOf } from "@checkfu/sdk/Api"
 import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
@@ -55,11 +52,8 @@ import {
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, CredentialRequest, McpServer } from "@checkfu/domain/Mcp"
 import { MemoryStoreId } from "@checkfu/domain/Memory"
-import {
-	decodeCredentialAuth,
-	decodeStoredCredentialAuth,
-	credentialUrlClaimId,
-} from "@checkfu/domain/Vault"
+import { decodeCredentialAuth, decodeStoredCredentialAuth } from "@checkfu/domain/Vault"
+import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
 import { makeWorkspaceCredentialReader } from "../Connection/WorkspaceCredentials.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
@@ -215,32 +209,17 @@ export const makeSessionInputs = Effect.gen(function* () {
 			const urls = [...new Set(servers.map((server) => server.url))]
 			const claimed: Array<CredentialRequest["vaults"][number]> = []
 			for (const vaultId of new Set(request.vault_ids)) {
-				const vault = yield* tenant.getVault(vaultId)
-				if (vault === null || vault.status !== "active" || vault.workspace_id !== workspaceId) {
+				const held = yield* vaultCredentialClaims(
+					tenant,
+					workspaceId,
+					vaultId,
+					urls,
+					apis.length > 0,
+				)
+				if (held === null) {
 					return yield* reject(400, `Vault ${vaultId} is not an active vault.`)
 				}
-				const holders = yield* Effect.forEach(
-					urls,
-					(mcp_server_url) =>
-						credentialUrlClaimId(vaultId, mcp_server_url).pipe(
-							Effect.flatMap((claim) => tenant.getActiveCredentialByUrlClaim(claim)),
-							Effect.map((cred) => ({ credential_id: cred?.id ?? "", mcp_server_url })),
-						),
-					{ concurrency: 8 },
-				)
-				const active = apis.length === 0 ? [] : yield* tenant.listActiveCredentialsInVault(vaultId)
-				claimed.push({
-					id: vaultId,
-					credentials: holders.filter((entry) => entry.credential_id !== ""),
-					scoped: active.flatMap((credential) => {
-						const stored = Option.getOrNull(decodeStoredCredentialAuth(credential.auth_json))
-						return credential.workspace_id !== workspaceId ||
-							stored === null ||
-							stored.type === "environment_variable"
-							? []
-							: [{ credential_id: credential.id, ...scopedCredentialAuth(stored).scope }]
-					}),
-				})
+				claimed.push(held)
 			}
 			const explicit = yield* Effect.forEach(request.explicit, (pair) =>
 				Effect.map(placeOf(pair.credential_id, workspaceId), (place) => ({ ...pair, ...place })),

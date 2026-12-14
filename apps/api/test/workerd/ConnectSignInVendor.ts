@@ -152,22 +152,16 @@ interface Listed {
 	readonly data: ReadonlyArray<{ readonly id: string; readonly auth: { readonly type: string } }>
 }
 
-/** Signs in on a fresh connect link for `vaultId` and returns the authorization request and the vault's credentials. */
-export const connect = async (
-	stack: ConnectSignInStack,
+/** Signs in on the connect page at `path` as the vendor's `credential` account. */
+export const signInAt = async (
+	{ page }: ConnectSignInStack,
 	vendor: FakeService,
 	service: string,
 	origin: string,
-	vaultId: string,
+	path: string,
 	redirectUri: string,
 	credential = "app",
 ) => {
-	const { apiJson, page, transcript } = stack
-	const link = await apiJson<{ readonly url: string }>(`/v1/vaults/${vaultId}/connect_sessions`, {
-		method: "POST",
-		body: { services: [service] },
-	})
-	const path = new URL(link.body.url).pathname
 	const shown = await page(path)
 	expect(shown.status).toBe(200)
 	expect(shown.csp).toContain(`form-action 'self' ${origin};`)
@@ -180,6 +174,33 @@ export const connect = async (
 	)
 	const done = await page(`${callback.pathname}${callback.search}`)
 	expect(done.status, done.body).toBe(200)
+	return authorization
+}
+
+/** Signs in on a fresh connect link for `vaultId` and returns the authorization request and the vault's credentials. */
+export const connect = async (
+	stack: ConnectSignInStack,
+	vendor: FakeService,
+	service: string,
+	origin: string,
+	vaultId: string,
+	redirectUri: string,
+	credential = "app",
+) => {
+	const { apiJson, transcript } = stack
+	const link = await apiJson<{ readonly url: string }>(`/v1/vaults/${vaultId}/connect_sessions`, {
+		method: "POST",
+		body: { services: [service] },
+	})
+	const authorization = await signInAt(
+		stack,
+		vendor,
+		service,
+		origin,
+		new URL(link.body.url).pathname,
+		redirectUri,
+		credential,
+	)
 	const saved = await apiJson<Listed>(`/v1/vaults/${vaultId}/credentials`)
 	transcript.push(JSON.stringify(saved.body))
 	return { authorization, credentials: saved.body.data }

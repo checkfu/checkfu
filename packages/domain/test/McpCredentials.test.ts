@@ -5,6 +5,7 @@ import {
 	bindMcpServers,
 	decodeMcpServerCredentials,
 	encodeMcpServerCredentials,
+	lateMcpServerCredentials,
 	mcpHostAllowed,
 	resolveMcpServerCredentials,
 } from "../src/Mcp/McpServers.ts"
@@ -332,5 +333,59 @@ describe("the credential an openapi_toolset gets from the session's vaults", () 
 				],
 			),
 		).toEqual(bound("vcrd_9", "vlt_9"))
+	})
+})
+
+describe("The credentials a session's unbound servers pick up later", () => {
+	const docs = { type: "url" as const, name: "docs", url: url(1) }
+	const files = { type: "url" as const, name: "files", url: url(2) }
+	const tickets = { type: "url" as const, name: "tickets", url: "https://api.example.com/v2" }
+	const prefix = (credential_id: string) => ({
+		credential_id,
+		match: "prefix" as const,
+		targets: ["https://api.example.com/"],
+	})
+
+	it("are the only match of each server and API, and nothing for the rest", () => {
+		expect(
+			lateMcpServerCredentials({
+				servers: [docs, files],
+				apis: [tickets],
+				vaults: [
+					{
+						id: "vlt_1",
+						credentials: [{ credential_id: "vcrd_docs", mcp_server_url: docs.url }],
+						scoped: [prefix("vcrd_api")],
+					},
+				],
+			}),
+		).toEqual([
+			{ mcp_server_name: "docs", credential_id: "vcrd_docs", vault_id: "vlt_1" },
+			{ mcp_server_name: "tickets", credential_id: "vcrd_api", vault_id: "vlt_1" },
+		])
+	})
+
+	it("leave a server several credentials match unbound without holding back the others", () => {
+		expect(
+			lateMcpServerCredentials({
+				servers: [docs, files],
+				apis: [tickets],
+				vaults: [
+					{
+						id: "vlt_1",
+						credentials: [
+							{ credential_id: "vcrd_docs", mcp_server_url: docs.url },
+							{ credential_id: "vcrd_files", mcp_server_url: files.url },
+						],
+						scoped: [prefix("vcrd_api")],
+					},
+					{
+						id: "vlt_2",
+						credentials: [{ credential_id: "vcrd_other", mcp_server_url: docs.url }],
+						scoped: [prefix("vcrd_second")],
+					},
+				],
+			}),
+		).toEqual([{ mcp_server_name: "files", credential_id: "vcrd_files", vault_id: "vlt_1" }])
 	})
 })

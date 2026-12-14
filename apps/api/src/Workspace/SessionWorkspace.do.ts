@@ -102,6 +102,7 @@ import type {
 import {
 	ARTIFACT_TOOL,
 	CHANNEL_MESSAGE_TOOL,
+	CONNECTION_REQUEST_TOOL,
 	BASH_SECONDS,
 	BASH_TOOL,
 	COPY_FILE_TOOL,
@@ -1135,6 +1136,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									: messageOf(error),
 							),
 						)
+					}
+					if (call.name === CONNECTION_REQUEST_TOOL.name) {
+						const { requestConnection } = await import("./ConnectionRequestTool.ts")
+						return requestConnection(call.arguments, (service) =>
+							askApi(api.sessionConnectionRequest(sessionId, turn, service), { signal }),
+						).catch((error: unknown) => failed(messageOf(error)))
 					}
 					if (call.name === ARTIFACT_TOOL.name) {
 						const { saveArtifact } = await import("./ArtifactTool.ts")

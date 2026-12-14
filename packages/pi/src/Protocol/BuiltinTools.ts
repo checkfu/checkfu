@@ -93,3 +93,17 @@ export const builtinToolOf = (
 	isBuiltinToolName(name) && builtinPermission(config, name) === "ask"
 		? { server: BUILTIN_TOOL_SERVER, tool: name, permission: "ask" }
 		: undefined
+
+/**
+ * The tool that hands the person in a chat conversation a link to connect an account. A turn
+ * offers it only when its request sets `connectionRequests`.
+ */
+export const REQUEST_CONNECTION_TOOL = "request_connection"
+
+/** What an API's tool result tells the model when the person has to connect `service` first. */
+export const connectionNeeded = (service: string, ended: boolean): string =>
+	`${
+		ended
+			? `The ${service} account connected for the person in this conversation no longer works.`
+			: `The person in this conversation has not connected a ${service} account.`
+	} Call ${REQUEST_CONNECTION_TOOL} with service "${service}" and give them the link it returns. Their next message can use the account.`

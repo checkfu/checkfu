@@ -232,3 +232,19 @@ export const resolveMcpServerCredentials = ({
 	}
 	return Result.succeed(resolved)
 }
+
+/**
+ * Credentials for servers and APIs a session opened without, matched against what its vaults
+ * hold now. One that several credentials match stays unbound.
+ */
+export const lateMcpServerCredentials = ({
+	servers,
+	apis = [],
+	vaults,
+}: Omit<CredentialRequest, "explicit">): ReadonlyArray<McpServerCredential> =>
+	[
+		...servers.map((server) => ({ servers: [server], apis: [] })),
+		...apis.map((api) => ({ servers: [], apis: [api] })),
+	].flatMap((one) =>
+		Result.getOrElse(resolveMcpServerCredentials({ ...one, explicit: [], vaults }), () => []),
+	)

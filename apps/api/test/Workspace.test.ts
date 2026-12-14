@@ -20,6 +20,8 @@ import {
 	workspaceToolDeclarations,
 } from "../src/Workspace/WorkspaceTools.ts"
 import type { WorkspaceTool } from "../src/Workspace/WorkspaceTools.ts"
+import { requestConnection } from "../src/Workspace/ConnectionRequestTool.ts"
+import type { ConnectionLink } from "../src/Workspace/ConnectionRequestTool.ts"
 
 const store = () => {
 	let newest: FencedTurn | undefined
@@ -378,6 +380,38 @@ describe("session workspace", () => {
 		expect(BUILTIN_TOOL_SERVER).toBe(Harnesses.BUILTIN_TOOL_SERVER)
 	})
 
+	it("asks for a connect link only for a well-formed service and hands the model what came back", async () => {
+		const asked: Array<string> = []
+		const request = (answer: ConnectionLink) => (args: unknown) =>
+			requestConnection(args, async (service) => {
+				asked.push(service)
+				return answer
+			})
+		for (const args of [{}, { service: "" }, { service: "Not A Service" }, { service: 7 }]) {
+			expect(
+				await request({ ok: true, url: "https://api.example/connect/t", minutes: 15 })(args),
+			).toMatchObject({ isError: true })
+		}
+		expect(asked).toEqual([])
+		expect(
+			await request({ ok: true, url: "https://api.example/connect/cns_tok_a.b", minutes: 15 })({
+				service: "google-calendar",
+			}),
+		).toEqual({
+			isError: false,
+			content: [
+				{
+					type: "text",
+					text: "Give the person this link as written, in your reply to this conversation and nowhere else: https://api.example/connect/cns_tok_a.b\nIt connects their google-calendar account and works for 15 minutes. Their next message can use the account.",
+				},
+			],
+		})
+		expect(
+			await request({ ok: false, message: "No link here." })({ service: "google-calendar" }),
+		).toEqual({ isError: true, content: [{ type: "text", text: "No link here." }] })
+		expect(asked).toEqual(["google-calendar", "google-calendar"])
+	})
+
 	it("declares the workspace tools without a workspace to read", async () => {
 		const declared = await workspaceToolDeclarations()
 		expect(declared.map(({ name }) => name)).toEqual([
@@ -392,6 +426,7 @@ describe("session workspace", () => {
 			"copy_file",
 			"save_artifact",
 			"send_channel_message",
+			"request_connection",
 		])
 		expect(
 			declared.map(({ name }) => name).filter((name) => !RESERVED_TOOL_NAMES.includes(name)),

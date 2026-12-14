@@ -36,7 +36,15 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { expect, it } from "vitest"
 import type { JsonObject } from "effect/Schema"
+import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Mac from "effect/crypto/Mac"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
+import { CatalogCredentialNetwork } from "../src/Http/VaultsHandlers.ts"
+import { sessionConnectionRequest } from "../src/Incoming/SessionConnectionRequests.ts"
+import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
+import type { ConnectionLink } from "../src/Workspace/ConnectionRequestTool.ts"
+import { makeVaultsTestLayer } from "./helpers/VaultsHarness.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { ChannelNetwork, Inbound } from "../src/Incoming/Inbound.ts"
 import { InboundChannels, InboundChannelsLive } from "../src/Incoming/InboundChannels.ts"
@@ -3621,6 +3629,299 @@ it.each(["linked", "any"] as const)(
 			)
 		} finally {
 			await closeAll()
+		}
+	},
+)
+
+it(
+	"gives each new sender a vault of their own and a link that connects an account for their next message",
+	{ timeout: 90_000 },
+	async () => {
+		const key = "sk_fixture_sender_SECRET_91c2"
+		const replies: Array<string> = []
+		const links: Array<ReadonlyArray<ConnectionLink>> = []
+		let ask: ((session: string, turn: number, service: string) => Promise<ConnectionLink>) | null =
+			null
+		const harness = makePiDurableTestLayer(
+			async (model) => {
+				const session = /sess_[0-9a-f]+/u.exec(harness.conversations.at(-1) ?? "")?.[0] ?? ""
+				const turn = harness.requests.at(-1)?.turn ?? 0
+				const asked = await Promise.all(
+					["stripe", "openrouter", "no-such-service"].map(
+						async (service): Promise<ConnectionLink> =>
+							(await ask?.(session, turn, service)) ?? { ok: false, message: "" },
+					),
+				)
+				links.push(asked)
+				return makeAssistantReply(model, null, asked[0]?.ok === true ? asked[0].url : "none", 1, 1)
+			},
+			{ vaults: makeVaultsTestLayer().layer },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const unexpected = (name: string) => () => Effect.die(`Unexpected ${name}.`)
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, {
+									resource: {
+										identity: unexpected("resource identity check"),
+										setup: unexpected("resource setup check"),
+										subscription: unexpected("resource subscription operation"),
+										discover: unexpected("resource subscription discovery"),
+										read: unexpected("resource message read"),
+										reply: unexpected("resource message reply"),
+									},
+									checkShared: unexpected("shared conversation check"),
+									checkForm: unexpected("form channel check"),
+									readForm: unexpected("form message read"),
+									replyForm: unexpected("form message reply"),
+									check: () => Effect.succeed(null),
+									checkCustom: () => Effect.succeed(null),
+									tokenSigner: unexpected("token signer lookup"),
+									call: unexpected("credential call"),
+									checkPrivate: (_, __, identity) =>
+										Effect.succeed({ identity, authorization: "private-revision" }),
+									active: () => Effect.succeed("active"),
+									file: unexpected("attachment"),
+									reply: (_, __, address) =>
+										Effect.sync(() => {
+											replies.push(address.space)
+											return true
+										}),
+								}),
+							]),
+						),
+					)
+					const channels = Context.get(context, InboundChannels)
+					const services = yield* Effect.context<
+						Layer.Success<typeof harness.layer> | RuntimeContext
+					>()
+					const run = Effect.runPromiseWith(services)
+					ask = (session, turn, service) =>
+						run(
+							sessionConnectionRequest(session, turn, service).pipe(
+								Effect.provideService(InboundChannels, channels),
+								Effect.provide([WebhookSigningMasterKeyTest, Mac.layerWebCrypto]),
+							),
+						)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, channels),
+						Effect.provideService(CatalogCredentialNetwork, async (input) =>
+							new Request(input).headers.get("authorization") === `Bearer ${key}`
+								? Response.json({ object: "account", id: "acct_fixture" })
+								: Response.json({ error: { message: "Invalid API key" } }, { status: 401 }),
+						),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							...(typeof body === "string"
+								? {
+										rawBody: body,
+										headers: { "content-type": "application/x-www-form-urlencoded" },
+									}
+								: { body, headers: { authorization: `Bearer ${TEST_API_KEY}` } }),
+						})
+					const read = <A>(response: Response) =>
+						Effect.promise(() => response.json() as Promise<A>)
+					const create = Effect.fnUntraced(function* (path: string, body: unknown) {
+						const response = yield* api("POST", path, body)
+						expect(response.status, path).toBe(201)
+						return yield* read<{ id: string; path: string }>(response)
+					})
+					const agent = yield* create("/v1/agents", {
+						name: "Payments agent",
+						model: "gpt-4o-mini",
+						tools: [
+							{
+								type: "openapi_toolset",
+								name: "stripe",
+								document: {
+									openapi: "3.1.0",
+									info: { title: "Payments", version: "1" },
+									servers: [{ url: "https://api.stripe.com/v1" }],
+									paths: {
+										"/balance": {
+											get: {
+												operationId: "getBalance",
+												responses: { "200": { description: "ok" } },
+											},
+										},
+									},
+								},
+							},
+						],
+					})
+					const environment = yield* create("/v1/environments", { name: "Sender environment" })
+					const shared = yield* create("/v1/vaults", { display_name: "Shared" })
+					const secret = "fixture-sender-callback-token"
+					const target = {
+						type: "telegram",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						identity_id: "123456",
+						signing_secret: secret,
+						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+						vault_ids: [shared.id],
+						sender_vaults: { type: "create" },
+					}
+					expect(
+						(yield* api("POST", "/v1/inbound_channels", { ...target, senders: { type: "linked" } }))
+							.status,
+					).toBe(400)
+					const channel = yield* create("/v1/inbound_channels", {
+						...target,
+						connection_requests: { type: "reply" },
+					})
+					expect(channel).toMatchObject({
+						sender_vaults: { type: "create" },
+						connection_requests: { type: "reply" },
+					})
+
+					let update = 0
+					const speak = Effect.fnUntraced(function* (
+						to: { readonly id: string; readonly path: string },
+						chat: string,
+					) {
+						update += 1
+						const posted = yield* sendRequest(fetch, {
+							method: "POST",
+							path: to.path,
+							body: {
+								update_id: update,
+								message: {
+									message_id: update,
+									chat: { id: Number(chat), type: "private" },
+									from: { id: Number(chat) },
+									text: `Message ${update}`,
+								},
+							},
+							headers: { "x-telegram-bot-api-secret-token": secret },
+						})
+						expect(yield* read(posted)).toEqual({ status: "accepted" })
+						const before = replies.length
+						yield* host.fire.pipe(
+							Effect.repeat({
+								times: 45,
+								schedule: Schedule.spaced("150 millis"),
+								until: () => replies.length > before,
+							}),
+						)
+						expect(replies).toHaveLength(before + 1)
+						const listed = yield* read<{
+							readonly data: ReadonlyArray<{ readonly id: string; readonly session_id: string }>
+						}>(yield* api("GET", `/v1/inbound_channels/${to.id}/conversations?sender=${chat}`))
+						const [conversation] = listed.data
+						const session = yield* read<{
+							readonly id: string
+							readonly vault_ids: ReadonlyArray<string>
+						}>(yield* api("GET", `/v1/sessions/${conversation?.session_id}`))
+						return {
+							conversation: conversation?.id ?? "",
+							session,
+							request: harness.requests.at(-1),
+							asked: links.at(-1) ?? [],
+						}
+					})
+					const identitiesOf = Effect.fnUntraced(function* (of: { readonly id: string }) {
+						const listed = yield* api("GET", `/v1/inbound_channels/${of.id}/identities`)
+						return (yield* read<{
+							readonly data: ReadonlyArray<{
+								readonly sender: string
+								readonly vault_ids: ReadonlyArray<string>
+							}>
+						}>(listed)).data
+					})
+
+					const person = "654321"
+					const first = yield* speak(channel, person)
+					const [identity, ...others] = yield* identitiesOf(channel)
+					expect(others).toEqual([])
+					const [vault] = identity?.vault_ids ?? []
+					expect(identity).toMatchObject({ sender: person, vault_ids: [expect.any(String)] })
+					expect(first.session.vault_ids).toEqual([vault])
+					expect(yield* read(yield* api("GET", `/v1/vaults/${vault}`))).toMatchObject({
+						display_name: `Channel sender ${person}`,
+						metadata: { channel_id: channel.id, channel_sender: person },
+					})
+					const unbound = { name: "stripe", credential_id: null, vault_id: null, connect: "stripe" }
+					expect(first.request).toMatchObject({
+						connectionRequests: true,
+						mcp: { servers: [unbound] },
+					})
+					const [link, keyless, unknown] = first.asked
+					expect(keyless).toMatchObject({ ok: false })
+					expect(unknown).toEqual({
+						ok: false,
+						message: "Service no-such-service is not a catalog service an end user can connect.",
+					})
+					if (link?.ok !== true) {
+						return expect(link).toMatchObject({ ok: true })
+					}
+					expect(link.url).toMatch(/^http:\/\/localhost\/connect\/cns_tok_[\w-]+\.[\w-]+$/u)
+					const claims = JSON.parse(
+						Buffer.from(link.url.split("cns_tok_")[1]?.split(".")[0] ?? "", "base64url").toString(),
+					) as { readonly exp: number }
+					expect(claims).toMatchObject({ vault_id: vault, services: ["stripe"], return_url: null })
+					const lifetime = claims.exp * 1000 - (yield* Clock.currentTimeMillis)
+					expect(lifetime).toBeGreaterThan(14 * 60_000)
+					expect(lifetime).toBeLessThanOrEqual(15 * 60_000)
+
+					const saved = yield* api(
+						"POST",
+						new URL(link.url).pathname,
+						new URLSearchParams({
+							service: "stripe",
+							credential: "api_key",
+							token: key,
+						}).toString(),
+					)
+					expect(yield* Effect.promise(() => saved.text())).toContain("Stripe is connected.")
+					const second = yield* speak(channel, person)
+					expect(second.session.id).toBe(first.session.id)
+					expect(second.request?.mcp?.servers).toMatchObject([
+						{ name: "stripe", credential_id: expect.any(String), vault_id: vault },
+					])
+
+					// A second sender gets a vault of their own, which holds nothing of the first's.
+					const stranger = yield* speak(channel, "654322")
+					const mine = (yield* identitiesOf(channel)).find(({ sender }) => sender === "654322")
+					expect(mine?.vault_ids).toHaveLength(1)
+					expect(mine?.vault_ids).not.toEqual([vault])
+					expect(stranger.session.vault_ids).toEqual(mine?.vault_ids)
+					expect(stranger.request?.mcp?.servers).toMatchObject([unbound])
+
+					// A room is never handed one person's link, whatever its session holds.
+					const room = `chc_${channel.id.slice(4)}${"0".repeat(24)}`
+					const connectOrigin = (conversation: string) =>
+						channels?.connectOrigin(channel.id, WorkspaceId.make("ws_default"), conversation) ??
+						Effect.succeed(null)
+					expect(yield* connectOrigin(first.conversation)).toBe("http://localhost")
+					yield* host.storage.put(`conversation:${room}`, { id: room, kind: "shared" })
+					expect(yield* connectOrigin(room)).toBeNull()
+
+					// Past the channel's cap a new sender runs with the channel's own vaults.
+					yield* host.storage.put("sender-vaults", MAX_CHANNEL_SENDER_VAULTS)
+					const late = yield* speak(channel, "654323")
+					expect(late.session.vault_ids).toEqual([shared.id])
+					expect(late.request?.connectionRequests).toBeUndefined()
+					expect(late.request?.mcp?.servers[0]?.connect).toBeUndefined()
+					expect(late.asked[0]).toMatchObject({ ok: false })
+					expect(yield* identitiesOf(channel)).toHaveLength(2)
+					expect(JSON.stringify([harness.requests, replies])).not.toContain(key)
+				}).pipe(Effect.scoped, Effect.provide(harness.layer)),
+			)
+		} finally {
+			await harness.closeAll()
 		}
 	},
 )

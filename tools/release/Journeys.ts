@@ -55,6 +55,7 @@ const workerdGroups = {
 		"CatalogOpenApiTools",
 		"ConnectSignInSessions",
 		"ConnectSignInChannels",
+		"ConnectSignInChannelLinks",
 	]),
 	"tool-contract": workerd("acceptance", ["ToolContract"]),
 	"provider-turns": workerd("acceptance", [

@@ -2029,6 +2029,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.channel_conversation === undefined
 					? {}
 					: { channel_conversation: input.channel_conversation }),
+				...(input.connect_vault === undefined ? {} : { connect_vault: input.connect_vault }),
 				...(unattended === undefined ? {} : { unattended }),
 				...(input.model_spend_limit_micro_usd === undefined
 					? {}

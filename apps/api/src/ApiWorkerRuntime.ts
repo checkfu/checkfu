@@ -44,6 +44,7 @@ import { VaultCustodySettlerLive } from "./Connection/VaultCustodySettler.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
 import { InboundChannelsLive } from "./Incoming/InboundChannels.ts"
 import { sessionChannelMessage } from "./Incoming/SessionChannelMessages.ts"
+import { sessionConnectionRequest } from "./Incoming/SessionConnectionRequests.ts"
 import { InboundChannelVaultLive } from "./Incoming/InboundChannelVault.ts"
 import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { InboundSubscriptionLive } from "./Incoming/InboundSubscription.ts"
@@ -509,6 +510,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 			PlacedObjectHost,
 			InboundSecretsLive,
 			InboundChannelVaultLive.pipe(Layer.provide(TenantClientLive)),
+			WebhookEventsRuntimeLive,
 		]),
 	),
 	HarnessLive,
@@ -646,6 +648,13 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 		sessionChannelMessage: (...args) =>
 			fromHarness(
 				sessionChannelMessage(...args).pipe(
+					Effect.provide(services),
+					Effect.provideService(RuntimeContext, runtime),
+				),
+			),
+		sessionConnectionRequest: (...args) =>
+			fromHarness(
+				sessionConnectionRequest(...args).pipe(
 					Effect.provide(services),
 					Effect.provideService(RuntimeContext, runtime),
 				),

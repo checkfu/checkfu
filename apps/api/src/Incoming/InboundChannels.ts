@@ -2,7 +2,9 @@ import { AgentId } from "@checkfu/domain/Agent"
 import { EnvironmentId } from "@checkfu/domain/Environment"
 import { FileId } from "@checkfu/domain/File"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp"
+import { encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { MessageImage } from "@checkfu/domain/Session"
 import {
 	channelResourceLifecycle,
@@ -36,16 +38,19 @@ import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import {
 	CreateChannelIdentity,
 	InboundChannel as InboundChannelSchema,
+	MAX_CHANNEL_SENDER_VAULTS,
 	statusOf,
 } from "@checkfu/sdk/Api"
 import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
 import {
 	MAX_MESSAGE_IMAGES,
+	MAX_VAULT_DISPLAY_NAME_LENGTH,
 	MachineCredentials,
 	McpServerCredentials,
+	VaultId,
 	truncateText,
 } from "@checkfu/sdk/Schemas"
-import type { AutomationSessionInputs, VaultId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
@@ -65,6 +70,7 @@ import * as Semaphore from "effect/Semaphore"
 import { idempotentCommandId, idempotentId, randomId, sha256Json } from "../Http/HttpHelpers.ts"
 import { queuedImagesTooLarge } from "../Http/MessageImages.ts"
 import { makeSessionInputs } from "../Http/SessionInputs.ts"
+import { publishVaultEvent } from "../Http/VaultEvents.ts"
 import type { ChannelImageRequest } from "../Connection/VaultChannelFile.ts"
 import { callPlacedObject } from "../Placement.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
@@ -111,7 +117,7 @@ import type { Bearer } from "../Connection/TokenResponse.ts"
 type ChannelInput = Omit<
 	CreateInboundChannel,
 	"signing_secret" | "verification_token" | "reply_signing_secret"
->
+> & { readonly connect_origin?: string }
 type CreateChannelResult =
 	| InboundChannel
 	| "invalid_credential"
@@ -145,6 +151,7 @@ interface Service {
 		verificationToken?: string,
 		resourceNonce?: string,
 		replySigningSecret?: string,
+		connectOrigin?: string,
 	) => Effect.Effect<CreateChannelResult>
 	readonly receiveResource: (
 		id: string,
@@ -196,6 +203,12 @@ interface Service {
 		text: string,
 		agentId: string | null,
 	) => Effect.Effect<ChannelSend>
+	/** Where the channel's connect links open, or null when the conversation may not be handed one. */
+	readonly connectOrigin: (
+		id: string,
+		workspace: WorkspaceId,
+		conversationId: string,
+	) => Effect.Effect<string | null>
 }
 
 export const InboundChannels = Context.Reference<Service | null>(
@@ -248,6 +261,7 @@ interface Binding {
 	readonly sealedReplySigningSecret?: string
 	readonly customOptions?: NonNullable<ChannelInput["options"]>
 	readonly sessionInputs: AutomationSessionInputs
+	readonly connectOrigin?: string
 }
 
 interface DeliveryJob {
@@ -297,6 +311,8 @@ export interface ChannelIdentity {
 	readonly sender: string
 	readonly vaultIds: ReadonlyArray<VaultId>
 	readonly createdAt: number
+	/** Set until the vault the channel is creating for the sender exists. */
+	readonly creating?: true
 }
 
 interface IdentityPage {
@@ -359,6 +375,7 @@ const sendWindowKey = (id: string) => `send-window:${id}`
 const IDENTITY = "identity:"
 const identityKey = (id: string) => `${IDENTITY}${id}`
 const SENDER_SCAN = 256
+const SENDER_VAULTS = "sender-vaults"
 // Five messages a minute per conversation stops a runaway loop and leaves room for a real report.
 const SEND_WINDOW_MS = 60_000
 const SEND_WINDOW_LIMIT = 5
@@ -424,13 +441,20 @@ const resourceExpiry = (
 	return DateTime.formatIso(DateTime.makeUnsafe(now + seconds * 1000))
 }
 
-const channelSessionInputs = (input: ChannelInput): AutomationSessionInputs => ({
-	resources: input.resources ?? [],
-	custom_tools: "refuse",
-	approvals: "refuse",
-	vault_ids: input.vault_ids ?? [],
-	mcp_server_credentials: input.mcp_server_credentials ?? [],
-	machine_credentials: [],
+const channelSessions = (
+	input: ChannelInput,
+): Pick<Binding, "sessionInputs" | "connectOrigin"> => ({
+	sessionInputs: {
+		resources: input.resources ?? [],
+		custom_tools: "refuse",
+		approvals: "refuse",
+		vault_ids: input.vault_ids ?? [],
+		mcp_server_credentials: input.mcp_server_credentials ?? [],
+		machine_credentials: [],
+	},
+	...(input.connection_requests === undefined || input.connect_origin === undefined
+		? {}
+		: { connectOrigin: input.connect_origin }),
 })
 
 const channelSource = (binding: Binding) =>
@@ -440,8 +464,15 @@ const channelSource = (binding: Binding) =>
 
 const boundedId = (value: string) => value.length > 0 && value.length <= 512
 
-const channelSenders = ({ senders }: Pick<ChannelInput, "senders">) =>
-	senders === undefined ? {} : { senders }
+const channelSenders = ({
+	senders,
+	sender_vaults,
+	connection_requests,
+}: Pick<ChannelInput, "senders" | "sender_vaults" | "connection_requests">) => ({
+	...(senders === undefined ? {} : { senders }),
+	...(sender_vaults === undefined ? {} : { sender_vaults }),
+	...(connection_requests === undefined ? {} : { connection_requests }),
+})
 
 function deliveryRoute(
 	channel: InboundChannel,
@@ -581,6 +612,7 @@ const channelObject = Effect.gen(function* () {
 	const secrets = yield* InboundSecrets
 	const random = yield* SecureRandom.SecureRandom
 	const network = yield* ChannelNetwork
+	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 
 	const target = Effect.fnUntraced(function* (input: ChannelInput, workspace: WorkspaceId) {
 		const tenant = tenants.forTenant(workspace)
@@ -679,6 +711,7 @@ const channelObject = Effect.gen(function* () {
 		random,
 		target,
 		network,
+		webhookEvents,
 	}
 }).pipe(
 	Effect.map((services) =>
@@ -696,6 +729,7 @@ const channelObject = Effect.gen(function* () {
 				random,
 				target,
 				network,
+				webhookEvents,
 			} = services
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
@@ -839,9 +873,81 @@ const channelObject = Effect.gen(function* () {
 				return (yield* identityFor(owned, sender)) !== undefined
 			})
 
+			// The sender's identity, made with a vault of their own when the channel gives each sender one.
+			const senderIdentity = Effect.fnUntraced(function* (
+				owned: Binding,
+				sender: string | undefined,
+			) {
+				if (
+					owned.channel.sender_vaults === undefined ||
+					sender === undefined ||
+					!isSender(sender)
+				) {
+					return yield* identityFor(owned, sender)
+				}
+				const { channel, workspaceId } = owned
+				const key = identityKey(yield* identityIdOf(digest, channel.id, sender))
+				const fresh: ChannelIdentity = {
+					id: key.slice(IDENTITY.length),
+					sender,
+					vaultIds: [VaultId.make(yield* randomId(random, "vlt"))],
+					createdAt: yield* Clock.currentTimeMillis,
+					creating: true,
+				}
+				// The identity is stored first, so a creation cut short finishes with the same vault.
+				const stored = yield* storage.transaction(
+					Effect.gen(function* () {
+						const existing = yield* storage.get<ChannelIdentity>(key)
+						const made = (yield* storage.get<number>(SENDER_VAULTS)) ?? 0
+						if (existing !== undefined || made >= MAX_CHANNEL_SENDER_VAULTS) {
+							return existing
+						}
+						yield* storage.put(SENDER_VAULTS, made + 1)
+						yield* storage.put(key, fresh)
+						return fresh
+					}),
+				)
+				const [vaultId] = stored?.vaultIds ?? []
+				if (stored?.creating === true && vaultId !== undefined) {
+					const created = yield* tenants.forTenant(workspaceId).createVault({
+						id: vaultId,
+						workspace_id: workspaceId,
+						display_name: truncateText(`Channel sender ${sender}`, MAX_VAULT_DISPLAY_NAME_LENGTH),
+						metadata_json: encodeResourceMetadata({
+							channel_id: channel.id,
+							channel_sender: sender,
+						}),
+					})
+					yield* tenants.directory.registerVaultDirectory(vaultId, workspaceId)
+					if (created.status === "created") {
+						yield* publishVaultEvent(
+							{ webhookEvents, random },
+							{
+								event_type: "vault.created",
+								resource_type: "vault",
+								resource_id: vaultId,
+								workspace_id: workspaceId,
+							},
+						)
+					}
+					yield* storage.transaction(
+						Effect.gen(function* () {
+							const current = yield* storage.get<ChannelIdentity>(key)
+							if (current?.creating === true && current.vaultIds[0] === vaultId) {
+								const { creating: _creating, ...linked } = current
+								yield* storage.put(key, linked)
+							}
+						}),
+					)
+				}
+				return yield* identityFor(owned, sender)
+			})
+
 			const sessionFor = Effect.fnUntraced(function* (owned: Binding, job: DeliveryJob) {
 				// A shared conversation never runs with one member's vaults.
-				const identity = job.kind === "direct" ? yield* identityFor(owned, job.sender) : undefined
+				const identity =
+					job.kind === "direct" ? yield* senderIdentity(owned, job.sender) : undefined
+				const [connectVault, ...otherVaults] = identity?.vaultIds ?? []
 				const sessionInputs =
 					identity === undefined
 						? owned.sessionInputs
@@ -936,6 +1042,11 @@ const channelObject = Effect.gen(function* () {
 						machine_credentials: machineCredentials,
 						vault_ids: [...sessionInputs.vault_ids],
 						...(conversation === undefined ? {} : { channel_conversation: conversation }),
+						...(owned.connectOrigin === undefined ||
+						connectVault === undefined ||
+						otherVaults.length > 0
+							? {}
+							: { connect_vault: connectVault }),
 					})
 					.pipe(Effect.option)
 				return Option.isSome(opened) ? session : ("retry" as const)
@@ -1871,7 +1982,7 @@ const channelObject = Effect.gen(function* () {
 					channel,
 					resource,
 					sealed: yield* secrets.seal(id, secret),
-					sessionInputs: channelSessionInputs(input),
+					...channelSessions(input),
 				} satisfies Binding
 				const started = yield* storage.transaction(
 					Effect.gen(function* () {
@@ -1964,7 +2075,7 @@ const channelObject = Effect.gen(function* () {
 					credential: input.credential,
 					authorization: minted.authorization,
 					sealed: yield* secrets.seal(id, secret),
-					sessionInputs: channelSessionInputs(input),
+					...channelSessions(input),
 				})
 				if (!inserted) {
 					return null
@@ -2043,7 +2154,7 @@ const channelObject = Effect.gen(function* () {
 					credential: input.credential,
 					authorization: checked.authorization,
 					sealed: yield* secrets.seal(id, publicKey),
-					sessionInputs: channelSessionInputs(input),
+					...channelSessions(input),
 				}))
 					? channel
 					: null
@@ -2232,7 +2343,7 @@ const channelObject = Effect.gen(function* () {
 					...(options === undefined ? {} : { customOptions: options }),
 					...(sealedVerificationToken === undefined ? {} : { sealedVerificationToken }),
 					...(sealedReplySigningSecret === undefined ? {} : { sealedReplySigningSecret }),
-					sessionInputs: channelSessionInputs(input),
+					...channelSessions(input),
 				}))
 					? channel
 					: null
@@ -3026,6 +3137,20 @@ const channelObject = Effect.gen(function* () {
 					text: string,
 					agentId: string | null,
 				) => reportDefects(Effect.orDie(send(workspace, conversationId, text, agentId))),
+				connectOrigin: (workspace: WorkspaceId, conversationId: string) =>
+					reportDefects(
+						Effect.orDie(
+							Effect.gen(function* () {
+								const owned = yield* binding
+								const kind = (yield* storage.get<Conversation>(conversationKey(conversationId)))
+									?.kind
+								// A link for one person's account is never handed to a room.
+								return owned?.workspaceId !== workspace || kind === "shared"
+									? null
+									: (owned.connectOrigin ?? null)
+							}),
+						),
+					),
 			}
 		}),
 	),
@@ -3050,13 +3175,14 @@ export const InboundChannelsLive = Layer.effect(
 				verificationToken,
 				resourceNonce,
 				replySigningSecret,
+				connectOrigin,
 			) =>
 				callPlacedObject<CreateChannelResult>(
 					objects,
 					id,
 					"create",
 					id,
-					input,
+					connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
 					secret,
 					workspace,
 					verificationToken,
@@ -3109,6 +3235,8 @@ export const InboundChannelsLive = Layer.effect(
 					text,
 					agentId,
 				),
+			connectOrigin: (id, workspace, conversationId) =>
+				callPlacedObject<string | null>(objects, id, "connectOrigin", workspace, conversationId),
 		}
 	}),
 )
