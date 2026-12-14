@@ -994,14 +994,23 @@ it.effect("sends a typing indication only on a channel that defines one", () =>
 			file: () => Effect.die(new Error("Unexpected attachment in the typing fixture.")),
 		})
 		const address = { space: "654321", thread: null }
-		expect(yield* channel.typing(bound, "telegram", address, "typing")).toBe(true)
+		expect(yield* channel.typing(bound, "telegram", address, undefined, "typing")).toBe(true)
 		expect(captured.splice(0)).toEqual([
 			"POST https://api.telegram.org/sendChatAction chat_id=654321&action=typing",
 		])
 		accepted = false
-		expect(yield* channel.typing(bound, "telegram", address, "refused")).toBe(false)
+		expect(yield* channel.typing(bound, "telegram", address, undefined, "refused")).toBe(false)
 		expect(captured.splice(0)).toHaveLength(1)
-		expect(yield* channel.typing(bound, "slack", { space: "D1", thread: null }, "none")).toBe(false)
+		expect(
+			yield* channel.typing(bound, "slack", { space: "D1", thread: null }, undefined, "none"),
+		).toBe(false)
 		expect(captured).toEqual([])
+		const answered = { space: "15550001111", thread: null, route: "1234567890" }
+		expect(yield* channel.typing(bound, "whatsapp", answered, undefined, "no-message")).toBe(false)
+		expect(captured).toEqual([])
+		yield* channel.typing(bound, "whatsapp", answered, "wamid.A1", "message")
+		expect(captured).toEqual([
+			'POST https://graph.facebook.com/v27.0/1234567890/messages {"messaging_product":"whatsapp","status":"read","typing_indicator":{"type":"text"},"message_id":"wamid.A1"}',
+		])
 	}),
 )

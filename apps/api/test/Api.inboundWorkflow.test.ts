@@ -111,9 +111,15 @@ it(
 	async () => {
 		const inputs: Array<string> = []
 		const replies: Array<{ readonly space: string; readonly thread: string | null }> = []
+		const typed: Array<string | undefined> = []
+		let showTyping = () => {}
+		const typingShown = new Promise<void>((resolve) => {
+			showTyping = resolve
+		})
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
 			const text = extractLastUserText(context)
 			inputs.push(text)
+			await typingShown
 			return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
 		})
 		try {
@@ -156,7 +162,12 @@ it(
 									active: () => Effect.succeed(active ? "active" : "ended"),
 									file: () =>
 										Effect.die(new Error("Unexpected attachment in the private fixture.")),
-									typing: () => Effect.succeed(false),
+									typing: (_, __, ___, message) =>
+										Effect.sync(() => {
+											typed.push(message)
+											showTyping()
+											return false
+										}),
 									reply: (scope, _, address) =>
 										Effect.sync(() => {
 											expect(scope.authorization).toBe("private-revision")
@@ -265,6 +276,10 @@ it(
 						}),
 					)
 					expect(inputs).toEqual(["Private message 1", "Private message 1"])
+					expect(typed.length).toBeGreaterThan(0)
+					for (const message of typed) {
+						expect(["654321:1", "654322:1"]).toContain(message)
+					}
 					expect(replies.toSorted((left, right) => left.space.localeCompare(right.space))).toEqual([
 						{ space: "654321", thread: null },
 						{ space: "654322", thread: null },
