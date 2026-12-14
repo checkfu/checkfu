@@ -177,7 +177,7 @@ A wildcard subscription also receives new event types as they are added. Use the
 - **Agent:** `agent.created`, `agent.updated`, `agent.archived`
 - **Environment:** `environment.created`, `environment.updated`, `environment.archived`, `environment.deleted`
 - **Vault:** `vault.created`, `vault.archived`, `vault.deleted`
-- **Vault credential:** `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`, `vault_credential.reconnect_required` (an OAuth sign-in ended and someone must reconnect it from the dashboard)
+- **Vault credential:** `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`, `vault_credential.reconnect_required` (an OAuth sign-in ended; have the user [sign in again](/concepts/vaults#when-a-sign-in-ends) through a new connect session or the dashboard, or replace the Credential's tokens)
 - **Memory store:** `memory_store.created`, `memory_store.archived`, `memory_store.deleted`
 - **File:** `file.created`, `file.deleted`
 - **Budget:** `budget.threshold_reached` (spend reached the budget's soft limit) and `budget.exceeded` (spend reached its hard limit). Each is sent once per budget window and limit, for both `alert` and `block` budgets. A raised limit is reported again when spend reaches it.

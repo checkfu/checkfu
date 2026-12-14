@@ -1,0 +1,155 @@
+---
+title: "Build an app on your users' accounts"
+description: "Let each of your users connect their own account, then run one agent that acts as whoever is using it."
+---
+
+This guide builds an application whose users each connect their own account with a service. One Agent serves all of them. Each user has a Vault, and a Session started with that Vault calls the service as that user. The examples use the `github` catalog entry; any entry that takes an [OAuth client](/concepts/vaults#let-a-user-sign-in-with-oauth) or a checkable key works the same way.
+
+Run every step on your server. Your Checkfu API key never reaches a browser.
+
+## 1. Save a provider key
+
+```ts
+import Checkfu, { secret } from "@checkfu/sdk"
+
+const client = new Checkfu()
+
+const providerKey = await client.providerCredentials.create({
+	provider: "anthropic",
+	display_name: "Production",
+	key: secret(process.env.ANTHROPIC_API_KEY!),
+})
+```
+
+Skip this step if the deployment already has a key for the provider. See [Models and providers](/concepts/models-and-providers).
+
+## 2. Register an OAuth client
+
+Create an OAuth app with the vendor, then register its client once for the workspace. Give the vendor the returned `redirect_uri` as the app's callback URL.
+
+```ts
+const oauthClient = await client.oauthClients.create({
+	service: "github",
+	client_id: process.env.GITHUB_CLIENT_ID!,
+	client_secret: secret(process.env.GITHUB_CLIENT_SECRET!),
+	scopes: ["repo"],
+})
+console.log(oauthClient.redirect_uri)
+```
+
+## 3. Connect each user
+
+Create one Vault for each user and keep its ID with the user. Then create a connect session and redirect the user's browser to its `url`.
+
+```ts
+const vault = await client.vaults.create({
+	display_name: user.name,
+	metadata: { external_user_id: user.id },
+})
+
+const connect = await client.vaults.connectSessions.create(vault.id, {
+	services: ["github"],
+	return_url: "https://app.example.com/connections/done",
+})
+// Redirect the browser to connect.url. The link works for 15 minutes.
+```
+
+The user signs in at the vendor on a page Checkfu serves. Their browser then returns to `return_url` with the result in the query:
+
+```ts
+const params = new URL(request.url).searchParams
+if (params.get("status") === "connected") {
+	const vaultId = params.get("vault_id")
+	const credentialId = params.get("credential_id")
+	// Check that vaultId is the signed-in user's Vault, then record credentialId.
+}
+```
+
+The query is not signed. Treat it as a hint, and confirm with `client.vaults.credentials.retrieve(credentialId, { vault_id: vaultId })` before you show the account as connected.
+
+## 4. Create one Agent with the service's tools
+
+Fetch the service's API as a toolset and give it to the Agent. See [Tools from a catalog service](/concepts/tools#tools-from-a-catalog-service).
+
+```ts
+const toolset = await client.catalogEntries.openapiDocument.retrieve("github", {
+	action: "create_issue",
+})
+
+const [agent, environment] = await Promise.all([
+	client.agents.create({
+		name: "Issue assistant",
+		model: { id: "claude-sonnet-5-5", provider_credential_id: providerKey.id },
+		tools: [{ ...toolset, default_config: { permission_policy: { type: "always_allow" } } }],
+	}),
+	client.environments.create({ name: "Issue assistant" }),
+])
+```
+
+Without `default_config`, a call that writes pauses the turn for [approval](/concepts/tools#answer-a-paused-turn).
+
+## 5. Start a Session for a user
+
+Pass only the user's Vault. Checkfu finds the one Credential in it that covers the toolset's address and binds it, so the Agent's calls carry that user's token.
+
+```ts
+const session = await client.sessions.create({
+	agent: agent.id,
+	environment_id: environment.id,
+	vault_ids: [vault.id],
+	initial_events: [
+		{ type: "user.message", content: [{ type: "text", text: "Open an issue for the login bug." }] },
+	],
+})
+```
+
+`session.mcp_server_credentials` shows the binding under the toolset's name. If a Vault holds two Credentials for the same address, creation returns `mcp_server_credentials_ambiguous`; name one in `mcp_server_credentials`. See [Use a Vault in a Session](/concepts/vaults#use-a-vault-in-a-session).
+
+## 6. Bind a chat channel
+
+To let people reach the Agent from a chat app, bind the channel once for the whole installation. Each person who writes gets their own conversation and Session. This example binds a Slack app; `botVault` and `botCredential` hold the app's bot token, apart from your users' Vaults.
+
+```ts
+const channel = await client.inboundChannels.create({
+	type: "slack",
+	application_id: process.env.SLACK_APP_ID!,
+	team_id: process.env.SLACK_TEAM_ID!,
+	agent_id: agent.id,
+	environment_id: environment.id,
+	credential: { vault_id: botVault.id, credential_id: botCredential.id },
+	signing_secret: process.env.SLACK_SIGNING_SECRET!,
+})
+// Give the vendor your Checkfu API URL plus channel.path as the callback URL.
+```
+
+Add `senders: { type: "listed", ids: [...] }` to admit only named people. See [Bind a chat channel to an agent](/guides/incoming-integrations#bind-a-chat-channel-to-an-agent).
+
+## 7. Handle a sign-in that ended
+
+When a vendor ends a user's grant, calls with their Credential are refused. Subscribe a [webhook](/concepts/webhooks) to `vault_credential.reconnect_required` and send the user through a new connect session for the same Vault and service.
+
+```ts
+const webhook = await client.webhooks.create({
+	url: "https://app.example.com/webhooks/checkfu",
+	event_types: ["vault_credential.reconnect_required"],
+})
+
+// In the receiver, with the raw request body:
+const event = await client.webhooks.unwrap(body, headers, { secret: webhook.signing_secret })
+const vaultId = event.data.vault_id
+if (event.data.type === "vault_credential.reconnect_required" && typeof vaultId === "string") {
+	const reconnect = await client.vaults.connectSessions.create(vaultId, {
+		services: ["github"],
+		return_url: "https://app.example.com/connections/done",
+	})
+	// Ask the Vault's user to open reconnect.url.
+}
+```
+
+Signing in again replaces the tokens of the same Credential, so its ID and the user's Sessions stay as they are. An Automation's `http` step that meets a dead grant fails with the error type `http_credential_reconnect_required`. See [When a sign-in ends](/concepts/vaults#when-a-sign-in-ends).
+
+## What is not possible yet
+
+- **A chat sender is not linked to their own Vault.** A channel binding has one `vault_ids` list, and every conversation on it uses that list. A person who writes to a shared bot does not get the Vault they connected in your application. To act as each user from chat today, receive the message in your application and start the Session yourself with that user's Vault, or create a [custom channel](/guides/incoming-integrations#bind-a-custom-signed-channel) binding for each user with their Vault in `vault_ids` and their ID as the only listed sender.
+- **End users cannot connect MCP servers.** A connect session saves a catalog API key or an OAuth sign-in for an HTTP API. To use an MCP server as a user, run its OAuth flow in your application and store the tokens as an [`mcp_oauth` Credential](/concepts/vaults#oauth-tokens-from-your-application).
+- **A binding's `senders` cannot be edited.** Create a new binding and revoke the old one.
