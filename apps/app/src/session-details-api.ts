@@ -1,5 +1,19 @@
+import {
+	operationUrl,
+	sessionsArchive,
+	sessionsEventsList,
+	sessionsEventsSend,
+	sessionsEventsStream,
+	sessionsOutputsHistory,
+	sessionsOutputsRetrieve,
+	sessionsResourcesUpdate,
+	sessionsRetrieve,
+	sessionsSelectRuntime,
+	sessionsUpdate,
+	sessionsUsageRequestsList,
+	sessionsUsageRetrieve,
+} from "@checkfu/sdk/fetch"
 import type { SendSessionEventsBody } from "@checkfu/sdk/Api"
-import { operationUrl } from "@checkfu/sdk/fetch"
 import type { FetchResult } from "@checkfu/sdk/fetch"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { apiRequest as request, withSignal } from "./api.ts"
@@ -34,7 +48,7 @@ const isSkippedFile = (file: unknown): boolean =>
 	typeof file.reason === "string"
 
 const probeSession = async (session_id: string, signal: AbortSignal) => {
-	const response = await fetch(operationUrl("sessions.retrieve", { path: { session_id } }), {
+	const response = await fetch(operationUrl(sessionsRetrieve, { path: { session_id } }), {
 		mode: "same-origin",
 		signal,
 	})
@@ -45,49 +59,49 @@ const probeSession = async (session_id: string, signal: AbortSignal) => {
 export const sessionDetails = {
 	probe: probeSession,
 	rename: (session_id: string, title: string | null) =>
-		request("sessions.update", { path: { session_id }, body: { title } }),
-	archive: (session_id: string) => request("sessions.archive", { path: { session_id } }),
+		request(sessionsUpdate, { path: { session_id }, body: { title } }),
+	archive: (session_id: string) => request(sessionsArchive, { path: { session_id } }),
 	send: (session_id: string, body: SendSessionEventsBody, idempotencyKey: string) =>
-		request("sessions.events.send", { path: { session_id }, body, idempotencyKey }),
+		request(sessionsEventsSend, { path: { session_id }, body, idempotencyKey }),
 	events: (session_id: string, page?: string, signal?: AbortSignal) =>
-		request("sessions.events.list", {
+		request(sessionsEventsList, {
 			path: { session_id },
 			query: { order: "desc", limit: 100, ...(page === undefined ? {} : { page }) },
 			...withSignal(signal),
 		}),
 	streamUrl: (session_id: string, after: number, preview = true) =>
-		operationUrl("sessions.events.stream", {
+		operationUrl(sessionsEventsStream, {
 			path: { session_id },
 			query: { after, ...(preview ? { "event_deltas[]": ["agent.message"] } : {}) },
 		}),
 	selectRuntime: (
 		session_id: string,
 		body: { readonly harness: AgentHarness; readonly model: string },
-	) => request("sessions.selectRuntime", { path: { session_id }, body }),
+	) => request(sessionsSelectRuntime, { path: { session_id }, body }),
 	rotateToken: (session_id: string, resource_id: string, token: string) =>
-		request("sessions.resources.update", {
+		request(sessionsResourcesUpdate, {
 			path: { session_id, resource_id },
 			body: { authorization_token: token },
 		}),
 	usage: (session_id: string, signal?: AbortSignal) =>
-		request("sessions.usage.retrieve", {
+		request(sessionsUsageRetrieve, {
 			path: { session_id },
 			...withSignal(signal),
 		}),
 	usageRequests: (session_id: string, page?: string, signal?: AbortSignal) =>
-		request("sessions.usage.requests.list", {
+		request(sessionsUsageRequestsList, {
 			path: { session_id },
 			query: { limit: 10, ...(page === undefined ? {} : { page }) },
 			...withSignal(signal),
 		}),
 	outputHistory: (session_id: string, page?: string, signal?: AbortSignal) =>
-		request("sessions.outputs.history", {
+		request(sessionsOutputsHistory, {
 			path: { session_id },
 			query: { order: "desc", limit: 10, ...(page === undefined ? {} : { page }) },
 			...withSignal(signal),
 		}),
 	outputs: async (session_id: string, signal?: AbortSignal): Promise<JsonSessionOutputs> => {
-		const output = await request("sessions.outputs.retrieve", {
+		const output = await request(sessionsOutputsRetrieve, {
 			path: { session_id },
 			...withSignal(signal),
 		})

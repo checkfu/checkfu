@@ -1,3 +1,4 @@
+import { sessionsDelete } from "@checkfu/sdk/fetch"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
@@ -31,7 +32,7 @@ class DeleteSession extends Command.Service<DeleteSession>()("dashboard/DeleteSe
 	static readonly layer = this.toLayer(({ sessionId }) =>
 		Effect.promise(async () => {
 			try {
-				await apiRequest("sessions.delete", { path: { session_id: sessionId } })
+				await apiRequest(sessionsDelete, { path: { session_id: sessionId } })
 				return Message.Deleted()
 			} catch (error) {
 				// A successful deletion leaves a tombstone. The response can be lost while

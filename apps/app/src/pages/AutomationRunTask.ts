@@ -1,3 +1,4 @@
+import { sessionsEventsList } from "@checkfu/sdk/fetch"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -34,7 +35,7 @@ class ReadTask extends Query.Service<ReadTask>()("dashboard/ReadOriginalAutomati
 				const options = { path: { session_id: sessionId }, signal }
 				const {
 					data: [start],
-				} = await apiRequest("sessions.events.list", {
+				} = await apiRequest(sessionsEventsList, {
 					...options,
 					query: { order: "asc", limit: 1, types: ["session.status_running"] },
 				})
@@ -44,7 +45,7 @@ class ReadTask extends Query.Service<ReadTask>()("dashboard/ReadOriginalAutomati
 				// Admission records the task immediately before turn one starts, after any incoming event.
 				const {
 					data: [event],
-				} = await apiRequest("sessions.events.list", {
+				} = await apiRequest(sessionsEventsList, {
 					...options,
 					query: { order: "desc", limit: 1, page: String(start.seq), types: ["user.message"] },
 				})

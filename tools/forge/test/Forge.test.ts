@@ -1222,6 +1222,9 @@ describe("Cloudflare Forge pipeline", () => {
 		const promiseFile = sdkFiles.find((f) => f.path === "FetchBindings.ts")
 		expect(promiseFile?.content).toContain('id: "agents.list"')
 		expect(promiseFile?.content).toContain("listOperation(")
+		const routesFile = sdkFiles.find((f) => f.path === "FetchRoutes.ts")?.content ?? ""
+		expect(routesFile).toContain('export const agentsList = "agents.list GET /v1/agents ')
+		expect(routesFile).not.toMatch(/^export const \w+ = [[{]/mu)
 		expect(bindingsFile?.content).toContain('operationId: "agents.list"')
 		expect(bindingsFile?.content).toContain('cliCommand: "agents list"')
 	})

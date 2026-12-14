@@ -1,3 +1,9 @@
+import {
+	automationsDiscardDraft,
+	automationsPublishDraft,
+	automationsRetrieve,
+	automationsRetrieveDraft,
+} from "@checkfu/sdk/fetch"
 import { DEFAULT_AUTOMATION_GRAPH } from "@checkfu/sdk/AutomationRuns"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { Button, Callout } from "@checkfu/ui/controls"
@@ -101,8 +107,8 @@ class LoadDraft extends Command.Service<LoadDraft>()("dashboard/LoadAutomationDr
 				const client = scopedAutomationClient(scope)
 				const request = { path: { automation_id: id }, signal }
 				const [automation, current] = await Promise.all([
-					client("automations.retrieve", request),
-					client("automations.retrieveDraft", request),
+					client(automationsRetrieve, request),
+					client(automationsRetrieveDraft, request),
 				])
 				const draft = current.draft
 				return Message.Loaded({
@@ -142,10 +148,10 @@ class WriteDraft extends Command.Service<WriteDraft>()("dashboard/WriteAutomatio
 				const client = scopedAutomationClient(scope)
 				const request = { path: { automation_id: id }, body: { revision }, signal }
 				if (publish) {
-					const result = await client("automations.publishDraft", request)
+					const result = await client(automationsPublishDraft, request)
 					return Message.Published({ revision: result.revision })
 				}
-				await client("automations.discardDraft", request)
+				await client(automationsDiscardDraft, request)
 				return Message.Discarded()
 			} catch (error) {
 				return Message.WriteFailed({ error: errorMessage(error) })

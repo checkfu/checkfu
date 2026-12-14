@@ -1,3 +1,4 @@
+import { artifactsCreate } from "@checkfu/sdk/fetch"
 import { MAX_ARTIFACT_NAME_LENGTH, MAX_ARTIFACT_PATH_LENGTH } from "@checkfu/sdk/Limits"
 import { ARTIFACT_PATH } from "@checkfu/sdk/PathSegment"
 import { PageHeader } from "@checkfu/ui/collection"
@@ -92,7 +93,7 @@ class CreateArtifact extends Command.Service<CreateArtifact>()("dashboard/NewArt
 	static readonly layer = this.toLayer(({ fileId, name, path, key }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const artifact = await apiRequest("artifacts.create", {
+				const artifact = await apiRequest(artifactsCreate, {
 					body: { name, files: [{ file_id: fileId, path }] },
 					idempotencyKey: key,
 					signal,

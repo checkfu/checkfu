@@ -1,3 +1,4 @@
+import { artifactsVersionsFile, artifactsVersionsRetrieve } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Schema } from "effect"
 import { apiRequest, checkfu } from "../api.ts"
@@ -54,7 +55,7 @@ export class GetArtifactVersion extends Query.Service<GetArtifactVersion>()(
 	static readonly layer = this.toLayer(({ id, version }) =>
 		Effect.tryPromise({
 			try: (signal) =>
-				apiRequest("artifacts.versions.retrieve", { path: { artifact_id: id, version }, signal }),
+				apiRequest(artifactsVersionsRetrieve, { path: { artifact_id: id, version }, signal }),
 			catch: collectionError,
 		}),
 	)
@@ -74,7 +75,7 @@ export class GetArtifactFile extends Query.Service<GetArtifactFile>()("dashboard
 	static readonly layer = this.toLayer(({ id, version, path }) =>
 		Effect.tryPromise({
 			try: (signal) =>
-				apiRequest("artifacts.versions.file", {
+				apiRequest(artifactsVersionsFile, {
 					path: { artifact_id: id, version },
 					query: { file: path },
 					signal,

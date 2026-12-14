@@ -1,3 +1,4 @@
+import { artifactsVersionsList } from "@checkfu/sdk/fetch"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -54,7 +55,7 @@ class ListVersions extends Query.InfiniteService<ListVersions>()("dashboard/List
 	static readonly layer = this.toLayer(({ id }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const result = await apiRequest("artifacts.versions.list", {
+				const result = await apiRequest(artifactsVersionsList, {
 					path: { artifact_id: id },
 					query: { limit: 10, page: Option.getOrUndefined(cursor) },
 					signal,

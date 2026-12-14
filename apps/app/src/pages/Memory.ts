@@ -1,3 +1,10 @@
+import {
+	memoryStoresMemoriesCreate,
+	memoryStoresMemoriesDelete,
+	memoryStoresMemoriesList,
+	memoryStoresMemoriesRetrieve,
+	memoryStoresMemoriesUpdate,
+} from "@checkfu/sdk/fetch"
 import { memoryStoreWrites } from "../resource-writes-api.ts"
 import type { CreateMemoryBody, UpdateMemoryBody } from "@checkfu/sdk/Api"
 import { MAX_MEMORY_PATH_LENGTH, MemoryPath } from "@checkfu/sdk/MemoryPath"
@@ -34,7 +41,7 @@ const memoryEntries = {
 		page: string | undefined,
 		signal: AbortSignal,
 	) =>
-		apiRequest("memoryStores.memories.list", {
+		apiRequest(memoryStoresMemoriesList, {
 			path: { memory_store_id },
 			query: {
 				limit: 100,
@@ -44,24 +51,24 @@ const memoryEntries = {
 			...withSignal(signal),
 		}),
 	memory: (memory_store_id: string, memory_id: string, signal?: AbortSignal) =>
-		apiRequest("memoryStores.memories.retrieve", {
+		apiRequest(memoryStoresMemoriesRetrieve, {
 			path: { memory_store_id, memory_id },
 			...withSignal(signal),
 		}),
 	createMemory: (memory_store_id: string, body: typeof CreateMemoryBody.Type) =>
-		apiRequest("memoryStores.memories.create", { path: { memory_store_id }, body }),
+		apiRequest(memoryStoresMemoriesCreate, { path: { memory_store_id }, body }),
 	updateMemory: (memory_store_id: string, memory: JsonMemory, content: string) => {
 		const body: typeof UpdateMemoryBody.Type = {
 			content,
 			precondition: { type: "content_sha256", content_sha256: memory.content_sha256 },
 		}
-		return apiRequest("memoryStores.memories.update", {
+		return apiRequest(memoryStoresMemoriesUpdate, {
 			path: { memory_store_id, memory_id: memory.id },
 			body,
 		})
 	},
 	deleteMemory: (memory_store_id: string, memory: JsonMemory) =>
-		apiRequest("memoryStores.memories.delete", {
+		apiRequest(memoryStoresMemoriesDelete, {
 			path: { memory_store_id, memory_id: memory.id },
 			query: { expected_content_sha256: memory.content_sha256 },
 		}),

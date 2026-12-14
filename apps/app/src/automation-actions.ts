@@ -1,3 +1,10 @@
+import {
+	automationRunsRerun,
+	automationsPause,
+	automationsRun,
+	automationsRunWithInput,
+	automationsUnpause,
+} from "@checkfu/sdk/fetch"
 import { ApiError, apiRequest } from "./api.ts"
 import { attemptAutomationWrite } from "./automation-write-scope.ts"
 export { automationScopeChanged } from "./automation-write-scope.ts"
@@ -16,9 +23,7 @@ export const applyAutomationChange = async ({
 		case "resume": {
 			const pausing = action === "pause"
 			const input = { path: { automation_id: id } }
-			await (pausing
-				? apiRequest("automations.pause", input)
-				: apiRequest("automations.unpause", input))
+			await (pausing ? apiRequest(automationsPause, input) : apiRequest(automationsUnpause, input))
 			break
 		}
 		case "archive":
@@ -55,15 +60,15 @@ export const runAutomation = (
 			const request = { path: { automation_id: id }, idempotencyKey: key, signal }
 			const result =
 				replay !== undefined
-					? await client("automationRuns.rerun", {
+					? await client(automationRunsRerun, {
 							path: { automation_run_id: replay.runId },
 							query: { start: replay.start },
 							idempotencyKey: key,
 							signal,
 						})
 					: input === undefined
-						? await client("automations.run", request)
-						: await client("automations.runWithInput", { ...request, body: { input } })
+						? await client(automationsRun, request)
+						: await client(automationsRunWithInput, { ...request, body: { input } })
 			if (result.automation_id !== id || !Number.isSafeInteger(result.run) || result.run < 1) {
 				throw new Error("The Dashboard could not confirm the run receipt.")
 			}

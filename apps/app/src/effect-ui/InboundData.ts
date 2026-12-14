@@ -1,3 +1,4 @@
+import { automationsList } from "@checkfu/sdk/fetch"
 import { CustomWebhookVerificationKind, InboundBindingType } from "@checkfu/sdk/InboundSources"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
@@ -112,7 +113,7 @@ export class EndpointAutomationChoices extends Query.InfiniteService<EndpointAut
 			const page = Option.getOrNull(cursor)
 			const { data, next_page } = yield* Effect.tryPromise({
 				try: (signal) =>
-					apiRequest("automations.list", {
+					apiRequest(automationsList, {
 						query: { limit: 100, order: "desc", ...(page === null ? {} : { page }) },
 						signal,
 					}),

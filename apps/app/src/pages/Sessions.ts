@@ -1,3 +1,4 @@
+import { sessionsList } from "@checkfu/sdk/fetch"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -125,7 +126,7 @@ class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions
 		({ page, status, agent, agent_version, title, include_archived }) =>
 			Effect.tryPromise({
 				try: (signal) =>
-					apiRequest("sessions.list", {
+					apiRequest(sessionsList, {
 						query: {
 							limit: 25,
 							order: "desc",

@@ -1,3 +1,4 @@
+import { automationsSaveDraft } from "@checkfu/sdk/fetch"
 import {
 	firstWorkflowConnectionProblem,
 	isWorkflowListReference,
@@ -613,7 +614,7 @@ class Submit extends Command.Service<Submit>()("dashboard/SubmitAutomationWorkfl
 					if (draft !== undefined) {
 						const { initial_events: _previousPrompt, ...base } = draft.definition
 						const result = await attemptAutomationWrite(draft.scope, signal, (client) =>
-							client("automations.saveDraft", {
+							client(automationsSaveDraft, {
 								path: { automation_id: id },
 								body: {
 									revision: draft.revision,

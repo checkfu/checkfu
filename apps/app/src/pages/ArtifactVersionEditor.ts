@@ -1,3 +1,4 @@
+import { artifactsVersionsCreate } from "@checkfu/sdk/fetch"
 import { isTransientHttpStatus } from "@checkfu/sdk/Errors"
 import { MAX_ARTIFACT_FILES, MAX_ARTIFACT_PATH_LENGTH } from "@checkfu/sdk/Limits"
 import { ARTIFACT_PATH } from "@checkfu/sdk/PathSegment"
@@ -104,7 +105,7 @@ class SaveVersion extends Command.Service<SaveVersion>()("dashboard/SaveArtifact
 	static readonly layer = this.toLayer(({ id, base, edits }) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const next = await apiRequest("artifacts.versions.create", {
+				const next = await apiRequest(artifactsVersionsCreate, {
 					path: { artifact_id: id },
 					body: request(base, edits),
 					signal,

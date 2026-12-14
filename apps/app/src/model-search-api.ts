@@ -1,3 +1,4 @@
+import { modelsList } from "@checkfu/sdk/fetch"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { apiRequest as request, withSignal } from "./api.ts"
 
@@ -7,7 +8,7 @@ export const listModels = (
 	page?: string,
 	signal?: AbortSignal,
 ) =>
-	request("models.list", {
+	request(modelsList, {
 		query: {
 			...(harness === undefined ? {} : { harness }),
 			...(search === "" ? {} : { search }),

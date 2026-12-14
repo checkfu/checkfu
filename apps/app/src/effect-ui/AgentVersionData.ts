@@ -1,3 +1,4 @@
+import { agentsVersionsList } from "@checkfu/sdk/fetch"
 import { Command, Query } from "effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { apiRequest } from "../api.ts"
@@ -29,7 +30,7 @@ export class ListVersions extends Query.InfiniteService<ListVersions>()(
 	static readonly layer = this.toLayer(({ id }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const result = await apiRequest("agents.versions.list", {
+				const result = await apiRequest(agentsVersionsList, {
 					path: { agent_id: id },
 					query: { page: Option.getOrUndefined(cursor), limit: 10 },
 					signal,

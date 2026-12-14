@@ -1,3 +1,4 @@
+import { sessionsResourcesAdd, sessionsResourcesDelete } from "@checkfu/sdk/fetch"
 import type { JsonSession } from "@checkfu/sdk/client"
 import { Description, DescriptionList } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -64,7 +65,7 @@ class ChangeSessionFile extends Command.Service<ChangeSessionFile>()(
 		Effect.promise(async (signal) => {
 			try {
 				if (change.operation === "attach") {
-					await apiRequest("sessions.resources.add", {
+					await apiRequest(sessionsResourcesAdd, {
 						path: { session_id: sessionId },
 						body: {
 							type: "file",
@@ -74,7 +75,7 @@ class ChangeSessionFile extends Command.Service<ChangeSessionFile>()(
 						signal,
 					})
 				} else {
-					await apiRequest("sessions.resources.delete", {
+					await apiRequest(sessionsResourcesDelete, {
 						path: { session_id: sessionId, resource_id: change.id },
 						signal,
 					})

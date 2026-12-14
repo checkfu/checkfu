@@ -1,3 +1,4 @@
+import { artifactsInspectSkill, artifactsVersionsRetrieve } from "@checkfu/sdk/fetch"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import { ApiError, apiRequest, checkfu, isSignedOut } from "../api.ts"
 import { MountStatus } from "./WorkspaceData.ts"
@@ -27,7 +28,7 @@ export const checkMount = async (
 				}
 				const artifact = await checkfu.artifacts.retrieve(id, signal)
 				if (pinned !== undefined && pinned !== artifact.version) {
-					const available = await apiRequest("artifacts.versions.retrieve", {
+					const available = await apiRequest(artifactsVersionsRetrieve, {
 						path: { artifact_id: id, version: pinned },
 						signal,
 					}).catch((error: unknown) => {
@@ -54,7 +55,7 @@ export const checkMount = async (
 						message: "Enter a positive whole number for the skill version.",
 					})
 				}
-				const inspection = await apiRequest("artifacts.inspectSkill", {
+				const inspection = await apiRequest(artifactsInspectSkill, {
 					path: { artifact_id: id },
 					...(pinned === undefined ? {} : { query: { version: pinned } }),
 					signal,

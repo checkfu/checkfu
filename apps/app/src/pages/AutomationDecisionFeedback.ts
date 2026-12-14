@@ -1,3 +1,8 @@
+import {
+	automationRunsLabelDecision,
+	automationsCalibration,
+	automationsClearDecisionLabels,
+} from "@checkfu/sdk/fetch"
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -47,7 +52,7 @@ class DecisionFeedback extends Command.Service<DecisionFeedback>()("dashboard/De
 		Effect.promise(async (signal) => {
 			try {
 				if (action === "save") {
-					await apiRequest("automationRuns.labelDecision", {
+					await apiRequest(automationRunsLabelDecision, {
 						path: { automation_run_id: run, node },
 						body: { expected_exit: expected },
 						signal,
@@ -59,11 +64,11 @@ class DecisionFeedback extends Command.Service<DecisionFeedback>()("dashboard/De
 					if (scope === undefined) {
 						return Message.Failed({ error: "Reload the calibration before clearing labels." })
 					}
-					await scopedAutomationClient(scope)("automations.clearDecisionLabels", { path, signal })
+					await scopedAutomationClient(scope)(automationsClearDecisionLabels, { path, signal })
 					return Message.Cleared()
 				}
 				const owner = await readAutomationScope(signal)
-				const calibration = await scopedAutomationClient(owner)("automations.calibration", {
+				const calibration = await scopedAutomationClient(owner)(automationsCalibration, {
 					path,
 					signal,
 				})

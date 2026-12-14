@@ -1,3 +1,4 @@
+import { automationRunsRecover } from "@checkfu/sdk/fetch"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { Effect, Schema } from "effect"
 import { Command, Component, UiSchema } from "effect/ui"
@@ -22,7 +23,7 @@ class RecoverRun extends Command.Service<RecoverRun>()("dashboard/RecoverFailedA
 	static readonly layer = this.toLayer(({ runId }) =>
 		Effect.promise(async () => {
 			try {
-				const queued = await apiRequest("automationRuns.recover", {
+				const queued = await apiRequest(automationRunsRecover, {
 					path: { automation_run_id: runId },
 					idempotencyKey: "dashboard-recovery",
 				})

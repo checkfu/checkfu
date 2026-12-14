@@ -1,3 +1,4 @@
+import { sessionsEventsList } from "@checkfu/sdk/fetch"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -55,7 +56,7 @@ class ReadReply extends Query.Service<ReadReply>()("dashboard/ReadRunTaskReply",
 			try: async (signal) => {
 				const {
 					data: [event],
-				} = await apiRequest("sessions.events.list", {
+				} = await apiRequest(sessionsEventsList, {
 					path: { session_id: sessionId },
 					query: { order: "desc", limit: 1, page: String(endSeq), types: ["agent.message"] },
 					signal,

@@ -9,7 +9,35 @@ import { buffer } from "node:stream/consumers"
 import { promisify } from "node:util"
 import Checkfu, { secret } from "@checkfu/sdk"
 import { CheckfuClient } from "@checkfu/sdk/effect"
-import { createFetchClient } from "@checkfu/sdk/fetch"
+import {
+	createFetchClient,
+	inboundBindingsConfirm,
+	inboundBindingsCreate,
+	inboundBindingsCreateMcpEventSubscription,
+	inboundBindingsDiscoverMcpEvents,
+	inboundBindingsList,
+	inboundBindingsListMcpEventProfiles,
+	inboundBindingsListMcpEventSubscriptions,
+	inboundBindingsRegisterSubscription,
+	inboundBindingsRetrieve,
+	inboundBindingsRetrieveMcpEventSubscription,
+	inboundBindingsRevoke,
+	inboundBindingsRevokeMcpEventSubscription,
+	inboundBindingsSetSigningSecret,
+	inboundBindingsSetup,
+	inboundBindingsUpdate,
+	inboundChannelsCreate,
+	inboundChannelsIdentitiesCreate,
+	inboundChannelsIdentitiesDelete,
+	inboundChannelsIdentitiesList,
+	inboundChannelsIdentitiesRetrieve,
+	inboundChannelsList,
+	inboundChannelsListConversations,
+	inboundChannelsRetrieve,
+	inboundChannelsRevoke,
+	inboundChannelsSendMessage,
+	inboundChannelsUpdate,
+} from "@checkfu/sdk/fetch"
 import openapi from "@checkfu/sdk/openapi.json" with { type: "json" }
 import provenance from "@checkfu/sdk/provenance.json" with { type: "json" }
 import * as DateTime from "effect/DateTime"
@@ -409,73 +437,73 @@ await Effect.runPromise(
 )
 
 const request = createFetchClient({ fetch, headers: { authorization: `Bearer ${apiKey}` } })
-assert.deepEqual(await request("inboundBindings.list", { query: { page: token } }), wirePage)
-assert.deepEqual(await request("inboundBindings.create", { body: input }), receipt)
-assert.deepEqual(await request("inboundBindings.retrieve", { path: path(id) }), summary)
-assert.deepEqual(await request("inboundBindings.update", { path: path(id), body: update }), updated)
-assert.deepEqual(await request("inboundBindings.setup", { path: path(notionId) }), setup)
+assert.deepEqual(await request(inboundBindingsList, { query: { page: token } }), wirePage)
+assert.deepEqual(await request(inboundBindingsCreate, { body: input }), receipt)
+assert.deepEqual(await request(inboundBindingsRetrieve, { path: path(id) }), summary)
+assert.deepEqual(await request(inboundBindingsUpdate, { path: path(id), body: update }), updated)
+assert.deepEqual(await request(inboundBindingsSetup, { path: path(notionId) }), setup)
 assert.deepEqual(
-	await request("inboundBindings.confirm", { path: path(notionId), body: confirm }),
+	await request(inboundBindingsConfirm, { path: path(notionId), body: confirm }),
 	notion,
 )
 assert.deepEqual(
-	await request("inboundBindings.setSigningSecret", { path: path(linearId), body: setSecret }),
+	await request(inboundBindingsSetSigningSecret, { path: path(linearId), body: setSecret }),
 	linear,
 )
 assert.deepEqual(
-	await request("inboundBindings.registerSubscription", {
+	await request(inboundBindingsRegisterSubscription, {
 		path: path(githubId),
 		body: registration,
 	}),
 	registered,
 )
-assert.deepEqual(await request("inboundBindings.listMcpEventProfiles"), mcpEventProfiles)
+assert.deepEqual(await request(inboundBindingsListMcpEventProfiles), mcpEventProfiles)
 assert.deepEqual(
-	await request("inboundBindings.discoverMcpEvents", { body: mcpDiscoverBody }),
+	await request(inboundBindingsDiscoverMcpEvents, { body: mcpDiscoverBody }),
 	mcpDiscovered,
 )
 assert.deepEqual(
-	await request("inboundBindings.listMcpEventSubscriptions", {
+	await request(inboundBindingsListMcpEventSubscriptions, {
 		query: { automation_id: "aut_fixture" },
 	}),
 	mcpSubscriptionList,
 )
 assert.deepEqual(
-	await request("inboundBindings.createMcpEventSubscription", { body: mcpCreateBody }),
+	await request(inboundBindingsCreateMcpEventSubscription, { body: mcpCreateBody }),
 	mcpSubscription,
 )
 assert.deepEqual(
-	await request("inboundBindings.retrieveMcpEventSubscription", { path: path(mcpEventId) }),
+	await request(inboundBindingsRetrieveMcpEventSubscription, { path: path(mcpEventId) }),
 	mcpSubscription,
 )
 assert.deepEqual(
-	await request("inboundBindings.revokeMcpEventSubscription", { path: path(mcpEventId) }),
+	await request(inboundBindingsRevokeMcpEventSubscription, { path: path(mcpEventId) }),
 	mcpSubscriptionRevoked,
 )
-assert.deepEqual(await request("inboundBindings.revoke", { path: path(id) }), deleted)
-assert.deepEqual(await request("inboundChannels.create", { body: channelInput }), channelReceipt)
-assert.deepEqual(await request("inboundChannels.list", {}), channelList)
+assert.deepEqual(await request(inboundBindingsRevoke, { path: path(id) }), deleted)
+assert.deepEqual(await request(inboundChannelsCreate, { body: channelInput }), channelReceipt)
+assert.deepEqual(await request(inboundChannelsList, {}), channelList)
 assert.deepEqual(
-	await request("inboundChannels.retrieve", { path: { channel_id: channelId } }),
+	await request(inboundChannelsRetrieve, { path: { channel_id: channelId } }),
 	channelReceipt,
 )
 assert.deepEqual(
-	await request("inboundChannels.update", {
+	await request(inboundChannelsUpdate, {
 		path: { channel_id: channelId },
 		body: channelUpdate,
 	}),
 	channelUpdated,
 )
 assert.deepEqual(
-	await request("inboundChannels.revoke", { path: { channel_id: channelId } }),
+	await request(inboundChannelsRevoke, { path: { channel_id: channelId } }),
 	channelDeleted,
 )
 assert.deepEqual(
-	await request("inboundChannels.listConversations", { path: { channel_id: channelId } }),
+	await request(inboundChannelsListConversations, { path: { channel_id: channelId } }),
 	conversations,
 )
 assert.deepEqual(
-	await request("inboundChannels.sendMessage", {
+	await request(inboundChannelsSendMessage, {
 		path: { channel_id: channelId, conversation_id: conversationId },
 		body: channelText,
 	}),
@@ -483,22 +511,22 @@ assert.deepEqual(
 )
 const identityPath = { channel_id: channelId, identity_id: identityId }
 assert.deepEqual(
-	await request("inboundChannels.identities.create", {
+	await request(inboundChannelsIdentitiesCreate, {
 		path: { channel_id: channelId },
 		body: identityInput,
 	}),
 	channelIdentity,
 )
 assert.deepEqual(
-	await request("inboundChannels.identities.list", { path: { channel_id: channelId } }),
+	await request(inboundChannelsIdentitiesList, { path: { channel_id: channelId } }),
 	identities,
 )
 assert.deepEqual(
-	await request("inboundChannels.identities.retrieve", { path: identityPath }),
+	await request(inboundChannelsIdentitiesRetrieve, { path: identityPath }),
 	channelIdentity,
 )
 assert.deepEqual(
-	await request("inboundChannels.identities.delete", { path: identityPath }),
+	await request(inboundChannelsIdentitiesDelete, { path: identityPath }),
 	identityDeleted,
 )
 assert.equal(calls, expected.length * 3)
@@ -564,7 +592,7 @@ for (const repeats of [false, true]) {
 const unexpectedEmpty = createFetchClient({
 	fetch: async () => new Response(null, { status: 204 }),
 })
-await assert.rejects(unexpectedEmpty("inboundBindings.list"), /empty body/u)
+await assert.rejects(unexpectedEmpty(inboundBindingsList), /empty body/u)
 
 const cli = process.argv[2]
 const config = await mkdtemp(join(tmpdir(), "checkfu-inbound-cli-"))

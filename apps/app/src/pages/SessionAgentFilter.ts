@@ -1,3 +1,4 @@
+import { agentsList } from "@checkfu/sdk/fetch"
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { shortId } from "@checkfu/ui/format"
 import { sx } from "@checkfu/ui/sx"
@@ -45,7 +46,7 @@ class ListAgents extends Query.InfiniteService<ListAgents>()("dashboard/ListSess
 		Effect.tryPromise({
 			try: async (signal) => {
 				const page = Option.getOrUndefined(cursor)
-				const result = await apiRequest("agents.list", {
+				const result = await apiRequest(agentsList, {
 					query: {
 						include_archived: true,
 						limit: 25,

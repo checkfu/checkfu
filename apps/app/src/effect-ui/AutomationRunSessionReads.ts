@@ -1,3 +1,4 @@
+import { sessionsEventsList } from "@checkfu/sdk/fetch"
 import type { IdleStopReason } from "@checkfu/sdk/Schemas"
 import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { Command, Query } from "effect/ui"
@@ -77,7 +78,7 @@ export class ReadRunSessionStatus extends Query.Service<ReadRunSessionStatus>()(
 			try: async (signal): Promise<typeof RunSessionActivity.Type> => {
 				const {
 					data: [event],
-				} = await apiRequest("sessions.events.list", {
+				} = await apiRequest(sessionsEventsList, {
 					path: { session_id: sessionId },
 					query: {
 						limit: 1,
@@ -105,7 +106,7 @@ const hasUnconfirmedOutcome = async (
 ): Promise<boolean> => {
 	let page: string | null = String(settled.seq)
 	do {
-		const result: typeof EventPage.Type = await apiRequest("sessions.events.list", {
+		const result: typeof EventPage.Type = await apiRequest(sessionsEventsList, {
 			path: { session_id: sessionId },
 			query: {
 				page,

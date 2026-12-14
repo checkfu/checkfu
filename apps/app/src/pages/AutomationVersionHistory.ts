@@ -1,3 +1,4 @@
+import { automationsRetrieveVersion } from "@checkfu/sdk/fetch"
 import { DEFAULT_AUTOMATION_GRAPH } from "@checkfu/sdk/AutomationRuns"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import { PageHeader } from "@checkfu/ui/compact-page-header"
@@ -134,7 +135,7 @@ class ReadVersion extends Query.Service<ReadVersion>()("dashboard/ReadAutomation
 	static readonly layer = this.toLayer(({ id, revision }) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const version = await apiRequest("automations.retrieveVersion", {
+				const version = await apiRequest(automationsRetrieveVersion, {
 					path: { automation_id: id, revision },
 					signal,
 				})

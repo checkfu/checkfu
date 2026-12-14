@@ -1,3 +1,4 @@
+import { automationRunsDeleteDelivery, automationRunsDelivery } from "@checkfu/sdk/fetch"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
@@ -41,7 +42,7 @@ class ReadDelivery extends Query.Service<ReadDelivery>()("dashboard/ReadAutomati
 			try: async (signal) => {
 				const scope = await readAutomationScope(signal)
 				try {
-					const { body } = await scopedAutomationClient(scope)("automationRuns.delivery", {
+					const { body } = await scopedAutomationClient(scope)(automationRunsDelivery, {
 						path: { automation_run_id: run },
 						signal,
 					})
@@ -73,7 +74,7 @@ class DeleteDelivery extends Command.Service<DeleteDelivery>()(
 	static readonly layer = this.toLayer(({ run, scope, data }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await scopedAutomationClient(scope)("automationRuns.deleteDelivery", {
+				await scopedAutomationClient(scope)(automationRunsDeleteDelivery, {
 					path: { automation_run_id: run },
 					signal,
 				})

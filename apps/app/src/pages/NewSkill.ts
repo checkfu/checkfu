@@ -1,3 +1,4 @@
+import { artifactsCreate } from "@checkfu/sdk/fetch"
 import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import { PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
@@ -58,7 +59,7 @@ class CreateSkill extends Command.Service<CreateSkill>()("dashboard/CreateSkill"
 	static readonly layer = this.toLayer(({ name, content, key }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const artifact = await apiRequest("artifacts.create", {
+				const artifact = await apiRequest(artifactsCreate, {
 					body: { name, files: [{ path: "SKILL.md", content, content_type: "text/markdown" }] },
 					idempotencyKey: key,
 					signal,

@@ -3,7 +3,7 @@ import { CheckfuClient } from "@checkfu/sdk/effect"
 import type { JsonAgent, JsonSession, JsonSessionEvent } from "@checkfu/sdk"
 import type { BodyOf, Op } from "@checkfu/sdk/effect"
 import { CheckfuApi } from "@checkfu/sdk/Api"
-import { createFetchClient } from "@checkfu/sdk/fetch"
+import { createFetchClient, inboundBindingsRevoke } from "@checkfu/sdk/fetch"
 import { ArtifactId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
@@ -20,7 +20,7 @@ type JsonInboundBinding = {
 export const inboundBindings = (binding_id: string) => {
 	const request = createFetchClient()
 	const revoke: Promise<{ readonly id: string; readonly type: "inbound_binding_deleted" }> =
-		request("inboundBindings.revoke", { path: { binding_id } })
+		request(inboundBindingsRevoke, { path: { binding_id } })
 	const retrieve: Promise<JsonInboundBinding> = client.inboundBindings.retrieve(binding_id)
 	const update: Promise<JsonInboundBinding> = client.inboundBindings.update(binding_id, {
 		metadata: { team: "core", stale: null },

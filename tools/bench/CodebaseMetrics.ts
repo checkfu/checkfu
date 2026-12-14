@@ -20,8 +20,8 @@ const isTestFile = (filePath: string): boolean =>
 const isWorkspaceCodePath = (filePath: string): boolean =>
 	/^(?:apps|packages|tools)\//u.test(filePath)
 
-const isAppOrPackageSrc = (filePath: string): boolean =>
-	/^(?:apps|packages)\/[^/]+\/src\//u.test(filePath)
+const isHandWrittenAppOrPackageSrc = (filePath: string): boolean =>
+	/^(?:apps|packages)\/[^/]+\/src\//u.test(filePath) && !filePath.includes("/generated/")
 
 const countLines = (content: string): number =>
 	content.length === 0 ? 0 : content.split("\n").length
@@ -67,7 +67,7 @@ export const collectCodebaseMetrics = (repoRoot: string = REPO_ROOT): CodebaseMe
 			}
 		}
 
-		if (isAppOrPackageSrc(relPath) && /harness/iu.test(source)) {
+		if (isHandWrittenAppOrPackageSrc(relPath) && /harness/iu.test(source)) {
 			filesMentioningHarness += 1
 		}
 

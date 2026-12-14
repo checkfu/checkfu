@@ -1,3 +1,4 @@
+import { sessionsOutputsHistory } from "@checkfu/sdk/fetch"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Component, Query, UiSchema } from "effect/ui"
@@ -41,7 +42,7 @@ class ReadRunOutputs extends Query.Service<ReadRunOutputs>()("dashboard/ReadRunO
 			try: async (signal): Promise<JsonSessionOutputs> => {
 				const {
 					data: [capture],
-				} = await apiRequest("sessions.outputs.history", {
+				} = await apiRequest(sessionsOutputsHistory, {
 					path: { session_id: sessionId },
 					query: { order: "asc", limit: 1 },
 					signal,

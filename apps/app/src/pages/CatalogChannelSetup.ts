@@ -1,4 +1,9 @@
 import {
+	inboundChannelsCreate,
+	inboundChannelsRetrieve,
+	inboundChannelsRevoke,
+} from "@checkfu/sdk/fetch"
+import {
 	channelResourceSubscriptionDestinations,
 	channelResourceSubscriptionSetup,
 	formMessageSetup,
@@ -173,7 +178,7 @@ class ReadChannel extends Query.Service<ReadChannel>()("dashboard/ReadCatalogCha
 			try: async (signal) =>
 				channelBinding(
 					source,
-					await apiRequest("inboundChannels.retrieve", { path: { channel_id: id }, signal }),
+					await apiRequest(inboundChannelsRetrieve, { path: { channel_id: id }, signal }),
 				),
 			catch: collectionError,
 		}),
@@ -189,7 +194,7 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateCa
 			const secret = Redacted.value(input.token)
 			const replySecret = Redacted.value(input.replySecret)
 			try {
-				const saved = await apiRequest("inboundChannels.create", {
+				const saved = await apiRequest(inboundChannelsCreate, {
 					body: {
 						type: input.source,
 						agent_id: input.agent,
@@ -237,7 +242,7 @@ class RevokeChannel extends Command.Service<RevokeChannel>()("dashboard/RevokeCa
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await apiRequest("inboundChannels.revoke", { path: { channel_id: id }, signal })
+				await apiRequest(inboundChannelsRevoke, { path: { channel_id: id }, signal })
 				return Message.Revoked()
 			} catch (error) {
 				return Message.Failed({ error: errorMessage(error) })

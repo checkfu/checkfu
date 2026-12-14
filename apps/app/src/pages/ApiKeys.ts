@@ -1,3 +1,4 @@
+import { apiKeysArchive, apiKeysCreate, apiKeysList } from "@checkfu/sdk/fetch"
 import { MAX_API_KEY_NAME_LENGTH } from "@checkfu/sdk/Schemas"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
@@ -82,7 +83,7 @@ class ListApiKeys extends Query.InfiniteService<ListApiKeys>()("dashboard/ListAp
 	static readonly layer = this.toLayer(({ includeArchived }, cursor) =>
 		Effect.tryPromise({
 			try: async (signal) => {
-				const page = await apiRequest("apiKeys.list", {
+				const page = await apiRequest(apiKeysList, {
 					query: {
 						limit: 100,
 						order: "desc",
@@ -138,7 +139,7 @@ class CreateApiKey extends Command.Service<CreateApiKey>()("dashboard/CreateApiK
 	static readonly layer = this.toLayer(({ name }) =>
 		Effect.promise(async (signal) => {
 			try {
-				const created = await apiRequest("apiKeys.create", { body: { name }, signal })
+				const created = await apiRequest(apiKeysCreate, { body: { name }, signal })
 				return created.secret === undefined
 					? Message.FailedCreate({
 							message: "Checkfu created the key but did not return it. Archive it and try again.",
@@ -170,7 +171,7 @@ class ArchiveApiKey extends Command.Service<ArchiveApiKey>()("dashboard/ArchiveA
 	static readonly layer = this.toLayer(({ id }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await apiRequest("apiKeys.archive", { path: { api_key_id: id }, signal })
+				await apiRequest(apiKeysArchive, { path: { api_key_id: id }, signal })
 				return Message.Archived()
 			} catch (error) {
 				return Message.FailedArchive({

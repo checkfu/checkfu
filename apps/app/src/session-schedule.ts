@@ -1,3 +1,4 @@
+import { sessionsEventsList } from "@checkfu/sdk/fetch"
 import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonSession } from "@checkfu/sdk/client"
 import { apiRequest, withSignal, checkfu } from "./api.ts"
@@ -74,7 +75,7 @@ export const readStartingEvents = async (session_id: string, signal?: AbortSigna
 	let page: string | undefined
 	const seen = new Set<string>()
 	for (;;) {
-		const result = await apiRequest("sessions.events.list", {
+		const result = await apiRequest(sessionsEventsList, {
 			path: { session_id },
 			query: {
 				order: "asc",

@@ -1,3 +1,4 @@
+import { webhooksPause, webhooksResume, webhooksUpdate } from "@checkfu/sdk/fetch"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import { DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout } from "@checkfu/ui/controls"
@@ -350,8 +351,8 @@ class ChangeDeliveryStatus extends Command.Service<ChangeDeliveryStatus>()(
 			try {
 				const input = { path: { webhook_id: endpoint }, signal }
 				await (action === "pause"
-					? apiRequest("webhooks.pause", input)
-					: apiRequest("webhooks.resume", input))
+					? apiRequest(webhooksPause, input)
+					: apiRequest(webhooksResume, input))
 				return WebhooksMessage.FinishedDeliveryAction({ error: null })
 			} catch (error) {
 				if (!signal.aborted && (!(error instanceof ApiError) || error.status >= 500)) {
@@ -377,7 +378,7 @@ class UpdateDestination extends Command.Service<UpdateDestination>()(
 	static readonly layer = this.toLayer(({ endpoint, url }) =>
 		Effect.promise(async (signal) => {
 			try {
-				await apiRequest("webhooks.update", {
+				await apiRequest(webhooksUpdate, {
 					path: { webhook_id: endpoint },
 					body: { url },
 					signal,

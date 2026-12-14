@@ -1,4 +1,4 @@
-import { createFetchClient } from "@checkfu/sdk/fetch"
+import { createFetchClient, webhooksRotateSecret } from "@checkfu/sdk/fetch"
 import { CopyButton } from "@checkfu/ui/clipboard"
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -53,7 +53,7 @@ class RotateSecret extends Command.Service<RotateSecret>()("dashboard/RotateWebh
 		Effect.promise(async (signal) => {
 			const request = createFetchClient({ headers: { [DASHBOARD_SCOPE_HEADER]: scope } })
 			try {
-				const rotated = await request("webhooks.rotateSecret", {
+				const rotated = await request(webhooksRotateSecret, {
 					path: { webhook_id: endpoint },
 					idempotencyKey: key,
 					signal,
