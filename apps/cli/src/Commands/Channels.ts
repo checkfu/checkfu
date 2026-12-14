@@ -36,26 +36,8 @@ const POLL_INTERVAL_MS = 2000
 const MAX_LIST_PAGES = 20
 const MAX_SECRET_BYTES = 8 * 1024
 
-/**
- * What creating a channel needs that the catalog entry does not say. Everything else comes from
- * the catalog entry and the API's own answers.
- */
-interface ChannelInputs {
-	readonly credential?: string
-	readonly applicationId?: { readonly label: string }
-	readonly signingSecret?: { readonly label: string }
-}
-
-const CHANNEL_INPUTS = new Map<string, ChannelInputs>([
-	["telegram", { credential: "bot_token" }],
-	[
-		"slack",
-		{
-			applicationId: { label: "Slack app ID (Basic Information, App ID)" },
-			signingSecret: { label: "Slack signing secret (Basic Information, App Credentials)" },
-		},
-	],
-])
+/** The create fields this command asks for; a channel needing any other is created by hand. */
+const ASKED_INPUTS = new Set(["application_id", "signing_secret", "settings"])
 
 const flags = {
 	type: Argument.String("type").pipe(
@@ -409,7 +391,6 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 			)
 		}
 		const name = summary.name
-		const needs = CHANNEL_INPUTS.get(summary.id)
 
 		const agents = yield* listAll((page) =>
 			client.api.agents
@@ -454,6 +435,13 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 			const entry = yield* client.api.catalog_entries
 				.get({ params: { catalog_entry_id: summary.id } })
 				.pipe(Effect.mapError(formatClientError))
+			const needs = entry.channel
+			const unasked = needs?.inputs.filter((field) => !ASKED_INPUTS.has(field)) ?? []
+			if (unasked.length > 0) {
+				return yield* usageError(
+					`${name} also needs ${unasked.join(", ")}. Create the channel with \`${COMMAND} inbound-channels create\`.`,
+				)
+			}
 			const checkable = (entry.api?.credentials ?? []).filter(({ checkable }) => checkable)
 			const credentialId =
 				needs?.credential ??
@@ -488,11 +476,11 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 			}
 
 			let applicationId = yield* optionalTrimmed(input.applicationId, "--application-id")
-			if (applicationId === undefined && needs?.applicationId !== undefined) {
+			if (applicationId === undefined && needs?.inputs.includes("application_id") === true) {
 				if (!interactive) {
 					return yield* usageError(`${name} needs its app ID. Pass --application-id ID.`)
 				}
-				applicationId = yield* ask(needs.applicationId.label)
+				applicationId = yield* ask(`${name} app ID`)
 			}
 
 			const signingSecretEnv = yield* optionalTrimmed(
@@ -501,13 +489,13 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 			)
 			let signingSecret =
 				signingSecretEnv === undefined ? undefined : yield* secretFromEnv(signingSecretEnv)
-			if (signingSecret === undefined && needs?.signingSecret !== undefined) {
+			if (signingSecret === undefined && needs?.inputs.includes("signing_secret") === true) {
 				if (!interactive) {
 					return yield* usageError(
 						`${name} needs its signing secret. Pass --signing-secret-env NAME, naming an environment variable that holds it.`,
 					)
 				}
-				signingSecret = yield* askSecret(needs.signingSecret.label)
+				signingSecret = yield* askSecret(`${name} signing secret`)
 			}
 
 			const tokenEnv = yield* optionalTrimmed(input.tokenEnv, "--token-env")
