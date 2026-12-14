@@ -18,6 +18,7 @@ import {
 	prepareFormMessageLookup,
 	readChannelReply,
 	receiveChannelDeliveries,
+	splitText,
 } from "@checkfu/integrations/channel-messages"
 import type {
 	CatalogChannelSource,
@@ -98,7 +99,8 @@ import {
 	readDiscordInteraction,
 } from "./DiscordChannel.ts"
 import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
-import { InboundChannelVault } from "./InboundChannelVault.ts"
+import { channelSendFailure, InboundChannelVault } from "./InboundChannelVault.ts"
+import type { ChannelSendOutcome } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
 import { ChannelNetwork, INBOUND_REGISTRATION_ORIGIN_ENV, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import { canActivateResourceRegistration } from "./ResourceChannelRegistration.ts"
@@ -346,8 +348,12 @@ interface ReplyJob {
 	readonly thread: string
 	readonly turn: number
 	readonly receivedAt: number
-	readonly state: "pending" | "sending" | "sent" | "uncertain"
+	readonly state: "pending" | "sending" | "sent" | "failed" | "uncertain"
 	readonly address?: ChannelAddress
+	/** The part of a long reply to send next. */
+	readonly part?: number
+	/** How many times the vendor has put that part off. */
+	readonly attempts?: number
 }
 
 const BINDING = "binding"
@@ -372,6 +378,13 @@ const queueKey = (thread: string) => `queue:${thread}`
 const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 const REPLY_MS = 10 * 60 * 1000
+const MAX_REPLY_PARTS = 10
+const MAX_REPLY_ATTEMPTS = 5
+const REPLY_BACKOFF_MS = 2000
+const MAX_REPLY_BACKOFF_MS = 60_000
+/** The wait before a part the vendor put off is sent again: its own, or a doubling one. */
+const replyWaitMs = (attempts: number, asked: number | undefined) =>
+	asked ?? Math.min(MAX_REPLY_BACKOFF_MS, REPLY_BACKOFF_MS * 2 ** attempts)
 const jobKey = (id: string) => `delivery:${id}`
 const seenKey = (deliveryId: string) => `received:${deliveryId}`
 const verificationTokenScope = (id: string) => `channel-verification:${id}`
@@ -580,11 +593,16 @@ function deliveryRoute(
 			}
 }
 
-const reschedule = <A>(callback: Callback.Callback<A>, id: string, payload: A) =>
+const reschedule = <A>(
+	callback: Callback.Callback<A>,
+	id: string,
+	payload: A,
+	after: Duration.Input = "2 seconds",
+) =>
 	Effect.gen(function* () {
 		const status = yield* callback.getStatus(id)
 		yield* callback.schedule(id, {
-			after: "2 seconds",
+			after,
 			payload,
 			progress: (status?.progress ?? 0) + 1,
 		})
@@ -749,6 +767,7 @@ const channelObject = Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
 			const binding = storage.get<Binding>(BINDING)
+
 			let bearer: (Bearer & { readonly authorization: string }) | undefined
 
 			const keysFor = Effect.fnUntraced(function* (
@@ -812,7 +831,7 @@ const channelObject = Effect.gen(function* () {
 				address: ChannelAddress,
 				text: string,
 				callId: string,
-			) {
+			): Effect.fn.Return<ChannelSendOutcome> {
 				const grant = yield* Effect.promise(() => tokenGrant(source, owned.channel.settings))
 				const prepared = yield* Effect.try({
 					try: () => channelReplyRequest(source, address, text),
@@ -823,11 +842,11 @@ const channelObject = Effect.gen(function* () {
 					Option.isNone(prepared) ||
 					prepared.value.credential !== grant.credential
 				) {
-					return false
+					return { status: "refused" }
 				}
 				const token = yield* bearerFor(owned, grant, `${callId}:token`)
 				if (token === null) {
-					return false
+					return { status: "unavailable" }
 				}
 				const { request } = prepared.value
 				const headers = new Headers(request.headers)
@@ -843,12 +862,24 @@ const channelObject = Effect.gen(function* () {
 					),
 				)
 				if (response === null) {
-					return false
+					return { status: "uncertain" }
 				}
 				if (response.status === 401) {
 					bearer = undefined
 				}
+				if (response.status === 401 || response.status === 429 || response.status >= 500) {
+					yield* Effect.promise(
+						() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
+					)
+					return channelSendFailure(
+						response.status,
+						response.headers.get("retry-after"),
+						yield* Clock.currentTimeMillis,
+					)
+				}
 				return (yield* Effect.promise(() => readChannelReply(source, response))).ok
+					? { status: "sent" }
+					: { status: "refused" }
 			})
 			// An identity naming a vault that is no longer active links nobody.
 			const identityFor = Effect.fnUntraced(function* (
@@ -1100,7 +1131,7 @@ const channelObject = Effect.gen(function* () {
 				text: string,
 				key: string,
 				replyScope: ReadonlyArray<unknown>,
-			) {
+			): Effect.fn.Return<ChannelSendOutcome> {
 				const resource = owned.resource
 				const shared =
 					owned.channel.identity_id !== undefined &&
@@ -1141,7 +1172,7 @@ const channelObject = Effect.gen(function* () {
 					return yield* vault.replyForm(owned, source, form, thread, text, key)
 				}
 				if (address === undefined) {
-					return false
+					return { status: "refused" }
 				}
 				return yield* typeof source === "string" && tokenChannel(source) !== undefined
 					? replyWithBearer(owned, source, address, text, key)
@@ -1163,9 +1194,9 @@ const channelObject = Effect.gen(function* () {
 				text: string,
 				key: string,
 				receivedAt: number | undefined,
-			) {
+			): Effect.fn.Return<ChannelSendOutcome> {
 				if (address === undefined) {
-					return false
+					return { status: "refused" }
 				}
 				const now = yield* Clock.currentTimeMillis
 				if (
@@ -1185,23 +1216,17 @@ const channelObject = Effect.gen(function* () {
 					yield* Effect.promise(
 						() => response?.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
 					)
-					if (response?.status === 200) {
-						return true
+					if (response === null) {
+						return { status: "uncertain" }
 					}
-					if (response?.status !== 401 && response?.status !== 404) {
-						return false
+					if (response.status === 200) {
+						return { status: "sent" }
+					}
+					if (response.status !== 401 && response.status !== 404) {
+						return channelSendFailure(response.status, response.headers.get("retry-after"), now)
 					}
 				}
-				const posted = yield* vault.call(
-					owned,
-					discordMessageRequest(address.space, text),
-					key,
-					owned.authorization,
-				)
-				yield* Effect.promise(
-					() => posted?.response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
-				)
-				return posted !== null
+				return yield* vault.post(owned, discordMessageRequest(address.space, text), key)
 			})
 
 			const runReply = Effect.fnUntraced(function* (key: string) {
@@ -1212,10 +1237,10 @@ const channelObject = Effect.gen(function* () {
 				const owned = yield* binding
 				const now = yield* Clock.currentTimeMillis
 				const resource = owned?.resource
+				const window = owned?.channel.type === "discord" ? DISCORD_REPLY_MS : REPLY_MS
 				if (
 					owned === undefined ||
-					now - job.receivedAt >=
-						(owned.channel.type === "discord" ? DISCORD_REPLY_MS : REPLY_MS) ||
+					now - job.receivedAt >= window ||
 					(resource !== undefined &&
 						(resource.phase !== "registered" ||
 							resource.receipt === undefined ||
@@ -1243,18 +1268,69 @@ const channelObject = Effect.gen(function* () {
 					yield* reschedule(reply, key, key)
 					return
 				}
-				// Keep this durable fence before an external POST whose receipt can be lost.
-				yield* storage.put(key, { ...job, state: "sending" })
-				const clipped = truncateText(text, route.maxReplyCharacters)
-				const sent =
-					owned.channel.type === "discord"
-						? yield* replyDiscord(owned, job.address, clipped, key, job.receivedAt)
-						: yield* deliverText(owned, route, job.thread, job.address, clipped, key, [
-								owned.channel.id,
-								job.session,
-								job.turn,
-							])
-				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
+				// A text message or a threaded resource reply stays one message, cut at its limit.
+				const split =
+					route.form !== null || resource !== undefined
+						? Option.none()
+						: yield* Effect.try({
+								try: () => splitText(route.source, text),
+								catch: () => "unsplit" as const,
+							}).pipe(Effect.option)
+				const parts = Option.match(split, {
+					onNone: () => [truncateText(text, route.maxReplyCharacters)],
+					onSome: (pieces) =>
+						pieces.filter((piece) => piece.trim() !== "").slice(0, MAX_REPLY_PARTS),
+				})
+				let attempts = job.attempts ?? 0
+				for (let part = job.part ?? 0; part < parts.length; part++) {
+					// Keep this durable fence before an external POST whose receipt can be lost.
+					yield* storage.put(key, { ...job, part, attempts, state: "sending" } satisfies ReplyJob)
+					const piece = parts[part] ?? ""
+					const callId = `${key}:${part}:${attempts}`
+					const outcome =
+						owned.channel.type === "discord"
+							? yield* replyDiscord(
+									owned,
+									job.address,
+									piece,
+									callId,
+									part === 0 ? job.receivedAt : undefined,
+								)
+							: yield* deliverText(owned, route, job.thread, job.address, piece, callId, [
+									owned.channel.id,
+									job.session,
+									job.turn,
+									part,
+								])
+					if (outcome.status === "sent") {
+						attempts = 0
+						continue
+					}
+					if (outcome.status === "throttled" || outcome.status === "unavailable") {
+						const wait = replyWaitMs(attempts, outcome.retryAfterMs)
+						if (
+							attempts < MAX_REPLY_ATTEMPTS &&
+							(yield* Clock.currentTimeMillis) + wait < job.receivedAt + window
+						) {
+							yield* storage.put(key, {
+								...job,
+								part,
+								attempts: attempts + 1,
+								state: "pending",
+							} satisfies ReplyJob)
+							yield* reschedule(reply, key, key, Duration.millis(wait))
+							return
+						}
+					}
+					yield* storage.put(key, {
+						...job,
+						part,
+						attempts,
+						state: outcome.status === "uncertain" ? "uncertain" : "failed",
+					} satisfies ReplyJob)
+					return
+				}
+				yield* storage.put(key, { ...job, state: "sent" } satisfies ReplyJob)
 			})
 			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
 				"replyToChannelTurn",
@@ -3041,7 +3117,9 @@ const channelObject = Effect.gen(function* () {
 								key,
 								[owned.channel.id, id],
 							)
-				return sent ? { status: "sent", id, createdAt: now } : { status: "refused" }
+				return sent.status === "sent"
+					? { status: "sent", id, createdAt: now }
+					: { status: "refused" }
 			})
 			return {
 				enroll: (id: string) => reportDefects(Effect.orDie(storage.put(enrolledKey(id), true))),

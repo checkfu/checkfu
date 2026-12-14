@@ -15,6 +15,7 @@ const space = "D024BE91L"
 const root = "1355517523.000005"
 const person = { user: "U123ABC456", channel: space }
 const stranger = { user: "U987ZYX654", channel: "D987ZYX65" }
+const longReply = `${"a".repeat(3000)}\n\n${"b".repeat(3000)}`
 
 function message(id: string, text: string, ts: string, thread?: string, from = person) {
 	return {
@@ -59,6 +60,7 @@ it(
 			thread: string | null
 			text: string | null
 		}> = []
+		let throttled = 0
 		const vendor = createServer((request, response) => {
 			const url =
 				typeof request.headers["x-fixture-provider-url"] === "string"
@@ -75,6 +77,11 @@ it(
 			})
 			request.on("end", () => {
 				const form = new URLSearchParams(body)
+				if (form.get("text") === "Reply to throttle once" && throttled === 0) {
+					throttled++
+					response.writeHead(429, { "retry-after": "1" }).end()
+					return
+				}
 				calls.push({
 					path: url.pathname,
 					credential: request.headers.authorization,
@@ -109,7 +116,9 @@ it(
 		const provider = await startFakeOpenAIResponsesServer((request) =>
 			request.lastUserText === "wait before reply"
 				? { kind: "hold", release: release.promise }
-				: { kind: "reply", text: `Reply to ${request.lastUserText}` },
+				: request.lastUserText === "long reply"
+					? { kind: "reply", text: longReply }
+					: { kind: "reply", text: `Reply to ${request.lastUserText}` },
 		)
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
@@ -290,6 +299,29 @@ it(
 				.toBe(turns + 2)
 			expect(calls.at(-1)).toMatchObject({ channel: space, text: "Reply to different root" })
 			expect((await list()).body.data).toHaveLength(3)
+
+			const followUp = async (id: string, text: string, ts: string) => {
+				expect(await (await post(message(id, text, ts, "1355517525.000005"))).json()).toEqual({
+					status: "accepted",
+				})
+			}
+			const repliesAfter = (start: number) =>
+				calls
+					.slice(start)
+					.flatMap((call) => (call.path === "/api/chat.postMessage" ? [call.text] : []))
+			let before = calls.length
+			await followUp("EvFixtureLong", "long reply", "1355517527.000005")
+			await expect
+				.poll(() => repliesAfter(before), { timeout: 45_000 })
+				.toEqual([`${"a".repeat(3000)}\n\n`, "b".repeat(3000)])
+			expect(calls.slice(before).every((call) => call.thread === "1355517525.000005")).toBe(true)
+
+			before = calls.length
+			await followUp("EvFixtureThrottled", "throttle once", "1355517527.500005")
+			await expect
+				.poll(() => repliesAfter(before), { timeout: 45_000 })
+				.toEqual(["Reply to throttle once"])
+			expect(throttled).toBe(1)
 
 			expect(
 				await (

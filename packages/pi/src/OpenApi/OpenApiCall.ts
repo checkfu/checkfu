@@ -9,6 +9,8 @@ import { hasSingleMediaType } from "./OpenApiMedia.ts"
 
 export const MAX_API_RESPONSE_BYTES = 1024 * 1024
 export const API_CALL_TIMEOUT_MS = 60_000
+// Delay seconds or an HTTP date; anything longer is not a wait.
+const MAX_RETRY_AFTER_LENGTH = 64
 
 export const ApiRequest = Schema.Struct({
 	method: Schema.String,
@@ -26,6 +28,7 @@ export const ApiAnswer = Schema.Union([
 		location: Schema.NullOr(Schema.String),
 		body: Schema.String,
 		allow_structured: Schema.optionalKey(Schema.Literal(true)),
+		retry_after: Schema.optionalKey(Schema.String),
 	}),
 	Schema.Struct({
 		ok: Schema.Literal(false),
@@ -141,6 +144,7 @@ export const openApiAnswerOf = async (
 		}
 	}
 	signal.throwIfAborted()
+	const retryAfter = response.headers.get("retry-after")
 	return {
 		ok: true,
 		status: response.status,
@@ -148,6 +152,9 @@ export const openApiAnswerOf = async (
 		location: response.headers.get("location"),
 		body,
 		...(jsonDecoder === undefined ? {} : { allow_structured: true }),
+		...(retryAfter === null || retryAfter.length > MAX_RETRY_AFTER_LENGTH
+			? {}
+			: { retry_after: retryAfter }),
 	}
 }
 

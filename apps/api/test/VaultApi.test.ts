@@ -66,6 +66,19 @@ const report: OpenApiOperation = {
 const decodeAnswer = Schema.decodeUnknownSync(ApiAnswer)
 
 describe("an API operation called with a vault credential", () => {
+	it("carries the wait a limited response asks for", async () => {
+		const url = "https://api.example.com/v1/items"
+		const limited = recording(
+			() => new Response("slow down", { status: 429, headers: { "retry-after": "12" } }),
+		)
+		const answer = decodeAnswer(await makeVaultApi(holding, limited.fetch)("vcrd_1", request(url)))
+		expect(answer).toMatchObject({ ok: true, status: 429, retry_after: "12" })
+		const plain = decodeAnswer(
+			await makeVaultApi(holding, recording().fetch)("vcrd_1", request(url)),
+		)
+		expect(plain).not.toHaveProperty("retry_after")
+	})
+
 	it("protects fixed headers from Vault attachment and transport overrides", async () => {
 		const url = "https://api.example.com/v1/items"
 		const fixed = [["x-api-version", "fixture-v1"]] as const

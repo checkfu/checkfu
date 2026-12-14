@@ -52,6 +52,7 @@ import {
 	InboundChannelVault,
 	makeInboundChannelVault,
 } from "../src/Incoming/InboundChannelVault.ts"
+import type { ChannelSendOutcome } from "../src/Incoming/InboundChannelVault.ts"
 import { InboundObjectsLive } from "../src/Incoming/InboundObjects.ts"
 import { InboundSecrets } from "../src/Incoming/InboundSecrets.ts"
 import {
@@ -143,6 +144,7 @@ it(
 									checkCustom: () => Effect.succeed(null),
 									tokenSigner: () => Effect.die("Unexpected token signer lookup."),
 									call: () => Effect.die("Unexpected credential call."),
+									post: () => Effect.die("Unexpected credential call."),
 									checkPrivate: (_, __, identity) =>
 										Effect.succeed(
 											identity === "123456"
@@ -156,7 +158,7 @@ it(
 										Effect.sync(() => {
 											expect(scope.authorization).toBe("private-revision")
 											replies.push(address)
-											return true
+											return { status: "sent" } as const
 										}),
 								}),
 							]),
@@ -1510,6 +1512,7 @@ it(
 							checkCustom: () => Effect.succeed(null),
 							tokenSigner: () => Effect.die("Unexpected token signer lookup."),
 							call: () => Effect.die("Unexpected credential call."),
+							post: () => Effect.die("Unexpected credential call."),
 							checkPrivate: () => Effect.succeed(null),
 							active: () => Effect.sync(() => access),
 							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
@@ -1517,7 +1520,7 @@ it(
 								Effect.sync(() => {
 									expect(scope.authorization).toBe("bound-vault")
 									replies.push({ space: address.space, thread: address.thread, text })
-									return true
+									return { status: "sent" } as const
 								}),
 						}),
 					]),
@@ -3124,12 +3127,17 @@ const installationFixture =
 			readonly sessions: (id: string) => Effect.Effect<ReadonlyArray<string>>
 			readonly settle: (count: number) => Effect.Effect<void>
 			readonly api: (method: string, path: string) => Effect.Effect<Response>
+			/** What the vendor answers to the next replies, in order; it takes every other one. */
+			readonly outcomes: Array<ChannelSendOutcome>
+			readonly attempts: Array<string>
 		}) => Effect.Effect<void>,
 		messages: Readonly<Record<string, { readonly sender: string; readonly text: string }>> = {},
 	) =>
 	async () => {
 		const inputs: Array<string> = []
 		const replies: Array<string> = []
+		const outcomes: Array<ChannelSendOutcome> = []
+		const attempts: Array<string> = []
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
 			const text = extractLastUserText(context)
 			inputs.push(text)
@@ -3167,6 +3175,7 @@ const installationFixture =
 									checkCustom: unexpected,
 									tokenSigner: unexpected,
 									call: unexpected,
+									post: unexpected,
 									file: unexpected,
 									checkForm: (_, __, address) =>
 										Effect.succeed({ identity: address.account, authorization: "revision" }),
@@ -3194,12 +3203,16 @@ const installationFixture =
 									replyForm: (_, __, address, sender, text) =>
 										Effect.sync(() => {
 											replies.push(`${address.recipient} ${sender} ${text}`)
-											return true
+											return { status: "sent" } as const
 										}),
 									reply: (_, __, address, text) =>
 										Effect.sync(() => {
-											replies.push(`${address.route} ${address.space} ${text}`)
-											return true
+											attempts.push(text)
+											const outcome = outcomes.shift() ?? ({ status: "sent" } as const)
+											if (outcome.status === "sent") {
+												replies.push(`${address.route} ${address.space} ${text}`)
+											}
+											return outcome
 										}),
 								}),
 							]),
@@ -3243,6 +3256,8 @@ const installationFixture =
 					yield* run({
 						inputs,
 						replies,
+						outcomes,
+						attempts,
 						api,
 						create: (body) => resource("/v1/inbound_channels", target(body)),
 						refused: (body) =>
@@ -3374,6 +3389,73 @@ it(
 	),
 )
 
+const signedNumber = "106540352242922"
+const signedNumberSecret = "fixture-signed-number-secret"
+const signedNumberInput = {
+	type: "whatsapp",
+	identity_id: signedNumber,
+	signing_secret: signedNumberSecret,
+	verification_token: "fixture-signed-number-setup",
+}
+const signedNumberText = (id: string, text: string, sender = "US.1") =>
+	Effect.promise(() =>
+		signedRequest(
+			"whatsapp",
+			JSON.stringify({
+				object: "whatsapp_business_account",
+				entry: [
+					{
+						id: "fixture-account",
+						changes: [
+							{
+								field: "messages",
+								value: {
+									messaging_product: "whatsapp",
+									metadata: { phone_number_id: signedNumber },
+									messages: [{ id, from_user_id: sender, type: "text", text: { body: text } }],
+								},
+							},
+						],
+					},
+				],
+			}),
+			signedNumberSecret,
+		),
+	)
+
+it(
+	"sends a long reply as parts cut at paragraph breaks, in order, and sends a part the vendor put off once",
+	{ timeout: 90_000 },
+	installationFixture(({ create, post, settle, replies, outcomes, attempts }) =>
+		Effect.gen(function* () {
+			const binding = yield* create(signedNumberInput)
+			const first = "a".repeat(3000)
+			const second = "b".repeat(3000)
+			yield* post(binding.path, yield* signedNumberText("wamid.bG9uZw==", `${first}\n\n${second}`))
+			yield* settle(2)
+			expect(replies).toEqual([
+				`${signedNumber} US.1 Reply to ${first}\n\n`,
+				`${signedNumber} US.1 ${second}`,
+			])
+
+			outcomes.push(
+				{ status: "throttled", retryAfterMs: 300 },
+				{ status: "sent" },
+				{ status: "unavailable" },
+			)
+			yield* post(binding.path, yield* signedNumberText("wamid.d2FpdA==", `${first}\n\n${second}`))
+			yield* settle(4)
+			expect(replies.slice(2)).toEqual(replies.slice(0, 2))
+			expect(attempts.slice(2)).toEqual([
+				`Reply to ${first}\n\n`,
+				`Reply to ${first}\n\n`,
+				second,
+				second,
+			])
+		}),
+	),
+)
+
 const textAccount = `AC${"0".repeat(32)}`
 const textMessage = (index: number) => `SM${String(index).padStart(32, "0")}`
 
@@ -3460,6 +3542,7 @@ it.each(["linked", "any"] as const)(
 									checkCustom: () => Effect.succeed(null),
 									tokenSigner: unexpected("token signer lookup"),
 									call: unexpected("credential call"),
+									post: unexpected("credential call"),
 									checkPrivate: (_, __, identity) =>
 										Effect.succeed({ identity, authorization: "private-revision" }),
 									active: () => Effect.succeed("active"),
@@ -3467,7 +3550,7 @@ it.each(["linked", "any"] as const)(
 									reply: (_, __, address) =>
 										Effect.sync(() => {
 											replies.push(address.space)
-											return true
+											return { status: "sent" } as const
 										}),
 								}),
 							]),

@@ -82,16 +82,22 @@ it.effect(
 					"Hello",
 					"wrong-route",
 				),
-			).toBe(false)
+			).toEqual({ status: "refused" })
 			expect(captured).toEqual([])
 			receipt = { id: space, is_group: true }
-			expect(yield* channel.reply(bound, "linq", address, "Hello", "group")).toBe(false)
+			expect(yield* channel.reply(bound, "linq", address, "Hello", "group")).toEqual({
+				status: "refused",
+			})
 			expect(captured.splice(0)).toEqual([`GET ${read}`])
 			receipt = { id: space, is_group: false }
-			expect(yield* channel.reply(bound, "linq", address, "Hello", "reply")).toBe(true)
+			expect(yield* channel.reply(bound, "linq", address, "Hello", "reply")).toEqual({
+				status: "sent",
+			})
 			expect(captured.splice(0)).toEqual([`GET ${read}`, `POST ${reply}`])
 			rotateAfterRead = true
-			expect(yield* channel.reply(bound, "linq", address, "Hello", "rotated")).toBe(false)
+			expect(yield* channel.reply(bound, "linq", address, "Hello", "rotated")).toEqual({
+				status: "credential",
+			})
 			expect(captured).toEqual([`GET ${read}`])
 		}),
 )
@@ -149,10 +155,14 @@ it.effect("distinguishes an unavailable Vault revision from replacement and revo
 		const address = { space: "DLOCAL", thread: "1750000000.000001" }
 		available = false
 		expect(yield* channel.active(bound)).toBe("unavailable")
-		expect(yield* channel.reply(bound, "slack", address, "Hello", "reply")).toBe(false)
+		expect(yield* channel.reply(bound, "slack", address, "Hello", "reply")).toEqual({
+			status: "unavailable",
+		})
 		available = true
 		expect(yield* channel.active(bound)).toBe("active")
-		expect(yield* channel.reply(bound, "slack", address, "Hello", "reply")).toBe(true)
+		expect(yield* channel.reply(bound, "slack", address, "Hello", "reply")).toEqual({
+			status: "sent",
+		})
 		expect(captured.map((request) => request.url)).toEqual([
 			"https://slack.com/api/auth.test",
 			"https://slack.com/api/chat.postMessage",
@@ -164,7 +174,9 @@ it.effect("distinguishes an unavailable Vault revision from replacement and revo
 		expect(yield* channel.active(bound)).toBe("ended")
 		present = false
 		expect(yield* channel.active(bound)).toBe("ended")
-		expect(yield* channel.reply(bound, "slack", address, "Hello", "reply")).toBe(false)
+		expect(yield* channel.reply(bound, "slack", address, "Hello", "reply")).toEqual({
+			status: "credential",
+		})
 		expect(captured).toHaveLength(2)
 	}),
 )
@@ -432,6 +444,7 @@ it.effect(
 							status: request.url === read ? 200 : replyStatus,
 							content_type: "application/json",
 							location: null,
+							...(request.url === reply && replyStatus === 429 ? { retry_after: "7" } : {}),
 							body: JSON.stringify(
 								request.url === read
 									? { organization: route, author, space }
@@ -457,27 +470,46 @@ it.effect(
 			author = "other-reply-author"
 			expect(
 				yield* channel.reply(bound, source, address, "Hello", "different-author", viewer),
-			).toBe(false)
+			).toEqual({ status: "refused" })
 			expect(sent.splice(0)).toEqual([read])
 			author = viewer
-			expect(yield* channel.reply(bound, source, address, "Hello", "own", viewer)).toBe(true)
+			expect(yield* channel.reply(bound, source, address, "Hello", "own", viewer)).toEqual({
+				status: "sent",
+			})
 			expect(sent.splice(0)).toEqual([read, reply])
 			for (const status of [201, 202]) {
 				replyStatus = status
-				expect(yield* channel.reply(bound, source, address, "Hello", String(status), viewer)).toBe(
-					true,
-				)
+				expect(
+					yield* channel.reply(bound, source, address, "Hello", String(status), viewer),
+				).toEqual({ status: "sent" })
 				expect(sent.splice(0)).toEqual([read, reply])
 			}
 			replyHasReceipt = false
-			expect(yield* channel.reply(bound, source, address, "Hello", "no-receipt", viewer)).toBe(
-				false,
-			)
+			expect(yield* channel.reply(bound, source, address, "Hello", "no-receipt", viewer)).toEqual({
+				status: "refused",
+			})
 			expect(sent.splice(0)).toEqual([read, reply])
 			replyStatus = 403
 			replyHasReceipt = true
-			expect(yield* channel.reply(bound, source, address, "Hello", "denied", viewer)).toBe(false)
+			expect(yield* channel.reply(bound, source, address, "Hello", "denied", viewer)).toEqual({
+				status: "refused",
+			})
 			expect(sent.splice(0)).toEqual([read, reply])
+
+			replyStatus = 429
+			expect(yield* channel.reply(bound, source, address, "Hello", "throttled", viewer)).toEqual({
+				status: "throttled",
+				retryAfterMs: 7000,
+			})
+			replyStatus = 503
+			expect(yield* channel.reply(bound, source, address, "Hello", "down", viewer)).toEqual({
+				status: "unavailable",
+			})
+			replyStatus = 401
+			expect(yield* channel.reply(bound, source, address, "Hello", "signed-out", viewer)).toEqual({
+				status: "credential",
+			})
+			expect(sent.splice(0)).toEqual([read, reply, read, reply, read, reply])
 
 			const rules = source.reference.surfaces.channel
 			if (rules === undefined) {
@@ -504,7 +536,7 @@ it.effect(
 			for (const attempt of ["attempt-1", "attempt-2"]) {
 				expect(
 					yield* channel.reply(bound, keyed, address, "Hello", attempt, viewer, undefined, key),
-				).toBe(true)
+				).toEqual({ status: "sent" })
 			}
 			expect(replyKeys).toEqual([key, key])
 			expect(sent.splice(0)).toEqual([read, reply, read, reply])
@@ -513,11 +545,13 @@ it.effect(
 			expect(sent.splice(0)).toEqual([read])
 			expect(
 				yield* channel.reply(bound, keyed, address, "Hello", "conflict", viewer, undefined, key),
-			).toBe(false)
+			).toEqual({ status: "credential" })
 			expect(sent.splice(0)).toEqual([read])
 
 			rotateAfterLookup = true
-			expect(yield* channel.reply(bound, source, address, "Hello", "rotated", viewer)).toBe(false)
+			expect(yield* channel.reply(bound, source, address, "Hello", "rotated", viewer)).toEqual({
+				status: "credential",
+			})
 			expect(sent).toEqual([read])
 		}),
 )
@@ -756,7 +790,7 @@ it.effect("governs resource subscription operations through the selected Vault r
 		})
 		expect(
 			yield* channel.resource.reply(bound, source, message.id, boundChannel, "reply", "denied"),
-		).toBe(false)
+		).toEqual({ status: "credential" })
 		allowed.add(replyUrl)
 		wrongReceipt = true
 		expect(
@@ -768,7 +802,7 @@ it.effect("governs resource subscription operations through the selected Vault r
 				"reply",
 				"wrong-parent",
 			),
-		).toBe(false)
+		).toEqual({ status: "refused" })
 		wrongReceipt = false
 		expect(
 			yield* channel.resource.reply(
@@ -779,11 +813,11 @@ it.effect("governs resource subscription operations through the selected Vault r
 				"reply",
 				"correct-parent",
 			),
-		).toBe(true)
+		).toEqual({ status: "sent" })
 		rotateDuringIdentityCheck = true
 		expect(
 			yield* channel.resource.reply(bound, source, message.id, boundChannel, "reply", "rotated"),
-		).toBe(false)
+		).toEqual({ status: "refused" })
 		expect(calls).toEqual([
 			`GET ${messageUrl}`,
 			`GET ${identityUrl}`,
