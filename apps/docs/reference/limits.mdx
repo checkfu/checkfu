@@ -80,6 +80,18 @@ Custom tools cannot reuse a built-in name (`read`, `ls`, `find`, `grep`, `write`
 | Tool result the model reads               | 51,200 bytes or 2,000 lines. The rest is saved under `/workspace/.checkfu/tool-results`. |
 | Tool result text in events                | 100,000 characters per result, 1,048,576 per turn                                        |
 
+## Session workspace
+
+| Limit                                          | Value           |
+| :--------------------------------------------- | :-------------- |
+| Files listed in a run's diff                   | 1,000           |
+| Patch in a run's diff                          | 1 MiB           |
+| File compared for a patch                      | 256 KiB         |
+| File read from the saved workspace             | 1 MiB           |
+| Bytes one workspace search reads               | 4 MiB           |
+| Workspace search matches and directory entries | 100 per request |
+| History a restore looks through                | 10,000 commits  |
+
 ## Session outputs
 
 | Limit                                   | Value                                |
