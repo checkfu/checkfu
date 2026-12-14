@@ -175,6 +175,12 @@ interface Service {
 		workspace: WorkspaceId,
 		patch: UpdateInboundChannel,
 	) => Effect.Effect<ChannelUpdate>
+	readonly events: (
+		id: string,
+		workspace: WorkspaceId,
+		before: string | undefined,
+		limit: number,
+	) => Effect.Effect<ChannelEventPage | null>
 	readonly list: (
 		workspace: WorkspaceId,
 		after: string | undefined,
@@ -315,6 +321,22 @@ interface Conversation {
 	readonly sender?: string
 }
 
+/** One step of a delivery through the channel. It never holds message content. */
+export interface ChannelEvent {
+	readonly id: string
+	readonly outcome: "received" | "deduplicated" | "ignored" | "replied" | "failed"
+	readonly at: number
+	readonly reason?: DeliveryFailure | "queue_full" | "sender_not_admitted" | "not_covered"
+	readonly conversation_id?: string
+	readonly sender?: string
+	readonly session_id?: string
+}
+
+interface ChannelEventPage {
+	readonly data: ReadonlyArray<ChannelEvent>
+	readonly next: string | null
+}
+
 type ChannelUpdate = InboundChannel | "invalid_target" | "invalid_senders" | null
 
 interface ConversationPage {
@@ -437,6 +459,12 @@ const CONVERSATION = "conversation:"
 const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
 const IDENTITY = "identity:"
+const EVENT = "event:"
+const EVENT_COUNT = "event-count"
+const EVENT_SEQUENCE = "event-sequence"
+const EVENT_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
+const MAX_EVENTS = 1000
+const EVENT_SWEEP = 8
 // A workspace's channels are listed from one object of this class that holds only their IDs.
 const ENROLLED = "enrolled:"
 const enrolledKey = (id: string) => `${ENROLLED}${id}`
@@ -877,6 +905,38 @@ const channelObject = Effect.gen(function* () {
 			const hold = Semaphore.makeUnsafe(1)
 			const binding = storage.get<Binding>(BINDING)
 
+			// IDs sort by time, so the oldest events are the first keys: each write sweeps a few of them.
+			const record = Effect.fnUntraced(function* (
+				channelId: string,
+				outcome: ChannelEvent["outcome"],
+				thread: string | undefined,
+				detail: Pick<ChannelEvent, "reason" | "sender" | "session_id"> = {},
+			) {
+				const at = yield* Clock.currentTimeMillis
+				const conversation =
+					thread === undefined ? undefined : yield* conversationIdOf(digest, channelId, thread)
+				// The sequence orders events written in the same millisecond.
+				const sequence = ((yield* storage.get<number>(EVENT_SEQUENCE)) ?? 0) + 1
+				yield* storage.put(EVENT_SEQUENCE, sequence)
+				const id = `che_${[at, sequence].map((part) => part.toString(16).padStart(12, "0")).join("")}`
+				yield* storage.put(`${EVENT}${id}`, {
+					...detail,
+					id,
+					outcome,
+					at,
+					...(conversation === undefined ? {} : { conversation_id: conversation }),
+				} satisfies ChannelEvent)
+				const count = ((yield* storage.get<number>(EVENT_COUNT)) ?? 0) + 1
+				const oldest = yield* storage.list<ChannelEvent>({ prefix: EVENT, limit: EVENT_SWEEP })
+				const stale = [...oldest].flatMap(([key, event], index) =>
+					at - event.at >= EVENT_RETENTION_MS || index < count - MAX_EVENTS ? [key] : [],
+				)
+				if (stale.length > 0) {
+					yield* storage.delete(stale)
+				}
+				yield* storage.put(EVENT_COUNT, count - stale.length)
+			})
+
 			// Tells the workspace's webhooks; the same failure of the same job is one event however often it is reported.
 			const reportFailure = Effect.fnUntraced(function* (
 				{ channel, workspaceId }: Pick<Binding, "channel" | "workspaceId">,
@@ -884,6 +944,7 @@ const channelObject = Effect.gen(function* () {
 				job: string,
 				reason: DeliveryFailure,
 			) {
+				yield* record(channel.id, "failed", thread, { reason })
 				if (webhookEvents === undefined) {
 					return
 				}
@@ -1532,6 +1593,7 @@ const channelObject = Effect.gen(function* () {
 					return
 				}
 				yield* storage.put(key, { ...job, state: "sent" } satisfies ReplyJob)
+				yield* record(owned.channel.id, "replied", job.thread, { session_id: job.session })
 			})
 			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
 				"replyToChannelTurn",
@@ -2695,13 +2757,16 @@ const channelObject = Effect.gen(function* () {
 				retrySeconds?: number,
 			) {
 				const { deliveryId, thread } = incoming
+				const sender = senderOf(incoming.sender)
 				return yield* storage.transaction(
 					Effect.gen(function* () {
-						if ((yield* binding) === undefined) {
+						const owned = yield* binding
+						if (owned === undefined) {
 							return missing
 						}
 						const key = seenKey(deliveryId)
 						if ((yield* storage.get(key)) !== undefined) {
+							yield* record(owned.channel.id, "deduplicated", thread, sender)
 							return accepted
 						}
 						const threadKey = queueKey(thread)
@@ -2709,6 +2774,7 @@ const channelObject = Effect.gen(function* () {
 						const pending = (yield* storage.get<number>(PENDING)) ?? 0
 						const position = queue.tail + 1
 						if (pending >= MAX_PENDING || position - queue.head >= MAX_THREAD_PENDING) {
+							yield* record(owned.channel.id, "failed", thread, { ...sender, reason: "queue_full" })
 							return {
 								status: 429,
 								body: { error: "The channel has too many pending messages." },
@@ -2730,6 +2796,7 @@ const channelObject = Effect.gen(function* () {
 							after: retrySeconds === undefined ? "1 day" : Duration.seconds(retrySeconds),
 							payload: key,
 						})
+						yield* record(owned.channel.id, "received", thread, sender)
 						return accepted
 					}),
 				)
@@ -3146,10 +3213,13 @@ const channelObject = Effect.gen(function* () {
 						if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
 							continue
 						}
-						const route = (yield* admitsSender(owned, message.sender))
-							? deliveryRoute(owned.channel, source, event, message)
-							: null
+						const admits = yield* admitsSender(owned, message.sender)
+						const route = admits ? deliveryRoute(owned.channel, source, event, message) : null
 						if (route === null) {
+							yield* record(owned.channel.id, "ignored", undefined, {
+								...senderOf(message.sender),
+								reason: admits ? "not_covered" : "sender_not_admitted",
+							})
 							continue
 						}
 						const file =
@@ -3349,6 +3419,29 @@ const channelObject = Effect.gen(function* () {
 				)
 			})
 
+			const events = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+				before: string | undefined,
+				limit: number,
+			) {
+				if ((yield* binding)?.workspaceId !== workspace) {
+					return null
+				}
+				const cutoff = (yield* Clock.currentTimeMillis) - EVENT_RETENTION_MS
+				const listed = yield* storage.list<ChannelEvent>({
+					prefix: EVENT,
+					...(before === undefined ? {} : { end: `${EVENT}${before}` }),
+					limit: limit + 1,
+					reverse: true,
+				})
+				const rows = [...listed.values()].filter(({ at }) => at > cutoff)
+				const data = rows.slice(0, limit)
+				return {
+					data,
+					next: rows.length > limit ? (data.at(-1)?.id ?? null) : null,
+				} satisfies ChannelEventPage
+			})
+
 			const send = Effect.fnUntraced(function* (
 				workspace: WorkspaceId,
 				conversationId: string,
@@ -3514,6 +3607,8 @@ const channelObject = Effect.gen(function* () {
 							}),
 						),
 					),
+				events: (workspace: WorkspaceId, before: string | undefined, limit: number) =>
+					reportDefects(Effect.orDie(events(workspace, before, limit))),
 				update: (workspace: WorkspaceId, patch: UpdateInboundChannel) =>
 					reportDefects(Effect.orDie(hold.withPermits(1)(update(workspace, patch)))),
 				challenge: (query: string) => reportDefects(Effect.orDie(challenge(query))),
@@ -3640,6 +3735,8 @@ export const InboundChannelsLive = Layer.effect(
 			get,
 			update: (id, workspace, patch) =>
 				callPlacedObject<ChannelUpdate>(objects, id, "update", workspace, patch),
+			events: (id, workspace, before, limit) =>
+				callPlacedObject<ChannelEventPage | null>(objects, id, "events", workspace, before, limit),
 			revoke: Effect.fnUntraced(function* (id, workspace) {
 				const revoked = yield* callPlacedObject<boolean>(objects, id, "revoke", workspace)
 				if (revoked) {

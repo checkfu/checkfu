@@ -295,6 +295,46 @@ it(
 					expect(yield* Effect.promise(() => mounted.json())).toMatchObject({
 						data: [{ type: "memory_store", memory_store_id: memory.id }],
 					})
+					const eventsOf = Effect.fnUntraced(function* (query = "") {
+						const response = yield* api("GET", `/v1/inbound_channels/${binding.id}/events${query}`)
+						expect(response.status).toBe(200)
+						return (yield* Effect.promise(() => response.json())) as {
+							readonly data: ReadonlyArray<{
+								readonly id: string
+								readonly outcome: string
+								readonly reason?: string
+								readonly sender?: string
+								readonly session_id?: string
+							}>
+							readonly next_page: string | null
+						}
+					})
+					const logged = yield* eventsOf()
+					expect(logged.next_page).toBeNull()
+					expect(
+						logged.data
+							.toReversed()
+							.map(({ outcome, reason, sender }) => [outcome, reason, sender]),
+					).toEqual([
+						["ignored", "not_covered", "654321"],
+						["ignored", "not_covered", "654321"],
+						["ignored", "sender_not_admitted", "654323"],
+						["received", undefined, "654321"],
+						["deduplicated", undefined, "654321"],
+						["received", undefined, "654322"],
+						["replied", undefined, undefined],
+						["replied", undefined, undefined],
+					])
+					expect(new Set(logged.data.slice(0, 2).map(({ session_id }) => session_id))).toEqual(
+						new Set(conversations.data.map(({ session_id }) => session_id)),
+					)
+					expect(JSON.stringify(logged)).not.toContain("Private message")
+					const newest = yield* eventsOf("?limit=3")
+					expect(newest.data).toEqual(logged.data.slice(0, 3))
+					expect(newest.next_page).toBe(logged.data[2]?.id)
+					expect((yield* eventsOf(`?limit=3&page=${newest.next_page}`)).data).toEqual(
+						logged.data.slice(3, 6),
+					)
 					const update = (body: unknown) => api("POST", `/v1/inbound_channels/${binding.id}`, body)
 					expect((yield* update({ senders: { type: "listed", ids: [] } })).status).toBe(400)
 					expect((yield* update({ agent_id: `agent_${"0".repeat(24)}` })).status).toBe(404)

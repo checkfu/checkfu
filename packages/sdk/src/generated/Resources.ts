@@ -854,6 +854,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_channels", "list_conversations">,
 		EndpointJsonBody<"inbound_channels", "list_conversations">
 	>
+	readonly "inboundChannels.listEvents": OperationShape<
+		EndpointParams<"inbound_channels", "list_events">,
+		RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
+		RequestBody<"inbound_channels", "list_events">,
+		EndpointSuccess<"inbound_channels", "list_events">,
+		EndpointJsonSuccess<"inbound_channels", "list_events">,
+		EndpointJsonBody<"inbound_channels", "list_events">
+	>
 	readonly "inboundChannels.retrieve": OperationShape<
 		EndpointParams<"inbound_channels", "get">,
 		EndpointQuery<"inbound_channels", "get">,
@@ -6634,6 +6642,95 @@ export class EffectInboundChannelsResource {
 			return executePaginatedStreamEffect(
 				(page) =>
 					this.listConversations(
+						channelId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	listEvents(
+		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
+		params: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "list_events">>, CheckfuSdkError>
+	listEvents(
+		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "list_events">, CheckfuSdkError>
+	listEvents(
+		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "list_events">
+		| WithResponse<EndpointSuccess<"inbound_channels", "list_events">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "list_events", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.listEvents", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.listEvents",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.list_events({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	listEventsPages(
+		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"inbound_channels", "list_events">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.listEvents(
+						channelId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	listEventsStream(
+		channelId: PathParam<"inbound_channels", "list_events", "channel_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_events">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"inbound_channels", "list_events">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.listEvents(
 						channelId,
 						{ ...query, ...(page === undefined ? {} : { page }) },
 						requestOptions,

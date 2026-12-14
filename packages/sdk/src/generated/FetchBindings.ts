@@ -2184,6 +2184,29 @@ export class InboundChannelsResource {
 		)
 	}
 
+	/** List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content. */
+	listEvents(
+		channelId: PromiseOperationTypes["inboundChannels.listEvents"]["path"]["channel_id"],
+		params?: PromiseOperationTypes["inboundChannels.listEvents"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["inboundChannels.listEvents"]["result"]>>,
+		ItemOf<PromiseOperationTypes["inboundChannels.listEvents"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.listEvents",
+				method: "GET",
+				path: "/v1/inbound_channels/{channel_id}/events",
+				safety: "idempotent",
+				query: ["page", "limit"],
+			},
+			{ path: { channel_id: channelId }, query: params },
+			options,
+		)
+	}
+
 	/** Retrieve a bound incoming channel */
 	retrieve(
 		channelId: PromiseOperationTypes["inboundChannels.retrieve"]["path"]["channel_id"],
@@ -10103,6 +10126,35 @@ export interface PromiseOperationTypes {
 				readonly last_activity_at: string
 				readonly sender?: string
 				readonly space?: string
+			}>
+			readonly next_page: string | null
+		}
+	}
+	"inboundChannels.listEvents": {
+		readonly path: { readonly channel_id: string }
+		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "channel_event"
+				readonly id: string
+				readonly channel_id: string
+				readonly outcome: "received" | "deduplicated" | "ignored" | "replied" | "failed"
+				readonly reason?:
+					| "sender_not_admitted"
+					| "not_covered"
+					| "queue_full"
+					| "reply_refused"
+					| "reply_throttled"
+					| "reply_unavailable"
+					| "reply_unconfirmed"
+					| "credential_unavailable"
+					| "message_expired"
+					| "session_unavailable"
+				readonly conversation_id?: string
+				readonly sender?: string
+				readonly session_id?: string
+				readonly created_at: string
 			}>
 			readonly next_page: string | null
 		}

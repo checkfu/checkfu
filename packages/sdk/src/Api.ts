@@ -4577,6 +4577,39 @@ export const ChannelConversation = Schema.Struct({
 })
 /** Decoded type of a stored channel conversation. */
 export type ChannelConversation = typeof ChannelConversation.Type
+/** Schema for a channel event identifier issued by Checkfu (`che_` followed by 24 lowercase hex characters). */
+export const ChannelEventId = Schema.String.check(Schema.isPattern(/^che_[0-9a-f]{24}$/u))
+/** One step of a delivery through an inbound channel. It never carries message content. */
+export const ChannelEvent = Schema.Struct({
+	type: Schema.Literal("channel_event"),
+	id: ChannelEventId,
+	channel_id: InboundChannelId,
+	outcome: Schema.Literals(["received", "deduplicated", "ignored", "replied", "failed"]),
+	reason: Schema.optionalKey(
+		Schema.Literals([
+			"sender_not_admitted",
+			"not_covered",
+			"queue_full",
+			"reply_refused",
+			"reply_throttled",
+			"reply_unavailable",
+			"reply_unconfirmed",
+			"credential_unavailable",
+			"message_expired",
+			"session_unavailable",
+		]).annotate({ description: "Why a message was ignored or failed." }),
+	),
+	conversation_id: Schema.optionalKey(ChannelConversationId),
+	sender: Schema.optionalKey(channelSender),
+	session_id: Schema.optionalKey(SessionId),
+	created_at: Schema.DateTimeUtc,
+})
+/** Decoded type of an inbound channel event. */
+export type ChannelEvent = typeof ChannelEvent.Type
+/** Paginated response schema for listing a channel's events. */
+export const ListChannelEventsResponse = listResponse(ChannelEvent)
+/** Decoded paginated response type for listing a channel's events. */
+export type ListChannelEventsResponse = typeof ListChannelEventsResponse.Type
 /** Paginated response schema for listing a channel's stored conversations. */
 export const ListChannelConversationsResponse = listResponse(ChannelConversation)
 /** Decoded paginated response type for listing a channel's stored conversations. */
@@ -4753,6 +4786,29 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "listConversations",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "list_conversations" },
+				"x-checkfu-mcp": false,
+				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("list_events", "/v1/inbound_channels/:channel_id/events", {
+			params: InboundChannelParams,
+			query: {
+				page: Schema.optionalKey(ChannelEventId),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: ListChannelEventsResponse,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List a channel's events")
+			.annotate(
+				OpenApi.Description,
+				"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "listEvents",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "list_events" },
 				"x-checkfu-mcp": false,
 				"x-checkfu-cli": resourceListCli,
 			}),
