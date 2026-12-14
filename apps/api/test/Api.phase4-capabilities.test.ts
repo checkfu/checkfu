@@ -198,6 +198,8 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						body: { spent_units: 1200 },
 					})
 
+					// A settlement delivered again after a budget was created is not that budget's spend.
+					yield* Effect.sleep("5 millis")
 					const laterBudget = yield* call(
 						"POST",
 						"/v1/budgets",
@@ -213,6 +215,11 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						wsAHeaders,
 					)
 					expect(laterBudget.status).toBe(201)
+					const laterBudgetId = (laterBudget.body as { readonly id: string }).id
+					yield* tenants.forTenant(wsA).recordUsageSettlement(settlement)
+					expect(
+						yield* call("GET", `/v1/budgets/${laterBudgetId}`, undefined, wsAHeaders),
+					).toMatchObject({ status: 200, body: { spent_units: 0 } })
 
 					const debit = {
 						agent_id: agentAId,
@@ -243,16 +250,37 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					expect(
 						(yield* call("POST", betaBudgetPath + "/pause", undefined, betaBudgetHeaders)).status,
 					).toBe(200)
-					yield* tenants.forTenant(wsB).settleWorkspaceBudgets({
+					const whilePaused = {
 						...debit,
 						workspace_id: wsB,
 						request_id: "mreq_settled_while_paused",
 						cost_micro_usd: 1200,
-						now_ms: nowMs,
-					})
+						now_ms: yield* Clock.currentTimeMillis,
+					}
+					yield* tenants.forTenant(wsB).settleWorkspaceBudgets(whilePaused)
 					expect(yield* call("GET", betaBudgetPath, undefined, betaBudgetHeaders)).toMatchObject({
 						status: 200,
 						body: { spent_units: 0 },
+					})
+					// Delivered again after the budget resumed, it is still not the budget's spend.
+					yield* Effect.sleep("5 millis")
+					expect(
+						(yield* call("POST", betaBudgetPath + "/resume", undefined, betaBudgetHeaders)).status,
+					).toBe(200)
+					yield* tenants.forTenant(wsB).settleWorkspaceBudgets(whilePaused)
+					expect(yield* call("GET", betaBudgetPath, undefined, betaBudgetHeaders)).toMatchObject({
+						status: 200,
+						body: { spent_units: 0 },
+					})
+					yield* tenants.forTenant(wsB).settleWorkspaceBudgets({
+						...whilePaused,
+						request_id: "mreq_settled_after_resume",
+						cost_micro_usd: 300,
+						now_ms: yield* Clock.currentTimeMillis,
+					})
+					expect(yield* call("GET", betaBudgetPath, undefined, betaBudgetHeaders)).toMatchObject({
+						status: 200,
+						body: { spent_units: 300 },
 					})
 
 					// A debit from an earlier window leaves this window's count alone.

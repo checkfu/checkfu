@@ -656,6 +656,7 @@ describe("Spend hard guards on a running in-DO turn", () => {
 			readonly runner: SessionRunner["Service"]
 			readonly controller: ReturnType<typeof makeSessionObjectController>
 			readonly tenants: ReturnType<typeof makeTenantClientMemory>["service"]
+			readonly createBudget: (hardLimit: number) => boolean
 			readonly startTurn: (text: string) => Effect.Effect<number>
 			readonly finishTurn: Effect.Effect<void>
 			readonly holdNextTenantCall: Effect.Effect<{
@@ -747,6 +748,11 @@ describe("Spend hard guards on a running in-DO turn", () => {
 							runner,
 							controller,
 							tenants: tenantMem.service,
+							// Created on the session's clock, so its requests settle after it.
+							createBudget: (hardLimit) =>
+								tenantMem
+									.storeFor(WORKSPACE_ID)
+									.createWorkspaceBudget({ ...workspaceBudget(hardLimit), now_ms: clockMs }).ok,
 							startTurn,
 							finishTurn,
 							holdNextTenantCall,
@@ -804,73 +810,78 @@ describe("Spend hard guards on a running in-DO turn", () => {
 
 	it("refuses a new call at a spent workspace budget without ending the turn, and admits the next turn once the limit is raised", async () => {
 		const sessionId = SessionId.make("sesn_spend_guard_raise")
-		await runWithHeldTurns(sessionId, ({ runner, controller, tenants, startTurn, finishTurn }) =>
-			Effect.gen(function* () {
-				const tenant = tenants.forTenant(WORKSPACE_ID)
-				expect((yield* tenant.createWorkspaceBudget(workspaceBudget(1000))).ok).toBe(true)
-				const turn = yield* startTurn("spend past the budget")
-				expect(yield* runner.beginModelUsage(request(sessionId, "req_first", turn))).toEqual({
-					allowed: true,
-				})
-				expect(yield* runner.beginModelUsage(request(sessionId, "req_parallel", turn))).toEqual({
-					allowed: true,
-				})
-				expect(
-					yield* runner.settleModelUsage(settlement(sessionId, "req_first", 1500)),
-				).toMatchObject({ ok: true, abortRunaway: false })
+		await runWithHeldTurns(
+			sessionId,
+			({ runner, controller, tenants, createBudget, startTurn, finishTurn }) =>
+				Effect.gen(function* () {
+					const tenant = tenants.forTenant(WORKSPACE_ID)
+					expect(createBudget(1000)).toBe(true)
+					const turn = yield* startTurn("spend past the budget")
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_first", turn))).toEqual({
+						allowed: true,
+					})
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_parallel", turn))).toEqual({
+						allowed: true,
+					})
+					expect(
+						yield* runner.settleModelUsage(settlement(sessionId, "req_first", 1500)),
+					).toMatchObject({ ok: true, abortRunaway: false })
 
-				expect(yield* runner.beginModelUsage(request(sessionId, "req_refused", turn))).toEqual({
-					allowed: false,
-					reason: "budget_reached",
-				})
-				// At 1x the turn keeps running so the request already sent can finish and settle.
-				expect((yield* controller.getState()).status).toBe("running")
-				expect(
-					yield* runner.settleModelUsage(settlement(sessionId, "req_parallel", 100)),
-				).toMatchObject({ ok: true, abortRunaway: false })
-				expect((yield* controller.getModelRequest("req_parallel"))?.status).toBe("settled")
-				expect(yield* controller.getModelRequest("req_refused")).toBeNull()
-				yield* finishTurn
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_refused", turn))).toEqual({
+						allowed: false,
+						reason: "budget_reached",
+					})
+					// At 1x the turn keeps running so the request already sent can finish and settle.
+					expect((yield* controller.getState()).status).toBe("running")
+					expect(
+						yield* runner.settleModelUsage(settlement(sessionId, "req_parallel", 100)),
+					).toMatchObject({ ok: true, abortRunaway: false })
+					expect((yield* controller.getModelRequest("req_parallel"))?.status).toBe("settled")
+					expect(yield* controller.getModelRequest("req_refused")).toBeNull()
+					yield* finishTurn
 
-				const raised = yield* tenant.updateWorkspaceBudget({
-					id: "bdg_spend_guard",
-					workspace_id: WORKSPACE_ID,
-					name: "Workspace spend",
-					soft_limit: 0,
-					hard_limit: 100_000,
-					action: "block",
-				})
-				expect(raised.ok).toBe(true)
-				const next = yield* startTurn("continue after the raise")
-				expect(yield* runner.beginModelUsage(request(sessionId, "req_after_raise", next))).toEqual({
-					allowed: true,
-				})
-				yield* finishTurn
-			}),
+					const raised = yield* tenant.updateWorkspaceBudget({
+						id: "bdg_spend_guard",
+						workspace_id: WORKSPACE_ID,
+						name: "Workspace spend",
+						soft_limit: 0,
+						hard_limit: 100_000,
+						action: "block",
+					})
+					expect(raised.ok).toBe(true)
+					const next = yield* startTurn("continue after the raise")
+					expect(
+						yield* runner.beginModelUsage(request(sessionId, "req_after_raise", next)),
+					).toEqual({
+						allowed: true,
+					})
+					yield* finishTurn
+				}),
 		)
 	})
 
 	it("refuses a new call after an unpriced request while only a workspace budget applies", async () => {
 		const sessionId = SessionId.make("sesn_spend_guard_unpriced")
-		await runWithHeldTurns(sessionId, ({ runner, controller, tenants, startTurn, finishTurn }) =>
-			Effect.gen(function* () {
-				const tenant = tenants.forTenant(WORKSPACE_ID)
-				expect((yield* tenant.createWorkspaceBudget(workspaceBudget(1_000_000))).ok).toBe(true)
-				const turn = yield* startTurn("call an unpriced model")
-				expect(yield* runner.beginModelUsage(request(sessionId, "req_unpriced", turn))).toEqual({
-					allowed: true,
-				})
-				expect(
-					yield* runner.settleModelUsage(settlement(sessionId, "req_unpriced", null)),
-				).toMatchObject({ ok: true })
-				expect((yield* controller.getState()).spend.limitMicroUsd).toBeUndefined()
-				expect(yield* runner.beginModelUsage(request(sessionId, "req_after", turn))).toEqual({
-					allowed: false,
-					reason: "budget_unavailable",
-				})
-				expect((yield* controller.getState()).status).toBe("running")
-				yield* finishTurn
-			}),
+		await runWithHeldTurns(
+			sessionId,
+			({ runner, controller, createBudget, startTurn, finishTurn }) =>
+				Effect.gen(function* () {
+					expect(createBudget(1_000_000)).toBe(true)
+					const turn = yield* startTurn("call an unpriced model")
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_unpriced", turn))).toEqual({
+						allowed: true,
+					})
+					expect(
+						yield* runner.settleModelUsage(settlement(sessionId, "req_unpriced", null)),
+					).toMatchObject({ ok: true })
+					expect((yield* controller.getState()).spend.limitMicroUsd).toBeUndefined()
+					expect(yield* runner.beginModelUsage(request(sessionId, "req_after", turn))).toEqual({
+						allowed: false,
+						reason: "budget_unavailable",
+					})
+					expect((yield* controller.getState()).status).toBe("running")
+					yield* finishTurn
+				}),
 		)
 	})
 
