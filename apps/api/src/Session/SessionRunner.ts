@@ -1989,7 +1989,6 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.model_spend_limit_micro_usd === undefined
 					? {}
 					: { limitMicroUsd: input.model_spend_limit_micro_usd }),
-				...(input.max_steps === undefined ? {} : { maxSteps: input.max_steps }),
 			})
 			if (input.idempotency !== undefined) {
 				yield* stub.claimIdempotency({

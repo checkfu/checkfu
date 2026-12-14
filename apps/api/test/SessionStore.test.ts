@@ -52,7 +52,6 @@ describe("SessionDO SQLite store", () => {
 				environmentId: "env_1",
 				harness: "pi",
 				model: "openrouter/test",
-				maxSteps: 1,
 			})
 			store.applyAction({ type: "start_turn", runId: "run_1" })
 			await store.appendEvent({ eventId: "evt_1", turn: 1, type: "agent.message", payload: {} })

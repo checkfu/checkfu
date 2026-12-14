@@ -383,7 +383,6 @@ const SessionCoreStateSchema = Schema.Struct({
 	turn: Schema.Finite,
 	activeRunId: Schema.NullOr(Schema.String),
 	stepsInTurn: Schema.Finite,
-	maxSteps: Schema.optional(Schema.Finite),
 	openToolCalls: Schema.Array(
 		Schema.Struct({
 			callId: Schema.String,
@@ -410,7 +409,6 @@ const SessionCoreStateSchema = Schema.Struct({
 			"refusal",
 			"budget_reached",
 			"budget_unavailable",
-			"max_steps",
 			"interrupted",
 			"recovery_exhausted",
 			"error",
@@ -427,7 +425,6 @@ const decodeSessionCoreState = (raw: string): SessionCoreState => {
 	const decoded = decodeRawSessionCoreState(raw)
 	return {
 		...decoded,
-		maxSteps: decoded.maxSteps,
 		spend: {
 			...decoded.spend,
 			limitMicroUsd: decoded.spend.limitMicroUsd,
@@ -650,7 +647,6 @@ export const makeSessionStore = (
 		readonly harnessHomeRef?: string
 		readonly parentSessionId?: string | null
 		readonly limitMicroUsd?: number
-		readonly maxSteps?: number
 	}): InitSessionResult => {
 		if (sqlOne(sql, "SELECT id FROM session_deletion WHERE id = 1") !== undefined) {
 			throw new Error("SessionDO deletion is in progress")
@@ -660,10 +656,9 @@ export const makeSessionStore = (
 		const refName = input.refName ?? "refs/heads/main"
 		const harnessHomeRef = input.harnessHomeRef ?? `refs/harness-home/${input.sessionId}`
 		const parentSessionId = input.parentSessionId ?? null
-		const state = initialSessionCoreState({
-			...(input.limitMicroUsd === undefined ? {} : { limitMicroUsd: input.limitMicroUsd }),
-			...(input.maxSteps === undefined ? {} : { maxSteps: input.maxSteps }),
-		})
+		const state = initialSessionCoreState(
+			input.limitMicroUsd === undefined ? undefined : { limitMicroUsd: input.limitMicroUsd },
+		)
 		const inserted = sqlOne(
 			sql,
 			"INSERT INTO session_meta (id, session_id, tenant_id, agent_id, agent_version, environment_id, harness, model, lineage_id, ref_name, harness_home_ref, parent_session_id, state_json, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id",
