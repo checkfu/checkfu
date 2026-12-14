@@ -3,7 +3,7 @@ import type { SQLInputValue } from "node:sqlite"
 import * as Layer from "effect/Layer"
 import type { DoSql, SqlBinding } from "../Sqlite/SqlStorage.ts"
 import { RepoClient, makeRepoClientFromStores } from "./RepoClient.ts"
-import { makeRepoStore } from "./RepoStore.ts"
+import { makeRepoStore, putStreamBuffered } from "./RepoStore.ts"
 import type { RepoR2Port, RepoStore } from "./RepoStore.ts"
 
 const makeNodeMemoryDoSql = () => {
@@ -33,6 +33,26 @@ const makeNodeMemoryDoSql = () => {
 	return { sql, db }
 }
 
+/** A `RepoR2Port` over a map of objects. */
+export const makeMemoryR2 = (objects: Map<string, Uint8Array>): RepoR2Port => {
+	const put: RepoR2Port["put"] = async (key, bytes) => {
+		objects.set(key, Uint8Array.from(bytes))
+	}
+	return {
+		put,
+		putStream: putStreamBuffered(put),
+		get: async (key) => {
+			const existing = objects.get(key)
+			return existing === undefined ? null : Uint8Array.from(existing)
+		},
+		deleteMany: async (keys) => {
+			for (const key of keys) {
+				objects.delete(key)
+			}
+		},
+	}
+}
+
 /**
  * In-memory `RepoClient` backed by real `node:sqlite` `:memory:` databases (one per lineageId)
  * and a shared in-memory `RepoR2Port` map, executing the exact same `REPO_MIGRATIONS` and
@@ -42,20 +62,7 @@ export const makeRepoClientMemory = (now: () => number = Date.now) => {
 	const stores = new Map<string, { readonly store: RepoStore; readonly db: DatabaseSync }>()
 	const r2Objects = new Map<string, Uint8Array>()
 
-	const r2: RepoR2Port = {
-		put: async (key, bytes) => {
-			r2Objects.set(key, Uint8Array.from(bytes))
-		},
-		get: async (key) => {
-			const existing = r2Objects.get(key)
-			return existing === undefined ? null : Uint8Array.from(existing)
-		},
-		deleteMany: async (keys) => {
-			for (const key of keys) {
-				r2Objects.delete(key)
-			}
-		},
-	}
+	const r2 = makeMemoryR2(r2Objects)
 
 	const entryFor = (lineageId: string) => {
 		let entry = stores.get(lineageId)

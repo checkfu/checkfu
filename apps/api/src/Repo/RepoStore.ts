@@ -18,6 +18,8 @@ import { REPO_MIGRATIONS } from "./RepoMigrations.ts"
 
 /** Maximum size (256 KiB) for caching a blob inline in `RepoLineageDO` SQLite. */
 export const MAX_CACHED_BLOB_BYTES = 256 * 1024
+/** Largest blob a lineage stores (512 MiB). A blob over `MAX_CACHED_BLOB_BYTES` streams to R2. */
+export const MAX_BLOB_BYTES = 512 * 1024 * 1024
 /** Default per-lineage SQLite blob LRU cache budget (256 MiB). */
 export const DEFAULT_MAX_SQLITE_CACHE_BYTES = 256 * 1024 * 1024
 /** Maximum concurrent R2 requests permitted within a single `RepoLineageDO` invocation. */
@@ -145,9 +147,54 @@ export const sha256BytesHex = async (bytes: Uint8Array): Promise<string> => {
 /** Storage adapter used by `RepoStore` for durable blob persistence in R2. */
 export interface RepoR2Port {
 	readonly put: (key: string, bytes: Uint8Array) => Promise<void>
+	/** Stores a body of `size` bytes whose SHA-256 is `sha256`, and rejects any other body. */
+	readonly putStream: (
+		key: string,
+		body: ReadableStream<Uint8Array>,
+		size: number,
+		sha256: string,
+	) => Promise<void>
 	readonly get: (key: string) => Promise<Uint8Array | null>
 	readonly deleteMany: (keys: ReadonlyArray<string>) => Promise<void>
 }
+
+const readAll = async (body: ReadableStream<Uint8Array>, size: number): Promise<Uint8Array> => {
+	const bytes = new Uint8Array(size)
+	let offset = 0
+	const reader = body.getReader()
+	try {
+		for (;;) {
+			const { done, value } = await reader.read()
+			if (done) {
+				break
+			}
+			if (offset + value.byteLength > size) {
+				await reader.cancel().catch(() => undefined)
+				throw new Error(`Blob is longer than its declared ${size} bytes`)
+			}
+			bytes.set(value, offset)
+			offset += value.byteLength
+		}
+	} finally {
+		reader.releaseLock()
+	}
+	if (offset !== size) {
+		throw new Error(`Blob is ${offset} bytes, not its declared ${size}`)
+	}
+	return bytes
+}
+
+/** A `putStream` for a store that takes whole bodies: reads the body, checks it, and puts it. */
+export const putStreamBuffered =
+	(put: RepoR2Port["put"]): RepoR2Port["putStream"] =>
+	async (key, body, size, sha256) => {
+		const bytes = await readAll(body, size)
+		const computed = await sha256BytesHex(bytes)
+		if (computed !== sha256) {
+			throw new Error(`Blob SHA-256 mismatch: expected ${sha256}, computed ${computed}`)
+		}
+		await put(key, bytes)
+	}
 
 /** Single file entry stored inside a content-addressed repository tree. */
 export interface TreeEntry {
@@ -156,6 +203,11 @@ export interface TreeEntry {
 	readonly size: number
 	readonly mode: number
 }
+
+/** A blob of a ref's tree: its bytes, or the R2 key of one too large to hand over whole. */
+export type RefBlob =
+	| { readonly size: number; readonly bytes: Uint8Array }
+	| { readonly size: number; readonly bytes: null; readonly key: string }
 
 /** Immutable commit record linking a tree snapshot to its optional parent commit. */
 export interface CommitRecord {
@@ -554,6 +606,50 @@ export const makeRepoStore = (
 
 	const putBlob = (bytes: Uint8Array, expectedSha256?: string) =>
 		withSharedLock(() => putBlobUnlocked(bytes, expectedSha256))
+
+	/**
+	 * Stores a blob from a stream of `size` bytes. A blob over `MAX_CACHED_BLOB_BYTES` goes to R2
+	 * without being held in memory, and R2 refuses a body that is not `size` bytes of `sha256`.
+	 */
+	const putBlobStream = (sha256: string, size: number, body: ReadableStream<Uint8Array>) =>
+		withSharedLock(async () => {
+			assertSha256(sha256)
+			if (!Number.isSafeInteger(size) || size < 0 || size > MAX_BLOB_BYTES) {
+				await body.cancel().catch(() => undefined)
+				throw new Error(`Blob size ${size} is outside 0 to ${MAX_BLOB_BYTES} bytes`)
+			}
+			if (size <= MAX_CACHED_BLOB_BYTES) {
+				return putBlobUnlocked(await readAll(body, size), sha256)
+			}
+			const existing = sqlOne(
+				sql,
+				"SELECT size, r2_synced FROM blobs_index WHERE sha256 = ?",
+				sha256,
+			)
+			if (existing !== undefined && rowNumber(existing, "r2_synced") === 1) {
+				await body.cancel().catch(() => undefined)
+				return {
+					sha256,
+					size: rowNumber(existing, "size"),
+					deduplicated: true,
+					queuedOutbox: false,
+				}
+			}
+			const lineage = getLineage()
+			await r2.putStream(
+				lineageBlobKey(lineage.tenantId, lineage.lineageId, sha256),
+				body,
+				size,
+				sha256,
+			)
+			sql.exec(
+				"INSERT INTO blobs_index (sha256, size, r2_synced, created_at) VALUES (?, ?, 1, ?) ON CONFLICT(sha256) DO UPDATE SET r2_synced = 1",
+				sha256,
+				size,
+				now(),
+			)
+			return { sha256, size, deduplicated: existing !== undefined, queuedOutbox: false }
+		})
 
 	const getBlob = async (
 		sha256: string,
@@ -990,6 +1086,51 @@ export const makeRepoStore = (
 		return getTree(commit.treeId) ?? []
 	}
 
+	// The blobs of the tree a ref was last asked about, so that reading every file of a ref costs
+	// one tree read. A tree never changes under its id.
+	let refBlobs: { readonly treeId: string; readonly sizes: ReadonlyMap<string, number> } | null =
+		null
+
+	const blobSizesOfRef = (refName: string): ReadonlyMap<string, number> => {
+		const ref = getRef(refName)
+		const commit = ref === null || ref.commitId === "" ? null : getCommit(ref.commitId)
+		if (commit === null) {
+			return new Map()
+		}
+		if (refBlobs?.treeId !== commit.treeId) {
+			refBlobs = {
+				treeId: commit.treeId,
+				sizes: new Map((getTree(commit.treeId) ?? []).map((entry) => [entry.sha256, entry.size])),
+			}
+		}
+		return refBlobs.sizes
+	}
+
+	/**
+	 * A blob of the tree at a ref's head, or null when the tree does not hold it. A blob over
+	 * `MAX_CACHED_BLOB_BYTES` comes without bytes: the caller reads it from R2 under `key`.
+	 */
+	const getRefBlob = async (refName: string, sha256: string): Promise<RefBlob | null> => {
+		assertSha256(sha256)
+		const size = blobSizesOfRef(refName).get(sha256)
+		if (size === undefined) {
+			return null
+		}
+		if (size > MAX_CACHED_BLOB_BYTES) {
+			const lineage = getLineage()
+			return sqlOne(sql, "SELECT 1 AS present FROM blobs_index WHERE sha256 = ?", sha256) ===
+				undefined
+				? null
+				: {
+						size,
+						bytes: null,
+						key: lineageBlobKey(lineage.tenantId, lineage.lineageId, sha256),
+					}
+		}
+		const blob = await getBlob(sha256)
+		return blob === null ? null : { size, bytes: blob.bytes }
+	}
+
 	const readFileAtRef = async (
 		refName: string,
 		rawPath: string,
@@ -1296,7 +1437,9 @@ export const makeRepoStore = (
 		sqliteCacheBytes,
 		pruneBlobCache,
 		putBlob,
+		putBlobStream,
 		getBlob,
+		getRefBlob,
 		hasBlobs,
 		nextR2OutboxAttemptAt,
 		flushR2Outbox,

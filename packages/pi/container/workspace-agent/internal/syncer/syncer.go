@@ -43,7 +43,7 @@ const (
 	MaxConcurrency = 6
 
 	// MaxBlobBytes is the largest blob the storage proxy accepts; a larger file cannot be committed.
-	MaxBlobBytes = 16 << 20
+	MaxBlobBytes = 512 << 20
 	// MaxCommitBytes is the largest commit body the storage proxy accepts.
 	MaxCommitBytes = 4 << 20
 	// MaxTreeBytes is the largest serialized tree RepoLineageDO stores in one row.
@@ -203,9 +203,12 @@ func NewHTTPClient() *http.Client {
 	transport.MaxIdleConns = MaxConcurrency * 2
 	transport.MaxIdleConnsPerHost = MaxConcurrency
 	transport.MaxConnsPerHost = MaxConcurrency
+	// A blob of MaxBlobBytes moves in one request, so the whole exchange gets the time that takes;
+	// a host that stops answering is caught by the header wait, which starts once the body is sent.
+	transport.ResponseHeaderTimeout = 2 * time.Minute
 	return &http.Client{
 		Transport: transport,
-		Timeout:   2 * time.Minute,
+		Timeout:   15 * time.Minute,
 	}
 }
 

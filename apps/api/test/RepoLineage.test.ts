@@ -11,10 +11,12 @@ import {
 	environmentSeedDepCacheKey,
 	lineageBlobKey,
 	makeRepoStore,
+	putStreamBuffered,
 	sessionDepCacheKey,
 	sha256BytesHex,
 } from "../src/Repo/RepoStore.ts"
 import type { RepoR2Port } from "../src/Repo/RepoStore.ts"
+import { makeMemoryR2 as memoryR2Port } from "../src/Repo/RepoClientMemory.ts"
 import { REPO_MIGRATIONS } from "../src/Repo/RepoMigrations.ts"
 import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
 import { rowNumber, sqlOne } from "../src/Sqlite/SqlStorage.ts"
@@ -37,15 +39,17 @@ const makeMemoryR2 = () => {
 		}
 	}
 
+	const put: RepoR2Port["put"] = (key, bytes) =>
+		track(async () => {
+			if (failNextPuts > 0) {
+				failNextPuts -= 1
+				throw new Error("R2 transient error")
+			}
+			objects.set(key, Uint8Array.from(bytes))
+		})
 	const port: RepoR2Port = {
-		put: (key, bytes) =>
-			track(async () => {
-				if (failNextPuts > 0) {
-					failNextPuts -= 1
-					throw new Error("R2 transient error")
-				}
-				objects.set(key, Uint8Array.from(bytes))
-			}),
+		put,
+		putStream: putStreamBuffered(put),
 		get: (key) => track(async () => objects.get(key) ?? null),
 		deleteMany: (keys) =>
 			track(async () => {
@@ -403,10 +407,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			releaseDelete = resolve
 		})
 		const r2Port: RepoR2Port = {
-			put: async (key, bytes) => {
-				objects.set(key, Uint8Array.from(bytes))
-			},
-			get: async (key) => objects.get(key) ?? null,
+			...memoryR2Port(objects),
 			deleteMany: async (keys) => {
 				deleteStarted()
 				await releaseDeletePromise
@@ -466,6 +467,75 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			const file = await store.readFileAtRef("refs/heads/sibling", "live.txt")
 			expect(file).not.toBeNull()
 			expect(new TextDecoder().decode(file!.bytes)).toBe("revived-during-gc")
+		} finally {
+			close()
+		}
+	})
+
+	it("streams a large blob to R2 only when it is the bytes named, and hands a ref only its own blobs", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		try {
+			const store = makeRepoStore(sql, r2.port)
+			store.ensureLineage("t_acme", "lin_stream")
+			const streamOf = (bytes: Uint8Array) => new Blob([Uint8Array.from(bytes)]).stream()
+			const large = new Uint8Array(MAX_CACHED_BLOB_BYTES + 1).fill(3)
+			const sha = await sha256BytesHex(large)
+			const key = lineageBlobKey("t_acme", "lin_stream", sha)
+
+			await expect(
+				store.putBlobStream(sha, large.byteLength, streamOf(large.slice().fill(4))),
+			).rejects.toThrow(/mismatch/u)
+			await expect(
+				store.putBlobStream(sha, large.byteLength, streamOf(large.subarray(1))),
+			).rejects.toThrow(/declared/u)
+			expect(r2.objects.has(key)).toBe(false)
+			expect(store.hasBlobs([sha])).toEqual([sha])
+
+			expect(await store.putBlobStream(sha, large.byteLength, streamOf(large))).toMatchObject({
+				size: large.byteLength,
+				deduplicated: false,
+			})
+			expect(r2.objects.get(key)?.byteLength).toBe(large.byteLength)
+			expect(store.sqliteCacheBytes()).toBe(0)
+			expect(await store.putBlobStream(sha, large.byteLength, streamOf(large))).toMatchObject({
+				deduplicated: true,
+			})
+
+			// A small blob given as a stream is cached and queued like one given whole.
+			const small = new TextEncoder().encode("small")
+			const smallSha = await sha256BytesHex(small)
+			expect(await store.putBlobStream(smallSha, small.byteLength, streamOf(small))).toMatchObject({
+				queuedOutbox: true,
+			})
+
+			// Neither blob is on a ref yet, so neither ref is handed it.
+			expect(await store.getRefBlob("refs/heads/main", sha)).toBeNull()
+			const treeId = await store.createTree([
+				{ path: "large.bin", sha256: sha, size: large.byteLength, mode: 0o644 },
+				{ path: "small.txt", sha256: smallSha, size: small.byteLength, mode: 0o644 },
+			])
+			await store.commitRef({ refName: "refs/heads/main", treeId, author: "a", message: "m" })
+			expect(await store.getRefBlob("refs/heads/main", sha)).toEqual({
+				size: large.byteLength,
+				bytes: null,
+				key,
+			})
+			expect(await store.getRefBlob("refs/heads/main", smallSha)).toEqual({
+				size: small.byteLength,
+				bytes: small,
+			})
+			expect(await store.getRefBlob("refs/heads/other", sha)).toBeNull()
+
+			// A ref that moves off a blob stops handing it out.
+			const emptied = await store.createTree([])
+			await store.commitRef({
+				refName: "refs/heads/main",
+				treeId: emptied,
+				author: "a",
+				message: "m",
+			})
+			expect(await store.getRefBlob("refs/heads/main", sha)).toBeNull()
 		} finally {
 			close()
 		}
@@ -716,10 +786,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		const objects = new Map<string, Uint8Array>()
 		let failDelete = true
 		const r2Port: RepoR2Port = {
-			put: async (key, bytes) => {
-				objects.set(key, Uint8Array.from(bytes))
-			},
-			get: async (key) => objects.get(key) ?? null,
+			...memoryR2Port(objects),
 			deleteMany: async (keys) => {
 				await Promise.resolve()
 				if (failDelete) {

@@ -16,6 +16,7 @@ import type {
 	GcReport,
 	GrepResult,
 	OutboxFlushReport,
+	RefBlob,
 	RefRecord,
 	RepoR2Port,
 	RepoStore,
@@ -43,7 +44,17 @@ export type RepoLineageShape = {
 		readonly size: number
 		readonly deduplicated: boolean
 	}>
+	readonly putBlobStream: (
+		sha256: string,
+		size: number,
+		body: ReadableStream<Uint8Array>,
+	) => Effect.Effect<{
+		readonly sha256: string
+		readonly size: number
+		readonly deduplicated: boolean
+	}>
 	readonly getBlob: (sha256: string) => Effect.Effect<Uint8Array | null>
+	readonly getRefBlob: (refName: string, sha256: string) => Effect.Effect<RefBlob | null>
 	readonly hasBlobs: (shas: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
 	readonly createTree: (entries: ReadonlyArray<TreeEntry>) => Effect.Effect<string>
 	readonly getTree: (treeId: string) => Effect.Effect<ReadonlyArray<TreeEntry> | null>
@@ -235,7 +246,22 @@ export const makeRepoLineageController = (options: {
 					}
 				}),
 			),
+		putBlobStream: (sha256, size, body) =>
+			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
+				Effect.promise(async () => {
+					const result = await store().putBlobStream(sha256, size, body)
+					if (result.queuedOutbox) {
+						await scheduleOutboxFlush(nowMs)
+					}
+					return {
+						sha256: result.sha256,
+						size: result.size,
+						deduplicated: result.deduplicated,
+					}
+				}),
+			),
 		getBlob: (sha256) => Effect.promise(async () => (await store().getBlob(sha256))?.bytes ?? null),
+		getRefBlob: (refName, sha256) => Effect.promise(() => store().getRefBlob(refName, sha256)),
 		hasBlobs: (shas) => Effect.sync(() => store().hasBlobs(shas)),
 		createTree: (entries) => Effect.promise(() => store().createTree(entries)),
 		getTree: (treeId) => Effect.sync(() => store().getTree(treeId)),
@@ -310,6 +336,12 @@ export const RepoLineageDOLive = RepoLineageDO.make(
 						runWith(
 							bucket
 								.put(key, bytes)
+								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
+						),
+					putStream: (key, body, size, sha256) =>
+						runWith(
+							bucket
+								.put(key, body, { sha256, contentLength: size })
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
 						),
 					get: (key) =>

@@ -43,7 +43,9 @@ const makeRepoClientLayer = <E, R>(
 				return {
 					init: (tenantId, id) => call((s) => s.init(tenantId, id)),
 					putBlob: (bytes, expectedSha256) => call((s) => s.putBlob(bytes, expectedSha256)),
+					putBlobStream: (sha256, size, body) => call((s) => s.putBlobStream(sha256, size, body)),
 					getBlob: (sha256) => call((s) => s.getBlob(sha256)),
+					getRefBlob: (refName, sha256) => call((s) => s.getRefBlob(refName, sha256)),
 					hasBlobs: (shas) => call((s) => s.hasBlobs(shas)),
 					createTree: (entries) => call((s) => s.createTree(entries)),
 					getTree: (treeId) => call((s) => s.getTree(treeId)),
@@ -95,7 +97,10 @@ export const makeRepoClientFromStores = (
 					return { tenantId: meta.tenantId, lineageId: meta.lineageId }
 				}),
 			putBlob: (bytes, expectedSha256) => Effect.promise(() => s().putBlob(bytes, expectedSha256)),
+			putBlobStream: (sha256, size, body) =>
+				Effect.promise(() => s().putBlobStream(sha256, size, body)),
 			getBlob: (sha256) => Effect.promise(async () => (await s().getBlob(sha256))?.bytes ?? null),
+			getRefBlob: (refName, sha256) => Effect.promise(() => s().getRefBlob(refName, sha256)),
 			hasBlobs: (shas) => Effect.sync(() => s().hasBlobs(shas)),
 			createTree: (entries) => Effect.promise(() => s().createTree(entries)),
 			getTree: (treeId) => Effect.sync(() => s().getTree(treeId)),
