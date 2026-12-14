@@ -2135,6 +2135,18 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					...(stepPositionOffset === 0 ? {} : { stepPositionOffset }),
 					resumeStepStartedAt: (id, visit) => {
 						currentStep = { node: id, visit }
+						// a drive that takes up an agent step its last drive sent: the step began when its
+						// turn was sent, not when this drive came back to ask after it
+						const sent = existingPos.active_session
+						if (
+							sent !== undefined &&
+							sent !== null &&
+							sent.node === id &&
+							sent.visit === visit &&
+							sent.since !== undefined
+						) {
+							return sent.since
+						}
 						if (
 							!consumedResumedWait &&
 							params.resumedWait !== undefined &&
