@@ -19,11 +19,12 @@ import {
 	chunkIndexOf,
 	comparePaths,
 	cutChunks,
+	makeChunker,
 	parseChunk,
 	parseRoot,
 	rootJson,
 } from "./TreeChunks.ts"
-import type { ChunkRef, CutChunk } from "./TreeChunks.ts"
+import type { ChunkRef, CutChunk, RepoChangesTooLarge, TreeChange } from "./TreeChunks.ts"
 
 /** Maximum size (256 KiB) for caching a blob inline in `RepoLineageDO` SQLite. */
 export const MAX_CACHED_BLOB_BYTES = 256 * 1024
@@ -51,6 +52,8 @@ export const MAX_TREE_ROOT_BYTES = 2_000_000 - 1024
 export const MAX_TREE_PATH_LENGTH = 4096
 
 const MISSING_BLOBS_LISTED = 3
+// Distinct blobs held in memory across the trees whose blobs are cached, about 30 MB.
+const MAX_CACHED_TREE_BLOBS = 200_000
 const textEncoder = new TextEncoder()
 const SHA256_RE = /^[0-9a-f]{64}$/
 // Durable Object SQLite enforces a 100-variable bound parameter limit per statement.
@@ -104,15 +107,40 @@ export class RepoParentConflict extends Data.TaggedError("RepoParentConflict")<{
 	}
 }
 
+/** Thrown by `commitChanges` when an entry names a blob its ref neither holds nor was sent. */
+export class RepoBlobOutOfScope extends Data.TaggedError("RepoBlobOutOfScope")<{
+	readonly path: string
+	readonly sha256: string
+}> {
+	override get message(): string {
+		return `${this.path} names blob ${this.sha256}, which its ref neither holds nor was sent`
+	}
+}
+
+/** A commit made on a ref, or why it was not made. */
+export type CommitOutcome =
+	| { readonly committed: true; readonly commit: CommitRecord; readonly durationMs: number }
+	| {
+			readonly committed: false
+			readonly refused: "parent_conflict"
+			readonly headCommitId: string | null
+	  }
+	| {
+			readonly committed: false
+			readonly refused: "blob_out_of_scope" | "too_large"
+			readonly message: string
+	  }
+
 const isParentConflict = (error: unknown): error is RepoParentConflict =>
 	Predicate.isTagged(error, "RepoParentConflict")
 
-/** A commit made on a ref, or the head that was there in place of the expected parent. */
-export type CommitOutcome =
-	| { readonly committed: true; readonly commit: CommitRecord; readonly durationMs: number }
-	| { readonly committed: false; readonly headCommitId: string | null }
+const isBlobOutOfScope = (error: unknown): error is RepoBlobOutOfScope =>
+	Predicate.isTagged(error, "RepoBlobOutOfScope")
 
-/** Answers a parent conflict as a value, so it survives a call between objects. */
+const isChangesTooLarge = (error: unknown): error is RepoChangesTooLarge =>
+	Predicate.isTagged(error, "RepoChangesTooLarge")
+
+/** Answers the refusals a caller acts on as values, so they survive a call between objects. */
 export const commitOutcome = (
 	commit: Promise<{ readonly commit: CommitRecord; readonly durationMs: number }>,
 ): Promise<CommitOutcome> =>
@@ -120,7 +148,13 @@ export const commitOutcome = (
 		(made): CommitOutcome => ({ committed: true, ...made }),
 		(error: unknown): CommitOutcome => {
 			if (isParentConflict(error)) {
-				return { committed: false, headCommitId: error.headCommitId }
+				return { committed: false, refused: "parent_conflict", headCommitId: error.headCommitId }
+			}
+			if (isBlobOutOfScope(error)) {
+				return { committed: false, refused: "blob_out_of_scope", message: error.message }
+			}
+			if (isChangesTooLarge(error)) {
+				return { committed: false, refused: "too_large", message: error.message }
 			}
 			throw error
 		},
@@ -380,6 +414,23 @@ const verifyCommitPreconditions = (
 	return head
 }
 
+/** The blobs of a tree: each one's size and how many of the tree's paths hold it. */
+type TreeBlobs = Map<string, { readonly size: number; count: number }>
+
+const countBlob = (blobs: TreeBlobs, entry: TreeEntry, by: 1 | -1): void => {
+	const held = blobs.get(entry.sha256)
+	if (held === undefined) {
+		if (by === 1) {
+			blobs.set(entry.sha256, { size: entry.size, count: 1 })
+		}
+		return
+	}
+	held.count += by
+	if (held.count === 0) {
+		blobs.delete(entry.sha256)
+	}
+}
+
 const hashChunk = async (cut: CutChunk): Promise<ChunkRef & { readonly json: string }> => ({
 	id: await sha256BytesHex(textEncoder.encode(`chunk\0${cut.json}`)),
 	first: cut.first,
@@ -622,31 +673,83 @@ export const makeRepoStore = (
 	 * without being held in memory, and R2 refuses a body that is not `size` bytes of `sha256`. A
 	 * blob already stored is put again, so that a body is always checked against its name.
 	 */
-	const putBlobStream = (sha256: string, size: number, body: ReadableStream<Uint8Array>) =>
+	const putBlobStreamUnlocked = async (
+		sha256: string,
+		size: number,
+		body: ReadableStream<Uint8Array>,
+	) => {
+		assertSha256(sha256)
+		if (!Number.isSafeInteger(size) || size < 0 || size > MAX_BLOB_BYTES) {
+			await body.cancel().catch(() => undefined)
+			throw new Error(`Blob size ${size} is outside 0 to ${MAX_BLOB_BYTES} bytes`)
+		}
+		if (size <= MAX_CACHED_BLOB_BYTES) {
+			return putBlobUnlocked(await readAll(body, size), sha256)
+		}
+		const existing = sqlOne(sql, "SELECT 1 AS present FROM blobs_index WHERE sha256 = ?", sha256)
+		const lineage = getLineage()
+		await r2.putStream(
+			lineageBlobKey(lineage.tenantId, lineage.lineageId, sha256),
+			body,
+			size,
+			sha256,
+		)
+		sql.exec(
+			"INSERT INTO blobs_index (sha256, size, r2_synced, created_at) VALUES (?, ?, 1, ?) ON CONFLICT(sha256) DO UPDATE SET r2_synced = 1",
+			sha256,
+			size,
+			now(),
+		)
+		return { sha256, size, deduplicated: existing !== undefined, queuedOutbox: false }
+	}
+
+	// A blob sent for a ref is granted to it until the ref's next commit, so that a commit names only
+	// blobs its ref holds or was sent: a sibling ref's blobs stay out of its reach. A grant made again
+	// moves to the end, past any commit already under way.
+	const grantBlob = (refName: string, sha256: string): boolean =>
+		sql.transaction(() => {
+			const granted =
+				sqlOne(
+					sql,
+					"SELECT 1 AS granted FROM blob_grants WHERE ref_name = ? AND sha256 = ?",
+					refName,
+					sha256,
+				) !== undefined
+			sql.exec("DELETE FROM blob_grants WHERE ref_name = ? AND sha256 = ?", refName, sha256)
+			sql.exec("INSERT INTO blob_grants (ref_name, sha256) VALUES (?, ?)", refName, sha256)
+			return granted
+		})
+
+	const lastGrantId = (): number =>
+		rowNumber(
+			sqlOne(sql, "SELECT COALESCE(MAX(grant_id), 0) AS grant_id FROM blob_grants") ?? {
+				grant_id: 0,
+			},
+			"grant_id",
+		)
+
+	const grantedSize = (refName: string, sha256: string): number | undefined => {
+		const row = sqlOne(
+			sql,
+			"SELECT i.size FROM blob_grants g INNER JOIN blobs_index i ON i.sha256 = g.sha256 WHERE g.ref_name = ? AND g.sha256 = ?",
+			refName,
+			sha256,
+		)
+		return row === undefined ? undefined : rowNumber(row, "size")
+	}
+
+	/** Stores a blob sent by the writer of `refName` and grants it to that ref. */
+	const uploadBlob = (
+		refName: string,
+		sha256: string,
+		size: number,
+		body: Uint8Array | ReadableStream<Uint8Array>,
+	) =>
 		withSharedLock(async () => {
-			assertSha256(sha256)
-			if (!Number.isSafeInteger(size) || size < 0 || size > MAX_BLOB_BYTES) {
-				await body.cancel().catch(() => undefined)
-				throw new Error(`Blob size ${size} is outside 0 to ${MAX_BLOB_BYTES} bytes`)
-			}
-			if (size <= MAX_CACHED_BLOB_BYTES) {
-				return putBlobUnlocked(await readAll(body, size), sha256)
-			}
-			const existing = sqlOne(sql, "SELECT 1 AS present FROM blobs_index WHERE sha256 = ?", sha256)
-			const lineage = getLineage()
-			await r2.putStream(
-				lineageBlobKey(lineage.tenantId, lineage.lineageId, sha256),
-				body,
-				size,
-				sha256,
-			)
-			sql.exec(
-				"INSERT INTO blobs_index (sha256, size, r2_synced, created_at) VALUES (?, ?, 1, ?) ON CONFLICT(sha256) DO UPDATE SET r2_synced = 1",
-				sha256,
-				size,
-				now(),
-			)
-			return { sha256, size, deduplicated: existing !== undefined, queuedOutbox: false }
+			const stored = ArrayBuffer.isView(body)
+				? await putBlobUnlocked(body, sha256)
+				: await putBlobStreamUnlocked(sha256, size, body)
+			return { ...stored, alreadyGranted: grantBlob(refName, stored.sha256) }
 		})
 
 	const getBlob = async (
@@ -785,10 +888,25 @@ export const makeRepoStore = (
 	// --- Trees, Commits & Single-Writer CAS Ref Leases ---
 	// A tree is a root row listing its chunks, each a row of entries in path order. Chunks are
 	// stored under the hash of their entries, so trees that share entries share their chunks.
-	const putTree = async (
-		chunks: ReadonlyArray<ChunkRef>,
-		fresh: ReadonlyArray<ChunkRef & { readonly json: string }>,
-	): Promise<string> => {
+	// A chunk is stored before the root that lists it. One no root lists yet is safe from garbage
+	// collection while the shared lock is held, and is collected later if no root comes to list it.
+	const storeChunks = async (cuts: ReadonlyArray<CutChunk>): Promise<ReadonlyArray<ChunkRef>> => {
+		const stored: Array<ChunkRef> = []
+		for (const cut of cuts) {
+			const chunk = await hashChunk(cut)
+			sql.exec(
+				"INSERT INTO tree_chunks (chunk_id, entries_json, entry_count, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(chunk_id) DO NOTHING",
+				chunk.id,
+				chunk.json,
+				chunk.count,
+				now(),
+			)
+			stored.push({ id: chunk.id, first: chunk.first, count: chunk.count })
+		}
+		return stored
+	}
+
+	const storeRoot = async (chunks: ReadonlyArray<ChunkRef>): Promise<string> => {
 		const root = rootJson(chunks)
 		const rootBytes = textEncoder.encode(root).byteLength
 		const fileCount = chunks.reduce((sum, chunk) => sum + chunk.count, 0)
@@ -796,25 +914,13 @@ export const makeRepoStore = (
 			throw new RepoTreeTooLarge(fileCount, rootBytes, maxTreeRootBytes)
 		}
 		const treeId = await sha256BytesHex(textEncoder.encode(`tree\0${root}`))
-		const ts = now()
-		sql.transaction(() => {
-			for (const chunk of fresh) {
-				sql.exec(
-					"INSERT INTO tree_chunks (chunk_id, entries_json, entry_count, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(chunk_id) DO NOTHING",
-					chunk.id,
-					chunk.json,
-					chunk.count,
-					ts,
-				)
-			}
-			sql.exec(
-				"INSERT INTO trees (tree_id, chunks_json, file_count, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(tree_id) DO NOTHING",
-				treeId,
-				root,
-				fileCount,
-				ts,
-			)
-		})
+		sql.exec(
+			"INSERT INTO trees (tree_id, chunks_json, file_count, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(tree_id) DO NOTHING",
+			treeId,
+			root,
+			fileCount,
+			now(),
+		)
 		return treeId
 	}
 
@@ -835,11 +941,7 @@ export const makeRepoStore = (
 				throw new Error(`Duplicate path in tree: ${normalized[i]?.path}`)
 			}
 		}
-		const fresh: Array<ChunkRef & { readonly json: string }> = []
-		for (const cut of cutChunks(normalized)) {
-			fresh.push(await hashChunk(cut))
-		}
-		return putTree(fresh, fresh)
+		return storeRoot(await storeChunks(cutChunks(normalized)))
 	}
 
 	const createTree = (entries: ReadonlyArray<TreeEntry>): Promise<string> =>
@@ -886,6 +988,93 @@ export const makeRepoStore = (
 		return chunk === undefined
 			? undefined
 			: parseChunk(chunkJson(chunk.id)).find((entry) => entry.path === path)
+	}
+
+	/**
+	 * Stores the tree of `base` with `changes` applied, given in strictly ascending path order: an
+	 * entry puts a path, null deletes it. Reads and stores only the chunks the changes reach, so the
+	 * same entries make the same tree however they arrive. `touched` sees each path's entry before
+	 * and after.
+	 */
+	const applyChangesToTree = async (
+		base: ReadonlyArray<ChunkRef>,
+		changes: AsyncIterable<TreeChange>,
+		touched: (before: TreeEntry | undefined, after: TreeEntry | null) => void,
+	): Promise<string> => {
+		const chunker = makeChunker()
+		const listed: Array<ChunkRef> = []
+		const cut = async (finish: boolean) => {
+			listed.push(...(await storeChunks(chunker.take(finish))))
+		}
+		const iterator = changes[Symbol.asyncIterator]()
+		let previous: string | null = null
+		const nextChange = async (): Promise<TreeChange | null> => {
+			const step = await iterator.next()
+			if (step.done === true) {
+				return null
+			}
+			const path = normalizeTreePath(step.value.path)
+			if (path !== step.value.path) {
+				throw new Error(`Change path ${JSON.stringify(step.value.path)} is not normalized`)
+			}
+			if (previous !== null && comparePaths(previous, path) >= 0) {
+				throw new Error(`Changes are not in strictly ascending path order at ${path}`)
+			}
+			previous = path
+			return step.value
+		}
+		let change = await nextChange()
+		for (let index = 0; index < base.length; index += 1) {
+			const chunk = base[index]
+			if (chunk === undefined) {
+				break
+			}
+			const end = base[index + 1]?.first
+			const reaches = (next: TreeChange | null): next is TreeChange =>
+				next !== null && (end === undefined || comparePaths(next.path, end) < 0)
+			if (!reaches(change) && !chunker.pending()) {
+				listed.push(chunk)
+				continue
+			}
+			const entries = parseChunk(chunkJson(chunk.id)).toSorted((a, b) =>
+				comparePaths(a.path, b.path),
+			)
+			let at = 0
+			const passEntriesBefore = (path: string | null) => {
+				for (let entry = entries[at]; entry !== undefined; entry = entries[at]) {
+					if (path !== null && comparePaths(entry.path, path) >= 0) {
+						return
+					}
+					chunker.push(entry)
+					at += 1
+				}
+			}
+			while (reaches(change)) {
+				const target: TreeChange = change
+				passEntriesBefore(target.path)
+				const replaced = entries[at]?.path === target.path ? entries[at] : undefined
+				if (replaced !== undefined) {
+					at += 1
+				}
+				touched(replaced, target.entry)
+				if (target.entry !== null) {
+					chunker.push(target.entry)
+				}
+				change = await nextChange()
+			}
+			passEntriesBefore(null)
+			await cut(false)
+		}
+		while (change !== null) {
+			touched(undefined, change.entry)
+			if (change.entry !== null) {
+				chunker.push(change.entry)
+			}
+			await cut(false)
+			change = await nextChange()
+		}
+		await cut(true)
+		return storeRoot(listed)
 	}
 
 	// A blob can be restored when its bytes are in SQLite or its upload to R2 has completed.
@@ -981,16 +1170,21 @@ export const makeRepoStore = (
 		return { ok: true, epoch: nextEpoch, expiresAt }
 	}
 
-	const commitRefUnlocked = async (input: {
-		readonly refName: string
-		readonly treeId: string
-		readonly author: string
-		readonly message: string
-		readonly metadata?: unknown
-		readonly expectedParentId?: string | null
-		readonly leaseEpoch?: number
-		readonly orphan?: boolean
-	}): Promise<{ readonly commit: CommitRecord; readonly durationMs: number }> => {
+	// `blobsChecked` is for a caller that checked every blob the tree adds to its ref's head while
+	// holding the shared lock, so that checking the whole tree again is not needed.
+	const commitRefUnlocked = async (
+		input: {
+			readonly refName: string
+			readonly treeId: string
+			readonly author: string
+			readonly message: string
+			readonly metadata?: unknown
+			readonly expectedParentId?: string | null
+			readonly leaseEpoch?: number
+			readonly orphan?: boolean
+		},
+		blobsChecked = false,
+	): Promise<{ readonly commit: CommitRecord; readonly durationMs: number }> => {
 		const startedAt = now()
 		if (!treeExists(input.treeId)) {
 			throw new Error(`Unknown tree ${input.treeId}`)
@@ -1017,8 +1211,7 @@ export const makeRepoStore = (
 					| { readonly committed: true }
 					| { readonly committed: false; readonly latestHead: string | null } => {
 					// Re-verify tree existence, lease epoch, and parent atomically across the sha256 await.
-					const entries = getTree(input.treeId)
-					if (entries === null) {
+					if (!treeExists(input.treeId)) {
 						throw new Error(`Unknown tree ${input.treeId}`)
 					}
 					const latestHead = verifyCommitPreconditions(input, getRef(input.refName))
@@ -1026,7 +1219,7 @@ export const makeRepoStore = (
 						return { committed: false, latestHead }
 					}
 					// Checked in the transaction that moves the ref, so no eviction or GC can run between.
-					const missing = missingBlobsOfTree(entries)
+					const missing = blobsChecked ? [] : missingBlobsOfTree(getTree(input.treeId) ?? [])
 					if (missing.length > 0) {
 						throw new RepoCommitMissingBlobs(input.treeId, missing)
 					}
@@ -1078,6 +1271,100 @@ export const makeRepoStore = (
 		readonly orphan?: boolean
 	}) => withSharedLock(() => commitRefUnlocked(input))
 
+	/**
+	 * Commits `changes` on `refName` to the tree of its head, which must be `parentCommitId`. With
+	 * `replace` the changes list the whole tree instead, and a null `parentCommitId` commits over
+	 * whatever the head is. Every entry put names a blob stored at its size that the head's tree
+	 * holds or that was sent for the ref.
+	 */
+	const commitChanges = (input: {
+		readonly refName: string
+		readonly author: string
+		readonly message: string
+		readonly parentCommitId: string | null
+		readonly replace: boolean
+		readonly changes: AsyncIterable<TreeChange>
+	}) =>
+		withSharedLock(async () => {
+			const expected =
+				input.replace && input.parentCommitId === null
+					? {}
+					: { expectedParentId: input.parentCommitId }
+			const head = verifyCommitPreconditions(
+				{ refName: input.refName, ...expected },
+				getRef(input.refName),
+			)
+			const headCommit = head === null ? null : getCommit(head)
+			if (head !== null && headCommit === null) {
+				throw new Error(`Unknown commit ${head}`)
+			}
+			const headTree = headCommit?.treeId ?? null
+			const base = input.replace || headTree === null ? [] : (treeChunks(headTree) ?? [])
+			const grantsBefore = lastGrantId()
+			let headBlobs: TreeBlobs | undefined
+			const blobsOfHead = (): TreeBlobs =>
+				(headBlobs ??= headTree === null ? new Map() : blobsOfTree(headTree))
+			const checked = async function* (): AsyncGenerator<TreeChange> {
+				for await (const change of input.changes) {
+					const entry = change.entry
+					if (entry !== null) {
+						assertSha256(entry.sha256)
+						const size =
+							grantedSize(input.refName, entry.sha256) ?? blobsOfHead().get(entry.sha256)?.size
+						if (size === undefined) {
+							throw new RepoBlobOutOfScope({ path: entry.path, sha256: entry.sha256 })
+						}
+						if (size !== entry.size) {
+							throw new Error(
+								`${entry.path} names blob ${entry.sha256} at ${entry.size} bytes, but it is ${size} bytes`,
+							)
+						}
+					}
+					yield change
+				}
+			}
+			const removed: Array<TreeEntry> = []
+			const added: Array<TreeEntry> = []
+			const treeId = await applyChangesToTree(base, checked(), (before, after) => {
+				if (input.replace) {
+					return
+				}
+				if (before !== undefined) {
+					removed.push(before)
+				}
+				if (after !== null) {
+					added.push(after)
+				}
+			})
+			const made = await commitRefUnlocked(
+				{
+					refName: input.refName,
+					treeId,
+					author: input.author,
+					message: input.message,
+					...expected,
+				},
+				true,
+			)
+			sql.exec(
+				"DELETE FROM blob_grants WHERE ref_name = ? AND grant_id <= ?",
+				input.refName,
+				grantsBefore,
+			)
+			const carried = headTree === null ? undefined : treeBlobs.get(headTree)
+			if (!input.replace && carried !== undefined && made.commit.parentId === head) {
+				treeBlobs.delete(headTree ?? "")
+				for (const entry of removed) {
+					countBlob(carried, entry, -1)
+				}
+				for (const entry of added) {
+					countBlob(carried, entry, 1)
+				}
+				cacheTreeBlobs(treeId, carried)
+			}
+			return made
+		})
+
 	const forkRef = (input: {
 		readonly sourceCommitId: string
 		readonly newRefName: string
@@ -1108,6 +1395,7 @@ export const makeRepoStore = (
 		if (existed) {
 			sql.exec("DELETE FROM refs WHERE ref_name = ?", refName)
 		}
+		sql.exec("DELETE FROM blob_grants WHERE ref_name = ?", refName)
 		return existed
 	}
 
@@ -1142,24 +1430,46 @@ export const makeRepoStore = (
 		return getTree(commit.treeId) ?? []
 	}
 
-	// The blobs of the tree a ref was last asked about, so that reading every file of a ref costs
-	// one tree read. A tree never changes under its id.
-	let refBlobs: { readonly treeId: string; readonly sizes: ReadonlyMap<string, number> } | null =
-		null
+	// The blobs of the trees last asked about, so that reading every file of a ref costs one read of
+	// its tree. A commit made from a cached tree carries its changes over to the new tree, so a ref's
+	// head stays cached as it moves. A tree never changes under its id.
+	const treeBlobs = new Map<string, TreeBlobs>()
 
-	const blobSizesOfRef = (refName: string): ReadonlyMap<string, number> => {
-		const ref = getRef(refName)
-		const commit = ref === null || ref.commitId === "" ? null : getCommit(ref.commitId)
-		if (commit === null) {
-			return new Map()
+	const cacheTreeBlobs = (treeId: string, blobs: TreeBlobs): TreeBlobs => {
+		treeBlobs.delete(treeId)
+		treeBlobs.set(treeId, blobs)
+		let held = 0
+		for (const cached of treeBlobs.values()) {
+			held += cached.size
 		}
-		if (refBlobs?.treeId !== commit.treeId) {
-			refBlobs = {
-				treeId: commit.treeId,
-				sizes: new Map((getTree(commit.treeId) ?? []).map((entry) => [entry.sha256, entry.size])),
+		for (const [oldest, cached] of treeBlobs) {
+			if (held <= MAX_CACHED_TREE_BLOBS || oldest === treeId) {
+				break
+			}
+			treeBlobs.delete(oldest)
+			held -= cached.size
+		}
+		return blobs
+	}
+
+	const blobsOfTree = (treeId: string): TreeBlobs => {
+		const cached = treeBlobs.get(treeId)
+		if (cached !== undefined) {
+			return cacheTreeBlobs(treeId, cached)
+		}
+		const blobs: TreeBlobs = new Map()
+		for (const chunk of treeChunks(treeId) ?? []) {
+			for (const entry of parseChunk(chunkJson(chunk.id))) {
+				countBlob(blobs, entry, 1)
 			}
 		}
-		return refBlobs.sizes
+		return cacheTreeBlobs(treeId, blobs)
+	}
+
+	const headTreeOf = (refName: string): string | null => {
+		const ref = getRef(refName)
+		const commit = ref === null || ref.commitId === "" ? null : getCommit(ref.commitId)
+		return commit?.treeId ?? null
 	}
 
 	/**
@@ -1168,7 +1478,8 @@ export const makeRepoStore = (
 	 */
 	const getRefBlob = async (refName: string, sha256: string): Promise<RefBlob | null> => {
 		assertSha256(sha256)
-		const size = blobSizesOfRef(refName).get(sha256)
+		const treeId = headTreeOf(refName)
+		const size = treeId === null ? undefined : blobsOfTree(treeId).get(sha256)?.size
 		if (size === undefined) {
 			return null
 		}
@@ -1185,6 +1496,16 @@ export const makeRepoStore = (
 		}
 		const blob = await getBlob(sha256)
 		return blob === null ? null : { size, bytes: blob.bytes }
+	}
+
+	/** Of `shas`, those a commit of `refName` may not name until they are sent for it. */
+	const unsentBlobs = (refName: string, shas: ReadonlyArray<string>): ReadonlyArray<string> => {
+		for (const sha of shas) {
+			assertSha256(sha)
+		}
+		const treeId = headTreeOf(refName)
+		const held = treeId === null ? undefined : blobsOfTree(treeId)
+		return shas.filter((sha) => held?.has(sha) !== true && grantedSize(refName, sha) === undefined)
 	}
 
 	const readFileAtRef = async (
@@ -1426,6 +1747,9 @@ export const makeRepoStore = (
 				cursor = commit.parentId
 			}
 		}
+		for (const row of sqlAll(sql, "SELECT sha256 FROM blob_grants")) {
+			liveBlobs.add(rowString(row, "sha256"))
+		}
 
 		const deadBlobs = sqlAll(sql, "SELECT sha256 FROM blobs_index")
 			.map((row) => rowString(row, "sha256"))
@@ -1506,7 +1830,8 @@ export const makeRepoStore = (
 		sqliteCacheBytes,
 		pruneBlobCache,
 		putBlob,
-		putBlobStream,
+		uploadBlob,
+		unsentBlobs,
 		getBlob,
 		getRefBlob,
 		hasBlobs,
@@ -1520,6 +1845,7 @@ export const makeRepoStore = (
 		listRefs,
 		acquireRefLease,
 		commitRef,
+		commitChanges,
 		forkRef,
 		deleteRef,
 		listCommitHistory,

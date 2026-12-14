@@ -239,17 +239,35 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 
 		case r.Method == http.MethodPost && r.URL.Path == "/repo/commits":
-			var req struct {
-				Ref     string             `json:"ref"`
-				Entries []syncer.TreeEntry `json:"entries"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&req)
+			ref := r.URL.Query().Get("ref")
 			repoMu.Lock()
-			repoRefs[req.Ref] = syncer.TreeManifest{
-				Ref:      req.Ref,
+			tree := map[string]syncer.TreeEntry{}
+			if r.URL.Query().Get("replace") != "true" {
+				for _, entry := range repoRefs[ref].Entries {
+					tree[entry.Path] = entry
+				}
+			}
+			for decoder := json.NewDecoder(r.Body); decoder.More(); {
+				var change struct {
+					syncer.TreeEntry
+					Deleted bool `json:"deleted"`
+				}
+				_ = decoder.Decode(&change)
+				if change.Deleted {
+					delete(tree, change.Path)
+				} else {
+					tree[change.Path] = change.TreeEntry
+				}
+			}
+			entries := make([]syncer.TreeEntry, 0, len(tree))
+			for _, entry := range tree {
+				entries = append(entries, entry)
+			}
+			repoRefs[ref] = syncer.TreeManifest{
+				Ref:      ref,
 				CommitID: "c_second",
 				TreeID:   "t_second",
-				Entries:  req.Entries,
+				Entries:  entries,
 			}
 			repoMu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
@@ -257,7 +275,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]string{
 				"commit_id": "c_second",
 				"tree_id":   "t_second",
-				"ref":       req.Ref,
+				"ref":       ref,
 			})
 
 		case r.Method == http.MethodGet && (r.URL.Path == "/dep-cache/session" || r.URL.Path == "/dep-cache/seed"):
