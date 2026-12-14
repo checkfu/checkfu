@@ -268,4 +268,11 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS budget_alerts_by_request ON budget_alerts (request_id)",
 		],
 	},
+	{
+		version: 20,
+		name: "workspace_budgets_active_since",
+		statements: [
+			"ALTER TABLE workspace_budgets ADD COLUMN active_since INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]

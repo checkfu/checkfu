@@ -1158,8 +1158,9 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			sql.exec(
 				`INSERT INTO workspace_budgets (
 					id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-					soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
-				) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0)`,
+					soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
+					active_since
+				) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?)`,
 				input.id,
 				input.workspace_id,
 				input.name,
@@ -1172,6 +1173,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				input.action,
 				input.period_key,
 				periodOrder,
+				ts,
 				ts,
 				ts,
 			)
@@ -1285,7 +1287,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			}
 			const ts = nowMs ?? now()
 			sql.exec(
-				"UPDATE workspace_budgets SET status = 'active', updated_at = ? WHERE id = ?",
+				"UPDATE workspace_budgets SET status = 'active', updated_at = ?, active_since = ? WHERE id = ?",
+				ts,
 				ts,
 				id,
 			)
@@ -1411,7 +1414,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const rows = sqlAll(
 				sql,
 				`SELECT id, workspace_id, status, name, scope_kind, scope_resource_id, metric, window_kind,
-				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at
+				        soft_limit, hard_limit, action, period_key, period_order, spent_units, created_at, updated_at, archived_at,
+				        active_since
 				 FROM workspace_budgets
 				 WHERE workspace_id = ? AND status = 'active' ${APPLIES_TO_SCOPE}
 				 ORDER BY created_at ASC, id ASC LIMIT ?`,
@@ -1427,7 +1431,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				const currentPeriod = computeBudgetPeriodKey(budget.window_kind, ts)
 				let currentPeriodKey = budget.period_key
 				let currentSpentUnits = budget.spent_units
-				if (input.record_spend) {
+				// A request settled before the budget was created or last resumed is not its spend.
+				if (input.record_spend && rowNumber(row, "active_since") <= ts) {
 					const delta = budget.metric === "total_tokens" ? input.total_tokens : input.cost_micro_usd
 					if (delta > 0) {
 						const already = sqlOne(
