@@ -41,6 +41,10 @@ The saved key is `CHECKFU_API_KEY` in the stage's private `.env`, under `deploy/
 
 The old key stops working as soon as the new one is deployed. Every client, script, and MCP connection that holds it is refused until you give it the new key, and every dashboard sign-in ends, because dashboard sessions are signed with the key.
 
+Ending the dashboard sign-ins is intended. A dashboard session exists because someone presented the root key, and it carries the root key's full access for up to seven days. If a rotated key left those sessions alive, anyone who signed in with a leaked key would keep that access after you replaced it. Rotating the root key is therefore also how you sign every browser out at once. A connection being authorized in the dashboard at that moment has to be started again.
+
+To keep a rotation from interrupting your apps, give each one a [named API key](/concepts/api-keys). Named keys and Session tokens do not depend on the root key and keep working when it changes, so only the dashboard and the holders of the root key itself notice the rotation.
+
 ## Vault encryption keys
 
 Vault secrets, OAuth grants, model provider credentials, and workspace repository tokens are encrypted at rest with AES-256-GCM using the stage's `VaultEncryptionSecret`, which `checkfu deploy` generates and persists automatically.
@@ -98,9 +102,27 @@ While paused, these return `409` with the code [`workspace_paused`](/reference/e
 
 An incoming delivery that would start an Automation run gets `409` with the error `workspace_paused`, and a channel message to a Session is dropped. A turn that tries to start the Session's Linux machine gets a `workspace_paused` tool error.
 
-Pausing does not stop work that is already running. A turn in progress finishes, and a run in progress continues until its next step that needs a new Session turn, which fails with `workspace_paused`. Interrupt a Session or cancel a run to stop it sooner. Reads, archives, deletes, cancels, interrupts, answers to tool calls a turn is waiting on, and configuration changes keep working.
+Pausing does not stop work that is already running. A turn in progress finishes, and a run in progress continues until its next step that needs a new Session turn, which fails with `workspace_paused`. Reads, archives, deletes, cancels, interrupts, answers to tool calls a turn is waiting on, and configuration changes keep working.
+
+To stop what is already running as well, add `"stop_running_work": true` to the same request:
+
+```sh
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"admission": {"new_work": "paused", "reason": "incident", "stop_running_work": true}}'
+# {"id": "ws_123", "admission": {"new_work": "paused", "stop": {"status": "in_progress", "requested_at": "...", "completed_at": null}, ...}, ...}
+```
+
+Checkfu then interrupts every running turn and cancels every queued, running, or waiting Automation run in the workspace. The stop continues after the response and survives a restart. Read the workspace to follow it: `admission.stop.status` is `in_progress` until every turn and run has been reached, then `completed`. The first pass starts five seconds after the pause, so a turn that began just before it is included. `admission.stop` clears when you allow new work again. `stop_running_work` is refused with `"new_work": "allowed"`.
 
 Nothing is queued while paused. After the workspace resumes, send the refused request again.
+
+## Delete a workspace
+
+`DELETE /v1/workspaces/{workspace_id}` removes a workspace other than the default one for good. It deletes the workspace's Sessions with their workspace files, deletes its vaults and erases their secrets, cancels its unsettled Automation runs, and removes its usage and audit records. From the moment the delete is accepted, requests made in the workspace are refused.
+
+The purge continues after the response and survives a restart. Until it is done, reading the workspace returns `"status": "erasing"`; after that it returns `404`. Sending the delete again is safe. The deletion is recorded in the default workspace's audit log as `workspace.deleted`.
 
 ## Workspace limits
 
