@@ -432,7 +432,9 @@ describe("checkfu channels add", () => {
 				expect(result.exitCode).toBe(1)
 				expectNoSecrets(result)
 				expect(result.stderr).toContain("Telegram did not accept the token (HTTP 401).")
-				expect(result.stderr).toContain("Copy it again from Telegram and run the command again.")
+				expect(result.stderr).toContain(
+					"The token was not stored. Copy it again from Telegram and run the command again.",
+				)
 				expect(fake.calls("POST", /^\/v1\/inbound_channels$/u)).toEqual([])
 			}),
 		),

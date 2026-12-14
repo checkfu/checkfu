@@ -30,7 +30,7 @@ import {
 } from "../TerminalOutput.ts"
 
 /** The vault the command keeps channel bot tokens in when --vault is not given. */
-export const CHANNEL_VAULT_NAME = "Channel credentials"
+const CHANNEL_VAULT_NAME = "Channel credentials"
 const DEFAULT_WAIT_SECONDS = 300
 const POLL_INTERVAL_MS = 2000
 const MAX_LIST_PAGES = 20
@@ -383,6 +383,12 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 			Option.isNone(root.transform) &&
 			(root.format === "pretty" || (root.format === "auto" && (yield* stdio.stdoutIsTerminal)))
 		const interactive = yield* isInteractive
+		const waitSeconds = input.wait
+			? Option.getOrElse(input.timeout, () => DEFAULT_WAIT_SECONDS)
+			: undefined
+		if (waitSeconds !== undefined && waitSeconds <= 0) {
+			return yield* usageError("--timeout must be a positive number of seconds.")
+		}
 		const client = yield* getClient
 
 		const available = yield* catalogChannels(client)
@@ -536,7 +542,7 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 					Effect.mapError((error) =>
 						nextStep(
 							formatClientError(error),
-							`${name} did not accept the token. Copy it again from ${name} and run the command again. Nothing was created.`,
+							`The token was not stored. Copy it again from ${name} and run the command again.`,
 						),
 					),
 				)
@@ -574,18 +580,12 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 			{ discard: true },
 		)
 
-		let conversation = Option.none<ChannelConversation>()
-		let waited = false
-		if (input.wait) {
-			const seconds = Option.getOrElse(input.timeout, () => DEFAULT_WAIT_SECONDS)
-			if (seconds <= 0) {
-				return yield* usageError("--timeout must be a positive number of seconds.")
-			}
-			waited = true
-			conversation = yield* waitForConversation(client, channel, seconds)
-		}
+		const conversation =
+			waitSeconds === undefined
+				? Option.none<ChannelConversation>()
+				: yield* waitForConversation(client, channel, waitSeconds)
 		if (Option.isSome(conversation)) {
-			const line = `First message arrived. Session: ${conversation.value.session_id}`
+			const line = `${created ? "First message arrived" : "The channel has a conversation"}. Session: ${conversation.value.session_id}`
 			yield* human ? writeStdoutLine(escapeTerminalControlCharacters(line)) : writeStderrLine(line)
 		}
 		if (!human) {
@@ -599,7 +599,7 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 				}),
 			})
 		}
-		if (waited && Option.isNone(conversation)) {
+		if (waitSeconds !== undefined && Option.isNone(conversation)) {
 			return yield* actionRequired(
 				`No message reached ${name} channel ${channel.id} in time. Do any steps listed above, message the bot, then run \`${COMMAND} channels add ${summary.id} --agent ${agent.id}\` to wait again.`,
 			)
