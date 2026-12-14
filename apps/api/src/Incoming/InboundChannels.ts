@@ -354,6 +354,8 @@ interface ReplyJob {
 	readonly part?: number
 	/** How many times the vendor has put that part off. */
 	readonly attempts?: number
+	/** The tool calls whose wait for approval the conversation was already told about. */
+	readonly asked?: ReadonlyArray<string>
 }
 
 const BINDING = "binding"
@@ -395,6 +397,10 @@ const REPLY_FAILURES = {
 	credential: "credential_unavailable",
 } as const satisfies Record<Exclude<ChannelSendOutcome["status"], "sent">, DeliveryFailure>
 const MAX_REPLY_PARTS = 10
+const REFUSAL_REPLY = "I can't help with that request."
+const MAX_ASKED = 64
+const approvalNotice = (tools: ReadonlyArray<string>) =>
+	`I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it.`
 const MAX_REPLY_ATTEMPTS = 5
 const REPLY_BACKOFF_MS = 2000
 const MAX_REPLY_BACKOFF_MS = 60_000
@@ -685,10 +691,14 @@ const channelObject = Effect.gen(function* () {
 			const stub = sessionClient.forSession(sessionId)
 			let afterSeq = 0
 			let pendingReply: string | undefined
+			let waiting = false
 			for (;;) {
 				const page = yield* stub.listEvents({ afterSeq, limit: 200 })
 				for (const event of page.data) {
-					if (event.turn === targetTurn && event.type === "agent.message") {
+					if (event.turn !== targetTurn) {
+						continue
+					}
+					if (event.type === "agent.message") {
 						const decoded = decodeAgentMessagePayload(event.payloadJson)
 						if (Option.isSome(decoded)) {
 							pendingReply = truncateText(
@@ -696,25 +706,32 @@ const channelObject = Effect.gen(function* () {
 								MAX_MESSAGE_TEXT_LENGTH,
 							)
 						}
-					} else if (event.turn === targetTurn && event.type === "session.status_idle") {
+					} else if (event.type === "session.status_running") {
+						waiting = false
+					} else if (event.type === "session.status_idle") {
 						const decoded = decodeSessionStatusIdlePayload(event.payloadJson)
 						const stopType = Option.isSome(decoded) ? decoded.value.stop_reason?.type : undefined
-						if (
-							stopType !== "requires_action" &&
-							stopType !== "refusal" &&
-							pendingReply !== undefined
-						) {
-							return pendingReply
+						if (stopType === "refusal") {
+							return { type: "reply", text: REFUSAL_REPLY } as const
+						}
+						waiting = stopType === "requires_action"
+						if (!waiting && pendingReply !== undefined) {
+							return { type: "reply", text: pendingReply } as const
 						}
 						pendingReply = undefined
 					}
 				}
 				if (!page.hasMore || page.nextAfterSeq === null) {
-					return undefined
+					return waiting ? ({ type: "requires_action" } as const) : undefined
 				}
 				afterSeq = page.nextAfterSeq
 			}
 		})
+
+	const pendingApprovals = (sessionId: SessionId, turn: number) =>
+		Effect.map(sessionClient.forSession(sessionId).listPendingToolConfirmations(turn), (pending) =>
+			pending.filter(({ kind }) => kind === "confirmation"),
+		)
 
 	const readSessionMessageState = (sessionId: SessionId, currentTurn: number, commandId: string) =>
 		Effect.gen(function* () {
@@ -751,6 +768,7 @@ const channelObject = Effect.gen(function* () {
 		tenants,
 		sessionRunner,
 		readPublishedTurnReply,
+		pendingApprovals,
 		readSessionMessageState,
 		inputs,
 		vault,
@@ -769,6 +787,7 @@ const channelObject = Effect.gen(function* () {
 				tenants,
 				sessionRunner,
 				readPublishedTurnReply,
+				pendingApprovals,
 				readSessionMessageState,
 				inputs,
 				vault,
@@ -1290,6 +1309,25 @@ const channelObject = Effect.gen(function* () {
 				return yield* vault.post(owned, discordMessageRequest(address.space, text), key)
 			})
 
+			const sendPart = (
+				owned: Binding,
+				route: NonNullable<ReturnType<typeof replyRoute>>,
+				job: ReplyJob,
+				text: string,
+				callId: string,
+				scope: ReadonlyArray<unknown>,
+				// The interaction token edits one message, so only that message may use it.
+				edits: boolean,
+			) =>
+				owned.channel.type === "discord"
+					? replyDiscord(owned, job.address, text, callId, edits ? job.receivedAt : undefined)
+					: deliverText(owned, route, job.thread, job.address, text, callId, [
+							owned.channel.id,
+							job.session,
+							job.turn,
+							...scope,
+						])
+
 			const runReply = Effect.fnUntraced(function* (key: string) {
 				const job = yield* storage.get<ReplyJob>(key)
 				if (job === undefined || job.state !== "pending") {
@@ -1325,7 +1363,33 @@ const channelObject = Effect.gen(function* () {
 					yield* reschedule(reply, key, key)
 					return
 				}
-				const text = yield* readPublishedTurnReply(job.session, job.turn)
+				const turn = yield* readPublishedTurnReply(job.session, job.turn)
+				if (turn?.type === "requires_action") {
+					const asked = job.asked ?? []
+					const fresh = (yield* pendingApprovals(job.session, job.turn)).filter(
+						({ tool_use_id }) => !asked.includes(tool_use_id),
+					)
+					const [first] = fresh
+					if (first !== undefined) {
+						// Recorded before the POST, so a lost receipt never repeats the notice.
+						yield* storage.put(key, {
+							...job,
+							asked: [...asked, ...fresh.map(({ tool_use_id }) => tool_use_id)].slice(-MAX_ASKED),
+						} satisfies ReplyJob)
+						yield* sendPart(
+							owned,
+							route,
+							job,
+							approvalNotice(fresh.map(({ tool_name }) => tool_name)),
+							`${key}:approval:${first.tool_use_id}`,
+							["approval", first.tool_use_id],
+							true,
+						)
+					}
+					yield* reschedule(reply, key, key)
+					return
+				}
+				const text = turn?.text
 				if (text === undefined) {
 					// Polled every two seconds; an indication every other poll keeps it showing.
 					const polls = (yield* reply.getStatus(key))?.progress ?? 0
@@ -1356,21 +1420,7 @@ const channelObject = Effect.gen(function* () {
 					yield* storage.put(key, { ...job, part, attempts, state: "sending" } satisfies ReplyJob)
 					const piece = parts[part] ?? ""
 					const callId = `${key}:${part}:${attempts}`
-					const outcome =
-						owned.channel.type === "discord"
-							? yield* replyDiscord(
-									owned,
-									job.address,
-									piece,
-									callId,
-									part === 0 ? job.receivedAt : undefined,
-								)
-							: yield* deliverText(owned, route, job.thread, job.address, piece, callId, [
-									owned.channel.id,
-									job.session,
-									job.turn,
-									part,
-								])
+					const outcome = yield* sendPart(owned, route, job, piece, callId, [part], part === 0)
 					if (outcome.status === "sent") {
 						attempts = 0
 						continue
