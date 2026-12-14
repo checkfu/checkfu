@@ -1,12 +1,13 @@
 import { serve } from "@emulators/core"
 import { once } from "node:events"
+import { setTimeout as delay } from "node:timers/promises"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
 it(
-	"gives each private conversation of a bot its own Session and reply, and admits only listed senders",
+	"gives each private conversation of a bot its own Session and reply, shows typing while a turn runs, and admits only listed senders",
 	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 180_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		// Telegram documents the bot check and the reply as methods under the same bot token.
@@ -19,6 +20,7 @@ it(
 		const callbackSecret = "fixture-private-workerd-callback"
 		const calls: Array<URL> = []
 		const replies: Array<Record<string, string>> = []
+		const typing: Array<Record<string, string>> = []
 		const gateway = serve({
 			hostname: "127.0.0.1",
 			port: 0,
@@ -35,6 +37,10 @@ it(
 					replies.push(Object.fromEntries(new URLSearchParams(await request.text())))
 					return Response.json({ ok: true, result: { message_id: 100 } })
 				}
+				if (request.method === "POST" && url.pathname === botPrefix + "/sendChatAction") {
+					typing.push(Object.fromEntries(new URLSearchParams(await request.text())))
+					return Response.json({ ok: true, result: true })
+				}
 				return new Response(null, { status: 404 })
 			},
 		})
@@ -45,10 +51,12 @@ it(
 		if (address === null || typeof address === "string") {
 			throw new Error("The private conversation fixture did not bind a port.")
 		}
-		const model = await startFakeOpenAIResponsesServer((request) => ({
-			kind: "reply",
-			text: `Reply to ${request.lastUserText}`,
-		}))
+		const model = await startFakeOpenAIResponsesServer(async (request) => {
+			if (request.lastUserText.startsWith("Slow")) {
+				await delay(4000)
+			}
+			return { kind: "reply", text: `Reply to ${request.lastUserText}` }
+		})
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
 			worker = await startAlchemyDev(model.baseUrl, model.baseUrl, undefined, {
@@ -107,7 +115,8 @@ it(
 				senders: { type: "listed", ids: [String(chat)] },
 			})
 			const other = chat + 1
-			const post = (chatId: number, path = binding.path) =>
+			const slow = chat + 2
+			const post = (chatId: number, path = binding.path, text = `Message from ${chatId}`) =>
 				fetch(baseUrl + path, {
 					method: "POST",
 					headers: {
@@ -120,7 +129,7 @@ it(
 							message_id: 1,
 							chat: { id: chatId, type: "private" },
 							from: { id: chatId },
-							text: `Message from ${chatId}`,
+							text,
 						},
 					}),
 					signal,
@@ -129,6 +138,9 @@ it(
 			expect(await (await post(chat)).json()).toEqual({ status: "accepted" })
 			expect(await (await post(chat)).json()).toEqual({ status: "accepted" })
 			expect(await (await post(other)).json()).toEqual({ status: "accepted" })
+			expect(await (await post(slow, binding.path, "Slow question")).json()).toEqual({
+				status: "accepted",
+			})
 			await expect
 				.poll(
 					() =>
@@ -142,15 +154,22 @@ it(
 				.toEqual([
 					{ chat_id: String(chat), text: `Reply to Message from ${chat}` },
 					{ chat_id: String(other), text: `Reply to Message from ${other}` },
+					{ chat_id: String(slow), text: "Reply to Slow question" },
 				])
+			expect(typing).toContainEqual({ chat_id: String(slow), action: "typing" })
 			const conversations = await api.apiJson<{
 				readonly data: ReadonlyArray<{ readonly session_id: string }>
 			}>(`/v1/inbound_channels/${binding.id}/conversations`, { signal })
-			expect(new Set(conversations.body.data.map(({ session_id }) => session_id)).size).toBe(2)
-			expect(model.requests.map((request) => request.userTexts)).toHaveLength(2)
-			expect(calls.map((url) => url.pathname)).toEqual([
+			expect(new Set(conversations.body.data.map(({ session_id }) => session_id)).size).toBe(3)
+			expect(model.requests.map((request) => request.userTexts)).toHaveLength(3)
+			expect(
+				calls.flatMap(({ pathname }) =>
+					pathname === botPrefix + "/sendChatAction" ? [] : [pathname],
+				),
+			).toEqual([
 				botPrefix + "/getMe",
 				botPrefix + "/getMe",
+				botPrefix + "/sendMessage",
 				botPrefix + "/sendMessage",
 				botPrefix + "/sendMessage",
 			])

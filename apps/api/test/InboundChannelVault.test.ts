@@ -952,3 +952,42 @@ it.effect("checks a text message number and its reply address without naming a s
 		}
 	}),
 )
+
+it.effect("sends a typing indication only on a channel that defines one", () =>
+	Effect.gen(function* () {
+		const bound = {
+			workspaceId: "workspace-a",
+			credential: { vault_id: "vault-a", credential_id: "bot" },
+			authorization: "fixture-revision",
+		}
+		const captured: Array<string> = []
+		let accepted = true
+		const channel = makeInboundChannelVault({
+			sendRule: () => Effect.succeed(null),
+			hasCredential: () => Effect.succeed(true),
+			authorization: () => Effect.succeed(bound.authorization),
+			send: (_, request) =>
+				Effect.sync(() => {
+					captured.push(`${request.method} ${request.url} ${request.body}`)
+					return {
+						ok: true,
+						status: 200,
+						content_type: "application/json",
+						location: null,
+						body: JSON.stringify({ ok: accepted, result: accepted }),
+					} satisfies ApiAnswer
+				}),
+			file: () => Effect.die(new Error("Unexpected attachment in the typing fixture.")),
+		})
+		const address = { space: "654321", thread: null }
+		expect(yield* channel.typing(bound, "telegram", address, "typing")).toBe(true)
+		expect(captured.splice(0)).toEqual([
+			"POST https://api.telegram.org/sendChatAction chat_id=654321&action=typing",
+		])
+		accepted = false
+		expect(yield* channel.typing(bound, "telegram", address, "refused")).toBe(false)
+		expect(captured.splice(0)).toHaveLength(1)
+		expect(yield* channel.typing(bound, "slack", { space: "D1", thread: null }, "none")).toBe(false)
+		expect(captured).toEqual([])
+	}),
+)

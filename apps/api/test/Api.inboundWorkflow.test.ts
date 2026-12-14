@@ -156,6 +156,7 @@ it(
 									active: () => Effect.succeed(active ? "active" : "ended"),
 									file: () =>
 										Effect.die(new Error("Unexpected attachment in the private fixture.")),
+									typing: () => Effect.succeed(false),
 									reply: (scope, _, address) =>
 										Effect.sync(() => {
 											expect(scope.authorization).toBe("private-revision")
@@ -1518,6 +1519,7 @@ it(
 							checkPrivate: () => Effect.succeed(null),
 							active: () => Effect.sync(() => access),
 							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
+							typing: () => Effect.succeed(false),
 							reply: (scope, _source, address, text) =>
 								Effect.sync(() => {
 									expect(scope.authorization).toBe("bound-vault")
@@ -3210,6 +3212,7 @@ const installationFixture =
 											replies.push(`${address.recipient} ${sender} ${text}`)
 											return { status: "sent" } as const
 										}),
+									typing: () => Effect.succeed(false),
 									reply: (_, __, address, text) =>
 										Effect.sync(() => {
 											attempts.push(text)
@@ -3613,6 +3616,7 @@ it.each(["linked", "any"] as const)(
 										Effect.succeed({ identity, authorization: "private-revision" }),
 									active: () => Effect.succeed("active"),
 									file: unexpected("attachment"),
+									typing: () => Effect.succeed(false),
 									reply: (_, __, address) =>
 										Effect.sync(() => {
 											replies.push(address.space)
@@ -3872,6 +3876,7 @@ it(
 										Effect.succeed({ identity, authorization: "private-revision" }),
 									active: () => Effect.succeed("active"),
 									file: unexpected("attachment"),
+									typing: () => Effect.succeed(false),
 									reply: (_, __, address) =>
 										Effect.sync(() => {
 											replies.push(address.space)
