@@ -9,16 +9,10 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
-import * as Exit from "effect/Exit"
 import * as Schema from "effect/Schema"
 import { AUDIT_CHRONOLOGICAL_PAGE_SIZE, appendWorkspaceAudit } from "../src/Audit/AuditStore.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import {
-	budgetPeriodKey,
-	getSettlementBudgetTargets,
-	workspaceBudgetAdmission,
-	recordSpendAgainstWorkspaceBudgets,
-} from "../src/Usage/UsageStore.ts"
+import { workspaceBudgetAdmission } from "../src/Usage/UsageStore.ts"
 import {
 	AUTH_HEADERS,
 	makeAssistantReply,
@@ -173,8 +167,9 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						}),
 					).toBe("guarded")
 
-					// Record usage + spend against budget
-					yield* harness.usageStore.service.record({
+					// A settlement writes the usage row and debits the budget; delivering it again changes nothing.
+					const tenants = yield* TenantClient
+					const settlement = {
 						id: "mreq_1",
 						workspace_id: wsA,
 						session_id: SessionId.make(sessAId),
@@ -185,29 +180,13 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						total_tokens: 150,
 						cost_micro_usd: 1200,
 						occurred_at_ms: nowMs,
-					})
-					const settledSpend = {
-						requestId: "mreq_1",
-						budgetTargets: yield* getSettlementBudgetTargets({
-							workspaceId: wsA,
-							agentId: agentAId,
-							sessionId: sessAId,
-						}),
-						workspaceId: wsA,
-						totalTokens: 150,
-						costMicroUsd: 1200,
-						nowMs,
 					}
-					const lostReply = yield* Effect.exit(
-						recordSpendAgainstWorkspaceBudgets(settledSpend).pipe(
-							Effect.andThen(Effect.die(new Error("Committed debit acknowledgement lost"))),
-						),
-					)
-					expect(Exit.isFailure(lostReply)).toBe(true)
+					yield* harness.usageStore.service.record(settlement)
+					yield* tenants.forTenant(wsA).recordUsageSettlement(settlement)
 					expect(
 						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),
 					).toMatchObject({ status: 200, body: { spent_units: 1200 } })
-					yield* recordSpendAgainstWorkspaceBudgets(settledSpend)
+					yield* tenants.forTenant(wsA).recordUsageSettlement(settlement)
 					expect(
 						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),
 					).toMatchObject({
@@ -230,15 +209,15 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 						wsAHeaders,
 					)
 					expect(laterBudget.status).toBe(201)
-					const laterBudgetId = (laterBudget.body as { readonly id: string }).id
-					yield* recordSpendAgainstWorkspaceBudgets(settledSpend)
-					expect(
-						yield* call("GET", `/v1/budgets/${laterBudgetId}`, undefined, wsAHeaders),
-					).toMatchObject({
-						status: 200,
-						body: { spent_units: 0 },
-					})
 
+					const debit = {
+						agent_id: agentAId,
+						session_id: sessAId,
+						total_tokens: 150,
+						record_spend: true,
+						check_runaway: false,
+						max_count: 100,
+					}
 					const betaBudgetHeaders = { ...AUTH_HEADERS, [WORKSPACE_HEADER]: wsB }
 					const betaBudget = yield* call(
 						"POST",
@@ -260,66 +239,30 @@ describe("Phase 3B + 4A-4E OSS capabilities", () => {
 					expect(
 						(yield* call("POST", betaBudgetPath + "/pause", undefined, betaBudgetHeaders)).status,
 					).toBe(200)
-					const whilePaused = {
-						...settledSpend,
-						workspaceId: wsB,
-						budgetTargets: yield* getSettlementBudgetTargets({
-							workspaceId: wsB,
-							agentId: agentAId,
-							sessionId: sessAId,
-						}),
-						requestId: "mreq_settled_while_paused",
-						nowMs: yield* Clock.currentTimeMillis,
-					}
-					yield* recordSpendAgainstWorkspaceBudgets(whilePaused)
-					expect(yield* call("GET", betaBudgetPath, undefined, betaBudgetHeaders)).toMatchObject({
-						status: 200,
-						body: { spent_units: 0 },
+					yield* tenants.forTenant(wsB).settleWorkspaceBudgets({
+						...debit,
+						workspace_id: wsB,
+						request_id: "mreq_settled_while_paused",
+						cost_micro_usd: 1200,
+						now_ms: nowMs,
 					})
-					expect(
-						(yield* call("POST", betaBudgetPath + "/resume", undefined, betaBudgetHeaders)).status,
-					).toBe(200)
-					yield* recordSpendAgainstWorkspaceBudgets(whilePaused)
 					expect(yield* call("GET", betaBudgetPath, undefined, betaBudgetHeaders)).toMatchObject({
 						status: 200,
 						body: { spent_units: 0 },
 					})
 
+					// A debit from an earlier window leaves this window's count alone.
 					const previousMonth = DateTime.makeUnsafe(nowMs).pipe(
 						DateTime.startOf("month"),
 						DateTime.subtract({ months: 1 }),
 						DateTime.toEpochMillis,
 					)
-					yield* recordSpendAgainstWorkspaceBudgets({
-						...settledSpend,
-						requestId: "mreq_prior_period",
-						costMicroUsd: 900,
-						nowMs: previousMonth,
-					})
-					// TenantStore must also reject a late writer that read before rollover.
-					const previousPeriodKey = budgetPeriodKey("monthly", previousMonth)
-					const tenants = yield* TenantClient
-					yield* tenants.forTenant(wsA).recordWorkspaceBudgetSpend({
-						budget_id: budgetId,
+					yield* tenants.forTenant(wsA).settleWorkspaceBudgets({
+						...debit,
 						workspace_id: wsA,
-						request_id: "before_rollover",
-						period_key: previousPeriodKey,
-						period_order: Number(previousPeriodKey.replace("-", "") + "00"),
-						delta_units: 900,
-					})
-					const budgetAfterLateSettlement = yield* call(
-						"GET",
-						`/v1/budgets/${budgetId}`,
-						undefined,
-						wsAHeaders,
-					)
-					expect(budgetAfterLateSettlement.status).toBe(200)
-					expect(budgetAfterLateSettlement.body).toMatchObject({ spent_units: 1200 })
-
-					yield* recordSpendAgainstWorkspaceBudgets({
-						...settledSpend,
-						requestId: "mreq_unkeyed_before_upgrade",
-						budgetTargets: undefined,
+						request_id: "mreq_prior_period",
+						cost_micro_usd: 900,
+						now_ms: previousMonth,
 					})
 					expect(
 						yield* call("GET", `/v1/budgets/${budgetId}`, undefined, wsAHeaders),

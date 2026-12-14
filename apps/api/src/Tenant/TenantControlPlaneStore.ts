@@ -1337,92 +1337,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		}
 	}
 
-	const getMatchingActiveBudgetIds = (input: {
-		readonly workspace_id: string
-		readonly agent_id: string
-		readonly session_id: string
-		readonly max_count?: number
-	}): ReadonlyArray<string> => {
-		const maxCount = clampPageLimit(input.max_count, 100, 200)
-		const rows = sqlAll(
-			sql,
-			`SELECT id FROM workspace_budgets
-			 WHERE workspace_id = ? AND status = 'active' ${APPLIES_TO_SCOPE}
-			 ORDER BY created_at ASC, id ASC LIMIT ?`,
-			input.workspace_id,
-			input.agent_id,
-			input.session_id,
-			maxCount,
-		)
-		return rows.map((row) => rowString(row, "id"))
-	}
-
-	const recordWorkspaceBudgetSpend = (input: {
-		readonly budget_id: string
-		readonly workspace_id: string
-		readonly request_id: string
-		readonly period_key: string
-		readonly period_order?: number
-		readonly delta_units: number
-		readonly now_ms?: number
-	}): boolean => {
-		if (input.delta_units <= 0) {
-			return false
-		}
-		return sql.transaction(() => {
-			const existing = getWorkspaceBudget(input.budget_id)
-			if (
-				existing === null ||
-				existing.workspace_id !== input.workspace_id ||
-				(existing.status !== "active" && existing.status !== "paused")
-			) {
-				return false
-			}
-			const already = sqlOne(
-				sql,
-				"SELECT 1 AS seen FROM budget_spend_dedup WHERE budget_id = ? AND request_id = ?",
-				input.budget_id,
-				input.request_id,
-			)
-			if (already !== undefined) {
-				return false
-			}
-			const incomingOrder = input.period_order ?? computeCalendarPeriodOrder(input.period_key)
-			const currentOrder =
-				existing.period_order > 0
-					? existing.period_order
-					: computeCalendarPeriodOrder(existing.period_key)
-			if (
-				existing.window_kind !== "lifetime" &&
-				incomingOrder > 0 &&
-				incomingOrder < currentOrder
-			) {
-				return false
-			}
-			const ts = input.now_ms ?? now()
-			const resetPeriod =
-				existing.window_kind !== "lifetime" && input.period_key !== existing.period_key
-			const nextPeriodKey = resetPeriod ? input.period_key : existing.period_key
-			const nextPeriodOrder = incomingOrder > 0 ? incomingOrder : currentOrder
-			const nextSpent = resetPeriod ? input.delta_units : existing.spent_units + input.delta_units
-			sql.exec(
-				"INSERT INTO budget_spend_dedup (budget_id, request_id, recorded_at) VALUES (?, ?, ?)",
-				input.budget_id,
-				input.request_id,
-				ts,
-			)
-			sql.exec(
-				"UPDATE workspace_budgets SET period_key = ?, period_order = ?, spent_units = ?, updated_at = ? WHERE id = ?",
-				nextPeriodKey,
-				nextPeriodOrder,
-				nextSpent,
-				ts,
-				input.budget_id,
-			)
-			return true
-		})
-	}
-
 	const checkWorkspaceBudgetsThreshold = (
 		input: {
 			readonly workspace_id: string
@@ -2572,8 +2486,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		resumeWorkspaceBudget,
 		archiveWorkspaceBudget,
 		listWorkspaceBudgets,
-		getMatchingActiveBudgetIds,
-		recordWorkspaceBudgetSpend,
 		workspaceBudgetAdmission: (input: {
 			readonly workspace_id: string
 			readonly agent_id: string

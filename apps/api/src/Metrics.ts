@@ -46,6 +46,10 @@ export interface MetricsService {
 		readonly scope: string
 		readonly durationMs: number
 	}) => Effect.Effect<void>
+	readonly outboxDeliveryStuck: (stuck: {
+		readonly object: string
+		readonly item: string
+	}) => Effect.Effect<void>
 	readonly doCounter: (event: {
 		readonly kind: DoCounterKind
 		readonly object: string
@@ -69,6 +73,7 @@ export const makeMetrics = <E>(write: (point: DataPoint) => Effect.Effect<void, 
 			record("command_rejected", [aggregate, rejection], 1),
 		phaseTiming: ({ phase, scope, durationMs }) =>
 			record("phase_timing", [phase, scope], durationMs),
+		outboxDeliveryStuck: ({ object, item }) => record("outbox_delivery_stuck", [object, item], 1),
 		doCounter: ({ kind, object }) => record(kind, [object], 1),
 	} satisfies MetricsService
 }

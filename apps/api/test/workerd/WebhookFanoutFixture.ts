@@ -555,7 +555,7 @@ const FixtureLive = FanoutFixture.make(
 										input.t0 + dayOffset * dayMs + hourOffset * hourMs + (i % 60) * 1000
 									const inputTokens = 10 + (i % 5)
 									const outputTokens = 5 + (i % 3)
-									tenantStore.recordUsageLedgerRow({
+									tenantStore.recordUsageSettlement({
 										id: `ureq_wd_${i}`,
 										workspace_id: input.workspace_id,
 										session_id: `sess_${i % 4}`,

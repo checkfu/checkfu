@@ -21,6 +21,8 @@ import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import type { TurnExecutorService } from "../src/Harness/TurnExecutor.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeMetrics } from "../src/Metrics.ts"
+import type { MetricsService } from "../src/Metrics.ts"
 import { RepoClient } from "../src/Repo/RepoClient.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import { makeSessionObjectController } from "../src/Session/Session.do.ts"
@@ -89,13 +91,34 @@ const countProxy = <T extends object>(
 const makeCountingTenants = (base: TenantClientService) => {
 	const counts = new Map<string, number>()
 	const calls = new Map<string, Array<{ method: string; args: ReadonlyArray<unknown> }>>()
-	const wrap = (tid: string, stub: TenantStub): TenantStub =>
-		countProxy(stub, (method, args) => {
+	const lost = new Map<"settleWorkspaceBudgets" | "recordUsageSettlement", number>()
+	const lose = <A>(
+		method: "settleWorkspaceBudgets" | "recordUsageSettlement",
+		effect: Effect.Effect<A>,
+	): Effect.Effect<A> =>
+		Effect.suspend(() => {
+			const left = lost.get(method) ?? 0
+			if (left === 0) {
+				return effect
+			}
+			lost.set(method, left - 1)
+			return Effect.die(new Error("workspace object unreachable"))
+		})
+	const wrap = (tid: string, stub: TenantStub): TenantStub => {
+		const counting = countProxy(stub, (method, args) => {
 			counts.set(method, (counts.get(method) ?? 0) + 1)
 			const list = calls.get(tid) ?? []
 			list.push({ method, args })
 			calls.set(tid, list)
 		})
+		return {
+			...counting,
+			settleWorkspaceBudgets: (input) =>
+				lose("settleWorkspaceBudgets", counting.settleWorkspaceBudgets(input)),
+			recordUsageSettlement: (entry) =>
+				lose("recordUsageSettlement", counting.recordUsageSettlement(entry)),
+		}
+	}
 	const dir = () => wrap(DEFAULT_WORKSPACE_ID, base.directory)
 	const orDef = (fx: Effect.Effect<string | null>) =>
 		Effect.map(fx, (ws) => ws ?? DEFAULT_WORKSPACE_ID)
@@ -120,6 +143,9 @@ const makeCountingTenants = (base: TenantClientService) => {
 	}
 	return {
 		service,
+		loseNext: (method: "settleWorkspaceBudgets" | "recordUsageSettlement", times = 1) => {
+			lost.set(method, times)
+		},
 		countOf: (m: string) => counts.get(m) ?? 0,
 		callsFor: (ws: string, m: string) => (calls.get(ws) ?? []).filter((e) => e.method === m),
 		reset: () => {
@@ -236,6 +262,7 @@ const runDoFixture = async <E>(
 			onRecover?: (segment: number | undefined) => HarnessTurnOutcome | null
 			onRecoverCall?: () => void
 			db?: ReturnType<typeof makeTestDoSql>
+			metrics?: MetricsService
 		}) => SessionObjectController
 		lastDb: () => ReturnType<typeof makeTestDoSql>
 		fileStore: FileStore["Service"]
@@ -324,6 +351,7 @@ const runDoFixture = async <E>(
 						onRecover?: (segment: number | undefined) => HarnessTurnOutcome | null
 						onRecoverCall?: () => void
 						db?: ReturnType<typeof makeTestDoSql>
+						metrics?: MetricsService
 					}) => {
 						const db = opts.db ?? makeTestDoSql()
 						if (opts.db === undefined) {
@@ -336,6 +364,7 @@ const runDoFixture = async <E>(
 							now,
 							tenants: counted.service,
 							repos: repoMem.service,
+							...(opts.metrics === undefined ? {} : { metrics: opts.metrics }),
 							...(opts.onTurn === undefined
 								? {}
 								: {
@@ -704,6 +733,95 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					})
 					expect(replay).toEqual({ recorded_budget_ids: [], runaway: true })
 					expect([spent("bdg_ws_block"), spent("bdg_agent_tok")]).toEqual([200, 120])
+				}),
+		)
+	})
+
+	it("debits a budget from the session's outbox when the direct debit was lost, and counts a delivery that stays stuck", async () => {
+		let clockMs = Date.UTC(2026, 11, 12, 12, 0, 0)
+		const wsId = WorkspaceId.make("wksp_budget_outbox")
+		const sid = SessionId.make("sesn_budget_outbox_1")
+		const points: Array<ReadonlyArray<unknown>> = []
+		const metrics = makeMetrics((point) =>
+			Effect.sync(() => {
+				points.push(point.blobs ?? [])
+			}),
+		)
+		await runDoFixture(
+			() => clockMs,
+			() => true,
+			({ tenantMem, counted, makeCtrl, open }) =>
+				Effect.gen(function* () {
+					const store = tenantMem.storeFor(wsId)
+					store.createWorkspaceBudget({
+						id: "bdg_ws",
+						workspace_id: wsId,
+						name: "bdg_ws",
+						scope_kind: "workspace",
+						scope_resource_id: "",
+						metric: "total_spend_micro_usd",
+						window_kind: "daily",
+						soft_limit: 500,
+						hard_limit: 1000,
+						action: "block",
+						period_key: "2026-12-12",
+						now_ms: clockMs,
+					})
+					const spent = () => store.getWorkspaceBudget("bdg_ws")?.spent_units
+					const c = makeCtrl({ metrics })
+					yield* open(c, sid, wsId, "agnt_budget", "env_budget")
+					yield* c.applyAction({ type: "start_turn", runId: "run_1" })
+					const request = (request_id: string) =>
+						Effect.gen(function* () {
+							yield* c.runnerBeginModelUsage({
+								session_id: sid,
+								workspace_id: wsId,
+								request_id,
+								turn: 1,
+								provider: "openai",
+								model: "gpt-4o-mini",
+							})
+							return yield* c.runnerSettleModelUsage({
+								session_id: sid,
+								workspace_id: wsId,
+								agent_id: "agnt_budget",
+								request_id,
+								model: "gpt-4o-mini",
+								status: "settled",
+								input_tokens: 70,
+								output_tokens: 50,
+								total_tokens: 120,
+								cost_micro_usd: 200,
+								priced: true,
+								record_workspace_budgets: true,
+							})
+						})
+
+					counted.loseNext("settleWorkspaceBudgets")
+					expect(yield* request("req_lost_1")).toEqual({ ok: true, abortRunaway: false })
+					expect(spent()).toBe(0)
+					yield* c.flushTenantOutbox()
+					expect(spent()).toBe(200)
+					expect(store.listUsageLedgerRows({ workspace_id: wsId }).totals.cost_micro_usd).toBe(200)
+
+					expect(yield* request("req_direct_2")).toEqual({ ok: true, abortRunaway: false })
+					expect(spent()).toBe(400)
+					yield* c.flushTenantOutbox()
+					expect(spent()).toBe(400)
+					expect(store.listUsageLedgerRows({ workspace_id: wsId }).totals.requests).toBe(2)
+
+					counted.loseNext("settleWorkspaceBudgets")
+					counted.loseNext("recordUsageSettlement", 12)
+					expect(yield* request("req_stuck_3")).toEqual({ ok: true, abortRunaway: false })
+					for (let attempt = 1; attempt <= 12; attempt += 1) {
+						expect(points).toEqual([])
+						yield* c.flushTenantOutbox()
+						clockMs += 3_600_000
+					}
+					expect(points).toEqual([["outbox_delivery_stuck", "SessionDO", "usage_settlement"]])
+					expect(spent()).toBe(400)
+					yield* c.flushTenantOutbox()
+					expect(spent()).toBe(600)
 				}),
 		)
 	})

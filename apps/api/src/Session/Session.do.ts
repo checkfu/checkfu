@@ -1008,7 +1008,7 @@ export const makeSessionObjectController = (
 			await runEffect(
 				tenantClient
 					.forTenant(payload.workspaceId)
-					.recordUsageLedgerRow({
+					.recordUsageSettlement({
 						id: payload.requestId,
 						workspace_id: payload.workspaceId,
 						session_id: payload.sessionId,
@@ -1072,7 +1072,15 @@ export const makeSessionObjectController = (
 			}
 		}
 		const tenantClient = options.tenants
-		return currentStore.flushTenantOutbox((item) => deliverOutboxItem(tenantClient, item), nowMs)
+		return currentStore.flushTenantOutbox((item) => deliverOutboxItem(tenantClient, item), nowMs, {
+			onStuck: (item) => {
+				if (options.metrics !== undefined) {
+					void runEffect(
+						options.metrics.outboxDeliveryStuck({ object: "SessionDO", item: item.kind }),
+					)
+				}
+			},
+		})
 	}
 
 	const handleRecoveryTick = async (nowMs: number): Promise<void> => {

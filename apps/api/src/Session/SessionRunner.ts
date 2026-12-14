@@ -3243,6 +3243,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 								now_ms: nowMs,
 							})
 							.pipe(
+								// The outbox delivers this debit again with the usage row, so a lost call is not lost spend.
 								Effect.catchDefect(() =>
 									Effect.succeed({
 										recorded_budget_ids: [] as ReadonlyArray<string>,

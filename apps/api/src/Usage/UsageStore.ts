@@ -1,5 +1,3 @@
-import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
-import { BudgetId as DomainBudgetId } from "@checkfu/domain/Budgets"
 import type { BudgetWindowKind } from "@checkfu/domain/Budgets"
 import type {
 	AgentId,
@@ -14,7 +12,7 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { SessionClient } from "../Session/SessionClient.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
-import { computeBudgetPeriodKey, computeCalendarPeriodOrder } from "../Tenant/TenantStore.ts"
+import { computeBudgetPeriodKey } from "../Tenant/TenantStore.ts"
 import type { WorkspaceBudgetAdmission } from "../Tenant/TenantStore.ts"
 
 export interface UsageLedgerRow {
@@ -324,60 +322,3 @@ export const enforceRunawaySpendAbort = (input: {
 		}
 		return true
 	}).pipe(Effect.orElseSucceed(() => false))
-
-/** Capture the eligible accounts once, before the first settlement is recorded. */
-export const getSettlementBudgetTargets = (input: {
-	readonly workspaceId: WorkspaceId
-	readonly agentId: string
-	readonly sessionId: string
-}) =>
-	Effect.gen(function* () {
-		const tenants = yield* TenantClient
-		const ids = yield* tenants.forTenant(input.workspaceId).getMatchingActiveBudgetIds({
-			workspace_id: input.workspaceId,
-			agent_id: input.agentId,
-			session_id: input.sessionId,
-			max_count: MAX_SETTLEMENT_BUDGETS,
-		})
-		return ids.map((id) => DomainBudgetId.make(id))
-	})
-
-/** Replay only debits whose membership was saved with the settlement. */
-export const recordSpendAgainstWorkspaceBudgets = (input: {
-	readonly requestId: string
-	readonly budgetTargets: ReadonlyArray<DomainBudgetId> | undefined
-	readonly workspaceId: WorkspaceId
-	readonly totalTokens: number
-	readonly costMicroUsd: number
-	readonly nowMs: number
-}) =>
-	Effect.gen(function* () {
-		if (input.budgetTargets === undefined || input.budgetTargets.length === 0) {
-			return
-		}
-		const tenants = yield* TenantClient
-		const tenant = tenants.forTenant(input.workspaceId)
-		for (const budgetId of input.budgetTargets) {
-			const state = yield* tenant.getWorkspaceBudget(budgetId)
-			if (state === null || (state.status !== "active" && state.status !== "paused")) {
-				continue
-			}
-			const delta = state.metric === "total_tokens" ? input.totalTokens : input.costMicroUsd
-			if (delta <= 0) {
-				continue
-			}
-			const periodKey = computeBudgetPeriodKey(state.window_kind, input.nowMs)
-			const periodOrder = computeCalendarPeriodOrder(periodKey)
-			yield* tenant
-				.recordWorkspaceBudgetSpend({
-					budget_id: budgetId,
-					workspace_id: input.workspaceId,
-					request_id: input.requestId,
-					period_key: periodKey,
-					...(periodOrder > 0 ? { period_order: periodOrder } : {}),
-					delta_units: delta,
-					now_ms: input.nowMs,
-				})
-				.pipe(Effect.ignore)
-		}
-	}).pipe(Effect.ignore)

@@ -193,7 +193,7 @@ export const TenantUsageStore = Layer.effect(
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		return UsageStore.of({
-			record: (entry) => tenants.forTenant(entry.workspace_id).recordUsageLedgerRow(entry),
+			record: (entry) => tenants.forTenant(entry.workspace_id).recordUsageSettlement(entry),
 			list: (filter, options) =>
 				tenants
 					.forTenant(filter.workspace_id)

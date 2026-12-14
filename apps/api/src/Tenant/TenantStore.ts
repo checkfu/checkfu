@@ -8,6 +8,7 @@ import {
 	sqlAll,
 	sqlOne,
 } from "../Sqlite/SqlStorage.ts"
+import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS } from "@checkfu/sdk/Limits"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 import {
@@ -861,7 +862,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			return countRow === undefined ? 0 : rowNumber(countRow, "n")
 		})
 
-	const recordUsageLedgerRow = (entry: TenantUsageLedgerRow): void => {
+	const recordUsageSettlement = (entry: TenantUsageLedgerRow): ReadonlyArray<string> => {
 		sql.exec(
 			`INSERT INTO usage_ledger (
 				id, workspace_id, session_id, agent_id, model,
@@ -879,6 +880,18 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			entry.cost_micro_usd,
 			entry.occurred_at_ms,
 		)
+		return controlPlane.settleWorkspaceBudgets({
+			workspace_id: entry.workspace_id,
+			agent_id: entry.agent_id,
+			session_id: entry.session_id,
+			request_id: entry.id,
+			total_tokens: entry.total_tokens,
+			cost_micro_usd: entry.cost_micro_usd,
+			record_spend: true,
+			check_runaway: false,
+			max_count: MAX_SETTLEMENT_BUDGETS,
+			now_ms: entry.occurred_at_ms,
+		}).recorded_budget_ids
 	}
 
 	const listUsageLedgerRows = (
@@ -1485,7 +1498,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		listAuditChainRows,
 		listAuditChainRowsChronological,
 		deleteAuditChainRowsByWorkspace,
-		recordUsageLedgerRow,
+		recordUsageSettlement,
 		listUsageLedgerRows,
 		aggregateUsageLedgerSeries,
 		pruneExpiredRetentionData,
