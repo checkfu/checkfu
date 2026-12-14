@@ -11,11 +11,17 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { callPlacedObject } from "../Placement.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
+import {
+	WorkspaceDeletionContinuation,
+	WorkspaceDeletionDriver,
+} from "../Workspaces/WorkspaceDeletion.ts"
+import type { WorkspaceDeletionStep } from "../Workspaces/WorkspaceDeletion.ts"
 import { WorkspaceStopContinuation, WorkspaceStopDriver } from "../Workspaces/WorkspaceStop.ts"
 import type { WorkspaceStopStep } from "../Workspaces/WorkspaceStop.ts"
 import {
 	FANOUT_PAGE_CALLBACK,
 	RETRY_SUBSCRIBER_CALLBACK,
+	WORKSPACE_DELETION_CALLBACK,
 	WORKSPACE_STOP_CALLBACK,
 } from "./FanoutPayloads.ts"
 import type { FanoutPagePayload, RetrySubscriberPayload } from "./FanoutPayloads.ts"
@@ -60,9 +66,10 @@ export const webhookFanoutObject = Effect.gen(function* () {
 	const deliveries = yield* WebhookDeliveryStore
 	const digest = yield* Digest.Digest
 	const stops = yield* Effect.serviceOption(WorkspaceStopDriver)
-	return { tenants, deliveries, digest, stops }
+	const deletions = yield* Effect.serviceOption(WorkspaceDeletionDriver)
+	return { tenants, deliveries, digest, stops, deletions }
 }).pipe(
-	Effect.map(({ tenants, deliveries, digest, stops }) =>
+	Effect.map(({ tenants, deliveries, digest, stops, deletions }) =>
 		Effect.gen(function* () {
 			const state = yield* ObjectState
 			const onRetrySubscriber = yield* Alchemy.makeCallback(
@@ -157,7 +164,30 @@ export const webhookFanoutObject = Effect.gen(function* () {
 				}),
 			)
 
+			// A deleted workspace's purge walks the same way, from the same object.
+			const scheduleDeletion = (step: WorkspaceDeletionStep) =>
+				onWorkspaceDeletion.schedule("deletion", {
+					after: "0 seconds",
+					payload: step,
+					progress: step.step,
+				})
+			const onWorkspaceDeletion: Alchemy.Callback<WorkspaceDeletionStep> =
+				yield* Alchemy.makeCallback(
+					WORKSPACE_DELETION_CALLBACK,
+					Effect.fn(function* (step: WorkspaceDeletionStep) {
+						if (Option.isNone(deletions)) {
+							return yield* Effect.die(new Error("No driver runs workspace deletions here."))
+						}
+						const next = yield* deletions.value.step(step)
+						if (next !== null) {
+							yield* state.storage.transaction(scheduleDeletion(next)).pipe(Effect.orDie)
+						}
+					}),
+				)
+
 			return {
+				startWorkspaceDeletion: (step: WorkspaceDeletionStep) =>
+					reportDefects(scheduleDeletion(step).pipe(Effect.orDie)),
 				startWorkspaceStop: (step: WorkspaceStopStep) =>
 					reportDefects(scheduleStop(step, step.not_before).pipe(Effect.orDie)),
 				enqueue: (event: AnyWebhookEventPublication, work: WebhookFanoutWork) =>
@@ -191,6 +221,15 @@ export const WebhookFanoutContinuationObjects = Layer.effectContext(
 					step,
 				).pipe(Effect.orDie),
 		})
+		const deletion = WorkspaceDeletionContinuation.of({
+			start: (step) =>
+				callPlacedObject<void>(
+					fanouts,
+					`workspace:${step.workspace_id}`,
+					"startWorkspaceDeletion",
+					step,
+				).pipe(Effect.orDie),
+		})
 		const fanout = WebhookFanoutContinuation.of({
 			continueFanout: (event, work) =>
 				callPlacedObject<void>(
@@ -209,6 +248,7 @@ export const WebhookFanoutContinuationObjects = Layer.effectContext(
 		})
 		return Context.make(WebhookFanoutContinuation, fanout).pipe(
 			Context.add(WorkspaceStopContinuation, stop),
+			Context.add(WorkspaceDeletionContinuation, deletion),
 		)
 	}),
 )

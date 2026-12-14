@@ -20,6 +20,7 @@ const DROPPED_V1_TABLES = [
 	"budgets",
 	"usage_settled_ids",
 	"usage_daily",
+	"erasure_jobs_v2",
 	"usage_session_daily",
 	"tenant_meta",
 	"agents",
@@ -77,7 +78,6 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	usage_day_totals: "usage_day_totals",
 	audit_records: "audit_record",
 	audit_chain_head: "audit_chain_head",
-	erasure_jobs_v2: "erasure_job",
 } as const satisfies Readonly<Record<string, string>>
 
 /** Legacy v1 TenantStore methods that must have zero production callers outside apps/api/src/Tenant/. */

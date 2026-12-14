@@ -969,6 +969,18 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			expect(otherBudgetAfter.status).toBe(200)
 			expect(otherBudgetAfter.body.spent_units).toBe(0)
 
+			// Deleting the workspace purges it after the response: its session goes, then the workspace.
+			expect((await apiJson(`/v1/workspaces/${wsId}`, { method: "DELETE" })).status).toBe(200)
+			let erasure = 200
+			for (let attempt = 0; attempt < 120 && erasure !== 404; attempt++) {
+				await sleep(250)
+				erasure = (await apiJson(`/v1/workspaces/${wsId}`)).status
+			}
+			expect(erasure).toBe(404)
+			expect(
+				(await apiJson(`/v1/sessions/${wsSession.body.id}`, { headers: wsHeaders })).status,
+			).toBe(404)
+
 			// Default workspace pause/resume folds admission into readTurnContext (0 separate getWorkspace RPCs).
 			const defaultSession = await createSession()
 			await sleep(250)

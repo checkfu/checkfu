@@ -8667,7 +8667,7 @@ const Workspaces = HttpApiGroup.make("workspaces")
 			.annotate(OpenApi.Summary, "Delete a workspace")
 			.annotate(
 				OpenApi.Description,
-				"Delete a non-default workspace permanently. Sending the delete again is safe.",
+				"Delete a non-default workspace and purge its sessions with their workspace files, vaults with their secrets, usage and audit records, and cancel its unsettled automation runs. The purge continues after the response: the workspace reads with status erasing until it is done, then as not found. Sending the delete again is safe.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "workspaces",

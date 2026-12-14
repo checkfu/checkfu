@@ -109,6 +109,10 @@ import { readRetainedWebhookRows } from "./Webhooks/RetainedWebhookSql.ts"
 import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
+import {
+	WorkspaceDeletionDriver,
+	runWorkspaceDeletionStep,
+} from "./Workspaces/WorkspaceDeletion.ts"
 import { WorkspaceStopDriver, runWorkspaceStopStep } from "./Workspaces/WorkspaceStop.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
 
@@ -163,8 +167,20 @@ const WorkspaceStopDriverLive = Layer.succeed(WorkspaceStopDriver, {
 		),
 })
 
+let workspaceDeletionStep: WorkspaceDeletionDriver["Service"]["step"] | undefined
+
+const WorkspaceDeletionDriverLive = Layer.succeed(WorkspaceDeletionDriver, {
+	step: (step) =>
+		Effect.suspend(() =>
+			workspaceDeletionStep === undefined
+				? Effect.die(new Error("Workspace deletions are not initialized yet."))
+				: workspaceDeletionStep(step),
+		),
+})
+
 const WebhookFanoutRuntimeLive = WebhookFanoutContinuationObjects.pipe(
 	Layer.provide(WorkspaceStopDriverLive),
+	Layer.provide(WorkspaceDeletionDriverLive),
 	Layer.provide(TenantClientLive),
 	Layer.provide(WebhookDeliveriesLive),
 	Layer.provide(Digest.layerWebCrypto),
@@ -552,6 +568,7 @@ export const apiWorkerImplementation = Effect.gen(function* () {
 	const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
 	automationRunDriverExecutor = yield* AutomationRunExecutor.pipe(Effect.provide(services))
 	workspaceStopStep = (step) => runWorkspaceStopStep(step).pipe(Effect.provide(services))
+	workspaceDeletionStep = (step) => runWorkspaceDeletionStep(step).pipe(Effect.provide(services))
 	mcpEventRecoveryRunner = yield* McpEventRunner.pipe(Effect.provide(services))
 	const runtime = yield* Cloudflare.Worker
 	const handler = yield* makeApiHandler.pipe(

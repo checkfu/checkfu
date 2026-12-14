@@ -309,17 +309,6 @@ const makeTenantClientLayer = <E, R>(
 					readTurnContext: (input) => call("readTurnContext", (s) => s.readTurnContext(input)),
 					releaseRunningClaim: (input) =>
 						call("releaseRunningClaim", (s) => s.releaseRunningClaim(input)),
-					getErasureJob: (id) => call("getErasureJob", (s) => s.getErasureJob(id)),
-					openErasureJob: (input) => call("openErasureJob", (s) => s.openErasureJob(input)),
-					advanceErasureJobStage: (input) =>
-						call("advanceErasureJobStage", (s) => s.advanceErasureJobStage(input)),
-					markErasureJobBlocked: (input) =>
-						call("markErasureJobBlocked", (s) => s.markErasureJobBlocked(input)),
-					retryErasureJob: (id, wsId) =>
-						call("retryErasureJob", (s) => s.retryErasureJob(id, wsId)),
-					completeErasureJob: (input) =>
-						call("completeErasureJob", (s) => s.completeErasureJob(input)),
-					listErasureJobs: (options) => call("listErasureJobs", (s) => s.listErasureJobs(options)),
 					registerWebhookDirectory: (webhookId, wsId) =>
 						call("registerWebhookDirectory", (s) => s.registerWebhookDirectory(webhookId, wsId)),
 					lookupWebhookWorkspace: (webhookId) =>
@@ -681,26 +670,6 @@ export const makeTenantClientFromStores = (
 					}),
 				),
 			releaseRunningClaim: (input) => Effect.sync(() => s().releaseRunningClaim(input)),
-			getErasureJob: (id) => Effect.sync(() => s().getErasureJob(id)),
-			openErasureJob: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().openErasureJob({ ...input, now_ms: nowMs }),
-				),
-			advanceErasureJobStage: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().advanceErasureJobStage({ ...input, now_ms: nowMs }),
-				),
-			markErasureJobBlocked: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().markErasureJobBlocked({ ...input, now_ms: nowMs }),
-				),
-			retryErasureJob: (id, wsId) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) => s().retryErasureJob(id, wsId, nowMs)),
-			completeErasureJob: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().completeErasureJob({ ...input, now_ms: nowMs }),
-				),
-			listErasureJobs: (options) => Effect.sync(() => s().listErasureJobs(options)),
 			registerWebhookDirectory: (webhookId, wsId) =>
 				Effect.sync(() => s().registerWebhookDirectory(webhookId, wsId)),
 			lookupWebhookWorkspace: (webhookId) =>
