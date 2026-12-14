@@ -251,4 +251,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE workspaces ADD COLUMN max_running_sessions INTEGER NOT NULL DEFAULT 100",
 		],
 	},
+	{
+		version: 18,
+		name: "usage_ledger_automation_runs",
+		statements: [
+			"ALTER TABLE usage_ledger ADD COLUMN automation_id TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE usage_ledger ADD COLUMN automation_run_id TEXT NOT NULL DEFAULT ''",
+			"CREATE INDEX IF NOT EXISTS usage_ledger_by_automation ON usage_ledger (automation_id, occurred_at_ms DESC) WHERE automation_id != ''",
+		],
+	},
 ]

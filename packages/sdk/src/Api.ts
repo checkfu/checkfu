@@ -8743,6 +8743,9 @@ const usageRangeQuery = {
 	),
 	agent_id: Schema.optionalKey(AgentId.annotate({ description: "Filter to one agent ID." })),
 	session_id: Schema.optionalKey(SessionId.annotate({ description: "Filter to one session ID." })),
+	automation_id: Schema.optionalKey(
+		AutomationId.annotate({ description: "Filter to one automation ID." }),
+	),
 }
 
 const Usage = HttpApiGroup.make("usage")

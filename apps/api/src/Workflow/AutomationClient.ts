@@ -137,6 +137,9 @@ export const AutomationClientLive = Layer.effect(
 				claimDispatch: (marker) => call("claimDispatch", (s) => s.claimDispatch(marker)),
 				isDispatchClaimed: (marker) =>
 					call("isDispatchClaimed", (s) => s.isDispatchClaimed(marker)),
+				recordModelUsage: (usage, priced) =>
+					call("recordModelUsage", (s) => s.recordModelUsage(usage, priced)),
+				getModelSpend: () => call("getModelSpend", (s) => s.getModelSpend()),
 				finishRun: (status, outputsJson, error) =>
 					call("finishRun", (s) => s.finishRun(status, outputsJson, error)),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
@@ -219,6 +222,8 @@ export const makeAutomationClientFromStores = (
 			listForkBranches: (forkNodeId) => runSync(() => s().listForkBranches(forkNodeId)),
 			claimDispatch: (marker) => runSync(() => s().claimDispatch(marker)),
 			isDispatchClaimed: (marker) => runSync(() => s().isDispatchClaimed(marker)),
+			recordModelUsage: (usage, priced) => runSync(() => s().recordModelRequest(usage, priced)),
+			getModelSpend: () => runSync(() => s().getModelSpend()),
 			finishRun: (status, outputsJson, error) =>
 				runSync(() => s().finishRun(status, outputsJson, error)),
 			getDetails: () => runSync(() => s().getDetails()),

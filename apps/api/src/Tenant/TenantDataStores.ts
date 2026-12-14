@@ -5,7 +5,13 @@ import {
 	mergeListingChanges,
 	parseListingCursor,
 } from "@checkfu/domain/Listing"
-import { AgentId, DEFAULT_WORKSPACE_ID, SessionId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import {
+	AgentId,
+	AutomationId,
+	DEFAULT_WORKSPACE_ID,
+	SessionId,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { AuditStore } from "../Audit/AuditStore.ts"
@@ -42,8 +48,16 @@ const toStoredAuditRow = (row: TenantAuditChainRow): StoredAuditRow => ({
 const toUsageLedgerRow = (row: TenantUsageLedgerRow): UsageLedgerRow => ({
 	id: row.id,
 	workspace_id: WorkspaceId.make(row.workspace_id),
-	session_id: SessionId.make(row.session_id),
-	agent_id: AgentId.make(row.agent_id),
+	session_id: row.session_id === "" ? null : SessionId.make(row.session_id),
+	agent_id: row.agent_id === "" ? null : AgentId.make(row.agent_id),
+	automation_id:
+		row.automation_id === undefined || row.automation_id === ""
+			? null
+			: AutomationId.make(row.automation_id),
+	automation_run_id:
+		row.automation_run_id === undefined || row.automation_run_id === ""
+			? null
+			: row.automation_run_id,
 	model: row.model,
 	input_tokens: row.input_tokens,
 	output_tokens: row.output_tokens,
@@ -193,7 +207,14 @@ export const TenantUsageStore = Layer.effect(
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		return UsageStore.of({
-			record: (entry) => tenants.forTenant(entry.workspace_id).recordUsageSettlement(entry),
+			record: (entry) =>
+				tenants.forTenant(entry.workspace_id).recordUsageSettlement({
+					...entry,
+					session_id: entry.session_id ?? "",
+					agent_id: entry.agent_id ?? "",
+					automation_id: entry.automation_id ?? "",
+					automation_run_id: entry.automation_run_id ?? "",
+				}),
 			list: (filter, options) =>
 				tenants
 					.forTenant(filter.workspace_id)

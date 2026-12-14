@@ -172,12 +172,17 @@ export interface TenantAuditChainRow {
 	readonly occurred_at_ms: number
 }
 
-/** Settled model usage ledger row recorded per request inside `TenantDO`. */
+/**
+ * Settled model usage ledger row recorded per request inside `TenantDO`. A request made by an
+ * Automation run names the run and has an empty session and agent.
+ */
 export interface TenantUsageLedgerRow {
 	readonly id: string
 	readonly workspace_id: string
 	readonly session_id: string
 	readonly agent_id: string
+	readonly automation_id?: string
+	readonly automation_run_id?: string
 	readonly model: string
 	readonly input_tokens: number
 	readonly output_tokens: number
@@ -193,6 +198,7 @@ export interface TenantUsageLedgerFilter {
 	readonly to_ms?: number
 	readonly agent_id?: string
 	readonly session_id?: string
+	readonly automation_id?: string
 }
 
 /** Aggregated request, token, and micro-USD cost totals for a usage ledger query. */
@@ -359,6 +365,8 @@ const decodeUsageLedgerRow = (row: SqlRow): TenantUsageLedgerRow => ({
 	workspace_id: rowString(row, "workspace_id"),
 	session_id: rowString(row, "session_id"),
 	agent_id: rowString(row, "agent_id"),
+	automation_id: rowString(row, "automation_id"),
+	automation_run_id: rowString(row, "automation_run_id"),
 	model: rowString(row, "model"),
 	input_tokens: rowNumber(row, "input_tokens"),
 	output_tokens: rowNumber(row, "output_tokens"),
@@ -385,6 +393,10 @@ const usageLedgerPredicates = (filter: TenantUsageLedgerFilter) => {
 	if (filter.session_id !== undefined) {
 		clauses.push("session_id = ?")
 		bindings.push(filter.session_id)
+	}
+	if (filter.automation_id !== undefined) {
+		clauses.push("automation_id = ?")
+		bindings.push(filter.automation_id)
 	}
 	return { clauses, bindings }
 }
@@ -865,14 +877,16 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 	const recordUsageSettlement = (entry: TenantUsageLedgerRow): ReadonlyArray<string> => {
 		sql.exec(
 			`INSERT INTO usage_ledger (
-				id, workspace_id, session_id, agent_id, model,
+				id, workspace_id, session_id, agent_id, automation_id, automation_run_id, model,
 				input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO NOTHING`,
 			entry.id,
 			entry.workspace_id,
 			entry.session_id,
 			entry.agent_id,
+			entry.automation_id ?? "",
+			entry.automation_run_id ?? "",
 			entry.model,
 			entry.input_tokens,
 			entry.output_tokens,
@@ -930,7 +944,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		pageBindings.push(limit + 1)
 		const fetched = sqlAll(
 			sql,
-			`SELECT id, workspace_id, session_id, agent_id, model,
+			`SELECT id, workspace_id, session_id, agent_id, automation_id, automation_run_id, model,
 				input_tokens, output_tokens, total_tokens, cost_micro_usd, occurred_at_ms
 			FROM usage_ledger WHERE ${pageClauses.join(" AND ")}
 			ORDER BY occurred_at_ms DESC, id DESC LIMIT ?`,

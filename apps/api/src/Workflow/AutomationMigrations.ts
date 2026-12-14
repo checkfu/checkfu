@@ -92,4 +92,12 @@ export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS run_progress_chunks (seq INTEGER PRIMARY KEY, chunk TEXT NOT NULL)",
 		],
 	},
+	{
+		version: 6,
+		name: "run_model_requests",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS run_model_requests (request_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL, cost_micro_usd INTEGER NOT NULL, priced INTEGER NOT NULL, queued_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER, last_error TEXT) WITHOUT ROWID",
+			"CREATE TABLE IF NOT EXISTS run_spend_stop (id INTEGER PRIMARY KEY CHECK (id = 1))",
+		],
+	},
 ]

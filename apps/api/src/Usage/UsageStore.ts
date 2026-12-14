@@ -1,6 +1,7 @@
 import type { BudgetWindowKind } from "@checkfu/domain/Budgets"
 import type {
 	AgentId,
+	AutomationId,
 	SessionId,
 	UsageSeriesGranularity,
 	UsageTotals,
@@ -18,8 +19,10 @@ import type { WorkspaceBudgetAdmission } from "../Tenant/TenantStore.ts"
 export interface UsageLedgerRow {
 	readonly id: string
 	readonly workspace_id: WorkspaceId
-	readonly session_id: SessionId
-	readonly agent_id: AgentId
+	readonly session_id: SessionId | null
+	readonly agent_id: AgentId | null
+	readonly automation_id: AutomationId | null
+	readonly automation_run_id: string | null
 	readonly model: string
 	readonly input_tokens: number
 	readonly output_tokens: number
@@ -34,6 +37,7 @@ export interface UsageFilter {
 	readonly to_ms?: number
 	readonly agent_id?: AgentId
 	readonly session_id?: SessionId
+	readonly automation_id?: AutomationId
 }
 
 export interface UsageListResult {
@@ -155,7 +159,8 @@ const matchesFilter = (row: UsageLedgerRow, filter: UsageFilter): boolean =>
 	(filter.from_ms === undefined || row.occurred_at_ms >= filter.from_ms) &&
 	(filter.to_ms === undefined || row.occurred_at_ms <= filter.to_ms) &&
 	(filter.agent_id === undefined || row.agent_id === filter.agent_id) &&
-	(filter.session_id === undefined || row.session_id === filter.session_id)
+	(filter.session_id === undefined || row.session_id === filter.session_id) &&
+	(filter.automation_id === undefined || row.automation_id === filter.automation_id)
 
 export const makeUsageStoreMemory = () => {
 	const rows = new Map<string, UsageLedgerRow>()

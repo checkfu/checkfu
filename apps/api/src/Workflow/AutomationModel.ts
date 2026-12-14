@@ -6,7 +6,8 @@ import {
 	isWorkflowOutputSchema,
 	matchesWorkflowOutputSchema,
 } from "@checkfu/domain/Automation"
-import type { WorkflowModelService } from "@checkfu/domain/Automation"
+import type { WorkflowModelService, WorkflowModelUsage } from "@checkfu/domain/Automation"
+import { openRouterReplyCost } from "@checkfu/pi/usage"
 import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_STORED_OUTPUT_BYTES,
@@ -17,7 +18,6 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
-import { TenantClient } from "../Tenant/TenantClient.ts"
 
 const responseOf = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
@@ -28,16 +28,15 @@ const responseOf = Schema.decodeUnknownOption(
 					message: Schema.Struct({ content: Schema.NullOr(Schema.String) }),
 				}),
 			),
-			usage: Schema.optionalKey(
-				Schema.NullOr(
-					Schema.Struct({
-						prompt_tokens: Schema.optionalKey(NonNegativeInt),
-						completion_tokens: Schema.optionalKey(NonNegativeInt),
-					}),
-				),
-			),
+			usage: Schema.optionalKey(Schema.Unknown),
 		}),
 	),
+)
+const tokensOf = Schema.decodeUnknownOption(
+	Schema.Struct({
+		prompt_tokens: Schema.optionalKey(NonNegativeInt),
+		completion_tokens: Schema.optionalKey(NonNegativeInt),
+	}),
 )
 const jsonOf = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 const utf8 = new TextEncoder()
@@ -47,6 +46,17 @@ const unavailable = refuse(
 	"workflow_model_unavailable",
 	"The model or its provider credential is unavailable.",
 )
+
+// What the provider billed for an answered request: tokens it reported and the cost it stated.
+const usageOf = (usage: unknown): WorkflowModelUsage => {
+	const tokens = Option.getOrUndefined(tokensOf(usage))
+	const cost = openRouterReplyCost(usage)
+	return {
+		...(tokens?.prompt_tokens === undefined ? {} : { input_tokens: tokens.prompt_tokens }),
+		...(tokens?.completion_tokens === undefined ? {} : { output_tokens: tokens.completion_tokens }),
+		...(cost.micro_usd === null ? {} : { cost_micro_usd: cost.micro_usd }),
+	}
+}
 
 export const workflowModelPromptProblem = (prompt: string) =>
 	prompt.trim() === "" || utf8.encode(prompt).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES
@@ -62,7 +72,6 @@ export interface WorkflowModelDispatch {
 		{ readonly status: number; readonly text: string; readonly outcome_unconfirmed?: boolean },
 		WorkflowModelRefused
 	>
-	readonly isBudgetBlocked?: (workspaceId: WorkspaceId) => Effect.Effect<boolean>
 }
 
 export const makeAutomationModelService = (deps: WorkflowModelDispatch): WorkflowModelService =>
@@ -78,15 +87,11 @@ export const makeAutomationModelService = (deps: WorkflowModelDispatch): Workflo
 					refuse("workflow_model_schema_invalid", "Use a supported workflow output schema."),
 				)
 			}
-			if (deps.isBudgetBlocked !== undefined && (yield* deps.isBudgetBlocked(workspace_id))) {
-				return yield* Effect.fail(
-					refuse("budget_reached", "Workspace spend budget reached; workflow model call refused."),
-				)
-			}
 			const body = JSON.stringify({
 				model,
 				messages: [{ role: "user", content: prompt }],
 				max_completion_tokens: 2048,
+				usage: { include: true },
 				provider: {
 					allow_fallbacks: false,
 					...(output_schema === undefined ? {} : { require_parameters: true }),
@@ -108,23 +113,26 @@ export const makeAutomationModelService = (deps: WorkflowModelDispatch): Workflo
 				return yield* Effect.fail(unavailable)
 			}
 			const answer = Option.getOrUndefined(responseOf(response.text))
+			// An answered request is billed whether or not its reply is used.
+			const usage = usageOf(answer?.usage)
+			const refuseBilled = (error_type: string, message: string) =>
+				Effect.fail(WorkflowModelRefused.make({ ...refuse(error_type, message), usage }))
 			const choice = answer?.choices[0]
 			if (
 				choice?.finish_reason !== "stop" ||
 				choice.message.content === null ||
 				choice.message.content === ""
 			) {
-				return yield* Effect.fail(
-					refuse(
-						"workflow_model_incomplete",
-						"The provider did not return a complete model reply.",
-					),
+				return yield* refuseBilled(
+					"workflow_model_incomplete",
+					"The provider did not return a complete model reply.",
 				)
 			}
 			const { content } = choice.message
 			if (utf8.encode(content).byteLength > MAX_AUTOMATION_STORED_OUTPUT_BYTES) {
-				return yield* Effect.fail(
-					refuse("workflow_model_output_too_large", "The model reply exceeds 256 KiB."),
+				return yield* refuseBilled(
+					"workflow_model_output_too_large",
+					"The model reply exceeds 256 KiB.",
 				)
 			}
 			const output = output_schema === undefined ? Option.some(content) : jsonOf(content)
@@ -132,55 +140,31 @@ export const makeAutomationModelService = (deps: WorkflowModelDispatch): Workflo
 				output._tag === "None" ||
 				(output_schema !== undefined && !matchesWorkflowOutputSchema(output_schema, output.value))
 			) {
-				return yield* Effect.fail(
-					refuse(
-						"workflow_model_output_invalid",
-						"The model reply does not match the workflow's output schema.",
-					),
+				return yield* refuseBilled(
+					"workflow_model_output_invalid",
+					"The model reply does not match the workflow's output schema.",
 				)
 			}
 			if (
 				utf8.encode(JSON.stringify(output.value)).byteLength > MAX_AUTOMATION_STORED_OUTPUT_BYTES
 			) {
-				return yield* Effect.fail(
-					refuse("workflow_model_output_too_large", "The encoded model reply exceeds 256 KiB."),
+				return yield* refuseBilled(
+					"workflow_model_output_too_large",
+					"The encoded model reply exceeds 256 KiB.",
 				)
 			}
-			return {
-				output: output.value,
-				...(answer?.usage?.prompt_tokens === undefined
-					? {}
-					: { input_tokens: answer.usage.prompt_tokens }),
-				...(answer?.usage?.completion_tokens === undefined
-					? {}
-					: { output_tokens: answer.usage.completion_tokens }),
-			}
+			return { output: output.value, ...usage }
 		}),
 	})
 
 export const AutomationModelLive = WorkflowModel.toLayer(
 	Effect.gen(function* () {
 		const custody = yield* Cloudflare.Workers.bindWorker(SessionHostWorker)
-		const tenantOpt = yield* Effect.serviceOption(TenantClient)
-		const tenant = Option.getOrUndefined(tenantOpt)
 		return makeAutomationModelService({
 			dispatch: (workspaceId, providerCredentialId, body) =>
 				custody
 					.dispatchWorkflowModel(workspaceId, providerCredentialId, body)
 					.pipe(Effect.mapError(() => WORKFLOW_MODEL_OUTCOME_UNCONFIRMED)),
-			...(tenant === undefined
-				? {}
-				: {
-						isBudgetBlocked: (workspaceId) =>
-							Effect.map(
-								tenant.forTenant(workspaceId).workspaceBudgetAdmission({
-									workspace_id: workspaceId,
-									agent_id: "",
-									session_id: "",
-								}),
-								(admission) => admission === "blocked",
-							),
-					}),
 		})
 	}),
 )

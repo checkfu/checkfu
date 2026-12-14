@@ -26,7 +26,9 @@ import type { JsonObject, Registry } from "@earendil-works/pi-durable"
 import { expect } from "@effect/vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
 import { SystemOneJudgmentLive, SystemOneNetwork } from "../../src/Judgment/SystemOne.ts"
-import { WorkflowHttp, SessionInputsUnresolved } from "@checkfu/domain/Automation"
+import { WorkflowHttp, WorkflowModel, SessionInputsUnresolved } from "@checkfu/domain/Automation"
+import { makeAutomationModelService } from "../../src/Workflow/AutomationModel.ts"
+import type { WorkflowModelDispatch } from "../../src/Workflow/AutomationModel.ts"
 import { AutomationHttpNetwork, makeAutomationHttp } from "../../src/Workflow/AutomationHttp.ts"
 import { makeAutomationClientMemory } from "../../src/Workflow/AutomationClientMemory.ts"
 import { AutomationResourcesLive } from "../../src/Workflow/AutomationResources.ts"
@@ -112,6 +114,7 @@ import type {
 	WorkspaceEnvironment,
 	WorkspacePreparation,
 } from "../../src/Workspace/WorkspaceShapes.ts"
+import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { EnvironmentSetup } from "@checkfu/sdk/Schemas"
 import { allowedHostsOf } from "../../src/Workspace/MachineEgress.ts"
 import { readSkill } from "../../src/Skills/ReadSkill.ts"
@@ -288,6 +291,11 @@ export const checkfuWithHarness = <E, R>(
 	const repoClient = makeRepoClientMemory()
 	const late = lateTeardown()
 	const automationClient = makeAutomationClientMemory()
+	automationClient.setUsageDelivery((usage) =>
+		tenantClient.service
+			.forTenant(WorkspaceId.make(usage.workspace_id))
+			.recordUsageSettlement(usage),
+	)
 	const sessionClient = makeSessionClientMemory(undefined, {
 		tenants: tenantClient.service,
 		repos: repoClient.service,
@@ -399,6 +407,7 @@ export const makePiDurableTestLayer = (
 		webhookPublicationCompleted,
 		systemOneNetwork = fetch,
 		automationHttpNetwork = fetch,
+		workflowModelDispatch,
 	}: {
 		readonly env?: Record<string, string>
 		readonly registry?: () => Registry
@@ -415,6 +424,7 @@ export const makePiDurableTestLayer = (
 		readonly webhookPublicationCompleted?: (event: WebhookEventPublication) => void
 		readonly systemOneNetwork?: typeof fetch
 		readonly automationHttpNetwork?: typeof fetch
+		readonly workflowModelDispatch?: WorkflowModelDispatch["dispatch"]
 	} = {},
 ) => {
 	const fetchMcp = mcpTools === undefined ? undefined : fixtureMcpFetch(mcpTools)
@@ -998,6 +1008,11 @@ export const makePiDurableTestLayer = (
 		settleMargin: "50 millis",
 	})
 	const automationClient = makeAutomationClientMemory()
+	automationClient.setUsageDelivery((usage) =>
+		tenantClient.service
+			.forTenant(WorkspaceId.make(usage.workspace_id))
+			.recordUsageSettlement(usage),
+	)
 	const sessionClientMem = makeSessionClientMemory(undefined, {
 		tenants: tenantClient.service,
 		repos: repoClient.service,
@@ -1121,6 +1136,13 @@ export const makePiDurableTestLayer = (
 			AutomationResourcesRuntimeLive,
 			WebhookEventsRuntimeLive,
 			SecureRandom.layerWebCrypto,
+			...(workflowModelDispatch === undefined
+				? []
+				: [
+						WorkflowModel.toLayer(
+							Effect.succeed(makeAutomationModelService({ dispatch: workflowModelDispatch })),
+						),
+					]),
 		]),
 	)
 	const ArtifactBytesRuntimeLive = ArtifactBytesLive.pipe(Layer.provide(artifactStore.layer))

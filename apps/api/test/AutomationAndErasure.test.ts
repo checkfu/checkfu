@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { ProviderCredentialId, WorkspaceId } from "@checkfu/sdk/Schemas"
+import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
@@ -236,62 +238,70 @@ describe("AutomationDO and AutomationRunDO", () => {
 		expect(s4.strikesInWindow).toBe(3)
 	})
 
-	it("blocks AutomationModel calls before provider dispatch when workspace budget is reached", async () => {
+	it("returns what the provider billed for a model call, also when its reply is refused", async () => {
 		const workspaceId = Schema.decodeSync(WorkspaceId)("ws_default")
 		const credentialId = Schema.decodeSync(ProviderCredentialId)(
 			"pcrd_00000000000000000000000000000001",
 		)
-		let dispatched = 0
-		const blockedModel = makeAutomationModelService({
-			dispatch: () =>
-				Effect.sync(() => {
-					dispatched += 1
-					return { status: 200, text: "" }
-				}),
-			isBudgetBlocked: () => Effect.succeed(true),
-		})
-		const refusedExit = await Effect.runPromiseExit(
-			blockedModel.complete({
-				workspace_id: workspaceId,
-				request: {
-					model: "openai/gpt-4.1-mini",
-					provider_credential_id: credentialId,
-					prompt: "Summarize status",
-				},
-			}),
-		)
-		expect(Exit.isFailure(refusedExit)).toBe(true)
-		expect(dispatched).toBe(0)
-		if (Exit.isFailure(refusedExit)) {
-			expect(String(refusedExit.cause)).toContain("budget_reached")
-		}
-
-		const allowedModel = makeAutomationModelService({
-			dispatch: () =>
-				Effect.sync(() => {
-					dispatched += 1
-					return {
-						status: 200,
-						text: JSON.stringify({
-							choices: [{ finish_reason: "stop", message: { content: "All green" } }],
-							usage: { prompt_tokens: 10, completion_tokens: 4 },
+		const complete = (
+			reply: { readonly content: string; readonly finish: string },
+			usage: Schema.JsonObject,
+		) =>
+			Effect.runPromiseExit(
+				makeAutomationModelService({
+					dispatch: () =>
+						Effect.succeed({
+							status: 200,
+							text: JSON.stringify({
+								choices: [{ finish_reason: reply.finish, message: { content: reply.content } }],
+								usage,
+							}),
 						}),
-					}
+				}).complete({
+					workspace_id: workspaceId,
+					request: {
+						model: "openai/gpt-4.1-mini",
+						provider_credential_id: credentialId,
+						prompt: "Summarize status",
+					},
 				}),
-			isBudgetBlocked: () => Effect.succeed(false),
-		})
-		const result = await Effect.runPromise(
-			allowedModel.complete({
-				workspace_id: workspaceId,
-				request: {
-					model: "openai/gpt-4.1-mini",
-					provider_credential_id: credentialId,
-					prompt: "Summarize status",
-				},
+			)
+		const answered = { content: "All green", finish: "stop" }
+		expect(
+			await complete(answered, {
+				prompt_tokens: 10,
+				completion_tokens: 4,
+				cost: 1.23e-5,
+				is_byok: false,
 			}),
+		).toEqual(
+			Exit.succeed({ output: "All green", input_tokens: 10, output_tokens: 4, cost_micro_usd: 13 }),
 		)
-		expect(dispatched).toBe(1)
-		expect(result).toEqual({ output: "All green", input_tokens: 10, output_tokens: 4 })
+		expect(
+			await complete(answered, {
+				prompt_tokens: 10,
+				completion_tokens: 4,
+				cost: 0,
+				is_byok: false,
+			}),
+		).toEqual(
+			Exit.succeed({ output: "All green", input_tokens: 10, output_tokens: 4, cost_micro_usd: 0 }),
+		)
+		expect(await complete(answered, { prompt_tokens: 10, completion_tokens: 4 })).toEqual(
+			Exit.succeed({ output: "All green", input_tokens: 10, output_tokens: 4 }),
+		)
+		const cut = await complete(
+			{ content: "All", finish: "length" },
+			{ prompt_tokens: 10, completion_tokens: 2048, cost: 0.002, is_byok: false },
+		)
+		expect(Exit.isFailure(cut) ? Cause.findErrorOption(cut.cause) : undefined).toEqual(
+			Option.some(
+				expect.objectContaining({
+					error_type: "workflow_model_incomplete",
+					usage: { input_tokens: 10, output_tokens: 2048, cost_micro_usd: 2000 },
+				}),
+			),
+		)
 	})
 
 	it("keeps Workflow modules on shared Sqlite alarm/recovery helpers and public SessionRunner entry points", () => {

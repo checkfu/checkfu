@@ -8,6 +8,7 @@ export type {
 	ModelUsageRecorder,
 	SettleUsageInput,
 } from "../Pi/ModelUsageCalls.ts"
+export { openRouterReplyCost } from "../Pi/PiRequestPricing.ts"
 export { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
 export { TokenCounts, UsageJson, emptyTokenCounts } from "../Protocol/Usage.ts"
 export { beginModelUsageInput, settleModelUsageInput } from "../Protocol/UsageRpc.ts"

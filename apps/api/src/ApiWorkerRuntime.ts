@@ -289,7 +289,7 @@ const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 					AutomationPollDriverLive,
 				]),
 			),
-			AutomationRunDOLive.pipe(Layer.provide(AutomationRunDriverLive)),
+			AutomationRunDOLive.pipe(Layer.provide([AutomationRunDriverLive, TenantClientLive])),
 		).pipe(Layer.provide(PlacedObjectHost)),
 	),
 )
@@ -373,8 +373,6 @@ const AutomationResourcesRuntimeLive = AutomationResourcesLive.pipe(
 	]),
 )
 
-const AutomationModelRuntimeLive = AutomationModelLive.pipe(Layer.provide(TenantClientLive))
-
 const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 	Layer.provide([
 		AutomationClientRuntimeLive,
@@ -386,7 +384,7 @@ const AutomationRunExecutorRuntimeLive = AutomationRunExecutorLive.pipe(
 		AutomationHttpRuntimeLive,
 		AutomationCatalogPollRuntimeLive,
 		WorkflowCodeLive,
-		AutomationModelRuntimeLive,
+		AutomationModelLive,
 		WorkflowOutputsLive,
 		AutomationResourcesRuntimeLive,
 		AutomationToolRuntimeLive,
@@ -462,7 +460,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	WorkflowOutputsLive,
 	AutomationHttpRuntimeLive,
 	AutomationCatalogPollRuntimeLive,
-	AutomationModelRuntimeLive,
+	AutomationModelLive,
 	AutomationResourcesRuntimeLive,
 	AutomationToolRuntimeLive,
 	SystemOneJudgmentRuntimeLive,

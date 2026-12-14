@@ -188,7 +188,7 @@ export const automationWaitTimer = (node: string, visit = 1) =>
 
 export const AutomationStepStart = Schema.Struct({
 	at: NonNegativeInt,
-	stop: Schema.NullOr(Schema.Literals(["cancelled", "timed_out"])),
+	stop: Schema.NullOr(Schema.Literals(["cancelled", "timed_out", "budget_exceeded"])),
 })
 export type AutomationStepStart = typeof AutomationStepStart.Type
 

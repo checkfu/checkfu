@@ -291,6 +291,52 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
+	it("keeps the automation run a usage row came from and filters usage by automation", () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
+		const row = (id: string, session_id: string, automation_id: string) => ({
+			id,
+			workspace_id: "ws_runs",
+			session_id,
+			agent_id: session_id === "" ? "" : "agnt_1",
+			...(automation_id === "" ? {} : { automation_id, automation_run_id: `arun_${id}` }),
+			model: "lab/small",
+			input_tokens: 8,
+			output_tokens: 3,
+			total_tokens: 11,
+			cost_micro_usd: 2500,
+			occurred_at_ms: at,
+		})
+		try {
+			const store = makeTenantStore(sql, () => at)
+			store.recordUsageSettlement(row("req_session", "sesn_1", ""))
+			store.recordUsageSettlement(row("req_run_a", "", "auto_a"))
+			store.recordUsageSettlement(row("req_run_b", "", "auto_b"))
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_runs" }).totals.requests).toBe(3)
+			const ofA = store.listUsageLedgerRows({ workspace_id: "ws_runs", automation_id: "auto_a" })
+			expect(ofA.totals).toMatchObject({ requests: 1, cost_micro_usd: 2500 })
+			expect(ofA.entries).toMatchObject([
+				{
+					id: "req_run_a",
+					session_id: "",
+					automation_id: "auto_a",
+					automation_run_id: "arun_req_run_a",
+				},
+			])
+			expect(
+				store.listUsageLedgerRows({ workspace_id: "ws_runs", session_id: "sesn_1" }).entries,
+			).toMatchObject([{ id: "req_session", automation_id: "", automation_run_id: "" }])
+			expect(
+				store.aggregateUsageLedgerSeries(
+					{ workspace_id: "ws_runs", automation_id: "auto_b" },
+					"day",
+				).totals.requests,
+			).toBe(1)
+		} finally {
+			close()
+		}
+	})
+
 	it("debits, blocks and aborts on a workspace budget created after 120 other sessions' budgets", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 12, 0, 0)

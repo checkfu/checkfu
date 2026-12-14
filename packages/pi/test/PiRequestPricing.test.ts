@@ -1,6 +1,7 @@
 import type { Api, Model, Usage } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "vitest"
 import {
+	openRouterReplyCost,
 	providerReportedCost,
 	requestCost,
 	snapshotRequestPricing,
@@ -188,5 +189,55 @@ describe("PiRequestPricing usage accounting", () => {
 		})
 		expect(providerReportedCost(-0.5)).toEqual({ type: "unknown", micro_usd: null })
 		expect(providerReportedCost(MAX_QUERY_INTEGER)).toEqual({ type: "unknown", micro_usd: null })
+	})
+
+	it("reads what OpenRouter billed for a reply, counting the upstream key's cost when it used one", () => {
+		expect(openRouterReplyCost({ cost: 1.23e-5, is_byok: false })).toEqual({
+			type: "provider_reported",
+			micro_usd: 13,
+		})
+		expect(
+			openRouterReplyCost({
+				cost: 0.000001,
+				is_byok: true,
+				cost_details: {
+					upstream_inference_cost: 0.002,
+					upstream_inference_prompt_cost: 0.0015,
+					upstream_inference_completions_cost: 0.0005,
+				},
+			}),
+		).toEqual({ type: "provider_reported", micro_usd: 2001 })
+		expect(
+			openRouterReplyCost({
+				cost: 0.000001,
+				is_byok: true,
+				cost_details: {
+					upstream_inference_cost: null,
+					upstream_inference_prompt_cost: 0.0015,
+					upstream_inference_completions_cost: 0.0005,
+				},
+			}),
+		).toEqual({ type: "provider_reported", micro_usd: 2001 })
+		expect(
+			openRouterReplyCost({
+				cost: 0.000001,
+				is_byok: true,
+				cost_details: { upstream_inference_cost: null, upstream_inference_prompt_cost: 0.0015 },
+			}),
+		).toEqual({ type: "unknown", micro_usd: null })
+		expect(openRouterReplyCost({ cost: -1, is_byok: false })).toEqual({
+			type: "unknown",
+			micro_usd: null,
+		})
+		expect(openRouterReplyCost({ cost: 0.001, is_byok: true })).toEqual({
+			type: "unknown",
+			micro_usd: null,
+		})
+		expect(openRouterReplyCost({ cost: 0.001 })).toEqual({ type: "unknown", micro_usd: null })
+		expect(openRouterReplyCost({ prompt_tokens: 10, completion_tokens: 4 })).toEqual({
+			type: "unknown",
+			micro_usd: null,
+		})
+		expect(openRouterReplyCost(undefined)).toEqual({ type: "unknown", micro_usd: null })
 	})
 })

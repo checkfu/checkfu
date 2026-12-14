@@ -8946,6 +8946,9 @@ export class EffectUsageResource {
 							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
 							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
 							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
+							...(params?.["automation_id"] === undefined
+								? {}
+								: { automation_id: params["automation_id"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 						},
@@ -9013,6 +9016,9 @@ export class EffectUsageResource {
 							...(params?.["to"] === undefined ? {} : { to: params["to"] }),
 							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
 							...(params?.["session_id"] === undefined ? {} : { session_id: params["session_id"] }),
+							...(params?.["automation_id"] === undefined
+								? {}
+								: { automation_id: params["automation_id"] }),
 							...(params?.["granularity"] === undefined
 								? {}
 								: { granularity: params["granularity"] }),
