@@ -278,9 +278,6 @@ export const MachineCredentialEnv = Schema.String.check(
 		"Environment variable set on the session's machine to a placeholder for this credential, never to the token, so a command line tool that expects a token variable runs",
 })
 
-export const machineCredentialPlaceholder = (credentialId: string): string =>
-	`checkfu-credential-${credentialId}`
-
 export const MachineCredential = Schema.Struct({
 	credential_id: ResourceId,
 	vault_id: ResourceId,

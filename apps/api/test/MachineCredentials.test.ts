@@ -6,6 +6,7 @@ import {
 	CREDENTIAL_HEADER,
 	describeMachineCredentials,
 	machineEnvironment,
+	machinePlaceholders,
 	resolveMachineCredentials,
 	withMachineCredentials,
 } from "../src/Workspace/MachineCredentials.ts"
@@ -373,9 +374,20 @@ describe("a mounted repository and the machine's credentials", () => {
 
 describe("what the machine and the agent are told", () => {
 	it("sets a placeholder variable, never a token", () => {
-		expect(machineEnvironment([github, docs])).toEqual({
-			GH_TOKEN: "checkfu-credential-vcrd_github",
-		})
+		const placeholderOf = machinePlaceholders()
+		const environment = machineEnvironment([github, docs], placeholderOf)
+		expect(Object.keys(environment)).toEqual(["GH_TOKEN"])
+		expect(machineEnvironment([github, docs], placeholderOf)).toEqual(environment)
+	})
+
+	it("makes each machine's placeholder random, never naming the credential", () => {
+		const first = machinePlaceholders()
+		const second = machinePlaceholders()
+		expect(first("vcrd_github")).toMatch(/^checkfu-credential-[0-9a-f]{32}$/)
+		expect(first("vcrd_github")).not.toContain("vcrd_github")
+		expect(first("vcrd_github")).toBe(first("vcrd_github"))
+		expect(first("vcrd_docs")).not.toBe(first("vcrd_github"))
+		expect(second("vcrd_github")).not.toBe(first("vcrd_github"))
 	})
 
 	it("names each credential's addresses and variable", () => {
