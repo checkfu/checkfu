@@ -21,11 +21,15 @@ import {
 	readFormMessageInstallation,
 	readFormMessageLookup,
 	readFormMessageReply,
+	channelActionRequest,
+	channelActionUpdateRequest,
 	channelPrivateConversationChecks,
 	channelReplyRequest,
 	channelSharedConversationCheck,
 	channelSignedConversationCheck,
 	channelTypingRequest,
+	readChannelAction,
+	readChannelActionUpdate,
 	readChannelCredentialCheck,
 	readChannelPrivateIdentity,
 	readChannelReply,
@@ -35,6 +39,7 @@ import {
 } from "@checkfu/integrations/channel-messages"
 import type {
 	CatalogChannelSource,
+	ChannelActionMessage,
 	ChannelAddress,
 	channelResourceSubscriptionDestinations,
 	ChannelResourceSubscriptionInput,
@@ -761,7 +766,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			scope: BoundScope,
 			source: CatalogChannelSource,
 			address: ChannelAddress,
-			text: string,
+			content: string | ChannelActionMessage,
 			callId: string,
 			expectedAuthor?: string,
 			signature?: {
@@ -778,15 +783,12 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			if (expectedAuthor !== undefined && shared?.botUser !== expectedAuthor) {
 				return REFUSED
 			}
+			const keyed = idempotencyKey === undefined ? {} : { idempotencyKey }
 			const prepared = yield* Effect.try({
 				try: () =>
-					channelReplyRequest(
-						source,
-						address,
-						text,
-						shared ?? undefined,
-						idempotencyKey === undefined ? {} : { idempotencyKey },
-					),
+					typeof content === "string"
+						? channelReplyRequest(source, address, content, shared ?? undefined, keyed)
+						: channelActionRequest(source, address, content, shared ?? undefined, keyed),
 				catch: () => "invalid_reply" as const,
 			}).pipe(Effect.option)
 			if (Option.isNone(prepared)) {
@@ -844,7 +846,37 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			if (!("response" in answer)) {
 				return answer
 			}
-			return (yield* Effect.promise(() => readChannelReply(source, answer.response))).ok
+			const read = yield* Effect.promise(() =>
+				typeof content === "string"
+					? readChannelReply(source, answer.response)
+					: readChannelAction(source, answer.response),
+			)
+			return read.ok ? SENT : REFUSED
+		}),
+		/** Replaces a message's buttons with text; null where the vendor cannot edit a message. */
+		update: Effect.fnUntraced(function* (
+			scope: BoundScope,
+			source: CatalogChannelSource,
+			address: ChannelAddress,
+			messageId: string,
+			text: string,
+			callId: string,
+		): Effect.fn.Return<ChannelSendOutcome | null> {
+			const prepared = yield* Effect.try({
+				try: () => channelActionUpdateRequest(source, address, messageId, text),
+				catch: () => "invalid_update" as const,
+			}).pipe(Effect.option)
+			if (Option.isNone(prepared)) {
+				return REFUSED
+			}
+			if (prepared.value === null) {
+				return null
+			}
+			const answer = yield* exchange(scope, prepared.value.request, callId, [200, 201, 202, 204])
+			if (!("response" in answer)) {
+				return answer
+			}
+			return (yield* Effect.promise(() => readChannelActionUpdate(source, answer.response)))
 				? SENT
 				: REFUSED
 		}),

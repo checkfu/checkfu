@@ -1,5 +1,10 @@
 import { apiRequest } from "@checkfu/integrations/api"
 import {
+	channelActionRequest,
+	channelActionUpdateRequest,
+} from "@checkfu/integrations/channel-messages"
+import type { ChannelActionMessage } from "@checkfu/integrations/channel-messages"
+import {
 	channels,
 	discordInteractionResponses,
 	discordPrivateResponse,
@@ -69,6 +74,8 @@ export type DiscordInteraction =
 			readonly text: string
 			readonly conversation: "direct" | "shared"
 			readonly signedAt: number
+			/** A component use, which may be a press of a button the agent sent. */
+			readonly pressed: boolean
 	  }
 
 const json = (body: unknown) => ({
@@ -132,6 +139,7 @@ export async function readDiscordInteraction(
 		conversation:
 			context === 1 || (context === undefined && guild_id === undefined) ? "direct" : "shared",
 		signedAt: Number(headers.get(timestampHeader)) * 1000,
+		pressed: decoded?.type === 3,
 	}
 }
 
@@ -152,6 +160,37 @@ export const discordMessageRequest = (channelId: string, text: string) =>
 		},
 		userAgent,
 	)
+
+/** A follow-up with buttons to the interaction whose token is given. */
+export const discordActionRequest = (
+	applicationId: string,
+	channelId: string,
+	token: string,
+	message: ChannelActionMessage,
+) =>
+	channelActionRequest(
+		"discord",
+		{ space: channelId, thread: token, route: applicationId },
+		message,
+		undefined,
+		{ settings: userAgent },
+	).request
+
+/** Replaces the buttons of the message a press came from, with the press's own token. */
+export const discordActionUpdateRequest = (
+	applicationId: string,
+	channelId: string,
+	token: string,
+	messageId: string,
+	text: string,
+) =>
+	channelActionUpdateRequest(
+		"discord",
+		{ space: channelId, thread: token, route: applicationId },
+		messageId,
+		text,
+		{ settings: userAgent },
+	)?.request ?? null
 
 /**
  * The application a bot token belongs to, with its public key and bot user. Null when it is not the

@@ -6,8 +6,23 @@ import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
+interface BotRequest {
+	readonly chat_id?: string | number
+	readonly message_id?: string | number
+	readonly text?: string
+	readonly reply_markup?: {
+		readonly inline_keyboard: ReadonlyArray<ReadonlyArray<{ readonly callback_data: string }>>
+	}
+}
+
+// Telegram takes a method's parameters as a form or as JSON.
+const readBotRequest = async (request: Request): Promise<BotRequest> =>
+	request.headers.get("content-type")?.startsWith("application/json") === true
+		? ((await request.json()) as BotRequest)
+		: (Object.fromEntries(new URLSearchParams(await request.text())) as BotRequest)
+
 it(
-	"gives each private conversation of a bot its own Session and reply, shows typing while a turn runs, answers a refusal and an approval wait, and admits only listed senders",
+	"gives each private conversation of a bot its own Session and reply, shows typing while a turn runs, answers a refusal, takes an approval from a button, and admits only listed senders",
 	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 180_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		// Telegram documents the bot check and the reply as methods under the same bot token.
@@ -21,6 +36,8 @@ it(
 		const calls: Array<URL> = []
 		const replies: Array<Record<string, string>> = []
 		const typing: Array<Record<string, string>> = []
+		const buttons: Array<{ readonly chat_id: string; readonly ids: ReadonlyArray<string> }> = []
+		const edits: Array<Record<string, string>> = []
 		const gateway = serve({
 			hostname: "127.0.0.1",
 			port: 0,
@@ -34,7 +51,24 @@ it(
 					return Response.json({ ok: true, result: { id: bot, is_bot: true } })
 				}
 				if (request.method === "POST" && url.pathname === botPrefix + "/sendMessage") {
-					replies.push(Object.fromEntries(new URLSearchParams(await request.text())))
+					const { chat_id, text, reply_markup } = await readBotRequest(request)
+					replies.push({ chat_id: String(chat_id), text: String(text) })
+					const keyboard = reply_markup?.inline_keyboard
+					if (keyboard !== undefined) {
+						buttons.push({
+							chat_id: String(chat_id),
+							ids: keyboard.flat().map(({ callback_data }) => callback_data),
+						})
+					}
+					return Response.json({ ok: true, result: { message_id: 100 } })
+				}
+				if (request.method === "POST" && url.pathname === botPrefix + "/editMessageText") {
+					const { chat_id, message_id, text } = await readBotRequest(request)
+					edits.push({
+						chat_id: String(chat_id),
+						message_id: String(message_id),
+						text: String(text),
+					})
 					return Response.json({ ok: true, result: { message_id: 100 } })
 				}
 				if (request.method === "POST" && url.pathname === botPrefix + "/sendChatAction") {
@@ -189,38 +223,40 @@ it(
 			expect(await (await post(asking, binding.path, "Report this")).json()).toEqual({
 				status: "accepted",
 			})
-			const notice =
-				"I need approval to use send_channel_message before I can continue. Someone with access to this workspace can approve or deny it."
+			const notice = "I need approval to use send_channel_message before I can continue."
 			await expect.poll(() => sentTo(asking), { timeout: 45_000 }).toEqual([notice])
-			const waiting = await api.apiJson<{
-				readonly data: ReadonlyArray<{ readonly session_id: string }>
-			}>(`/v1/inbound_channels/${binding.id}/conversations?sender=${asking}`, { signal })
-			const session = waiting.body.data[0]?.session_id ?? ""
-			const asked = (await api.listAllEvents(session)).find(
-				(event) => event.type.endsWith("tool_use") && event.name === "send_channel_message",
-			)
-			expect(
-				(
-					await api.apiJson(`/v1/sessions/${session}/events`, {
-						method: "POST",
-						body: {
-							events: [
-								{
-									type: "user.tool_confirmation",
-									tool_use_id: asked?.tool_use_id,
-									result: "allow",
-								},
-							],
-						},
-					})
-				).status,
-			).toBe(200)
+			const [approve] = buttons.find(({ chat_id }) => chat_id === String(asking))?.ids ?? []
+			// https://core.telegram.org/bots/api#callbackquery
+			const pressed = await fetch(baseUrl + binding.path, {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					"x-telegram-bot-api-secret-token": callbackSecret,
+				},
+				body: JSON.stringify({
+					update_id: 2,
+					callback_query: {
+						id: "fixture-press",
+						from: { id: asking },
+						message: { message_id: 100, chat: { id: asking, type: "private" } },
+						data: approve,
+					},
+				}),
+				signal,
+			})
+			expect(await pressed.json()).toEqual({
+				method: "answerCallbackQuery",
+				callback_query_id: "fixture-press",
+			})
 			await expect
 				.poll(() => sentTo(asking), { timeout: 45_000 })
 				.toEqual([notice, "Approved report", "Reported"])
+			expect(edits).toEqual([{ chat_id: String(asking), message_id: "100", text: "Approved." }])
 			expect(
 				calls.flatMap(({ pathname }) =>
-					pathname === botPrefix + "/sendChatAction" ? [] : [pathname],
+					pathname === botPrefix + "/sendChatAction" || pathname === botPrefix + "/editMessageText"
+						? []
+						: [pathname],
 				),
 			).toEqual([
 				botPrefix + "/getMe",

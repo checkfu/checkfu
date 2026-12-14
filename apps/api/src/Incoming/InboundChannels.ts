@@ -7,6 +7,9 @@ import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { MessageImage } from "@checkfu/domain/Session"
 import {
+	channelActionLimits,
+	channelActionRequest,
+	channelActionUpdateRequest,
 	channelResourceLifecycle,
 	channelResourceRequests,
 	channelResourceSubscriptionDestinations,
@@ -16,12 +19,17 @@ import {
 	createChannelResourceSubscription,
 	formMessageTransport,
 	prepareFormMessageLookup,
+	readChannelAction,
+	readChannelActionUpdate,
 	readChannelReply,
 	receiveChannelDeliveries,
 	splitText,
 } from "@checkfu/integrations/channel-messages"
 import type {
 	CatalogChannelSource,
+	ChannelAction,
+	ChannelActionLimits,
+	ChannelActionMessage,
 	ChannelAddress,
 	ChannelResourceSubscriptionInput,
 	ChannelDelivery,
@@ -32,6 +40,7 @@ import {
 	discordReplyRequest,
 	isDiscordId,
 	isDiscordPublicKey,
+	receiveDiscordInteraction,
 } from "@checkfu/integrations/channels"
 import { webhookHandshake, webhookHeaders } from "@checkfu/integrations/webhooks"
 import type { WebhookJwtOptions } from "@checkfu/integrations/webhooks"
@@ -89,6 +98,8 @@ import {
 } from "./CatalogChannels.ts"
 import {
 	DISCORD_REPLY_MS,
+	discordActionRequest,
+	discordActionUpdateRequest,
 	discordApplicationRequest,
 	discordDeferred,
 	discordMaxReplyCharacters,
@@ -377,6 +388,28 @@ interface ReplyJob {
 	readonly asked?: ReadonlyArray<string>
 }
 
+/** Approve and Deny buttons sent for one tool call that waits on approval. */
+interface ApprovalPrompt {
+	readonly session: SessionId
+	readonly turn: number
+	readonly toolUseId: string
+	readonly thread: string
+	readonly receivedAt: number
+	readonly address?: ChannelAddress
+	readonly answered?: true
+}
+
+/** A press of one of those buttons, answered after the vendor has its acknowledgement. */
+interface PressJob {
+	readonly token: string
+	readonly allow: boolean
+	readonly address: ChannelAddress
+	readonly message: string | null
+	readonly receivedAt: number
+	/** The text the pressed message shows once the press is answered. */
+	readonly decision?: string
+}
+
 const BINDING = "binding"
 const KEYS = "keys"
 const KEYS_REFETCHED = "keys-refetched"
@@ -418,6 +451,35 @@ const REPLY_FAILURES = {
 const MAX_REPLY_PARTS = 10
 const REFUSAL_REPLY = "I can't help with that request."
 const MAX_ASKED = 64
+const MAX_PROMPTS = 5
+const PRESS_MS = 10 * 60 * 1000
+const APPROVE = "y"
+const DENY = "n"
+const PROMPT_TOKEN = "a"
+const actionPrompt = (tool: string) => `I need approval to use ${tool} before I can continue.`
+const APPROVED_TEXT = "Approved."
+const DENIED_TEXT = "Denied."
+const ANSWERED_TEXT = "This request was already answered."
+const promptKey = (token: string) => `approval:${token}`
+const pressKey = (id: string) => `press:${id}`
+const readActionId = (id: string) => {
+	const parts = id.split(":")
+	const [decision, token] = parts
+	return parts.length === 2 &&
+		(decision === APPROVE || decision === DENY) &&
+		token !== undefined &&
+		token.startsWith(`${PROMPT_TOKEN}_`) &&
+		token.length === PROMPT_TOKEN.length + 25
+		? { allow: decision === APPROVE, token }
+		: null
+}
+const pressAddress = ({ space, thread, route, base }: ChannelAction): ChannelAddress => ({
+	space,
+	thread,
+	...(route === undefined ? {} : { route }),
+	...(base === undefined ? {} : { base }),
+})
+const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength
 const approvalNotice = (tools: ReadonlyArray<string>) =>
 	`I need approval to use ${[...new Set(tools)].slice(0, 5).join(", ")} before I can continue. Someone with access to this workspace can approve or deny it.`
 const MAX_REPLY_ATTEMPTS = 5
@@ -961,30 +1023,45 @@ const channelObject = Effect.gen(function* () {
 				return read.token
 			})
 
-			const replyWithBearer = Effect.fnUntraced(function* (
+			const replyWithBearer = (
 				owned: Binding,
 				source: string,
 				address: ChannelAddress,
-				text: string,
+				content: string | ChannelActionMessage,
 				callId: string,
+			) =>
+				Effect.flatMap(
+					Effect.try({
+						try: () =>
+							typeof content === "string"
+								? channelReplyRequest(source, address, content)
+								: channelActionRequest(source, address, content),
+						catch: () => "invalid_reply" as const,
+					}).pipe(Effect.option),
+					(prepared) =>
+						sendWithBearer(owned, source, Option.getOrNull(prepared), callId, (response) =>
+							typeof content === "string"
+								? readChannelReply(source, response).then(({ ok }) => ok)
+								: readChannelAction(source, response).then(({ ok }) => ok),
+						),
+				)
+
+			const sendWithBearer = Effect.fnUntraced(function* (
+				owned: Binding,
+				source: string,
+				prepared: { readonly credential: string; readonly request: Request } | null,
+				callId: string,
+				read: (response: Response) => Promise<boolean>,
 			): Effect.fn.Return<ChannelSendOutcome> {
 				const grant = yield* Effect.promise(() => tokenGrant(source, owned.channel.settings))
-				const prepared = yield* Effect.try({
-					try: () => channelReplyRequest(source, address, text),
-					catch: () => "invalid_reply" as const,
-				}).pipe(Effect.option)
-				if (
-					grant === null ||
-					Option.isNone(prepared) ||
-					prepared.value.credential !== grant.credential
-				) {
+				if (grant === null || prepared === null || prepared.credential !== grant.credential) {
 					return { status: "refused" }
 				}
 				const token = yield* bearerFor(owned, grant, `${callId}:token`)
 				if (token === null) {
 					return { status: "unavailable" }
 				}
-				const { request } = prepared.value
+				const { request } = prepared
 				const headers = new Headers(request.headers)
 				for (const [name, value] of credentialHeaders(source, grant.credential, {
 					access_token: token,
@@ -1013,7 +1090,7 @@ const channelObject = Effect.gen(function* () {
 						yield* Clock.currentTimeMillis,
 					)
 				}
-				return (yield* Effect.promise(() => readChannelReply(source, response))).ok
+				return (yield* Effect.promise(() => read(response)))
 					? { status: "sent" }
 					: { status: "refused" }
 			})
@@ -1285,7 +1362,7 @@ const channelObject = Effect.gen(function* () {
 				{ source, catalog, form }: NonNullable<ReturnType<typeof replyRoute>>,
 				thread: string,
 				address: ChannelAddress | undefined,
-				text: string,
+				content: string | ChannelActionMessage,
 				key: string,
 				replyScope: ReadonlyArray<unknown>,
 			): Effect.fn.Return<ChannelSendOutcome> {
@@ -1311,6 +1388,10 @@ const channelObject = Effect.gen(function* () {
 								id: replyId,
 								timestampSeconds: Math.floor((yield* Clock.currentTimeMillis) / 1000),
 							}
+				if (typeof content !== "string" && (resource !== undefined || form !== null)) {
+					return { status: "refused" }
+				}
+				const text = typeof content === "string" ? content : content.text
 				if (resource !== undefined) {
 					return yield* vault.resource.reply(
 						owned,
@@ -1332,12 +1413,12 @@ const channelObject = Effect.gen(function* () {
 					return { status: "refused" }
 				}
 				return yield* typeof source === "string" && tokenChannel(source) !== undefined
-					? replyWithBearer(owned, source, address, text, key)
+					? replyWithBearer(owned, source, address, content, key)
 					: vault.reply(
 							owned,
 							source,
 							address,
-							text,
+							content,
 							key,
 							shared ? owned.channel.bot_user_id : undefined,
 							replySignature,
@@ -1405,6 +1486,137 @@ const channelObject = Effect.gen(function* () {
 							...scope,
 						])
 
+			const sendUnsigned = Effect.fnUntraced(function* (
+				request: Request,
+				read: (response: Response) => Promise<boolean>,
+			): Effect.fn.Return<ChannelSendOutcome> {
+				const response = yield* Effect.promise(() =>
+					fetchWithoutRedirect(
+						network,
+						new Request(request, { signal: AbortSignal.timeout(30_000) }),
+					),
+				)
+				if (response === null) {
+					return { status: "uncertain" }
+				}
+				if (response.status === 200) {
+					return (yield* Effect.promise(() => read(response)))
+						? { status: "sent" }
+						: { status: "refused" }
+				}
+				yield* Effect.promise(
+					() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
+				)
+				return channelSendFailure(
+					response.status,
+					response.headers.get("retry-after"),
+					yield* Clock.currentTimeMillis,
+				)
+			})
+
+			const buttonLimits = (owned: Binding, route: NonNullable<ReturnType<typeof replyRoute>>) =>
+				route.form !== null || owned.resource !== undefined
+					? Effect.succeed(null)
+					: Effect.try({
+							try: () => channelActionLimits(route.source),
+							catch: () => "no_actions" as const,
+						}).pipe(Effect.orElseSucceed(() => null))
+
+			const sendButtons = Effect.fnUntraced(function* (
+				owned: Binding,
+				route: NonNullable<ReturnType<typeof replyRoute>>,
+				job: ReplyJob,
+				message: ChannelActionMessage,
+				callId: string,
+				scope: ReadonlyArray<unknown>,
+			): Effect.fn.Return<ChannelSendOutcome> {
+				if (owned.channel.type !== "discord") {
+					return yield* deliverText(owned, route, job.thread, job.address, message, callId, [
+						owned.channel.id,
+						job.session,
+						job.turn,
+						...scope,
+					])
+				}
+				// Buttons follow up the interaction, so they need its token while it is still valid.
+				const address = job.address
+				if (
+					address?.thread === null ||
+					address?.thread === undefined ||
+					address.route === undefined ||
+					!discordTokenUsable(job.receivedAt, yield* Clock.currentTimeMillis)
+				) {
+					return { status: "refused" }
+				}
+				const token = yield* secrets.open(discordTokenScope(owned.channel.id), address.thread)
+				const request = yield* Effect.try({
+					try: () => discordActionRequest(address.route ?? "", address.space, token, message),
+					catch: () => "invalid_actions" as const,
+				}).pipe(Effect.option)
+				return Option.isNone(request)
+					? { status: "refused" }
+					: yield* sendUnsigned(request.value, (response) =>
+							readChannelAction("discord", response).then(({ ok }) => ok),
+						)
+			})
+
+			// Approve and Deny buttons for one waiting call, or the text notice where they cannot go.
+			const askInChat = Effect.fnUntraced(function* (
+				owned: Binding,
+				route: NonNullable<ReturnType<typeof replyRoute>>,
+				job: ReplyJob,
+				pending: { readonly tool_use_id: string; readonly tool_name: string },
+				limits: ChannelActionLimits,
+				key: string,
+				window: number,
+			) {
+				const token = yield* randomId(random, PROMPT_TOKEN)
+				const actions = [
+					{ id: `${APPROVE}:${token}`, label: "Approve", style: "primary" as const },
+					{ id: `${DENY}:${token}`, label: "Deny", style: "danger" as const },
+				]
+				const callId = `${key}:approval:${pending.tool_use_id}`
+				const scope = ["approval", pending.tool_use_id]
+				const fits =
+					actions.length <= limits.maxActions &&
+					actions.every(({ id }) => utf8Bytes(id) <= limits.maxId)
+				if (fits) {
+					yield* storage.put(promptKey(token), {
+						session: job.session,
+						turn: job.turn,
+						toolUseId: pending.tool_use_id,
+						thread: job.thread,
+						receivedAt: job.receivedAt,
+						...(job.address === undefined ? {} : { address: job.address }),
+					} satisfies ApprovalPrompt)
+					yield* forget.schedule(promptKey(token), {
+						after: Duration.millis(window),
+						payload: promptKey(token),
+					})
+					const outcome = yield* sendButtons(
+						owned,
+						route,
+						job,
+						{ text: truncateText(actionPrompt(pending.tool_name), limits.maxText), actions },
+						callId,
+						scope,
+					).pipe(Effect.catchDefect(() => Effect.succeed({ status: "refused" } as const)))
+					if (outcome.status !== "refused") {
+						return
+					}
+					yield* storage.delete(promptKey(token))
+				}
+				yield* sendPart(
+					owned,
+					route,
+					job,
+					approvalNotice([pending.tool_name]),
+					`${callId}:text`,
+					[...scope, "text"],
+					true,
+				)
+			})
+
 			const runReply = Effect.fnUntraced(function* (key: string) {
 				const job = yield* storage.get<ReplyJob>(key)
 				if (job === undefined || job.state !== "pending") {
@@ -1446,13 +1658,21 @@ const channelObject = Effect.gen(function* () {
 					const fresh = (yield* pendingApprovals(job.session, job.turn)).filter(
 						({ tool_use_id }) => !asked.includes(tool_use_id),
 					)
-					const [first] = fresh
+					const limits = yield* buttonLimits(owned, route)
+					const told = limits === null ? fresh : fresh.slice(0, MAX_PROMPTS)
+					const [first] = told
 					if (first !== undefined) {
 						// Recorded before the POST, so a lost receipt never repeats the notice.
 						yield* storage.put(key, {
 							...job,
-							asked: [...asked, ...fresh.map(({ tool_use_id }) => tool_use_id)].slice(-MAX_ASKED),
+							asked: [...asked, ...told.map(({ tool_use_id }) => tool_use_id)].slice(-MAX_ASKED),
 						} satisfies ReplyJob)
+					}
+					if (first !== undefined && limits !== null) {
+						for (const pending of told) {
+							yield* askInChat(owned, route, job, pending, limits, key, window)
+						}
+					} else if (first !== undefined) {
 						yield* sendPart(
 							owned,
 							route,
@@ -1542,6 +1762,177 @@ const channelObject = Effect.gen(function* () {
 				"expireChannelDelivery",
 				(key: string) => Effect.orDie(storage.delete(key)),
 			)
+
+			// Replaces the pressed buttons with the decision; null where the vendor cannot edit.
+			const updatePrompt = Effect.fnUntraced(function* (
+				owned: Binding,
+				route: NonNullable<ReturnType<typeof replyRoute>>,
+				job: PressJob,
+				text: string,
+				callId: string,
+			): Effect.fn.Return<ChannelSendOutcome | null> {
+				const { address, message } = job
+				if (message === null) {
+					return null
+				}
+				const source = route.source
+				if (owned.channel.type === "discord") {
+					if (
+						address.thread === null ||
+						address.route === undefined ||
+						!discordTokenUsable(job.receivedAt, yield* Clock.currentTimeMillis)
+					) {
+						return null
+					}
+					const token = yield* secrets.open(discordTokenScope(owned.channel.id), address.thread)
+					const request = yield* Effect.try({
+						try: () =>
+							discordActionUpdateRequest(address.route ?? "", address.space, token, message, text),
+						catch: () => "invalid_update" as const,
+					}).pipe(Effect.option)
+					if (Option.isNone(request)) {
+						return { status: "refused" }
+					}
+					return request.value === null
+						? null
+						: yield* sendUnsigned(request.value, (response) =>
+								readChannelActionUpdate("discord", response),
+							)
+				}
+				if (typeof source === "string" && tokenChannel(source) !== undefined) {
+					const prepared = yield* Effect.try({
+						try: () => channelActionUpdateRequest(source, address, message, text),
+						catch: () => "invalid_update" as const,
+					}).pipe(Effect.option)
+					if (Option.isNone(prepared)) {
+						return { status: "refused" }
+					}
+					return prepared.value === null
+						? null
+						: yield* sendWithBearer(owned, source, prepared.value, callId, (response) =>
+								readChannelActionUpdate(source, response),
+							)
+				}
+				return yield* vault.update(owned, source, address, message, text, callId)
+			})
+
+			const runPress = Effect.fnUntraced(function* (id: string) {
+				const key = pressKey(id)
+				const job = yield* storage.get<PressJob>(key)
+				if (job === undefined) {
+					return
+				}
+				const owned = yield* binding
+				const route = owned === undefined ? null : replyRoute(owned)
+				if (
+					owned === undefined ||
+					route === null ||
+					(yield* Clock.currentTimeMillis) - job.receivedAt >= PRESS_MS
+				) {
+					yield* storage.delete(key)
+					return
+				}
+				const prompt = yield* storage.get<ApprovalPrompt>(promptKey(job.token))
+				let decision = job.decision
+				if (decision === undefined) {
+					decision = ANSWERED_TEXT
+					if (
+						prompt !== undefined &&
+						prompt.answered === undefined &&
+						prompt.address?.space === job.address.space
+					) {
+						// The same answer the session API's tool confirmation event gives.
+						const answered = yield* sessionRunner
+							.answerToolConfirmation({
+								session_id: prompt.session,
+								workspace_id: owned.workspaceId,
+								tool_use_id: prompt.toolUseId,
+								allow: job.allow,
+								deny_message: null,
+								event_id: yield* idempotentCommandId(digest, "channel-press", [
+									owned.channel.id,
+									id,
+								]),
+							})
+							.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+						if (answered === null) {
+							yield* reschedule(press, id, id)
+							return
+						}
+						if (answered.status === "ok") {
+							decision = job.allow ? APPROVED_TEXT : DENIED_TEXT
+							yield* storage.put(promptKey(job.token), {
+								...prompt,
+								answered: true,
+							} satisfies ApprovalPrompt)
+						}
+					}
+					yield* storage.put(key, { ...job, decision } satisfies PressJob)
+				}
+				const callId = `${key}:update`
+				const updated = yield* updatePrompt(owned, route, job, decision, callId).pipe(
+					Effect.catchDefect(() => Effect.succeed({ status: "uncertain" } as const)),
+				)
+				if (updated === null && prompt?.address !== undefined) {
+					yield* sendPart(
+						owned,
+						route,
+						{
+							session: prompt.session,
+							thread: prompt.thread,
+							turn: prompt.turn,
+							receivedAt: prompt.receivedAt,
+							state: "pending",
+							address: prompt.address,
+						},
+						decision,
+						`${callId}:text`,
+						["decision", prompt.toolUseId, id],
+						false,
+					).pipe(Effect.catchDefect(() => Effect.void))
+				}
+				yield* storage.delete(key)
+			})
+			const press: Callback.Callback<string> = yield* Callback.makeCallback(
+				"answerChannelPress",
+				(id: string) => Effect.orDie(hold.withPermits(1)(runPress(id))),
+			)
+
+			// A press is taken like a message: verified, from an admitted sender, once per delivery.
+			const admitPress = Effect.fnUntraced(function* (
+				owned: Binding,
+				action: ChannelAction,
+				address: ChannelAddress,
+				receivedAt: number,
+			) {
+				const parsed = readActionId(action.action)
+				if (parsed === null || !(yield* admitsSender(owned, action.sender))) {
+					return false
+				}
+				const deliveryId = yield* idempotentId(digest, "press", [owned.channel.id, action.id])
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						if ((yield* binding) === undefined) {
+							return false
+						}
+						const seen = seenKey(deliveryId)
+						if ((yield* storage.get(seen)) !== undefined) {
+							return true
+						}
+						yield* storage.put(seen, true)
+						yield* storage.put(pressKey(deliveryId), {
+							token: parsed.token,
+							allow: parsed.allow,
+							address,
+							message: action.message,
+							receivedAt,
+						} satisfies PressJob)
+						yield* press.schedule(deliveryId, { after: "1 second", payload: deliveryId })
+						yield* forget.schedule(seen, { after: "1 day", payload: seen })
+						return true
+					}),
+				)
+			})
 
 			const admitMessage = Effect.fnUntraced(function* (
 				job: DeliveryJob,
@@ -3022,6 +3413,28 @@ const channelObject = Effect.gen(function* () {
 					if (interaction.kind === "ping") {
 						return discordPong
 					}
+					if (interaction.kind === "message" && interaction.pressed) {
+						const pressed = yield* Effect.promise(() =>
+							receiveDiscordInteraction(request, secret, now),
+						)
+						if (
+							pressed?.kind === "action" &&
+							pressed.action.route === owned.channel.space &&
+							readActionId(pressed.action.action) !== null
+						) {
+							const { action } = pressed
+							const thread = yield* secrets.seal(
+								discordTokenScope(owned.channel.id),
+								action.thread ?? "",
+							)
+							yield* admitPress(owned, action, { ...pressAddress(action), thread }, now)
+							return {
+								status: 200,
+								text: action.acknowledgement,
+								headers: { "content-type": "application/json" },
+							} satisfies ChannelReply
+						}
+					}
 					if (
 						interaction.kind === "unsupported" ||
 						interaction.applicationId !== owned.channel.space ||
@@ -3141,7 +3554,14 @@ const channelObject = Effect.gen(function* () {
 					return unauthorized
 				}
 				let queued = false
+				let acknowledgement: string | undefined
 				for (const event of deliveries) {
+					for (const action of event.actions ?? []) {
+						acknowledgement = action.acknowledgement ?? acknowledgement
+						if (yield* admitPress(owned, action, pressAddress(action), now)) {
+							queued = true
+						}
+					}
 					for (const message of event.messages) {
 						if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
 							continue
@@ -3185,6 +3605,13 @@ const channelObject = Effect.gen(function* () {
 						}
 						queued = true
 					}
+				}
+				if (acknowledgement !== undefined) {
+					return {
+						status: 200,
+						text: acknowledgement,
+						headers: { "content-type": "application/json" },
+					} satisfies ChannelReply
 				}
 				return queued ? accepted : ignored
 			})
