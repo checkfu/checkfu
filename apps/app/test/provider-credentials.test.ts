@@ -6,7 +6,7 @@ import { HOST_CREDENTIAL_PROVIDER } from "@checkfu/sdk/Schemas"
 import { BrowserHost } from "effect/ui/html"
 import { waitFor } from "@testing-library/dom"
 import { Effect } from "effect"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, expect, it, vi } from "vitest"
 import { DASHBOARD_SCOPE_HEADER, DASHBOARD_SCOPE_REQUEST } from "../session-scope.ts"
 import { listProviderCredentials } from "../src/model-provider-credentials.ts"
 import { providerNames } from "../src/model-provider-names.ts"
@@ -14,6 +14,7 @@ import { AgentForm } from "../src/pages/AgentForm.ts"
 import { ProviderCredentialsPanel } from "../src/pages/VaultsIndex.ts"
 import { choose, click, mountView, stubApi, submit, type } from "./native-dom.ts"
 
+beforeAll(() => import("../src/pages/ProviderCredentialForm.ts"))
 afterEach(() => vi.unstubAllGlobals())
 
 it("offers exactly the providers the API saves a key for", () => {
@@ -128,7 +129,9 @@ const useSavedCredential = async ({
 	).toEqual([{ display_name: "Research", provider, key }])
 	expect(vault.container.textContent).not.toContain(key)
 	expect(vault.container.textContent).not.toContain("unexpected fixture field")
-	expect(await listProviderCredentials(new AbortController().signal)).toEqual([...keys.values()])
+	expect(await listProviderCredentials(new AbortController().signal)).toEqual(
+		Array.from(keys.values(), (row) => ({ ...row, provider_label: providerLabel })),
+	)
 
 	const form = await mountView("/agents/" + current.id, (container) =>
 		BrowserHost.mountEffect(AgentForm, Effect.succeed({ current }), container),
@@ -211,4 +214,218 @@ it("keeps the current provider and ID visible and blocks stale confirmations", a
 		vault.getByRole("heading", { name: "Model provider credentials" }),
 	)
 	expect(sent.some(({ method }) => method === "DELETE")).toBe(false)
+})
+
+const date = "2026-11-30T00:00:00.000Z"
+interface StoredRow {
+	readonly id: string
+	readonly provider: string
+	readonly display_name: string
+	readonly source: string
+	readonly base_url: string | null
+	readonly format: string | null
+}
+const stored = (row: StoredRow) => ({
+	type: "provider_credential",
+	metadata: {},
+	created_at: date,
+	updated_at: date,
+	...row,
+})
+const mixed = [
+	stored({
+		id: "pcrd_" + "1".repeat(32),
+		provider: "openai",
+		display_name: "Curated",
+		source: "curated",
+		base_url: null,
+		format: null,
+	}),
+	stored({
+		id: "pcrd_" + "2".repeat(32),
+		provider: "indexed-lab",
+		display_name: "Indexed",
+		source: "indexed",
+		base_url: "https://api.indexed-lab.test/v1",
+		format: "openai-completions",
+	}),
+	stored({
+		id: "pcrd_" + "3".repeat(32),
+		provider: "acme",
+		display_name: "Described",
+		source: "custom",
+		base_url: "https://llm.acme.test/v1",
+		format: "anthropic-messages",
+	}),
+	stored({
+		id: "pcrd_" + "4".repeat(32),
+		provider: "later",
+		display_name: "Future",
+		source: "federated",
+		base_url: null,
+		format: null,
+	}),
+	{ id: "not-a-credential", provider: 7 },
+	null,
+]
+
+it("lists curated, indexed, described and unknown credentials together", async () => {
+	const current: JsonAgent = {
+		type: "agent",
+		metadata: {},
+		harness: "pi",
+		id: "agent_fixture",
+		name: "Reports",
+		version: 2,
+		model: { id: "openai/fixture-model" },
+		system: null,
+		description: null,
+		mcp_servers: [],
+		skills: [],
+		subagents: null,
+		tools: [],
+		created_at: date,
+		updated_at: date,
+		archived_at: null,
+	}
+	const sent = stubApi(({ method, path }) => {
+		if (method === "GET" && path === "/auth/session") {
+			return { status: 204, body: null, headers: { [DASHBOARD_SCOPE_HEADER]: "fixture-scope" } }
+		}
+		if (method === "GET" && path === "/v1/provider_credentials?limit=100") {
+			return { body: { data: mixed, next_page: null } }
+		}
+		if (method === "GET" && path.startsWith("/v1/models")) {
+			return {
+				body: { data: [{ type: "model", id: "acme/model-x" }], next_page: null },
+			}
+		}
+		if (method === "POST" && path === "/v1/agents/" + current.id) {
+			return { body: { ...current, version: 3 } }
+		}
+		throw new Error(`Unexpected request ${method} ${path}`)
+	})
+	const vault = await mountView("/vaults", (container) =>
+		BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),
+	)
+	for (const name of [
+		"Curated · OpenAI",
+		"Indexed · indexed-lab (indexed)",
+		"Described · acme (custom, llm.acme.test)",
+		"Future · unknown provider",
+	]) {
+		await vault.findByRole("button", { name: `Revoke ${name}` })
+	}
+	expect(vault.getAllByRole("button", { name: /^Revoke / })).toHaveLength(4)
+	expect(vault.queryByText(/could not be loaded/u)).toBeNull()
+
+	const form = await mountView("/agents/" + current.id, (container) =>
+		BrowserHost.mountEffect(AgentForm, Effect.succeed({ current }), container),
+	)
+	const option = await form.findByRole<HTMLOptionElement>("option", {
+		name: "Described · acme (custom, llm.acme.test)",
+	})
+	const model = form.getByLabelText<HTMLInputElement>("Model")
+	model.focus()
+	await waitFor(() =>
+		expect(
+			form.container.querySelector('#agent-model-suggestions option[value="acme/model-x"]'),
+		).not.toBeNull(),
+	)
+	await type(model, "acme/model-x")
+	await choose(form.getByLabelText<HTMLSelectElement>("Model credential"), option.value)
+	await waitFor(() =>
+		expect(form.getByRole("button", { name: "Save new version" })).toHaveProperty(
+			"disabled",
+			false,
+		),
+	)
+	await submit(form.container.querySelector("form"))
+	await waitFor(() =>
+		expect(
+			sent
+				.filter(({ method, path }) => method === "POST" && path.startsWith("/v1/agents/"))
+				.map(({ body }) => body),
+		).toEqual([
+			{
+				version: current.version,
+				model: { id: "acme/model-x", provider_credential_id: "pcrd_" + "3".repeat(32) },
+			},
+		]),
+	)
+})
+
+it("describes a provider of the workspace's own", async () => {
+	const key = "described-provider-key"
+	const saved: Array<unknown> = []
+	const sent = stubApi(({ method, path, body }) => {
+		if (method === "GET") {
+			return { body: { data: saved, next_page: null } }
+		}
+		if (method === "POST" && path === "/v1/provider_credentials") {
+			const { provider, display_name } = body as { provider: string; display_name: string }
+			if (provider === "openai") {
+				return {
+					status: 400,
+					body: {
+						type: "error",
+						error: { type: "invalid_request_error", message: "Refused by the API." },
+					},
+				}
+			}
+			const row = stored({
+				id: "pcrd_" + "5".repeat(32),
+				provider,
+				display_name,
+				source: "custom",
+				base_url: "https://llm.acme.test/v1",
+				format: "openai-responses",
+			})
+			saved.push(row)
+			return { status: 201, body: row }
+		}
+		throw new Error(`Unexpected request ${method} ${path}`)
+	})
+	const vault = await mountView("/vaults", (container) =>
+		BrowserHost.mountEffect(ProviderCredentialsPanel, Effect.succeed({}), container),
+	)
+	await type(await vault.findByLabelText<HTMLInputElement>("Credential name"), "Own")
+	await type(vault.getByLabelText<HTMLInputElement>("API key"), key)
+	await submit(vault.getByLabelText("API key").closest("form"))
+	await vault.findByText("Refused by the API.")
+
+	await choose(vault.getByLabelText<HTMLSelectElement>("Provider"), "(other)")
+	const providerId = await vault.findByLabelText<HTMLInputElement>("Provider ID")
+	await type(providerId, "openai")
+	await type(vault.getByLabelText<HTMLInputElement>("Provider name"), "Acme")
+	await type(vault.getByLabelText<HTMLInputElement>("Base URL"), "http://llm.acme.test/v1")
+	await choose(vault.getByLabelText<HTMLSelectElement>("Format"), "openai-responses")
+	await type(vault.getByLabelText<HTMLInputElement>("Key header"), "x-api-key")
+	const form = providerId.closest("form")
+	await submit(form)
+	await vault.findByText(/already defined/u)
+	await type(providerId, "acme")
+	await submit(form)
+	await vault.findByText(/public HTTPS address/u)
+	await type(vault.getByLabelText<HTMLInputElement>("Base URL"), "https://llm.acme.test/v1")
+	await submit(form)
+	await vault.findByRole("button", { name: "Revoke Own · acme (custom, llm.acme.test)" })
+	expect(
+		sent
+			.filter(({ method, path }) => method === "POST" && path === "/v1/provider_credentials")
+			.map(({ body }) => body),
+	).toEqual([
+		{ provider: "openai", display_name: "Own", key },
+		{
+			provider: "acme",
+			display_name: "Own",
+			key,
+			definition: {
+				name: "Acme",
+				base_url: "https://llm.acme.test/v1",
+				format: "openai-responses",
+				auth: { type: "header", name: "x-api-key" },
+			},
+		},
+	])
 })

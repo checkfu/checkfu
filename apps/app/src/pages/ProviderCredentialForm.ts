@@ -7,13 +7,57 @@ import { Html } from "effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Redacted, Schema } from "effect"
 import { FocusOnMount } from "../effect-ui/FocusOnMount.ts"
+import type { ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
 import {
-	createProviderCredential,
+	Credential,
+	credentialChoice,
 	isProvider,
-	isProviderCredentialId,
 	Provider,
+	providerCredentialsPath,
 	providerName,
 } from "../model-provider-credentials.ts"
+import type { CredentialChoice } from "../model-provider-credentials.ts"
+
+const apiMessage = (body: unknown) =>
+	typeof body === "object" &&
+	body !== null &&
+	"error" in body &&
+	typeof body.error === "object" &&
+	body.error !== null &&
+	"message" in body.error &&
+	typeof body.error.message === "string"
+		? body.error.message
+		: null
+
+async function createProviderCredential(
+	body: {
+		readonly provider: ProviderCredentialProvider
+		readonly display_name: string
+		readonly key: string
+		readonly definition?: typeof ProviderDefinition.Type
+	},
+	idempotencyKey: string,
+	signal: AbortSignal,
+): Promise<{
+	readonly status: number
+	readonly credential: CredentialChoice | null
+	readonly message: string | null
+}> {
+	const response = await fetch(providerCredentialsPath, {
+		signal,
+		method: "POST",
+		mode: "same-origin",
+		redirect: "error",
+		headers: { "content-type": "application/json", "idempotency-key": idempotencyKey },
+		body: JSON.stringify(body),
+	})
+	const returned: unknown = await response.json().catch(() => null)
+	return {
+		status: response.status,
+		credential: response.ok ? (credentialChoice(returned) ?? null) : null,
+		message: response.ok ? null : apiMessage(returned),
+	}
+}
 
 const styles = stylex.create({
 	form: {
@@ -26,19 +70,41 @@ const styles = stylex.create({
 	},
 	fields: { display: "flex", flexDirection: "column", rowGap: space.lg },
 	actions: { display: "flex", gap: space.md },
+	described: { display: "contents" },
 })
 
-const CredentialId = Schema.String.check(Schema.makeFilter(isProviderCredentialId))
-const Credential = Schema.Struct({
-	id: CredentialId,
-	provider: Provider,
-	display_name: Schema.String,
+const OTHER = "(other)"
+const ProviderFormat = Schema.Literals([
+	"openai-completions",
+	"openai-responses",
+	"anthropic-messages",
+])
+const ProviderDefinition = Schema.Struct({
+	name: Schema.String,
+	base_url: Schema.String,
+	format: ProviderFormat,
+	auth: Schema.Union([
+		Schema.Struct({ type: Schema.Literal("bearer") }),
+		Schema.Struct({ type: Schema.Literal("header"), name: Schema.String }),
+	]),
+})
+const formats: ReadonlyArray<readonly [typeof ProviderFormat.Type, string]> = [
+	["openai-completions", "Chat Completions"],
+	["openai-responses", "Responses"],
+	["anthropic-messages", "Messages"],
+]
+const Described = Schema.Struct({
+	id: Schema.String,
+	name: Schema.String,
+	base_url: Schema.String,
+	format: Schema.String,
+	header: Schema.String,
 })
 const Message = UiSchema.TaggedEnum({
-	ChangedProvider: { value: Provider },
+	ChangedProvider: { value: Schema.String },
 	ChangedName: { value: Schema.String },
 	EditedKey: {},
-	Submitted: { key: Schema.Redacted(Schema.String) },
+	Submitted: { key: Schema.Redacted(Schema.String), described: Schema.optionalKey(Described) },
 	Saved: { credential: Credential },
 	SaveFailed: { message: Schema.String },
 	Canceled: {},
@@ -48,7 +114,45 @@ const Events = UiSchema.TaggedEnum({ Saved: { credential: Credential }, Canceled
 const unconfirmed = (status: number | undefined) =>
 	status === undefined || status === 408 || status === 429 || status >= 500
 
-const Draft = Schema.Struct({ provider: Provider, display_name: Schema.String })
+const Draft = Schema.Struct({
+	provider: Schema.String,
+	display_name: Schema.String,
+	definition: Schema.optionalKey(ProviderDefinition),
+})
+
+const isFormat = (value: string): value is typeof ProviderFormat.Type =>
+	formats.some(([format]) => format === value)
+
+const describe = ({ id, name, base_url, format, header }: typeof Described.Type) => {
+	const provider = id.trim()
+	if (!/^[a-z][a-z0-9-]{0,63}$/u.test(provider)) {
+		return "A provider ID starts with a lowercase letter and has only lowercase letters, digits and hyphens, at most 64 characters."
+	}
+	if (isProvider(provider)) {
+		return `Provider "${provider}" is already defined. Describe a provider under an ID of the workspace's own.`
+	}
+	const address = URL.parse(base_url.trim())
+	if (
+		address === null ||
+		address.protocol !== "https:" ||
+		address.username !== "" ||
+		address.password !== "" ||
+		address.search !== "" ||
+		address.hash !== ""
+	) {
+		return "A provider's base URL must be a public HTTPS address without credentials, a query or a fragment."
+	}
+	if (name.trim() === "" || !isFormat(format)) {
+		return "Name the provider and choose its format."
+	}
+	const definition: typeof ProviderDefinition.Type = {
+		name: name.trim(),
+		base_url: base_url.trim(),
+		format,
+		auth: header.trim() === "" ? { type: "bearer" } : { type: "header", name: header.trim() },
+	}
+	return { provider, definition }
+}
 
 class Save extends Command.Service<Save>()("dashboard/SaveProviderCredential", {
 	args: { draft: Draft, attempt: Schema.String, key: Schema.Redacted(Schema.String) },
@@ -70,11 +174,63 @@ class Save extends Command.Service<Save>()("dashboard/SaveProviderCredential", {
 			return Message.SaveFailed({
 				message: unconfirmed(saved?.status)
 					? "Could not confirm the credential. Try again to check the same save."
-					: "Could not add the credential. Check the key and try again.",
+					: (saved?.message ?? "Could not add the credential. Check the key and try again."),
 			})
 		}),
 	)
 }
+
+const describedField = <M>(
+	h: Html.H<M>,
+	edited: M,
+	name: string,
+	label: string,
+	attrs: Record<string, string>,
+	description?: string,
+) =>
+	Field(
+		h,
+		{
+			id: `provider-credential-${name}`,
+			label,
+			...(description === undefined ? {} : { description }),
+		},
+		(field) => [
+			Input(h)
+				.attrs({ ...field, name, spellcheck: "false", ...attrs })
+				.on("input", edited),
+		],
+	)
+
+const describedFields = <M>(h: Html.H<M>, edited: M) => [
+	describedField(h, edited, "provider_id", "Provider ID", {
+		required: "",
+		maxlength: "64",
+	}),
+	describedField(h, edited, "provider_name", "Provider name", { required: "", maxlength: "120" }),
+	describedField(h, edited, "base_url", "Base URL", {
+		type: "url",
+		required: "",
+		maxlength: "2048",
+		placeholder: "https://",
+	}),
+	Field(h, { id: "provider-credential-format", label: "Format" }, (attrs) => [
+		Select(h)
+			.attrs({ ...attrs, name: "format" })
+			.on("change", edited)
+			.children(
+				formats.map(([value, label]) => h.option.key(value).attr("value", value).children(label)),
+			),
+	]),
+	describedField(
+		h,
+		edited,
+		"header",
+		"Key header",
+		{ maxlength: "128" },
+		"Leave empty to send the key as a bearer token.",
+	),
+]
 
 export const ProviderCredentialForm = Html.component({
 	name: "ProviderCredentialForm",
@@ -83,7 +239,7 @@ export const ProviderCredentialForm = Html.component({
 		embedded: Schema.optionalKey(Schema.Boolean),
 	}),
 	model: Schema.Struct({
-		provider: Provider,
+		provider: Schema.String,
 		name: Schema.String,
 		attempt: Schema.NullOr(Schema.String),
 		formVersion: Schema.Int,
@@ -104,18 +260,32 @@ export const ProviderCredentialForm = Html.component({
 			error: null,
 		}),
 		update: {
-			ChangedProvider: ($, { value }) => $.evolve({ provider: value, attempt: null, error: null }),
+			ChangedProvider: ($, { value }) =>
+				isProvider(value) || value === OTHER
+					? $.evolve({ provider: value, attempt: null, error: null })
+					: $.model,
 			ChangedName: ($, { value }) => $.evolve({ name: value, attempt: null, error: null }),
 			EditedKey: ($) => $.evolve({ attempt: null, error: null }),
-			Submitted: ($, { key }) => {
+			Submitted: ($, { key, described }) => {
 				const { attempt, name, provider, saving } = $.model
 				const display_name = name.trim()
 				if (saving || display_name === "" || Redacted.value(key) === "") {
 					return $.model
 				}
+				const custom =
+					provider !== OTHER
+						? undefined
+						: described === undefined
+							? "Describe the provider."
+							: describe(described)
+				if (typeof custom === "string") {
+					return $.evolve({ error: custom })
+				}
+				const draft =
+					custom === undefined ? { provider, display_name } : { ...custom, display_name }
 				const id = attempt ?? crypto.randomUUID()
 				return $.evolve({ saving: true, error: null, attempt: id }).run(
-					Save.make({ draft: { provider, display_name }, attempt: id, key }),
+					Save.make({ draft, attempt: id, key }),
 				)
 			},
 			Saved: ($, { credential }) =>
@@ -132,7 +302,22 @@ export const ProviderCredentialForm = Html.component({
 			const embedded = h.props.embedded === true
 			return h.form
 				.attrs(sx(styles.form))
-				.on("submit", ({ fields }) => Message.Submitted({ key: Redacted.make(fields.key ?? "") }))
+				.on("submit", ({ fields }) =>
+					Message.Submitted({
+						key: Redacted.make(fields.key ?? ""),
+						...(provider === OTHER
+							? {
+									described: {
+										id: fields.provider_id ?? "",
+										name: fields.provider_name ?? "",
+										base_url: fields.base_url ?? "",
+										format: fields.format ?? "",
+										header: fields.header ?? "",
+									},
+								}
+							: {}),
+					}),
+				)
 				.children(
 					h.fieldset
 						.attrs(sx(ui.shrinkable, styles.fields))
@@ -143,15 +328,17 @@ export const ProviderCredentialForm = Html.component({
 								Select(h)
 									.attrs(attrs)
 									.value(provider)
-									.on("change", ({ value }) =>
-										isProvider(value) ? Message.ChangedProvider({ value }) : undefined,
-									)
+									.on("change", ({ value }) => Message.ChangedProvider({ value }))
 									.children(
 										Provider.literals.map((value) =>
 											h.option.key(value).attr("value", value).children(providerName(value)),
 										),
+										h.option.key(OTHER).attr("value", OTHER).children("Other provider"),
 									),
 							]),
+							h.div
+								.attrs(sx(styles.described))
+								.children(provider === OTHER ? describedFields(h, Message.EditedKey()) : []),
 							Field(h, { id: "provider-credential-name", label: "Credential name" }, (attrs) => [
 								Input(h)
 									.onMount(FocusOnMount({ enabled: embedded, preserveFormFocus: true }))
