@@ -27,6 +27,16 @@ import { ArtifactToolArguments } from "./ArtifactTool.ts"
 import { ChannelMessageArguments } from "./ChannelMessageTool.ts"
 import { ConnectionRequestArguments } from "./ConnectionRequestTool.ts"
 import {
+	DEFAULT_HISTORY_LIMIT,
+	DIFF_TOOL_NAME,
+	DiffArguments,
+	HISTORY_TOOL_NAME,
+	HistoryArguments,
+	MAX_HISTORY_LIMIT,
+	RESTORE_TOOL_NAME,
+	RestoreArguments,
+} from "./WorkspaceHistoryTools.ts"
+import {
 	MAX_TOOL_ARTIFACT_FILE_BYTES,
 	MAX_TOOL_ARTIFACT_FILES,
 	MAX_TOOL_ARTIFACT_TOTAL_BYTES,
@@ -76,6 +86,26 @@ export const ARTIFACT_TOOL: WorkspaceTool = {
 	name: "save_artifact",
 	description: `Save files from /workspace or /mnt/session/outputs as an artifact. Pass an absolute directory and a name. Reusing the name adds a version when the files or source change. To start from an attached artifact, pass its mount path as made_from, such as /mnt/artifacts/document. Read its README.md for the content it expects. Leave inherited paths out of your directory. Use an existing empty directory if the active source supplies every file. Include source files in the limits of ${MAX_TOOL_ARTIFACT_FILES} regular files, ${MAX_TOOL_ARTIFACT_FILE_BYTES / MEBIBYTE} MiB each and ${MAX_TOOL_ARTIFACT_TOTAL_BYTES / MEBIBYTE} MiB total.`,
 	parameters: toolParameters(ArtifactToolArguments),
+}
+
+export const HISTORY_TOOL: WorkspaceTool = {
+	name: HISTORY_TOOL_NAME,
+	description: `List the saved commits of /workspace and ${SESSION_OUTPUTS_PATH}, newest first, each with its ID, time and message. The files are saved as a commit when a turn ends and when the machine sleeps, so work since then is not listed. \`limit\` is ${DEFAULT_HISTORY_LIMIT} when left out and at most ${MAX_HISTORY_LIMIT}.`,
+	parameters: toolParameters(HistoryArguments),
+	parallel: true,
+}
+
+export const DIFF_TOOL: WorkspaceTool = {
+	name: DIFF_TOOL_NAME,
+	description: `Show the files changed between two saved commits and a unified patch of the text files. \`to\` is the newest commit when left out, and \`from\` is the commit before \`to\`. A long patch is cut short. Get commit IDs from ${HISTORY_TOOL_NAME}.`,
+	parameters: toolParameters(DiffArguments),
+	parallel: true,
+}
+
+export const RESTORE_TOOL: WorkspaceTool = {
+	name: RESTORE_TOOL_NAME,
+	description: `Put the files of /workspace and ${SESSION_OUTPUTS_PATH} back to an earlier commit listed by ${HISTORY_TOOL_NAME}. The current files are saved first and the restore is a new commit, so it can be undone by restoring a later commit. The machine sleeps, which stops running processes.`,
+	parameters: toolParameters(RestoreArguments),
 }
 
 export const CHANNEL_MESSAGE_TOOL: WorkspaceTool = {
@@ -185,6 +215,9 @@ export const workspaceToolDeclarations = async (): Promise<ReadonlyArray<Workspa
 		BASH_TOOL,
 		COPY_FILE_TOOL,
 		ARTIFACT_TOOL,
+		HISTORY_TOOL,
+		DIFF_TOOL,
+		RESTORE_TOOL,
 		CHANNEL_MESSAGE_TOOL,
 		CONNECTION_REQUEST_TOOL,
 	]

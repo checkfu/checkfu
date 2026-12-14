@@ -15540,6 +15540,9 @@
 																				"bash",
 																				"copy_file",
 																				"save_artifact",
+																				"workspace_history",
+																				"workspace_diff",
+																				"workspace_restore",
 																				"send_channel_message",
 																				"codemode",
 																				"web_fetch",
@@ -15567,7 +15570,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 16,
+																"maxItems": 19,
 																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
@@ -17345,6 +17348,9 @@
 																			"bash",
 																			"copy_file",
 																			"save_artifact",
+																			"workspace_history",
+																			"workspace_diff",
+																			"workspace_restore",
 																			"send_channel_message",
 																			"codemode",
 																			"web_fetch",
@@ -17372,7 +17378,7 @@
 																"required": ["name"],
 																"additionalProperties": false
 															},
-															"maxItems": 16,
+															"maxItems": 19,
 															"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 														}
 													},
@@ -18469,6 +18475,9 @@
 																							"bash",
 																							"copy_file",
 																							"save_artifact",
+																							"workspace_history",
+																							"workspace_diff",
+																							"workspace_restore",
 																							"send_channel_message",
 																							"codemode",
 																							"web_fetch",
@@ -18496,7 +18505,7 @@
 																				"required": ["name"],
 																				"additionalProperties": false
 																			},
-																			"maxItems": 16,
+																			"maxItems": 19,
 																			"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																		}
 																	},
@@ -19970,6 +19979,9 @@
 																				"bash",
 																				"copy_file",
 																				"save_artifact",
+																				"workspace_history",
+																				"workspace_diff",
+																				"workspace_restore",
 																				"send_channel_message",
 																				"codemode",
 																				"web_fetch",
@@ -19997,7 +20009,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 16,
+																"maxItems": 19,
 																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
@@ -21442,6 +21454,9 @@
 																				"bash",
 																				"copy_file",
 																				"save_artifact",
+																				"workspace_history",
+																				"workspace_diff",
+																				"workspace_restore",
 																				"send_channel_message",
 																				"codemode",
 																				"web_fetch",
@@ -21469,7 +21484,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 16,
+																"maxItems": 19,
 																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
@@ -23267,6 +23282,9 @@
 																			"bash",
 																			"copy_file",
 																			"save_artifact",
+																			"workspace_history",
+																			"workspace_diff",
+																			"workspace_restore",
 																			"send_channel_message",
 																			"codemode",
 																			"web_fetch",
@@ -23294,7 +23312,7 @@
 																"required": ["name"],
 																"additionalProperties": false
 															},
-															"maxItems": 16,
+															"maxItems": 19,
 															"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 														}
 													},
@@ -24361,6 +24379,9 @@
 																							"bash",
 																							"copy_file",
 																							"save_artifact",
+																							"workspace_history",
+																							"workspace_diff",
+																							"workspace_restore",
 																							"send_channel_message",
 																							"codemode",
 																							"web_fetch",
@@ -24388,7 +24409,7 @@
 																				"required": ["name"],
 																				"additionalProperties": false
 																			},
-																			"maxItems": 16,
+																			"maxItems": 19,
 																			"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																		}
 																	},
@@ -25864,6 +25885,9 @@
 																				"bash",
 																				"copy_file",
 																				"save_artifact",
+																				"workspace_history",
+																				"workspace_diff",
+																				"workspace_restore",
 																				"send_channel_message",
 																				"codemode",
 																				"web_fetch",
@@ -25891,7 +25915,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 16,
+																"maxItems": 19,
 																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
@@ -57221,6 +57245,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -57248,7 +57275,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -58361,6 +58388,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -58388,7 +58418,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -60447,6 +60477,9 @@
 																									"bash",
 																									"copy_file",
 																									"save_artifact",
+																									"workspace_history",
+																									"workspace_diff",
+																									"workspace_restore",
 																									"send_channel_message",
 																									"codemode",
 																									"web_fetch",
@@ -60474,7 +60507,7 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 16,
+																					"maxItems": 19,
 																					"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																				}
 																			},
@@ -62084,6 +62117,9 @@
 																									"bash",
 																									"copy_file",
 																									"save_artifact",
+																									"workspace_history",
+																									"workspace_diff",
+																									"workspace_restore",
 																									"send_channel_message",
 																									"codemode",
 																									"web_fetch",
@@ -62111,7 +62147,7 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 16,
+																					"maxItems": 19,
 																					"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																				}
 																			},
@@ -63231,6 +63267,9 @@
 																									"bash",
 																									"copy_file",
 																									"save_artifact",
+																									"workspace_history",
+																									"workspace_diff",
+																									"workspace_restore",
 																									"send_channel_message",
 																									"codemode",
 																									"web_fetch",
@@ -63258,7 +63297,7 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 16,
+																					"maxItems": 19,
 																					"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																				}
 																			},
@@ -65020,6 +65059,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -65047,7 +65089,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -66160,6 +66202,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -66187,7 +66232,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -67903,6 +67948,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -67930,7 +67978,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -69043,6 +69091,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -69070,7 +69121,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -71093,6 +71144,9 @@
 																					"bash",
 																					"copy_file",
 																					"save_artifact",
+																					"workspace_history",
+																					"workspace_diff",
+																					"workspace_restore",
 																					"send_channel_message",
 																					"codemode",
 																					"web_fetch",
@@ -71120,7 +71174,7 @@
 																		"required": ["name"],
 																		"additionalProperties": false
 																	},
-																	"maxItems": 16,
+																	"maxItems": 19,
 																	"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																}
 															},
@@ -72560,6 +72614,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -72587,7 +72644,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -73700,6 +73757,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -73727,7 +73787,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -81026,6 +81086,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -81053,7 +81116,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -82166,6 +82229,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -82193,7 +82259,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -84039,6 +84105,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -84066,7 +84135,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -85179,6 +85248,9 @@
 																						"bash",
 																						"copy_file",
 																						"save_artifact",
+																						"workspace_history",
+																						"workspace_diff",
+																						"workspace_restore",
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
@@ -85206,7 +85278,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 16,
+																		"maxItems": 19,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},

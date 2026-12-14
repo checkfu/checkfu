@@ -13,6 +13,8 @@ export const REPLAY_SAFE_WORKSPACE_TOOLS: ReadonlySet<string> = new Set([
 	"ls",
 	"find",
 	"grep",
+	"workspace_history",
+	"workspace_diff",
 ])
 
 const MACHINE_TIME_KEY = "checkfu_machine"

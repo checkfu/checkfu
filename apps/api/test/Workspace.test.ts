@@ -357,6 +357,9 @@ describe("session workspace", () => {
 			"bash",
 			"copy_file",
 			"save_artifact",
+			"workspace_history",
+			"workspace_diff",
+			"workspace_restore",
 		]
 		const { tools } = workspaceExtension(names.map(tool), () =>
 			Promise.resolve({ content: [], isError: false }),
@@ -372,6 +375,9 @@ describe("session workspace", () => {
 			bash: "unsafe",
 			copy_file: "unsafe",
 			save_artifact: "unsafe",
+			workspace_history: "safe",
+			workspace_diff: "safe",
+			workspace_restore: "unsafe",
 		})
 	})
 
@@ -425,6 +431,9 @@ describe("session workspace", () => {
 			"bash",
 			"copy_file",
 			"save_artifact",
+			"workspace_history",
+			"workspace_diff",
+			"workspace_restore",
 			"send_channel_message",
 			"request_connection",
 		])

@@ -108,11 +108,15 @@ import {
 	BASH_SECONDS,
 	BASH_TOOL,
 	COPY_FILE_TOOL,
+	DIFF_TOOL,
+	HISTORY_TOOL,
+	RESTORE_TOOL,
 	WORKSPACE_TOOL_OPTIONS,
 	asLiteral,
 	boundWorkspaceResult,
 	decodeBashToolArguments,
 	decodeCopyFileArguments,
+	workspaceOutputLimits,
 } from "./WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import type { ToolResultFile } from "@checkfu/pi/workspace"
@@ -1104,6 +1108,39 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 
 				const askApi = call
 
+				const savedCommits = async (limit: number) => {
+					if (storage.kv.get(DISCARDED) === true || !(await bindStorage())) {
+						return null
+					}
+					const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
+					return scope === null
+						? null
+						: runObject(repoStubs(scope.lineageId).listCommitHistory(scope.refName, limit))
+				}
+				const restoreTo = (
+					commitId: string,
+					record: () => Promise<void>,
+				): Promise<WorkspaceRestore> =>
+					restoreWorkspace({
+						saves: async () => storage.kv.get(DISCARDED) !== true && (await bindStorage()),
+						busy: machine.busy,
+						sleep: () => sleepNow(),
+						restore: async () => {
+							const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
+							return scope === null
+								? null
+								: runObject(
+										repoStubs(scope.lineageId).restoreCommit({
+											refName: scope.refName,
+											targetCommitId: commitId,
+											author: "restore",
+										}),
+									)
+						},
+						adopt: (restored) => storage.kv.put(AGENT_COMMIT, restored),
+						record,
+					})
+
 				const answer = async (
 					call: WorkspaceToolCall,
 					signal: AbortSignal,
@@ -1127,6 +1164,33 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						} catch (error) {
 							return failed(messageOf(error))
 						}
+					}
+					if (call.name === HISTORY_TOOL.name) {
+						const { workspaceHistory } = await import("./WorkspaceHistoryTools.ts")
+						return workspaceHistory(call.arguments, savedCommits).catch((error: unknown) =>
+							failed(messageOf(error)),
+						)
+					}
+					if (call.name === DIFF_TOOL.name) {
+						const { workspaceDiff } = await import("./WorkspaceHistoryTools.ts")
+						return workspaceDiff(call.arguments, {
+							commits: savedCommits,
+							diff: async (from, to, maxPatchBytes) => {
+								const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
+								if (scope === null) {
+									throw new Error("The workspace saves no commits.")
+								}
+								const { diffOfCommits } = await import("../Repo/CommitDiff.ts")
+								return runObject(diffOfCommits(repoStubs(scope.lineageId), from, to, maxPatchBytes))
+							},
+							limits: workspaceOutputLimits(call.name),
+						}).catch((error: unknown) => failed(messageOf(error)))
+					}
+					if (call.name === RESTORE_TOOL.name) {
+						const { workspaceRestore } = await import("./WorkspaceHistoryTools.ts")
+						return workspaceRestore(call.arguments, (commitId) =>
+							restoreTo(commitId, () => Promise.resolve()),
+						).catch((error: unknown) => failed(messageOf(error)))
 					}
 					if (call.name === CHANNEL_MESSAGE_TOOL.name) {
 						const { sendChannelMessage } = await import("./ChannelMessageTool.ts")
@@ -1295,27 +1359,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 						}),
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
-						Effect.promise((signal) =>
-							restoreWorkspace({
-								saves: async () => storage.kv.get(DISCARDED) !== true && (await bindStorage()),
-								busy: machine.busy,
-								sleep: sleepNow,
-								restore: async () => {
-									const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
-									return scope === null
-										? null
-										: runObject(
-												repoStubs(scope.lineageId).restoreCommit({
-													refName: scope.refName,
-													targetCommitId: commitId,
-													author: "restore",
-												}),
-											)
-								},
-								adopt: (restored) => storage.kv.put(AGENT_COMMIT, restored),
-								record: () => recordCommit(turn, signal),
-							}),
-						),
+						Effect.promise((signal) => restoreTo(commitId, () => recordCommit(turn, signal))),
 					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>
 						Effect.promise(async (interrupted) => {
 							if (storage.kv.get(DISCARDED) === true) {
