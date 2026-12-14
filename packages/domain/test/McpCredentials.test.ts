@@ -244,3 +244,93 @@ describe("a credential named for an MCP server by its targets", () => {
 		).toBe(true)
 	})
 })
+
+describe("the credential an openapi_toolset gets from the session's vaults", () => {
+	const api = { type: "url" as const, name: "tickets", url: "https://api.example.com/v2" }
+	const scoped = (credential_id: string, target: string, match: "exact" | "prefix" = "prefix") => ({
+		credential_id,
+		match,
+		targets: [target],
+	})
+	const resolve = (
+		vaults: CredentialRequest["vaults"],
+		explicit: CredentialRequest["explicit"] = [],
+	) => resolveMcpServerCredentials({ servers: [], apis: [api], explicit, vaults })
+	const bound = (credential_id: string, vault_id: string) =>
+		Result.succeed([{ mcp_server_name: "tickets", credential_id, vault_id }])
+
+	it("is the only held credential whose prefix scope covers the base URL", () => {
+		expect(
+			resolve([
+				{ id: "vlt_other", credentials: [], scoped: [scoped("vcrd_0", "https://other.example/")] },
+				{
+					id: "vlt_user",
+					credentials: [],
+					scoped: [
+						scoped("vcrd_1", "https://api.example.com/"),
+						scoped("vcrd_2", "https://api.example.com/v1"),
+						scoped("vcrd_3", "https://api.example.com/v2", "exact"),
+					],
+				},
+			]),
+		).toEqual(bound("vcrd_1", "vlt_user"))
+	})
+
+	it("is refused when two held credentials cover the base URL, in one vault or two", () => {
+		const first = scoped("vcrd_1", "https://api.example.com/")
+		const second = scoped("vcrd_2", "https://api.example.com/v2")
+		for (const vaults of [
+			[{ id: "vlt_1", credentials: [], scoped: [first, second] }],
+			[
+				{ id: "vlt_1", credentials: [], scoped: [first] },
+				{ id: "vlt_2", credentials: [], scoped: [second] },
+			],
+		]) {
+			const refusal = resolve(vaults)
+			expect(Result.isFailure(refusal) && refusal.failure).toMatchObject({
+				kind: "ambiguous_credentials",
+				message: expect.stringContaining('openapi_toolset "tickets"'),
+			})
+		}
+	})
+
+	it("is none when no held credential covers the base URL", () => {
+		expect(resolve([])).toEqual(Result.succeed([]))
+		expect(resolve([{ id: "vlt_1", credentials: [] }])).toEqual(Result.succeed([]))
+		expect(
+			resolve([
+				{
+					id: "vlt_1",
+					credentials: [{ credential_id: "vcrd_mcp", mcp_server_url: api.url }],
+					scoped: [scoped("vcrd_1", "https://api.example.com/v20")],
+				},
+			]),
+		).toEqual(Result.succeed([]))
+	})
+
+	it("is the named one, whatever the vaults hold", () => {
+		expect(
+			resolve(
+				[
+					{
+						id: "vlt_1",
+						credentials: [],
+						scoped: [
+							scoped("vcrd_1", "https://api.example.com/"),
+							scoped("vcrd_2", "https://api.example.com/"),
+						],
+					},
+				],
+				[
+					{
+						mcp_server_name: "tickets",
+						credential_id: "vcrd_9",
+						vault_id: "vlt_9",
+						match: "prefix",
+						targets: ["https://api.example.com/"],
+					},
+				],
+			),
+		).toEqual(bound("vcrd_9", "vlt_9"))
+	})
+})

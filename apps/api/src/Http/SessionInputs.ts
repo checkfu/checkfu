@@ -16,7 +16,10 @@ import type {
 	MachineCredentialPlace,
 	RequestedMachineCredential,
 } from "../Workspace/MachineCredentials.ts"
-import { environmentVariableBinding } from "@checkfu/sdk/CredentialRepresentation"
+import {
+	environmentVariableBinding,
+	scopedCredentialAuth,
+} from "@checkfu/sdk/CredentialRepresentation"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { statusOf } from "@checkfu/sdk/Api"
 import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
@@ -225,9 +228,18 @@ export const makeSessionInputs = Effect.gen(function* () {
 						),
 					{ concurrency: 8 },
 				)
+				const active = apis.length === 0 ? [] : yield* tenant.listActiveCredentialsInVault(vaultId)
 				claimed.push({
 					id: vaultId,
 					credentials: holders.filter((entry) => entry.credential_id !== ""),
+					scoped: active.flatMap((credential) => {
+						const stored = Option.getOrNull(decodeStoredCredentialAuth(credential.auth_json))
+						return credential.workspace_id !== workspaceId ||
+							stored === null ||
+							stored.type === "environment_variable"
+							? []
+							: [{ credential_id: credential.id, ...scopedCredentialAuth(stored).scope }]
+					}),
 				})
 			}
 			const explicit = yield* Effect.forEach(request.explicit, (pair) =>

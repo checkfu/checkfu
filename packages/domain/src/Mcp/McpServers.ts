@@ -134,6 +134,11 @@ export interface CredentialRequest {
 	readonly vaults: ReadonlyArray<{
 		readonly id: string
 		readonly credentials: ReadonlyArray<VaultCredentialClaim>
+		readonly scoped?: ReadonlyArray<{
+			readonly credential_id: string
+			readonly match: "exact" | "prefix"
+			readonly targets: ReadonlyArray<string>
+		}>
 	}>
 }
 
@@ -203,6 +208,26 @@ export const resolveMcpServerCredentials = ({
 		}
 		for (const [credential_id, vault_id] of matches) {
 			resolved.push({ mcp_server_name: server.name, credential_id, vault_id })
+		}
+	}
+	for (const api of apis) {
+		if (named.has(api.name)) {
+			continue
+		}
+		const matches = vaults.flatMap((vault) =>
+			(vault.scoped ?? [])
+				.filter((scope) => scope.match === "prefix" && matchesBinding(scope, api.url))
+				.map((scope) => [scope.credential_id, vault.id] as const),
+		)
+		const [match] = matches
+		if (new Set(matches.map(([credential_id]) => credential_id)).size > 1) {
+			return Result.fail({
+				kind: "ambiguous_credentials",
+				message: `More than one credential matches openapi_toolset "${api.name}". Name one in mcp_server_credentials.`,
+			})
+		}
+		if (match !== undefined) {
+			resolved.push({ mcp_server_name: api.name, credential_id: match[0], vault_id: match[1] })
 		}
 	}
 	return Result.succeed(resolved)

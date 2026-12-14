@@ -2461,7 +2461,7 @@ const automationsCreateCommand = CommandMake(
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers when each run starts, so a rotated or added credential applies to the next run. (JSON, YAML, or @file)",
+				"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers and openapi_toolsets when each run starts, so a rotated or added credential applies to the next run. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -7645,7 +7645,7 @@ const sessionsCreateCommand = CommandMake(
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Vaults whose credentials the session may use. A server with exactly one matching credential across them is bound to it. (JSON, YAML, or @file)",
+				"Vaults whose credentials the session may use. An MCP server with exactly one matching credential across them is bound to it, and so is an openapi_toolset with exactly one prefix-scope credential covering its base_url. More than one match refuses the request until mcp_server_credentials names one. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

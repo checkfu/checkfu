@@ -1235,7 +1235,7 @@ const automationSessionFields = {
 	}),
 	vault_ids: AutomationVaultIdsInput.annotate({
 		description:
-			"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers when each run starts, so a rotated or added credential applies to the next run.",
+			"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers and openapi_toolsets when each run starts, so a rotated or added credential applies to the next run.",
 	}),
 	mcp_server_credentials: AutomationCredentialBindingsInput.annotate({
 		description:
@@ -1337,7 +1337,7 @@ export const CreateSessionBody = Schema.Struct({
 	vault_ids: Schema.optionalKey(
 		SessionVaultIds.annotate({
 			description:
-				"Vaults whose credentials the session may use. A server with exactly one matching credential across them is bound to it.",
+				"Vaults whose credentials the session may use. An MCP server with exactly one matching credential across them is bound to it, and so is an openapi_toolset with exactly one prefix-scope credential covering its base_url. More than one match refuses the request until mcp_server_credentials names one.",
 		}),
 	),
 	mcp_server_credentials: Schema.optionalKey(
