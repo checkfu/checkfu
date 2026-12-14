@@ -1808,6 +1808,7 @@ export const SDK_FETCH_BINDINGS = [
 			"include_archived",
 			"agent_id",
 			"agent_version",
+			"key",
 			"title",
 			"automation_id",
 			"memory_store_id",

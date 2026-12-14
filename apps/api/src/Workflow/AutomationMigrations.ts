@@ -49,6 +49,11 @@ export const AUTOMATION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "automation_schedule_retry",
 		statements: ["ALTER TABLE automation_details ADD COLUMN schedule_retry_at INTEGER"],
 	},
+	{
+		version: 6,
+		name: "drop_session_reuse_bindings",
+		statements: ["DROP TABLE IF EXISTS session_reuse_bindings"],
+	},
 ]
 
 export const AUTOMATION_RUN_MIGRATIONS: ReadonlyArray<DoMigration> = [

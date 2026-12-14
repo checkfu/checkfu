@@ -64,10 +64,6 @@ export const AutomationClientLive = Layer.effect(
 					call("setPollingCursor", (s) => s.setPollingCursor(cursorKey, cursorValue)),
 				admitRun: (input) => call("admitRun", (s) => s.admitRun(input)),
 				releaseRun: (runId, status) => call("releaseRun", (s) => s.releaseRun(runId, status)),
-				resolveOrBindReusableSession: (reuseKey, candidateSessionId) =>
-					call("resolveOrBindReusableSession", (s) =>
-						s.resolveOrBindReusableSession(reuseKey, candidateSessionId),
-					),
 				getDetails: () => call("getDetails", (s) => s.getDetails()),
 				patchDetails: (patch) => call("patchDetails", (s) => s.patchDetails(patch)),
 				recordVersion: (input) => call("recordVersion", (s) => s.recordVersion(input)),
@@ -171,8 +167,6 @@ export const makeAutomationClientFromStores = (
 				runSync(() => s().setPollingCursor(cursorKey, cursorValue)),
 			admitRun: (input) => runSync(() => s().admitRun(input)),
 			releaseRun: (runId, status) => runSync(() => s().releaseRun(runId, status)),
-			resolveOrBindReusableSession: (reuseKey, candidateSessionId) =>
-				runSync(() => s().resolveOrBindReusableSession(reuseKey, () => candidateSessionId)),
 			getDetails: () => runSync(() => s().getDetails()),
 			patchDetails: (patch) => runSync(() => s().patchDetails(patch)),
 			recordVersion: (input) => runSync(() => s().recordVersion(input)),

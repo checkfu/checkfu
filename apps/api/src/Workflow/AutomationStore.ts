@@ -88,11 +88,6 @@ export type AdmitRunResult =
 	  }
 	| { readonly admitted: false; readonly reason: "duplicate"; readonly runId: string }
 
-export interface ReusableSessionResult {
-	readonly sessionId: string
-	readonly reused: boolean
-}
-
 export interface ForkBranchSettleResult {
 	readonly allSettled: boolean
 }
@@ -310,35 +305,12 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		return row === undefined ? 0 : rowNumber(row, "count")
 	}
 
-	const resolveOrBindReusableSession = (
-		reuseKey: string,
-		createSessionId: () => string,
-	): ReusableSessionResult => {
-		const existing = sqlOne(
-			sql,
-			"SELECT session_id FROM session_reuse_bindings WHERE reuse_key = ?",
-			reuseKey,
-		)
-		if (existing !== undefined) {
-			return { sessionId: rowString(existing, "session_id"), reused: true }
-		}
-		const sessionId = createSessionId()
-		sql.exec(
-			"INSERT INTO session_reuse_bindings (reuse_key, session_id, updated_at) VALUES (?, ?, ?)",
-			reuseKey,
-			sessionId,
-			now(),
-		)
-		return { sessionId, reused: false }
-	}
-
 	const eraseAll = (): void => {
 		sql.transaction(() => {
 			runtimeStore.eraseRuntimeTables()
 			sql.exec("DELETE FROM schedule_slots")
 			sql.exec("DELETE FROM polling_cursors")
 			sql.exec("DELETE FROM admission_runs")
-			sql.exec("DELETE FROM session_reuse_bindings")
 			sql.exec("DELETE FROM alarm_jobs")
 			sql.exec("DELETE FROM automation_meta")
 		})
@@ -355,7 +327,6 @@ export const makeAutomationStore = (sql: DoSql, now: () => number = Date.now) =>
 		admitRun,
 		releaseRun,
 		activeRunCount,
-		resolveOrBindReusableSession,
 		eraseAll,
 	}
 }

@@ -28,7 +28,7 @@ export interface SessionInputsService {
 		readonly environment_id: string
 		readonly title: string | null
 		readonly inputs: string
-		readonly reuse_key?: string
+		readonly key?: string
 	}) => Effect.Effect<void, SessionInputsRefused | SessionInputsUnavailable>
 }
 

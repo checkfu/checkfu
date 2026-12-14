@@ -45,6 +45,7 @@ export interface SessionExtendedContext {
 		readonly branch_id?: string
 		readonly node: string
 	}
+	readonly key?: string
 	readonly channel_conversation?: string
 	/** The one vault of the person in the session's chat conversation, where a link they are handed saves their account. */
 	readonly connect_vault?: string
@@ -139,6 +140,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	machine_credentials: Schema.optionalKey(Schema.Array(StoredMachineCredentialSchema)),
 	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
 	automation_run: Schema.optionalKey(StoredAutomationRunSchema),
+	key: Schema.optionalKey(Schema.String),
 	channel_conversation: Schema.optionalKey(Schema.String),
 	connect_vault: Schema.optionalKey(Schema.String),
 	unattended: Schema.optionalKey(Unattended),
@@ -196,6 +198,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 		machine_credentials: record.machine_credentials ?? [],
 		vault_ids: record.vault_ids ?? [],
 		...(automationRun === undefined ? {} : { automation_run: automationRun }),
+		...(record.key === undefined ? {} : { key: record.key }),
 		...(record.channel_conversation === undefined
 			? {}
 			: { channel_conversation: record.channel_conversation }),
@@ -350,6 +353,7 @@ export const buildSessionViewSnapshot = (
 		agent_version: meta.agentVersion,
 		environment_id: meta.environmentId,
 		...(automationRun === undefined ? {} : { automation_run: automationRun }),
+		...(ext.key === undefined ? {} : { key: ext.key }),
 		...(details.overrides_json !== "" && details.overrides_json !== "{}"
 			? { overrides: details.overrides_json }
 			: {}),

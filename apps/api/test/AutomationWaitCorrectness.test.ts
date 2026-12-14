@@ -18,6 +18,7 @@ import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
 import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
+import { keyedSessionId } from "../src/Session/SessionKey.ts"
 import { SessionRunnerLive } from "../src/Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../src/Session/SessionState.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../src/Sqlite/SqlStorage.ts"
@@ -233,8 +234,6 @@ const makeSharedAutomationCluster = (
 					Effect.sync(() => s().setPollingCursor(cursorKey, cursorValue)),
 				admitRun: (input) => Effect.sync(() => s().admitRun(input)),
 				releaseRun: (runId, status) => Effect.sync(() => s().releaseRun(runId, status)),
-				resolveOrBindReusableSession: (reuseKey, candidateSessionId) =>
-					Effect.sync(() => s().resolveOrBindReusableSession(reuseKey, () => candidateSessionId)),
 				getDetails: () => Effect.sync(() => s().getDetails()),
 				patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
 				recordVersion: (input) => Effect.sync(() => s().recordVersion(input)),
@@ -348,6 +347,7 @@ const registerAutomation = (
 	automationId: AutomationId,
 	name: string,
 	graph: AutomationGraph,
+	reuseKey?: string,
 ) => {
 	store.upsertConfig({
 		automationId,
@@ -356,6 +356,7 @@ const registerAutomation = (
 		status: "active",
 		graphJson: JSON.stringify(graph),
 		maxConcurrency: 4,
+		...(reuseKey === undefined ? {} : { reuseKey }),
 	})
 	store.patchDetails({ revision: 1 })
 }
@@ -1440,6 +1441,92 @@ const listAndPostHarness = (gate: Promise<void>) => {
 	}
 	return { harness, turns }
 }
+
+describe("Automation runs that keep one session", () => {
+	it("runs every agent step in the workspace's session for the automation's key", async () => {
+		let clockMs = 1_700_005_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_keyed")
+		registerAutomation(
+			cluster.getAutomationStore(automationId),
+			automationId,
+			"Keyed",
+			{
+				start: "triage",
+				nodes: {
+					triage: {
+						type: "agent",
+						agent: { type: "agent", id: "agnt_keyed", version: 1 },
+						environment_id: "env_keyed",
+						prompt: "Triage.",
+						then: { done: "done", needs_action: null, error: null },
+					},
+					done: { type: "end", result: "{{nodes.triage.output.text}}" },
+				},
+			},
+			"triage-thread",
+		)
+		const ran: Array<string> = []
+		const harness: Harness["Service"] = {
+			...noopHarness,
+			runTurn: (args) =>
+				Effect.sync(() => {
+					ran.push(args.session_id)
+					return {
+						thinking: null,
+						text: "Triaged.",
+						stop_reason: { type: "end_turn" as const },
+						input_tokens: 1,
+						output_tokens: 1,
+					}
+				}),
+		}
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
+						seedAgent(iso.tenantMem, clockMs, "agnt_keyed", "env_keyed")
+						cluster.setDriver(iso.executor)
+						try {
+							for (const firing of [1, 2]) {
+								const started = yield* iso.executor.startRun({
+									automation_id: automationId,
+									workspace_id: WORKSPACE_ID,
+									trigger_type: "manual",
+								})
+								if (started.status !== "started") {
+									throw new Error("Expected run to start")
+								}
+								const runEntry = cluster.getRunEntry(started.run_id)
+								const status = () => runEntry.controller.store.getRun()?.status
+								for (let piece = 0; piece < 40 && status() === "running"; piece += 1) {
+									clockMs = Math.max(
+										clockMs,
+										runEntry.listAlarmJobs().find((job) => job.kind === RUN_DRIVE_JOB_KIND)
+											?.due_at ?? clockMs,
+									)
+									yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+									yield* Effect.sleep("10 millis")
+								}
+								expect(status()).toBe("completed")
+								expect(ran).toHaveLength(firing)
+							}
+							const keyed = yield* keyedSessionId("triage-thread", WORKSPACE_ID)
+							expect(ran).toEqual([keyed, keyed])
+						} finally {
+							cluster.setDriver(undefined)
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	})
+})
 
 describe("Automation runs driven in pieces by their run object's alarm", () => {
 	it("drives a run whose agent step outlasts two pieces to the end, with one turn and one post", async () => {

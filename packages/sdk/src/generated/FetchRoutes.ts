@@ -270,7 +270,7 @@ export const sessionsDelete =
 export const sessionsFork =
 	"sessions.fork POST /v1/sessions/{session_id}/fork 26" as SdkFetchRoute<"sessions.fork">
 export const sessionsList =
-	"sessions.list GET /v1/sessions 0 page limit order include_archived agent_id agent_version title automation_id memory_store_id vault_id statuses requires_action metadata created_at[gt] created_at[gte] created_at[lt] created_at[lte]" as SdkFetchRoute<"sessions.list">
+	"sessions.list GET /v1/sessions 0 page limit order include_archived agent_id agent_version key title automation_id memory_store_id vault_id statuses requires_action metadata created_at[gt] created_at[gte] created_at[lt] created_at[lte]" as SdkFetchRoute<"sessions.list">
 export const sessionsRetrieve =
 	"sessions.retrieve GET /v1/sessions/{session_id} 0" as SdkFetchRoute<"sessions.retrieve">
 export const sessionsSelectRuntime =
