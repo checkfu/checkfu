@@ -10,6 +10,7 @@ import {
 } from "node:fs"
 import { dirname, join, posix, relative, resolve } from "node:path"
 import * as HarnessLimits from "@checkfu/pi/session-protocol"
+import { catalogByKind } from "@checkfu/integrations/catalog"
 import { channels } from "@checkfu/integrations/channels"
 import { webhookKeysUrl, webhooks } from "@checkfu/integrations/webhooks"
 import { InboundBindingType } from "@checkfu/sdk/InboundSources"
@@ -80,6 +81,84 @@ const tokenChannelServices = (): string => {
 	].join("\n")
 }
 
+const decodeServiceModule = Schema.decodeUnknownSync(
+	Schema.Struct({
+		default: Schema.Struct({
+			reference: Schema.Struct({
+				credentials: Schema.Record(
+					Schema.String,
+					Schema.Struct({ type: Schema.String, client_auth: Schema.optionalKey(Schema.String) }),
+				),
+				surfaces: Schema.Struct({
+					api: Schema.optionalKey(
+						Schema.Struct({
+							accepts: Schema.optionalKey(
+								Schema.Array(
+									Schema.Struct({
+										credential: Schema.String,
+										send: Schema.optionalKey(
+											Schema.Struct({
+												header: Schema.optionalKey(Schema.String),
+												value: Schema.optionalKey(Schema.String),
+												headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+											}),
+										),
+									}),
+								),
+							),
+						}),
+					),
+				}),
+			}),
+		}),
+	}),
+)
+
+const CLIENT_AUTHS = new Set([undefined, "client_secret_basic", "client_secret_post"])
+
+// The catalog APIs that accept a client-credentials credential whose access token travels as a
+// plain Bearer header, with the IDs of those credentials.
+const loadClientCredentialServices = async () => {
+	const found: Array<readonly [id: string, credentials: ReadonlyArray<string>]> = []
+	const ids = catalogByKind.connector.map(({ id }) => id).toSorted()
+	for (const id of ids) {
+		const entry: unknown = await import("@checkfu/integrations/services/" + id)
+		const { reference } = decodeServiceModule(entry).default
+		const accepted = (reference.surfaces.api?.accepts ?? []).flatMap(({ credential, send }) => {
+			const entry = Object.hasOwn(reference.credentials, credential)
+				? reference.credentials[credential]
+				: undefined
+			return entry?.type === "client_credentials" &&
+				CLIENT_AUTHS.has(entry.client_auth) &&
+				send?.headers === undefined &&
+				send?.header?.toLowerCase() === "authorization" &&
+				send.value === "Bearer {access_token}"
+				? [credential]
+				: []
+		})
+		if (accepted.length > 0) {
+			found.push([id, accepted])
+		}
+	}
+	return found
+}
+
+const clientCredentialCatalog = await loadClientCredentialServices()
+
+const clientCredentialServices = (): string =>
+	[
+		"// Generated from the installed Integrations catalog: the catalog APIs that accept a client-credentials credential sent as a Bearer access token, with those credentials' IDs and the definition loaded on first use.",
+		'import type { ServiceDefinition } from "@checkfu/integrations/validate"',
+		"",
+		"export const clientCredentialServices = {",
+		...clientCredentialCatalog.map(
+			([id, credentials]) =>
+				`\t${JSON.stringify(id)}: { credentials: ${JSON.stringify(credentials)}, load: async () => (await import(${JSON.stringify(`@checkfu/integrations/services/${id}`)})).default },`,
+		),
+		"} satisfies Readonly<Record<string, { readonly credentials: ReadonlyArray<string>; readonly load: () => Promise<ServiceDefinition> }>>",
+		"",
+	].join("\n")
+
 const decodeSdkManifest = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
 )
@@ -125,6 +204,10 @@ const buildAllArtifacts = (): ReadonlyArray<EmittedArtifact> => {
 		{
 			relativePath: "apps/api/src/generated/TokenChannelServices.ts",
 			content: tokenChannelServices(),
+		},
+		{
+			relativePath: "apps/api/src/generated/ClientCredentialServices.ts",
+			content: clientCredentialServices(),
 		},
 		{
 			relativePath: `${generatedDirectories.sdk}/Version.ts`,

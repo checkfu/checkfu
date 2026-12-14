@@ -101,7 +101,8 @@ export const makeVaultMcp = (
 			if (
 				binding.send.type === "path_prefix" ||
 				binding.send.type === "query" ||
-				binding.send.type === "jwt_bearer"
+				binding.send.type === "jwt_bearer" ||
+				binding.send.type === "client_credentials"
 			) {
 				return {
 					refused: "This credential is configured for API requests.",

@@ -721,7 +721,8 @@ export const makeConnectionMcpProxy = (deps: ConnectionMcpProxyDeps) => {
 		if (
 			binding.send.type === "path_prefix" ||
 			binding.send.type === "query" ||
-			binding.send.type === "jwt_bearer"
+			binding.send.type === "jwt_bearer" ||
+			binding.send.type === "client_credentials"
 		) {
 			throw new McpProxyAuthError("This credential is configured for API requests.", 403)
 		}

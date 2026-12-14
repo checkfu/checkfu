@@ -294,6 +294,9 @@ describe("a service account key sent as jwt_bearer", () => {
 			{ type: "jwt_bearer", scopes: ["a.read"] },
 			{ type: "jwt_bearer", token_url: "http://sts.example.com/token" },
 			{ type: "jwt_bearer", token_url: "http://localhost/token" },
+			{ type: "jwt_bearer", token_url: "https://localhost/token" },
+			{ type: "jwt_bearer", token_url: "https://10.0.0.8/token" },
+			{ type: "jwt_bearer", token_url: "https://sts.internal/token" },
 			{ type: "jwt_bearer", token_url: "https://user:pass@sts.example.com/token" },
 			{ type: "jwt_bearer", token_url: `${tokenUrl}?audience=other` },
 			{ type: "jwt_bearer", token_url: `${tokenUrl}#part` },
@@ -302,6 +305,64 @@ describe("a service account key sent as jwt_bearer", () => {
 			{ type: "jwt_bearer", token_url: tokenUrl, scopes: ["two words"] },
 			{ type: "jwt_bearer", token_url: tokenUrl, scopes: [""] },
 			{ type: "jwt_bearer", token_url: tokenUrl, scopes: Array.from({ length: 33 }, () => "s") },
+		]) {
+			expect(accepts(refused), JSON.stringify(refused)).toBe(false)
+		}
+	})
+})
+
+describe("an OAuth client sent as client_credentials", () => {
+	const accepts = Schema.is(CredentialSendInput)
+	const tokenUrl = "https://login.example.com/oauth/token"
+	const send = { type: "client_credentials" as const, token_url: tokenUrl }
+	const token = "client-1:shh/secret:with-colon"
+
+	it("is a client ID and a client secret joined by the first colon", () => {
+		expect(tokenProblem(send, token)).toBeUndefined()
+		for (const unusable of ["client-1-and-nothing-else", ":secret-only", "client-only:"]) {
+			expect(tokenProblem(send, unusable)).toContain("client_id:client_secret")
+		}
+	})
+
+	it("is never sent as a header or in the address, and the secret and its Basic form are scrubbed", () => {
+		expect(sendHeaders(send, token)).toEqual([])
+		expect(sendAddress(send, token, "https://api.example.com/v1")).toBe(
+			"https://api.example.com/v1",
+		)
+		const basic = btoa("client-1:shh%2Fsecret%3Awith-colon")
+		expect(sentSecrets(send, token)).toEqual([
+			token,
+			"shh/secret:with-colon",
+			basic,
+			`Basic ${basic}`,
+		])
+		expect(sentSecrets(send, "unusable")).toEqual(["unusable"])
+	})
+
+	it("names a public https token address, with optional scopes, audience and client auth, and nothing looser", () => {
+		expect(accepts(send)).toBe(true)
+		expect(
+			accepts({
+				...send,
+				scopes: ["a.read", "b:write"],
+				audience: "https://api.example.com/",
+				client_auth: "body",
+			}),
+		).toBe(true)
+		expect(accepts({ ...send, client_auth: "basic" })).toBe(true)
+		for (const refused of [
+			{ type: "client_credentials" },
+			{ ...send, token_url: "http://login.example.com/token" },
+			{ ...send, token_url: "https://localhost/token" },
+			{ ...send, token_url: "https://192.168.1.4/token" },
+			{ ...send, token_url: "https://user:pass@login.example.com/token" },
+			{ ...send, token_url: `${tokenUrl}?audience=other` },
+			{ ...send, token_url: "not a url" },
+			{ ...send, scopes: ["two words"] },
+			{ ...send, scopes: Array.from({ length: 33 }, () => "s") },
+			{ ...send, audience: "" },
+			{ ...send, audience: "two words" },
+			{ ...send, client_auth: "none" },
 		]) {
 			expect(accepts(refused), JSON.stringify(refused)).toBe(false)
 		}

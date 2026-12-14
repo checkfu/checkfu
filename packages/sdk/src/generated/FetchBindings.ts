@@ -4720,6 +4720,13 @@ export type JsonOpenApiSignInCredential = {
 					readonly token_url?: string
 					readonly scopes?: ReadonlyArray<string>
 			  }
+			| {
+					readonly type: "client_credentials"
+					readonly token_url: string
+					readonly scopes?: ReadonlyArray<string>
+					readonly audience?: string
+					readonly client_auth?: "basic" | "body"
+			  }
 	}
 	readonly supported: boolean
 	readonly reason?: string
@@ -4875,6 +4882,13 @@ export type JsonOpenApiSignInCredentialInput = {
 							readonly type: "jwt_bearer"
 							readonly token_url?: string | undefined
 							readonly scopes?: ReadonlyArray<string> | undefined
+					  }
+					| {
+							readonly type: "client_credentials"
+							readonly token_url: string
+							readonly scopes?: ReadonlyArray<string> | undefined
+							readonly audience?: string | undefined
+							readonly client_auth?: "basic" | "body" | undefined
 					  }
 		  }
 		| undefined
@@ -7289,6 +7303,13 @@ export type JsonCredentialAuth = {
 				readonly type: "jwt_bearer"
 				readonly token_url?: string
 				readonly scopes?: ReadonlyArray<string>
+		  }
+		| {
+				readonly type: "client_credentials"
+				readonly token_url: string
+				readonly scopes?: ReadonlyArray<string>
+				readonly audience?: string
+				readonly client_auth?: "basic" | "body"
 		  }
 }
 export type JsonCreateVaultConnectSessionBodyInput = {
@@ -12528,6 +12549,13 @@ export interface PromiseOperationTypes {
 									readonly token_url?: string
 									readonly scopes?: ReadonlyArray<string>
 							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string>
+									readonly audience?: string
+									readonly client_auth?: "basic" | "body"
+							  }
 						readonly expires_at: string | null
 						readonly refresh: {
 							readonly token_endpoint: string
@@ -12561,6 +12589,13 @@ export interface PromiseOperationTypes {
 									readonly type: "jwt_bearer"
 									readonly token_url?: string
 									readonly scopes?: ReadonlyArray<string>
+							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string>
+									readonly audience?: string
+									readonly client_auth?: "basic" | "body"
 							  }
 					}
 					readonly display_name: string | null
@@ -12638,6 +12673,13 @@ export interface PromiseOperationTypes {
 									readonly token_url?: string
 									readonly scopes?: ReadonlyArray<string>
 							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string>
+									readonly audience?: string
+									readonly client_auth?: "basic" | "body"
+							  }
 						readonly expires_at: string | null
 						readonly refresh: {
 							readonly token_endpoint: string
@@ -12671,6 +12713,13 @@ export interface PromiseOperationTypes {
 									readonly type: "jwt_bearer"
 									readonly token_url?: string
 									readonly scopes?: ReadonlyArray<string>
+							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string>
+									readonly audience?: string
+									readonly client_auth?: "basic" | "body"
 							  }
 					}
 					readonly display_name: string | null
@@ -12713,6 +12762,13 @@ export interface PromiseOperationTypes {
 									readonly token_url?: string | undefined
 									readonly scopes?: ReadonlyArray<string> | undefined
 							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string> | undefined
+									readonly audience?: string | undefined
+									readonly client_auth?: "basic" | "body" | undefined
+							  }
 						readonly token: JsonSecretInput
 				  }
 				| {
@@ -12747,6 +12803,13 @@ export interface PromiseOperationTypes {
 									readonly token_url?: string | undefined
 									readonly scopes?: ReadonlyArray<string> | undefined
 							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string> | undefined
+									readonly audience?: string | undefined
+									readonly client_auth?: "basic" | "body" | undefined
+							  }
 							| undefined
 						readonly token: JsonSecretInput
 				  }
@@ -12762,6 +12825,13 @@ export interface PromiseOperationTypes {
 									readonly type: "jwt_bearer"
 									readonly token_url?: string | undefined
 									readonly scopes?: ReadonlyArray<string> | undefined
+							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string> | undefined
+									readonly audience?: string | undefined
+									readonly client_auth?: "basic" | "body" | undefined
 							  }
 							| undefined
 						readonly access_token: JsonSecretInput
@@ -12823,6 +12893,13 @@ export interface PromiseOperationTypes {
 									readonly token_url?: string
 									readonly scopes?: ReadonlyArray<string>
 							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string>
+									readonly audience?: string
+									readonly client_auth?: "basic" | "body"
+							  }
 						readonly expires_at: string | null
 						readonly refresh: {
 							readonly token_endpoint: string
@@ -12856,6 +12933,13 @@ export interface PromiseOperationTypes {
 									readonly type: "jwt_bearer"
 									readonly token_url?: string
 									readonly scopes?: ReadonlyArray<string>
+							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string>
+									readonly audience?: string
+									readonly client_auth?: "basic" | "body"
 							  }
 					}
 					readonly display_name: string | null
@@ -12935,6 +13019,13 @@ export interface PromiseOperationTypes {
 										readonly token_url?: string
 										readonly scopes?: ReadonlyArray<string>
 								  }
+								| {
+										readonly type: "client_credentials"
+										readonly token_url: string
+										readonly scopes?: ReadonlyArray<string>
+										readonly audience?: string
+										readonly client_auth?: "basic" | "body"
+								  }
 							readonly expires_at: string | null
 							readonly refresh: {
 								readonly token_endpoint: string
@@ -12968,6 +13059,13 @@ export interface PromiseOperationTypes {
 										readonly type: "jwt_bearer"
 										readonly token_url?: string
 										readonly scopes?: ReadonlyArray<string>
+								  }
+								| {
+										readonly type: "client_credentials"
+										readonly token_url: string
+										readonly scopes?: ReadonlyArray<string>
+										readonly audience?: string
+										readonly client_auth?: "basic" | "body"
 								  }
 						}
 						readonly display_name: string | null
@@ -13038,6 +13136,13 @@ export interface PromiseOperationTypes {
 									readonly token_url?: string
 									readonly scopes?: ReadonlyArray<string>
 							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string>
+									readonly audience?: string
+									readonly client_auth?: "basic" | "body"
+							  }
 						readonly expires_at: string | null
 						readonly refresh: {
 							readonly token_endpoint: string
@@ -13071,6 +13176,13 @@ export interface PromiseOperationTypes {
 									readonly type: "jwt_bearer"
 									readonly token_url?: string
 									readonly scopes?: ReadonlyArray<string>
+							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string>
+									readonly audience?: string
+									readonly client_auth?: "basic" | "body"
 							  }
 					}
 					readonly display_name: string | null
@@ -13151,6 +13263,13 @@ export interface PromiseOperationTypes {
 									readonly token_url?: string
 									readonly scopes?: ReadonlyArray<string>
 							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string>
+									readonly audience?: string
+									readonly client_auth?: "basic" | "body"
+							  }
 						readonly expires_at: string | null
 						readonly refresh: {
 							readonly token_endpoint: string
@@ -13184,6 +13303,13 @@ export interface PromiseOperationTypes {
 									readonly type: "jwt_bearer"
 									readonly token_url?: string
 									readonly scopes?: ReadonlyArray<string>
+							  }
+							| {
+									readonly type: "client_credentials"
+									readonly token_url: string
+									readonly scopes?: ReadonlyArray<string>
+									readonly audience?: string
+									readonly client_auth?: "basic" | "body"
 							  }
 					}
 					readonly display_name: string | null

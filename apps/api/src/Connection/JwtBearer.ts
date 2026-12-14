@@ -2,14 +2,10 @@ import { serviceAccountKey } from "@checkfu/sdk/CredentialTarget"
 import * as Base64 from "effect/encoding/Base64"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as Result from "effect/Result"
-import { readBearer } from "./TokenResponse.ts"
-import type { Bearer } from "./TokenResponse.ts"
 
 export const JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 const ASSERTION_LIFETIME_SECONDS = 3600
 const MAX_REQUEST_BYTES = 4096
-const MINT_TIMEOUT_MS = 10_000
-const MAX_HELD_BEARERS = 256
 
 const encodeJson = (value: unknown): string => Base64Url.encode(JSON.stringify(value))
 
@@ -108,108 +104,17 @@ export const signedTokenRequest = async (
 	}
 }
 
-interface MintRule {
-	readonly token_url: string
-	readonly scopes?: ReadonlyArray<string>
-}
-
-const held = new Map<string, Bearer>()
-const minting = new Map<string, Promise<Bearer | null>>()
-
-const bearerKey = async (rule: MintRule, token: string): Promise<string> =>
-	Base64Url.encode(
-		new Uint8Array(
-			await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(JSON.stringify([rule.token_url, rule.scopes ?? [], token])),
-			),
-		),
-	)
-
-const mint = async (
-	rule: MintRule,
+/** The token request form for a key and scopes: the jwt-bearer grant with a signed assertion. */
+export const jwtBearerForm = async (
+	tokenUrl: string,
+	scopes: ReadonlyArray<string>,
 	token: string,
-	fetchFn: typeof fetch,
 	nowMs: number,
-): Promise<Bearer | null> => {
+): Promise<Record<string, string> | null> => {
 	const key = serviceAccountKey(token)
-	const scopes = rule.scopes ?? []
 	const assertion =
 		key === null
 			? null
-			: await signedAssertion(
-					key,
-					rule.token_url,
-					scopes.length === 0 ? null : scopes.join(" "),
-					nowMs,
-				)
-	if (assertion === null) {
-		return null
-	}
-	const response = await fetchFn(
-		new Request(rule.token_url, {
-			method: "POST",
-			headers: {
-				accept: "application/json",
-				"accept-encoding": "identity",
-				"content-type": "application/x-www-form-urlencoded",
-			},
-			body: new URLSearchParams({ grant_type: JWT_BEARER_GRANT, assertion }).toString(),
-			redirect: "manual",
-			signal: AbortSignal.timeout(MINT_TIMEOUT_MS),
-		}),
-	).catch(() => null)
-	if (response === null) {
-		return null
-	}
-	if (response.status !== 200) {
-		void response.body?.cancel().catch(() => undefined)
-		return null
-	}
-	return readBearer(response, nowMs).catch(() => null)
-}
-
-/**
- * The access token a service account key earns at the rule's token address, held in memory until
- * shortly before it expires. Concurrent callers share one token request. `rejected` forgets the
- * token after the API refused it. Null when the key does not fit or the address gave no token.
- */
-export const mintedBearer = async (
-	rule: MintRule,
-	token: string,
-	fetchFn: typeof fetch,
-	now: () => number = Date.now,
-): Promise<{ readonly token: string; readonly rejected: () => void } | null> => {
-	const key = await bearerKey(rule, token)
-	const current = held.get(key)
-	let bearer = current !== undefined && current.expiresAt > now() ? current : null
-	if (bearer === null) {
-		held.delete(key)
-		let pending = minting.get(key)
-		if (pending === undefined) {
-			pending = mint(rule, token, fetchFn, now()).finally(() => minting.delete(key))
-			minting.set(key, pending)
-		}
-		bearer = await pending
-		if (bearer === null) {
-			return null
-		}
-		if (!held.has(key)) {
-			for (const [other, entry] of held) {
-				if (entry.expiresAt <= now() || held.size >= MAX_HELD_BEARERS) {
-					held.delete(other)
-				}
-			}
-			held.set(key, bearer)
-		}
-	}
-	const sent = bearer
-	return {
-		token: sent.token,
-		rejected: () => {
-			if (held.get(key) === sent) {
-				held.delete(key)
-			}
-		},
-	}
+			: await signedAssertion(key, tokenUrl, scopes.length === 0 ? null : scopes.join(" "), nowMs)
+	return assertion === null ? null : { grant_type: JWT_BEARER_GRANT, assertion }
 }

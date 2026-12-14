@@ -15,6 +15,7 @@ import {
 } from "./CredentialTargetUrl.ts"
 import type { TargetMatch } from "./CredentialTargetUrl.ts"
 import type { CredentialAuth } from "./Schemas.ts"
+import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
 
 export {
 	BEARER_SEND,
@@ -88,44 +89,84 @@ export const QuerySend = Schema.Struct({
 	}),
 })
 
-const MAX_JWT_BEARER_SCOPES = 32
+const MAX_TOKEN_SCOPES = 32
+
+const TOKEN_URL_PROBLEM =
+	"The token URL must be an https:// URL on a public host with no user name, password, query, fragment or encoded slash."
 
 const tokenUrlProblem = (input: string): string | undefined => {
 	const url = parsedUrl(input, false)
 	return url === undefined || url.search !== "" || url.hash !== "" || ENCODED_SEPARATOR.test(input)
-		? "The token URL must be an https:// URL with no user name, password, query, fragment or encoded slash."
+		? TOKEN_URL_PROBLEM
 		: undefined
 }
+
+// The schema checks the shape; the host is looked up only where a rule is about to be stored.
+const tokenHostProblem = (input: string): string | undefined =>
+	tokenUrlProblem(input) ??
+	(isLocalOrPrivateHost(new URL(input).hostname) ? TOKEN_URL_PROBLEM : undefined)
+
+const TokenUrl = Schema.String.check(
+	Schema.isMaxLength(MAX_CREDENTIAL_TARGET_LENGTH),
+	Schema.makeFilter((input: string) => tokenUrlProblem(input) ?? true),
+)
+
+const TokenScopes = Schema.Array(
+	Schema.String.check(
+		Schema.isPattern(/^[!#-[\]-~]{1,256}$/u, { expected: "an OAuth scope without spaces" }),
+	),
+).check(Schema.isMaxLength(MAX_TOKEN_SCOPES))
+
+const KEPT_TOKEN =
+	"which is kept until shortly before it expires, asked for again once if the API answers 401, and never returned"
 
 export const JwtBearerSend = Schema.Struct({
 	type: Schema.Literal("jwt_bearer"),
 	token_url: Schema.optionalKey(
-		Schema.String.check(
-			Schema.isMaxLength(MAX_CREDENTIAL_TARGET_LENGTH),
-			Schema.makeFilter((input: string) => tokenUrlProblem(input) ?? true),
-		).annotate({
-			description:
-				"The HTTPS token address that exchanges a signed assertion for an access token. When set, the scope names the API addresses instead: each request to the scope is sent with `Authorization: Bearer` and an access token earned here, which is kept until shortly before it expires and never returned.",
+		TokenUrl.annotate({
+			description: `The public HTTPS token address that exchanges a signed assertion for an access token. When set, the scope names the API addresses instead: each request to the scope is sent with \`Authorization: Bearer\` and an access token earned here, ${KEPT_TOKEN}.`,
 		}),
 	),
 	scopes: Schema.optionalKey(
-		Schema.Array(
-			Schema.String.check(
-				Schema.isPattern(/^[!#-[\]-~]{1,256}$/u, { expected: "an OAuth scope without spaces" }),
-			),
-		)
-			.check(Schema.isMaxLength(MAX_JWT_BEARER_SCOPES))
-			.annotate({
-				description: `Up to ${MAX_JWT_BEARER_SCOPES} OAuth scopes the access token is requested with. Only with token_url.`,
-			}),
+		TokenScopes.annotate({
+			description: `Up to ${MAX_TOKEN_SCOPES} OAuth scopes the access token is requested with. Only with token_url.`,
+		}),
 	),
 }).annotate({
 	description:
 		"The token is a service account key file, base64 encoded. It is never sent. Without token_url, each request to the scope is a token request (RFC 7523), and the key signs its assertion, whose audience is the request's address. With token_url, each request to the scope carries an access token the key earned at that address.",
 })
 
+export const ClientCredentialsSend = Schema.Struct({
+	type: Schema.Literal("client_credentials"),
+	token_url: TokenUrl.annotate({
+		description: `The public HTTPS token address that exchanges the client ID and secret for an access token, ${KEPT_TOKEN}.`,
+	}),
+	scopes: Schema.optionalKey(
+		TokenScopes.annotate({
+			description: `Up to ${MAX_TOKEN_SCOPES} OAuth scopes the access token is requested with.`,
+		}),
+	),
+	audience: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isPattern(/^[!-~]{1,512}$/u, { expected: "visible ASCII without spaces" }),
+		).annotate({
+			description: "The audience the access token is requested for.",
+		}),
+	),
+	client_auth: Schema.optionalKey(
+		Schema.Literals(["basic", "body"]).annotate({
+			description:
+				"How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body).",
+		}),
+	),
+}).annotate({
+	description:
+		"The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there.",
+})
+
 const SEND_DESCRIPTION =
-	"How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, or a service account key that signs token requests or earns the access token each request carries (jwt_bearer). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+	"How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 
 export const CredentialSend = Schema.Union([
 	HeaderSend,
@@ -133,6 +174,7 @@ export const CredentialSend = Schema.Union([
 	PathPrefixSend,
 	QuerySend,
 	JwtBearerSend,
+	ClientCredentialsSend,
 ]).annotate({
 	description: SEND_DESCRIPTION,
 })
@@ -144,7 +186,10 @@ export const sendProblem = (send: CredentialSend): string | undefined => {
 			? send.scopes === undefined
 				? undefined
 				: "A jwt_bearer rule may name scopes only with a token_url."
-			: tokenUrlProblem(send.token_url)
+			: tokenHostProblem(send.token_url)
+	}
+	if (send.type === "client_credentials") {
+		return tokenHostProblem(send.token_url)
 	}
 	if (send.type === "path_prefix") {
 		return PATH_PREFIX.test(send.prefix)
@@ -303,7 +348,33 @@ export const serviceAccountKey = (token: string): ServiceAccountKey | null => {
 	}
 }
 
+interface ClientCredentials {
+	readonly clientId: string
+	readonly clientSecret: string
+	/** The base64 pair of an HTTP Basic header, each part form-encoded first (RFC 6749 §2.3.1). */
+	readonly basic: string
+}
+
+export const clientCredentials = (token: string): ClientCredentials | null => {
+	const colon = token.indexOf(":")
+	if (colon < 1 || colon === token.length - 1) {
+		return null
+	}
+	const clientId = token.slice(0, colon)
+	const clientSecret = token.slice(colon + 1)
+	return {
+		clientId,
+		clientSecret,
+		basic: btoa(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`),
+	}
+}
+
 export const tokenProblem = (send: CredentialSend, token: string): string | undefined => {
+	if (send.type === "client_credentials") {
+		return clientCredentials(token) === null
+			? "The token must be client_id:client_secret."
+			: undefined
+	}
 	if (send.type === "jwt_bearer") {
 		return serviceAccountKey(token) === null
 			? "A jwt_bearer credential's token is a service account key file, base64 encoded, with client_email and private_key."
@@ -381,6 +452,12 @@ export const sentSecrets = (send: CredentialSend, token: string): ReadonlyArray<
 						.filter((line) => line.length >= 16 && !line.startsWith("-")),
 				]
 	}
+	if (send.type === "client_credentials") {
+		const client = clientCredentials(token)
+		return client === null
+			? [token]
+			: [token, client.clientSecret, client.basic, `Basic ${client.basic}`]
+	}
 	if (send.type === "query") {
 		return [token]
 	}
@@ -401,7 +478,12 @@ export const sendHeaders = (
 	send: CredentialSend,
 	token: string,
 ): ReadonlyArray<readonly [string, string]> => {
-	if (send.type === "path_prefix" || send.type === "query" || send.type === "jwt_bearer") {
+	if (
+		send.type === "path_prefix" ||
+		send.type === "query" ||
+		send.type === "jwt_bearer" ||
+		send.type === "client_credentials"
+	) {
 		return []
 	}
 	if (send.type === "header") {
