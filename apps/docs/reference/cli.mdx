@@ -77,6 +77,17 @@ checkfu artifacts download --artifact-id "$ARTIFACT_ID" --file index.html -o ./d
 
 Downloads refuse to overwrite an existing file and verify size and SHA-256 before writing. For curl examples that run against the File endpoints, see [Files](/concepts/files).
 
+## Check a deployment
+
+`checkfu doctor` verifies the API URL and key, lists the provider credentials saved in the deployment and the configuration a deployment reads, and reports for each harness whether any model is available (`ready` or `unconfigured`) with up to five model IDs.
+
+```sh
+checkfu doctor
+checkfu doctor --probe --harness pi --model "$MODEL_ID" --timeout 120
+```
+
+`--probe` runs a real turn on each ready harness: it creates an Environment, an Agent and a Session, asks for a one-word reply, then deletes the Session and Environment and archives the Agent. The turn uses the model's tokens. `--harness` limits the check to one harness, `--model` picks the probe's model (with `--probe` and `--harness`), and `--timeout` is the seconds each probe may take (default 90). A probe that fails or times out makes the command exit with code `1`.
+
 ## Agents as code and deploy
 
 | Command                   | Description                                                                                                                                                                                                             |
