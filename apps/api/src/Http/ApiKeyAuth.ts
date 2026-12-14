@@ -3,15 +3,20 @@ import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint"
+import type * as HttpRouter from "effect/http/HttpRouter"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import { optionalSecret } from "../Secrets.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { parseTenantApiKey } from "../Tenant/TenantStore.ts"
+import { SESSION_TOKEN_PREFIX } from "../Session/SessionToken.ts"
 import { ApiCaller, Authentication } from "./Api.ts"
 import type { ERRORS } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
+import { makeSessionTokenVerifier, SessionTokenGrant } from "./SessionTokenAuth.ts"
 
 export const NAMED_KEY_PREFIX = "cfk_"
 const NAMED_KEY = /^cfk_[A-Za-z0-9_-]{43}$/
@@ -88,6 +93,18 @@ const loadNamedCaller = Effect.gen(function* () {
 		})
 })
 
+// Each scheme is tried in turn and the last refusal is returned, so every scheme reads the same
+// session token: a refusal is not then replaced by another scheme's missing header.
+const presentedSessionToken = Effect.gen(function* () {
+	for (const security of Object.values(Authentication.security)) {
+		const credential = Redacted.value(yield* HttpApiBuilder.securityDecode(security))
+		if (credential.startsWith(SESSION_TOKEN_PREFIX)) {
+			return credential
+		}
+	}
+	return null
+})
+
 const authenticationLayer = <R>(
 	loadFallback: Effect.Effect<(presented: string) => Effect.Effect<NamedAuthResult>, never, R>,
 ) =>
@@ -96,6 +113,7 @@ const authenticationLayer = <R>(
 		Effect.gen(function* () {
 			const mac = yield* Mac.Mac
 			const fallback = yield* loadFallback
+			const verifySessionToken = yield* makeSessionTokenVerifier
 			const secret = yield* optionalSecret("CHECKFU_API_KEY").pipe(Effect.orDie)
 			const root =
 				secret === null
@@ -108,12 +126,29 @@ const authenticationLayer = <R>(
 			const guard = <A, E, R>(
 				handler: Effect.Effect<A, E, R>,
 				credential: Redacted.Redacted<string>,
-			): Effect.Effect<A, E | (typeof ERRORS)[401 | 503]["Type"], Exclude<R, ApiCaller>> =>
+				endpoint: HttpApiEndpoint.Top,
+			): Effect.Effect<
+				A,
+				E | (typeof ERRORS)[401 | 403 | 503]["Type"],
+				Exclude<R, ApiCaller> | HttpRouter.Provided
+			> =>
 				Effect.gen(function* () {
 					if (root === null) {
 						return yield* reject(503, "API authentication is not configured. Set CHECKFU_API_KEY.")
 					}
 					const presented = Redacted.value(credential)
+					const sessionToken = yield* presentedSessionToken
+					if (sessionToken !== null) {
+						const claims = yield* verifySessionToken(sessionToken, endpoint)
+						return yield* handler.pipe(
+							Effect.provideService(ApiCaller, "session"),
+							Effect.provideService(
+								AuthenticatedApiKeyWorkspace,
+								WorkspaceId.make(claims.tenantId),
+							),
+							Effect.provideService(SessionTokenGrant, claims),
+						)
+					}
 					const isRoot = yield* mac
 						.verify(root.key, root.tag, utf8.encode(presented))
 						.pipe(Effect.orDie)
@@ -133,8 +168,8 @@ const authenticationLayer = <R>(
 					)
 				})
 			return {
-				bearer: (handler, { credential }) => guard(handler, credential),
-				apiKey: (handler, { credential }) => guard(handler, credential),
+				bearer: (handler, { credential, endpoint }) => guard(handler, credential, endpoint),
+				apiKey: (handler, { credential, endpoint }) => guard(handler, credential, endpoint),
 			}
 		}),
 	)

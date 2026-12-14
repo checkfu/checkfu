@@ -7731,7 +7731,7 @@ const sessionsCreateTokenCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCreateTokenCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Mint a short-lived browser-safe ses_tok_ bearer token restricted strictly to this session and scope set. (accepts flags and/or JSON/YAML on stdin)",
+		"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 
