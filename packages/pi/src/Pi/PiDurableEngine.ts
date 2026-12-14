@@ -1364,6 +1364,16 @@ const admitPiTurnUnderWay = (
 								return backend.isCancelled(operationId) ? false : "missing_model_credential"
 							}
 						}
+						// A subagent's provider can be one only its credential's saved address defines.
+						const delegated = new Map<string, string>()
+						for (const agent of request.subagents?.agents ?? []) {
+							if (agent.modelCredentialId !== undefined && agent.provider !== request.provider) {
+								delegated.set(agent.provider, agent.modelCredentialId)
+							}
+						}
+						for (const [provider, id] of delegated) {
+							await backend.hasModelCredential?.(id, provider)
+						}
 					}
 					const savedTurn = await operationTurn(pi, operationId)
 					if (savedTurn !== undefined && savedTurn !== request.turn) {

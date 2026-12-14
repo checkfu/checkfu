@@ -408,14 +408,23 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						`Two listed subagents are named "${listed.name}". The model picks subagents by name.`,
 					)
 				}
-				const agent = subagentAgentOf(listed, customProviders)
+				const agent = subagentAgentOf(
+					listed,
+					yield* providersForModel(listed.model.id, customProviders, workspaceId),
+				)
 				if (agent === null) {
 					return yield* reject(400, `${named} uses an unsupported model "${listed.model.id}".`)
 				}
 				roster.push(agent)
 				pinned.push({ agent_id: entry.agent_id, version: listed.version })
 			}
-			const target = resolveModelSpecifier(coordinator.model.id, { customProviders })
+			const target = resolveModelSpecifier(coordinator.model.id, {
+				customProviders: yield* providersForModel(
+					coordinator.model.id,
+					customProviders,
+					workspaceId,
+				),
+			})
 			const credentialId = coordinator.model.provider_credential_id ?? undefined
 			const conflict =
 				target === null
@@ -443,8 +452,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			return text
 		})
 
-		const providerForModel = (modelId: string) =>
-			resolveModelSpecifier(modelId, { customProviders })?.provider
+		const providerForModel = (modelId: string, workspaceId: WorkspaceId) =>
+			Effect.map(
+				providersForModel(modelId, customProviders, workspaceId),
+				(providers) => resolveModelSpecifier(modelId, { customProviders: providers })?.provider,
+			)
 
 		const validateExecution = (
 			model: AgentModelWithCredential,
@@ -778,7 +790,8 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const providerChanged =
 						modelInput !== undefined &&
 						isAgentHarness(head.harness) &&
-						providerForModel(head.model_id) !== providerForModel(submittedModel.id)
+						(yield* providerForModel(head.model_id, workspaceId)) !==
+							(yield* providerForModel(submittedModel.id, workspaceId))
 					const credentialId =
 						submittedModel.provider_credential_id === undefined
 							? providerChanged || head.provider_credential_id === ""

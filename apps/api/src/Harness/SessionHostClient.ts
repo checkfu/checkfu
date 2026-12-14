@@ -188,10 +188,14 @@ export const ModelImageSupportLive = Layer.effect(
 	ModelImageSupport,
 	Effect.gen(function* () {
 		const worker = yield* Workers.bindWorker(SessionHostWorker)
-		return (provider, model) =>
-			harnessCall(Effect.suspend(() => worker.modelAcceptsImages(provider, model))).pipe(
-				Effect.orElseSucceed(() => null),
-			)
+		return (provider, model, stored) =>
+			harnessCall(
+				Effect.suspend(() =>
+					stored === undefined
+						? worker.modelAcceptsImages(provider, model)
+						: worker.modelAcceptsImages(provider, model, stored),
+				),
+			).pipe(Effect.orElseSucceed(() => null))
 	}),
 )
 

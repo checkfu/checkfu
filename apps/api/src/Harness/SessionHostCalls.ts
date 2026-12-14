@@ -3,6 +3,7 @@ import {
 	EnvironmentConfig,
 	OpenApiSelection,
 	ProviderCredentialId,
+	ProviderWireFormat,
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session"
@@ -48,7 +49,11 @@ export const SessionHostCalls = {
 	},
 	runTurn: { args: Schema.Tuple([Schema.String, HarnessTurnRequest]), result: HarnessTurnOutcome },
 	modelAcceptsImages: {
-		args: Schema.Tuple([Schema.String, Schema.String]),
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.String,
+			Schema.optionalKey(Schema.Struct({ base_url: Schema.String, format: ProviderWireFormat })),
+		]),
 		result: Schema.Boolean,
 	},
 	abortTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Boolean },
