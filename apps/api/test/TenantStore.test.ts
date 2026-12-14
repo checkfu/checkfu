@@ -270,7 +270,7 @@ describe("TenantDO SQLite store", () => {
 						cost_micro_usd: cost,
 						occurred_at_ms: at + i,
 					})
-					return debited.length > 0
+					return debited.recorded_budget_ids.length > 0
 				})
 
 			expect(settle(0, 25, 30, 100, 50, baseNow + 10).every(Boolean)).toBe(true)
@@ -377,9 +377,90 @@ describe("TenantDO SQLite store", () => {
 				max_count: 100,
 				now_ms: at,
 			})
-			expect(settled).toEqual({ recorded_budget_ids: ["bdg_ws"], runaway: true })
+			expect(settled).toEqual({
+				recorded_budget_ids: ["bdg_ws"],
+				runaway: true,
+				alerts: [
+					{
+						budget_id: "bdg_ws",
+						event_type: "budget.exceeded",
+						period_key: "lifetime",
+						limit_units: 100,
+						occurred_at: at,
+					},
+				],
+			})
 			expect(store.workspaceBudgetAdmission(scope)).toBe("blocked")
 			expect(store.isRunawayOverWorkspaceBudget(scope)).toBe(true)
+		} finally {
+			close()
+		}
+	})
+
+	it("raises each budget alert once per window and limit, and again when the request is retried", () => {
+		const { sql, close } = makeTestDoSql()
+		const day = Date.UTC(2026, 11, 11, 12, 0, 0)
+		const nextDay = day + 24 * 60 * 60 * 1000
+		const scope = { workspace_id: "ws_alerts", agent_id: "agnt_1", session_id: "sess_1" }
+		try {
+			const store = makeTenantStore(sql, () => day)
+			expect(
+				store.createWorkspaceBudget({
+					id: "bdg_alert",
+					workspace_id: "ws_alerts",
+					name: "Daily alert",
+					scope_kind: "workspace",
+					scope_resource_id: "",
+					metric: "total_spend_micro_usd",
+					window_kind: "daily",
+					soft_limit: 50,
+					hard_limit: 100,
+					action: "alert",
+					period_key: "2026-12-11",
+					now_ms: day,
+				}).ok,
+			).toBe(true)
+			const settle = (request_id: string, cost_micro_usd: number, now_ms: number) =>
+				store
+					.settleWorkspaceBudgets({
+						...scope,
+						request_id,
+						total_tokens: 1,
+						cost_micro_usd,
+						record_spend: true,
+						check_runaway: false,
+						max_count: 100,
+						now_ms,
+					})
+					.alerts.map(({ event_type, period_key, limit_units }) => [
+						event_type,
+						period_key,
+						limit_units,
+					])
+			expect(settle("req_1", 40, day)).toEqual([])
+			expect(settle("req_2", 20, day + 1)).toEqual([["budget.threshold_reached", "2026-12-11", 50]])
+			expect(settle("req_2", 20, day + 2)).toEqual([["budget.threshold_reached", "2026-12-11", 50]])
+			expect(settle("req_3", 50, day + 3)).toEqual([["budget.exceeded", "2026-12-11", 100]])
+			expect(settle("req_4", 50, day + 4)).toEqual([])
+			expect(
+				store.updateWorkspaceBudget({
+					id: "bdg_alert",
+					workspace_id: "ws_alerts",
+					name: "Daily alert",
+					soft_limit: 50,
+					hard_limit: 200,
+					action: "alert",
+					now_ms: day + 5,
+				}).ok,
+			).toBe(true)
+			expect(settle("req_5", 50, day + 6)).toEqual([["budget.exceeded", "2026-12-11", 200]])
+			expect(settle("req_6", 220, nextDay)).toEqual([
+				["budget.exceeded", "2026-12-12", 200],
+				["budget.threshold_reached", "2026-12-12", 50],
+			])
+			expect(store.workspaceBudgetAdmission(scope)).toBe("open")
+			expect(store.archiveWorkspaceBudget("bdg_alert", "ws_alerts", nextDay + 1).ok).toBe(true)
+			expect(Array.from(sql.exec("SELECT 1 FROM budget_alerts"))).toEqual([])
 		} finally {
 			close()
 		}

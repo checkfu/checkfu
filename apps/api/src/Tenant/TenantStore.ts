@@ -15,7 +15,10 @@ import {
 	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
 	makeTenantControlPlaneStore,
 } from "./TenantControlPlaneStore.ts"
-import type { TenantWebhookPage } from "./TenantControlPlaneStore.ts"
+import type {
+	TenantSettleWorkspaceBudgetsResult,
+	TenantWebhookPage,
+} from "./TenantControlPlaneStore.ts"
 import { TENANT_MIGRATIONS } from "./TenantMigrations.ts"
 import { makeTenantResourceStore } from "./TenantResourceStore.ts"
 import type { TenantAgentVersionRecord, TenantEnvironmentRecord } from "./TenantResourceStore.ts"
@@ -874,7 +877,9 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			return countRow === undefined ? 0 : rowNumber(countRow, "n")
 		})
 
-	const recordUsageSettlement = (entry: TenantUsageLedgerRow): ReadonlyArray<string> => {
+	const recordUsageSettlement = (
+		entry: TenantUsageLedgerRow,
+	): TenantSettleWorkspaceBudgetsResult => {
 		sql.exec(
 			`INSERT INTO usage_ledger (
 				id, workspace_id, session_id, agent_id, automation_id, automation_run_id, model,
@@ -905,7 +910,7 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			check_runaway: false,
 			max_count: MAX_SETTLEMENT_BUDGETS,
 			now_ms: entry.occurred_at_ms,
-		}).recorded_budget_ids
+		})
 	}
 
 	const listUsageLedgerRows = (

@@ -36,13 +36,22 @@ const ends = {
 }
 
 it(
-	"records an automation run's model calls as usage, debits budgets with them and refuses calls a budget rules out",
+	"records an automation run's model calls as usage, debits budgets with them, alerts on their limits and refuses calls a budget rules out",
 	{ timeout: 60_000 },
 	async () => {
 		const prompts: Array<string> = []
+		const alerts: Array<string> = []
 		const { layer, closeAll, tenantClient } = makePiDurableTestLayer(
 			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
 			{
+				webhookAutoDrain: true,
+				webhookSender: {
+					send: ({ body }) =>
+						Effect.sync(() => {
+							alerts.push(body)
+							return { kind: "response" as const, status: 200 }
+						}),
+				},
 				workflowModelDispatch: (_workspace, _credential, body) =>
 					Effect.sync(() => {
 						prompts.push(body)
@@ -124,6 +133,21 @@ it(
 					)
 					expect(credential).toMatchObject({ status: 201 })
 					const model = (prompt: string, out: string) => modelNode(credential.body.id, prompt, out)
+					const hook = yield* call("POST", "/v1/webhooks", {
+						url: "https://hooks.example.com/budgets",
+						event_types: ["budget.threshold_reached", "budget.exceeded"],
+					})
+					expect(hook.status).toBe(201)
+					const watch = yield* call<{ readonly id: string }>("POST", "/v1/budgets", {
+						name: "Watch",
+						scope_kind: "workspace",
+						metric: "total_spend_micro_usd",
+						window_kind: "lifetime",
+						soft_limit: 2000,
+						hard_limit: 6000,
+						action: "alert",
+					})
+					expect(watch.status).toBe(201)
 
 					const single = yield* call<{ readonly id: string }>("POST", "/v1/automations", {
 						name: "Summarise",
@@ -210,6 +234,24 @@ it(
 					expect(stopped2x.steps).toHaveLength(1)
 					expect(prompts).toHaveLength(5)
 					expect(yield* spent(small.body.id)).toBe(9500)
+					expect(yield* spent(watch.body.id)).toBe(17_000)
+					expect(
+						alerts
+							.map((body) => {
+								const { data } = JSON.parse(body) as {
+									readonly data: { readonly type: string; readonly id: string }
+								}
+								return `${data.type} ${data.id}`
+							})
+							.toSorted(),
+					).toEqual(
+						[
+							`budget.threshold_reached ${watch.body.id}`,
+							`budget.exceeded ${watch.body.id}`,
+							`budget.exceeded ${cap.body.id}`,
+							`budget.exceeded ${small.body.id}`,
+						].toSorted(),
+					)
 				}).pipe(
 					Effect.scoped,
 					Effect.provide(

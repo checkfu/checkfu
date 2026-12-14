@@ -16,10 +16,7 @@ export const WebhookResourceType = Schema.Literals([
 	"vault_credential",
 	"memory_store",
 	"file",
-	"workspace",
-	"api_key",
 	"budget",
-	"erasure_job",
 	"webhook",
 ])
 export type WebhookResourceType = typeof WebhookResourceType.Type

@@ -69,6 +69,7 @@ import {
 	PreloadedWebhookFirstPage,
 	WEBHOOK_FANOUT_PAGE_SIZE,
 } from "../Webhooks/WebhookEventsLive.ts"
+import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
 import type { PreloadedWebhookFirstPageValue } from "../Webhooks/WebhookEventsLive.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import { lifecycleBoundary } from "../LifecycleBoundary.ts"
@@ -3251,10 +3252,16 @@ export const makeSessionRunner = Effect.gen(function* () {
 									Effect.succeed({
 										recorded_budget_ids: [] as ReadonlyArray<string>,
 										runaway: false,
+										alerts: [],
 									}),
 								),
 							)
-					: { recorded_budget_ids: [] as ReadonlyArray<string>, runaway: false }
+					: { recorded_budget_ids: [] as ReadonlyArray<string>, runaway: false, alerts: [] }
+			yield* publishBudgetAlerts(
+				Option.getOrUndefined(webhookEventsOpt),
+				input.workspace_id,
+				budgetSettlement.alerts,
+			)
 			const abortedByBudget = isRunning && (runawaySession || budgetSettlement.runaway)
 			if (abortedByBudget) {
 				yield* stub.receiveTenantBudgetStop().pipe(Effect.ignore)

@@ -90,6 +90,7 @@ import { makeAuditStoreMemory } from "../../src/Audit/AuditStore.ts"
 import { makeTenantClientMemory } from "../../src/Tenant/TenantClientMemory.ts"
 import { TenantListingStore } from "../../src/Tenant/TenantDataStores.ts"
 import { makeUsageStoreMemory } from "../../src/Usage/UsageStore.ts"
+import { publishBudgetAlerts } from "../../src/Webhooks/BudgetAlerts.ts"
 import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
 import { SessionArtifactAccess } from "../../src/SessionArtifactAccess.ts"
@@ -1012,11 +1013,6 @@ export const makePiDurableTestLayer = (
 		settleMargin: "50 millis",
 	})
 	const automationClient = makeAutomationClientMemory()
-	automationClient.setUsageDelivery((usage) =>
-		tenantClient.service
-			.forTenant(WorkspaceId.make(usage.workspace_id))
-			.recordUsageSettlement(usage),
-	)
 	const sessionClientMem = makeSessionClientMemory(undefined, {
 		tenants: tenantClient.service,
 		repos: repoClient.service,
@@ -1054,6 +1050,18 @@ export const makePiDurableTestLayer = (
 						...(events.publishCustom === undefined ? {} : { publishCustom: events.publishCustom }),
 					})),
 				).pipe(Layer.provide(webhookEvents))
+	// The run object delivers its usage to the workspace and publishes the alerts the debit raised.
+	const RunUsageDeliveryLive = Layer.effectDiscard(
+		Effect.map(WebhookEvents, (events) =>
+			automationClient.setUsageDelivery((usage) => {
+				const workspaceId = WorkspaceId.make(usage.workspace_id)
+				return tenantClient.service
+					.forTenant(workspaceId)
+					.recordUsageSettlement(usage)
+					.pipe(Effect.flatMap((alerts) => publishBudgetAlerts(events, workspaceId, alerts)))
+			}),
+		),
+	).pipe(Layer.provide(WebhookEventsRuntimeLive))
 	const wrappedSessionService: SessionClientService = (() => {
 		const baseService: SessionClientService = {
 			forSession: (sessionId) => {
@@ -1188,6 +1196,7 @@ export const makePiDurableTestLayer = (
 		auditStore.layer,
 		webhookSupport.layer,
 		WebhookEventsRuntimeLive,
+		RunUsageDeliveryLive,
 		OutputsSaverLayer,
 		SessionInputsRuntimeLive,
 		SystemOneJudgmentLive,
