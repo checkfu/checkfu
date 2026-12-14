@@ -6429,6 +6429,264 @@
 					}
 				}
 			},
+			"GET /v1/sessions/{session_id}/workspace/commits": {
+				"operationId": "sessions.listWorkspaceCommits",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "a0ec2b9140a6d8b0e992c7380af9f8220d8c199addcf7faa1644b20f35300560"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/sessions/{session_id}/workspace/files": {
+				"operationId": "sessions.listWorkspaceFiles",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "path",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "2ba0a0627a4b0120c05342991c87273522d0dc43702abfa4fbc334a7738a7c0d"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/sessions/{session_id}/workspace/files/content": {
+				"operationId": "sessions.getWorkspaceFile",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "path",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "4a34a41d23f01483e5681354ced373c4cb36f77b77a77d643f645bc17c04f54b"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/sessions/{session_id}/workspace/search": {
+				"operationId": "sessions.searchWorkspace",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "path",
+						"required": false,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "query",
+						"name": "query",
+						"required": true,
+						"schemaHash": "5fddca17fd910d3d6f16011817114f88224aa826a2667d118a49fe09c620b138"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "9810479a9559e8e9be32e5cff4620615974c300f846039c41c5f62b2df48b89e"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/usage": {
 				"operationId": "usage.list",
 				"parameters": [
@@ -15856,6 +16114,26 @@
 				],
 				"schemaHash": "5f56931abdbd55cb80c660baa4d584a741fe09e0ab8a97039458e9c15b76a7fd"
 			},
+			"SessionWorkspaceCommit": {
+				"fields": ["created_at", "id", "message", "type"],
+				"required": ["created_at", "id", "message", "type"],
+				"schemaHash": "cf518a6f06095ef37e55a585b748cec0c11c1990ab78193fb3f58c5d693ae74c"
+			},
+			"SessionWorkspaceEntry": {
+				"fields": ["name", "path", "size", "type"],
+				"required": ["name", "path", "size", "type"],
+				"schemaHash": "9f5061437d37f794b1b9be33c56dc7a588e01576c501392704ecabdc4cfcdb53"
+			},
+			"SessionWorkspaceFile": {
+				"fields": ["content", "encoding", "path", "size", "type"],
+				"required": ["content", "encoding", "path", "size", "type"],
+				"schemaHash": "1bae2aa4ff3e4ceb247f6d157f3767a803d8f9fa9c65aadc231a676ff35a5931"
+			},
+			"SessionWorkspaceSearch": {
+				"fields": ["matches", "truncated", "type"],
+				"required": ["matches", "truncated", "type"],
+				"schemaHash": "44c84a7ecd6566d0343c4cce29e5ccac8e608a5145d3c66523275d93c6e8e2be"
+			},
 			"Vault": {
 				"fields": [
 					"archived_at",
@@ -16557,6 +16835,10 @@
 					"SessionUpdateParams",
 					"SessionUsage",
 					"SessionUsageRequestsListParams",
+					"SessionWorkspaceListCommitsParams",
+					"SessionWorkspaceListFilesParams",
+					"SessionWorkspaceReadFileParams",
+					"SessionWorkspaceSearchParams",
 					"StreamSessionEventsParams",
 					"TaggedErrorArgs",
 					"TaggedErrorConstructor",
@@ -16778,6 +17060,10 @@
 					"SessionTokenResource",
 					"SessionTokenScope",
 					"SessionUsage",
+					"SessionWorkspaceCommit",
+					"SessionWorkspaceEntry",
+					"SessionWorkspaceFile",
+					"SessionWorkspaceSearch",
 					"SkillMountParams",
 					"SpanModelRequestEndEvent",
 					"SpanModelRequestStartEvent",
@@ -16945,6 +17231,10 @@
 					"SessionStreamEvent",
 					"SessionTokenResource",
 					"SessionTokenScope",
+					"SessionWorkspaceCommit",
+					"SessionWorkspaceEntry",
+					"SessionWorkspaceFile",
+					"SessionWorkspaceSearch",
 					"TestAutomationBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
@@ -17148,6 +17438,10 @@
 					"SessionTokenResource",
 					"SessionTokenScope",
 					"SessionUsage",
+					"SessionWorkspaceCommit",
+					"SessionWorkspaceEntry",
+					"SessionWorkspaceFile",
+					"SessionWorkspaceSearch",
 					"SkillMountParams",
 					"SpanModelRequestEndEvent",
 					"SpanModelRequestStartEvent",
@@ -17315,6 +17609,10 @@
 					"SessionStreamEvent",
 					"SessionTokenResource",
 					"SessionTokenScope",
+					"SessionWorkspaceCommit",
+					"SessionWorkspaceEntry",
+					"SessionWorkspaceFile",
+					"SessionWorkspaceSearch",
 					"TestAutomationBody",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
@@ -18301,6 +18599,10 @@
 					"SessionStatus",
 					"SessionUpdateParams",
 					"SessionUsageRequestsListParams",
+					"SessionWorkspaceListCommitsParams",
+					"SessionWorkspaceListFilesParams",
+					"SessionWorkspaceReadFileParams",
+					"SessionWorkspaceSearchParams",
 					"SkillMount",
 					"StopReason",
 					"StreamSessionEventsOptions",
@@ -18589,6 +18891,10 @@
 					"sessionsUpdate",
 					"sessionsUsageRequestsList",
 					"sessionsUsageRetrieve",
+					"sessionsWorkspaceListCommits",
+					"sessionsWorkspaceListFiles",
+					"sessionsWorkspaceReadFile",
+					"sessionsWorkspaceSearch",
 					"usageList",
 					"usageSeries",
 					"vaultsArchive",
@@ -18680,6 +18986,7 @@
 					"MAX_TOOL_CALLS_PER_TURN",
 					"MAX_TOOL_INPUT_JSON_LENGTH",
 					"MAX_WORK_BODY_BYTES",
+					"MAX_WORKSPACE_FILE_CONTENT_BYTES",
 					"MAX_WORKSPACE_ID_LENGTH",
 					"MAX_WORKSPACE_RUNNING_SESSIONS",
 					"MIN_FILE_LIFETIME_SECONDS",
@@ -20350,6 +20657,26 @@
 			"sessions.usage.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/sessions/{session_id}/usage",
+				"kind": "unary"
+			},
+			"sessions.workspace.listCommits": {
+				"httpMethod": "GET",
+				"path": "/v1/sessions/{session_id}/workspace/commits",
+				"kind": "paginated"
+			},
+			"sessions.workspace.listFiles": {
+				"httpMethod": "GET",
+				"path": "/v1/sessions/{session_id}/workspace/files",
+				"kind": "paginated"
+			},
+			"sessions.workspace.readFile": {
+				"httpMethod": "GET",
+				"path": "/v1/sessions/{session_id}/workspace/files/content",
+				"kind": "unary"
+			},
+			"sessions.workspace.search": {
+				"httpMethod": "GET",
+				"path": "/v1/sessions/{session_id}/workspace/search",
 				"kind": "unary"
 			},
 			"usage.list": {
@@ -25149,6 +25476,113 @@
 				}
 			]
 		},
+		"checkfu sessions:workspace": {
+			"command": "checkfu sessions:workspace",
+			"args": [],
+			"flags": []
+		},
+		"checkfu sessions:workspace list-commits": {
+			"command": "checkfu sessions:workspace list-commits",
+			"args": [],
+			"flags": [
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu sessions:workspace list-files": {
+			"command": "checkfu sessions:workspace list-files",
+			"args": [],
+			"flags": [
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "path",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu sessions:workspace read-file": {
+			"command": "checkfu sessions:workspace read-file",
+			"args": [],
+			"flags": [
+				{
+					"name": "path",
+					"aliases": [],
+					"required": true,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu sessions:workspace search": {
+			"command": "checkfu sessions:workspace search",
+			"args": [],
+			"flags": [
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "path",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "query",
+					"aliases": [],
+					"required": true,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
 		"checkfu usage": {
 			"command": "checkfu usage",
 			"args": [],
@@ -26875,6 +27309,13 @@
 				"idempotent": true,
 				"destructive": false
 			},
+			"sessions_getWorkspaceFile": {
+				"method": "GET",
+				"path": "/v1/sessions/{session_id}/workspace/files/content",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
 			"sessions_listEvents": {
 				"method": "GET",
 				"path": "/v1/sessions/{session_id}/events",
@@ -26913,6 +27354,27 @@
 			"sessions_listUsageRequests": {
 				"method": "GET",
 				"path": "/v1/sessions/{session_id}/usage/requests",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"sessions_listWorkspaceCommits": {
+				"method": "GET",
+				"path": "/v1/sessions/{session_id}/workspace/commits",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"sessions_listWorkspaceFiles": {
+				"method": "GET",
+				"path": "/v1/sessions/{session_id}/workspace/files",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"sessions_searchWorkspace": {
+				"method": "GET",
+				"path": "/v1/sessions/{session_id}/workspace/search",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false

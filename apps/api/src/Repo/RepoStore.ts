@@ -242,9 +242,10 @@ export interface TreeEntry {
 
 const FILE_TYPE_MASK = 0o17_0000
 /** Whether a tree entry's mode marks a directory saved on its own. */
-const isDirectoryMode = (mode: number): boolean => (mode & FILE_TYPE_MASK) === 0o4_0000
+export const isDirectoryMode = (mode: number): boolean => (mode & FILE_TYPE_MASK) === 0o4_0000
 /** Whether a tree entry's mode marks a symbolic link, whose blob is the link's target. */
 export const isSymlinkMode = (mode: number): boolean => (mode & FILE_TYPE_MASK) === 0o12_0000
+const isRegularFileMode = (mode: number): boolean => !isDirectoryMode(mode) && !isSymlinkMode(mode)
 
 /** A blob of a ref's tree: its bytes, or the R2 key of one too large to hand over whole. */
 export type RefBlob =
@@ -279,14 +280,26 @@ export interface GrepMatch {
 	readonly text: string
 }
 
-/** Bounded search result returned by `grepRef`, including truncation and wake hints. */
+/** Bounded search result returned by `grepRef`, and whether the search was cut short. */
 export interface GrepResult {
 	readonly matches: ReadonlyArray<GrepMatch>
 	readonly scannedFiles: number
 	readonly scannedBytes: number
 	readonly r2Fetches: number
 	readonly truncated: boolean
-	readonly wakeContainerRecommended: boolean
+}
+
+/** A file, directory or symbolic link directly inside a directory of a tree. */
+export interface DirectoryEntry {
+	readonly name: string
+	readonly type: "file" | "directory" | "symlink"
+	readonly size: number | null
+}
+
+/** A page of a directory's entries by name, and the name to continue after. */
+export interface DirectoryPage {
+	readonly entries: ReadonlyArray<DirectoryEntry>
+	readonly nextAfter: string | null
 }
 
 /** File-level change entry produced by diffing two commit trees. */
@@ -1398,13 +1411,19 @@ export const makeRepoStore = (
 		return existed
 	}
 
-	const listCommitHistory = (refName: string, limit = 50): ReadonlyArray<CommitRecord> => {
+	/** A ref's commits, newest first, from its head or from the parent of `beforeCommitId`. */
+	const listCommitHistory = (
+		refName: string,
+		limit = 50,
+		beforeCommitId?: string,
+	): ReadonlyArray<CommitRecord> => {
 		const ref = getRef(refName)
 		if (ref === null || ref.commitId === "") {
 			return []
 		}
 		const history: Array<CommitRecord> = []
-		let cursor: string | null = ref.commitId
+		let cursor: string | null =
+			beforeCommitId === undefined ? ref.commitId : (getCommit(beforeCommitId)?.parentId ?? null)
 		while (cursor !== null && history.length < limit) {
 			const commit = getCommit(cursor)
 			if (commit === null) {
@@ -1638,12 +1657,12 @@ export const makeRepoStore = (
 		})
 
 	/**
-	 * Bounded 0-VM grep over a ref's tree. Enforces strict caps on R2 blob fetches, bytes scanned,
-	 * and match count, recommending a container wake when a search exceeds DO bounds.
+	 * Bounded search of a ref's files for lines holding `query`, with no machine. Caps blob fetches
+	 * from R2, bytes scanned and matches, and says when a search was cut short.
 	 */
 	const grepRef = async (input: {
 		readonly refName: string
-		readonly pattern: string
+		readonly query: string
 		readonly pathPrefix?: string
 		readonly maxR2Fetches?: number
 		readonly maxScanBytes?: number
@@ -1652,10 +1671,11 @@ export const makeRepoStore = (
 		const maxR2Fetches = input.maxR2Fetches ?? DEFAULT_GREP_MAX_R2_FETCHES
 		const maxScanBytes = input.maxScanBytes ?? DEFAULT_GREP_MAX_SCAN_BYTES
 		const maxMatches = input.maxMatches ?? DEFAULT_GREP_MAX_MATCHES
-		const regex = new RegExp(input.pattern)
 		const prefix = input.pathPrefix === undefined ? "" : normalizeTreePath(input.pathPrefix)
 		const entries = entriesOfRef(input.refName).filter(
-			(entry) => prefix === "" || entry.path === prefix || entry.path.startsWith(`${prefix}/`),
+			(entry) =>
+				isRegularFileMode(entry.mode) &&
+				(prefix === "" || entry.path === prefix || entry.path.startsWith(`${prefix}/`)),
 		)
 
 		const matches: Array<GrepMatch> = []
@@ -1663,24 +1683,17 @@ export const makeRepoStore = (
 		let scannedBytes = 0
 		let r2Fetches = 0
 		let truncated = false
-		let wakeContainerRecommended = false
 		const decoder = new TextDecoder()
 
 		for (const entry of entries) {
-			if (matches.length >= maxMatches) {
+			if (matches.length >= maxMatches || scannedBytes + entry.size > maxScanBytes) {
 				truncated = true
-				break
-			}
-			if (scannedBytes + entry.size > maxScanBytes) {
-				truncated = true
-				wakeContainerRecommended = true
 				break
 			}
 			const isCached =
 				sqlOne(sql, "SELECT sha256 FROM blobs_cache WHERE sha256 = ?", entry.sha256) !== undefined
 			if (!isCached && r2Fetches >= maxR2Fetches) {
 				truncated = true
-				wakeContainerRecommended = true
 				break
 			}
 			const loaded = await getBlob(entry.sha256)
@@ -1699,7 +1712,7 @@ export const makeRepoStore = (
 			const lines = decoder.decode(loaded.bytes).split("\n")
 			for (let i = 0; i < lines.length; i += 1) {
 				const lineText = lines[i] ?? ""
-				if (regex.test(lineText)) {
+				if (lineText.includes(input.query)) {
 					matches.push({ path: entry.path, line: i + 1, text: lineText.slice(0, 500) })
 					if (matches.length >= maxMatches) {
 						truncated = true
@@ -1709,13 +1722,64 @@ export const makeRepoStore = (
 			}
 		}
 
+		return { matches, scannedFiles, scannedBytes, r2Fetches, truncated }
+	}
+
+	/** The entry a ref's head holds at a path, or null. */
+	const entryAtRef = (refName: string, rawPath: string): TreeEntry | null => {
+		const treeId = headTreeOf(refName)
+		return treeId === null ? null : (entryOfTree(treeId, normalizeTreePath(rawPath)) ?? null)
+	}
+
+	/**
+	 * The files and directories directly inside a directory of a ref's head, by name, after `after`.
+	 * The root is the empty path. Null when the head holds no such directory.
+	 */
+	const listDirectoryAtRef = (input: {
+		readonly refName: string
+		readonly path: string
+		readonly after?: string
+		readonly limit: number
+	}): DirectoryPage | null => {
+		const directory = input.path === "" ? "" : normalizeTreePath(input.path)
+		const prefix = directory === "" ? "" : `${directory}/`
+		const children = new Map<string, DirectoryEntry>()
+		let found = directory === ""
+		for (const entry of entriesOfRef(input.refName)) {
+			if (entry.path === directory) {
+				if (!isDirectoryMode(entry.mode)) {
+					return null
+				}
+				found = true
+				continue
+			}
+			if (!entry.path.startsWith(prefix)) {
+				continue
+			}
+			found = true
+			const rest = entry.path.slice(prefix.length)
+			const slash = rest.indexOf("/")
+			const name = slash === -1 ? rest : rest.slice(0, slash)
+			if (slash !== -1 || isDirectoryMode(entry.mode)) {
+				children.set(name, { name, type: "directory", size: null })
+			} else {
+				children.set(name, {
+					name,
+					type: isRegularFileMode(entry.mode) ? "file" : "symlink",
+					size: entry.size,
+				})
+			}
+		}
+		if (!found) {
+			return null
+		}
+		const names = [...children.keys()]
+			.filter((name) => input.after === undefined || name > input.after)
+			.toSorted()
+		const page = names.slice(0, input.limit)
 		return {
-			matches,
-			scannedFiles,
-			scannedBytes,
-			r2Fetches,
-			truncated,
-			wakeContainerRecommended,
+			entries: page.flatMap((name) => children.get(name) ?? []),
+			nextAfter: names.length > page.length ? (page.at(-1) ?? null) : null,
 		}
 	}
 
@@ -1858,6 +1922,8 @@ export const makeRepoStore = (
 		diffCommits,
 		restoreCommit,
 		grepRef,
+		entryAtRef,
+		listDirectoryAtRef,
 		collectGarbage,
 		deleteRefsAndGc,
 		withMutationGate: withSharedLock,

@@ -131,6 +131,12 @@ import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
 import type { AgentToolInput } from "@checkfu/sdk/Api"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import { diffOfCommits } from "./SessionRunDiff.ts"
+import {
+	listWorkspaceCommits,
+	listWorkspaceFiles,
+	readWorkspaceFile,
+	searchWorkspace,
+} from "./SessionWorkspaceFiles.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import {
 	declaredMcpServers,
@@ -1316,6 +1322,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					yield* runner.ensureTurnActive(id, workspaceId)
 				}
 				return snapshot
+			})
+
+		const savedWorkspace = (id: SessionId) =>
+			Effect.gen(function* () {
+				yield* existing(id)
+				const meta = yield* sessions.forSession(id).getMeta()
+				return { repo: repos.forLineage(meta.lineageId), refName: meta.refName }
 			})
 
 		const existingWithDetails = (id: SessionId) =>
@@ -3237,6 +3250,26 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						)),
 					}
 				}).pipe(handled),
+			)
+			.handle("listWorkspaceFiles", ({ params, query }) =>
+				Effect.flatMap(savedWorkspace(params.session_id), (saved) =>
+					listWorkspaceFiles(saved, query),
+				).pipe(handled),
+			)
+			.handle("getWorkspaceFile", ({ params, query }) =>
+				Effect.flatMap(savedWorkspace(params.session_id), (saved) =>
+					readWorkspaceFile(saved, query.path),
+				).pipe(handled),
+			)
+			.handle("searchWorkspace", ({ params, query }) =>
+				Effect.flatMap(savedWorkspace(params.session_id), (saved) =>
+					searchWorkspace(saved, query),
+				).pipe(handled),
+			)
+			.handle("listWorkspaceCommits", ({ params, query }) =>
+				Effect.flatMap(savedWorkspace(params.session_id), (saved) =>
+					listWorkspaceCommits(saved, query),
+				).pipe(handled),
 			)
 			.handle("fork", ({ params, payload, headers }) =>
 				Effect.gen(function* () {

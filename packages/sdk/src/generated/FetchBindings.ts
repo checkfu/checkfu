@@ -3183,6 +3183,100 @@ export class SessionsUsageResource {
 	}
 }
 
+export class SessionsWorkspaceResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the saves of the session's workspace, newest first. Each save is a commit of every saved file. A fork's history continues into the session it was forked from. Continue with next_page until it is null. */
+	listCommits(
+		sessionId: PromiseOperationTypes["sessions.workspace.listCommits"]["path"]["session_id"],
+		params?: PromiseOperationTypes["sessions.workspace.listCommits"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["sessions.workspace.listCommits"]["result"]>>,
+		ItemOf<PromiseOperationTypes["sessions.workspace.listCommits"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "sessions.workspace.listCommits",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/workspace/commits",
+				safety: "idempotent",
+				query: ["page", "limit"],
+			},
+			{ path: { session_id: sessionId }, query: params },
+			options,
+		)
+	}
+
+	/** List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */
+	listFiles(
+		sessionId: PromiseOperationTypes["sessions.workspace.listFiles"]["path"]["session_id"],
+		params?: PromiseOperationTypes["sessions.workspace.listFiles"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["sessions.workspace.listFiles"]["result"]>>,
+		ItemOf<PromiseOperationTypes["sessions.workspace.listFiles"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "sessions.workspace.listFiles",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/workspace/files",
+				safety: "idempotent",
+				query: ["path", "page", "limit"],
+			},
+			{ path: { session_id: sessionId }, query: params },
+			options,
+		)
+	}
+
+	/** Read one file of the session's saved workspace, up to 1048576 bytes; a larger file answers 400. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */
+	readFile(
+		sessionId: PromiseOperationTypes["sessions.workspace.readFile"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.workspace.readFile"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.workspace.readFile"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.workspace.readFile",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/workspace/files/content",
+				safety: "idempotent",
+				query: ["path"],
+			},
+			{ path: { session_id: sessionId }, query: params },
+			options,
+		)
+	}
+
+	/** Find the lines of the session's saved text files that contain the query. One search reads a bounded number of bytes; truncated says when it stopped early, and a narrower path searches the rest. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */
+	search(
+		sessionId: PromiseOperationTypes["sessions.workspace.search"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.workspace.search"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.workspace.search"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.workspace.search",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/workspace/search",
+				safety: "idempotent",
+				query: ["query", "path", "limit"],
+			},
+			{ path: { session_id: sessionId }, query: params },
+			options,
+		)
+	}
+}
+
 export class SessionsResource {
 	readonly #runtime: PromiseSdkRuntime
 	readonly browser: SessionsBrowserResource
@@ -3191,6 +3285,7 @@ export class SessionsResource {
 	readonly resources: SessionsResourcesResource
 	readonly runs: SessionsRunsResource
 	readonly usage: SessionsUsageResource
+	readonly workspace: SessionsWorkspaceResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
@@ -3200,6 +3295,7 @@ export class SessionsResource {
 		this.resources = new SessionsResourcesResource(runtime)
 		this.runs = new SessionsRunsResource(runtime)
 		this.usage = new SessionsUsageResource(runtime)
+		this.workspace = new SessionsWorkspaceResource(runtime)
 	}
 
 	/** Archive a session */
@@ -6825,6 +6921,28 @@ export type JsonModelRequestCost =
 	| { readonly type: "catalog_estimate" | "provider_reported"; readonly micro_usd: number }
 	| { readonly type: "unknown"; readonly micro_usd: null }
 	| { readonly type: "cancelled_before_dispatch"; readonly micro_usd: 0 }
+export type JsonSessionWorkspaceEntry = {
+	readonly type: "file" | "directory" | "symlink"
+	readonly name: string
+	readonly path: string
+	readonly size: number | null
+}
+export type JsonSessionWorkspaceFile = {
+	readonly type: "session_workspace_file"
+	readonly path: string
+	readonly size: number
+	readonly encoding: "utf8" | "base64"
+	readonly content: string
+}
+export type JsonSessionWorkspaceSearch = {
+	readonly type: "session_workspace_search"
+	readonly matches: ReadonlyArray<{
+		readonly path: string
+		readonly line: number
+		readonly text: string
+	}>
+	readonly truncated: boolean
+}
 export type JsonUsageTotals = {
 	readonly requests: number
 	readonly input_tokens: number
@@ -11933,6 +12051,49 @@ export interface PromiseOperationTypes {
 			}>
 			readonly next_page: string | null
 		}
+	}
+	"sessions.workspace.listCommits": {
+		readonly path: { readonly session_id: string }
+		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "session_workspace_commit"
+				readonly id: string
+				readonly message: string
+				readonly created_at: string
+			}>
+			readonly next_page: string | null
+		}
+	}
+	"sessions.workspace.listFiles": {
+		readonly path: { readonly session_id: string }
+		readonly query: {
+			readonly path?: string | undefined
+			readonly page?: string | undefined
+			readonly limit?: number | undefined
+		}
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<JsonSessionWorkspaceEntry>
+			readonly next_page: string | null
+		}
+	}
+	"sessions.workspace.readFile": {
+		readonly path: { readonly session_id: string }
+		readonly query: { readonly path: string }
+		readonly body: never
+		readonly result: JsonSessionWorkspaceFile
+	}
+	"sessions.workspace.search": {
+		readonly path: { readonly session_id: string }
+		readonly query: {
+			readonly query: string
+			readonly path?: string | undefined
+			readonly limit?: number | undefined
+		}
+		readonly body: never
+		readonly result: JsonSessionWorkspaceSearch
 	}
 	"usage.list": {
 		readonly path: never

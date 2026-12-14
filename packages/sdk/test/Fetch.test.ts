@@ -441,7 +441,11 @@ describe("the fetch client", () => {
 			SDK_OPERATION_BINDINGS.filter((binding) => binding.requiredQueryParams.length > 0).map(
 				(binding) => [binding.operationId, binding.requiredQueryParams],
 			),
-		).toEqual([["artifacts.versions.file", ["file"]]])
+		).toEqual([
+			["artifacts.versions.file", ["file"]],
+			["sessions.workspace.readFile", ["path"]],
+			["sessions.workspace.search", ["query"]],
+		])
 		const loose = operationUrl as (route: string, input: LooseInput) => string
 		const path = { artifact_id: "art_1", version: "1" }
 		expect(() => loose(artifactsVersionsFile, { path })).toThrow(

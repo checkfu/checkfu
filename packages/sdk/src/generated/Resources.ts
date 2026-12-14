@@ -1308,6 +1308,38 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "listUsageRequests">,
 		EndpointJsonBody<"sessions", "listUsageRequests">
 	>
+	readonly "sessions.workspace.listCommits": OperationShape<
+		EndpointParams<"sessions", "listWorkspaceCommits">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceCommits">>,
+		RequestBody<"sessions", "listWorkspaceCommits">,
+		EndpointSuccess<"sessions", "listWorkspaceCommits">,
+		EndpointJsonSuccess<"sessions", "listWorkspaceCommits">,
+		EndpointJsonBody<"sessions", "listWorkspaceCommits">
+	>
+	readonly "sessions.workspace.listFiles": OperationShape<
+		EndpointParams<"sessions", "listWorkspaceFiles">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceFiles">>,
+		RequestBody<"sessions", "listWorkspaceFiles">,
+		EndpointSuccess<"sessions", "listWorkspaceFiles">,
+		EndpointJsonSuccess<"sessions", "listWorkspaceFiles">,
+		EndpointJsonBody<"sessions", "listWorkspaceFiles">
+	>
+	readonly "sessions.workspace.readFile": OperationShape<
+		EndpointParams<"sessions", "getWorkspaceFile">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "getWorkspaceFile">>,
+		RequestBody<"sessions", "getWorkspaceFile">,
+		EndpointSuccess<"sessions", "getWorkspaceFile">,
+		EndpointJsonSuccess<"sessions", "getWorkspaceFile">,
+		EndpointJsonBody<"sessions", "getWorkspaceFile">
+	>
+	readonly "sessions.workspace.search": OperationShape<
+		EndpointParams<"sessions", "searchWorkspace">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "searchWorkspace">>,
+		RequestBody<"sessions", "searchWorkspace">,
+		EndpointSuccess<"sessions", "searchWorkspace">,
+		EndpointJsonSuccess<"sessions", "searchWorkspace">,
+		EndpointJsonBody<"sessions", "searchWorkspace">
+	>
 	readonly "usage.list": OperationShape<
 		EndpointParams<"usage", "list">,
 		RelaxOptionalProps<EndpointQuery<"usage", "list">>,
@@ -8991,6 +9023,287 @@ export class EffectSessionsUsageResource {
 	}
 }
 
+export class EffectSessionsWorkspaceResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List the saves of the session's workspace, newest first. Each save is a commit of every saved file. A fork's history continues into the session it was forked from. Continue with next_page until it is null. */
+	listCommits(
+		sessionId: PathParam<"sessions", "listWorkspaceCommits", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceCommits">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listWorkspaceCommits">>, CheckfuSdkError>
+	listCommits(
+		sessionId: PathParam<"sessions", "listWorkspaceCommits", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceCommits">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listWorkspaceCommits">, CheckfuSdkError>
+	listCommits(
+		sessionId: PathParam<"sessions", "listWorkspaceCommits", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceCommits">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listWorkspaceCommits">
+		| WithResponse<EndpointSuccess<"sessions", "listWorkspaceCommits">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listWorkspaceCommits", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.workspace.listCommits", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.workspace.listCommits",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listWorkspaceCommits({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the saves of the session's workspace, newest first. Each save is a commit of every saved file. A fork's history continues into the session it was forked from. Continue with next_page until it is null. */
+	listCommitsPages(
+		sessionId: PathParam<"sessions", "listWorkspaceCommits", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceCommits">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listWorkspaceCommits">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.listCommits(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the saves of the session's workspace, newest first. Each save is a commit of every saved file. A fork's history continues into the session it was forked from. Continue with next_page until it is null. */
+	listCommitsStream(
+		sessionId: PathParam<"sessions", "listWorkspaceCommits", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceCommits">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listWorkspaceCommits">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.listCommits(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */
+	listFiles(
+		sessionId: PathParam<"sessions", "listWorkspaceFiles", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceFiles">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listWorkspaceFiles">>, CheckfuSdkError>
+	listFiles(
+		sessionId: PathParam<"sessions", "listWorkspaceFiles", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceFiles">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listWorkspaceFiles">, CheckfuSdkError>
+	listFiles(
+		sessionId: PathParam<"sessions", "listWorkspaceFiles", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceFiles">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listWorkspaceFiles">
+		| WithResponse<EndpointSuccess<"sessions", "listWorkspaceFiles">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listWorkspaceFiles", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.workspace.listFiles", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.workspace.listFiles",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listWorkspaceFiles({
+									params: pathParams,
+									query: {
+										...(params?.["path"] === undefined ? {} : { path: params["path"] }),
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */
+	listFilesPages(
+		sessionId: PathParam<"sessions", "listWorkspaceFiles", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceFiles">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listWorkspaceFiles">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.listFiles(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */
+	listFilesStream(
+		sessionId: PathParam<"sessions", "listWorkspaceFiles", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listWorkspaceFiles">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listWorkspaceFiles">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.listFiles(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Read one file of the session's saved workspace, up to 1048576 bytes; a larger file answers 400. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */
+	readFile(
+		sessionId: PathParam<"sessions", "getWorkspaceFile", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "getWorkspaceFile">>,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "getWorkspaceFile">>, CheckfuSdkError>
+	readFile(
+		sessionId: PathParam<"sessions", "getWorkspaceFile", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "getWorkspaceFile">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "getWorkspaceFile">, CheckfuSdkError>
+	readFile(
+		sessionId: PathParam<"sessions", "getWorkspaceFile", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "getWorkspaceFile">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "getWorkspaceFile">
+		| WithResponse<EndpointSuccess<"sessions", "getWorkspaceFile">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "getWorkspaceFile", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.workspace.readFile", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.workspace.readFile",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.getWorkspaceFile({
+									params: pathParams,
+									query: {
+										path: params["path"],
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Find the lines of the session's saved text files that contain the query. One search reads a bounded number of bytes; truncated says when it stopped early, and a narrower path searches the rest. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */
+	search(
+		sessionId: PathParam<"sessions", "searchWorkspace", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "searchWorkspace">>,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "searchWorkspace">>, CheckfuSdkError>
+	search(
+		sessionId: PathParam<"sessions", "searchWorkspace", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "searchWorkspace">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "searchWorkspace">, CheckfuSdkError>
+	search(
+		sessionId: PathParam<"sessions", "searchWorkspace", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "searchWorkspace">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "searchWorkspace">
+		| WithResponse<EndpointSuccess<"sessions", "searchWorkspace">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "searchWorkspace", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.workspace.search", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.workspace.search",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.searchWorkspace({
+									params: pathParams,
+									query: {
+										query: params["query"],
+										...(params?.["path"] === undefined ? {} : { path: params["path"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsResource {
 	readonly #runtime: EffectSdkRuntime
 	readonly browser: EffectSessionsBrowserResource
@@ -8999,6 +9312,7 @@ export class EffectSessionsResource {
 	readonly resources: EffectSessionsResourcesResource
 	readonly runs: EffectSessionsRunsResource
 	readonly usage: EffectSessionsUsageResource
+	readonly workspace: EffectSessionsWorkspaceResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
@@ -9008,6 +9322,7 @@ export class EffectSessionsResource {
 		this.resources = new EffectSessionsResourcesResource(runtime)
 		this.runs = new EffectSessionsRunsResource(runtime)
 		this.usage = new EffectSessionsUsageResource(runtime)
+		this.workspace = new EffectSessionsWorkspaceResource(runtime)
 	}
 
 	/** Archive a session */

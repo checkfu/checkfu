@@ -57,6 +57,7 @@ import {
 	MAX_SESSION_RUN_DIFF_FILES,
 	MAX_SESSION_RUN_PATCH_BYTES,
 	MAX_SESSION_RUN_TOOL_CALLS,
+	MAX_WORKSPACE_FILE_CONTENT_BYTES,
 	MIN_FILE_LIFETIME_SECONDS,
 	MAX_FILE_LIFETIME_SECONDS,
 	MAX_WORK_BODY_BYTES,
@@ -1575,6 +1576,64 @@ export const SessionRunDiffResource = Schema.Struct({
 }).annotate({ identifier: "SessionRunDiffResource" })
 /** Decoded response type for a session run's workspace changes. */
 export type SessionRunDiffResource = typeof SessionRunDiffResource.Type
+const WorkspacePath = Schema.String.annotate({
+	description: "Absolute path in the session's machine, such as /workspace/src",
+})
+
+/** Response schema for one entry of a directory in a session's saved workspace. */
+export const SessionWorkspaceEntry = Schema.Struct({
+	type: Schema.Literals(["file", "directory", "symlink"]),
+	name: Schema.String,
+	path: WorkspacePath,
+	size: Schema.NullOr(NonNegativeInt).annotate({
+		description: "Bytes of a file, the length of a symbolic link's target, or null for a directory",
+	}),
+}).annotate({ identifier: "SessionWorkspaceEntry" })
+/** Decoded response type for an entry of a session's saved workspace. */
+export type SessionWorkspaceEntry = typeof SessionWorkspaceEntry.Type
+
+/** Response schema for a file read from a session's saved workspace. */
+export const SessionWorkspaceFile = Schema.Struct({
+	type: Schema.Literal("session_workspace_file"),
+	path: WorkspacePath,
+	size: NonNegativeInt,
+	encoding: Schema.Literals(["utf8", "base64"]).annotate({
+		description: "How content holds the file's bytes: utf8 for text, base64 for anything else",
+	}),
+	content: Schema.String,
+}).annotate({ identifier: "SessionWorkspaceFile" })
+/** Decoded response type for a file of a session's saved workspace. */
+export type SessionWorkspaceFile = typeof SessionWorkspaceFile.Type
+
+/** Response schema for a search of a session's saved workspace. */
+export const SessionWorkspaceSearch = Schema.Struct({
+	type: Schema.Literal("session_workspace_search"),
+	matches: Schema.Array(
+		Schema.Struct({
+			path: WorkspacePath,
+			line: PositiveInt,
+			text: Schema.String.annotate({
+				description: "The matching line, up to its first 500 characters",
+			}),
+		}),
+	),
+	truncated: Schema.Boolean.annotate({
+		description:
+			"Whether the search stopped before reading every file, because it reached limit or the bytes one search may read",
+	}),
+}).annotate({ identifier: "SessionWorkspaceSearch" })
+/** Decoded response type for a search of a session's saved workspace. */
+export type SessionWorkspaceSearch = typeof SessionWorkspaceSearch.Type
+
+/** Response schema for one saved commit of a session's workspace. */
+export const SessionWorkspaceCommit = Schema.Struct({
+	type: Schema.Literal("session_workspace_commit"),
+	id: Schema.String,
+	message: Schema.String,
+	created_at: Schema.DateTimeUtc,
+}).annotate({ identifier: "SessionWorkspaceCommit" })
+/** Decoded response type for a saved commit of a session's workspace. */
+export type SessionWorkspaceCommit = typeof SessionWorkspaceCommit.Type
 
 /** Request body schema for forking a session at an optional sequence number. */
 export const ForkSessionBody = Schema.Struct({
@@ -6104,6 +6163,121 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "sessions_getRunDiff" },
 			})
 			.annotate(SessionTokenAccess, ["events:read"]),
+		HttpApiEndpoint.get("listWorkspaceFiles", "/v1/sessions/:session_id/workspace/files", {
+			params: sessionParams,
+			query: {
+				path: Schema.optionalKey(
+					WorkspacePath.annotate({
+						description: "Absolute path of the directory to list. Defaults to /.",
+					}),
+				),
+				page: Schema.optionalKey(
+					Schema.String.annotate({
+						description: "Opaque pagination cursor from the previous response's next_page.",
+					}),
+				),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: listResponse(SessionWorkspaceEntry),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List a session's workspace files")
+			.annotate(
+				OpenApi.Description,
+				"List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.workspace",
+				"x-forge-method-name": "listFiles",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listWorkspaceFiles" },
+				"x-checkfu-mcp": { name: "sessions_listWorkspaceFiles" },
+				"x-checkfu-cli": {
+					groupDescription: "Read the files a session saved in its workspace",
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getWorkspaceFile", "/v1/sessions/:session_id/workspace/files/content", {
+			params: sessionParams,
+			query: {
+				path: WorkspacePath.annotate({ description: "Absolute path of the file to read" }),
+			},
+			success: SessionWorkspaceFile,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Read a session's workspace file")
+			.annotate(
+				OpenApi.Description,
+				`Read one file of the session's saved workspace, up to ${MAX_WORKSPACE_FILE_CONTENT_BYTES} bytes; a larger file answers 400. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.`,
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.workspace",
+				"x-forge-method-name": "readFile",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "getWorkspaceFile" },
+				"x-checkfu-mcp": { name: "sessions_getWorkspaceFile" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("searchWorkspace", "/v1/sessions/:session_id/workspace/search", {
+			params: sessionParams,
+			query: {
+				query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)).annotate({
+					description: "Text to find, matched exactly and case-sensitively within a line",
+				}),
+				path: Schema.optionalKey(
+					WorkspacePath.annotate({
+						description: "Absolute path of a directory or file to search. Defaults to /.",
+					}),
+				),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: SessionWorkspaceSearch,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Search a session's workspace")
+			.annotate(
+				OpenApi.Description,
+				"Find the lines of the session's saved text files that contain the query. One search reads a bounded number of bytes; truncated says when it stopped early, and a narrower path searches the rest. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.workspace",
+				"x-forge-method-name": "search",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "searchWorkspace" },
+				"x-checkfu-mcp": { name: "sessions_searchWorkspace" },
+				"x-checkfu-cli": {
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listWorkspaceCommits", "/v1/sessions/:session_id/workspace/commits", {
+			params: sessionParams,
+			query: {
+				page: Schema.optionalKey(
+					Schema.String.annotate({
+						description: "Opaque pagination cursor from the previous response's next_page.",
+					}),
+				),
+				limit: Schema.optionalKey(ListLimitFromString),
+			},
+			success: listResponse(SessionWorkspaceCommit),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List a session's workspace commits")
+			.annotate(
+				OpenApi.Description,
+				"List the saves of the session's workspace, newest first. Each save is a commit of every saved file. A fork's history continues into the session it was forked from. Continue with next_page until it is null.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.workspace",
+				"x-forge-method-name": "listCommits",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listWorkspaceCommits" },
+				"x-checkfu-mcp": { name: "sessions_listWorkspaceCommits" },
+				"x-checkfu-cli": {
+					intQueryParams: { limit: { min: 1, max: 100, metavar: "N" } },
+				},
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("fork", "/v1/sessions/:session_id/fork", {

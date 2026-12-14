@@ -15,6 +15,7 @@ import type {
 	CommitOutcome,
 	CommitRecord,
 	DiffEntry,
+	DirectoryPage,
 	GcReport,
 	GrepResult,
 	OutboxFlushReport,
@@ -111,7 +112,15 @@ export type RepoLineageShape = {
 	readonly listCommitHistory: (
 		refName: string,
 		limit?: number,
+		beforeCommitId?: string,
 	) => Effect.Effect<ReadonlyArray<CommitRecord>>
+	readonly entryAtRef: (refName: string, path: string) => Effect.Effect<TreeEntry | null>
+	readonly listDirectoryAtRef: (input: {
+		readonly refName: string
+		readonly path: string
+		readonly after?: string
+		readonly limit: number
+	}) => Effect.Effect<DirectoryPage | null>
 	readonly entriesOfRef: (refName: string) => Effect.Effect<ReadonlyArray<TreeEntry>>
 	readonly readFileAtRef: (
 		refName: string,
@@ -126,7 +135,7 @@ export type RepoLineageShape = {
 	) => Effect.Effect<ReadonlyArray<DiffEntry>>
 	readonly grepRef: (input: {
 		readonly refName: string
-		readonly pattern: string
+		readonly query: string
 		readonly pathPrefix?: string
 		readonly maxR2Fetches?: number
 		readonly maxScanBytes?: number
@@ -309,8 +318,10 @@ export const makeRepoLineageController = (options: {
 				const currentStore = store()
 				return currentStore.withMutationGate(() => currentStore.deleteRef(refName))
 			}),
-		listCommitHistory: (refName, limit) =>
-			Effect.sync(() => store().listCommitHistory(refName, limit)),
+		listCommitHistory: (refName, limit, beforeCommitId) =>
+			Effect.sync(() => store().listCommitHistory(refName, limit, beforeCommitId)),
+		entryAtRef: (refName, path) => Effect.sync(() => store().entryAtRef(refName, path)),
+		listDirectoryAtRef: (input) => Effect.sync(() => store().listDirectoryAtRef(input)),
 		entriesOfRef: (refName) => Effect.sync(() => store().entriesOfRef(refName)),
 		readFileAtRef: (refName, path) => Effect.promise(() => store().readFileAtRef(refName, path)),
 		applyFileChanges: (input) =>
