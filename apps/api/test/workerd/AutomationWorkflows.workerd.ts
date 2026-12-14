@@ -864,9 +864,13 @@ describe("automation workflows through native Workers", () => {
 			}
 			expect(await run()).toMatchObject({ exit: "out", output: 0 })
 			expect(await run()).toMatchObject({ exit: "out", output: 1 })
+			// what the script threw is said, in its own words
 			expect(await run({ fail: true })).toMatchObject({
 				exit: "error",
-				error: { type: "code_failed" },
+				error: {
+					type: "code_failed",
+					message: "The workflow script threw: Failed after storing",
+				},
 			})
 			expect(await run({ overBudget: true })).toMatchObject({
 				exit: "error",

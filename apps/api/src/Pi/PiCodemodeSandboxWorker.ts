@@ -26,6 +26,16 @@ const json = Schema.decodeUnknownOption(Schema.Json)
 const decodeWrites = Schema.decodeUnknownOption(WorkflowStateWrites)
 const supports = { script_tools_supported: true, automation_state_supported: true } as const
 
+/** The most of a thrown error's words a failed step keeps. */
+const THROWN_MOST = 500
+
+/** What a script threw as its author would read it: "TypeError: x is not a function", cut short. */
+const thrownWords = (name: string | undefined, message: string): string => {
+	const words =
+		name === undefined || name === "" || name === "Error" ? message : `${name}: ${message}`
+	return words.length > THROWN_MOST ? `${words.slice(0, THROWN_MOST)}…` : words
+}
+
 /** Durable Object implementation executing isolated codemode and workflow scripts. */
 export class CodemodeSandbox extends CodemodeSandboxDurableObject {
 	async executeWorkflow(
@@ -70,10 +80,14 @@ export class CodemodeSandbox extends CodemodeSandboxDurableObject {
 		})
 		const execution = await run.result
 		if (!execution.ok) {
-			return {
-				...supports,
-				error: execution.error.kind === "timeout" ? "code_timeout" : "code_failed",
+			const { error } = execution
+			if (error.kind === "timeout") {
+				return { ...supports, error: "code_timeout" }
 			}
+			// only what the script itself threw is its author's to read: a sandbox fault says nothing
+			return error.kind === "script"
+				? { ...supports, error: "code_failed", thrown: thrownWords(error.name, error.message) }
+				: { ...supports, error: "code_failed" }
 		}
 		const output = json(execution.value ?? null)
 		if (Option.isNone(output)) {

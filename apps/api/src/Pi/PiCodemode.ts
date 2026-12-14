@@ -37,6 +37,8 @@ export type SandboxWorkflowResult = (
 				| "code_result_invalid"
 				| "code_result_too_large"
 				| "code_state_invalid"
+			/** What the script threw, in its own words, cut short: only with `code_failed`. */
+			readonly thrown?: string
 	  }
 ) & { readonly script_tools_supported?: true; readonly automation_state_supported?: true }
 
