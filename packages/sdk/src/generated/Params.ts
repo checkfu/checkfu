@@ -233,6 +233,18 @@ export type SessionRunsListParams = PromiseOperationTypes["sessions.runs.list"][
 /** Parameters for `sessions.usage.requests.list`. */
 export type SessionUsageRequestsListParams =
 	PromiseOperationTypes["sessions.usage.requests.list"]["query"]
+/** Parameters for `sessions.workspace.listCommits`. */
+export type SessionWorkspaceListCommitsParams =
+	PromiseOperationTypes["sessions.workspace.listCommits"]["query"]
+/** Parameters for `sessions.workspace.listFiles`. */
+export type SessionWorkspaceListFilesParams =
+	PromiseOperationTypes["sessions.workspace.listFiles"]["query"]
+/** Parameters for `sessions.workspace.readFile`. */
+export type SessionWorkspaceReadFileParams =
+	PromiseOperationTypes["sessions.workspace.readFile"]["query"]
+/** Parameters for `sessions.workspace.search`. */
+export type SessionWorkspaceSearchParams =
+	PromiseOperationTypes["sessions.workspace.search"]["query"]
 /** Parameters for `usage.list`. */
 export type UsageListParams = PromiseOperationTypes["usage.list"]["query"]
 /** Parameters for `usage.series`. */
@@ -385,6 +397,10 @@ export interface ParamsByOperation {
 	readonly "sessions.runs.create": SessionRunsCreateParams
 	readonly "sessions.runs.list": SessionRunsListParams
 	readonly "sessions.usage.requests.list": SessionUsageRequestsListParams
+	readonly "sessions.workspace.listCommits": SessionWorkspaceListCommitsParams
+	readonly "sessions.workspace.listFiles": SessionWorkspaceListFilesParams
+	readonly "sessions.workspace.readFile": SessionWorkspaceReadFileParams
+	readonly "sessions.workspace.search": SessionWorkspaceSearchParams
 	readonly "usage.list": UsageListParams
 	readonly "usage.series": UsageSeriesParams
 	readonly "vaults.archive": VaultArchiveParams

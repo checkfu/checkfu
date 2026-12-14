@@ -436,7 +436,7 @@ describe("RepoClient + RepoClientMemory + VersionedMemoryStore", () => {
 					})
 					const grep = yield* stub.grepRef({
 						refName: "refs/heads/main",
-						pattern: "marker = 7",
+						query: "marker = 7",
 					})
 					const ref = yield* stub.getRef("refs/heads/main")
 

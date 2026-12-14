@@ -844,6 +844,30 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "GET",
 				path: "/v1/sessions/{session_id}/usage/requests",
 			},
+			{
+				group: "sessions:workspace",
+				name: "list-commits",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/workspace/commits",
+			},
+			{
+				group: "sessions:workspace",
+				name: "list-files",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/workspace/files",
+			},
+			{
+				group: "sessions:workspace",
+				name: "read-file",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/workspace/files/content",
+			},
+			{
+				group: "sessions:workspace",
+				name: "search",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/workspace/search",
+			},
 			{ group: "usage", name: "list", httpMethod: "GET", path: "/v1/usage" },
 			{ group: "usage", name: "series", httpMethod: "GET", path: "/v1/usage/series" },
 			{
@@ -1245,7 +1269,7 @@ describe("Cloudflare Forge pipeline", () => {
 		)
 		expect(sdk?.path).toBe("sdk-resources.mdx")
 		expect(sdk?.content).toContain(
-			"| `sessions` | `browser`, `events`, `outputs`, `resources`, `runs`, `usage`, `usage.requests` |\n",
+			"| `sessions` | `browser`, `events`, `outputs`, `resources`, `runs`, `usage`, `usage.requests`, `workspace` |\n",
 		)
 		expect(sdk?.content).toContain("| `environments` |  |\n")
 	})

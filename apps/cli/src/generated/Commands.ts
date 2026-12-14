@@ -9695,6 +9695,247 @@ const sessionsUsageRequestsListCommand = CommandMake(
 	),
 )
 
+const sessionsWorkspaceListCommitsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:workspace list-commits",
+	apiGroup: "sessions",
+	apiEndpoint: "listWorkspaceCommits",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const sessionsWorkspaceListCommitsCommand = CommandMake(
+	"list-commits",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsWorkspaceListCommitsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the saves of the session's workspace, newest first. Each save is a commit of every saved file. A fork's history continues into the session it was forked from. Continue with next_page until it is null.",
+	),
+)
+
+const sessionsWorkspaceListFilesCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:workspace list-files",
+	apiGroup: "sessions",
+	apiEndpoint: "listWorkspaceFiles",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "path",
+			flagName: "path",
+			wireName: "path",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const sessionsWorkspaceListFilesCommand = CommandMake(
+	"list-files",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		path: FlagString("path").pipe(
+			FlagWithDescription("Absolute path of the directory to list. Defaults to /."),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsWorkspaceListFilesCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List the files and directories directly inside one directory of the session's saved workspace, by name. Continue with next_page until it is null. A path that is not a saved directory answers 404. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+	),
+)
+
+const sessionsWorkspaceReadFileCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:workspace read-file",
+	apiGroup: "sessions",
+	apiEndpoint: "getWorkspaceFile",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "path",
+			flagName: "path",
+			wireName: "path",
+			location: "query",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsWorkspaceReadFileCommand = CommandMake(
+	"read-file",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		path: FlagString("path").pipe(FlagWithDescription("Absolute path of the file to read")),
+	},
+	(flags) => invokeGeneratedOperation(sessionsWorkspaceReadFileCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read one file of the session's saved workspace, up to 1048576 bytes; a larger file answers 400. Text comes as utf8 and anything else as base64. A symbolic link reads as its target path. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+	),
+)
+
+const sessionsWorkspaceSearchCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:workspace search",
+	apiGroup: "sessions",
+	apiEndpoint: "searchWorkspace",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "query",
+			flagName: "query",
+			wireName: "query",
+			location: "query",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "path",
+			flagName: "path",
+			wireName: "path",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const sessionsWorkspaceSearchCommand = CommandMake(
+	"search",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		query: FlagString("query").pipe(
+			FlagWithDescription("Text to find, matched exactly and case-sensitively within a line"),
+		),
+		path: FlagString("path").pipe(
+			FlagWithDescription("Absolute path of a directory or file to search. Defaults to /."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsWorkspaceSearchCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Find the lines of the session's saved text files that contain the query. One search reads a bounded number of bytes; truncated says when it stopped early, and a narrower path searches the rest. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included.",
+	),
+)
+
 const usageListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "usage list",
 	apiGroup: "usage",
@@ -11670,6 +11911,7 @@ export const buildGeneratedResourceCommands = <
 	const SessionsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsUsageExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsUsageRequestsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsWorkspaceExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const UsageExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsCatalogCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -11710,6 +11952,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:runs"?: SessionsRunsExtras
 	readonly "sessions:usage"?: SessionsUsageExtras
 	readonly "sessions:usage:requests"?: SessionsUsageRequestsExtras
+	readonly "sessions:workspace"?: SessionsWorkspaceExtras
 	readonly usage?: UsageExtras
 	readonly vaults?: VaultsExtras
 	readonly "vaults:catalog-credentials"?: VaultsCatalogCredentialsExtras
@@ -12057,6 +12300,16 @@ export const buildGeneratedResourceCommands = <
 			CommandWithSubcommands([
 				sessionsUsageRequestsListCommand,
 				...(extras?.["sessions:usage:requests"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:workspace").pipe(
+			CommandWithDescription("Read the files a session saved in its workspace"),
+			CommandWithSubcommands([
+				sessionsWorkspaceListCommitsCommand,
+				sessionsWorkspaceListFilesCommand,
+				sessionsWorkspaceReadFileCommand,
+				sessionsWorkspaceSearchCommand,
+				...(extras?.["sessions:workspace"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("usage").pipe(

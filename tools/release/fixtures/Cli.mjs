@@ -606,6 +606,15 @@ assert.ok(
 		({ id }) => id === singleRun.id,
 	),
 )
+assert.deepEqual((await run(["sessions:workspace", "list-files", ...sessionId])).data, [])
+assert.deepEqual((await run(["sessions:workspace", "list-commits", ...sessionId])).data, [])
+assert.deepEqual(
+	(await run(["sessions:workspace", "search", ...sessionId, "--query", "needle"])).matches,
+	[],
+)
+await assert.rejects(
+	run(["sessions:workspace", "read-file", ...sessionId, "--path", "/workspace/missing.txt"]),
+)
 await run(["sessions", "delete", "--session-id", forkedSession.id])
 await run(["sessions", "archive", ...sessionId])
 const events = (await run(["sessions:events", "list", ...sessionId, "--limit", "100"])).data

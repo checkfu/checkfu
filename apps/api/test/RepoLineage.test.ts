@@ -213,6 +213,101 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		}
 	})
 
+	it("lists a directory of a ref's head a page at a time, and its history from a commit back", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		let clock = 5000
+		try {
+			const store = makeRepoStore(sql, r2.port, { now: () => clock })
+			store.ensureLineage("t_acme", "lin_list")
+			const text = (value: string) => new TextEncoder().encode(value)
+			const commits: Array<string> = []
+			for (const writes of [
+				[
+					{ path: "workspace", bytes: new Uint8Array(), mode: 0o4_0755 },
+					{ path: "workspace/src/app.ts", bytes: text("app\n") },
+					{ path: "workspace/src/lib/util.ts", bytes: text("util\n") },
+				],
+				[
+					{ path: "workspace/readme.md", bytes: text("read me\n") },
+					{ path: "workspace/link", bytes: text("readme.md"), mode: 0o12_0777 },
+					{ path: "workspace/empty", bytes: new Uint8Array(), mode: 0o4_0755 },
+				],
+				[{ path: "workspace/src-old.ts", bytes: text("old\n") }],
+			]) {
+				clock += 10
+				const { commit } = await store.applyFileChanges({
+					refName: "refs/heads/main",
+					author: "agent",
+					message: `save ${commits.length + 1}`,
+					writes,
+				})
+				commits.push(commit.commitId)
+			}
+			const list = (path: string, after?: string, limit = 10) =>
+				store.listDirectoryAtRef({
+					refName: "refs/heads/main",
+					path,
+					limit,
+					...(after === undefined ? {} : { after }),
+				})
+
+			expect(list("")).toEqual({
+				entries: [{ name: "workspace", type: "directory", size: null }],
+				nextAfter: null,
+			})
+			const first = list("workspace", undefined, 3)
+			expect(first).toEqual({
+				entries: [
+					{ name: "empty", type: "directory", size: null },
+					{ name: "link", type: "symlink", size: 9 },
+					{ name: "readme.md", type: "file", size: 8 },
+				],
+				nextAfter: "readme.md",
+			})
+			expect(list("/workspace/", "readme.md", 3)).toEqual({
+				entries: [
+					{ name: "src", type: "directory", size: null },
+					{ name: "src-old.ts", type: "file", size: 4 },
+				],
+				nextAfter: null,
+			})
+			expect(list("workspace/src")?.entries.map((entry) => entry.name)).toEqual(["app.ts", "lib"])
+			expect(list("workspace/empty")).toEqual({ entries: [], nextAfter: null })
+			expect(list("workspace/readme.md")).toBeNull()
+			expect(list("workspace/sr")).toBeNull()
+			expect(list("nowhere")).toBeNull()
+			expect(store.listDirectoryAtRef({ refName: "refs/heads/none", path: "", limit: 5 })).toEqual({
+				entries: [],
+				nextAfter: null,
+			})
+
+			expect(store.entryAtRef("refs/heads/main", "/workspace/readme.md")).toMatchObject({
+				path: "workspace/readme.md",
+				size: 8,
+			})
+			expect(store.entryAtRef("refs/heads/main", "workspace/missing")).toBeNull()
+
+			const ids = (page: ReadonlyArray<{ readonly commitId: string }>) =>
+				page.map((commit) => commit.commitId)
+			expect(ids(store.listCommitHistory("refs/heads/main", 2))).toEqual([commits[2], commits[1]])
+			expect(ids(store.listCommitHistory("refs/heads/main", 2, commits[1]))).toEqual([commits[0]])
+			expect(store.listCommitHistory("refs/heads/main", 2, commits[0])).toEqual([])
+			expect(store.listCommitHistory("refs/heads/main", 2, "0".repeat(64))).toEqual([])
+
+			// A search reads files only, and takes its query as text, not as a pattern.
+			const found = await store.grepRef({
+				refName: "refs/heads/main",
+				query: "read",
+				pathPrefix: "workspace",
+			})
+			expect(found.matches).toEqual([{ path: "workspace/readme.md", line: 1, text: "read me" }])
+			expect((await store.grepRef({ refName: "refs/heads/main", query: ".*" })).matches).toEqual([])
+		} finally {
+			close()
+		}
+	})
+
 	it("runs 0-VM file tools (read/write/edit/delete/diff/restore) and bounded 0-VM grep with wake hint", async () => {
 		const { sql, close } = makeTestDoSql()
 		const r2 = makeMemoryR2()
@@ -256,28 +351,27 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			const restored = await store.readFileAtRef("refs/heads/main", "src/app.ts")
 			expect(new TextDecoder().decode(restored!.bytes)).toBe("export const needle = 1\n")
 
-			// Bounded 0-VM grep: when R2 fetch budget is 1 and cache is empty (budget 0), stops cleanly & sets wakeContainerRecommended.
+			// Bounded 0-VM grep: when R2 fetch budget is 1 and cache is empty (budget 0), stops cleanly and reports the search as cut short.
 			store.pruneBlobCache(0)
 			const bounded = await store.grepRef({
 				refName: "refs/heads/main",
-				pattern: "needle",
+				query: "needle",
 				maxR2Fetches: 1,
 			})
 			expect(bounded.r2Fetches).toBe(1)
 			expect(bounded.truncated).toBe(true)
-			expect(bounded.wakeContainerRecommended).toBe(true)
 
 			// Higher budget scans everything and finds both matches.
 			const full = await store.grepRef({
 				refName: "refs/heads/main",
-				pattern: "needle",
+				query: "needle",
 				maxR2Fetches: 10,
 			})
 			expect(full.matches).toEqual([
 				{ path: "docs/a.md", line: 1, text: "needle in docs" },
 				{ path: "src/app.ts", line: 1, text: "export const needle = 1" },
 			])
-			expect(full.wakeContainerRecommended).toBe(false)
+			expect(full.truncated).toBe(false)
 		} finally {
 			close()
 		}
