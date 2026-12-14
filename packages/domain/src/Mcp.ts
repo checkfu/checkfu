@@ -14,6 +14,7 @@ export {
 	encodeMcpServerCredentials,
 	encodeMcpServers,
 	harnessTools,
+	lateMcpServerCredentials,
 	mcpHostAllowed,
 	openApiServers,
 	resolveMcpServerCredentials,

@@ -25,6 +25,7 @@ import {
 	builtinToolsOf,
 	encodeAgentTools,
 	harnessTools,
+	lateMcpServerCredentials,
 	openApiServers,
 } from "@checkfu/domain/Mcp"
 import {
@@ -77,6 +78,7 @@ import * as Stream from "effect/Stream"
 import { readableMemoryStores } from "../SessionMemoryAccess.ts"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { isCatalogMcpServer } from "../Connection/CatalogMcpServers.ts"
+import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
 import { configuredApiCustomProviders, supportedProvidersDescription } from "../Pi/PiCatalog.ts"
 import type {
 	HarnessActionAnswer,
@@ -1077,9 +1079,29 @@ export const SessionHarnessLive = boundedHarness(
 							terminal: true,
 						})
 					}
-					const toolServers = repliesOnly
-						? []
-						: [...configured.mcp_servers, ...openApiServers(configured.tools)]
+					const apis = repliesOnly ? [] : openApiServers(configured.tools)
+					const toolServers = repliesOnly ? [] : [...configured.mcp_servers, ...apis]
+					const opened = sessionView?.mcp_server_credentials ?? []
+					const unbound = toolServers.filter(
+						({ name }) => !opened.some((pair) => pair.mcp_server_name === name),
+					)
+					// A credential saved to one of the session's vaults since it opened binds from this turn.
+					const late =
+						sessionView === null || unbound.length === 0
+							? []
+							: lateMcpServerCredentials({
+									servers: unbound.filter((server) => !apis.includes(server)),
+									apis: unbound.filter((server) => apis.includes(server)),
+									vaults: (yield* Effect.forEach(sessionView.vault_ids, (vaultId) =>
+										vaultCredentialClaims(
+											tenants.forTenant(sessionView.workspace_id),
+											sessionView.workspace_id,
+											vaultId,
+											unbound.flatMap((server) => (apis.includes(server) ? [] : [server.url])),
+											unbound.some((server) => apis.includes(server)),
+										),
+									)).flatMap((held) => (held === null ? [] : [held])),
+								})
 					const environmentNetworking =
 						(prepared.environment_config === undefined
 							? environmentConfig
@@ -1094,7 +1116,7 @@ export const SessionHarnessLive = boundedHarness(
 							: {
 									servers: bindMcpServers(
 										toolServers,
-										sessionView.mcp_server_credentials,
+										[...opened, ...late],
 										(server) =>
 											configured.mcp_servers.includes(server) && isCatalogMcpServer(server),
 									),

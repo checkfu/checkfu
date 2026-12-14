@@ -11,6 +11,7 @@ import {
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	sendRequest,
+	waitForSession,
 } from "./helpers/ApiHarness.ts"
 import { makeVaultsTestLayer } from "./helpers/VaultsHarness.ts"
 
@@ -629,6 +630,74 @@ describe("Session credentials", () => {
 					},
 				}),
 		)
+	})
+
+	it("binds a credential saved to the session's vault after it opened, from the next turn, and leaves two matches unbound", async () => {
+		const vaults = makeVaultsTestLayer()
+		const { layer, closeAll, requests } = makePiDurableTestLayer(
+			async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+			{ vaults: vaults.layer },
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const call: Call = (method, path, payload) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(apiFetch, {
+								method,
+								path,
+								headers: AUTH_HEADERS,
+								...(payload === undefined ? {} : { body: payload }),
+							})
+							const text = yield* Effect.promise(() => res.text())
+							return { status: res.status, body: text.length === 0 ? null : JSON.parse(text) }
+						})
+					const agent = yield* agentWith(call, [{ type: "url", name: "docs", url: DOCS }])
+					const env = yield* environment(call)
+					const vault = yield* call("POST", "/v1/vaults", { display_name: "End user" })
+					const other = yield* call("POST", "/v1/vaults", { display_name: "Second" })
+					const session = yield* call("POST", "/v1/sessions", {
+						agent: agent.id,
+						environment_id: env.id,
+						vault_ids: [vault.body.id, other.body.id],
+					})
+					expect(session.body.mcp_server_credentials).toEqual([])
+					const save = (vaultId: string) =>
+						call("POST", `/v1/vaults/${vaultId}/credentials`, {
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: [DOCS] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: TOKEN,
+							},
+						})
+					const turn = Effect.fnUntraced(function* (number: number) {
+						const sent = yield* call("POST", `/v1/sessions/${session.body.id}/events`, {
+							events: [{ type: "user.message", content: [{ type: "text", text: "Go" }] }],
+						})
+						expect(sent.status).toBe(200)
+						yield* waitForSession(
+							apiFetch,
+							session.body.id,
+							(seen) => seen.status === "idle" && seen.turn === number,
+						)
+						return requests.findLast((request) => request.turn === number)?.mcp?.servers
+					})
+					const unbound = { name: "docs", url: DOCS, credential_id: null, vault_id: null }
+					expect(yield* turn(1)).toMatchObject([unbound])
+					const saved = yield* save(vault.body.id)
+					expect(saved.status).toBe(201)
+					expect(yield* turn(2)).toMatchObject([
+						{ name: "docs", credential_id: saved.body.id, vault_id: vault.body.id },
+					])
+					expect((yield* save(other.body.id)).status).toBe(201)
+					expect(yield* turn(3)).toMatchObject([unbound])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
 	})
 })
 
