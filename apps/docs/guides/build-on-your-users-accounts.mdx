@@ -124,7 +124,57 @@ const channel = await client.inboundChannels.create({
 
 Add `senders: { type: "listed", ids: [...] }` to admit only named people. See [Bind a chat channel to an agent](/guides/incoming-integrations#bind-a-chat-channel-to-an-agent).
 
-## 7. Handle a sign-in that ended
+A conversation on this binding runs with the binding's `vault_ids`, not with the Vault a person connected in step 3. To use that Vault, link the person's ID in the chat app to it:
+
+```ts
+await client.inboundChannels.identities.create(channel.id, {
+	sender: user.slackUserId,
+	vault_ids: [vault.id],
+})
+```
+
+From their next direct message, their Session opens with that Vault. See [Link a sender to their Vaults](/guides/incoming-integrations#link-a-sender-to-their-vaults).
+
+## 7. Let people sign in from the chat
+
+A person can also connect their account inside the conversation, without visiting your application. Create the binding with two more fields:
+
+```ts
+const channel = await client.inboundChannels.create({
+	type: "slack",
+	application_id: process.env.SLACK_APP_ID!,
+	team_id: process.env.SLACK_TEAM_ID!,
+	agent_id: agent.id,
+	environment_id: environment.id,
+	credential: { vault_id: botVault.id, credential_id: botCredential.id },
+	signing_secret: process.env.SLACK_SIGNING_SECRET!,
+	sender_vaults: { type: "create" },
+	connection_requests: { type: "reply" },
+})
+```
+
+The Agent from step 4 needs no change, and the OAuth client from step 2 must exist. The loop then runs like this:
+
+1. A person sends the bot a direct message: "Open an issue for the login bug." Checkfu creates a Vault and an identity for them and opens their Session with that Vault.
+2. The Agent calls the `github` toolset. The Vault is empty, so no request reaches the service. The call fails with a result telling the model to call `request_connection` with service `github`.
+3. The Agent calls `request_connection` and replies with the link it returns. The link works for 15 minutes.
+4. The person opens the link and signs in at the vendor on a page Checkfu serves. The Credential lands in their Vault.
+5. The person writes again. The same Session now calls the service with their token.
+
+Each sender gets a Vault of their own, so one person's account is out of another's reach. To find a sender's Vault and Session from your server:
+
+```ts
+const { data: identities } = await client.inboundChannels.identities.list(channel.id)
+const identity = identities.find((linked) => linked.sender === slackUserId)
+
+const { data: conversations } = await client.inboundChannels.listConversations(channel.id, {
+	sender: slackUserId,
+})
+```
+
+The Vault's `metadata` holds `channel_id` and `channel_sender`. The Agent gets the link tool only in direct conversations. A channel creates at most 10,000 Vaults. See [Give each sender a Vault and a sign-in link](/guides/incoming-integrations#give-each-sender-a-vault-and-a-sign-in-link).
+
+## 8. Handle a sign-in that ended
 
 When a vendor ends a user's grant, calls with their Credential are refused. Subscribe a [webhook](/concepts/webhooks) to `vault_credential.reconnect_required` and send the user through a new connect session for the same Vault and service.
 
@@ -146,10 +196,10 @@ if (event.data.type === "vault_credential.reconnect_required" && typeof vaultId 
 }
 ```
 
-Signing in again replaces the tokens of the same Credential, so its ID and the user's Sessions stay as they are. An Automation's `http` step that meets a dead grant fails with the error type `http_credential_reconnect_required`. See [When a sign-in ends](/concepts/vaults#when-a-sign-in-ends).
+Signing in again replaces the tokens of the same Credential, so its ID and the user's Sessions stay as they are. On a channel with `connection_requests`, the failed call also tells the Agent to hand the person a new link. An Automation's `http` step that meets a dead grant fails with the error type `http_credential_reconnect_required`. See [When a sign-in ends](/concepts/vaults#when-a-sign-in-ends).
 
 ## What is not possible yet
 
-- **A chat sender is not linked to their own Vault.** A channel binding has one `vault_ids` list, and every conversation on it uses that list. A person who writes to a shared bot does not get the Vault they connected in your application. To act as each user from chat today, receive the message in your application and start the Session yourself with that user's Vault, or create a [custom channel](/guides/incoming-integrations#bind-a-custom-signed-channel) binding for each user with their Vault in `vault_ids` and their ID as the only listed sender.
+- **A shared conversation does not act as one person.** A group or channel runs with the binding's `vault_ids`, and the Agent cannot hand out a sign-in link there.
 - **End users cannot connect MCP servers.** A connect session saves a catalog API key or an OAuth sign-in for an HTTP API. To use an MCP server as a user, run its OAuth flow in your application and store the tokens as an [`mcp_oauth` Credential](/concepts/vaults#oauth-tokens-from-your-application).
 - **A binding's `senders` cannot be edited.** Create a new binding and revoke the old one.

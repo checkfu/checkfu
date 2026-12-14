@@ -60,6 +60,8 @@ checkfu agents create --name Fast --model groq/<model-id>
 
 The list follows the integrations catalog, so a new catalog provider appears here without a Checkfu change. OpenAI, Anthropic, and OpenRouter also accept a deployment key, as described below. The other providers in this table run with a saved key only: write the full `<provider>/<model-id>`, and note that they add no entries to `GET /v1/models`. Each uses the provider's OpenAI-compatible chat completions address, or its Responses address when it offers no chat completions.
 
+Checkfu takes each model's price, context window, output limit, reasoning levels and input kinds from the model tables of the Pi AI library it runs on. Those tables cover `deepseek`, `google-gemini`, `groq`, `mistral`, `together` and `xai` in this table. A model ID the provider's table does not list is still accepted, but it runs without a price, without reasoning and with text input only, and its requests count as unpriced under a spend limit. `vercel-ai-gateway` has no table, so all of its models run that way.
+
 ## Three ways to save a provider key
 
 `POST /v1/provider_credentials` takes a provider ID, a name and the key. What the ID names decides where the key may go:
@@ -84,7 +86,9 @@ The list follows the integrations catalog, so a new catalog provider appears her
 
 `format` is `openai-completions`, `openai-responses` or `anthropic-messages`. `auth` is `{ "type": "bearer" }` (the default) or `{ "type": "header", "name": "..." }`, which sends the bare key in the header you name. The ID in a `definition` must not be one Checkfu, the deployment or the index already defines, and the base URL must be a public HTTPS address. Other requests answer `400`.
 
-For an indexed or described provider the address is saved with the key. The key is sent only to that address plus the format's request path or model list path, and the address cannot be changed: save a new credential to use another one. An agent selects the provider as `<provider>/<model-id>` with the credential in `model.provider_credential_id`. Any model ID is accepted and the provider answers for unknown ones. Checkfu has no prices for these models, so their requests count as unpriced under a spend limit. They accept text input only and cannot be used by listed subagents yet.
+For an indexed or described provider the address is saved with the key. The key is sent only to that address plus the format's request path or model list path, and the address cannot be changed: save a new credential to use another one. An agent selects the provider as `<provider>/<model-id>` with the credential in `model.provider_credential_id`. Any model ID is accepted and the provider answers for unknown ones. These providers cannot be used by listed subagents yet.
+
+An indexed provider takes its models' prices and limits from the same model tables when the table names both its ID and the host of its saved address: `baseten`, `fireworks-ai`, `huggingface`, `meta`, `minimax`, `moonshotai`, `moonshotai-cn`, `nvidia` and `xiaomi`. Every other indexed provider, every described provider, and any model a table does not list has no price: its requests count as unpriced under a spend limit, and it accepts text input only, without reasoning.
 
 `GET /v1/models` lists these providers' models as `<provider>/<model-id>`, from the model list Checkfu read when the key was saved: up to 500 IDs, read again when you replace the key. If that list could not be read, the key is still saved and the provider adds no entries.
 

@@ -139,6 +139,7 @@ One catalog channel, `linq`, still serves a single chat for each binding. Its de
 
 - `{ "type": "any" }`, the default, admits everyone who can reach the installation.
 - `{ "type": "listed", "ids": ["..."] }` admits only the named senders. A message from anyone else is ignored and starts nothing.
+- `{ "type": "linked" }` admits only senders that have an [identity](#link-a-sender-to-their-vaults) on the channel. A message from anyone else is ignored.
 
 Each ID is the vendor's ID for the person as its deliveries name them: a user ID, or a phone number in E.164 format for an SMS channel. A list holds 1 to 256 IDs.
 
@@ -151,9 +152,79 @@ Each ID is the vendor's ID for the person as its deliveries name them: a user ID
 }
 ```
 
-An open binding lets anyone who can message the installation start a Session, and each Session spends the workspace's model budget. Three things bound it: the vendor's own rules for who can reach the bot or number, the workspace's budgets, and the binding's queue, which holds up to 32 messages waiting for the agent, 8 for each conversation, and answers `429` to the next one. To restrict a binding, list its senders. `senders` is set when the binding is created, so to change the list, create a new binding and revoke the old one.
+An open binding lets anyone who can message the installation start a Session, and each Session spends the workspace's model budget. Three things bound it: the vendor's own rules for who can reach the bot or number, the workspace's budgets, and the binding's queue, which holds up to 32 messages waiting for the agent, 8 for each conversation, and answers `429` to the next one. To restrict a binding, list its senders or admit only linked ones. `senders` is set when the binding is created, so to change the list, create a new binding and revoke the old one. With `linked`, you change who is admitted by creating and deleting identities.
 
-Every conversation on a binding runs with the binding's `agent_id`, `environment_id`, `vault_ids` and `resources`. A binding cannot give each sender a Vault of their own.
+Every conversation on a binding runs with the binding's `agent_id`, `environment_id` and `resources`. It also runs with the binding's `vault_ids`, unless the sender has an identity.
+
+### Link a sender to their Vaults
+
+A channel identity links one sender to the Vaults that hold their accounts. From the sender's next message, each of their direct conversations on the channel opens its Session with the identity's `vault_ids` in place of the binding's, so the agent's tools use that person's Credentials. List a shared Vault in the identity too when the sender should also use it.
+
+<CodeGroup>
+
+```sh curl
+curl --fail-with-body "$CHECKFU_BASE_URL/v1/inbound_channels/$CHANNEL_ID/identities" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"sender":"U0123456789","vault_ids":["'"$VAULT_ID"'"]}'
+```
+
+```ts TypeScript
+const identity = await client.inboundChannels.identities.create(channel.id, {
+	sender: "U0123456789",
+	vault_ids: [vault.id],
+})
+```
+
+</CodeGroup>
+
+`sender` is the same value `senders.listed.ids` matches. `vault_ids` holds at least one Vault. A `201` returns the identity:
+
+```json
+{
+	"type": "channel_identity",
+	"id": "chi_...",
+	"channel_id": "YOUR_CHANNEL_ID",
+	"sender": "U0123456789",
+	"vault_ids": ["YOUR_VAULT_ID"],
+	"created_at": "2026-01-01T00:00:00.000Z"
+}
+```
+
+| Request                                                             | What it does                          |
+| :------------------------------------------------------------------ | :------------------------------------ |
+| `POST /v1/inbound_channels/{channel_id}/identities`                 | Links a sender to Vaults.             |
+| `GET /v1/inbound_channels/{channel_id}/identities`                  | Lists the channel's identities by ID. |
+| `GET /v1/inbound_channels/{channel_id}/identities/{identity_id}`    | Retrieves one identity.               |
+| `DELETE /v1/inbound_channels/{channel_id}/identities/{identity_id}` | Unlinks the sender.                   |
+
+The CLI has the same four as `checkfu inbound-channels:identities`.
+
+- A sender has one identity on a channel. A second answers `409` until you delete the first. To change a sender's Vaults, delete the identity and create a new one.
+- Creating or deleting an identity starts a new Session for a conversation that already had one, so the earlier Session's context does not carry over.
+- After a delete, the sender's next direct message runs without the identity's Vaults, or is ignored when the channel admits only linked senders.
+- An identity applies to direct conversations. A shared conversation always runs with the binding's `vault_ids`.
+- An identity counts only while every Vault it names is active. If one is archived or deleted, the sender is treated as having no identity.
+
+### Give each sender a Vault and a sign-in link
+
+Two fields on the binding let people connect their own accounts from the chat, with no application of yours in between:
+
+```json
+{
+	"type": "slack",
+	"application_id": "A0123456789",
+	"team_id": "T0123456789",
+	"sender_vaults": { "type": "create" },
+	"connection_requests": { "type": "reply" }
+}
+```
+
+`sender_vaults: { "type": "create" }` gives each sender a Vault of their own. The first time an admitted sender without an identity writes in a direct conversation, Checkfu creates a Vault and an identity that links the sender to it. The Vault's `metadata` names the channel and the sender as `channel_id` and `channel_sender`. Nothing is created before a sender writes. One channel creates at most 10,000 Vaults; senders past that run with the binding's `vault_ids`. `sender_vaults` with `senders: { "type": "linked" }` answers `400`.
+
+`connection_requests: { "type": "reply" }` gives the agent the [`request_connection` tool](/concepts/tools#ask-a-person-to-connect-an-account) in direct conversations whose sender is linked to exactly one Vault. The tool returns a connect link for that Vault and one catalog service, and the agent puts it in its reply. The link works for 15 minutes and opens on the API address you created the binding through. A Credential the sender saves there is used from their next message, in the same Session. Shared conversations never get the tool.
+
+The two fields work apart as well. With `connection_requests` alone, only senders you linked to one Vault yourself can be handed a link. See [Let people sign in from the chat](/guides/build-on-your-users-accounts#7-let-people-sign-in-from-the-chat) for the whole loop.
 
 ### Bind a chat app
 
@@ -305,7 +376,7 @@ Use the returned `path` as the callback URL. The example expects a signed JSON m
 
 A channel can post to a conversation it has already received a message from, with no new message first. A scheduled automation can post a daily summary, or a long task can report back in the same thread.
 
-Each verified delivery stores its conversation on the channel. List them with `GET /v1/inbound_channels/{channel_id}/conversations` or `checkfu inbound-channels list-conversations --channel-id <id>`. Each entry has a `chc_` ID, `kind` (`direct` or `shared`), the conversation's `session_id`, and `last_activity_at`. Resource channels with managed subscriptions do not store conversations.
+Each verified delivery stores its conversation on the channel. List them with `GET /v1/inbound_channels/{channel_id}/conversations` or `checkfu inbound-channels list-conversations --channel-id <id>`. Each entry has a `chc_` ID, `kind` (`direct` or `shared`), the conversation's `session_id`, and `last_activity_at`. It also has `sender`, the vendor's ID for whoever wrote the latest admitted message, and `space`, the vendor's ID for the chat, room or channel, when the delivery named them. In a direct conversation `sender` is the one person in it. Add `?sender=<id>` to list only the conversations whose latest admitted message that sender wrote. Resource channels with managed subscriptions do not store conversations.
 
 Send text with `POST /v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages` and the body `{ "text": "..." }`, or with `checkfu inbound-channels send-message`. The message goes to the address the vendor named in its signed delivery, using the channel's credential, reply path and length limit. No field accepts another address. A `201` returns `{ "type": "channel_message", "id", "conversation_id", "created_at" }`.
 
