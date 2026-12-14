@@ -278,6 +278,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		"/v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages",
 		24,
 	],
+	["inboundChannels.update", "POST", "/v1/inbound_channels/{channel_id}", 24],
 	["inboundChannels.identities.create", "POST", "/v1/inbound_channels/{channel_id}/identities", 24],
 	[
 		"inboundChannels.identities.delete",
@@ -2712,6 +2713,25 @@ export class InboundChannelsResource {
 				safety: "pre-commit-only",
 			},
 			{ path: { channel_id: channelId, conversation_id: conversationId }, body: params },
+			options,
+		)
+	}
+
+	/** Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. */
+	update(
+		channelId: PromiseOperationTypes["inboundChannels.update"]["path"]["channel_id"],
+		params: PromiseOperationTypes["inboundChannels.update"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["inboundChannels.update"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.update",
+				method: "POST",
+				path: "/v1/inbound_channels/{channel_id}",
+				safety: "pre-commit-only",
+			},
+			{ path: { channel_id: channelId }, body: params },
 			options,
 		)
 	}
@@ -6933,6 +6953,15 @@ export type JsonListInboundChannelsResponse = {
 	readonly next_page: string | null
 }
 export type JsonSendChannelMessageInput = { readonly text: string }
+export type JsonUpdateInboundChannelInput = {
+	readonly agent_id?: string | undefined
+	readonly environment_id?: string | undefined
+	readonly senders?:
+		| { readonly type: "any" }
+		| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
+		| { readonly type: "linked" }
+		| undefined
+}
 export type JsonCreateChannelIdentityInput = {
 	readonly sender: string
 	readonly vault_ids: ReadonlyArray<string>
@@ -10351,6 +10380,12 @@ export interface PromiseOperationTypes {
 			readonly conversation_id: string
 			readonly created_at: string
 		}
+	}
+	"inboundChannels.update": {
+		readonly path: { readonly channel_id: string }
+		readonly query: never
+		readonly body: JsonUpdateInboundChannelInput
+		readonly result: JsonInboundChannel
 	}
 	"inboundChannels.identities.create": {
 		readonly path: { readonly channel_id: string }

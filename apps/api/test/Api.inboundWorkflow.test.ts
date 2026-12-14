@@ -273,11 +273,52 @@ it(
 					expect(yield* Effect.promise(() => mounted.json())).toMatchObject({
 						data: [{ type: "memory_store", memory_store_id: memory.id }],
 					})
+					const update = (body: unknown) => api("POST", `/v1/inbound_channels/${binding.id}`, body)
+					expect((yield* update({ senders: { type: "listed", ids: [] } })).status).toBe(400)
+					expect((yield* update({ agent_id: `agent_${"0".repeat(24)}` })).status).toBe(404)
+					const successor = yield* create("/v1/agents", {
+						name: "Successor channel agent",
+						model: "gpt-4o-mini",
+					})
+					const updated = yield* update({ agent_id: successor.id, senders: { type: "any" } })
+					expect(updated.status).toBe(200)
+					const changed = {
+						id: binding.id,
+						agent_id: successor.id,
+						environment_id: environment.id,
+						senders: { type: "any" },
+					}
+					expect(yield* Effect.promise(() => updated.json())).toMatchObject(changed)
+					const read = yield* api("GET", `/v1/inbound_channels/${binding.id}`)
+					expect(yield* Effect.promise(() => read.json())).toMatchObject(changed)
+					const unlisted = yield* post({ id: 3, chat: 654_323 })
+					expect(yield* Effect.promise(() => unlisted.json())).toEqual({ status: "accepted" })
+					expect((yield* post({ id: 4 })).status).toBe(200)
+					yield* advance.pipe(
+						Effect.repeat({
+							times: 45,
+							schedule: Schedule.spaced("150 millis"),
+							until: () => replies.length === 4,
+						}),
+					)
+					expect(replies).toHaveLength(4)
+					const relisted = yield* api("GET", `/v1/inbound_channels/${binding.id}/conversations`)
+					const reopened = (yield* Effect.promise(() => relisted.json())) as typeof conversations
+					expect(reopened.data).toHaveLength(3)
+					const before = new Set(conversations.data.map(({ session_id }) => session_id))
+					const opened = reopened.data.filter(({ session_id }) => !before.has(session_id))
+					expect(opened).toHaveLength(2)
+					for (const { session_id } of opened) {
+						const session = yield* api("GET", `/v1/sessions/${session_id}`)
+						expect(yield* Effect.promise(() => session.json())).toMatchObject({
+							agent: { id: successor.id },
+						})
+					}
 					active = false
-					expect((yield* post({ id: 2 })).status).toBe(200)
+					expect((yield* post({ id: 5 })).status).toBe(200)
 					yield* advance
-					expect(inputs).toHaveLength(2)
-					expect(replies).toHaveLength(2)
+					expect(inputs).toHaveLength(4)
+					expect(replies).toHaveLength(4)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

@@ -4319,6 +4319,14 @@ export type InboundChannel = typeof InboundChannel.Type
 export const ListInboundChannelsResponse = listResponse(InboundChannel)
 /** Decoded paginated response type for listing a workspace's bound inbound channels. */
 export type ListInboundChannelsResponse = typeof ListInboundChannelsResponse.Type
+/** Request body schema for updating an inbound channel. Omitted fields keep their value. */
+export const UpdateInboundChannel = Schema.Struct({
+	agent_id: Schema.optionalKey(inboundChannelTarget.agent_id),
+	environment_id: Schema.optionalKey(inboundChannelTarget.environment_id),
+	senders: inboundChannelTarget.senders,
+})
+/** Decoded request body type for updating an inbound channel. */
+export type UpdateInboundChannel = typeof UpdateInboundChannel.Type
 const InboundChannelParams = Schema.Struct({ channel_id: InboundChannelId })
 
 /** Schema for a channel conversation identifier issued by Checkfu (`chc_` followed by 48 lowercase hex characters). */
@@ -4462,6 +4470,25 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-forge-group-name": "inboundChannels",
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "get" },
+				"x-checkfu-mcp": false,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("update", "/v1/inbound_channels/:channel_id", {
+			params: InboundChannelParams,
+			payload: UpdateInboundChannel,
+			success: InboundChannel,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Update a bound incoming channel")
+			.annotate(
+				OpenApi.Description,
+				"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "update" },
 				"x-checkfu-mcp": false,
 			}),
 	)
