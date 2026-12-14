@@ -168,16 +168,6 @@ export const lineageBlobKey = (tenantId: string, lineageId: string, sha256: stri
 export const sessionDepCacheKey = (tenantId: string, sessionId: string): string =>
 	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
 
-/** Builds the R2 object key for an environment-built shared lockfile dependency seed archive. */
-export const environmentSeedDepCacheKey = (input: {
-	readonly tenantId: string
-	readonly environmentId: string
-	readonly imageDigest: string
-	readonly arch: string
-	readonly lockfileHash: string
-}): string =>
-	`dep-cache/${input.tenantId}/seeds/${input.environmentId}/${input.imageDigest}/${input.arch}/${input.lockfileHash}.tar.gz`
-
 /** Computes the lowercase hex SHA-256 digest of a byte array. */
 export const sha256BytesHex = async (bytes: Uint8Array): Promise<string> => {
 	const copy = new Uint8Array(bytes.byteLength)

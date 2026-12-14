@@ -281,7 +281,6 @@ export const resolveWorkspaceStorageScope = (
 		sessionId,
 		lineageId: configured.lineageId,
 		refName: configured.refName,
-		...(configured.seedKey === undefined ? {} : { seedKey: configured.seedKey }),
 	}
 }
 

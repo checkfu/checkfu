@@ -31,7 +31,6 @@ export const HostedCommitRequestSchema = Schema.Struct({
 /** Request payload sent to hosted container `POST /dep-cache/restore` (no signed URLs). */
 export const HostedDepCacheRestoreRequestSchema = Schema.Struct({
 	target_dir: Schema.optionalKey(Schema.String),
-	skip_seed: Schema.optionalKey(Schema.Boolean),
 })
 
 /** Request payload sent to hosted container `POST /dep-cache/save` (no signed URLs). */
@@ -148,7 +147,6 @@ export interface WorkspaceAgentClient {
 	}) => Promise<WorkspaceAgentCommitResult>
 	readonly restoreDepCache: (input?: {
 		readonly targetDir?: string
-		readonly skipSeed?: boolean
 	}) => Promise<DepCacheRestoreResult>
 	readonly saveDepCache: (input?: {
 		readonly targetDir?: string
@@ -235,10 +233,8 @@ export const makeWorkspaceAgentClient = (
 			return decodeCommit(await call("POST", "/commit", payload))
 		},
 		restoreDepCache: async (input = {}) => {
-			const payload: HostedDepCacheRestoreRequest = {
-				...(input.targetDir === undefined ? {} : { target_dir: input.targetDir }),
-				...(input.skipSeed === undefined ? {} : { skip_seed: input.skipSeed }),
-			}
+			const payload: HostedDepCacheRestoreRequest =
+				input.targetDir === undefined ? {} : { target_dir: input.targetDir }
 			return decodeDepRestore(await call("POST", "/dep-cache/restore", payload))
 		},
 		saveDepCache: async (input = {}) => {
@@ -278,48 +274,4 @@ export const commitWorkspaceBeforeStep = async (input: {
 	})
 	const step = await input.recordStep(commit.commit_id)
 	return { commit, step }
-}
-
-const CONTAINER_TOOL_NAMES = new Set([
-	"bash",
-	"shell",
-	"exec",
-	"run_command",
-	"execute_command",
-	"terminal",
-	"computer",
-])
-
-const shouldWakeForTool = (toolName: string): boolean =>
-	CONTAINER_TOOL_NAMES.has(toolName.trim().toLowerCase())
-
-/**
- * Coalesced `toolcall_start` predictive container prewarmer (PR 2.3):
- * When a model begins streaming a container-backed tool call (e.g. `bash`, `exec`), triggers a
- * single non-blocking container wake + hydrate in flight before tool arguments finish streaming.
- * Pure 0-VM repo file tools (`read_file`, `grep`, `glob`) never wake a container.
- */
-export const makeToolCallPrewarmer = (wakeContainer: (sessionId: string) => Promise<void>) => {
-	const inFlight = new Map<string, Promise<void>>()
-
-	const onToolCallStart = (sessionId: string, toolName: string): Promise<boolean> => {
-		if (!shouldWakeForTool(toolName)) {
-			return Promise.resolve(false)
-		}
-		const existing = inFlight.get(sessionId)
-		if (existing !== undefined) {
-			return existing.then(() => true)
-		}
-		const promise = wakeContainer(sessionId).finally(() => {
-			inFlight.delete(sessionId)
-		})
-		inFlight.set(sessionId, promise)
-		return promise.then(() => true)
-	}
-
-	return {
-		shouldWake: shouldWakeForTool,
-		onToolCallStart,
-		pendingCount: () => inFlight.size,
-	}
 }

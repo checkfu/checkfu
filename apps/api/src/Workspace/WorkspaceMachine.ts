@@ -349,7 +349,6 @@ export interface WorkspaceAgentSyncConfig {
 	readonly refName: string
 	readonly author?: string
 	readonly depCache?: {
-		readonly skipSeed?: boolean
 		readonly depDirs?: ReadonlyArray<string>
 	}
 }
@@ -460,11 +459,7 @@ export const makeWorkspaceMachine = (options: {
 					const hydrated = await client.hydrate({ ref: agent.refName, roots: savedDirectories })
 					bytes = hydrated.bytes_downloaded
 					if (agent.depCache !== undefined) {
-						const restoreInput: Parameters<WorkspaceAgentClient["restoreDepCache"]>[0] =
-							agent.depCache.skipSeed === undefined
-								? { targetDir: options.directory }
-								: { targetDir: options.directory, skipSeed: agent.depCache.skipSeed }
-						await client.restoreDepCache(restoreInput)
+						await client.restoreDepCache({ targetDir: options.directory })
 					}
 					await handOver(sandbox, savedDirectories)
 				} else if (saved === undefined) {

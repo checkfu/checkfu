@@ -54,7 +54,6 @@ const ConfigureStorageSchema = Schema.Struct({
 	tenantId: Schema.String,
 	lineageId: Schema.String,
 	refName: Schema.String,
-	seedKey: Schema.optionalKey(Schema.String),
 })
 
 const decodeSeedLineage = Schema.decodeUnknownSync(Schema.fromJsonString(SeedLineageSchema))
@@ -165,7 +164,6 @@ const containerStorageProxyImplementation = Effect.gen(function* () {
 					tenantId: input.tenantId,
 					lineageId: input.lineageId,
 					refName: input.refName,
-					...(input.seedKey === undefined ? {} : { seedKey: input.seedKey }),
 				}),
 			)
 			return HttpServerResponse.jsonUnsafe({ ok: true })

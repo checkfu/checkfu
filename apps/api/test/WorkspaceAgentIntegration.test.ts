@@ -13,7 +13,6 @@ import { MAX_CACHED_BLOB_BYTES, makeRepoStore } from "../src/Repo/RepoStore.ts"
 import { makeSessionStore } from "../src/Session/SessionStore.ts"
 import {
 	commitWorkspaceBeforeStep,
-	makeToolCallPrewarmer,
 	makeWorkspaceAgentClient,
 } from "../src/Workspace/WorkspaceAgentBridge.ts"
 import type { WorkspaceAgentTransport } from "../src/Workspace/WorkspaceAgentBridge.ts"
@@ -107,14 +106,12 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			refName: "refs/heads/main",
 		})
 
-		const seedKey = "dep-cache/ten_e2e/seeds/env_1/seed.tar.gz"
 		const storageProxy = makeWorkspaceStorageProxy({
 			resolveScope: () => ({
 				tenantId: "ten_e2e",
 				sessionId: "sess_e2e",
 				lineageId: "lin_e2e",
 				refName: "refs/heads/main",
-				seedKey,
 			}),
 			resolveRepo: () => makeRepoStoragePortFromStore(repo, r2.get),
 			depCache: {
@@ -252,13 +249,15 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				largeFile.byteLength,
 			)
 
-			// 4. Shared seed write via storage proxy is strictly refused (403); per-session save succeeds
-			const seedPut = await fetch(`${baseUrl}/dep-cache/seed`, {
+			// 4. A write to any dependency-cache object but the session's own is refused (403); the
+			// per-session save succeeds.
+			const keysBefore = [...depCacheObjects.keys()]
+			const otherPut = await fetch(`${baseUrl}/dep-cache/seed`, {
 				method: "PUT",
 				body: new Uint8Array([1, 2, 3]),
 			})
-			expect(seedPut.status).toBe(403)
-			expect(depCacheObjects.has(seedKey)).toBe(false)
+			expect(otherPut.status).toBe(403)
+			expect([...depCacheObjects.keys()]).toEqual(keysBefore)
 
 			const savedDep = await agent.saveDepCache()
 			expect(savedDep.saved).toBe(true)
@@ -302,29 +301,6 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 		}
 	}, 120_000)
 
-	it("coalesces toolcall_start container prewarms only for shell/container tools", async () => {
-		let wakeCalls = 0
-		const prewarmer = makeToolCallPrewarmer(async () => {
-			wakeCalls += 1
-			await new Promise<void>((resolve) => {
-				setTimeout(resolve, 20)
-			})
-		})
-
-		expect(await prewarmer.onToolCallStart("sess_1", "read_file")).toBe(false)
-		expect(await prewarmer.onToolCallStart("sess_1", "grep")).toBe(false)
-		expect(wakeCalls).toBe(0)
-
-		const [first, second] = await Promise.all([
-			prewarmer.onToolCallStart("sess_1", "bash"),
-			prewarmer.onToolCallStart("sess_1", "exec"),
-		])
-		expect(first).toBe(true)
-		expect(second).toBe(true)
-		expect(wakeCalls).toBe(1)
-		expect(prewarmer.pendingCount()).toBe(0)
-	})
-
 	it("blocks cross-ref blob oracle/exfiltration, validates tree sizes, streams dep-cache, bounds bodies, and fails closed when unconfigured", async () => {
 		const { createHash } = await import("node:crypto")
 		const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex")
@@ -353,7 +329,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			})
 			const dep = new Map<string, Uint8Array>([
 				["dep-cache/t1/sessions/s1.tar.gz", enc("tgz")],
-				["dep-cache/t1/seeds/e1/seed.tar.gz", enc("seed-tgz")],
+				["dep-cache/t1/other/e1.tar.gz", enc("other-tgz")],
 			])
 			const makeProxy = (limits?: Parameters<typeof makeWorkspaceStorageProxy>[0]["limits"]) =>
 				makeWorkspaceStorageProxy({
@@ -362,7 +338,6 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 						sessionId: "s1",
 						lineageId: "lin1",
 						refName: "refs/heads/main",
-						seedKey: "dep-cache/t1/seeds/e1/seed.tar.gz",
 					}),
 					resolveRepo: () => makeRepoStoragePortFromStore(repo, r2.get),
 					...(limits === undefined ? {} : { limits }),
@@ -529,12 +504,10 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			expect([readNew.status, await readNew.text()]).toEqual([200, "new-upload"])
 
 			// Streamed dep-cache reads + Content-Length / streaming 413 caps + digest count cap + unconfigured 503.
-			for (const [path, expected] of [
-				["/dep-cache/session", "tgz"],
-				["/dep-cache/seed", "seed-tgz"],
-			] as const) {
-				const res = await req(path)
-				expect([res.status, await res.text()]).toEqual([200, expected])
+			const sessionArchive = await req("/dep-cache/session")
+			expect([sessionArchive.status, await sessionArchive.text()]).toEqual([200, "tgz"])
+			for (const path of ["/dep-cache/seed", "/dep-cache/t1/other/e1.tar.gz"]) {
+				expect((await req(path)).status, path).toBe(404)
 			}
 			const tooManyShas = await req("/repo/blobs/check", {
 				method: "POST",

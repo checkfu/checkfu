@@ -50,7 +50,7 @@ in this repository under `packages/pi` (`@checkfu/pi`).
 4. **Unprivileged repo-backed workspaces (no FUSE, no root daemon, safe GC & caches):**
    - Container workspace agent runs under its own dedicated UID (`workspace-agent`, UID 1002), separate from the agent shell UID (`agent`, UID 1001), with a `0700` control directory. The container holds no storage credentials or signed URLs: it reaches repo blobs and dependency archives only through the host's storage proxy on sandbox egress, which scopes every request to its own session.
    - Forks and child branches live as refs inside the parent's `RepoLineageDO` (zero bytes copied on fork; single-DO reachability GC).
-   - Always save a per-session dependency archive; build shared environment layers and lockfile seeds exclusively during Environment setup (never from model-controlled sessions). Sessions read seeds through the storage proxy and can never write them. Bound DO R2 concurrency to ≤6 requests per invocation.
+   - Always save a per-session dependency archive; build shared environment layers exclusively during Environment setup (never from model-controlled sessions). A session reaches only its own dependency archive through the storage proxy. Bound DO R2 concurrency to ≤6 requests per invocation.
 5. **Keep intentional stack choices and isolate public package boundaries:**
    - Keep `@alchemy.run/cloudflare` for infrastructure, Effect 4 on the server, Effect UI on the dashboard, and `@cloudflare/forge` for code generation.
    - Keep Effect optional for public SDK users: Promise-first `@checkfu/sdk` (`@checkfu/sdk/effect` optional).
