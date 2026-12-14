@@ -228,7 +228,7 @@ The Session's machine saves `/workspace` and `/mnt/session/outputs` as a commit 
 
 Paths are the absolute paths the agent sees, such as `/workspace/src`. A Session whose machine never started has saved nothing, so its lists are empty. Dependency directories the machine keeps outside its saved files, such as `node_modules` and `.venv`, are not included.
 
-`POST /v1/sessions/{session_id}/workspace/restore` with a `commit_id` from the commits list puts the saved files back to that commit. The machine is put to sleep first, which saves its current files, and the restore is saved as a new commit, so restoring to the commit before it undoes the restore. The next run starts from the restored files. A Session with a run going answers 409.
+`POST /v1/sessions/{session_id}/workspace/restore` with a `commit_id` from the commits list puts the saved files back to that commit. The machine is put to sleep first, which saves its current files, and the restore is saved as a new commit, so restoring to the commit before it undoes the restore. The next run starts from the restored files. A Session with a run going answers 409. The agent can do the same within a run with its `workspace_history`, `workspace_diff` and `workspace_restore` [tools](/concepts/tools#built-in-tools).
 
 ```bash
 COMMIT_ID=$(checkfu sessions:workspace list-commits --session-id "$SESSION_ID" --transform data.1.id -r)
