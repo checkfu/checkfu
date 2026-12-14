@@ -192,6 +192,11 @@ interface Service {
 		before: string | undefined,
 		limit: number,
 	) => Effect.Effect<ChannelEventPage | null>
+	/** Opens a session as a new conversation of the channel would, bound to no conversation. */
+	readonly openTest: (
+		id: string,
+		workspace: WorkspaceId,
+	) => Effect.Effect<SessionId | "unavailable" | null>
 	readonly list: (
 		workspace: WorkspaceId,
 		after: string | undefined,
@@ -1263,7 +1268,10 @@ const channelObject = Effect.gen(function* () {
 				return yield* identityFor(owned, sender)
 			})
 
-			const sessionFor = Effect.fnUntraced(function* (owned: Binding, job: DeliveryJob) {
+			const sessionFor = Effect.fnUntraced(function* (
+				owned: Binding,
+				job: Pick<DeliveryJob, "thread" | "kind" | "sender">,
+			) {
 				// A shared conversation never runs with one member's vaults.
 				const identity =
 					job.kind === "direct" ? yield* senderIdentity(owned, job.sender) : undefined
@@ -4036,6 +4044,21 @@ const channelObject = Effect.gen(function* () {
 					),
 				events: (workspace: WorkspaceId, before: string | undefined, limit: number) =>
 					reportDefects(Effect.orDie(events(workspace, before, limit))),
+				openTest: (workspace: WorkspaceId) =>
+					reportDefects(
+						Effect.orDie(
+							Effect.gen(function* () {
+								const owned = yield* binding
+								if (owned?.workspaceId !== workspace) {
+									return null
+								}
+								const session = yield* sessionFor(owned, {
+									thread: yield* randomId(random, "test"),
+								})
+								return session === null || session === "retry" ? "unavailable" : session
+							}),
+						),
+					),
 				update: (workspace: WorkspaceId, patch: UpdateInboundChannel) =>
 					reportDefects(Effect.orDie(hold.withPermits(1)(update(workspace, patch)))),
 				challenge: (query: string) => reportDefects(Effect.orDie(challenge(query))),
@@ -4160,6 +4183,8 @@ export const InboundChannelsLive = Layer.effect(
 			receiveResource: (id, url, bytes) =>
 				callPlacedObject<ChannelReply>(objects, id, "receiveResource", url, Base64.encode(bytes)),
 			get,
+			openTest: (id, workspace) =>
+				callPlacedObject<SessionId | "unavailable" | null>(objects, id, "openTest", workspace),
 			update: (id, workspace, patch) =>
 				callPlacedObject<ChannelUpdate>(objects, id, "update", workspace, patch),
 			events: (id, workspace, before, limit) =>

@@ -2263,6 +2263,25 @@ export class InboundChannelsResource {
 		)
 	}
 
+	/** Answer a message as the channel would, in a new session bound to no conversation, and post nothing to the chat. The request is held until the run settles or timeout_ms passes; the run's text is the reply. */
+	test(
+		channelId: PromiseOperationTypes["inboundChannels.test"]["path"]["channel_id"],
+		params: PromiseOperationTypes["inboundChannels.test"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["inboundChannels.test"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.test",
+				method: "POST",
+				path: "/v1/inbound_channels/{channel_id}/test",
+				safety: "pre-commit-only",
+			},
+			{ path: { channel_id: channelId }, body: params },
+			options,
+		)
+	}
+
 	/** Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. */
 	update(
 		channelId: PromiseOperationTypes["inboundChannels.update"]["path"]["channel_id"],
@@ -6667,6 +6686,47 @@ export type JsonListInboundChannelsResponse = {
 	readonly next_page: string | null
 }
 export type JsonSendChannelMessageInput = { readonly text: string }
+export type JsonTestInboundChannelInput = {
+	readonly text: string
+	readonly timeout_ms?: number | undefined
+}
+export type JsonSessionRunStatus =
+	| "queued"
+	| "running"
+	| "requires_action"
+	| "completed"
+	| "stopped"
+	| "failed"
+export type JsonStopReason = {
+	readonly type:
+		| "end_turn"
+		| "interrupted"
+		| "retries_exhausted"
+		| "budget_reached"
+		| "budget_unavailable"
+		| "refusal"
+}
+export type JsonRequiresActionStopReason = {
+	readonly type: "requires_action"
+	readonly event_ids: ReadonlyArray<string>
+}
+export type JsonModelUsage = {
+	readonly input_tokens: number
+	readonly output_tokens: number
+	readonly cache_read_input_tokens?: number
+	readonly cache_creation_input_tokens?: number
+	readonly cache_creation?: {
+		readonly ephemeral_5m_input_tokens: number
+		readonly ephemeral_1h_input_tokens: number
+	}
+}
+export type JsonSessionRunToolCall = {
+	readonly id: string
+	readonly type: "agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use"
+	readonly name: string
+	readonly mcp_server_name?: string
+	readonly is_error: boolean | null
+}
 export type JsonUpdateInboundChannelInput = {
 	readonly agent_id?: string | undefined
 	readonly environment_id?: string | undefined
@@ -6744,16 +6804,6 @@ export type JsonListProviderCredentialsResponse = {
 }
 export type JsonSessionStatus = "idle" | "running" | "terminated"
 export type JsonAgentModel = { readonly id: string }
-export type JsonModelUsage = {
-	readonly input_tokens: number
-	readonly output_tokens: number
-	readonly cache_read_input_tokens?: number
-	readonly cache_creation_input_tokens?: number
-	readonly cache_creation?: {
-		readonly ephemeral_5m_input_tokens: number
-		readonly ephemeral_1h_input_tokens: number
-	}
-}
 export type JsonMcpServerCredential = {
 	readonly mcp_server_name: string
 	readonly credential_id: string
@@ -6876,19 +6926,6 @@ export type JsonImageBlock = {
 }
 export type JsonContentBlock = JsonTextBlock | JsonImageBlock
 export type JsonToolConfirmationResult = "allow" | "deny"
-export type JsonStopReason = {
-	readonly type:
-		| "end_turn"
-		| "interrupted"
-		| "retries_exhausted"
-		| "budget_reached"
-		| "budget_unavailable"
-		| "refusal"
-}
-export type JsonRequiresActionStopReason = {
-	readonly type: "requires_action"
-	readonly event_ids: ReadonlyArray<string>
-}
 export type JsonRetryStatus = { readonly type: "retrying" | "exhausted" | "terminal" }
 export type JsonSessionErrorBody = {
 	readonly type: string
@@ -6939,20 +6976,6 @@ export type JsonCreateSessionRunBodyInput = {
 	readonly while_running?: "queue" | "steer" | undefined
 	readonly output_schema?: { readonly [key: string]: JsonValue } | undefined
 	readonly output_schema_retries?: number | undefined
-}
-export type JsonSessionRunStatus =
-	| "queued"
-	| "running"
-	| "requires_action"
-	| "completed"
-	| "stopped"
-	| "failed"
-export type JsonSessionRunToolCall = {
-	readonly id: string
-	readonly type: "agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use"
-	readonly name: string
-	readonly mcp_server_name?: string
-	readonly is_error: boolean | null
 }
 export type JsonSessionRunDiffResource = {
 	readonly type: "session_run_diff"
@@ -10180,6 +10203,34 @@ export interface PromiseOperationTypes {
 			readonly id: string
 			readonly conversation_id: string
 			readonly created_at: string
+		}
+	}
+	"inboundChannels.test": {
+		readonly path: { readonly channel_id: string }
+		readonly query: never
+		readonly body: JsonTestInboundChannelInput
+		readonly result: {
+			readonly type: "session_run"
+			readonly id: string
+			readonly session_id: string
+			readonly turn: number
+			readonly status: JsonSessionRunStatus
+			readonly stop_reason: (JsonStopReason | JsonRequiresActionStopReason) | null
+			readonly text: string | null
+			readonly usage: JsonModelUsage | null
+			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
+			readonly tool_call_count: number
+			readonly error: { readonly type: string; readonly message: string } | null
+			readonly first_event_seq: number | null
+			readonly last_event_seq: number | null
+			readonly started_at: string | null
+			readonly completed_at: string | null
+			readonly output: JsonValue | null
+			readonly output_grade: {
+				readonly status: "valid" | "invalid"
+				readonly attempts: number
+				readonly errors: ReadonlyArray<string>
+			} | null
 		}
 	}
 	"inboundChannels.update": {

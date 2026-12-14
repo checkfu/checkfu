@@ -336,6 +336,28 @@ it(
 					expect((yield* eventsOf(`?limit=3&page=${newest.next_page}`)).data).toEqual(
 						logged.data.slice(3, 6),
 					)
+					const tested = yield* api("POST", `/v1/inbound_channels/${binding.id}/test`, {
+						text: "Dry run",
+					})
+					expect(tested.status).toBe(200)
+					const run = (yield* Effect.promise(() => tested.json())) as {
+						readonly session_id: string
+					}
+					expect(run).toMatchObject({
+						type: "session_run",
+						status: "completed",
+						text: "Reply to Dry run",
+					})
+					expect(conversations.data.map(({ session_id }) => session_id)).not.toContain(
+						run.session_id,
+					)
+					const trial = yield* api("GET", `/v1/sessions/${run.session_id}/resources`)
+					expect(yield* Effect.promise(() => trial.json())).toMatchObject({
+						data: [{ type: "memory_store", memory_store_id: memory.id }],
+					})
+					yield* advance
+					expect(replies).toHaveLength(2)
+					expect((yield* eventsOf()).data).toEqual(logged.data)
 					const update = (body: unknown) => api("POST", `/v1/inbound_channels/${binding.id}`, body)
 					expect((yield* update({ senders: { type: "listed", ids: [] } })).status).toBe(400)
 					expect((yield* update({ agent_id: `agent_${"0".repeat(24)}` })).status).toBe(404)
@@ -380,7 +402,7 @@ it(
 					active = false
 					expect((yield* post({ id: 5 })).status).toBe(200)
 					yield* advance
-					expect(inputs).toHaveLength(4)
+					expect(inputs).toHaveLength(5)
 					expect(replies).toHaveLength(4)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)

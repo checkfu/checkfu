@@ -5,6 +5,7 @@ import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { InboundChannelId } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
+import { submittedSessionEventId } from "@checkfu/domain/Session"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
@@ -28,7 +29,10 @@ import type { ChannelIdentity, ChannelReply } from "../Incoming/InboundChannels.
 import { McpEventIngress } from "../Incoming/McpEventIngress.ts"
 import { McpEventDiscovery } from "../Incoming/McpEventDiscovery.ts"
 import { McpEventProfiles } from "../Incoming/McpEventProfile.ts"
+import { SessionClient } from "../Session/SessionClient.ts"
+import { SessionRunner } from "../Session/SessionRunner.ts"
 import { CheckfuApi } from "./Api.ts"
+import { runSessionPrompt } from "./SessionsHandlers.ts"
 import {
 	RetryHint,
 	randomId,
@@ -384,6 +388,8 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 	(handlers) =>
 		Effect.gen(function* () {
 			const random = yield* SecureRandom.SecureRandom
+			const sessions = yield* SessionClient
+			const runner = yield* SessionRunner
 			return handlers
 				.handle("create", ({ payload }) =>
 					Effect.gen(function* () {
@@ -616,6 +622,29 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							})),
 							next_page: page.next,
 						}
+					}),
+				)
+				.handle("test", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const session = yield* channels.openTest(params.channel_id, workspace)
+						if (session === null) {
+							return yield* reject(404, "Incoming channel not found.")
+						}
+						if (session === "unavailable") {
+							return yield* reject(
+								409,
+								"The channel's agent, environment or session inputs are not available.",
+							)
+						}
+						return yield* runSessionPrompt(runner, sessions, {
+							sessionId: session,
+							workspaceId: workspace,
+							prompt: payload.text,
+							eventId: submittedSessionEventId(session, yield* randomId(random, "run")),
+							waitMs: payload.timeout_ms ?? 30_000,
+						})
 					}),
 				)
 				.handle("create_identity", ({ params, payload }) =>
