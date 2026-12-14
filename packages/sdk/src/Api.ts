@@ -1481,7 +1481,7 @@ export const SessionRunStatus = Schema.Literals([
 	"failed",
 ]).annotate({
 	description:
-		"queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt, a spend limit or archiving the session ended it. failed: an error ended it.",
+		"queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt, a spend limit or archiving the session ended it, or the session was archived before it started. A fork stops its copy of a run that had not ended. failed: an error ended it.",
 })
 /** Decoded status of a session run. */
 export type SessionRunStatus = typeof SessionRunStatus.Type
@@ -1524,7 +1524,8 @@ export const SessionRunResource = Schema.Struct({
 	}),
 	started_at: Schema.NullOr(Schema.DateTimeUtc),
 	completed_at: Schema.NullOr(Schema.DateTimeUtc).annotate({
-		description: "When the run last stopped. Null while it is queued or running.",
+		description:
+			"When the run last stopped. Null while it is queued or running, and for a fork's copy of a run that had not stopped.",
 	}),
 }).annotate({ identifier: "SessionRunResource" })
 /** Decoded response type for a session run. */

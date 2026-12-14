@@ -3150,38 +3150,41 @@ export const makeSessionRunner = Effect.gen(function* () {
 	) => {
 		const isSettled = (snap: SessionViewSnapshot | null) =>
 			snap !== null && snap.turn >= turn && (snap.status === "idle" || snap.status === "terminated")
+		// A terminated session never reaches a later turn, so the wait ends there without it settling.
+		const isOver = (snap: SessionViewSnapshot | null) =>
+			isSettled(snap) || snap?.status === "terminated"
 		return Effect.gen(function* () {
 			const opened = yield* Effect.result(bus.open(sessionId))
 			if (Result.isFailure(opened)) {
 				const current = yield* readSnapshot(sessionId)
-				if (isSettled(current)) {
-					return { settled: true, snapshot: current }
+				if (isOver(current)) {
+					return { settled: isSettled(current), snapshot: current }
 				}
 				const polled = yield* Effect.gen(function* () {
 					for (;;) {
 						yield* Effect.sleep("50 millis")
 						const next = yield* readSnapshot(sessionId)
-						if (isSettled(next)) {
+						if (isOver(next)) {
 							return next
 						}
 					}
 				}).pipe(Effect.timeoutOption(timeout))
 				if (Option.isSome(polled)) {
-					return { settled: true, snapshot: polled.value }
+					return { settled: isSettled(polled.value), snapshot: polled.value }
 				}
 				return { settled: false, snapshot: yield* readSnapshot(sessionId) }
 			}
 			const sub = opened.success
 			return yield* Effect.gen(function* () {
 				const current = yield* readSnapshot(sessionId)
-				if (isSettled(current)) {
-					return { settled: true, snapshot: current }
+				if (isOver(current)) {
+					return { settled: isSettled(current), snapshot: current }
 				}
 				const arrived = yield* sub.stream.pipe(
 					Stream.filter(
 						(event) =>
-							event.turn >= turn &&
-							(event.type === "session.status_idle" || event.type === "session.status_terminated"),
+							event.type === "session.status_terminated" ||
+							(event.turn >= turn && event.type === "session.status_idle"),
 					),
 					Stream.take(1),
 					Stream.runCollect,
@@ -3189,7 +3192,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				)
 				const after = yield* readSnapshot(sessionId)
 				return {
-					settled: isSettled(after) || (Option.isSome(arrived) && arrived.value.length > 0),
+					settled:
+						isSettled(after) ||
+						(Option.isSome(arrived) && arrived.value.some((event) => event.turn >= turn)),
 					snapshot: after,
 				}
 			}).pipe(Effect.ensuring(sub.close))

@@ -2,6 +2,8 @@ import type { AssistantMessage, Api, Model, TranscriptContext } from "@earendil-
 import { createPiTestRegistry, extractLastUserText } from "@checkfu/pi/testing/pi"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as Schedule from "effect/Schedule"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -280,6 +282,141 @@ describe("Session runs", () => {
 					}>(apiFetch, `/v1/sessions/${session.id}/runs?order=desc&limit=1`)
 					expect(newestFirst.body.data.map((run) => run.id)).toEqual([behind.id])
 					expect(newestFirst.body.next_page).not.toBeNull()
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			released.resolve()
+			await closeAll()
+		}
+	})
+
+	it("stops a queued run when its session is archived before the run starts", async () => {
+		const released = Promise.withResolvers<void>()
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			if (text === "Hold") {
+				await released.promise
+			}
+			return makeAssistantReply(model, null, `Re: ${text}`, 8, 4)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const held = yield* createRun(apiFetch, session.id, { prompt: "Hold" })
+					const waiting = yield* Effect.forkChild(
+						createRun(apiFetch, session.id, { prompt: "Next", wait: true, timeout_ms: 60_000 }),
+					)
+					yield* getJson<{ readonly data: ReadonlyArray<Run> }>(
+						apiFetch,
+						`/v1/sessions/${session.id}/runs`,
+					).pipe(
+						Effect.repeat({
+							schedule: Schedule.spaced("5 millis"),
+							times: 400,
+							until: ({ body }) => body.data.length === 2,
+						}),
+					)
+					const archived = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/sessions/${session.id}/archive`,
+						headers: AUTH_HEADERS,
+					})
+					expect(archived.status).toBe(200)
+					released.resolve()
+
+					const behind = yield* Fiber.join(waiting).pipe(Effect.timeout("3 seconds"))
+					expect(behind).toMatchObject({
+						turn: 2,
+						status: "stopped",
+						stop_reason: null,
+						started_at: null,
+					})
+					expect(behind.completed_at).not.toBeNull()
+					expect(yield* getRun(apiFetch, session.id, behind.id)).toEqual(behind)
+					const listed = yield* getJson<{ readonly data: ReadonlyArray<Run> }>(
+						apiFetch,
+						`/v1/sessions/${session.id}/runs`,
+					)
+					expect(listed.body.data.map((run) => [run.id, run.status])).toEqual([
+						[held.id, "stopped"],
+						[behind.id, "stopped"],
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			released.resolve()
+			await closeAll()
+		}
+	})
+
+	it("stops the runs a fork copies before they end", async () => {
+		const released = Promise.withResolvers<void>()
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) => {
+			const text = extractLastUserText(context)
+			if (text === "Hold") {
+				await released.promise
+			}
+			return makeAssistantReply(model, null, `Re: ${text}`, 8, 4)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					yield* createRun(apiFetch, session.id, {
+						prompt: "First",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					yield* createRun(apiFetch, session.id, { prompt: "Hold" })
+					yield* createRun(apiFetch, session.id, { prompt: "Next" })
+					const forkRes = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/sessions/${session.id}/fork`,
+						headers: AUTH_HEADERS,
+						body: {},
+					})
+					expect(forkRes.status).toBe(201)
+					const fork = (yield* Effect.promise(() => forkRes.json())) as { readonly id: string }
+					released.resolve()
+
+					const runsOf = (sessionId: string) =>
+						Effect.map(
+							getJson<{ readonly data: ReadonlyArray<Run> }>(
+								apiFetch,
+								`/v1/sessions/${sessionId}/runs`,
+							),
+							({ body }) => body.data.map((run) => [run.turn, run.status]),
+						)
+					expect(yield* runsOf(fork.id)).toEqual([
+						[1, "completed"],
+						[2, "stopped"],
+						[3, "stopped"],
+					])
+					const next = yield* createRun(apiFetch, fork.id, {
+						prompt: "In the fork",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					expect(next).toMatchObject({ turn: 4, status: "completed", text: "Re: In the fork" })
+					expect(yield* runsOf(fork.id)).toEqual([
+						[1, "completed"],
+						[2, "stopped"],
+						[3, "stopped"],
+						[4, "completed"],
+					])
+					yield* waitForSession(
+						apiFetch,
+						session.id,
+						(current) => current.status === "idle" && current.turn === 3,
+					)
+					expect(yield* runsOf(session.id)).toEqual([
+						[1, "completed"],
+						[2, "completed"],
+						[3, "completed"],
+					])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
