@@ -168,16 +168,37 @@ export interface McpCallScope {
 	readonly budget: { bytes: number; readonly limit: number; exceeded: boolean }
 	readonly sent: Set<string>
 	readonly dispatch: { attempted: boolean }
+	readonly idempotencyKey?: string | undefined
 }
 
 /** Initializes a fresh `McpCallScope` for a turn with the given byte budget and optional abort signal. */
-export const mcpCallScope = (turn: number, limit: number, signal?: AbortSignal): McpCallScope => ({
+export const mcpCallScope = (
+	turn: number,
+	limit: number,
+	signal?: AbortSignal,
+	idempotencyKey?: string,
+): McpCallScope => ({
 	turn,
 	signal,
 	budget: { bytes: 0, limit, exceeded: false },
 	sent: new Set(),
 	dispatch: { attempted: false },
+	...(idempotencyKey === undefined ? {} : { idempotencyKey }),
 })
+
+/** HTTP header carrying a tool call's idempotency key. */
+export const IDEMPOTENCY_KEY_HEADER = "idempotency-key"
+/** MCP `_meta` key carrying a tool call's idempotency key. */
+export const IDEMPOTENCY_KEY_META = "checkfu/idempotency_key"
+
+/** Key that is the same for one tool call of a session and different for every other call. */
+export const toolCallIdempotencyKey = async (session: string, callId: string): Promise<string> =>
+	Array.from(
+		new Uint8Array(
+			await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${session}\n${callId}`)),
+		),
+		(byte) => byte.toString(16).padStart(2, "0"),
+	).join("")
 
 /** Context reference carrying the active `McpCallScope` into the MCP HTTP transport layer. */
 export const McpCall = Context.Reference<McpCallScope>("checkfu/McpCall", {

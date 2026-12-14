@@ -122,6 +122,7 @@ const session = (options: {
 		async () => "held",
 	)
 	const mcp = makeSessionMcp({
+		session: "ses_test",
 		kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
 		vaults,
 		admittedTurn: () => 1,
@@ -433,6 +434,29 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		})
 		expect(fetched.map(({ method, url }) => [method, url])).toEqual([["GET", `${BASE}/report`]])
 		expect(vaulted).toEqual([])
+	})
+
+	it("sends one idempotency key per tool call, directly and through a vault", async () => {
+		const keys = async (credential?: typeof VAULT_CREDENTIAL) => {
+			const { registered, fetched, vaulted } = session(
+				credential === undefined ? {} : { credential },
+			)
+			const tool = registered("mcp__billing__getInvoice")
+			for (const callId of ["call_1", "call_1", "call_2"]) {
+				await tool.execute({ path: { id: "inv_1" } }, { callId } as never, {} as never)
+			}
+			return credential === undefined
+				? fetched.map((request) => request.headers.get("idempotency-key"))
+				: vaulted.map(
+						(request) => request.headers.find(([name]) => name === "idempotency-key")?.[1] ?? null,
+					)
+		}
+		for (const sent of [await keys(), await keys(VAULT_CREDENTIAL)]) {
+			expect(sent).toHaveLength(3)
+			expect(sent[0]).toMatch(/^[0-9a-f]{64}$/u)
+			expect(sent[1]).toBe(sent[0])
+			expect(sent[2]).not.toBe(sent[0])
+		}
 	})
 
 	it("negotiates a text reply for a supplied operation without response metadata", async () => {

@@ -132,6 +132,7 @@ const guardedSessionMcp =
 	async (session, admittedTurn, agentTools) => {
 		const { makeSessionMcp, vaultsOver } = await import("@checkfu/pi/mcp")
 		return makeSessionMcp({
+			session,
 			kv: {
 				get: (key) => storage.kv.get(key),
 				put: (key, value) => storage.kv.put(key, value),

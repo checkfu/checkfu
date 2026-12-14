@@ -12,7 +12,13 @@ import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
-import { MAX_MCP_RESPONSE_BYTES, McpCall, McpToolDescriptors } from "./PiMcpTypes.ts"
+import {
+	IDEMPOTENCY_KEY_HEADER,
+	IDEMPOTENCY_KEY_META,
+	MAX_MCP_RESPONSE_BYTES,
+	McpCall,
+	McpToolDescriptors,
+} from "./PiMcpTypes.ts"
 import { clampToolTitle } from "../Protocol/ToolEventBounds.ts"
 import type {
 	McpCallOutcome,
@@ -44,6 +50,25 @@ const decodeCancellation = Schema.decodeUnknownOption(
 const decodeToolCall = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ method: Schema.Literal(McpSchema.CallTool._tag) })),
 )
+
+const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+const isJsonObject = Schema.is(Schema.JsonObject)
+
+const keyedToolCall = (body: string, key: string): string =>
+	Option.match(decodeMessage(body), {
+		onNone: () => body,
+		onSome: (message) => {
+			const params = isJsonObject(message["params"]) ? message["params"] : {}
+			const meta = isJsonObject(params["_meta"]) ? params["_meta"] : {}
+			return JSON.stringify({
+				...message,
+				params: Object.fromEntries([
+					...Object.entries(params),
+					["_meta", Object.fromEntries([...Object.entries(meta), [IDEMPOTENCY_KEY_META, key]])],
+				]),
+			})
+		},
+	})
 
 const metered = (response: Response, budget: McpCallScope["budget"]): Response => {
 	if (response.body === null) {
@@ -86,15 +111,20 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 			if (url.href !== target) {
 				return yield* refuse("This connection is for a different MCP server.")
 			}
-			const body =
+			const decoded =
 				request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : undefined
 			const cancelling =
 				scope.signal?.aborted === true &&
 				request.method === "POST" &&
-				body !== undefined &&
-				Option.isSome(decodeCancellation(body))
+				decoded !== undefined &&
+				Option.isSome(decodeCancellation(decoded))
 			const toolCall =
-				request.method === "POST" && body !== undefined && Option.isSome(decodeToolCall(body))
+				request.method === "POST" && decoded !== undefined && Option.isSome(decodeToolCall(decoded))
+			const idempotencyKey = toolCall ? scope.idempotencyKey : undefined
+			const body =
+				decoded === undefined || idempotencyKey === undefined
+					? decoded
+					: keyedToolCall(decoded, idempotencyKey)
 			const call = cancelling ? { ...scope, signal: undefined } : scope
 			const send = Effect.gen(function* () {
 				const pass = yield* Effect.tryPromise({
@@ -110,6 +140,9 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 				for (const [name, value] of pass.headers) {
 					headers.set(name, value)
 					call.sent.add(value)
+				}
+				if (idempotencyKey !== undefined) {
+					headers.set(IDEMPOTENCY_KEY_HEADER, idempotencyKey)
 				}
 				for (const secret of pass.secrets) {
 					call.sent.add(secret)

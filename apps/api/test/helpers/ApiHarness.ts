@@ -445,6 +445,7 @@ export const makePiDurableTestLayer = (
 		savedTools.set(sessionId, state)
 		const declared = () => (state.tools === undefined ? [] : decodeAgentTools(state.tools))
 		const mcp = makeSessionMcp({
+			session: "ses_test",
 			kv: { get: (key) => state.kv.get(key), put: (key, value) => state.kv.set(key, value) },
 			vaults: { list: unexpectedVault, call: unexpectedVault, api: unexpectedVault },
 			admittedTurn: () => state.turn,

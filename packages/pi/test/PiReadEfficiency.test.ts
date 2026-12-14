@@ -1689,6 +1689,7 @@ describe("makeMcpCaller disposal and PiSession reopen/erase hygiene", () => {
 		// makeSessionMcp must also expose dispose() to tear down its lazy local caller.
 		const kvStore = new Map<string, string>()
 		const sessionMcp = makeSessionMcp({
+			session: "ses_read",
 			kv: {
 				get: (key) => kvStore.get(key),
 				put: (key, value) => {

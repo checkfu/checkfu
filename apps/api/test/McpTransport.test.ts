@@ -229,6 +229,33 @@ describe("A vault speaking MCP", () => {
 		expect(server.tokens.at(-1)).toBe(ROTATED)
 	})
 
+	it("sends a tool call's idempotency key as a header and in the call's _meta", async () => {
+		const server = await scripted()
+		const sent: Array<{ readonly key: string | null; readonly body: string }> = []
+		const recording = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(input, init)
+			sent.push({ key: request.headers.get("idempotency-key"), body: await request.clone().text() })
+			return fetch(request)
+		}) as typeof fetch
+		const vault = makeVaultMcp(
+			custodyOf({ cred_1: { target: server.url, token: TOKEN } }),
+			recording,
+			undefined,
+			true,
+		)
+		const answer = await within(
+			vault.call("cred_1", "s", server.url, echo, { text: "hi" }, callId(), undefined, "key-1"),
+		)
+		expect(asCall(answer).ok).toBe(true)
+		const calls = sent.filter(({ body }) => body.includes('"tools/call"'))
+		expect(calls).toHaveLength(1)
+		expect(calls[0]?.key).toBe("key-1")
+		expect(JSON.parse(calls[0]?.body ?? "{}").params._meta["checkfu/idempotency_key"]).toBe("key-1")
+		expect(
+			sent.filter(({ body }) => !body.includes('"tools/call"')).every(({ key }) => key === null),
+		).toBe(true)
+	})
+
 	it("removes every spelling of the token from a result, its structured content, its keys and an error", async () => {
 		for (const stream of [undefined, "held"] as const) {
 			const server = await scripted(stream === undefined ? {} : { stream })
@@ -569,6 +596,7 @@ describe("A session's MCP servers", () => {
 		const vaultsAsked: Array<string> = []
 		let toolsets: ReadonlyArray<ReturnType<typeof allowMcp>> = [allowMcp("docs")]
 		const mcp = makeSessionMcp({
+			session: "ses_test",
 			kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
 			vaults: vaultsOver(
 				(vaultId) => {
@@ -899,6 +927,7 @@ describe("A session's MCP servers", () => {
 			},
 		}
 		const mcp = makeSessionMcp({
+			session: "ses_test",
 			kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
 			vaults,
 			admittedTurn: () => state.turn,
