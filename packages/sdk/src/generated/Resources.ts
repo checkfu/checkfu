@@ -7381,7 +7381,7 @@ export class EffectModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results. */
+	/** List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"models", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -7407,6 +7407,9 @@ export class EffectModelsResource {
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["search"] === undefined ? {} : { search: params["search"] }),
+							...(params?.["include_unusable"] === undefined
+								? {}
+								: { include_unusable: params["include_unusable"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),
@@ -7416,7 +7419,7 @@ export class EffectModelsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results. */
+	/** Auto-paginate pages for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -7431,7 +7434,7 @@ export class EffectModelsResource {
 		})
 	}
 
-	/** Auto-paginate items for List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results. */
+	/** Auto-paginate items for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -7446,7 +7449,7 @@ export class EffectModelsResource {
 		})
 	}
 
-	/** Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential. */
+	/** Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID. */
 	retrieve(
 		modelId: PathParam<"models", "get", "model_id">,
 		options: WithResponseRequestOptions<never>,

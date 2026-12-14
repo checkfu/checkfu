@@ -236,7 +236,7 @@ export const memoryStoresMemoriesRetrieve =
 export const memoryStoresMemoriesUpdate =
 	"memoryStores.memories.update POST /v1/memory_stores/{memory_store_id}/memories/{memory_id} 24" as SdkFetchRoute<"memoryStores.memories.update">
 export const modelsList =
-	"models.list GET /v1/models 0 harness page limit search" as SdkFetchRoute<"models.list">
+	"models.list GET /v1/models 0 harness page limit search include_unusable" as SdkFetchRoute<"models.list">
 export const modelsRetrieve =
 	"models.retrieve GET /v1/models/{model_id} 0" as SdkFetchRoute<"models.retrieve">
 export const oauthClientsCreate =

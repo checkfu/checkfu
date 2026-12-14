@@ -5074,6 +5074,12 @@
 					},
 					{
 						"in": "query",
+						"name": "include_unusable",
+						"required": false,
+						"schemaHash": "0f7f8954a95005c4bfbc53d1c9d649bd453eae9160976187f4ea881dd479f13a"
+					},
+					{
+						"in": "query",
 						"name": "limit",
 						"required": false,
 						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
@@ -5096,7 +5102,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "a7dca1c145156981885718029a7c1939f95f160ca85d5675cefff86ba0f5f47c"
+						"schemaHash": "b8f8c7fa1f6ac482f9c09e11894d03f88220f2943e84470c982e9a4d455b8803"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -5145,9 +5151,18 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["id", "type"],
+						"fields": [
+							"context_window",
+							"id",
+							"max_output_tokens",
+							"pricing",
+							"provider",
+							"type",
+							"unusable_reason",
+							"usable"
+						],
 						"requiredFields": ["id", "type"],
-						"schemaHash": "47247928abc8ca7b0e2481b2994fd99bec2984df947b9a925e96793ad1ee5d89"
+						"schemaHash": "51dad2e193248d1d08ec2289b79cc8f19c4a95122f9db25ee6415dc703274f29"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -24000,6 +24015,12 @@
 			"flags": [
 				{
 					"name": "harness",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "include-unusable",
 					"aliases": [],
 					"required": false,
 					"type": "choice"

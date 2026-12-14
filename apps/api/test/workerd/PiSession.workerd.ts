@@ -1408,9 +1408,15 @@ describe("PiSession real Durable Object under workerd", () => {
 			expect(harness).not.toContain("CHECKFU_API_KEY")
 
 			const model = `${TEST_CUSTOM_PROVIDER_ID}/custom-model-v1`
-			expect(await apiJson(`/v1/models/${encodeURIComponent(model)}`)).toEqual({
+			expect(await apiJson(`/v1/models/${encodeURIComponent(model)}`)).toMatchObject({
 				status: 200,
-				body: { type: "model", id: model },
+				body: {
+					type: "model",
+					id: model,
+					provider: TEST_CUSTOM_PROVIDER_ID,
+					usable: true,
+					unusable_reason: null,
+				},
 			})
 		},
 	)
