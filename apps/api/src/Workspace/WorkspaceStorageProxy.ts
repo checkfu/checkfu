@@ -1,7 +1,13 @@
 import * as Config from "effect/Config"
 import * as Mac from "effect/crypto/Mac"
 import * as Schema from "effect/Schema"
-import { MAX_BLOB_BYTES, MAX_CACHED_BLOB_BYTES, commitOutcome } from "../Repo/RepoStore.ts"
+import * as Stream from "effect/Stream"
+import {
+	MAX_BLOB_BYTES,
+	MAX_CACHED_BLOB_BYTES,
+	commitOutcome,
+	readTreeOf,
+} from "../Repo/RepoStore.ts"
 import type {
 	CommitOutcome,
 	CommitRecord,
@@ -102,7 +108,8 @@ interface WorkspaceStorageProxyLimits {
 export interface WorkspaceStorageRepoPort {
 	readonly getRef: (refName: string) => Promise<RefRecord | null>
 	readonly getCommit: (commitId: string) => Promise<CommitRecord | null>
-	readonly getTree: (treeId: string) => Promise<ReadonlyArray<TreeEntry> | null>
+	/** The entries of a tree as one JSON array. */
+	readonly readTree: (treeId: string) => Stream.Stream<Uint8Array>
 	readonly entriesOfRef: (refName: string) => Promise<ReadonlyArray<TreeEntry>>
 	readonly hasBlobs: (shas: ReadonlyArray<string>) => Promise<ReadonlyArray<string>>
 	/** A blob of the tree at the ref's head, or null when that tree does not hold it. */
@@ -265,7 +272,7 @@ export const makeRepoStoragePortFromStore = (
 ): WorkspaceStorageRepoPort => ({
 	getRef: (refName) => Promise.resolve(repo.getRef(refName)),
 	getCommit: (commitId) => Promise.resolve(repo.getCommit(commitId)),
-	getTree: (treeId) => Promise.resolve(repo.getTree(treeId)),
+	readTree: (treeId) => readTreeOf(repo, treeId),
 	entriesOfRef: (refName) => Promise.resolve(repo.entriesOfRef(refName)),
 	hasBlobs: (shas) => Promise.resolve(repo.hasBlobs(shas)),
 	openBlob: async (refName, sha256) => {
@@ -423,12 +430,18 @@ export const makeWorkspaceStorageProxy = (options: {
 			if (commit === null) {
 				return jsonResponse({ error: `commit ${currentRef.commitId} not found` }, 404)
 			}
-			const entries = (await repo.getTree(commit.treeId)) ?? []
-			return jsonResponse({
+			const head = JSON.stringify({
 				ref: scope.refName,
 				commit_id: commit.commitId,
 				tree_id: commit.treeId,
-				entries,
+			})
+			const manifest = Stream.make(utf8Encoder.encode(`${head.slice(0, -1)},"entries":`)).pipe(
+				Stream.concat(repo.readTree(commit.treeId)),
+				Stream.concat(Stream.make(utf8Encoder.encode("}"))),
+			)
+			return new Response(Stream.toReadableStream()(manifest), {
+				status: 200,
+				headers: { "content-type": "application/json", "cache-control": "no-store" },
 			})
 		}
 

@@ -2,12 +2,13 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
+import type * as Stream from "effect/Stream"
 import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
-import { commitOutcome, makeRepoStore } from "./RepoStore.ts"
+import { commitOutcome, makeRepoStore, readTreeOf } from "./RepoStore.ts"
 import type {
 	ApplyFileChangesInput,
 	CommitOutcome,
@@ -58,6 +59,8 @@ export type RepoLineageShape = {
 	readonly hasBlobs: (shas: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
 	readonly createTree: (entries: ReadonlyArray<TreeEntry>) => Effect.Effect<string>
 	readonly getTree: (treeId: string) => Effect.Effect<ReadonlyArray<TreeEntry> | null>
+	/** The entries of a tree as one JSON array, read a chunk at a time. */
+	readonly readTree: (treeId: string) => Stream.Stream<Uint8Array>
 	readonly getCommit: (commitId: string) => Effect.Effect<CommitRecord | null>
 	readonly getRef: (refName: string) => Effect.Effect<RefRecord | null>
 	readonly listRefs: () => Effect.Effect<ReadonlyArray<RefRecord>>
@@ -265,6 +268,7 @@ export const makeRepoLineageController = (options: {
 		hasBlobs: (shas) => Effect.sync(() => store().hasBlobs(shas)),
 		createTree: (entries) => Effect.promise(() => store().createTree(entries)),
 		getTree: (treeId) => Effect.sync(() => store().getTree(treeId)),
+		readTree: (treeId) => readTreeOf(store(), treeId),
 		getCommit: (commitId) => Effect.sync(() => store().getCommit(commitId)),
 		getRef: (refName) => Effect.sync(() => store().getRef(refName)),
 		listRefs: () => Effect.sync(() => store().listRefs()),

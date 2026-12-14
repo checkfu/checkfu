@@ -838,7 +838,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					return {
 						getRef: (refName) => runObject(stub.getRef(refName)),
 						getCommit: (commitId) => runObject(stub.getCommit(commitId)),
-						getTree: (treeId) => runObject(stub.getTree(treeId)),
+						readTree: (treeId) =>
+							stub
+								.readTree(treeId)
+								.pipe(Stream.provideService(RuntimeContext, runtime), Stream.orDie),
 						entriesOfRef: (refName) => runObject(stub.entriesOfRef(refName)),
 						hasBlobs: (shas) => runObject(stub.hasBlobs(shas)),
 						openBlob: async (refName, sha256) => {

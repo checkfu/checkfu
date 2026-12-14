@@ -1,6 +1,6 @@
 import * as Data from "effect/Data"
 import * as Predicate from "effect/Predicate"
-import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
 import type { SqlOutboxDrainResult } from "../Sqlite/Outbox.ts"
@@ -15,6 +15,15 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { REPO_MIGRATIONS } from "./RepoMigrations.ts"
+import {
+	chunkIndexOf,
+	comparePaths,
+	cutChunks,
+	parseChunk,
+	parseRoot,
+	rootJson,
+} from "./TreeChunks.ts"
+import type { ChunkRef, CutChunk } from "./TreeChunks.ts"
 
 /** Maximum size (256 KiB) for caching a blob inline in `RepoLineageDO` SQLite. */
 export const MAX_CACHED_BLOB_BYTES = 256 * 1024
@@ -34,30 +43,33 @@ export const DEFAULT_GREP_MAX_SCAN_BYTES = 4 * 1024 * 1024
 export const DEFAULT_GREP_MAX_MATCHES = 200
 
 /**
- * Maximum UTF-8 size of a tree's serialized entries. A tree is one SQLite row, and a Durable
- * Object row holds at most 2 MB; the margin covers the row's other columns.
+ * Maximum UTF-8 size of a tree's root, the list of its chunks. A root is one SQLite row, and a
+ * Durable Object row holds at most 2 MB; the margin covers the row's other columns.
  */
-export const MAX_TREE_ENTRIES_BYTES = 2_000_000 - 1024
+export const MAX_TREE_ROOT_BYTES = 2_000_000 - 1024
+/** Longest path a tree holds, in UTF-16 code units. */
+export const MAX_TREE_PATH_LENGTH = 4096
 
 const MISSING_BLOBS_LISTED = 3
-const TREE_PREIMAGE_PREFIX_BYTES = "tree\0".length
+const textEncoder = new TextEncoder()
 const SHA256_RE = /^[0-9a-f]{64}$/
 // Durable Object SQLite enforces a 100-variable bound parameter limit per statement.
 const SQL_IN_CHUNK_SIZE = 90
 const SQL_UNION_IN_CHUNK_SIZE = 48
 
-/** Thrown by `createTree` when the serialized entries exceed `MAX_TREE_ENTRIES_BYTES`. */
+/** Thrown when a tree has so many chunks that its root is over its limit. */
 export class RepoTreeTooLarge extends Error {
 	override readonly name = "RepoTreeTooLarge"
 	readonly entryCount: number
-	readonly entriesBytes: number
-	readonly limitBytes = MAX_TREE_ENTRIES_BYTES
-	constructor(entryCount: number, entriesBytes: number) {
+	readonly rootBytes: number
+	readonly limitBytes: number
+	constructor(entryCount: number, rootBytes: number, limitBytes: number) {
 		super(
-			`Tree too large: ${entryCount} entries serialize to ${entriesBytes} bytes, over the ${MAX_TREE_ENTRIES_BYTES}-byte limit of one tree`,
+			`Tree too large: ${entryCount} entries need a ${rootBytes}-byte root, over the ${limitBytes}-byte limit`,
 		)
 		this.entryCount = entryCount
-		this.entriesBytes = entriesBytes
+		this.rootBytes = rootBytes
+		this.limitBytes = limitBytes
 	}
 }
 
@@ -307,7 +319,7 @@ export const runBoundedConcurrency = async <T, R>(
 
 const normalizeTreePath = (raw: string): string => {
 	const trimmed = raw.replace(/^\/+/, "").replace(/\/+$/, "")
-	if (trimmed.length === 0 || trimmed.includes("\0")) {
+	if (trimmed.length === 0 || trimmed.length > MAX_TREE_PATH_LENGTH || trimmed.includes("\0")) {
 		throw new Error(`Invalid repository path: ${JSON.stringify(raw)}`)
 	}
 	const parts = trimmed.split("/")
@@ -342,17 +354,6 @@ const decodeRef = (row: SqlRow): RefRecord => ({
 	updatedAt: rowNumber(row, "updated_at"),
 })
 
-const TreeEntrySchema = Schema.Struct({
-	path: Schema.String,
-	sha256: Schema.String,
-	mode: Schema.Int,
-	size: Schema.Finite,
-})
-
-const parseTreeEntries: (raw: string) => ReadonlyArray<TreeEntry> = Schema.decodeUnknownSync(
-	Schema.fromJsonString(Schema.Array(TreeEntrySchema)),
-)
-
 const verifyCommitPreconditions = (
 	input: {
 		readonly refName: string
@@ -379,17 +380,26 @@ const verifyCommitPreconditions = (
 	return head
 }
 
+const hashChunk = async (cut: CutChunk): Promise<ChunkRef & { readonly json: string }> => ({
+	id: await sha256BytesHex(textEncoder.encode(`chunk\0${cut.json}`)),
+	first: cut.first,
+	count: cut.count,
+	json: cut.json,
+})
+
 /** Constructs the SQLite + R2 repository store backing a single `RepoLineageDO`. */
 export const makeRepoStore = (
 	sql: DoSql,
 	r2: RepoR2Port,
 	options?: {
 		readonly maxSqliteCacheBytes?: number
+		readonly maxTreeRootBytes?: number
 		readonly now?: () => number
 	},
 ) => {
 	const now = options?.now ?? Date.now
 	const maxCacheBytes = options?.maxSqliteCacheBytes ?? DEFAULT_MAX_SQLITE_CACHE_BYTES
+	const maxTreeRootBytes = options?.maxTreeRootBytes ?? MAX_TREE_ROOT_BYTES
 	const migrationReport = applyMigrations(sql, REPO_MIGRATIONS, now())
 
 	// In-DO async RW lock: mutators share access with zero overhead when GC is idle,
@@ -773,6 +783,41 @@ export const makeRepoStore = (
 		withSharedLock(() => flushR2OutboxUnlocked(nowMs))
 
 	// --- Trees, Commits & Single-Writer CAS Ref Leases ---
+	// A tree is a root row listing its chunks, each a row of entries in path order. Chunks are
+	// stored under the hash of their entries, so trees that share entries share their chunks.
+	const putTree = async (
+		chunks: ReadonlyArray<ChunkRef>,
+		fresh: ReadonlyArray<ChunkRef & { readonly json: string }>,
+	): Promise<string> => {
+		const root = rootJson(chunks)
+		const rootBytes = textEncoder.encode(root).byteLength
+		const fileCount = chunks.reduce((sum, chunk) => sum + chunk.count, 0)
+		if (rootBytes > maxTreeRootBytes) {
+			throw new RepoTreeTooLarge(fileCount, rootBytes, maxTreeRootBytes)
+		}
+		const treeId = await sha256BytesHex(textEncoder.encode(`tree\0${root}`))
+		const ts = now()
+		sql.transaction(() => {
+			for (const chunk of fresh) {
+				sql.exec(
+					"INSERT INTO tree_chunks (chunk_id, entries_json, entry_count, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(chunk_id) DO NOTHING",
+					chunk.id,
+					chunk.json,
+					chunk.count,
+					ts,
+				)
+			}
+			sql.exec(
+				"INSERT INTO trees (tree_id, chunks_json, file_count, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(tree_id) DO NOTHING",
+				treeId,
+				root,
+				fileCount,
+				ts,
+			)
+		})
+		return treeId
+	}
+
 	const createTreeUnlocked = async (entries: ReadonlyArray<TreeEntry>): Promise<string> => {
 		const normalized = entries
 			.map((entry) => {
@@ -784,29 +829,17 @@ export const makeRepoStore = (
 					mode: entry.mode,
 				}
 			})
-			.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+			.toSorted((a, b) => comparePaths(a.path, b.path))
 		for (let i = 1; i < normalized.length; i += 1) {
 			if (normalized[i]?.path === normalized[i - 1]?.path) {
 				throw new Error(`Duplicate path in tree: ${normalized[i]?.path}`)
 			}
 		}
-		const entriesJson = JSON.stringify(normalized)
-		const preimage = new TextEncoder().encode(`tree\0${entriesJson}`)
-		const entriesBytes = preimage.byteLength - TREE_PREIMAGE_PREFIX_BYTES
-		if (entriesBytes > MAX_TREE_ENTRIES_BYTES) {
-			throw new RepoTreeTooLarge(normalized.length, entriesBytes)
+		const fresh: Array<ChunkRef & { readonly json: string }> = []
+		for (const cut of cutChunks(normalized)) {
+			fresh.push(await hashChunk(cut))
 		}
-		const treeId = await sha256BytesHex(preimage)
-		const totalBytes = normalized.reduce((sum, entry) => sum + entry.size, 0)
-		sql.exec(
-			"INSERT INTO trees (tree_id, entries_json, file_count, total_bytes, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(tree_id) DO NOTHING",
-			treeId,
-			entriesJson,
-			normalized.length,
-			totalBytes,
-			now(),
-		)
-		return treeId
+		return putTree(fresh, fresh)
 	}
 
 	const createTree = (entries: ReadonlyArray<TreeEntry>): Promise<string> =>
@@ -815,9 +848,44 @@ export const makeRepoStore = (
 	const treeExists = (treeId: string): boolean =>
 		sqlOne(sql, "SELECT 1 AS present FROM trees WHERE tree_id = ?", treeId) !== undefined
 
-	const getTree = (treeId: string): ReadonlyArray<TreeEntry> | null => {
-		const row = sqlOne(sql, "SELECT entries_json FROM trees WHERE tree_id = ?", treeId)
-		return row === undefined ? null : parseTreeEntries(rowString(row, "entries_json"))
+	const treeChunks = (treeId: string): ReadonlyArray<ChunkRef> | null => {
+		const row = sqlOne(sql, "SELECT chunks_json FROM trees WHERE tree_id = ?", treeId)
+		return row === undefined ? null : parseRoot(rowString(row, "chunks_json"))
+	}
+
+	const chunkJson = (chunkId: string): string => {
+		const row = sqlOne(sql, "SELECT entries_json FROM tree_chunks WHERE chunk_id = ?", chunkId)
+		if (row === undefined) {
+			throw new Error(`Tree chunk ${chunkId} is missing`)
+		}
+		return rowString(row, "entries_json")
+	}
+
+	const getTree = (treeId: string): ReadonlyArray<TreeEntry> | null =>
+		treeChunks(treeId)?.flatMap((chunk) => parseChunk(chunkJson(chunk.id))) ?? null
+
+	/** The entries of a tree as one JSON array, a chunk at a time, or null for an unknown tree. */
+	const treeJson = (treeId: string): Iterable<string> | null => {
+		const chunks = treeChunks(treeId)
+		if (chunks === null) {
+			return null
+		}
+		return (function* () {
+			yield "["
+			for (const [index, chunk] of chunks.entries()) {
+				const json = chunkJson(chunk.id)
+				yield `${index === 0 ? "" : ","}${json.slice(1, -1)}`
+			}
+			yield "]"
+		})()
+	}
+
+	const entryOfTree = (treeId: string, path: string): TreeEntry | undefined => {
+		const chunks = treeChunks(treeId) ?? []
+		const chunk = chunks[chunkIndexOf(chunks, path)]
+		return chunk === undefined
+			? undefined
+			: parseChunk(chunkJson(chunk.id)).find((entry) => entry.path === path)
 	}
 
 	// A blob can be restored when its bytes are in SQLite or its upload to R2 has completed.
@@ -1124,7 +1192,9 @@ export const makeRepoStore = (
 		rawPath: string,
 	): Promise<{ readonly entry: TreeEntry; readonly bytes: Uint8Array } | null> => {
 		const path = normalizeTreePath(rawPath)
-		const entry = entriesOfRef(refName).find((item) => item.path === path)
+		const ref = getRef(refName)
+		const commit = ref === null || ref.commitId === "" ? null : getCommit(ref.commitId)
+		const entry = commit === null ? undefined : entryOfTree(commit.treeId, path)
 		if (entry === undefined) {
 			return null
 		}
@@ -1331,6 +1401,7 @@ export const makeRepoStore = (
 		const refs = listRefs()
 		const liveCommits = new Set<string>()
 		const liveTrees = new Set<string>()
+		const liveChunks = new Set<string>()
 		const liveBlobs = new Set<string>()
 
 		for (const ref of refs) {
@@ -1343,9 +1414,13 @@ export const makeRepoStore = (
 				liveCommits.add(commit.commitId)
 				if (!liveTrees.has(commit.treeId)) {
 					liveTrees.add(commit.treeId)
-					const entries = getTree(commit.treeId) ?? []
-					for (const entry of entries) {
-						liveBlobs.add(entry.sha256)
+					for (const chunk of treeChunks(commit.treeId) ?? []) {
+						if (!liveChunks.has(chunk.id)) {
+							liveChunks.add(chunk.id)
+							for (const entry of parseChunk(chunkJson(chunk.id))) {
+								liveBlobs.add(entry.sha256)
+							}
+						}
 					}
 				}
 				cursor = commit.parentId
@@ -1358,6 +1433,9 @@ export const makeRepoStore = (
 		const deadTrees = sqlAll(sql, "SELECT tree_id FROM trees")
 			.map((row) => rowString(row, "tree_id"))
 			.filter((id) => !liveTrees.has(id))
+		const deadChunks = sqlAll(sql, "SELECT chunk_id FROM tree_chunks")
+			.map((row) => rowString(row, "chunk_id"))
+			.filter((id) => !liveChunks.has(id))
 		const deadCommits = sqlAll(sql, "SELECT commit_id FROM commits")
 			.map((row) => rowString(row, "commit_id"))
 			.filter((id) => !liveCommits.has(id))
@@ -1386,6 +1464,9 @@ export const makeRepoStore = (
 				}
 				for (const id of deadTrees) {
 					sql.exec("DELETE FROM trees WHERE tree_id = ?", id)
+				}
+				for (const id of deadChunks) {
+					sql.exec("DELETE FROM tree_chunks WHERE chunk_id = ?", id)
 				}
 				for (const id of deadCommits) {
 					sql.exec("DELETE FROM commits WHERE commit_id = ?", id)
@@ -1433,6 +1514,7 @@ export const makeRepoStore = (
 		flushR2Outbox,
 		createTree,
 		getTree,
+		treeJson,
 		getCommit,
 		getRef,
 		listRefs,
@@ -1456,3 +1538,12 @@ export const makeRepoStore = (
 
 /** Instance type of a `RepoLineageDO` repository store. */
 export type RepoStore = ReturnType<typeof makeRepoStore>
+
+/** The entries of a tree in `store` as one JSON array, read a chunk at a time. */
+export const readTreeOf = (store: RepoStore, treeId: string): Stream.Stream<Uint8Array> =>
+	Stream.suspend(() => {
+		const pieces = store.treeJson(treeId)
+		return pieces === null
+			? Stream.die(new Error(`Unknown tree ${treeId}`))
+			: Stream.encodeText(Stream.fromIterable(pieces))
+	})

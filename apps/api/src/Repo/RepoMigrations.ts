@@ -19,4 +19,16 @@ export const REPO_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			...ALARM_JOBS_STATEMENTS,
 		],
 	},
+	{
+		version: 2,
+		name: "store_trees_in_chunks",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS tree_chunks (chunk_id TEXT PRIMARY KEY, entries_json TEXT NOT NULL, entry_count INTEGER NOT NULL, created_at INTEGER NOT NULL)",
+			"INSERT INTO tree_chunks (chunk_id, entries_json, entry_count, created_at) SELECT tree_id, entries_json, file_count, created_at FROM trees WHERE file_count > 0",
+			"ALTER TABLE trees ADD COLUMN chunks_json TEXT NOT NULL DEFAULT '[]'",
+			"UPDATE trees SET chunks_json = json_array(json_object('id', tree_id, 'first', json_extract(entries_json, '$[0].path'), 'count', file_count)) WHERE file_count > 0",
+			"ALTER TABLE trees DROP COLUMN entries_json",
+			"ALTER TABLE trees DROP COLUMN total_bytes",
+		],
+	},
 ]
