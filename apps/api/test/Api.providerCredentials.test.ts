@@ -297,7 +297,18 @@ describe("Provider credentials", () => {
 					expect((yield* listed()).body).toMatchObject({ data: [] })
 					expect((yield* call("POST", describedPath, { key: KEY })).status).toBe(200)
 					expect((yield* listed()).body).toEqual({
-						data: [{ type: "model", id: "acme/large" }],
+						data: [
+							{
+								type: "model",
+								id: "acme/large",
+								provider: "acme",
+								usable: true,
+								unusable_reason: null,
+								context_window: null,
+								max_output_tokens: null,
+								pricing: { type: "unknown", reason: "custom_provider" },
+							},
+						],
 						next_page: null,
 					})
 				}),
