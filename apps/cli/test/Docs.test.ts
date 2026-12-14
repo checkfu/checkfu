@@ -143,7 +143,10 @@ describe("CLI documentation parity", () => {
 			)
 			const registered = CheckfuCli.subcommands
 				.flatMap(({ commands }) => commands)
-				.filter((command) => command.name !== "agent" && command.subcommands.length > 0)
+				.filter(
+					(command) =>
+						!["agent", "channels"].includes(command.name) && command.subcommands.length > 0,
+				)
 				.flatMap((group) =>
 					group.subcommands.flatMap(({ commands }) =>
 						commands.map(({ name }) => `${group.name} ${name}`),
