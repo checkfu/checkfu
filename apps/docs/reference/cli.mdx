@@ -50,6 +50,8 @@ Writes that accept one take `--idempotency-key`. `sessions:events send`, `automa
 
 ## Sessions
 
+`checkfu run "<prompt>"` sends the prompt to a new Session, or to `--session ID`, waits up to `--timeout` seconds (default 60) for the turn to end, and prints the reply. Without `--agent` it uses an Agent named `default`, creating it if needed. When the turn stops to wait for a tool answer or confirmation, it prints the run and exits with code `3`.
+
 `sessions connect` streams a Session and sends each line you type as a `user.message`. Pass `--after SEQ` to replay from a sequence number.
 
 | Input                                     | Effect                 |
