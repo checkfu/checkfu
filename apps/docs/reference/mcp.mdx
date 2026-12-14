@@ -50,6 +50,32 @@ console.log(agents.structuredContent)
 
 A missing or wrong key returns `401`. If the API cannot verify the key, the server returns `503`.
 
+## Code Mode tools
+
+Three tools reach the whole API without loading a tool per endpoint. Start with `search`, then call the paths it returns.
+
+| Tool            | Arguments                                                                                                            | Does                                                                                                                                                               |
+| :-------------- | :------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search`        | `query`, `method`, `path_prefix`, `limit` (1 to 25, default 10)                                                      | Lists matching endpoints with their method, path, description and whether they only read. A match contains every word of `query`. Returns `total` and `endpoints`. |
+| `execute_read`  | `calls`: 1 to 20 of `{ method, path, query }`                                                                        | Runs `GET` and `HEAD` requests only, so a client can approve it without asking. Any other method is refused.                                                       |
+| `execute_write` | `endpoints`: 1 to 20 of `{ method, path }`, and `calls`: 1 to 20 of `{ method, path, query, body, idempotency_key }` | Runs any request whose method and path appear in `endpoints`. A client shows `endpoints` for approval, and a call not in it is refused before anything runs.       |
+
+Paths start with `/v1/` and are the concrete paths, such as `/v1/sessions/sesn_123/runs`. Calls run in order, and each result holds `method`, `path`, `status` and `body`. Results over 200,000 characters fail as described under [Tools](#tools).
+
+```json
+{
+	"endpoints": [{ "method": "POST", "path": "/v1/sessions/sesn_123/runs" }],
+	"calls": [
+		{
+			"method": "POST",
+			"path": "/v1/sessions/sesn_123/runs",
+			"body": { "prompt": "Summarize the open ticket.", "wait": true },
+			"idempotency_key": "summarize-ticket-1"
+		}
+	]
+}
+```
+
 ## Tools
 
 Each tool wraps one HTTP operation and is named `<resource>_<operation>`, such as `agents_createAgent` for `POST /v1/agents`. Call `tools/list` for the full set.

@@ -314,10 +314,6 @@
 			"destination": "/guides/add-an-agent-to-your-app"
 		},
 		{
-			"source": "/guides/coming-from-claude-managed-agents",
-			"destination": "/quickstart"
-		},
-		{
 			"source": "/guides/connect-a-providers-account",
 			"destination": "/concepts/vaults"
 		},
