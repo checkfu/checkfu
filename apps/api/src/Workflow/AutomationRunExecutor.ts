@@ -384,7 +384,13 @@ export const StoredRunPositionSchema = Schema.Struct({
 	session_cursors: Schema.optionalKey(
 		Schema.Record(Schema.String, AutomationSessionPositionSchema),
 	),
-	in_flight: Schema.optionalKey(Schema.Struct({ node: Schema.String, visit: Schema.Finite })),
+	in_flight: Schema.optionalKey(
+		Schema.Struct({
+			node: Schema.String,
+			visit: Schema.Finite,
+			since: Schema.optionalKey(Schema.Finite),
+		}),
+	),
 })
 
 const StoredRunProgressSchema = Schema.Struct({
@@ -573,8 +579,11 @@ export interface StoredRunPosition {
 		readonly since?: number
 	} | null
 	readonly session_cursors?: Readonly<Record<string, AutomationSessionPosition>>
-	/** The node whose action was last sent; a run re-driven after a Worker crash resumes here. */
-	readonly in_flight?: { readonly node: string; readonly visit: number }
+	/**
+	 * The node whose action was last sent; a run re-driven after a Worker crash resumes here.
+	 * `since` is when the node was first marked, which is when its step began.
+	 */
+	readonly in_flight?: { readonly node: string; readonly visit: number; readonly since?: number }
 }
 
 export interface StoredRunProgress {
@@ -1970,7 +1979,18 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					return Effect.void
 				}
 				recordedInFlight = step
-				return patchPosition((cur) => ({ ...cur, in_flight: step }))
+				return Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+					patchPosition((cur) => ({
+						...cur,
+						// a drive that takes the node up again keeps when it was first marked
+						in_flight:
+							cur.in_flight?.node === step.node &&
+							cur.in_flight.visit === step.visit &&
+							cur.in_flight.since !== undefined
+								? cur.in_flight
+								: { ...step, since: nowMs },
+					})),
+				)
 			})
 			const dispatchOnce = <A, E>(
 				marker: string,
@@ -2135,18 +2155,6 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 					...(stepPositionOffset === 0 ? {} : { stepPositionOffset }),
 					resumeStepStartedAt: (id, visit) => {
 						currentStep = { node: id, visit }
-						// a drive that takes up an agent step its last drive sent: the step began when its
-						// turn was sent, not when this drive came back to ask after it
-						const sent = existingPos.active_session
-						if (
-							sent !== undefined &&
-							sent !== null &&
-							sent.node === id &&
-							sent.visit === visit &&
-							sent.since !== undefined
-						) {
-							return sent.since
-						}
 						if (
 							!consumedResumedWait &&
 							params.resumedWait !== undefined &&
@@ -2178,6 +2186,24 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 							params.resumedParallel.visit === visit
 						) {
 							return params.resumedParallel.startedAt
+						}
+						// a drive that takes up a step an earlier drive began and did not record, as after
+						// a drive cut mid-step: the step began when its node was first marked
+						const begun = existingPos.in_flight
+						if (begun?.node === id && begun.visit === visit && begun.since !== undefined) {
+							return begun.since
+						}
+						// a node marked before marks kept their time has none: an agent step then began
+						// when its turn was sent, not when this drive came back to ask after it
+						const sent = existingPos.active_session
+						if (
+							sent !== undefined &&
+							sent !== null &&
+							sent.node === id &&
+							sent.visit === visit &&
+							sent.since !== undefined
+						) {
+							return sent.since
 						}
 						return undefined
 					},

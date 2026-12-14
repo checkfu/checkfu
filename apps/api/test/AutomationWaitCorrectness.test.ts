@@ -1307,4 +1307,104 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 			cluster.close()
 		}
 	})
+
+	// A piece can be cut on either side of the stretch in which the run keeps its step's session:
+	// after the turn is sent and before the session is kept, or once the reply is read and the
+	// session let go, before the step is recorded.
+	it.each([
+		{
+			cut: "before it kept the session its turn was sent to",
+			silencesAfter: (marked: boolean, method: string) => marked && method === "getDetails",
+		},
+		{
+			cut: "after it read the reply and before it recorded the step",
+			silencesAfter: (_marked: boolean, method: string, patch: string) =>
+				method === "patchDetails" && patch.includes(String.raw`\"active_session\":null`),
+		},
+	])(
+		"records an agent step whose piece was cut $cut as long as its turn ran",
+		async ({ silencesAfter }) => {
+			let clockMs = 1_700_009_000_000
+			const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+			const automationId = AutomationId.make("auto_cut_times")
+			registerListAndPost(cluster.getAutomationStore(automationId), automationId)
+			let finishListing = () => {}
+			const { harness, turns } = listAndPostHarness(
+				new Promise<void>((resolve) => {
+					finishListing = resolve
+				}),
+			)
+			let marked = false
+			const cut = silencingClient(cluster.client, (method, args) => {
+				const patch = JSON.stringify(args[0] ?? null)
+				const silences = silencesAfter(marked, method, patch)
+				marked ||= method === "patchDetails" && patch.includes("in_flight")
+				return silences
+			})
+			cluster.setRunWrapper(cut.hold)
+
+			try {
+				await Effect.runPromise(
+					withVirtualClock(
+						Effect.gen(function* () {
+							const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, harness)
+							seedAgent(iso.tenantMem, clockMs, "agnt_pieces", "env_pieces")
+							cluster.setDriver(iso.executor)
+							try {
+								const started = yield* iso.executor.startRun({
+									automation_id: automationId,
+									workspace_id: WORKSPACE_ID,
+									trigger_type: "manual",
+								})
+								if (started.status !== "started") {
+									throw new Error("Expected run to start")
+								}
+								const runEntry = cluster.getRunEntry(started.run_id)
+								const status = () => runEntry.controller.store.getRun()?.status
+								// a ring whose piece may be cut, and then never returns
+								const ring = () => {
+									void runEntry.controller.fireAlarm(clockMs)
+									return Effect.sleep("20 millis")
+								}
+
+								// the listing turn is sent, and runs for half a minute
+								const sentAt = clockMs
+								yield* ring()
+								yield* waitUntil(() => turns.list_issues === 1, "the listing turn to start")
+								clockMs += 30_000
+								finishListing()
+								for (let piece = 0; piece < 20 && !cut.silenced(); piece += 1) {
+									yield* ring()
+								}
+								expect(cut.silenced()).toBe(true)
+								expect(status()).toBe("running")
+
+								// the platform rings the alarm whose invocation was cut again
+								cut.speak()
+								for (let piece = 0; piece < 20 && status() === "running"; piece += 1) {
+									clockMs += 2000
+									yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+									yield* Effect.sleep("10 millis")
+								}
+								expect(status()).toBe("completed")
+								expect(turns).toEqual({ list_issues: 1, post_list: 1 })
+								const listed = runEntry.controller.store
+									.listSteps()
+									.map((step) => StepTimes(step.outputJson ?? "{}"))
+									.find((step) => step.node === "list_issues")
+								expect(listed?.started_at).toBe(sentAt)
+								expect(listed?.finished_at).toBeGreaterThanOrEqual(sentAt + 30_000)
+							} finally {
+								cluster.setDriver(undefined)
+								yield* iso.close()
+							}
+						}),
+						() => clockMs,
+					),
+				)
+			} finally {
+				cluster.close()
+			}
+		},
+	)
 })
