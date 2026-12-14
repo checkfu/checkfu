@@ -864,6 +864,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "sessions:workspace",
+				name: "restore",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/workspace/restore",
+			},
+			{
+				group: "sessions:workspace",
 				name: "search",
 				httpMethod: "GET",
 				path: "/v1/sessions/{session_id}/workspace/search",

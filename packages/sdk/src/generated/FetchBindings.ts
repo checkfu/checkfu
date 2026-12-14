@@ -3256,6 +3256,25 @@ export class SessionsWorkspaceResource {
 		)
 	}
 
+	/** Put the session's saved files back to an earlier commit of its workspace. The session's machine is put to sleep first, which saves its current files, and the restore is saved as a new commit on top of them, so it can itself be undone; the response is that commit. The next run starts from the restored files. Dependency directories such as node_modules are kept as they were. A session with a run going answers 409, and a commit that is not in the session's workspace history answers 404. */
+	restore(
+		sessionId: PromiseOperationTypes["sessions.workspace.restore"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.workspace.restore"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.workspace.restore"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.workspace.restore",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/workspace/restore",
+				safety: "pre-commit-only",
+			},
+			{ path: { session_id: sessionId }, body: params },
+			options,
+		)
+	}
+
 	/** Find the lines of the session's saved text files that contain the query. One search reads a bounded number of bytes; truncated says when it stopped early, and a narrower path searches the rest. The workspace is saved after each command the session's machine runs and when a run stops, so this reads the latest save, not files a running command is still writing. A session whose machine never started has saved nothing. Dependency directories the machine keeps outside its saved files, such as node_modules, are not included. */
 	search(
 		sessionId: PromiseOperationTypes["sessions.workspace.search"]["path"]["session_id"],
@@ -6937,6 +6956,7 @@ export type JsonSessionWorkspaceFile = {
 	readonly encoding: "utf8" | "base64"
 	readonly content: string
 }
+export type JsonRestoreSessionWorkspaceBodyInput = { readonly commit_id: string }
 export type JsonSessionWorkspaceSearch = {
 	readonly type: "session_workspace_search"
 	readonly matches: ReadonlyArray<{
@@ -12162,6 +12182,17 @@ export interface PromiseOperationTypes {
 		readonly query: { readonly path: string }
 		readonly body: never
 		readonly result: JsonSessionWorkspaceFile
+	}
+	"sessions.workspace.restore": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: JsonRestoreSessionWorkspaceBodyInput
+		readonly result: {
+			readonly type: "session_workspace_commit"
+			readonly id: string
+			readonly message: string
+			readonly created_at: string
+		}
 	}
 	"sessions.workspace.search": {
 		readonly path: { readonly session_id: string }

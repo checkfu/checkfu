@@ -1228,6 +1228,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_restoreWorkspace",
+		title: "Restore a session's workspace",
+		description:
+			"Put the session's saved files back to an earlier commit of its workspace. The session's machine is put to sleep first, which saves its current files, and the restore is saved as a new commit on top of them, so it can itself be undone; the response is that commit. The next run starts from the restored files. Dependency directories such as node_modules are kept as they were. A session with a run going answers 409, and a commit that is not in the session's workspace history answers 404.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/workspace/restore",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "sessions_searchWorkspace",
 		title: "Search a session's workspace",
 		description:

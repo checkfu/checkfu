@@ -242,6 +242,9 @@ export type SessionWorkspaceListFilesParams =
 /** Parameters for `sessions.workspace.readFile`. */
 export type SessionWorkspaceReadFileParams =
 	PromiseOperationTypes["sessions.workspace.readFile"]["query"]
+/** Parameters for `sessions.workspace.restore`. */
+export type SessionWorkspaceRestoreParams =
+	PromiseOperationTypes["sessions.workspace.restore"]["body"]
 /** Parameters for `sessions.workspace.search`. */
 export type SessionWorkspaceSearchParams =
 	PromiseOperationTypes["sessions.workspace.search"]["query"]
@@ -400,6 +403,7 @@ export interface ParamsByOperation {
 	readonly "sessions.workspace.listCommits": SessionWorkspaceListCommitsParams
 	readonly "sessions.workspace.listFiles": SessionWorkspaceListFilesParams
 	readonly "sessions.workspace.readFile": SessionWorkspaceReadFileParams
+	readonly "sessions.workspace.restore": SessionWorkspaceRestoreParams
 	readonly "sessions.workspace.search": SessionWorkspaceSearchParams
 	readonly "usage.list": UsageListParams
 	readonly "usage.series": UsageSeriesParams

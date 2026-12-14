@@ -111,7 +111,9 @@ import type {
 	SessionMemoryCalls,
 } from "../../src/Workspace/SessionMemory.ts"
 import { repositoryTokenGate } from "../../src/Workspace/Repositories.ts"
+import { restoreWorkspace } from "../../src/Workspace/WorkspaceRestore.ts"
 import { pinWorkspaceEnvironment } from "../../src/Workspace/WorkspaceShapes.ts"
+import { WORKSPACE_COMMIT_STEP } from "../../src/Session/SessionStore.ts"
 import type {
 	RepositoryMount,
 	WorkspaceEnvironment,
@@ -706,6 +708,7 @@ export const makePiDurableTestLayer = (
 	const workspaceCalls: Array<string> = []
 	const workspaceEnvironments = new Map<string, WorkspaceEnvironment>()
 	const refusedWorkspaces = new Set<string>()
+	const busyWorkspaces = new Set<string>()
 	const repositoryTokens = new Map<string, string>()
 	const tokens = Effect.runSync(repositoryTokenGate((key) => repositoryTokens.has(key)))
 	const preparations: Array<WorkspacePreparation> = []
@@ -973,6 +976,35 @@ export const makePiDurableTestLayer = (
 					workspaceCalls.push(`interrupt ${sessionId} ${token.turn}`)
 				}),
 			checkpointWorkspace: () => Effect.void,
+			restoreWorkspace: (sessionId, commitId, turn) =>
+				Effect.promise(async () => {
+					const session = sessionClientMem.storeFor(sessionId)
+					const meta = session.getMeta()
+					return restoreWorkspace({
+						saves: async () => true,
+						busy: () => busyWorkspaces.has(sessionId),
+						sleep: async () => {
+							workspaceCalls.push(`sleep ${sessionId}`)
+							return true
+						},
+						restore: () =>
+							repoClient.storeFor(meta.lineageId).restoreCommit({
+								refName: meta.refName,
+								targetCommitId: commitId,
+								author: "restore",
+							}),
+						adopt: () => undefined,
+						record: async (restored) => {
+							await session.recordStep({
+								runId: "",
+								turn,
+								kind: WORKSPACE_COMMIT_STEP,
+								commitId: restored,
+								payload: {},
+							})
+						},
+					})
+				}),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
 				Effect.suspend(() => {
 					tokenDeliveries.push(token)
@@ -1306,6 +1338,7 @@ export const makePiDurableTestLayer = (
 		preparedWorkspaces,
 		workspaceCalls,
 		refusedWorkspaces,
+		busyWorkspaces,
 		repositoryTokens,
 		preparations,
 		beforeTokenStored,

@@ -1332,6 +1332,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "getWorkspaceFile">,
 		EndpointJsonBody<"sessions", "getWorkspaceFile">
 	>
+	readonly "sessions.workspace.restore": OperationShape<
+		EndpointParams<"sessions", "restoreWorkspace">,
+		EndpointQuery<"sessions", "restoreWorkspace">,
+		RequestBody<"sessions", "restoreWorkspace">,
+		EndpointSuccess<"sessions", "restoreWorkspace">,
+		EndpointJsonSuccess<"sessions", "restoreWorkspace">,
+		EndpointJsonBody<"sessions", "restoreWorkspace">
+	>
 	readonly "sessions.workspace.search": OperationShape<
 		EndpointParams<"sessions", "searchWorkspace">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "searchWorkspace">>,
@@ -9251,6 +9259,51 @@ export class EffectSessionsWorkspaceResource {
 									},
 									responseMode: "decoded-and-response",
 								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Put the session's saved files back to an earlier commit of its workspace. The session's machine is put to sleep first, which saves its current files, and the restore is saved as a new commit on top of them, so it can itself be undone; the response is that commit. The next run starts from the restored files. Dependency directories such as node_modules are kept as they were. A session with a run going answers 409, and a commit that is not in the session's workspace history answers 404. */
+	restore(
+		sessionId: PathParam<"sessions", "restoreWorkspace", "session_id">,
+		params: RequestBody<"sessions", "restoreWorkspace">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "restoreWorkspace">>, CheckfuSdkError>
+	restore(
+		sessionId: PathParam<"sessions", "restoreWorkspace", "session_id">,
+		params: RequestBody<"sessions", "restoreWorkspace">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "restoreWorkspace">, CheckfuSdkError>
+	restore(
+		sessionId: PathParam<"sessions", "restoreWorkspace", "session_id">,
+		params: RequestBody<"sessions", "restoreWorkspace">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "restoreWorkspace">
+		| WithResponse<EndpointSuccess<"sessions", "restoreWorkspace">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "restoreWorkspace", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.workspace.restore", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.workspace.restore",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.restoreWorkspace({
+									params: pathParams,
+									payload: requestPayload("sessions", "restoreWorkspace", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "restoreWorkspace" }),
 						),
 					),
 			),
