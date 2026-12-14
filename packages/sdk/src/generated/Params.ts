@@ -92,6 +92,9 @@ export type BudgetListParams = PromiseOperationTypes["budgets.list"]["query"]
 export type BudgetUpdateParams = PromiseOperationTypes["budgets.update"]["body"]
 /** Parameters for `catalogEntries.list`. */
 export type CatalogEntryListParams = PromiseOperationTypes["catalogEntries.list"]["query"]
+/** Parameters for `catalogEntries.openapiDocument.retrieve`. */
+export type CatalogEntryOpenapiDocumentRetrieveParams =
+	PromiseOperationTypes["catalogEntries.openapiDocument.retrieve"]["query"]
 /** Parameters for `custody.rewrap`. */
 export type CustodyRewrapParams = PromiseOperationTypes["custody.rewrap"]["body"]
 /** Parameters for `environments.archive`. */
@@ -318,6 +321,7 @@ export interface ParamsByOperation {
 	readonly "budgets.list": BudgetListParams
 	readonly "budgets.update": BudgetUpdateParams
 	readonly "catalogEntries.list": CatalogEntryListParams
+	readonly "catalogEntries.openapiDocument.retrieve": CatalogEntryOpenapiDocumentRetrieveParams
 	readonly "custody.rewrap": CustodyRewrapParams
 	readonly "environments.archive": EnvironmentArchiveParams
 	readonly "environments.create": EnvironmentCreateParams

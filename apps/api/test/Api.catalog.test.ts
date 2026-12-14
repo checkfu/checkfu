@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { apiSetup } from "@checkfu/integrations/api"
+import { actionDocument, apiSetup, openApi } from "@checkfu/integrations/api"
 import { catalog } from "@checkfu/integrations/catalog"
 import { indexedConnectors } from "@checkfu/integrations/index"
 import { MAX_VAULT_CREDENTIALS } from "@checkfu/domain/Vault"
@@ -274,6 +274,117 @@ describe("Catalog", () => {
 				})
 				expect((yield* read("no-such-service")).status).toBe(404)
 				expect((yield* read("nobody.example/absent")).status).toBe(404)
+			}),
+		)
+	})
+
+	it("returns an entry's API as an openapi_toolset an agent accepts: named actions, read actions, or the service's own document", async () => {
+		await world().run((call) =>
+			Effect.gen(function* () {
+				const toolset = (id: string, query = "") =>
+					call("GET", `/v1/catalog_entries/${id}/openapi_document${query}`)
+				expect(
+					(yield* call("GET", "/v1/catalog_entries/github/openapi_document", undefined, {})).status,
+				).toBe(401)
+
+				const action = yield* toolset("github", "?action=create_issue")
+				expect(action).toEqual({
+					status: 200,
+					body: {
+						type: "openapi_toolset",
+						name: "github",
+						document: actionDocument("github", {}, { action: "create_issue" }),
+					},
+				})
+				const reads = yield* toolset("stripe")
+				expect(reads.body).toEqual({
+					type: "openapi_toolset",
+					name: "stripe",
+					document: actionDocument("stripe"),
+				})
+				const whole = yield* toolset("github")
+				expect(whole).toEqual({
+					status: 200,
+					body: {
+						type: "openapi_toolset",
+						name: "github",
+						document_url: apiSetup("github")?.documentUrl,
+						base_url: "https://api.github.com/",
+						include: { operations: ["issues_list_for_repo"] },
+					},
+				})
+				const agent = yield* call("POST", "/v1/agents", {
+					name: "Catalog tools",
+					model: "gpt-4o-mini",
+					tools: [
+						{
+							...(action.body as object),
+							default_config: { permission_policy: { type: "always_allow" } },
+						},
+						reads.body,
+					],
+				})
+				expect(agent).toMatchObject({
+					status: 201,
+					body: {
+						tools: [
+							{
+								type: "openapi_toolset",
+								name: "github",
+								base_url: "https://api.github.com/",
+								operations: [{ name: "create_issue", method: "post" }],
+							},
+							{
+								type: "openapi_toolset",
+								name: "stripe",
+								operations: [{ name: "list_customers" }, { name: "get_customer" }],
+							},
+						],
+					},
+				})
+
+				const settings = (values: unknown) =>
+					`?settings=${encodeURIComponent(JSON.stringify(values))}`
+				const placed = yield* toolset("bamboohr", settings({ subdomain: "acme" }))
+				expect(placed.status).toBe(200)
+				expect(placed.body).toEqual({
+					type: "openapi_toolset",
+					name: "bamboohr",
+					document: actionDocument("bamboohr", { subdomain: "acme" }),
+				})
+				expect(JSON.stringify(placed.body)).toContain("acme")
+				const site = yield* toolset("confluence", settings({ site: "acme" }))
+				expect(site.body).toMatchObject({
+					document_url: apiSetup("confluence")?.documentUrl,
+					base_url: openApi("confluence", { site: "acme" })?.baseUrl,
+				})
+				expect((site.body as { readonly base_url: string }).base_url).toContain("acme")
+
+				const indexed = encodeURIComponent(expectedIndexed[0]?.id ?? "")
+				for (const [id, query, status, message] of [
+					["no-such-service", "", 404, "Catalog entry no-such-service not found."],
+					[indexed, "", 400, "has no API in the catalog."],
+					["github", "?action=delete_everything", 400, "GitHub has no action delete_everything."],
+					["adyen", "?action=get_test_merchant", 400, "has no OpenAPI description."],
+					["ably", "", 400, "has no OpenAPI document. Name one of its actions."],
+					["github", settings({ subdomain: "acme" }), 400, "GitHub has no setting subdomain."],
+					["bamboohr", "", 400, "Missing setting: subdomain"],
+					["bamboohr", settings({ subdomain: "acme.example" }), 400, "Invalid setting: subdomain"],
+					["confluence", settings({ site: "a/b" }), 400, "Invalid setting: site"],
+				] as const) {
+					const refused = yield* toolset(id, query)
+					expect(refused, `${id}${query}`).toMatchObject({
+						status,
+						body: { error: { message: expect.stringContaining(message) } },
+					})
+				}
+				for (const malformed of [
+					"?settings=subdomain",
+					`?settings=${encodeURIComponent('{"subdomain":1}')}`,
+					"?action=",
+				]) {
+					expect((yield* toolset("bamboohr", malformed)).status, malformed).toBe(400)
+				}
 			}),
 		)
 	})

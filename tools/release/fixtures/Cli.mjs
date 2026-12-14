@@ -95,6 +95,24 @@ const catalogEntry = await run([
 	catalogPage.data[0].id,
 ])
 assert.equal(catalogEntry.id, catalogPage.data[0].id)
+const catalogTools = await run([
+	"catalog-entries:openapi-document",
+	"retrieve",
+	"--catalog-entry-id",
+	"bamboohr",
+	"--action",
+	"get_employees_directory",
+	"--settings",
+	'{"subdomain":"acme"}',
+])
+assert.equal(catalogTools.type, "openapi_toolset")
+assert.equal(catalogTools.document.servers[0].url.includes("acme"), true)
+assert.deepEqual(
+	catalogTools,
+	await get(
+		`catalog_entries/bamboohr/openapi_document?action=get_employees_directory&settings=${encodeURIComponent('{"subdomain":"acme"}')}`,
+	),
+)
 
 const workspace = await run(["workspaces", "create", "--name", "Review queue"])
 const workspaceId = ["--workspace-id", workspace.id]

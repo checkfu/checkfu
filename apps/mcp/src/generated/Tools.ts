@@ -551,6 +551,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "catalogEntries_getOpenApiDocument",
+		title: "Retrieve a catalog entry's OpenAPI tools",
+		description:
+			"Retrieve a catalog entry's API as an openapi_toolset tool definition, ready to place in an agent's tools. Add default_config or configs to set permission policies, and bind a vault credential to its name when a session starts.",
+		method: "GET",
+		path: "/v1/catalog_entries/{catalog_entry_id}/openapi_document",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "catalogEntries_listCatalogEntries",
 		title: "List catalog entries",
 		description:

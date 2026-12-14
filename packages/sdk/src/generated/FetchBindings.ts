@@ -190,6 +190,13 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		["query", "kind", "tier", "page", "limit"],
 	],
 	["catalogEntries.retrieve", "GET", "/v1/catalog_entries/{catalog_entry_id}", 0],
+	[
+		"catalogEntries.openapiDocument.retrieve",
+		"GET",
+		"/v1/catalog_entries/{catalog_entry_id}/openapi_document",
+		0,
+		["action", "settings"],
+	],
 	["custody.rewrap", "POST", "/v1/custody/rewrap", 24],
 	["environments.archive", "POST", "/v1/environments/{environment_id}/archive", 0, ["version"]],
 	["environments.create", "POST", "/v1/environments", 26],
@@ -1841,11 +1848,43 @@ export class BudgetsResource {
 	}
 }
 
-export class CatalogEntriesResource {
+export class CatalogEntriesOpenapiDocumentResource {
 	readonly #runtime: PromiseSdkRuntime
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Retrieve a catalog entry's API as an openapi_toolset tool definition, ready to place in an agent's tools. Add default_config or configs to set permission policies, and bind a vault credential to its name when a session starts. */
+	retrieve(
+		catalogEntryId: PromiseOperationTypes["catalogEntries.openapiDocument.retrieve"]["path"]["catalog_entry_id"],
+		params?: PromiseOperationTypes["catalogEntries.openapiDocument.retrieve"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<
+		WithRequestId<PromiseOperationTypes["catalogEntries.openapiDocument.retrieve"]["result"]>
+	> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "catalogEntries.openapiDocument.retrieve",
+				method: "GET",
+				path: "/v1/catalog_entries/{catalog_entry_id}/openapi_document",
+				safety: "idempotent",
+				query: ["action", "settings"],
+			},
+			{ path: { catalog_entry_id: catalogEntryId }, query: params },
+			options,
+		)
+	}
+}
+
+export class CatalogEntriesResource {
+	readonly #runtime: PromiseSdkRuntime
+	readonly openapiDocument: CatalogEntriesOpenapiDocumentResource
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+		this.openapiDocument = new CatalogEntriesOpenapiDocumentResource(runtime)
 	}
 
 	/** List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results. */
@@ -9489,6 +9528,30 @@ export interface PromiseOperationTypes {
 				}>
 			}
 		}
+	}
+	"catalogEntries.openapiDocument.retrieve": {
+		readonly path: { readonly catalog_entry_id: string }
+		readonly query: { readonly action?: string | undefined; readonly settings?: string | undefined }
+		readonly body: never
+		readonly result:
+			| {
+					readonly type: "openapi_toolset"
+					readonly name: string
+					readonly document: { readonly [key: string]: JsonValue }
+			  }
+			| {
+					readonly type: "openapi_toolset"
+					readonly name: string
+					readonly document_url: string
+					readonly base_url?: string
+					readonly include?: {
+						readonly path_item?: { readonly path: string; readonly openapi: string }
+						readonly omit_query_parameters?: ReadonlyArray<string>
+						readonly response_schemas?: boolean
+						readonly operations?: ReadonlyArray<string>
+						readonly tags?: ReadonlyArray<string>
+					}
+			  }
 	}
 	"custody.rewrap": {
 		readonly path: never

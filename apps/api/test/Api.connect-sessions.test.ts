@@ -205,14 +205,16 @@ const page = (send: Send, path: string, form?: URLSearchParams, headers = PUBLIC
 		return { status: response.status, body, location: response.headers.get("location") }
 	})
 
-const credentials = (send: Send, vault: string) =>
+const stored = (send: Send, vault: string) =>
 	Effect.gen(function* () {
 		const response = yield* send("GET", `/v1/vaults/${vault}/credentials`)
-		const page = yield* json<{ readonly data: ReadonlyArray<{ readonly display_name: string }> }>(
-			response,
-		)
-		return page.data.map(({ display_name }) => display_name)
+		const page = yield* json<{
+			readonly data: ReadonlyArray<{ readonly id: string; readonly display_name: string }>
+		}>(response)
+		return page.data
 	})
+const credentials = (send: Send, vault: string) =>
+	Effect.map(stored(send, vault), (data) => data.map(({ display_name }) => display_name))
 
 const minted = (claims: Parameters<typeof mintConnectToken>[0]) =>
 	Effect.gen(function* () {
@@ -307,7 +309,7 @@ describe("Connect pages", () => {
 				expect(saved).toMatchObject({
 					status: 303,
 					body: "",
-					location: "https://app.example.com/done?step=2&status=connected&service=stripe",
+					location: `https://app.example.com/done?step=2&status=connected&service=stripe&vault_id=${vault}&credential_id=${(yield* stored(send, vault))[0]?.id}`,
 				})
 				expect(yield* credentials(send, vault)).toEqual(["Stripe (acct_fixture)"])
 				const plain = yield* created(send, vault, { services: ["stripe"] })

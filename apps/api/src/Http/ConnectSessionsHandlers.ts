@@ -12,6 +12,7 @@ import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { connectSigningSecret, readConnectToken } from "../Connection/ConnectToken.ts"
 import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
@@ -64,10 +65,15 @@ const noStore = { "referrer-policy": "no-referrer", "cache-control": "no-store" 
 const seeOther = (location: string) =>
 	HttpServerResponse.empty({ status: 303, headers: { location, ...noStore } })
 
-const connected = (returnUrl: string, service: string) => {
+const connected = (
+	returnUrl: string,
+	saved: { readonly service: string; readonly vault_id: string; readonly credential_id: string },
+) => {
 	const target = new URL(returnUrl)
 	target.searchParams.set("status", "connected")
-	target.searchParams.set("service", service)
+	for (const [name, value] of Object.entries(saved)) {
+		target.searchParams.set(name, value)
+	}
 	return seeOther(target.href)
 }
 
@@ -322,21 +328,17 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			if (Option.isNone(body)) {
 				return page(502, signInDenied)
 			}
-			const failure = yield* credentials
+			const saved = yield* credentials
 				.signIn(
 					attempt.workspace_id,
 					state.vault_id,
 					body.value,
 					signIn.api.refresh_redirect === true ? attempt.redirect_uri : undefined,
 				)
-				.pipe(
-					handled,
-					Effect.as(null),
-					Effect.catch((error) => Effect.succeed(error)),
-				)
-			if (failure !== null) {
+				.pipe(handled, Effect.result)
+			if (Result.isFailure(saved)) {
 				return page(
-					statusOf(failure),
+					statusOf(saved.failure),
 					messagePage(
 						"Not connected",
 						"The sign-in could not be saved. Start again from the link.",
@@ -346,7 +348,11 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			const name = signIn.name
 			return attempt.return_url === null
 				? page(200, messagePage("Connected", `${name} is connected. You can close this page.`))
-				: connected(attempt.return_url, attempt.service)
+				: connected(attempt.return_url, {
+						service: attempt.service,
+						vault_id: state.vault_id,
+						credential_id: saved.success,
+					})
 		})
 
 		return handlers
@@ -426,18 +432,16 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 					if (Option.isNone(body) || !service.credentials.some(({ id }) => id === credential)) {
 						return again(400, "Check the values and try again.")
 					}
-					const failure = yield* credentials
+					const saved = yield* credentials
 						.createFromCatalog(session.workspace_id, session.vault_id, body.value)
-						.pipe(
-							handled,
-							Effect.as(null),
-							Effect.catch((error) => Effect.succeed(error)),
-						)
-					if (failure !== null) {
-						const status = statusOf(failure)
+						.pipe(handled, Effect.result)
+					if (Result.isFailure(saved)) {
+						const status = statusOf(saved.failure)
 						return again(
 							status,
-							status === 400 ? failure.error.message : "The key could not be saved. Try again.",
+							status === 400
+								? saved.failure.error.message
+								: "The key could not be saved. Try again.",
 						)
 					}
 					if (session.return_url === null) {
@@ -446,7 +450,11 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 							messagePage("Connected", `${service.name} is connected. You can close this page.`),
 						)
 					}
-					return connected(session.return_url, service.id)
+					return connected(session.return_url, {
+						service: service.id,
+						vault_id: session.vault_id,
+						credential_id: saved.success,
+					})
 				}),
 			)
 			.handleRaw("callback", () =>

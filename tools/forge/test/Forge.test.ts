@@ -391,6 +391,12 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "GET",
 				path: "/v1/catalog_entries/{catalog_entry_id}",
 			},
+			{
+				group: "catalog-entries:openapi-document",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/catalog_entries/{catalog_entry_id}/openapi_document",
+			},
 			{ group: "custody", name: "rewrap", httpMethod: "POST", path: "/v1/custody/rewrap" },
 			{
 				group: "environments",

@@ -4404,6 +4404,66 @@ const catalogEntriesRetrieveCommand = CommandMake(
 	),
 )
 
+const catalogEntriesOpenapiDocumentRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "catalog-entries:openapi-document retrieve",
+	apiGroup: "catalog_entries",
+	apiEndpoint: "getOpenApiDocument",
+	hasBody: false,
+	flags: [
+		{
+			propName: "catalogEntryId",
+			flagName: "catalog-entry-id",
+			wireName: "catalog_entry_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "action",
+			flagName: "action",
+			wireName: "action",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "settings",
+			flagName: "settings",
+			wireName: "settings",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const catalogEntriesOpenapiDocumentRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		catalogEntryId: FlagString("catalog-entry-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("ID of a curated catalog entry with an API"),
+		),
+		action: FlagString("action").pipe(
+			FlagWithDescription(
+				"One of the entry's named actions. Without it the document holds the entry's read actions, or the response points at the service's own OpenAPI document.",
+			),
+			FlagOptional,
+		),
+		settings: FlagString("settings").pipe(
+			FlagWithDescription(
+				'Values for the entry\'s API settings by setting ID, as one JSON object, such as {"subdomain":"acme"}',
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(catalogEntriesOpenapiDocumentRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Retrieve a catalog entry's API as an openapi_toolset tool definition, ready to place in an agent's tools. Add default_config or configs to set permission policies, and bind a vault credential to its name when a session starts.",
+	),
+)
+
 const custodyRewrapCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "custody rewrap",
 	apiGroup: "custody",
@@ -9824,13 +9884,13 @@ const vaultsConnectSessionsCreateCommand = CommandMake(
 		services: FlagString("services").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Catalog entry IDs the end user may connect. Each needs a checkable API credential. Defaults to every such curated entry. (JSON, YAML, or @file)",
+				"Catalog entry IDs the end user may connect. Each needs a checkable API credential or a registered OAuth client that can sign in to it. Defaults to every such curated entry. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
 		returnUrl: FlagString("return-url").pipe(
 			FlagWithDescription(
-				"Public HTTPS URL the browser is sent to after a credential is saved, with status=connected and service added to its query.",
+				"Public HTTPS URL the browser is sent to after a credential is saved, with status=connected, service, vault_id and credential_id added to its query.",
 			),
 			FlagOptional,
 		),
@@ -11136,6 +11196,7 @@ export const buildGeneratedResourceCommands = <
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const BudgetsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CatalogEntriesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const CatalogEntriesOpenapiDocumentExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const CustodyExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -11174,6 +11235,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "automations:runs"?: AutomationsRunsExtras
 	readonly budgets?: BudgetsExtras
 	readonly "catalog-entries"?: CatalogEntriesExtras
+	readonly "catalog-entries:openapi-document"?: CatalogEntriesOpenapiDocumentExtras
 	readonly custody?: CustodyExtras
 	readonly environments?: EnvironmentsExtras
 	readonly files?: FilesExtras
@@ -11334,6 +11396,13 @@ export const buildGeneratedResourceCommands = <
 				catalogEntriesListCommand,
 				catalogEntriesRetrieveCommand,
 				...(extras?.["catalog-entries"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("catalog-entries:openapi-document").pipe(
+			CommandWithDescription("Manage catalog-entries:openapi-document"),
+			CommandWithSubcommands([
+				catalogEntriesOpenapiDocumentRetrieveCommand,
+				...(extras?.["catalog-entries:openapi-document"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("custody").pipe(
