@@ -179,8 +179,6 @@ export type ProviderCredentialUpdateParams =
 	PromiseOperationTypes["providerCredentials.update"]["body"]
 /** Parameters for `sessions.create`. */
 export type SessionCreateParams = PromiseOperationTypes["sessions.create"]["body"]
-/** Parameters for `sessions.createRun`. */
-export type SessionCreateRunParams = PromiseOperationTypes["sessions.createRun"]["body"]
 /** Parameters for `sessions.createToken`. */
 export type SessionCreateTokenParams = PromiseOperationTypes["sessions.createToken"]["body"]
 /** Parameters for `sessions.fork`. */
@@ -215,6 +213,10 @@ export type SessionResourcesRetrieveParams = {
 export type SessionResourcesUpdateParams = {
 	readonly session_id: PromiseOperationTypes["sessions.resources.update"]["path"]["session_id"]
 } & PromiseOperationTypes["sessions.resources.update"]["body"]
+/** Parameters for `sessions.runs.create`. */
+export type SessionRunsCreateParams = PromiseOperationTypes["sessions.runs.create"]["body"]
+/** Parameters for `sessions.runs.list`. */
+export type SessionRunsListParams = PromiseOperationTypes["sessions.runs.list"]["query"]
 /** Parameters for `sessions.usage.requests.list`. */
 export type SessionUsageRequestsListParams =
 	PromiseOperationTypes["sessions.usage.requests.list"]["query"]
@@ -350,7 +352,6 @@ export interface ParamsByOperation {
 	readonly "providerCredentials.list": ProviderCredentialListParams
 	readonly "providerCredentials.update": ProviderCredentialUpdateParams
 	readonly "sessions.create": SessionCreateParams
-	readonly "sessions.createRun": SessionCreateRunParams
 	readonly "sessions.createToken": SessionCreateTokenParams
 	readonly "sessions.fork": SessionForkParams
 	readonly "sessions.list": SessionListParams
@@ -363,6 +364,8 @@ export interface ParamsByOperation {
 	readonly "sessions.resources.add": SessionResourcesAddParams
 	readonly "sessions.resources.list": SessionResourcesListParams
 	readonly "sessions.resources.update": SessionResourcesUpdateParams
+	readonly "sessions.runs.create": SessionRunsCreateParams
+	readonly "sessions.runs.list": SessionRunsListParams
 	readonly "sessions.usage.requests.list": SessionUsageRequestsListParams
 	readonly "usage.list": UsageListParams
 	readonly "usage.series": UsageSeriesParams

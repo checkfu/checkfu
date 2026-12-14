@@ -329,7 +329,6 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["providerCredentials.update", "POST", "/v1/provider_credentials/{credential_id}", 24],
 	["sessions.archive", "POST", "/v1/sessions/{session_id}/archive", 0],
 	["sessions.create", "POST", "/v1/sessions", 26],
-	["sessions.createRun", "POST", "/v1/sessions/{session_id}/runs", 26],
 	["sessions.createToken", "POST", "/v1/sessions/{session_id}/token", 24],
 	["sessions.delete", "DELETE", "/v1/sessions/{session_id}", 0],
 	["sessions.fork", "POST", "/v1/sessions/{session_id}/fork", 26],
@@ -398,6 +397,9 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 	["sessions.resources.list", "GET", "/v1/sessions/{session_id}/resources", 0, ["limit", "page"]],
 	["sessions.resources.retrieve", "GET", "/v1/sessions/{session_id}/resources/{resource_id}", 0],
 	["sessions.resources.update", "POST", "/v1/sessions/{session_id}/resources/{resource_id}", 24],
+	["sessions.runs.create", "POST", "/v1/sessions/{session_id}/runs", 26],
+	["sessions.runs.list", "GET", "/v1/sessions/{session_id}/runs", 0, ["page", "limit", "order"]],
+	["sessions.runs.retrieve", "GET", "/v1/sessions/{session_id}/runs/{run_id}", 0],
 	["sessions.usage.retrieve", "GET", "/v1/sessions/{session_id}/usage", 0],
 	[
 		"sessions.usage.requests.list",
@@ -3306,6 +3308,76 @@ export class SessionsResourcesResource {
 	}
 }
 
+export class SessionsRunsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. Repeating the request with the same Idempotency-Key returns the same run. */
+	create(
+		sessionId: PromiseOperationTypes["sessions.runs.create"]["path"]["session_id"],
+		params: PromiseOperationTypes["sessions.runs.create"]["body"],
+		options?: PromiseRequestOptions,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.runs.create"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.runs.create",
+				method: "POST",
+				path: "/v1/sessions/{session_id}/runs",
+				safety: "idempotency-key-gated",
+				key: "optional",
+			},
+			{ path: { session_id: sessionId }, body: params },
+			options,
+		)
+	}
+
+	/** List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	list(
+		sessionId: PromiseOperationTypes["sessions.runs.list"]["path"]["session_id"],
+		params?: PromiseOperationTypes["sessions.runs.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["sessions.runs.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["sessions.runs.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "sessions.runs.list",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/runs",
+				safety: "idempotent",
+				query: ["page", "limit", "order"],
+			},
+			{ path: { session_id: sessionId }, query: params },
+			options,
+		)
+	}
+
+	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. */
+	retrieve(
+		sessionId: PromiseOperationTypes["sessions.runs.retrieve"]["path"]["session_id"],
+		runId: PromiseOperationTypes["sessions.runs.retrieve"]["path"]["run_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.runs.retrieve"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.runs.retrieve",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/runs/{run_id}",
+				safety: "idempotent",
+			},
+			{ path: { session_id: sessionId, run_id: runId } },
+			options,
+		)
+	}
+}
+
 export class SessionsUsageRequestsResource {
 	readonly #runtime: PromiseSdkRuntime
 
@@ -3371,6 +3443,7 @@ export class SessionsResource {
 	readonly events: SessionsEventsResource
 	readonly outputs: SessionsOutputsResource
 	readonly resources: SessionsResourcesResource
+	readonly runs: SessionsRunsResource
 	readonly usage: SessionsUsageResource
 
 	constructor(runtime: PromiseSdkRuntime) {
@@ -3379,6 +3452,7 @@ export class SessionsResource {
 		this.events = new SessionsEventsResource(runtime)
 		this.outputs = new SessionsOutputsResource(runtime)
 		this.resources = new SessionsResourcesResource(runtime)
+		this.runs = new SessionsRunsResource(runtime)
 		this.usage = new SessionsUsageResource(runtime)
 	}
 
@@ -3415,26 +3489,6 @@ export class SessionsResource {
 				key: "optional",
 			},
 			{ body: params },
-			options,
-		)
-	}
-
-	/** Submit a user prompt to the session in a single call and optionally wait synchronously until the turn settles. */
-	createRun(
-		sessionId: PromiseOperationTypes["sessions.createRun"]["path"]["session_id"],
-		params: PromiseOperationTypes["sessions.createRun"]["body"],
-		options?: PromiseRequestOptions,
-	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.createRun"]["result"]>> {
-		return callOperation(
-			this.#runtime,
-			{
-				id: "sessions.createRun",
-				method: "POST",
-				path: "/v1/sessions/{session_id}/runs",
-				safety: "idempotency-key-gated",
-				key: "optional",
-			},
-			{ path: { session_id: sessionId }, body: params },
 			options,
 		)
 	}
@@ -6806,11 +6860,6 @@ export type JsonCreateSessionBodyInput = {
 	readonly resources?: ReadonlyArray<JsonCreateSessionResourceInput> | undefined
 	readonly metadata?: { readonly [key: string]: string } | undefined
 }
-export type JsonCreateSessionRunBodyInput = {
-	readonly prompt: string
-	readonly wait?: boolean | undefined
-	readonly timeout_ms?: number | undefined
-}
 export type JsonSessionTokenScopeInput = "events:read" | "events:write" | "actions:respond"
 export type JsonCreateSessionTokenBodyInput = {
 	readonly scopes?: ReadonlyArray<JsonSessionTokenScopeInput> | undefined
@@ -6904,6 +6953,25 @@ export type JsonSessionResourceDeleted = {
 	readonly type: "session_resource_deleted"
 }
 export type JsonUpdateSessionResourceBodyInput = { readonly authorization_token: string }
+export type JsonCreateSessionRunBodyInput = {
+	readonly prompt: string
+	readonly wait?: boolean | undefined
+	readonly timeout_ms?: number | undefined
+}
+export type JsonSessionRunStatus =
+	| "queued"
+	| "running"
+	| "requires_action"
+	| "completed"
+	| "stopped"
+	| "failed"
+export type JsonSessionRunToolCall = {
+	readonly id: string
+	readonly type: "agent.tool_use" | "agent.mcp_tool_use" | "agent.custom_tool_use"
+	readonly name: string
+	readonly mcp_server_name?: string
+	readonly is_error: boolean | null
+}
 export type JsonModelRequestCost =
 	| { readonly type: "catalog_estimate" | "provider_reported"; readonly micro_usd: number }
 	| { readonly type: "unknown"; readonly micro_usd: null }
@@ -10527,19 +10595,6 @@ export interface PromiseOperationTypes {
 			>
 		}
 	}
-	"sessions.createRun": {
-		readonly path: { readonly session_id: string }
-		readonly query: never
-		readonly body: JsonCreateSessionRunBodyInput
-		readonly result: {
-			readonly type: "session_run"
-			readonly session_id: string
-			readonly status: "running" | "idle" | "paused" | "terminated"
-			readonly text: string | null
-			readonly stop_reason: string | null
-			readonly event_id: string
-		}
-	}
 	"sessions.createToken": {
 		readonly path: { readonly session_id: string }
 		readonly query: never
@@ -11759,6 +11814,79 @@ export interface PromiseOperationTypes {
 					readonly created_at: string
 					readonly updated_at: string
 			  }
+	}
+	"sessions.runs.create": {
+		readonly path: { readonly session_id: string }
+		readonly query: never
+		readonly body: JsonCreateSessionRunBodyInput
+		readonly result: {
+			readonly type: "session_run"
+			readonly id: string
+			readonly session_id: string
+			readonly turn: number
+			readonly status: JsonSessionRunStatus
+			readonly stop_reason: (JsonStopReason | JsonRequiresActionStopReason) | null
+			readonly text: string | null
+			readonly usage: JsonModelUsage | null
+			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
+			readonly tool_call_count: number
+			readonly error: { readonly type: string; readonly message: string } | null
+			readonly first_event_seq: number | null
+			readonly last_event_seq: number | null
+			readonly started_at: string | null
+			readonly completed_at: string | null
+		}
+	}
+	"sessions.runs.list": {
+		readonly path: { readonly session_id: string }
+		readonly query: {
+			readonly page?: string | undefined
+			readonly limit?: number | undefined
+			readonly order?: "asc" | "desc" | undefined
+		}
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "session_run"
+				readonly id: string
+				readonly session_id: string
+				readonly turn: number
+				readonly status: JsonSessionRunStatus
+				readonly stop_reason: (JsonStopReason | JsonRequiresActionStopReason) | null
+				readonly text: string | null
+				readonly usage: JsonModelUsage | null
+				readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
+				readonly tool_call_count: number
+				readonly error: { readonly type: string; readonly message: string } | null
+				readonly first_event_seq: number | null
+				readonly last_event_seq: number | null
+				readonly started_at: string | null
+				readonly completed_at: string | null
+			}>
+			readonly next_page: string | null
+		}
+	}
+	"sessions.runs.retrieve": {
+		readonly path: { readonly session_id: string; readonly run_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly type: "session_run"
+			readonly id: string
+			readonly session_id: string
+			readonly turn: number
+			readonly status: JsonSessionRunStatus
+			readonly stop_reason: (JsonStopReason | JsonRequiresActionStopReason) | null
+			readonly text: string | null
+			readonly usage: JsonModelUsage | null
+			readonly tool_calls: ReadonlyArray<JsonSessionRunToolCall>
+			readonly tool_call_count: number
+			readonly error: { readonly type: string; readonly message: string } | null
+			readonly first_event_seq: number | null
+			readonly last_event_seq: number | null
+			readonly started_at: string | null
+			readonly completed_at: string | null
+		}
 	}
 	"sessions.usage.retrieve": {
 		readonly path: { readonly session_id: string }

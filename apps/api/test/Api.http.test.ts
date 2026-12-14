@@ -893,6 +893,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions/{session_id}/resources",
 						"/v1/sessions/{session_id}/resources/{resource_id}",
 						"/v1/sessions/{session_id}/runs",
+						"/v1/sessions/{session_id}/runs/{run_id}",
 						"/v1/sessions/{session_id}/runtime",
 						"/v1/sessions/{session_id}/token",
 						"/v1/sessions/{session_id}/usage",

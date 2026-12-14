@@ -1062,14 +1062,6 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "create">,
 		EndpointJsonBody<"sessions", "create">
 	>
-	readonly "sessions.createRun": OperationShape<
-		EndpointParams<"sessions", "createRun">,
-		EndpointQuery<"sessions", "createRun">,
-		RequestBody<"sessions", "createRun">,
-		EndpointSuccess<"sessions", "createRun">,
-		EndpointJsonSuccess<"sessions", "createRun">,
-		EndpointJsonBody<"sessions", "createRun">
-	>
 	readonly "sessions.createToken": OperationShape<
 		EndpointParams<"sessions", "createToken">,
 		EndpointQuery<"sessions", "createToken">,
@@ -1211,6 +1203,30 @@ export interface CheckfuOperations {
 		EndpointSuccess<"sessions", "updateResource">,
 		EndpointJsonSuccess<"sessions", "updateResource">,
 		EndpointJsonBody<"sessions", "updateResource">
+	>
+	readonly "sessions.runs.create": OperationShape<
+		EndpointParams<"sessions", "createRun">,
+		EndpointQuery<"sessions", "createRun">,
+		RequestBody<"sessions", "createRun">,
+		EndpointSuccess<"sessions", "createRun">,
+		EndpointJsonSuccess<"sessions", "createRun">,
+		EndpointJsonBody<"sessions", "createRun">
+	>
+	readonly "sessions.runs.list": OperationShape<
+		EndpointParams<"sessions", "listRuns">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">>,
+		RequestBody<"sessions", "listRuns">,
+		EndpointSuccess<"sessions", "listRuns">,
+		EndpointJsonSuccess<"sessions", "listRuns">,
+		EndpointJsonBody<"sessions", "listRuns">
+	>
+	readonly "sessions.runs.retrieve": OperationShape<
+		EndpointParams<"sessions", "getRun">,
+		EndpointQuery<"sessions", "getRun">,
+		RequestBody<"sessions", "getRun">,
+		EndpointSuccess<"sessions", "getRun">,
+		EndpointJsonSuccess<"sessions", "getRun">,
+		EndpointJsonBody<"sessions", "getRun">
 	>
 	readonly "sessions.usage.retrieve": OperationShape<
 		EndpointParams<"sessions", "getUsage">,
@@ -8120,6 +8136,190 @@ export class EffectSessionsResourcesResource {
 	}
 }
 
+export class EffectSessionsRunsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. Repeating the request with the same Idempotency-Key returns the same run. */
+	create(
+		sessionId: PathParam<"sessions", "createRun", "session_id">,
+		params: RequestBody<"sessions", "createRun">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "createRun">>, CheckfuSdkError>
+	create(
+		sessionId: PathParam<"sessions", "createRun", "session_id">,
+		params: RequestBody<"sessions", "createRun">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"sessions", "createRun">, CheckfuSdkError>
+	create(
+		sessionId: PathParam<"sessions", "createRun", "session_id">,
+		params: RequestBody<"sessions", "createRun">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"sessions", "createRun">
+		| WithResponse<EndpointSuccess<"sessions", "createRun">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "createRun", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.runs.create",
+							key !== undefined ? "idempotent" : "pre-commit-only",
+							withResolvedIdempotencyKey(options, key),
+							() =>
+								this.#runtime.raw.sessions.createRun({
+									params: pathParams,
+									headers: key === undefined ? {} : { "idempotency-key": key },
+									payload: requestPayload("sessions", "createRun", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createRun" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	list(
+		sessionId: PathParam<"sessions", "listRuns", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listRuns">>, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listRuns", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listRuns">, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listRuns", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"sessions", "listRuns"> | WithResponse<EndpointSuccess<"sessions", "listRuns">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listRuns", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.runs.list", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.runs.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listRuns({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+										...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	listPages(
+		sessionId: PathParam<"sessions", "listRuns", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listRuns">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
+	listStream(
+		sessionId: PathParam<"sessions", "listRuns", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listRuns">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
+				query?.page,
+			)
+		})
+	}
+
+	/** Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made. */
+	retrieve(
+		sessionId: PathParam<"sessions", "getRun", "session_id">,
+		runId: PathParam<"sessions", "getRun", "run_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "getRun">>, CheckfuSdkError>
+	retrieve(
+		sessionId: PathParam<"sessions", "getRun", "session_id">,
+		runId: PathParam<"sessions", "getRun", "run_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "getRun">, CheckfuSdkError>
+	retrieve(
+		sessionId: PathParam<"sessions", "getRun", "session_id">,
+		runId: PathParam<"sessions", "getRun", "run_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"sessions", "getRun"> | WithResponse<EndpointSuccess<"sessions", "getRun">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "getRun", { session_id: sessionId, run_id: runId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.runs.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.runs.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.getRun({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsUsageRequestsResource {
 	readonly #runtime: EffectSdkRuntime
 
@@ -8273,6 +8473,7 @@ export class EffectSessionsResource {
 	readonly events: EffectSessionsEventsResource
 	readonly outputs: EffectSessionsOutputsResource
 	readonly resources: EffectSessionsResourcesResource
+	readonly runs: EffectSessionsRunsResource
 	readonly usage: EffectSessionsUsageResource
 
 	constructor(runtime: EffectSdkRuntime) {
@@ -8281,6 +8482,7 @@ export class EffectSessionsResource {
 		this.events = new EffectSessionsEventsResource(runtime)
 		this.outputs = new EffectSessionsOutputsResource(runtime)
 		this.resources = new EffectSessionsResourcesResource(runtime)
+		this.runs = new EffectSessionsRunsResource(runtime)
 		this.usage = new EffectSessionsUsageResource(runtime)
 	}
 
@@ -8354,51 +8556,6 @@ export class EffectSessionsResource {
 						}),
 					decodeResponse(CheckfuApi, { group: "sessions", endpoint: "create" }),
 				),
-			),
-			options,
-		)
-	}
-
-	/** Submit a user prompt to the session in a single call and optionally wait synchronously until the turn settles. */
-	createRun(
-		sessionId: PathParam<"sessions", "createRun", "session_id">,
-		params: RequestBody<"sessions", "createRun">,
-		options: WithResponseRequestOptions,
-	): Effect<WithResponse<EndpointSuccess<"sessions", "createRun">>, CheckfuSdkError>
-	createRun(
-		sessionId: PathParam<"sessions", "createRun", "session_id">,
-		params: RequestBody<"sessions", "createRun">,
-		options?: RequestOptions,
-	): Effect<EndpointSuccess<"sessions", "createRun">, CheckfuSdkError>
-	createRun(
-		sessionId: PathParam<"sessions", "createRun", "session_id">,
-		params: RequestBody<"sessions", "createRun">,
-		options?: AnyRequestOptions,
-	): Effect<
-		| EndpointSuccess<"sessions", "createRun">
-		| WithResponse<EndpointSuccess<"sessions", "createRun">>,
-		CheckfuSdkError
-	> {
-		return unwrapResponse(
-			EffectFlatMap(
-				decodeEndpointParams("sessions", "createRun", { session_id: sessionId }),
-				(pathParams) =>
-					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
-						executeWithRetries(
-							this.#runtime,
-							"checkfu.sessions.createRun",
-							key !== undefined ? "idempotent" : "pre-commit-only",
-							withResolvedIdempotencyKey(options, key),
-							() =>
-								this.#runtime.raw.sessions.createRun({
-									params: pathParams,
-									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: requestPayload("sessions", "createRun", params),
-									responseMode: "decoded-and-response",
-								}),
-							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createRun" }),
-						),
-					),
 			),
 			options,
 		)

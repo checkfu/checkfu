@@ -989,9 +989,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	},
 	{
 		name: "sessions_createRun",
-		title: "Run a prompt on a session",
+		title: "Create a session run",
 		description:
-			"Submit a user prompt to the session in a single call and optionally wait synchronously until the turn settles.",
+			"Send a prompt to the session and return the run that answers it. With wait, the request is held until the run settles or the wait times out. Repeating the request with the same Idempotency-Key returns the same run.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}/runs",
 		readOnly: false,
@@ -1075,6 +1075,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_getRun",
+		title: "Retrieve a session run",
+		description:
+			"Retrieve one run of a session: its status, the agent's last message, why it stopped, the tokens it used and the tool calls it made.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/runs/{run_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "sessions_getSession",
 		title: "Retrieve a session",
 		description: "Retrieve a session by ID",
@@ -1124,6 +1135,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 			"List workspace mounts in the session's stored order. Omit limit to return all remaining mounts.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/resources",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
+		name: "sessions_listRuns",
+		title: "List session runs",
+		description:
+			"List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/runs",
 		readOnly: true,
 		idempotent: true,
 		destructive: false,

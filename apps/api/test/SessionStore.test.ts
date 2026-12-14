@@ -363,6 +363,9 @@ describe("SessionDO SQLite store", () => {
 			store.applyAction({ type: "complete_turn", stopReason: "error" })
 			expect(store.listPendingInputs().map((row) => row.inputId)).toEqual(["late", "steer_a"])
 			expect(store.listPendingInputs().map((row) => row.payload.turn)).toEqual([2, 2])
+			// The message the turn never read belongs to the turn that will read it.
+			expect(store.getRunForEvent("first")?.turn).toBe(1)
+			expect(store.getRunForEvent("steer_a")).toMatchObject({ turn: 2, status: "queued" })
 
 			const drained = store.drainPendingInputs({ runId: "run_2" })
 			expect(drained).toMatchObject({ claimed: true, turn: 2 })
@@ -377,9 +380,150 @@ describe("SessionDO SQLite store", () => {
 			})
 			expect(store.listPendingInputs().map((row) => row.inputId)).toEqual(["steer_c", "steer_d"])
 			expect((await submit("steer_b")).status).toBe("duplicate")
+			expect(store.getRunForEvent("steer_a")?.turn).toBe(2)
+			expect(store.getRunForEvent("steer_b")?.turn).toBe(2)
+			expect(store.getRunForEvent("steer_c")?.turn).toBe(3)
+			expect(store.getRunForEvent("steer_d")?.turn).toBe(3)
 
 			expect(store.drainPendingInputs({ runId: "run_3" })).toMatchObject({ claimed: true, turn: 3 })
 			expect(store.listPendingInputs()).toEqual([])
+		} finally {
+			close()
+		}
+	})
+
+	it("reads each turn as a run from its events: status, last message, tool calls, error and range", async () => {
+		const { sql, close } = makeTestDoSql()
+		let clock = 1000
+		try {
+			const store = makeSessionStore(sql, { now: () => (clock += 1) })
+			store.initSession({
+				sessionId: "sess_runs",
+				tenantId: "t_owner",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			const submit = (inputId: string) =>
+				store.submitUserInput({
+					runId: `run_${inputId}`,
+					inputId,
+					text: inputId,
+					images: [],
+					maxPending: 8,
+					eventPayload: { type: "user.message", content: [{ type: "text", text: inputId }] },
+				})
+			const append = (turn: number, eventId: string, type: string, payload: object) =>
+				store.appendEvent({ eventId, turn, type, payload: { type, ...payload } })
+			expect(store.getRun(1)).toBeNull()
+			expect(store.listRuns()).toEqual({ data: [], nextAfterTurn: null })
+
+			await submit("first")
+			const running = await append(1, "run_1", "session.status_running", { turn: 1 })
+			await append(1, "use_a", "agent.tool_use", { tool_use_id: "call_a", name: "bash" })
+			await append(1, "res_a", "agent.tool_result", { tool_use_id: "call_a", is_error: true })
+			await append(1, "use_b", "agent.mcp_tool_use", {
+				tool_use_id: "call_b",
+				name: "search",
+				mcp_server_name: "docs",
+			})
+			await append(1, "use_b_again", "agent.mcp_tool_use", {
+				tool_use_id: "call_b",
+				name: "search",
+			})
+			await append(1, "use_c", "agent.custom_tool_use", { tool_use_id: "call_c", name: "lookup" })
+			await append(1, "early", "agent.message", { content: [{ type: "text", text: "Working" }] })
+			expect(store.getRun(1)).toMatchObject({
+				status: "running",
+				firstSeq: 1,
+				startedAt: running.createdAt,
+				settledBy: null,
+				message: null,
+				toolCallCount: 3,
+			})
+
+			// A message sent while the turn runs is the next run, still waiting.
+			await submit("second")
+			expect(store.getRun(2)).toMatchObject({ status: "queued", startedAt: null, toolCalls: [] })
+			expect(store.getRunForEvent("second")?.turn).toBe(2)
+			expect(store.getRun(3)).toBeNull()
+
+			store.applyAction({ type: "pause_for_action", callIds: ["call_c"] })
+			const paused = await append(1, "idle_pause", "session.status_idle", {
+				turn: 1,
+				stop_reason: { type: "requires_action" },
+			})
+			expect(store.getRun(1)).toMatchObject({ status: "paused", settledBy: { seq: paused.seq } })
+
+			store.applyAction({ type: "resume_action", callId: "call_c" })
+			expect(store.getRun(1)).toMatchObject({ status: "running", settledBy: null })
+			await append(1, "res_c", "user.custom_tool_result", {
+				custom_tool_use_id: "call_c",
+				is_error: false,
+			})
+			await append(1, "err", "session.error", { error: { type: "model_error", message: "boom" } })
+			const last = await append(1, "final", "agent.message", {
+				content: [{ type: "text", text: "Done" }],
+			})
+			store.applyAction({ type: "complete_turn", stopReason: "error" })
+			const idle = await append(1, "idle_end", "session.status_idle", {
+				turn: 1,
+				stop_reason: { type: "retries_exhausted" },
+			})
+			expect(store.getRun(1)).toEqual({
+				turn: 1,
+				status: "settled",
+				firstSeq: 1,
+				lastSeq: idle.seq,
+				startedAt: running.createdAt,
+				settledBy: idle,
+				message: last,
+				error: expect.objectContaining({ eventId: "err" }),
+				toolCalls: [
+					{
+						type: "agent.tool_use",
+						toolUseId: "call_a",
+						name: "bash",
+						serverName: null,
+						isError: true,
+					},
+					{
+						type: "agent.mcp_tool_use",
+						toolUseId: "call_b",
+						name: "search",
+						serverName: "docs",
+						isError: null,
+					},
+					{
+						type: "agent.custom_tool_use",
+						toolUseId: "call_c",
+						name: "lookup",
+						serverName: null,
+						isError: false,
+					},
+				],
+				toolCallCount: 3,
+			})
+
+			expect(store.listRuns().data.map((run) => [run.turn, run.status])).toEqual([
+				[1, "settled"],
+				[2, "queued"],
+			])
+			expect(store.listRuns({ limit: 1 })).toMatchObject({ data: [{ turn: 1 }], nextAfterTurn: 1 })
+			expect(store.listRuns({ limit: 1, afterTurn: 1 })).toMatchObject({
+				data: [{ turn: 2 }],
+				nextAfterTurn: null,
+			})
+			expect(store.listRuns({ order: "desc", limit: 1 })).toMatchObject({
+				data: [{ turn: 2 }],
+				nextAfterTurn: 2,
+			})
+			expect(store.listRuns({ order: "desc", afterTurn: 2 })).toMatchObject({
+				data: [{ turn: 1 }],
+				nextAfterTurn: null,
+			})
 		} finally {
 			close()
 		}

@@ -5798,6 +5798,132 @@
 					}
 				}
 			},
+			"GET /v1/sessions/{session_id}/runs": {
+				"operationId": "sessions.listRuns",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "order",
+						"required": false,
+						"schemaHash": "9b8522343e904a6908f65ec7db95490a63e30e948de8cb97c708687370b0bb03"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "394419a15c77ceddf22c6ab2c723c3daa587222c38cb0cc8740b7964583a3112"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "b9d7a8c0f583a08f1d52edba91603d9ec4884b5f1a1deb097431c58d53ab866e"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
+			"GET /v1/sessions/{session_id}/runs/{run_id}": {
+				"operationId": "sessions.getRun",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "run_id",
+						"required": true,
+						"schemaHash": "00404e686415370f1711c4d7acfa2905444d3cf23cef2e10c47d445ebe690f96"
+					},
+					{
+						"in": "path",
+						"name": "session_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "9bc6e771f5021d45f0725ef7932f3abdc5ee9e5b074b793d525f138d8fff1d65"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/sessions/{session_id}/usage": {
 				"operationId": "sessions.getUsage",
 				"parameters": [
@@ -12399,9 +12525,9 @@
 				"responses": {
 					"201": {
 						"contentTypes": ["application/json"],
-						"fields": ["event_id", "session_id", "status", "stop_reason", "text", "type"],
-						"requiredFields": ["event_id", "session_id", "status", "stop_reason", "text", "type"],
-						"schemaHash": "e384c6cf318adb49dd9677aa649ec8ff96944b07e6679fcc1cf80bab30bc7668"
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "9bc6e771f5021d45f0725ef7932f3abdc5ee9e5b074b793d525f138d8fff1d65"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15130,6 +15256,43 @@
 				"required": ["delta", "event", "event_id", "type"],
 				"schemaHash": "6a6f59454eb01be13673657a8fbd1c096870b2a7a873c312b558b25a7f9def43"
 			},
+			"SessionRunResource": {
+				"fields": [
+					"completed_at",
+					"error",
+					"first_event_seq",
+					"id",
+					"last_event_seq",
+					"session_id",
+					"started_at",
+					"status",
+					"stop_reason",
+					"text",
+					"tool_call_count",
+					"tool_calls",
+					"turn",
+					"type",
+					"usage"
+				],
+				"required": [
+					"completed_at",
+					"error",
+					"first_event_seq",
+					"id",
+					"last_event_seq",
+					"session_id",
+					"started_at",
+					"status",
+					"stop_reason",
+					"text",
+					"tool_call_count",
+					"tool_calls",
+					"turn",
+					"type",
+					"usage"
+				],
+				"schemaHash": "5f56931abdbd55cb80c660baa4d584a741fe09e0ab8a97039458e9c15b76a7fd"
+			},
 			"Vault": {
 				"fields": [
 					"archived_at",
@@ -15804,7 +15967,6 @@
 					"Secret",
 					"Session",
 					"SessionCreateParams",
-					"SessionCreateRunParams",
 					"SessionCreateTokenParams",
 					"SessionEvent",
 					"SessionEventPreview",
@@ -15823,6 +15985,8 @@
 					"SessionResourcesListParams",
 					"SessionResourcesRetrieveParams",
 					"SessionResourcesUpdateParams",
+					"SessionRunsCreateParams",
+					"SessionRunsListParams",
 					"SessionSelectRuntimeParams",
 					"SessionStreamEvent",
 					"SessionUpdateParams",
@@ -16032,6 +16196,8 @@
 					"SessionResourceDeleted",
 					"SessionResourceItem",
 					"SessionRunResource",
+					"SessionRunStatus",
+					"SessionRunToolCall",
 					"SessionStatusIdleEvent",
 					"SessionStatusRunningEvent",
 					"SessionStatusTerminatedEvent",
@@ -16194,6 +16360,8 @@
 					"SessionResourceDeleted",
 					"SessionResourceItem",
 					"SessionRunResource",
+					"SessionRunStatus",
+					"SessionRunToolCall",
 					"SessionStreamEvent",
 					"SessionTokenResource",
 					"SessionTokenScope",
@@ -16381,6 +16549,8 @@
 					"SessionResourceDeleted",
 					"SessionResourceItem",
 					"SessionRunResource",
+					"SessionRunStatus",
+					"SessionRunToolCall",
 					"SessionStatusIdleEvent",
 					"SessionStatusRunningEvent",
 					"SessionStatusTerminatedEvent",
@@ -16543,6 +16713,8 @@
 					"SessionResourceDeleted",
 					"SessionResourceItem",
 					"SessionRunResource",
+					"SessionRunStatus",
+					"SessionRunToolCall",
 					"SessionStreamEvent",
 					"SessionTokenResource",
 					"SessionTokenScope",
@@ -17487,7 +17659,6 @@
 					"Session",
 					"SessionAgentOverrides",
 					"SessionCreateParams",
-					"SessionCreateRunParams",
 					"SessionCreateTokenParams",
 					"SessionErrorBody",
 					"SessionEventsListParams",
@@ -17508,6 +17679,8 @@
 					"SessionResourcesListParams",
 					"SessionResourcesRetrieveParams",
 					"SessionResourcesUpdateParams",
+					"SessionRunsCreateParams",
+					"SessionRunsListParams",
 					"SessionRuntime",
 					"SessionRuntimeSelection",
 					"SessionSelectRuntimeParams",
@@ -17688,6 +17861,8 @@
 					"MAX_SESSION_BODY_BYTES",
 					"MAX_SESSION_EVENTS_PER_BATCH",
 					"MAX_SESSION_INITIAL_MESSAGES_BYTES",
+					"MAX_SESSION_RUN_PAGE_SIZE",
+					"MAX_SESSION_RUN_TOOL_CALLS",
 					"MAX_SESSION_VAULTS",
 					"MAX_TITLE_LENGTH",
 					"MAX_TOOL_CALLS_PER_TURN",
@@ -19206,11 +19381,6 @@
 				"path": "/v1/sessions",
 				"kind": "unary"
 			},
-			"sessions.createRun": {
-				"httpMethod": "POST",
-				"path": "/v1/sessions/{session_id}/runs",
-				"kind": "unary"
-			},
 			"sessions.createToken": {
 				"httpMethod": "POST",
 				"path": "/v1/sessions/{session_id}/token",
@@ -19284,6 +19454,21 @@
 			"sessions.retrieve": {
 				"httpMethod": "GET",
 				"path": "/v1/sessions/{session_id}",
+				"kind": "unary"
+			},
+			"sessions.runs.create": {
+				"httpMethod": "POST",
+				"path": "/v1/sessions/{session_id}/runs",
+				"kind": "unary"
+			},
+			"sessions.runs.list": {
+				"httpMethod": "GET",
+				"path": "/v1/sessions/{session_id}/runs",
+				"kind": "paginated"
+			},
+			"sessions.runs.retrieve": {
+				"httpMethod": "GET",
+				"path": "/v1/sessions/{session_id}/runs/{run_id}",
 				"kind": "unary"
 			},
 			"sessions.selectRuntime": {
@@ -23200,42 +23385,6 @@
 				}
 			]
 		},
-		"checkfu sessions create-run": {
-			"command": "checkfu sessions create-run",
-			"args": [],
-			"flags": [
-				{
-					"name": "idempotency-key",
-					"aliases": [],
-					"required": false,
-					"type": "KEY"
-				},
-				{
-					"name": "prompt",
-					"aliases": [],
-					"required": false,
-					"type": "string"
-				},
-				{
-					"name": "session-id",
-					"aliases": [],
-					"required": true,
-					"type": "ID"
-				},
-				{
-					"name": "timeout-ms",
-					"aliases": [],
-					"required": false,
-					"type": "INT"
-				},
-				{
-					"name": "wait",
-					"aliases": [],
-					"required": false,
-					"type": "boolean"
-				}
-			]
-		},
 		"checkfu sessions create-token": {
 			"command": "checkfu sessions create-token",
 			"args": [],
@@ -23766,6 +23915,95 @@
 			"flags": [
 				{
 					"name": "resource-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu sessions:runs": {
+			"command": "checkfu sessions:runs",
+			"args": [],
+			"flags": []
+		},
+		"checkfu sessions:runs create": {
+			"command": "checkfu sessions:runs create",
+			"args": [],
+			"flags": [
+				{
+					"name": "idempotency-key",
+					"aliases": [],
+					"required": false,
+					"type": "KEY"
+				},
+				{
+					"name": "prompt",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "timeout-ms",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "wait",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
+				}
+			]
+		},
+		"checkfu sessions:runs list": {
+			"command": "checkfu sessions:runs list",
+			"args": [],
+			"flags": [
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "order",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "session-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				}
+			]
+		},
+		"checkfu sessions:runs retrieve": {
+			"command": "checkfu sessions:runs retrieve",
+			"args": [],
+			"flags": [
+				{
+					"name": "run-id",
 					"aliases": [],
 					"required": true,
 					"type": "ID"
@@ -25503,6 +25741,13 @@
 				"idempotent": true,
 				"destructive": false
 			},
+			"sessions_getRun": {
+				"method": "GET",
+				"path": "/v1/sessions/{session_id}/runs/{run_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
 			"sessions_getSession": {
 				"method": "GET",
 				"path": "/v1/sessions/{session_id}",
@@ -25534,6 +25779,13 @@
 			"sessions_listResources": {
 				"method": "GET",
 				"path": "/v1/sessions/{session_id}/resources",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"sessions_listRuns": {
+				"method": "GET",
+				"path": "/v1/sessions/{session_id}/runs",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false

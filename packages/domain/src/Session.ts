@@ -30,6 +30,8 @@ export {
 	modelEventId,
 	sessionEventId,
 	submittedSessionEventId,
+	sessionRunId,
+	turnOfSessionRunId,
 	toolUseEventId,
 	toolUseIdFromEvent,
 } from "./Session/Session.id.ts"

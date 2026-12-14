@@ -23,6 +23,8 @@ import type {
 	PendingInputRow,
 	SessionDetailsRecord,
 	SessionEventPage,
+	SessionRunPage,
+	SessionRunRecord,
 	SessionEventRow,
 	SessionForkExportOptions,
 	SessionForkSnapshot,
@@ -232,6 +234,13 @@ export type SessionObjectShape = {
 		readonly types?: ReadonlyArray<string>
 	}) => Effect.Effect<SessionEventPage>
 	readonly getLatestSeq: () => Effect.Effect<number>
+	readonly getRun: (turn: number) => Effect.Effect<SessionRunRecord | null>
+	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
+	readonly listRuns: (options?: {
+		readonly afterTurn?: number
+		readonly limit?: number
+		readonly order?: "asc" | "desc"
+	}) => Effect.Effect<SessionRunPage>
 	readonly subscribeEvents: (sessionId: string) => Stream.Stream<SessionEventStreamChunk>
 	readonly recordStep: (input: {
 		readonly runId: string
