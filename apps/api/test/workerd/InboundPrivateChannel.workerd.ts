@@ -7,7 +7,7 @@ import { PI_WORKER_STARTUP_TIMEOUT_MS, piSessionHelpers } from "./PiSessionStack
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
 it(
-	"gives each private conversation of a bot its own Session and reply, shows typing while a turn runs, and admits only listed senders",
+	"gives each private conversation of a bot its own Session and reply, shows typing while a turn runs, answers a refusal and an approval wait, and admits only listed senders",
 	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 180_000, tags: ["acceptance"] },
 	async ({ signal }) => {
 		// Telegram documents the bot check and the reply as methods under the same bot token.
@@ -52,6 +52,18 @@ it(
 			throw new Error("The private conversation fixture did not bind a port.")
 		}
 		const model = await startFakeOpenAIResponsesServer(async (request) => {
+			if (request.lastUserText.startsWith("Refuse")) {
+				return { kind: "reply", text: "No", refusal: true }
+			}
+			if (request.lastUserText.startsWith("Report")) {
+				return request.toolOutputs.length === 0
+					? {
+							kind: "tool_call",
+							name: "send_channel_message",
+							arguments: { text: "Approved report" },
+						}
+					: { kind: "reply", text: "Reported" }
+			}
 			if (request.lastUserText.startsWith("Slow")) {
 				await delay(4000)
 			}
@@ -162,6 +174,50 @@ it(
 			}>(`/v1/inbound_channels/${binding.id}/conversations`, { signal })
 			expect(new Set(conversations.body.data.map(({ session_id }) => session_id)).size).toBe(3)
 			expect(model.requests.map((request) => request.userTexts)).toHaveLength(3)
+
+			const sentTo = (chatId: number) =>
+				replies.flatMap((reply) => (reply["chat_id"] === String(chatId) ? [reply["text"]] : []))
+			const refused = chat + 3
+			expect(await (await post(refused, binding.path, "Refuse this")).json()).toEqual({
+				status: "accepted",
+			})
+			await expect
+				.poll(() => sentTo(refused), { timeout: 45_000 })
+				.toEqual(["I can't help with that request."])
+
+			const asking = chat + 4
+			expect(await (await post(asking, binding.path, "Report this")).json()).toEqual({
+				status: "accepted",
+			})
+			const notice =
+				"I need approval to use send_channel_message before I can continue. Someone with access to this workspace can approve or deny it."
+			await expect.poll(() => sentTo(asking), { timeout: 45_000 }).toEqual([notice])
+			const waiting = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly session_id: string }>
+			}>(`/v1/inbound_channels/${binding.id}/conversations?sender=${asking}`, { signal })
+			const session = waiting.body.data[0]?.session_id ?? ""
+			const asked = (await api.listAllEvents(session)).find(
+				(event) => event.type.endsWith("tool_use") && event.name === "send_channel_message",
+			)
+			expect(
+				(
+					await api.apiJson(`/v1/sessions/${session}/events`, {
+						method: "POST",
+						body: {
+							events: [
+								{
+									type: "user.tool_confirmation",
+									tool_use_id: asked?.tool_use_id,
+									result: "allow",
+								},
+							],
+						},
+					})
+				).status,
+			).toBe(200)
+			await expect
+				.poll(() => sentTo(asking), { timeout: 45_000 })
+				.toEqual([notice, "Approved report", "Reported"])
 			expect(
 				calls.flatMap(({ pathname }) =>
 					pathname === botPrefix + "/sendChatAction" ? [] : [pathname],
@@ -169,10 +225,9 @@ it(
 			).toEqual([
 				botPrefix + "/getMe",
 				botPrefix + "/getMe",
-				botPrefix + "/sendMessage",
-				botPrefix + "/sendMessage",
-				botPrefix + "/sendMessage",
+				...replies.map(() => botPrefix + "/sendMessage"),
 			])
+			expect(replies).toHaveLength(7)
 		} finally {
 			await worker?.stop()
 			await model.close()
