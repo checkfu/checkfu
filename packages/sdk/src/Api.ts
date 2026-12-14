@@ -190,6 +190,9 @@ import {
 	SessionModelSpendLimit,
 	SessionStatus,
 	SessionTitle,
+	MAX_METADATA_KEY_LENGTH,
+	MAX_METADATA_PAIRS,
+	MAX_METADATA_VALUE_LENGTH,
 	Sha256Hex,
 	SystemMessageContent,
 	TextBlocks,
@@ -5721,6 +5724,13 @@ const Runner = HttpApiGroup.make("runner")
 	.middleware(WorkBodyLimit)
 	.middleware(RunnerAuthentication)
 
+const SessionMetadataFilter = Schema.String.check(
+	Schema.isMaxLength(2 * (MAX_METADATA_KEY_LENGTH + MAX_METADATA_VALUE_LENGTH) + 1),
+	Schema.makeFilter((pair: string) => pair.indexOf("=") > 0, {
+		expected: "a metadata pair written key=value",
+	}),
+)
+
 const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/sessions", {
@@ -5810,6 +5820,14 @@ const Sessions = HttpApiGroup.make("sessions")
 				),
 				requires_action: Schema.optionalKey(
 					booleanQuery("Filter by whether a turn is waiting for a tool approval or result."),
+				),
+				metadata: Schema.optionalKey(
+					Schema.NonEmptyArray(SessionMetadataFilter)
+						.check(Schema.isMaxLength(MAX_METADATA_PAIRS))
+						.annotate({
+							description:
+								"Only sessions whose metadata holds this pair, written key=value and split at the first =. Repeat to require more than one pair.",
+						}),
 				),
 				"created_at[gt]": sessionCreationBound("Only sessions created after this time."),
 				"created_at[gte]": sessionCreationBound("Only sessions created at or after this time."),

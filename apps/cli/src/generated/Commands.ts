@@ -8317,6 +8317,14 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "createdAtGt",
 			flagName: "created-at-gt",
 			wireName: "created_at[gt]",
@@ -8414,6 +8422,12 @@ const sessionsListCommand = CommandMake(
 		),
 		requiresAction: FlagLiterals("requires-action", ["true", "false"]).pipe(
 			FlagWithDescription("Filter by whether a turn is waiting for a tool approval or result."),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithDescription(
+				"Only sessions whose metadata holds this pair, written key=value and split at the first =. Repeat to require more than one pair.",
+			),
 			FlagOptional,
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(

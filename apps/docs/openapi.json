@@ -60232,6 +60232,27 @@
 						"required": false
 					},
 					{
+						"name": "metadata",
+						"in": "query",
+						"schema": {
+							"type": "array",
+							"prefixItems": [
+								{
+									"type": "string",
+									"maxLength": 1153
+								}
+							],
+							"minItems": 1,
+							"items": {
+								"type": "string",
+								"maxLength": 1153
+							},
+							"maxItems": 16,
+							"description": "Only sessions whose metadata holds this pair, written key=value and split at the first =. Repeat to require more than one pair."
+						},
+						"required": false
+					},
+					{
 						"name": "created_at[gt]",
 						"in": "query",
 						"schema": {

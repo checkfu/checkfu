@@ -9206,6 +9206,7 @@ export class EffectSessionsResource {
 							...(params?.["requires_action"] === undefined
 								? {}
 								: { requires_action: params["requires_action"] }),
+							...(params?.["metadata"] === undefined ? {} : { metadata: params["metadata"] }),
 							...(params?.["created_at[gt]"] === undefined
 								? {}
 								: { "created_at[gt]": params["created_at[gt]"] }),
