@@ -206,7 +206,9 @@ const pushColumn = (
 	bindings.push(typeof value === "boolean" ? (value ? 1 : 0) : value)
 }
 
-/** Default retention window (24 hours) for per-session `session_idempotency` rows. */
+/** The `session_idempotency` key of the request that created the session, kept for as long as the session is. */
+export const sessionCreateKey = (idempotencyKey: string): string => `create:${idempotencyKey}`
+/** Retention window (24 hours) for the other `session_idempotency` rows, which dedupe sent events. */
 export const SESSION_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000
 /** Maximum number of expired `session_idempotency` rows pruned per maintenance batch. */
 export const SESSION_IDEMPOTENCY_PRUNE_BATCH = 200
@@ -572,8 +574,9 @@ export const makeSessionRuntimeStore = (
 		const cutoff = Math.floor(nowMs) - maxAgeMs
 		const deleted = sqlAll(
 			sql,
-			"DELETE FROM session_idempotency WHERE key_hash IN (SELECT key_hash FROM session_idempotency WHERE created_at < ? ORDER BY created_at ASC LIMIT ?) RETURNING key_hash",
+			"DELETE FROM session_idempotency WHERE key_hash IN (SELECT key_hash FROM session_idempotency WHERE created_at < ? AND key_hash NOT GLOB ? ORDER BY created_at ASC LIMIT ?) RETURNING key_hash",
 			cutoff,
+			`${sessionCreateKey("")}*`,
 			limit,
 		)
 		lastIdempotencyPruneAt = nowMs
