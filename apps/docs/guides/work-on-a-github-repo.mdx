@@ -51,7 +51,7 @@ The Session's Environment must allow `github.com`. The default `unrestricted` ne
 
 `origin` points to the `https://github.com/...` URL, so `git fetch`, `pull`, and `push` work normally through `bash`. The initial clone is shallow (`--depth 1`).
 
-Checkfu attaches the token only to HTTPS requests targeting the mounted repository on `github.com`. Other repositories and `api.github.com` do not receive it, so the agent cannot open a pull request with it. Open the PR from your app after the push, or attach a GitHub MCP server to the Agent.
+Checkfu adds the token outside the machine to HTTPS requests for the mounted repository: git requests to `github.com/<owner>/<repo>` and API requests under `api.github.com/repos/<owner>/<repo>`. When only one mounted repository has a token, it is also added to `api.github.com/graphql` and `api.github.com/user`. `GH_TOKEN` in the machine holds a placeholder, so the `gh` CLI works, and the agent can open a pull request with `gh pr create`. Other repositories do not receive the token. With `access: "read_only"`, git requests can only fetch, API requests can only read, and GraphQL requests can only run queries.
 
 ## Automations and vault credentials
 
