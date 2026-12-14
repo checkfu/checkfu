@@ -361,6 +361,14 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 						actual.statements,
 						`${name}.${obj}.statements (${actual.statements}) exceeded budget (${cap.statements})`,
 					).toBeLessThanOrEqual(allowedCeiling(cap.statements))
+					expect(
+						actual.kvReads,
+						`${name}.${obj}.kvReads (${actual.kvReads}) exceeded budget (${cap.kvReads})`,
+					).toBeLessThanOrEqual(allowedCeiling(cap.kvReads))
+					expect(
+						actual.kvWrites,
+						`${name}.${obj}.kvWrites (${actual.kvWrites}) exceeded budget (${cap.kvWrites})`,
+					).toBeLessThanOrEqual(allowedCeiling(cap.kvWrites))
 				}
 			}
 			withinBudget("turn_50_evicted", evicted, budget.scenarios.turn_50_evicted)
