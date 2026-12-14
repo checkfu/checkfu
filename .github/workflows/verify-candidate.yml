@@ -232,6 +232,8 @@ jobs:
         with:
           ref: ${{ env.VERIFY_COMMIT }}
           persist-credentials: false
+          # The release notes are the notes added since the previous release's commit.
+          fetch-depth: 0
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -248,6 +250,14 @@ jobs:
         with:
           name: deployment-bundle-${{ inputs.deployment_tag }}-${{ github.run_attempt }}
           path: .checkfu/release/deployment/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+      # The text for the GitHub release of this tag.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-notes-${{ inputs.deployment_tag }}-${{ github.run_attempt }}
+          path: .checkfu/release/release-notes.md
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7

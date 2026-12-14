@@ -51,6 +51,13 @@ jobs:
         env:
           PR_BASE_REF: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.sha }}
+      # A pull request that changes the public surface adds a note under release-notes/.
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        name: Check release notes
+        run: bun tools/release/ReleaseNotes.ts
+        env:
+          PR_BASE_REF: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.sha }}
       - run: bun run generate:check
       - if: ${{ !cancelled() }}
         run: bun run surface:check
