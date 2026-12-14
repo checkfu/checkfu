@@ -1388,7 +1388,8 @@ export const WORKFLOW_DEADLINE = {
 } as const
 const WORKFLOW_BUDGET_EXCEEDED = {
 	error_type: "budget_exceeded",
-	message: "The run's model spend reached twice a budget's limit, so the run was stopped.",
+	message:
+		"One of the run's requests took a budget's spend to twice its limit, so the run was stopped.",
 	unrecoverable: false,
 } as const
 
