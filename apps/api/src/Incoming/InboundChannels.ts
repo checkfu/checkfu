@@ -1103,6 +1103,7 @@ const channelObject = Effect.gen(function* () {
 					text,
 					...(image === null ? {} : { images: [image] }),
 					event_id: commandId,
+					while_running: "steer",
 				})
 				if (
 					sent.status === "not_found" ||

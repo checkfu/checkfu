@@ -1417,6 +1417,14 @@ export const SessionBrowserLiveViewResource = Schema.Struct({
 /** Decoded response type for the live view link of a session's browser. */
 export type SessionBrowserLiveViewResource = typeof SessionBrowserLiveViewResource.Type
 
+/** What a message sent while a turn is running does. */
+export const WhileRunning = Schema.Literals(["queue", "steer"]).annotate({
+	description:
+		"What the message does when a turn is running. queue (default) holds it for the next turn. steer shows it to the running turn before its next model call. A message with images, or one the running turn can no longer read, queues.",
+})
+/** Decoded choice for a message sent while a turn is running. */
+export type WhileRunning = typeof WhileRunning.Type
+
 /** Request body schema for submitting a prompt run to a session. */
 export const CreateSessionRunBody = Schema.Struct({
 	prompt: Schema.String.check(
@@ -1439,6 +1447,7 @@ export const CreateSessionRunBody = Schema.Struct({
 			description: "Maximum wait time in milliseconds when wait is true (default 30000).",
 		}),
 	),
+	while_running: Schema.optionalKey(WhileRunning),
 })
 /** Decoded request body type for submitting a prompt run to a session. */
 export type CreateSessionRunBody = typeof CreateSessionRunBody.Type
@@ -1803,6 +1812,7 @@ export const SendSessionEventsBody = Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("user.message"),
 				content: MessageInput,
+				while_running: Schema.optionalKey(WhileRunning),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
