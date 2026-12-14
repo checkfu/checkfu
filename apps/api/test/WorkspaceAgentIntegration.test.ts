@@ -256,7 +256,10 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				method: "PUT",
 				body: new Uint8Array([1, 2, 3]),
 			})
-			expect(otherPut.status).toBe(403)
+			expect([otherPut.status, await otherPut.json()]).toEqual([
+				403,
+				{ error: "a session can write only its own dependency archive" },
+			])
 			expect([...depCacheObjects.keys()]).toEqual(keysBefore)
 
 			const savedDep = await agent.saveDepCache()
