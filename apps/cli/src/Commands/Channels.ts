@@ -336,7 +336,7 @@ const waitForConversation = (
 	Effect.gen(function* () {
 		const deadline = (yield* Clock.currentTimeMillis) + seconds * 1000
 		yield* writeStderrLine(
-			`Send your bot a message now. Waiting up to ${seconds} seconds for it (Ctrl-C stops waiting; the channel stays set up).`,
+			`Send your bot a message now. Waiting up to ${seconds === 1 ? "1 second" : `${seconds} seconds`} for it (Ctrl-C stops waiting; the channel stays set up).`,
 		)
 		while (true) {
 			const found = yield* firstConversation(client, channel)
