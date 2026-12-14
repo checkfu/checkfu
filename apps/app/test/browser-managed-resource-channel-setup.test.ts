@@ -51,7 +51,6 @@ it.skipIf(!required && !chrome)(
 			id,
 			type: source,
 			path: `/v1/incoming/${id}`,
-			space: tenant,
 			agent_id: agent.id,
 			environment_id: environment.id,
 			bot_user_id: agent.id,
@@ -67,7 +66,6 @@ it.skipIf(!required && !chrome)(
 				writes += 1
 				expect(await request.json()).toEqual({
 					type: source,
-					space: tenant,
 					agent_id: agent.id,
 					environment_id: environment.id,
 					resource_subscription: { tenant, inputs: { team, channel: space } },

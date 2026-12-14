@@ -22,12 +22,13 @@ it.skipIf(!required && !chrome).each([
 		const id = "inc_" + "8".repeat(24)
 		const path = `/v1/incoming/${id}`
 		const callback = `https://api.test${path}`
+		const author = "author-one"
 		const channel = {
 			id,
 			type: "custom",
 			path,
 			identity_id: "workspace-one",
-			space: "room-one",
+			senders: { type: "listed", ids: [author] },
 			bot_user_id: "workspace-one",
 			agent_id: "agt_channel",
 			environment_id: "env_channel",
@@ -113,7 +114,7 @@ it.skipIf(!required && !chrome).each([
 						agent_id: channel.agent_id,
 						environment_id: channel.environment_id,
 						identity_id: channel.identity_id,
-						space: channel.space,
+						senders: channel.senders,
 						credential: { vault_id: vault.id, credential_id: credential.id },
 						signing_secret: signingSecret,
 						...(hmac ? {} : { reply_signing_secret: replySecret }),
@@ -169,7 +170,7 @@ it.skipIf(!required && !chrome).each([
 					)
 					await field("custom-channel-verifier", verifier)
 					await field("custom-binding-account", channel.identity_id)
-					await field("custom-binding-sender", channel.space)
+					await field("custom-binding-sender", author)
 					for (const [id, value] of Object.entries(mappings)) {
 						await field(`custom-channel-${id}`, value)
 					}
