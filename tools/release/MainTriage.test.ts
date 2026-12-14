@@ -88,6 +88,19 @@ it("reruns a leg with the command and step limit ci.yml gives it", () => {
 	}
 })
 
+it("refuses a step whose command or environment it cannot work out outside the run", () => {
+	const job = (step: string) =>
+		`jobs:\n  static:\n    timeout-minutes: 6\n    steps:\n      - run: bun run lint\n${step}`
+	expect(legs(job(""))[0]?.command).toBe("(\nbun run lint\n)")
+	expect(() => legs(job("        env:\n          BASE: ${{ github.event.before }}\n"))).toThrow(
+		"cannot read the step",
+	)
+	expect(() => legs(job("      - run: echo ${{ github.sha }}\n"))).toThrow("cannot read the step")
+	expect(() => legs(job("        if: github.actor == 'someone'\n"))).toThrow(
+		"cannot read the step condition",
+	)
+})
+
 it("names the jobs the workflows use to find each other's results", () => {
 	expect(ci).toContain(`name: ${RESULT_JOB}`)
 	expect(read("main-triage-rerun.yml")).toContain("name: ${{ matrix.commit }} ${{ matrix.name }}")
