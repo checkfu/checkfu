@@ -18,6 +18,7 @@ import {
 	prepareFormMessageLookup,
 	readChannelReply,
 	receiveChannelDeliveries,
+	splitText,
 } from "@checkfu/integrations/channel-messages"
 import type {
 	CatalogChannelSource,
@@ -362,6 +363,7 @@ const queueKey = (thread: string) => `queue:${thread}`
 const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 const REPLY_MS = 10 * 60 * 1000
+const MAX_REPLY_MESSAGES = 8
 const jobKey = (id: string) => `delivery:${id}`
 const seenKey = (deliveryId: string) => `received:${deliveryId}`
 const verificationTokenScope = (id: string) => `channel-verification:${id}`
@@ -1059,6 +1061,7 @@ const channelObject = Effect.gen(function* () {
 						catalog: undefined,
 						form: null,
 						maxReplyCharacters: discordMaxReplyCharacters,
+						splits: true,
 					}
 				}
 				const source = channelSource(owned)
@@ -1074,8 +1077,49 @@ const channelObject = Effect.gen(function* () {
 						: source?.surfaces?.channel?.maxReplyCharacters)
 				return source === undefined || maxReplyCharacters === undefined
 					? null
-					: { source, catalog, form, maxReplyCharacters }
+					: {
+							source,
+							catalog,
+							form,
+							maxReplyCharacters,
+							splits: transport === null && owned.resource === undefined,
+						}
 			}
+
+			const replyMessages = (route: NonNullable<ReturnType<typeof replyRoute>>, text: string) => {
+				const whole = truncateText(text, route.maxReplyCharacters)
+				if (!route.splits || whole === text) {
+					return Effect.succeed([whole])
+				}
+				const bounded = truncateText(text, route.maxReplyCharacters * MAX_REPLY_MESSAGES)
+				return Effect.try({
+					try: () => splitText(route.source, bounded),
+					catch: () => "unsplittable" as const,
+				}).pipe(
+					Effect.map((parts) =>
+						parts.filter((part) => part.trim() !== "").slice(0, MAX_REPLY_MESSAGES),
+					),
+					Effect.orElseSucceed(() => [whole]),
+				)
+			}
+
+			const indicateTyping = Effect.fnUntraced(function* (
+				owned: Binding,
+				route: NonNullable<ReturnType<typeof replyRoute>>,
+				address: ChannelAddress | undefined,
+				callId: string,
+			) {
+				if (
+					address === undefined ||
+					owned.resource !== undefined ||
+					route.form !== null ||
+					owned.channel.type === "discord" ||
+					(typeof route.source === "string" && tokenChannel(route.source) !== undefined)
+				) {
+					return
+				}
+				yield* vault.typing(owned, route.source, address, callId)
+			})
 
 			const deliverText = Effect.fnUntraced(function* (
 				owned: Binding,
@@ -1225,20 +1269,40 @@ const channelObject = Effect.gen(function* () {
 				}
 				const text = yield* readPublishedTurnReply(job.session, job.turn)
 				if (text === undefined) {
+					const polls = (yield* reply.getStatus(key))?.progress ?? 0
+					if (polls % 2 === 0) {
+						yield* indicateTyping(owned, route, job.address, `${key}:typing:${polls}`).pipe(
+							Effect.catchDefect(() => Effect.void),
+						)
+					}
 					yield* reschedule(reply, key, key)
 					return
 				}
 				// Keep this durable fence before an external POST whose receipt can be lost.
 				yield* storage.put(key, { ...job, state: "sending" })
-				const clipped = truncateText(text, route.maxReplyCharacters)
-				const sent =
-					owned.channel.type === "discord"
-						? yield* replyDiscord(owned, job.address, clipped, key, job.receivedAt)
-						: yield* deliverText(owned, route, job.thread, job.address, clipped, key, [
-								owned.channel.id,
-								job.session,
-								job.turn,
-							])
+				let sent = true
+				for (const [index, message] of (yield* replyMessages(route, text)).entries()) {
+					const messageKey = index === 0 ? key : `${key}:${index}`
+					sent =
+						owned.channel.type === "discord"
+							? yield* replyDiscord(
+									owned,
+									job.address,
+									message,
+									messageKey,
+									// The interaction token edits one message, so later ones are posted by the bot.
+									index === 0 ? job.receivedAt : undefined,
+								)
+							: yield* deliverText(owned, route, job.thread, job.address, message, messageKey, [
+									owned.channel.id,
+									job.session,
+									job.turn,
+									...(index === 0 ? [] : [index]),
+								])
+					if (!sent) {
+						break
+					}
+				}
 				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
 			})
 			const reply: Callback.Callback<string> = yield* Callback.makeCallback(

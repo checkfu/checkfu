@@ -25,11 +25,13 @@ import {
 	channelReplyRequest,
 	channelSharedConversationCheck,
 	channelSignedConversationCheck,
+	channelTypingRequest,
 	readChannelCredentialCheck,
 	readChannelPrivateIdentity,
 	readChannelReply,
 	readChannelSharedConversation,
 	readChannelSignedConversationIdentity,
+	readChannelTyping,
 } from "@checkfu/integrations/channel-messages"
 import type {
 	CatalogChannelSource,
@@ -657,6 +659,22 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			return yield* transport
 				.file(scope.credential, scope.authorization, source, file, callId)
 				.pipe(Effect.orElseSucceed(() => ({ status: "retry" as const })))
+		}),
+		typing: Effect.fnUntraced(function* (
+			scope: BoundScope,
+			source: CatalogChannelSource,
+			address: ChannelAddress,
+			callId: string,
+		) {
+			const prepared = yield* Effect.try({
+				try: () => channelTypingRequest(source, address),
+				catch: () => "invalid_address" as const,
+			}).pipe(Effect.orElseSucceed(() => null))
+			if (prepared === null) {
+				return false
+			}
+			const response = yield* send(scope, prepared.request, callId)
+			return response !== null && (yield* Effect.promise(() => readChannelTyping(source, response)))
 		}),
 		reply: Effect.fnUntraced(function* (
 			scope: BoundScope,
