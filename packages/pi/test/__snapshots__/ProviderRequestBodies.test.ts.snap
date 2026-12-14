@@ -1,0 +1,759 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`what each built-in provider sends > anthropic claude-sonnet-5-5 over anthropic-messages 1`] = `
+{
+  "body": {
+    "max_tokens": 1024,
+    "messages": [
+      {
+        "content": [
+          {
+            "text": "What is in notes.txt?",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": [
+          {
+            "text": "I will read it.",
+            "type": "text",
+          },
+          {
+            "id": "call_1",
+            "input": {
+              "path": "notes.txt",
+            },
+            "name": "read",
+            "type": "tool_use",
+          },
+        ],
+        "role": "assistant",
+      },
+      {
+        "content": [
+          {
+            "content": "Buy milk.",
+            "is_error": false,
+            "tool_use_id": "call_1",
+            "type": "tool_result",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": [
+          {
+            "cache_control": {
+              "type": "ephemeral",
+            },
+            "text": "Thanks. Summarize it.",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": [],
+        "output_config": {
+          "effort": "medium",
+        },
+        "role": "system",
+      },
+    ],
+    "model": "claude-sonnet-5-5",
+    "output_config": {
+      "effort": "low",
+    },
+    "stream": true,
+    "system": [
+      {
+        "cache_control": {
+          "type": "ephemeral",
+        },
+        "text": "You are a careful assistant.",
+        "type": "text",
+      },
+    ],
+    "thinking": {
+      "block_binding": {
+        "prefix_mismatch_behavior": "drop_block",
+      },
+      "display": "summarized",
+      "type": "adaptive",
+    },
+    "thread": {
+      "type": "create",
+    },
+    "tools": [
+      {
+        "cache_control": {
+          "type": "ephemeral",
+        },
+        "description": "Read a file",
+        "eager_input_streaming": true,
+        "input_schema": {
+          "properties": {
+            "path": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "path",
+          ],
+          "type": "object",
+        },
+        "name": "read",
+      },
+      {
+        "defer_loading": true,
+        "description": "Reserved placeholder. Never available. Never call this.",
+        "input_schema": {
+          "properties": {},
+          "required": [],
+          "type": "object",
+        },
+        "name": "__pi_deferred_placeholder__",
+      },
+    ],
+  },
+  "url": "https://api.anthropic.com/v1/messages?beta=true",
+}
+`;
+
+exports[`what each built-in provider sends > cloudflare-ai-gateway claude-sonnet-5-5 over anthropic-messages 1`] = `
+{
+  "body": {
+    "max_tokens": 1024,
+    "messages": [
+      {
+        "content": [
+          {
+            "text": "What is in notes.txt?",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": [
+          {
+            "text": "I will read it.",
+            "type": "text",
+          },
+          {
+            "id": "call_1",
+            "input": {
+              "path": "notes.txt",
+            },
+            "name": "read",
+            "type": "tool_use",
+          },
+        ],
+        "role": "assistant",
+      },
+      {
+        "content": [
+          {
+            "content": "Buy milk.",
+            "is_error": false,
+            "tool_use_id": "call_1",
+            "type": "tool_result",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": [
+          {
+            "cache_control": {
+              "type": "ephemeral",
+            },
+            "text": "Thanks. Summarize it.",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+    ],
+    "model": "claude-sonnet-5-5",
+    "output_config": {
+      "effort": "medium",
+    },
+    "stream": true,
+    "system": [
+      {
+        "cache_control": {
+          "type": "ephemeral",
+        },
+        "text": "You are a careful assistant.",
+        "type": "text",
+      },
+    ],
+    "thinking": {
+      "display": "summarized",
+      "type": "adaptive",
+    },
+    "tools": [
+      {
+        "cache_control": {
+          "type": "ephemeral",
+        },
+        "description": "Read a file",
+        "eager_input_streaming": true,
+        "input_schema": {
+          "properties": {
+            "path": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "path",
+          ],
+          "type": "object",
+        },
+        "name": "read",
+      },
+    ],
+  },
+  "url": "https://gateway.ai.cloudflare.com/v1/account/gateway/anthropic/v1/messages?beta=true",
+}
+`;
+
+exports[`what each built-in provider sends > cloudflare-ai-gateway deepseek/deepseek-chat over openai-completions 1`] = `
+{
+  "body": {
+    "max_tokens": 1024,
+    "messages": [
+      {
+        "content": "You are a careful assistant.",
+        "role": "system",
+      },
+      {
+        "content": [
+          {
+            "text": "What is in notes.txt?",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": "I will read it.",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{"path":"notes.txt"}",
+              "name": "read",
+            },
+            "id": "call_1",
+            "type": "function",
+          },
+        ],
+      },
+      {
+        "content": "Buy milk.",
+        "role": "tool",
+        "tool_call_id": "call_1",
+      },
+      {
+        "content": [
+          {
+            "text": "Thanks. Summarize it.",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+    ],
+    "model": "deepseek/deepseek-chat",
+    "stream": true,
+    "stream_options": {
+      "include_usage": true,
+    },
+    "tools": [
+      {
+        "function": {
+          "description": "Read a file",
+          "name": "read",
+          "parameters": {
+            "properties": {
+              "path": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+            ],
+            "type": "object",
+          },
+        },
+        "type": "function",
+      },
+    ],
+  },
+  "url": "https://gateway.ai.cloudflare.com/v1/account/gateway/compat/chat/completions",
+}
+`;
+
+exports[`what each built-in provider sends > cloudflare-ai-gateway gpt-6.2-sol over openai-responses 1`] = `
+{
+  "body": {
+    "include": [
+      "reasoning.encrypted_content",
+    ],
+    "input": [
+      {
+        "content": "You are a careful assistant.",
+        "role": "developer",
+      },
+      {
+        "content": [
+          {
+            "text": "What is in notes.txt?",
+            "type": "input_text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": [
+          {
+            "annotations": [],
+            "text": "I will read it.",
+            "type": "output_text",
+          },
+        ],
+        "id": "msg_pi_1",
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+      },
+      {
+        "arguments": "{"path":"notes.txt"}",
+        "call_id": "call_1",
+        "name": "read",
+        "status": "completed",
+        "type": "function_call",
+      },
+      {
+        "call_id": "call_1",
+        "output": "Buy milk.",
+        "type": "function_call_output",
+      },
+      {
+        "content": [
+          {
+            "text": "Thanks. Summarize it.",
+            "type": "input_text",
+          },
+        ],
+        "role": "user",
+      },
+    ],
+    "max_output_tokens": 1024,
+    "model": "gpt-6.2-sol",
+    "prompt_cache_key": "session-1",
+    "reasoning": {
+      "effort": "medium",
+      "summary": "auto",
+    },
+    "store": false,
+    "stream": true,
+    "tools": [
+      {
+        "description": "Read a file",
+        "name": "read",
+        "parameters": {
+          "properties": {
+            "path": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "path",
+          ],
+          "type": "object",
+        },
+        "strict": false,
+        "type": "function",
+      },
+    ],
+  },
+  "url": "https://gateway.ai.cloudflare.com/v1/account/gateway/openai/responses",
+}
+`;
+
+exports[`what each built-in provider sends > cloudflare-workers-ai @cf/deepseek-ai/deepseek-v4.1-flash-1017 over openai-completions 1`] = `
+{
+  "body": {
+    "max_completion_tokens": 1024,
+    "messages": [
+      {
+        "content": "You are a careful assistant.",
+        "role": "system",
+      },
+      {
+        "content": [
+          {
+            "text": "What is in notes.txt?",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": "I will read it.",
+        "reasoning_content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{"path":"notes.txt"}",
+              "name": "read",
+            },
+            "id": "call_1",
+            "type": "function",
+          },
+        ],
+      },
+      {
+        "content": "Buy milk.",
+        "role": "tool",
+        "tool_call_id": "call_1",
+      },
+      {
+        "content": [
+          {
+            "text": "Thanks. Summarize it.",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+    ],
+    "model": "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+    "reasoning_effort": "high",
+    "stream": true,
+    "stream_options": {
+      "include_usage": true,
+    },
+    "thinking": {
+      "type": "enabled",
+    },
+    "tools": [
+      {
+        "function": {
+          "description": "Read a file",
+          "name": "read",
+          "parameters": {
+            "properties": {
+              "path": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+            ],
+            "type": "object",
+          },
+          "strict": false,
+        },
+        "type": "function",
+      },
+    ],
+  },
+  "url": "https://api.cloudflare.com/client/v4/accounts/account/ai/v1/chat/completions",
+}
+`;
+
+exports[`what each built-in provider sends > openai gpt-6.2-sol over openai-responses 1`] = `
+{
+  "body": {
+    "include": [
+      "reasoning.encrypted_content",
+    ],
+    "input": [
+      {
+        "role": "developer",
+        "tools": [
+          {
+            "description": "Read a file",
+            "name": "read",
+            "parameters": {
+              "properties": {
+                "path": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "path",
+              ],
+              "type": "object",
+            },
+            "strict": false,
+            "type": "function",
+          },
+        ],
+        "type": "additional_tools",
+      },
+      {
+        "content": "You are a careful assistant.",
+        "role": "developer",
+      },
+      {
+        "content": [
+          {
+            "text": "What is in notes.txt?",
+            "type": "input_text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": [
+          {
+            "annotations": [],
+            "text": "I will read it.",
+            "type": "output_text",
+          },
+        ],
+        "id": "msg_pi_1",
+        "role": "assistant",
+        "status": "completed",
+        "type": "message",
+      },
+      {
+        "arguments": "{"path":"notes.txt"}",
+        "call_id": "call_1",
+        "name": "read",
+        "status": "completed",
+        "type": "function_call",
+      },
+      {
+        "call_id": "call_1",
+        "output": "Buy milk.",
+        "type": "function_call_output",
+      },
+      {
+        "content": [
+          {
+            "text": "Thanks. Summarize it.",
+            "type": "input_text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "reasoning": {
+          "effort": "medium",
+        },
+        "type": "configuration_update",
+      },
+    ],
+    "max_output_tokens": 1024,
+    "model": "gpt-6.2-sol",
+    "prompt_cache_key": "session-1",
+    "reasoning": {
+      "effort": "medium",
+      "summary": "auto",
+    },
+    "store": false,
+    "stream": true,
+  },
+  "url": "https://api.openai.com/v1/responses",
+}
+`;
+
+exports[`what each built-in provider sends > openrouter anthropic/claude-sonnet-5.5 over anthropic-messages 1`] = `
+{
+  "body": {
+    "max_tokens": 1024,
+    "messages": [
+      {
+        "content": [
+          {
+            "text": "What is in notes.txt?",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": [
+          {
+            "text": "I will read it.",
+            "type": "text",
+          },
+          {
+            "id": "call_1",
+            "input": {
+              "path": "notes.txt",
+            },
+            "name": "read",
+            "type": "tool_use",
+          },
+        ],
+        "role": "assistant",
+      },
+      {
+        "content": [
+          {
+            "content": "Buy milk.",
+            "is_error": false,
+            "tool_use_id": "call_1",
+            "type": "tool_result",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": [
+          {
+            "cache_control": {
+              "type": "ephemeral",
+            },
+            "text": "Thanks. Summarize it.",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": [],
+        "output_config": {
+          "effort": "medium",
+        },
+        "role": "system",
+      },
+    ],
+    "model": "anthropic/claude-sonnet-5.5",
+    "output_config": {
+      "effort": "low",
+    },
+    "stream": true,
+    "system": [
+      {
+        "cache_control": {
+          "type": "ephemeral",
+        },
+        "text": "You are a careful assistant.",
+        "type": "text",
+      },
+    ],
+    "thinking": {
+      "block_binding": {
+        "prefix_mismatch_behavior": "drop_block",
+      },
+      "display": "summarized",
+      "type": "adaptive",
+    },
+    "tools": [
+      {
+        "cache_control": {
+          "type": "ephemeral",
+        },
+        "description": "Read a file",
+        "eager_input_streaming": true,
+        "input_schema": {
+          "properties": {
+            "path": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "path",
+          ],
+          "type": "object",
+        },
+        "name": "read",
+      },
+    ],
+  },
+  "url": "https://openrouter.ai/api/v1/messages?beta=true",
+}
+`;
+
+exports[`what each built-in provider sends > openrouter openai/gpt-6.2-sol over openai-completions 1`] = `
+{
+  "body": {
+    "max_completion_tokens": 1024,
+    "messages": [
+      {
+        "content": "You are a careful assistant.",
+        "role": "system",
+      },
+      {
+        "content": [
+          {
+            "text": "What is in notes.txt?",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+      {
+        "content": "I will read it.",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{"path":"notes.txt"}",
+              "name": "read",
+            },
+            "id": "call_1",
+            "type": "function",
+          },
+        ],
+      },
+      {
+        "content": "Buy milk.",
+        "role": "tool",
+        "tool_call_id": "call_1",
+      },
+      {
+        "content": [
+          {
+            "text": "Thanks. Summarize it.",
+            "type": "text",
+          },
+        ],
+        "role": "user",
+      },
+    ],
+    "model": "openai/gpt-6.2-sol",
+    "reasoning": {
+      "effort": "medium",
+    },
+    "store": false,
+    "stream": true,
+    "stream_options": {
+      "include_usage": true,
+    },
+    "tools": [
+      {
+        "function": {
+          "description": "Read a file",
+          "name": "read",
+          "parameters": {
+            "properties": {
+              "path": {
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+            ],
+            "type": "object",
+          },
+          "strict": false,
+        },
+        "type": "function",
+      },
+    ],
+  },
+  "url": "https://openrouter.ai/api/v1/chat/completions",
+}
+`;
