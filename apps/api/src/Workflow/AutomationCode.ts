@@ -50,10 +50,18 @@ const messages = {
 
 type CodeError = keyof typeof messages
 
-const refusal = (error_type: CodeError, calls: ReadonlyArray<AutomationScriptCall> = []) =>
+const refusal = (
+	error_type: CodeError,
+	calls: ReadonlyArray<AutomationScriptCall> = [],
+	thrown?: string,
+) =>
 	WorkflowCodeRefused.make({
 		error_type,
-		message: messages[error_type],
+		// a script that threw says what it threw: its author can do nothing with less
+		message:
+			thrown === undefined || thrown === ""
+				? messages[error_type]
+				: `The workflow script threw: ${thrown}`,
 		unrecoverable: false,
 		...(calls.length === 0 ? {} : { script_calls: calls }),
 	})
@@ -215,7 +223,13 @@ export const AutomationCodeLive = WorkflowCode.toLayer(
 						return yield* Effect.fail(refusal("code_unavailable", script_calls))
 					}
 					return "error" in outcome
-						? yield* Effect.fail(refusal(outcome.error, script_calls))
+						? yield* Effect.fail(
+								refusal(
+									outcome.error,
+									script_calls,
+									outcome.error === "code_failed" ? outcome.thrown : undefined,
+								),
+							)
 						: {
 								output: outcome.output,
 								...(script_calls.length === 0 ? {} : { script_calls }),
