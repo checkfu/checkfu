@@ -88,14 +88,16 @@ const countProxy = <T extends object>(
 	return wrapped
 }
 
+type LosableTenantCall = "settleWorkspaceBudgets" | "recordUsageSettlement" | "listWebhookEndpoints"
+
 const makeCountingTenants = (base: TenantClientService) => {
 	const counts = new Map<string, number>()
 	const calls = new Map<string, Array<{ method: string; args: ReadonlyArray<unknown> }>>()
-	const lost = new Map<"settleWorkspaceBudgets" | "recordUsageSettlement", number>()
-	const lose = <A>(
-		method: "settleWorkspaceBudgets" | "recordUsageSettlement",
-		effect: Effect.Effect<A>,
-	): Effect.Effect<A> =>
+	const lost = new Map<LosableTenantCall, number>()
+	const lose = <A, E>(
+		method: LosableTenantCall,
+		effect: Effect.Effect<A, E>,
+	): Effect.Effect<A, E> =>
 		Effect.suspend(() => {
 			const left = lost.get(method) ?? 0
 			if (left === 0) {
@@ -117,6 +119,8 @@ const makeCountingTenants = (base: TenantClientService) => {
 				lose("settleWorkspaceBudgets", counting.settleWorkspaceBudgets(input)),
 			recordUsageSettlement: (entry) =>
 				lose("recordUsageSettlement", counting.recordUsageSettlement(entry)),
+			listWebhookEndpoints: (options) =>
+				lose("listWebhookEndpoints", counting.listWebhookEndpoints(options)),
 		}
 	}
 	const dir = () => wrap(DEFAULT_WORKSPACE_ID, base.directory)
@@ -143,7 +147,7 @@ const makeCountingTenants = (base: TenantClientService) => {
 	}
 	return {
 		service,
-		loseNext: (method: "settleWorkspaceBudgets" | "recordUsageSettlement", times = 1) => {
+		loseNext: (method: LosableTenantCall, times = 1) => {
 			lost.set(method, times)
 		},
 		countOf: (m: string) => counts.get(m) ?? 0,
@@ -862,6 +866,93 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					expect(spent()).toBe(400)
 					yield* c.flushTenantOutbox()
 					expect(spent()).toBe(600)
+				}),
+		)
+	})
+
+	it("publishes a budget alert again from the session's outbox when publishing it failed", async () => {
+		let clockMs = Date.UTC(2026, 11, 12, 12, 0, 0)
+		const wsId = WorkspaceId.make("wksp_budget_alert_retry")
+		const sid = SessionId.make("sesn_budget_alert_retry_1")
+		await runDoFixture(
+			() => clockMs,
+			() => true,
+			({ tenantMem, counted, deliveryStore, makeCtrl, open }) =>
+				Effect.gen(function* () {
+					const store = tenantMem.storeFor(wsId)
+					store.createWorkspaceBudget({
+						id: "bdg_alert_retry",
+						workspace_id: wsId,
+						name: "bdg_alert_retry",
+						scope_kind: "workspace",
+						scope_resource_id: "",
+						metric: "total_spend_micro_usd",
+						window_kind: "lifetime",
+						soft_limit: 50,
+						hard_limit: 100,
+						action: "alert",
+						period_key: "lifetime",
+						now_ms: clockMs,
+					})
+					const webhookId = WebhookId.make("whk_budget_alert_retry")
+					store.createWebhookEndpoint({
+						id: webhookId,
+						workspace_id: wsId,
+						url: "https://example.test/budgets",
+						description: "Budget alerts",
+						event_types: "budget.threshold_reached,budget.exceeded",
+						secret_salt: "salt_budget_alert_retry",
+						now_ms: clockMs,
+					})
+					tenantMem.storeFor(DEFAULT_WORKSPACE_ID).registerWebhookDirectory(webhookId, wsId)
+					const alerted = () =>
+						Effect.map(deliveryStore.listDeliveries(webhookId, { limit: 20 }), ({ data }) =>
+							data.map((delivery) => delivery.event_type).toSorted(),
+						)
+
+					const c = makeCtrl({ webhooks: true })
+					yield* open(c, sid, wsId, "agnt_budget", "env_budget")
+					yield* c.applyAction({ type: "start_turn", runId: "run_1" })
+					yield* c.runnerBeginModelUsage({
+						session_id: sid,
+						workspace_id: wsId,
+						request_id: "req_alert_retry_1",
+						turn: 1,
+						provider: "openai",
+						model: "gpt-4o-mini",
+					})
+					counted.loseNext("settleWorkspaceBudgets")
+					expect(
+						yield* c.runnerSettleModelUsage({
+							session_id: sid,
+							workspace_id: wsId,
+							agent_id: "agnt_budget",
+							request_id: "req_alert_retry_1",
+							model: "gpt-4o-mini",
+							status: "settled",
+							input_tokens: 70,
+							output_tokens: 50,
+							total_tokens: 120,
+							cost_micro_usd: 200,
+							priced: true,
+							record_workspace_budgets: true,
+						}),
+					).toEqual({ ok: true, abortRunaway: false })
+					expect(yield* alerted()).toEqual([])
+
+					counted.loseNext("listWebhookEndpoints")
+					yield* c.flushTenantOutbox()
+					expect(store.getWorkspaceBudget("bdg_alert_retry")?.spent_units).toBe(200)
+					expect(yield* alerted()).toEqual([])
+					expect(yield* c.pendingOutboxCount()).toBeGreaterThan(0)
+
+					clockMs += 60_000
+					yield* c.flushTenantOutbox()
+					expect(yield* alerted()).toEqual(["budget.exceeded", "budget.threshold_reached"])
+					clockMs += 60_000
+					yield* c.flushTenantOutbox()
+					expect(store.getWorkspaceBudget("bdg_alert_retry")?.spent_units).toBe(200)
+					expect(yield* alerted()).toEqual(["budget.exceeded", "budget.threshold_reached"])
 				}),
 		)
 	})

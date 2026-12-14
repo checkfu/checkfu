@@ -3,7 +3,8 @@ import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type { TenantBudgetAlert } from "../Tenant/TenantControlPlaneStore.ts"
 
-// The event ID names the window and limit, so an alert published again is delivered once.
+// The event ID names the window and limit, so an alert published again is delivered once. A failed
+// publication fails the caller, so an outbox that delivers the settlement publishes it again.
 export const publishBudgetAlerts = (
 	webhookEvents: WebhookEvents["Service"] | undefined,
 	workspaceId: WorkspaceId,
@@ -23,4 +24,4 @@ export const publishBudgetAlerts = (
 						occurred_at: alert.occurred_at,
 					}),
 				{ discard: true },
-			).pipe(Effect.catchCause((cause) => Effect.logWarning("Budget alert not published", cause)))
+			)

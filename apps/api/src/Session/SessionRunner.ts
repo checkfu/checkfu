@@ -3300,6 +3300,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 				Option.getOrUndefined(webhookEventsOpt),
 				input.workspace_id,
 				budgetSettlement.alerts,
+			).pipe(
+				// The outbox publishes these alerts again with the usage row.
+				Effect.catchDefect((defect) => Effect.logWarning("Budget alert not published", defect)),
 			)
 			const abortedByBudget = isRunning && (runawaySession || budgetSettlement.runaway)
 			if (abortedByBudget) {
