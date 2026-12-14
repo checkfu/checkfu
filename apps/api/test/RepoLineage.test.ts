@@ -11,7 +11,6 @@ import {
 	RepoParentConflict,
 	RepoTreeTooLarge,
 	commitOutcome,
-	environmentSeedDepCacheKey,
 	lineageBlobKey,
 	makeRepoStore,
 	putStreamBuffered,
@@ -79,15 +78,6 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		expect(() => assertMonotonicMigrations(REPO_MIGRATIONS)).not.toThrow()
 		expect(lineageBlobKey("t1", "lin_1", "a".repeat(64))).toBe(`blobs/t1/lin_1/${"a".repeat(64)}`)
 		expect(sessionDepCacheKey("t1", "sess_1")).toBe("dep-cache/t1/sessions/sess_1.tar.gz")
-		expect(
-			environmentSeedDepCacheKey({
-				tenantId: "t1",
-				environmentId: "env_1",
-				imageDigest: "sha256_abc",
-				arch: "amd64",
-				lockfileHash: "deadbeef",
-			}),
-		).toBe("dep-cache/t1/seeds/env_1/sha256_abc/amd64/deadbeef.tar.gz")
 	})
 
 	it("enforces CAS ref leases, flushes R2 outbox with <=6 concurrency, and recovers from R2 errors", async () => {

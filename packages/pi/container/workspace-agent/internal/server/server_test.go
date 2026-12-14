@@ -278,7 +278,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 				"ref":       ref,
 			})
 
-		case r.Method == http.MethodGet && (r.URL.Path == "/dep-cache/session" || r.URL.Path == "/dep-cache/seed"):
+		case r.Method == http.MethodGet && r.URL.Path == "/dep-cache/session":
 			r2Mu.Lock()
 			data, ok := r2Objects[r.URL.Path]
 			r2Mu.Unlock()
@@ -401,7 +401,7 @@ func TestEndToEndUnixSocketControlAPI(t *testing.T) {
 	// 7. POST /dep-cache/save rejects legacy signed URL fields via DisallowUnknownFields.
 	var errRes ErrorResponse
 	status = postJSON(t, client, "http://unix/dep-cache/save", map[string]any{
-		"session_archive_url": storageServer.URL + "/dep-cache/seed",
+		"session_archive_url": storageServer.URL + "/dep-cache/other",
 	}, &errRes)
 	if status != http.StatusBadRequest || errRes.Code != "invalid_json" {
 		t.Fatalf("expected 400 invalid_json for signed URL field, got status=%d res=%+v", status, errRes)

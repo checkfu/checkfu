@@ -439,45 +439,43 @@ describe("container outbound storage proxy under workerd", () => {
 		}
 	}, 60_000)
 
-	it("serves read-only environment seeds and refuses shared dependency-cache writes from a session", async () => {
-		const seedKey = "dep-cache/ten_dep/seeds/env_1/seed.tar.gz"
-		const seedArchive = await packTarGz([
-			{ name: "node_modules/seeded-pkg/index.js", content: "module.exports = 'from-seed'\n" },
+	it("reaches only the session's own dependency archive", async () => {
+		const otherKey = "dep-cache/ten_dep/other/env_1.tar.gz"
+		const otherArchive = await packTarGz([
+			{ name: "node_modules/other-pkg/index.js", content: "module.exports = 'other'\n" },
 		])
-		const putSeed = await fetch(`${baseUrl}/admin/r2/${encodeURIComponent(seedKey)}`, {
+		const putOther = await fetch(`${baseUrl}/admin/r2/${encodeURIComponent(otherKey)}`, {
 			method: "PUT",
-			body: seedArchive,
+			body: otherArchive,
 		})
-		expect(putSeed.status).toBe(200)
+		expect(putOther.status).toBe(200)
 
 		await postAdmin("/admin/configure-storage", {
 			sessionId: "sess_dep_a",
 			tenantId: "ten_dep",
 			lineageId: "lin_dep_a",
 			refName: "refs/heads/main",
-			seedKey,
 		})
 		await postAdmin("/admin/configure-storage", {
 			sessionId: "sess_dep_b",
 			tenantId: "ten_dep",
 			lineageId: "lin_dep_b",
 			refName: "refs/heads/main",
-			seedKey,
 		})
 
 		const wsDir = join(tempRoot, "ws-dep")
 		mkdirSync(wsDir, { mode: 0o755 })
 		const agent = await startWorkspaceAgent("sess_dep_a", wsDir)
 		try {
-			// Session restores cleanly from read-only environment seed through R2 binding proxy.
+			// A session with no archive of its own starts with no dependencies.
 			const restored = await agent.client.restoreDepCache()
-			expect(restored.restored).toBe(true)
-			expect(restored.source).toBe("seed")
-			expect(readFileSync(join(wsDir, "node_modules/seeded-pkg/index.js"), "utf8")).toBe(
-				"module.exports = 'from-seed'\n",
-			)
+			expect([restored.restored, restored.source]).toEqual([false, "none"])
+			for (const path of ["/dep-cache/seed", "/dep-cache/other/env_1.tar.gz"]) {
+				expect((await egressFetch(`${baseUrl}/egress/sess_dep_a${path}`)).status, path).toBe(404)
+			}
+			mkdirSync(join(wsDir, "node_modules/session-pkg"), { recursive: true })
 
-			// Direct session writes to shared seed endpoints or other sessions are strictly refused (403).
+			// Writes to any dependency-cache object but the session's own are refused (403).
 			const seedPut = await egressFetch(`${baseUrl}/egress/sess_dep_a/dep-cache/seed`, {
 				method: "PUT",
 				body: new TextEncoder().encode("poisoned-seed"),
@@ -507,14 +505,13 @@ describe("container outbound storage proxy under workerd", () => {
 			)
 			expect(otherSessionPut.status).toBe(403)
 
-			// Verify shared seed bytes in R2 are completely unchanged.
-			const verifySeed = await fetch(`${baseUrl}/admin/r2/${encodeURIComponent(seedKey)}`)
-			expect(verifySeed.status).toBe(200)
-			expect(new Uint8Array(await verifySeed.arrayBuffer())).toEqual(seedArchive)
+			const verifyOther = await fetch(`${baseUrl}/admin/r2/${encodeURIComponent(otherKey)}`)
+			expect(verifyOther.status).toBe(200)
+			expect(new Uint8Array(await verifyOther.arrayBuffer())).toEqual(otherArchive)
 
 			// Session's own per-session save writes strictly to its own key, invisible to sess_dep_b.
 			writeFileSync(
-				join(wsDir, "node_modules/seeded-pkg/index.js"),
+				join(wsDir, "node_modules/session-pkg/index.js"),
 				"module.exports = 'from-session-a'\n",
 			)
 			const saved = await agent.client.saveDepCache()
@@ -670,19 +667,11 @@ describe("container outbound storage proxy under workerd", () => {
 		)
 		expect(defaultLeakCheck.status).toBe(404)
 
-		// Configure a session with a multi-chunk gzipped seed and verify streamed R2 reads + body caps.
-		const seedKey = "dep-cache/ten_bounds/seeds/env_bounds/seed.tar.gz"
+		// A multi-chunk gzipped session archive streams both ways; bodies are capped.
 		const largePayload = Array.from({ length: 4096 }, (_, i) => `pkg-line-${i}-${i % 97}\n`).join(
 			"",
 		)
-		const seedArchive = await packTarGz([
-			{ name: "node_modules/big/data.txt", content: largePayload },
-		])
-		const putSeed = await fetch(`${baseUrl}/admin/r2/${encodeURIComponent(seedKey)}`, {
-			method: "PUT",
-			body: seedArchive,
-		})
-		expect(putSeed.status).toBe(200)
+		const archive = await packTarGz([{ name: "node_modules/big/data.txt", content: largePayload }])
 
 		await postAdmin("/admin/seed-lineage", {
 			tenantId: "ten_bounds",
@@ -695,21 +684,16 @@ describe("container outbound storage proxy under workerd", () => {
 			tenantId: "ten_bounds",
 			lineageId: "lin_bounds",
 			refName: "refs/heads/main",
-			seedKey,
 		})
-
-		const streamedSeed = await egressFetch(`${baseUrl}/egress/sess_bounds/dep-cache/seed`)
-		expect(streamedSeed.status).toBe(200)
-		expect(new Uint8Array(await streamedSeed.arrayBuffer())).toEqual(seedArchive)
 
 		const sessionPut = await egressFetch(`${baseUrl}/egress/sess_bounds/dep-cache/session`, {
 			method: "PUT",
-			body: seedArchive,
+			body: archive,
 		})
 		expect(sessionPut.status).toBe(200)
 		const streamedSession = await egressFetch(`${baseUrl}/egress/sess_bounds/dep-cache/session`)
 		expect(streamedSession.status).toBe(200)
-		expect(new Uint8Array(await streamedSession.arrayBuffer())).toEqual(seedArchive)
+		expect(new Uint8Array(await streamedSession.arrayBuffer())).toEqual(archive)
 
 		// Digest count cap (400) and body byte caps (413) on blobs/check and commits.
 		const dummySha = sha256Hex("bounds\n")

@@ -1,11 +1,10 @@
-// Package depcache implements safe streaming tar.gz packing/unpacking and two-tier
-// host-proxied dependency cache restore and session-only save.
+// Package depcache implements safe streaming tar.gz packing/unpacking and the host-proxied
+// restore and save of a session's dependency archive.
 //
 // Architectural trust boundary:
-//   - Restore tries GET {storageBaseURL}/dep-cache/session first (authoritative for this session),
-//     falling back to the read-only GET {storageBaseURL}/dep-cache/seed ONLY on HTTP 404.
+//   - Restore reads GET {storageBaseURL}/dep-cache/session, the archive of this session only.
 //   - Save uploads via PUT ONLY to {storageBaseURL}/dep-cache/session; no URL or credential is
-//     accepted in request payloads, and the host egress proxy rejects any write to shared seeds.
+//     accepted in request payloads.
 package depcache
 
 import (
@@ -34,8 +33,8 @@ import (
 var (
 	// ErrInvalidRequest indicates missing or malformed request parameters.
 	ErrInvalidRequest = errors.New("depcache: invalid request")
-	// ErrSeedWriteForbidden is returned when the host proxy refuses a dependency cache write.
-	ErrSeedWriteForbidden = errors.New("depcache: writing to a shared environment seed is forbidden")
+	// ErrWriteForbidden is returned when the host proxy refuses a dependency cache write.
+	ErrWriteForbidden = errors.New("depcache: the storage proxy refused the dependency archive write")
 	// ErrPathTraversal is returned when a tar archive attempts ZipSlip or absolute path extraction.
 	ErrPathTraversal = errors.New("depcache: archive path traversal rejected")
 	// ErrSymlinkEscape is returned when a tar archive contains a symlink or hardlink that
@@ -93,13 +92,12 @@ func (e *UpstreamError) Unwrap() error {
 // RestoreRequest describes a POST /dep-cache/restore control call.
 type RestoreRequest struct {
 	TargetDir string `json:"target_dir,omitempty"`
-	SkipSeed  bool   `json:"skip_seed,omitempty"`
 }
 
 // RestoreResponse summarizes a dependency cache restore operation.
 type RestoreResponse struct {
 	Restored       bool   `json:"restored"`
-	Source         string `json:"source"` // "session", "seed", or "none"
+	Source         string `json:"source"` // "session" or "none"
 	FilesExtracted int    `json:"files_extracted"`
 	BytesExtracted int64  `json:"bytes_extracted"`
 	DurationMS     int64  `json:"duration_ms"`
@@ -188,8 +186,7 @@ func NewWithConfig(cfg Config) *Client {
 }
 
 // Restore fetches and safely extracts dependency directories into req.TargetDir.
-// It tries GET /dep-cache/session first and falls back to GET /dep-cache/seed ONLY on HTTP 404
-// unless req.SkipSeed is set.
+// It reads the session's archive from GET /dep-cache/session.
 func (c *Client) Restore(ctx context.Context, req RestoreRequest) (*RestoreResponse, error) {
 	start := time.Now()
 	if req.TargetDir == "" {
@@ -214,23 +211,6 @@ func (c *Client) Restore(ctx context.Context, req RestoreRequest) (*RestoreRespo
 			BytesExtracted: stats.BytesExtracted,
 			DurationMS:     time.Since(start).Milliseconds(),
 		}, nil
-	}
-
-	if !req.SkipSeed {
-		seedURL := baseURL.JoinPath("dep-cache", "seed")
-		stats, found, err := c.fetchAndUnpack(ctx, seedURL, req.TargetDir)
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			return &RestoreResponse{
-				Restored:       true,
-				Source:         "seed",
-				FilesExtracted: stats.FilesExtracted,
-				BytesExtracted: stats.BytesExtracted,
-				DurationMS:     time.Since(start).Milliseconds(),
-			}, nil
-		}
 	}
 
 	return &RestoreResponse{
@@ -320,7 +300,7 @@ func (c *Client) Save(ctx context.Context, req SaveRequest) (*SaveResponse, erro
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 
 	if resp.StatusCode == http.StatusForbidden {
-		return nil, fmt.Errorf("%w: %s", ErrSeedWriteForbidden, sanitizeURL(sessionURL))
+		return nil, fmt.Errorf("%w: %s", ErrWriteForbidden, sanitizeURL(sessionURL))
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusNoContent {
 		return nil, &UpstreamError{
