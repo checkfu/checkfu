@@ -171,13 +171,35 @@ export const catalogEntry = (id: string) => {
 
 const refused = (status: 400 | 404, message: string) => ({ refused: status, message })
 
+type ApiSetup = NonNullable<ReturnType<typeof apiSetup>>
+
+type CatalogOpenApiToolset =
+	| ReturnType<typeof refused>
+	| {
+			readonly type: "openapi_toolset"
+			readonly name: string
+			readonly document: NonNullable<ReturnType<typeof actionDocument>>
+	  }
+	| {
+			readonly type: "openapi_toolset"
+			readonly name: string
+			readonly document_url: string
+			readonly base_url?: string
+			readonly include?: {
+				readonly operations?: NonNullable<ApiSetup["documentOperations"]>
+				readonly path_item?: NonNullable<ApiSetup["documentPathItem"]>
+				readonly omit_query_parameters?: NonNullable<ApiSetup["documentOmitQueryParameters"]>
+				readonly response_schemas?: boolean
+			}
+	  }
+
 // A curated API as an openapi_toolset tool definition: a document of its actions, or a reference
 // to the service's own OpenAPI document.
 export const catalogOpenApiToolset = (
 	id: string,
 	action: string | undefined,
 	settings: Readonly<Record<string, string>>,
-) => {
+): CatalogOpenApiToolset => {
 	const summary = summaries.get(id)
 	if (summary === undefined) {
 		return refused(404, `Catalog entry ${id} not found.`)
