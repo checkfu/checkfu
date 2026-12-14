@@ -14,7 +14,6 @@ Limits are identical on every deployment. A request over a limit fails with `400
 | `POST /v1/sessions`                                               | 2,097,152 (2 MiB)     |
 | `POST /v1/sessions/{session_id}/events`                           | 802,816 (784 KiB)     |
 | `POST /v1/artifacts`, `POST /v1/artifacts/{artifact_id}/versions` | 16,183,296            |
-| Artifact document `POST` and `PUT`                                | 163,840 (160 KiB)     |
 | `POST /v1/files`                                                  | 104,857,600 (100 MiB) |
 | `POST /v1/incoming/{binding_id}`                                  | 65,536 (64 KiB)       |
 | Memory create and update                                          | 616,384               |
@@ -22,11 +21,10 @@ Limits are identical on every deployment. A request over a limit fails with `400
 
 ## Lists
 
-| Limit                      | Value                                                           |
-| :------------------------- | :-------------------------------------------------------------- |
-| `limit`                    | 1 to 100, default 50                                            |
-| One page                   | About 4,000,000 bytes. Pages can hold fewer than `limit` items. |
-| One Artifact document page | 524,288 bytes of document bodies                                |
+| Limit    | Value                                                           |
+| :------- | :-------------------------------------------------------------- |
+| `limit`  | 1 to 100, default 50                                            |
+| One page | About 4,000,000 bytes. Pages can hold fewer than `limit` items. |
 
 ## Agents and Environments
 
@@ -49,7 +47,7 @@ Limits are identical on every deployment. A request over a limit fails with `400
 
 Select operations or tags to use the larger remote OpenAPI document limit.
 
-Custom tools cannot reuse a built-in name (`read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `codemode`, `workspace_history`, `workspace_diff`, `workspace_restore`, `tool_search`) or start with `mcp__`.
+Custom tools cannot reuse a built-in name (`read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `workspace_history`, `workspace_diff`, `workspace_restore`, `send_channel_message`, `codemode`, `web_fetch`, `web_search`, `search_history`, `read_history`, `tool_search`) or start with `mcp__`.
 
 ## Sessions
 
@@ -92,14 +90,19 @@ Custom tools cannot reuse a built-in name (`read`, `ls`, `find`, `grep`, `write`
 | Bytes one workspace search reads               | 4 MiB           |
 | Workspace search matches and directory entries | 100 per request |
 | History a restore looks through                | 10,000 commits  |
+| One file saved in a commit                     | 512 MiB         |
+| Dependency directory archive                   | 2 GiB           |
+| Entries the `find` tool walks                  | 100,000         |
+
+A file over 512 MiB is not committed: the command's result says so, and the workspace is saved as an archive when the machine sleeps. A larger dependency archive is not saved. The machine's memory and disk follow its [`instance_type`](/concepts/environments#machine-size), from 4 GiB and 8 GB to 12 GiB and 20 GB. It sleeps after `idle_timeout_seconds` without a command, from 60 to 3,600, and 10 minutes unless the deployment sets another default.
 
 ## Session outputs
 
 | Limit                                   | Value                                |
 | :-------------------------------------- | :----------------------------------- |
-| Files saved from `/mnt/session/outputs` | 64                                   |
-| One file / all files                    | 1,048,576 / 4,194,304 bytes          |
-| Entries scanned                         | 512. Over that, nothing is saved.    |
+| Files saved from `/mnt/session/outputs` | 500. Over that, nothing is saved.    |
+| One file                                | 104,857,600 bytes (100 MiB)          |
+| Files and directories scanned           | 4,000. Over that, nothing is saved.  |
 | Directory path                          | 512. Longer directories are skipped. |
 
 ## Memory stores and Files
@@ -114,21 +117,15 @@ Custom tools cannot reuse a built-in name (`read`, `ls`, `find`, `grep`, `write`
 
 ## Artifacts
 
-| Limit                                  | Value                                                     |
-| :------------------------------------- | :-------------------------------------------------------- |
-| `name`                                 | 256                                                       |
-| Files per version                      | 1,000                                                     |
-| One file / whole version               | 100 MiB / 1 GiB                                           |
-| Inline content per file / per request  | 1 MiB / 4 MiB. Upload larger files with `POST /v1/files`. |
-| File path / content type               | 512 / 128                                                 |
-| `artifact.json`                        | 65,536 bytes                                              |
-| Collections / documents per collection | 16 / 10,000 (over either returns `409`)                   |
-| Stored document / nesting depth        | 65,536 UTF-8 bytes of encoded JSON / 32                   |
-| Whole database                         | 64 MiB (over it returns `409`)                            |
-| Signed link lifetime                   | 60 seconds to 7 days, default 1 hour                      |
-| `save_artifact` tool                   | 256 files, 8 MiB each, 64 MiB total                       |
-
-The [request body limit](#request-bodies) applies to document `POST` and `PUT` on the owner API, signed links, and public sites that allow writes. A request over the body limit returns `413`. A valid request whose encoded JSON `data` value exceeds the stored document limit returns `400`.
+| Limit                                 | Value                                                     |
+| :------------------------------------ | :-------------------------------------------------------- |
+| `name`                                | 256                                                       |
+| Files per version                     | 1,000                                                     |
+| One file / whole version              | 100 MiB / 1 GiB                                           |
+| Inline content per file / per request | 1 MiB / 4 MiB. Upload larger files with `POST /v1/files`. |
+| File path / content type              | 512 / 128                                                 |
+| `artifact.json`                       | 65,536 bytes                                              |
+| `save_artifact` tool                  | 256 files, 8 MiB each, 64 MiB total                       |
 
 ## Vaults, Automations, Webhooks
 
@@ -190,14 +187,28 @@ A Sessions step returns up to 50 Sessions per visit. Each transcript contains up
 
 ## Rate limits
 
-`/v1` applies limits to queued messages, live Automations, and firing admission. An automation can have 50 unfinished runs and can start 60 runs per rolling minute. Manual and signed deliveries over either firing limit return `429`. Every `429` from `/v1` carries `Retry-After` in seconds: the time until the firing window reopens when that is known, otherwise 30. A recurring schedule rearms for its next occurrence. A one-time schedule retries once a minute until it can fire, you change the schedule, or you pause or archive the automation. Artifact data calls from signed links and public sites are also rate-limited.
+Each workspace has a request rate and a running Session limit, set with `limits` on the workspace. See [Workspace limits](/self-hosting/configuration#workspace-limits).
 
-| Limit                                                        | Value                                   |
-| :----------------------------------------------------------- | :-------------------------------------- |
-| Per caller network (IPv4 address or IPv6 `/64`) per Artifact | 120 calls per minute                    |
-| Per Artifact, all callers                                    | 1,200 reads and 1,200 writes per minute |
+| Limit                         | Value                                                     |
+| :---------------------------- | :-------------------------------------------------------- |
+| Requests per minute           | 3,000 (default), 15,000 or 60,000. Over it returns `429`. |
+| Sessions running a turn       | 1 to 10,000, default 100. Over it returns `429`.          |
+| Queued messages during a turn | 8                                                         |
+| Live Automations              | 100                                                       |
+| Unfinished runs / firings     | 50 per Automation / 60 per rolling minute                 |
 
-Each deployment has its own counters. Limits are approximate and apply separately in each Cloudflare location. Exceeding either limit returns `429` with `Retry-After: 60`. A limiter error does not block the request. The other limiter can still return `429`. See the [Artifact document write limits](#artifacts) for request body and stored document sizes.
+Every `429` from `/v1` carries `Retry-After` in seconds: 60 for the request rate, the time until an Automation's firing window reopens when that is known, otherwise 30. A recurring schedule rearms for its next occurrence. A one-time schedule retries once a minute until it can fire, you change the schedule, or you pause or archive the automation.
+
+## Retention
+
+| Record                             | Kept                         |
+| :--------------------------------- | :--------------------------- |
+| `Idempotency-Key` replays          | 24 hours                     |
+| The key that created a Session     | As long as the Session       |
+| Keys of manual Automation runs     | The latest 64 per Automation |
+| Usage entries / daily usage totals | 35 days / 400 days           |
+| Audit records                      | 30 days                      |
+| Webhook deliveries                 | 14 days                      |
 
 ## Streams and MCP
 
