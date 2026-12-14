@@ -26,15 +26,21 @@ Every stored event carries `id`, `seq`, `type`, `created_at`, and `processed_at`
 
 You send these events, and they also appear in the Session's event history.
 
-| Type                      | Fields                                      | Meaning                                                                           |
-| :------------------------ | :------------------------------------------ | :-------------------------------------------------------------------------------- |
-| `user.message`            | `content`                                   | Starts a turn, or queues behind the running one.                                  |
-| `user.interrupt`          |                                             | Stops the running turn.                                                           |
-| `user.tool_confirmation`  | `tool_use_id`, `result`, `deny_message`     | Allows or denies a waiting `agent.mcp_tool_use`. `deny_message` only with `deny`. |
-| `user.custom_tool_result` | `custom_tool_use_id`, `content`, `is_error` | Answers an `agent.custom_tool_use`.                                               |
-| `system.message`          | `content`                                   | Adds context to later turns.                                                      |
+| Type                      | Fields                                      | Meaning                                                                                              |
+| :------------------------ | :------------------------------------------ | :--------------------------------------------------------------------------------------------------- |
+| `user.message`            | `content`, `while_running`                  | Starts a turn. Sent while a turn runs, it waits for the next turn unless `while_running` is `steer`. |
+| `user.interrupt`          |                                             | Stops the running turn.                                                                              |
+| `user.tool_confirmation`  | `tool_use_id`, `result`, `deny_message`     | Allows or denies a waiting `agent.mcp_tool_use`. `deny_message` only with `deny`.                    |
+| `user.custom_tool_result` | `custom_tool_use_id`, `content`, `is_error` | Answers an `agent.custom_tool_use`.                                                                  |
+| `system.message`          | `content`                                   | Adds context to later turns.                                                                         |
 
 Receipts and history preserve the submitted text blocks for user messages and custom tool results. The model reads the blocks joined with newlines.
+
+### Messages sent while a turn runs
+
+A `user.message` sent while a turn runs is queued by default (`while_running: "queue"`). The next turn reads it, together with every other message queued in the meantime. With `while_running: "steer"`, the running turn reads it before its next model call, and the agent can change course without waiting for the turn to end. A steered message with images, or one the running turn can no longer read, is queued instead.
+
+The receipt's `queued` is `true` in both cases, since the message did not start a turn. Its `turn` is the running turn for a steered message and the next turn for a queued one.
 
 ### Images
 

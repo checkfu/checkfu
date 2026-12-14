@@ -94,6 +94,80 @@ A `user.message` starts a turn. Each turn ends with either a `session.status_idl
 
 Send `user.interrupt` to stop a running turn. Every event carries a monotonic `seq` you can use to [resume a stream](/guides/resume-a-stream).
 
+## Runs
+
+A run is one turn and its outcome. `POST /v1/sessions/{session_id}/runs` sends `prompt` as a `user.message` and returns the run that answers it. With `wait: true` the request is held until the run settles or `timeout_ms` passes (default 30,000, at most 120,000). A run still `queued` or `running` when the time is up comes back with that status; retrieve it by `id` to follow it. Repeating the request with the same `Idempotency-Key` returns the same run. `while_running` works as it does for a [message sent while a turn runs](/reference/events#messages-sent-while-a-turn-runs).
+
+<CodeGroup>
+
+```ts TypeScript
+const run = await client.sessions.runs.create(session.id, {
+	prompt: "Summarize the open ticket.",
+	wait: true,
+})
+if (run.status === "running" || run.status === "queued") {
+	console.log("still going:", run.id)
+} else {
+	console.log(run.status, run.text)
+}
+```
+
+```sh CLI
+checkfu sessions:runs create --session-id "$SESSION_ID" --prompt "Summarize the open ticket." --wait true
+```
+
+```sh curl
+curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "Summarize the open ticket.", "wait": true}'
+```
+
+</CodeGroup>
+
+| `status`          | Meaning                                                           |
+| :---------------- | :---------------------------------------------------------------- |
+| `queued`          | Its message waits for the running turn to end.                    |
+| `running`         | The agent is working.                                             |
+| `requires_action` | Paused until the calls in `stop_reason.event_ids` are answered.   |
+| `completed`       | The agent ended its turn or refused.                              |
+| `stopped`         | An interrupt, a spend limit or archiving the Session ended it.    |
+| `failed`          | An error ended it. `error` holds the `session.error` that did so. |
+
+A run also carries `text`, the agent's last message; its `stop_reason` and token `usage`; up to 100 `tool_calls` and their full `tool_call_count`; and `first_event_seq` and `last_event_seq`, the range of its events in the [event log](/reference/events). `GET /v1/sessions/{session_id}/runs/{run_id}` reads one run, and `GET /v1/sessions/{session_id}/runs` lists them, oldest first.
+
+## Session tokens
+
+A session token lets a browser, or any client you would not give an API key, work with one Session. Mint one with your API key, then hand the token to the client:
+
+<CodeGroup>
+
+```ts TypeScript
+const { token, expires_at } = await client.sessions.createToken(session.id, {
+	scopes: ["events:read", "events:write"],
+	ttl_seconds: 900,
+})
+```
+
+```sh curl
+curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/token" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"scopes": ["events:read", "events:write"], "ttl_seconds": 900}'
+```
+
+</CodeGroup>
+
+The client sends the `ses_tok_` token as `Authorization: Bearer` or `x-api-key`, as it would an API key. The token reaches only its own Session's events, event stream and runs, and only within its scopes:
+
+| Scope             | Allows                                                                                |
+| :---------------- | :------------------------------------------------------------------------------------ |
+| `events:read`     | List and stream events. List and retrieve runs.                                       |
+| `events:write`    | Send `user.message` and `user.interrupt`. Create runs.                                |
+| `actions:respond` | Answer paused tool calls with `user.tool_confirmation` and `user.custom_tool_result`. |
+
+`scopes` defaults to all three, and `ttl_seconds` to 3,600 (60 to 86,400). A request to another Session or any other route, one outside the token's scopes, or a `system.message` returns `403`. An expired or altered token returns `401`. A token cannot be revoked before it expires, so keep its lifetime short.
+
 ## Change model
 
 Select the next turn's model on an idle Session. A Session that is waiting for approval or a custom tool result returns HTTP 409. The Session keeps its pinned Agent version, Environment, mounts, and published events.
