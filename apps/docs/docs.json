@@ -68,6 +68,8 @@
 							"concepts/artifacts",
 							"concepts/automations",
 							"concepts/webhooks",
+							"concepts/workspaces",
+							"concepts/budgets",
 							"concepts/api-keys"
 						]
 					},

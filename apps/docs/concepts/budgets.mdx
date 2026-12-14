@@ -1,0 +1,86 @@
+---
+title: "Budgets and usage"
+description: "Cap or watch model spend and tokens for a workspace, an Agent or a Session, and read what was used."
+---
+
+Every model request a Session or an Automation run makes is recorded in its workspace's usage, with its tokens and cost. A budget adds up that usage over a window and either alerts or blocks when it reaches its limit.
+
+## Create a budget
+
+<CodeGroup>
+
+```ts TypeScript
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu()
+
+const budget = await client.budgets.create({
+	name: "Support agent, monthly",
+	scope_kind: "agent",
+	scope_resource_id: "agent_123",
+	window_kind: "monthly",
+	hard_limit: 50_000_000,
+	action: "block",
+})
+```
+
+```sh CLI
+checkfu budgets create --name "Support agent, monthly" --scope-kind agent \
+  --scope-resource-id agent_123 --window-kind monthly --hard-limit 50000000 --action block
+```
+
+```sh curl
+curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/budgets" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Support agent, monthly", "scope_kind": "agent", "scope_resource_id": "agent_123", "window_kind": "monthly", "hard_limit": 50000000, "action": "block"}'
+```
+
+</CodeGroup>
+
+| Field         | Values                                                                                                |
+| :------------ | :---------------------------------------------------------------------------------------------------- |
+| `scope_kind`  | `workspace` (default), `agent` or `session`. `scope_resource_id` names the Agent or Session.          |
+| `metric`      | `total_spend_micro_usd` (default; one micro-USD is a millionth of a dollar) or `total_tokens`.        |
+| `window_kind` | `daily` or `monthly` (default), each starting at midnight UTC, or `lifetime`.                         |
+| `hard_limit`  | The limit, in the metric's units.                                                                     |
+| `soft_limit`  | A warning threshold, 80% of `hard_limit` unless set.                                                  |
+| `action`      | `alert` (default) only reports the limit. `block` also refuses new model requests once it is reached. |
+
+A budget reports `spent_units` for its current window (`period_key`, such as `2026-12` for a monthly budget), and `soft_threshold_reached` and `hard_threshold_reached`. Reaching either threshold sends a `budget.threshold_reached` or `budget.exceeded` [webhook event](/concepts/webhooks), once per window.
+
+## What a blocking budget does
+
+Before each model request, Checkfu checks the active `block` budgets that cover the request's workspace, Agent and Session.
+
+- When a budget's spend for the window has reached `hard_limit`, the request is not sent, and the turn ends with the stop reason `budget_reached`.
+- Requests already sent finish and are counted, so spend can pass the limit. When a request takes a budget's spend to twice its limit, the turn that made it is stopped.
+- A request whose cost the provider did not report cannot be counted, so while a blocking budget applies, later requests are refused with `budget_unavailable`.
+
+Automation runs follow the same rules; see [Automations](/concepts/automations). To cap one Session without a budget, set its [model spend limit](/concepts/sessions#set-a-model-spend-limit).
+
+## Change a budget
+
+`POST /v1/budgets/{budget_id}` changes `name`, `soft_limit`, `hard_limit` and `action`. `/pause` stops a budget from counting and enforcing, `/resume` starts it again, and `/archive` retires it for good. Spend made while a budget is paused is not added to it.
+
+## Read usage
+
+`GET /v1/usage` lists the workspace's usage entries, newest first, with `totals` for the range. Filter with `from`, `to`, `agent_id`, `session_id` and `automation_id`. Add `group_by` with `agent`, `model` or `session` to also get totals for each.
+
+<CodeGroup>
+
+```ts TypeScript
+const usage = await client.usage.list({ group_by: "model", from: "2026-12-01T00:00:00Z" })
+console.log(usage.totals, usage.groups)
+```
+
+```sh curl
+curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/usage?group_by=model&from=2026-12-01T00:00:00Z" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY"
+```
+
+</CodeGroup>
+
+`GET /v1/usage/series` returns the same totals in `hour` or `day` (default) buckets.
+
+Entries are kept for 35 days. Totals, groups and daily buckets come from daily rollups kept for 400 days, so they cover older ranges at whole-day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. Hourly buckets cover the last 35 days. To read one Session's requests, see [Session usage](/concepts/sessions#usage).
