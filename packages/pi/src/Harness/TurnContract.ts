@@ -107,8 +107,6 @@ export type HarnessTurnRequest = typeof HarnessTurnRequest.Type
 /** Where a fork leaves its source's conversation: after `turn`, the last turn the fork keeps. */
 export const ConversationCut = Schema.Struct({
 	turn: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-	/** The newest turn of the source. */
-	lastTurn: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 	/** Operations up to `turn` whose answers the source never published. */
 	unpublishedOperationIds: Schema.Array(Schema.String),
 })

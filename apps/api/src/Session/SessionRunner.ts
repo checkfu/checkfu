@@ -3395,9 +3395,9 @@ const executeForkSession = (
 		}
 
 		const sourceStub = deps.sessions.forSession(input.source_session_id)
-		const sourceSnapshot = yield* sourceStub
-			.getSnapshot()
-			.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+		const readSourceSnapshotOrNull = () =>
+			sourceStub.getSnapshot().pipe(Effect.catchDefect(() => Effect.succeed(null)))
+		const sourceSnapshot = yield* readSourceSnapshotOrNull()
 		if (
 			sourceSnapshot === null ||
 			sourceSnapshot.meta.tenantId !== input.workspace_id ||
@@ -3406,11 +3406,16 @@ const executeForkSession = (
 			return { status: "not_found" as const }
 		}
 
-		const { meta: sourceMeta, details: sourceDetails } = sourceSnapshot
+		const sourceMeta = sourceSnapshot.meta
 		const firstPage = yield* sourceStub.exportForkSnapshot(input.at_seq, {
 			afterSeq: 0,
 			limit: MAX_EVENT_PAGE_LIMIT,
 		})
+		// Details are written before the events they go with, so read after the events they must cover.
+		const sourceDetails = (yield* readSourceSnapshotOrNull())?.details
+		if (sourceDetails === undefined || sourceDetails.deleted) {
+			return { status: "not_found" as const }
+		}
 		const forkRefName = `refs/heads/fork/${input.new_session_id}`
 		const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
 		const runtime = decodeSessionRuntimeJson(sourceDetails.runtime_json)
@@ -3514,22 +3519,21 @@ const executeForkSession = (
 				yield* targetStub.patchDetails({ runtime_json: JSON.stringify(runtime) })
 			}
 			const inherited =
-				deps.turns === undefined || keptTurn === 0
-					? true
-					: yield* Effect.orDie(
-							deps.turns.forkConversation(
-								conversationName(input.source_session_id, runtime?.generation),
-								conversationName(input.new_session_id, runtime?.generation),
-								{
-									turn: keptTurn,
-									lastTurn: sourceSnapshot.state.turn,
-									unpublishedOperationIds: unpublishedTurns(
-										sourceExt.last_context_turn ?? 0,
-										keptTurn + 1,
-									),
-								},
+				deps.turns !== undefined &&
+				keptTurn > 0 &&
+				(yield* Effect.orDie(
+					deps.turns.forkConversation(
+						conversationName(input.source_session_id, runtime?.generation),
+						conversationName(input.new_session_id, runtime?.generation),
+						{
+							turn: keptTurn,
+							unpublishedOperationIds: unpublishedTurns(
+								sourceExt.last_context_turn ?? 0,
+								keptTurn + 1,
 							),
-						)
+						},
+					),
+				))
 
 			yield* lifecycleBoundary("fork.publish", input.new_session_id)
 			const opened = yield* deps.openSession({
