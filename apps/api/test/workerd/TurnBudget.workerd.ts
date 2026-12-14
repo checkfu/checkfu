@@ -388,16 +388,16 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 					`${name}: turn hot path must not issue synchronous ApiWorker->TenantDO.recordListingRows (SessionDO outbox owns it)`,
 				).toBe(0)
 				expect(
-					measured.rpcByEdge["ApiWorker->TenantDO.recordUsageLedgerRow"] ?? 0,
-					`${name}: turn hot path must not issue synchronous ApiWorker->TenantDO.recordUsageLedgerRow (SessionDO outbox owns it)`,
+					measured.rpcByEdge["ApiWorker->TenantDO.recordUsageSettlement"] ?? 0,
+					`${name}: turn hot path must not issue synchronous ApiWorker->TenantDO.recordUsageSettlement (SessionDO outbox owns it)`,
 				).toBe(0)
 				expect(
 					measured.rpcByEdge["SessionDO->TenantDO.recordListingRows"] ?? 0,
 					`${name}: turn hot path must not issue synchronous SessionDO->TenantDO.recordListingRows (SessionDO outbox owns it)`,
 				).toBe(0)
 				expect(
-					measured.rpcByEdge["SessionDO->TenantDO.recordUsageLedgerRow"] ?? 0,
-					`${name}: turn hot path must not issue synchronous SessionDO->TenantDO.recordUsageLedgerRow (SessionDO outbox owns it)`,
+					measured.rpcByEdge["SessionDO->TenantDO.recordUsageSettlement"] ?? 0,
+					`${name}: turn hot path must not issue synchronous SessionDO->TenantDO.recordUsageSettlement (SessionDO outbox owns it)`,
 				).toBe(0)
 
 				// PR 7 read-folding invariants: TenantDO turn-start reads and budget settlement stay folded,

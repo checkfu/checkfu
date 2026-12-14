@@ -802,7 +802,7 @@ describe("TenantDO SQLite listing, usage, and audit storage (zero D1)", () => {
 			expect(store.listAuditChainRows("ws_1").records).toHaveLength(1)
 			expect(store.deleteAuditChainRowsByWorkspace("ws_1")).toBe(1)
 
-			store.recordUsageLedgerRow({
+			store.recordUsageSettlement({
 				id: "req_1",
 				workspace_id: "ws_1",
 				session_id: "sess_1",

@@ -258,15 +258,7 @@ describe("TenantDO SQLite store", () => {
 			) =>
 				Array.from({ length: count }, (_, i) => {
 					const idx = offset + i
-					const applied = store.recordWorkspaceBudgetSpend({
-						budget_id: "bdg_workspace",
-						workspace_id: "ws_fanin",
-						request_id: `req_${idx}`,
-						period_key: "2026-12-11",
-						delta_units: cost,
-						now_ms: at + i,
-					})
-					store.recordUsageLedgerRow({
+					const debited = store.recordUsageSettlement({
 						id: `req_${idx}`,
 						workspace_id: "ws_fanin",
 						session_id: `sess_fan_${idx}`,
@@ -278,7 +270,7 @@ describe("TenantDO SQLite store", () => {
 						cost_micro_usd: cost,
 						occurred_at_ms: at + i,
 					})
-					return applied
+					return debited.length > 0
 				})
 
 			expect(settle(0, 25, 30, 100, 50, baseNow + 10).every(Boolean)).toBe(true)
@@ -329,7 +321,6 @@ describe("TenantDO SQLite store", () => {
 				)
 			}
 			expect(store.createWorkspaceBudget(budget("bdg_ws", "workspace", "")).ok).toBe(true)
-			expect(store.getMatchingActiveBudgetIds(scope)).toEqual(["bdg_ws"])
 			const settled = store.settleWorkspaceBudgets({
 				...scope,
 				request_id: "req_1",
@@ -735,7 +726,7 @@ describe("TenantDO SQLite store", () => {
 						const totalTokens = inputTokens + outputTokens
 						const cost = 100 + (i % 23) * 10
 						const agentId = i % 2 === 0 ? "agnt_a" : "agnt_b"
-						store.recordUsageLedgerRow({
+						store.recordUsageSettlement({
 							id: `ureq_${i}`,
 							workspace_id: wsId,
 							session_id: `sess_${i % 5}`,

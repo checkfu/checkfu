@@ -245,8 +245,8 @@ const makeTenantClientLayer = <E, R>(
 						),
 					deleteAuditChainRowsByWorkspace: (wsId) =>
 						call("deleteAuditChainRowsByWorkspace", (s) => s.deleteAuditChainRowsByWorkspace(wsId)),
-					recordUsageLedgerRow: (entry) =>
-						call("recordUsageLedgerRow", (s) => s.recordUsageLedgerRow(entry)),
+					recordUsageSettlement: (entry) =>
+						call("recordUsageSettlement", (s) => s.recordUsageSettlement(entry)),
 					listUsageLedgerRows: (filter, options) =>
 						call("listUsageLedgerRows", (s) => s.listUsageLedgerRows(filter, options)),
 					aggregateUsageLedgerSeries: (filter, granularity) =>
@@ -297,10 +297,6 @@ const makeTenantClientLayer = <E, R>(
 						call("archiveWorkspaceBudget", (s) => s.archiveWorkspaceBudget(id, wsId)),
 					listWorkspaceBudgets: (options) =>
 						call("listWorkspaceBudgets", (s) => s.listWorkspaceBudgets(options)),
-					getMatchingActiveBudgetIds: (input) =>
-						call("getMatchingActiveBudgetIds", (s) => s.getMatchingActiveBudgetIds(input)),
-					recordWorkspaceBudgetSpend: (input) =>
-						call("recordWorkspaceBudgetSpend", (s) => s.recordWorkspaceBudgetSpend(input)),
 					workspaceBudgetAdmission: (input) =>
 						call("workspaceBudgetAdmission", (s) => s.workspaceBudgetAdmission(input)),
 					isRunawayOverWorkspaceBudget: (input) =>
@@ -592,7 +588,10 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().listAuditChainRowsChronological(wsId, options)),
 			deleteAuditChainRowsByWorkspace: (wsId) =>
 				Effect.sync(() => s().deleteAuditChainRowsByWorkspace(wsId)),
-			recordUsageLedgerRow: (entry) => Effect.sync(() => s().recordUsageLedgerRow(entry)),
+			recordUsageSettlement: (entry) =>
+				Effect.sync(() => {
+					s().recordUsageSettlement(entry)
+				}),
 			listUsageLedgerRows: (filter, options) =>
 				Effect.sync(() => s().listUsageLedgerRows(filter, options)),
 			aggregateUsageLedgerSeries: (filter, granularity) =>
@@ -653,15 +652,6 @@ export const makeTenantClientFromStores = (
 			archiveWorkspaceBudget: (id, wsId) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) => s().archiveWorkspaceBudget(id, wsId, nowMs)),
 			listWorkspaceBudgets: (options) => Effect.sync(() => s().listWorkspaceBudgets(options)),
-			getMatchingActiveBudgetIds: (input) =>
-				Effect.sync(() => s().getMatchingActiveBudgetIds(input)),
-			recordWorkspaceBudgetSpend: (input) =>
-				Effect.map(Clock.currentTimeMillis, (nowMs) =>
-					s().recordWorkspaceBudgetSpend({
-						...input,
-						now_ms: input.now_ms ?? nowMs,
-					}),
-				),
 			workspaceBudgetAdmission: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().workspaceBudgetAdmission({

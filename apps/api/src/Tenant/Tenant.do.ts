@@ -186,7 +186,8 @@ export type TenantObjectShape = {
 		options?: TenantAuditChainChronologicalOptions,
 	) => Effect.Effect<TenantAuditChainChronologicalPage>
 	readonly deleteAuditChainRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
-	readonly recordUsageLedgerRow: (entry: TenantUsageLedgerRow) => Effect.Effect<void>
+	/** Writes a model request's usage row and debits the budgets it falls under; a repeat changes nothing. */
+	readonly recordUsageSettlement: (entry: TenantUsageLedgerRow) => Effect.Effect<void>
 	readonly listUsageLedgerRows: (
 		filter: TenantUsageLedgerFilter,
 		options?: { readonly limit?: number; readonly page?: string },
@@ -304,21 +305,6 @@ export type TenantObjectShape = {
 		readonly limit?: number
 		readonly cursor?: string
 	}) => Effect.Effect<TenantWorkspaceBudgetPage>
-	readonly getMatchingActiveBudgetIds: (input: {
-		readonly workspace_id: string
-		readonly agent_id: string
-		readonly session_id: string
-		readonly max_count?: number
-	}) => Effect.Effect<ReadonlyArray<string>>
-	readonly recordWorkspaceBudgetSpend: (input: {
-		readonly budget_id: string
-		readonly workspace_id: string
-		readonly request_id: string
-		readonly period_key: string
-		readonly period_order?: number
-		readonly delta_units: number
-		readonly now_ms?: number
-	}) => Effect.Effect<boolean>
 	/** Reports whether blocking workspace budgets apply to a session and whether one is spent. */
 	readonly workspaceBudgetAdmission: (input: {
 		readonly workspace_id: string
@@ -1052,7 +1038,12 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().listAuditChainRowsChronological(workspaceId, options)),
 				deleteAuditChainRowsByWorkspace: (workspaceId) =>
 					Effect.sync(() => store().deleteAuditChainRowsByWorkspace(workspaceId)),
-				recordUsageLedgerRow: (entry) => Effect.sync(() => store().recordUsageLedgerRow(entry)),
+				recordUsageSettlement: (entry) =>
+					Effect.promise(async () => {
+						if (store().recordUsageSettlement(entry).length > 0) {
+							await ensureRetentionAlarmArmed(entry.occurred_at_ms)
+						}
+					}),
 				listUsageLedgerRows: (filter, options) =>
 					Effect.sync(() => store().listUsageLedgerRows(filter, options)),
 				aggregateUsageLedgerSeries: (filter, granularity) =>
@@ -1133,17 +1124,6 @@ export const TenantDOLive = TenantDO.make(
 						store().archiveWorkspaceBudget(id, workspaceId, nowMs),
 					),
 				listWorkspaceBudgets: (options) => Effect.sync(() => store().listWorkspaceBudgets(options)),
-				getMatchingActiveBudgetIds: (input) =>
-					Effect.sync(() => store().getMatchingActiveBudgetIds(input)),
-				recordWorkspaceBudgetSpend: (input) =>
-					withRetentionAlarm(
-						(nowMs) =>
-							store().recordWorkspaceBudgetSpend({
-								...input,
-								now_ms: input.now_ms ?? nowMs,
-							}),
-						(applied) => applied,
-					),
 				workspaceBudgetAdmission: (input) =>
 					Effect.map(Clock.currentTimeMillis, (nowMs) =>
 						store().workspaceBudgetAdmission({

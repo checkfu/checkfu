@@ -293,7 +293,7 @@ describe("SessionDO SQLite store", () => {
 						readonly costMicroUsd: number | null
 						readonly settledAt: number
 					}
-					tenant.recordUsageLedgerRow({
+					tenant.recordUsageSettlement({
 						id: payload.requestId,
 						workspace_id: "t_acme",
 						session_id: payload.sessionId,
