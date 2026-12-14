@@ -31,7 +31,7 @@ import {
 } from "../../src/Workspace/WorkspaceMachine.ts"
 import type { StoredFiles } from "../../src/Workspace/WorkspaceMachine.ts"
 
-import { IMAGE, containerSandbox, docker } from "./ContainerSandbox.ts"
+import { IMAGE_BUILD, containerSandbox, docker } from "./ContainerSandbox.ts"
 
 const body = (bytes: Uint8Array): ReadableStream<Uint8Array> =>
 	new ReadableStream({
@@ -174,9 +174,13 @@ describe("a session's machine, in a container of its image", () => {
 		const ran = await Effect.runPromise(sandbox.exec(["bash", "-c", script]))
 		return ran.stdout
 	}
+	const agentSh = async (script: string): Promise<string> => {
+		const ran = await Effect.runPromise(sandbox.exec(["bash", "-c", script], { user: "agent" }))
+		return ran.stdout
+	}
 
 	beforeAll(async () => {
-		const built = spawnSync("docker", ["build", "--quiet", IMAGE], { encoding: "utf8" })
+		const built = spawnSync("docker", IMAGE_BUILD, { encoding: "utf8" })
 		if (built.status !== 0) {
 			throw new Error(`The machine's image did not build: ${built.stderr}`)
 		}
@@ -686,6 +690,7 @@ describe("a session's machine, in a container of its image", () => {
 		const bytes = patterned(chunkSize + offset + 5)
 		const replacement = (bytes.at(-1) ?? 0) ^ 0xff
 		await Effect.runPromise(sandbox.writeFile(path, bytes))
+		await sh(`chown agent:agent ${path}`)
 		const second = Promise.withResolvers<void>()
 		const release = Promise.withResolvers<void>()
 		const mount = makeSandboxMount("/workspace", (call) =>
@@ -874,6 +879,37 @@ assert before.st_ctime_ns != after.st_ctime_ns
 		await mount.rm?.("w/a/moved.txt", {})
 		await mount.rm?.("w/a", { recursive: true })
 		expect(await sh("ls -A /workspace/w")).toBe("new\n")
+	}, 120_000)
+
+	it("reaches nothing the agent's user cannot through a link the agent planted", async () => {
+		const mount = makeSandboxMount("/workspace", inContainer)
+		await sh("printf secret > /opt/checkfu-secret && chmod 0400 /opt/checkfu-secret")
+		await agentSh("ln -s /opt/checkfu-secret /workspace/leak && ln -s /opt /workspace/optdir")
+		try {
+			const read = await mount.readFile("leak").then(
+				async (file) => (file === null ? "" : new TextDecoder().decode(await collect(file.body))),
+				() => "refused",
+			)
+			expect(read).toBe("refused")
+			for (const reach of [
+				() => mount.writeFile?.("leak", body(text("x")), {}),
+				() => mount.chmod?.("leak", 0o644, {}),
+				() => mount.rename?.("optdir/checkfu-secret", "stolen", {}),
+				() => mount.rm?.("optdir/checkfu-secret", {}),
+			]) {
+				expect(await codeOf(reach() ?? Promise.resolve())).not.toBe("no error")
+			}
+			expect(await sh("stat -c '%u %a %s' /opt/checkfu-secret; cat /opt/checkfu-secret")).toBe(
+				"0 400 6\nsecret",
+			)
+
+			await mount.writeFile?.("made.txt", body(text("hi")), {})
+			expect(await sh("stat -c %u /workspace/made.txt; cat /workspace/made.txt")).toBe("1001\nhi")
+		} finally {
+			await sh(
+				"rm -rf /opt/checkfu-secret /workspace/leak /workspace/optdir /workspace/made.txt /workspace/stolen",
+			)
+		}
 	}, 120_000)
 
 	it("clones a repository only where its checkout is missing, and leaves nothing behind when a clone fails", async () => {
@@ -1501,10 +1537,10 @@ with open(os.path.join(root, "swapdir", "hostname"), "wb") as f:
 			expect(
 				(
 					await isoSh(
-						"stat -c '%u:%g %a' /workspace /mnt/session/outputs /run/checkfu-workspace-agent /run/checkfu-harness",
+						"stat -c '%u:%g %a' /workspace /mnt/session/outputs /run/checkfu-workspace-agent /run/checkfu-workspace",
 					)
 				).trim(),
-			).toBe(["1001:1001 2775", "1001:1001 2775", "1002:1002 700", "1000:1000 700"].join("\n"))
+			).toBe(["1001:1001 2775", "1001:1001 2775", "1002:1002 700", "1002:1002 700"].join("\n"))
 
 			// Build Linux checkfu-workspace-agent matching the container architecture and install it.
 			const arch = (await isoSh("uname -m")).trim()
@@ -1800,11 +1836,11 @@ server.listen(18443, "127.0.0.1");
 				isError: false,
 			})
 
-			// 3. Untrusted agent MUST fail to access UID 1002/1000/root control dirs, RO mounts, or system binaries/certs.
+			// 3. Untrusted agent MUST fail to access UID 1002/root control dirs, RO mounts, or system binaries/certs.
 			for (const forbidden of [
 				"ls /run/checkfu-workspace-agent",
 				"curl --silent --show-error --fail --unix-socket /run/checkfu-workspace-agent/control.sock http://localhost/health",
-				"ls /run/checkfu-harness",
+				"ls /run/checkfu-workspace",
 				"ls /run/checkfu-internal-calls",
 				"echo pwn >> /mnt/skills/sec/SKILL.md",
 				"touch /mnt/skills/sec/injected.txt",

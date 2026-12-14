@@ -17,6 +17,9 @@ export interface SandboxExecOptions extends ExecOptions {
 	readonly user?: string
 }
 
+/** The unprivileged user everything the model asks for runs as. */
+export const AGENT_UNIX_USER = "agent"
+
 export const TIMED_OUT = 124
 /** Maximum single-turn execution timeout aligned with HarnessTurnTimeout / MAX_BASH_SECONDS (600s). */
 export const SANDBOX_TURN_TIMEOUT_MS = 600_000

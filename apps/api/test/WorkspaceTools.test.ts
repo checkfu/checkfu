@@ -3,6 +3,7 @@ import type { JsonSchema } from "effect/JsonSchema"
 import * as Predicate from "effect/Predicate"
 import { describe, expect, it } from "vitest"
 import type { Sandbox } from "../src/Sandbox/Sandboxes.ts"
+import { WRITE_FILE } from "../src/Sandbox/WriteFile.ts"
 import { makeSandboxMount } from "../src/Workspace/SandboxMount.ts"
 import {
 	ARTIFACT_TOOL,
@@ -69,10 +70,17 @@ it.each(["stable", "replaced", "removed", "truncated", "rewritten"] as const)(
 			incarnation: "edit-fixture",
 			readFile: () => Effect.die(new Error("Expected the bounded read command")),
 			readTextFile: () => Effect.die(new Error("Expected the bounded read command")),
-			exec: (command) =>
+			exec: (command, options) =>
 				Effect.promise(async () => {
 					if (typeof command === "string") {
 						throw new Error("Expected a command argument list")
+					}
+					if (command[2] === WRITE_FILE) {
+						expect(command[4]).toBe(draftPath)
+						expect(options?.stdin).toBeInstanceOf(Uint8Array)
+						current = Buffer.from(options?.stdin ?? "")
+						writes.push(current)
+						return { exitCode: 0, stdout: "", stderr: "" }
 					}
 					if (command.length === 7) {
 						const offset = Number(command.at(-2))
@@ -92,13 +100,7 @@ it.each(["stable", "replaced", "removed", "truncated", "rewritten"] as const)(
 					}
 					return { exitCode: 0, stdout: `81a0 ${original.byteLength} 42`, stderr: "" }
 				}),
-			writeFile: (path, bytes) =>
-				Effect.sync(() => {
-					expect(path).toBe(draftPath)
-					expect(bytes).toBeInstanceOf(Uint8Array)
-					current = Buffer.from(bytes)
-					writes.push(current)
-				}),
+			writeFile: () => Effect.die(new Error("Expected the write to run as a command")),
 		}
 		const mount = makeSandboxMount("/workspace", (call) => Effect.runPromise(call(sandbox)))
 		const relative = (path: string) => path.slice("/workspace/".length)

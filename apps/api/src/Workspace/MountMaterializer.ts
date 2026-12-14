@@ -6,12 +6,11 @@ import * as Base64 from "effect/encoding/Base64"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { SandboxError } from "../Sandbox/Sandboxes.ts"
+import { AGENT_UNIX_USER, SandboxError } from "../Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox } from "../Sandbox/Sandboxes.ts"
 import type { SessionArtifacts } from "./SessionArtifacts.ts"
 import type { SessionMemory } from "./SessionMemory.ts"
 
-const AGENT_UNIX_USER = "agent"
 const READ_CHUNK_BYTES = 256 * 1024
 const MAX_MEMORY_SCAN_FILES = MAX_MEMORIES_PER_STORE
 const MAX_MEMORY_SCAN_VISITED_ENTRIES = 10_000

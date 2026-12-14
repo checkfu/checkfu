@@ -1,11 +1,21 @@
 import { spawn } from "node:child_process"
 import { resolve } from "node:path"
+import { sandboxContainerImage } from "@checkfu/pi/container-image"
 import * as Effect from "effect/Effect"
 import { SandboxError, sandboxCommand } from "../../src/Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../../src/Sandbox/Sandboxes.ts"
 import { WRITE_FILE } from "../../src/Sandbox/WriteFile.ts"
 
-export const IMAGE = resolve(import.meta.dirname, "../../src/Sandbox/image")
+const image = sandboxContainerImage()
+
+/** Builds the image sessions' machines run. */
+export const IMAGE_BUILD = [
+	"build",
+	"--quiet",
+	"-f",
+	resolve(image.context, image.dockerfile),
+	image.context,
+]
 
 interface Ran {
 	readonly exitCode: number

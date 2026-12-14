@@ -10,7 +10,7 @@ import {
 } from "../../src/Workspace/EnvironmentLayers.ts"
 import type { LayerStore } from "../../src/Workspace/EnvironmentLayers.ts"
 import type { MachineSetupPlan } from "../../src/Workspace/MachineSetup.ts"
-import { IMAGE, containerSandbox, docker } from "./ContainerSandbox.ts"
+import { IMAGE_BUILD, containerSandbox, docker } from "./ContainerSandbox.ts"
 import { machineStartBudgets } from "./MachineStartBudget.ts"
 
 const memoryStore = () => {
@@ -59,7 +59,7 @@ describe("environment layers in containers of the machine's image", () => {
 	}
 
 	beforeAll(() => {
-		const built = spawnSync("docker", ["build", "--quiet", IMAGE], { encoding: "utf8" })
+		const built = spawnSync("docker", IMAGE_BUILD, { encoding: "utf8" })
 		if (built.status !== 0) {
 			throw new Error(`The machine's image did not build: ${built.stderr}`)
 		}

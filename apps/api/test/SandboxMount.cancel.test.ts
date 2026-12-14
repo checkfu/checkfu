@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect"
 import { expect, it } from "vitest"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { withCallSignal } from "../src/Workspace/CallSignal.ts"
+import { WRITE_FILE } from "../src/Sandbox/WriteFile.ts"
 import { makeSandboxMount } from "../src/Workspace/SandboxMount.ts"
 
 const file = () => new Blob(["contents"]).stream()
@@ -11,13 +12,21 @@ const fakeSandbox = (
 	run?: (command: ReadonlyArray<string>) => Promise<ExecResult | void>,
 ) => {
 	const calls: Array<ReadonlyArray<string>> = []
+	const users: Array<string | undefined> = []
 	const sandbox: Sandbox = {
 		incarnation: "fixture",
 		readFile: () => Effect.succeed(new Uint8Array()),
 		readTextFile: () => Effect.succeed(""),
-		exec: (args) =>
+		exec: (args, options) =>
 			Effect.promise(async () => {
 				const command = typeof args === "string" ? [args] : args
+				users.push(options?.user)
+				const written = command[2] === WRITE_FILE ? command[4] : undefined
+				if (written !== undefined) {
+					calls.push(["write", written])
+					await write?.(written)
+					return { exitCode: 0, stdout: "", stderr: "" }
+				}
 				calls.push(command)
 				const result = await run?.(command)
 				return (
@@ -28,11 +37,7 @@ const fakeSandbox = (
 					}
 				)
 			}),
-		writeFile: (path) =>
-			Effect.promise(async () => {
-				calls.push(["write", path])
-				await write?.(path)
-			}),
+		writeFile: () => Effect.die(new Error("Expected the write to run as a command")),
 	}
 	const admissionSignals: Array<AbortSignal | undefined> = []
 	const mount = makeSandboxMount("/workspace", (dispatch, signal, access) => {
@@ -42,7 +47,7 @@ const fakeSandbox = (
 			signal === undefined || access?.retainOutcome === true ? {} : { signal },
 		)
 	})
-	return { mount, calls, admissionSignals }
+	return { mount, calls, users, admissionSignals }
 }
 
 it("cancels a paused body promptly without dispatching a write or cancelling a sibling", async () => {
@@ -77,6 +82,43 @@ it("cancels a paused body promptly without dispatching a write or cancelling a s
 	await withCallSignal(new AbortController().signal, () => mount.writeFile!("sibling", file(), {}))
 	expect(calls).toEqual([["write", "/workspace/sibling"]])
 	blocked.resolve()
+})
+
+it("runs every operation as the agent's user", async () => {
+	const { mount, users } = fakeSandbox(undefined, async (args) =>
+		args[0] === "/usr/bin/python3"
+			? { exitCode: 0, stdout: "", stderr: "81a4 0 42 1:2:0:42000000000:42000000000" }
+			: undefined,
+	)
+	await mount.stat("file")
+	await mount.readdir("directory")
+	await mount.readFile("file")
+	await mount.writeFile!("file", file(), { mode: 0o640 })
+	await mount.writeFile!("new", file(), { exclusive: true })
+	await mount.mkdir!("directory", {})
+	await mount.rm!("file", {})
+	await mount.rename!("before", "after", {})
+	await mount.chmod!("file", 0o600, {})
+	expect(users).toHaveLength(13)
+	expect(new Set(users)).toEqual(new Set(["agent"]))
+})
+
+it("makes a missing mount root as root, and looks again as the agent's user", async () => {
+	let made = false
+	const { mount, calls, users } = fakeSandbox(undefined, async (args) => {
+		if (args[2]?.includes("mkdir -p") === true) {
+			made = true
+			return undefined
+		}
+		return made
+			? { exitCode: 0, stdout: "41fd 0 42", stderr: "" }
+			: { exitCode: 44, stdout: "", stderr: "" }
+	})
+	expect((await mount.stat(""))?.type).toBe("dir")
+	expect(users).toEqual(["agent", undefined, "agent"])
+	expect(calls[1]?.slice(3)).toEqual(["sh", "/workspace"])
+	expect(await mount.stat("")).not.toBeNull()
+	expect(users).toHaveLength(4)
 })
 
 it("refuses mount operations before dispatch when the option signal is aborted", async () => {

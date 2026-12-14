@@ -7,7 +7,9 @@ import { OutputEntry } from "./SessionOutputs.ts"
 import type { OutputFiles } from "./SessionOutputs.ts"
 import type { PassthroughDirent, PassthroughMount, PassthroughStat } from "@cloudflare/computer"
 import type * as Effect from "effect/Effect"
+import { AGENT_UNIX_USER } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, SandboxError } from "../Sandbox/Sandboxes.ts"
+import { WRITE_FILE } from "../Sandbox/WriteFile.ts"
 
 type FsCode = "EAGAIN" | "EEXIST" | "EIO" | "EISDIR" | "ENOENT" | "ENOTDIR"
 
@@ -171,10 +173,8 @@ const fromBase64 = (text: string): Uint8Array<ArrayBuffer> => {
 	return new Uint8Array(decoded.success)
 }
 
-const atRoot = (rel: string, script: string): string =>
-	rel === ""
-		? `[ -e "$1" ] || [ -L "$1" ] || { mkdir -p -- "$1" 2>/dev/null && { [ "$(id -u)" -eq 0 ] && id -u agent >/dev/null 2>&1 && chown agent:agent -- "$1" && chmod 2775 -- "$1" || true; }; }; ${script}`
-		: script
+// Run as root: a mount's root may be missing under a directory only root can write to.
+const MAKE_ROOT = `[ -e "$1" ] || [ -L "$1" ] || { mkdir -p -- "$1" 2>/dev/null && { [ "$(id -u)" -eq 0 ] && id -u ${AGENT_UNIX_USER} >/dev/null 2>&1 && chown ${AGENT_UNIX_USER}:${AGENT_UNIX_USER} -- "$1" && chmod 2775 -- "$1" || true; }; }`
 
 export interface SandboxCallOptions {
 	readonly internal?: true
@@ -187,8 +187,15 @@ export type InSandbox = <A>(
 	access?: SandboxCallOptions,
 ) => Promise<A>
 
-const command = (script: string, args: ReadonlyArray<string>) => (sandbox: Sandbox) =>
-	sandbox.exec(["sh", "-c", script, "sh", ...args])
+// The model names every path here, so each call runs as the user its commands run as.
+const AS_AGENT = { user: AGENT_UNIX_USER } as const
+
+const command =
+	(script: string, args: ReadonlyArray<string>, stdin?: Uint8Array) => (sandbox: Sandbox) =>
+		sandbox.exec(
+			["sh", "-c", script, "sh", ...args],
+			stdin === undefined ? AS_AGENT : { ...AS_AGENT, stdin },
+		)
 
 export const makeSandboxMount = (root: string, inSandbox: InSandbox): PassthroughMount => {
 	const at = (rel: string): string => (rel === "" ? root : `${root}/${rel}`)
@@ -213,12 +220,27 @@ export const makeSandboxMount = (root: string, inSandbox: InSandbox): Passthroug
 		args: ReadonlyArray<string>,
 		signal: AbortSignal | undefined,
 		access?: SandboxCallOptions,
+		stdin?: Uint8Array,
 	): Promise<number> => {
-		const { exitCode, stderr } = await dispatch(command(script, args), signal, access)
+		const { exitCode, stderr } = await dispatch(command(script, args, stdin), signal, access)
 		if (exitCode !== 0 && exitCode !== MISSING && exitCode !== WRONG_KIND && exitCode !== EXISTS) {
 			throw failure("EIO", stderr.trim() || `exit code ${exitCode}`)
 		}
 		return exitCode
+	}
+	// The mount's own root is made on first use, once it is found missing.
+	const atRoot = async (
+		rel: string,
+		script: string,
+		args: ReadonlyArray<string>,
+		signal: AbortSignal | undefined,
+	) => {
+		const ran = await dispatch(command(script, args), signal)
+		if (rel !== "" || ran.exitCode !== MISSING) {
+			return ran
+		}
+		await dispatch((sandbox) => sandbox.exec(["sh", "-c", MAKE_ROOT, "sh", root]), signal)
+		return dispatch(command(script, args), signal)
 	}
 	const absent = (rel: string): Error => failure("ENOENT", `No such file or directory: ${at(rel)}`)
 	const readChanged = (rel: string): Error =>
@@ -233,15 +255,10 @@ export const makeSandboxMount = (root: string, inSandbox: InSandbox): Passthroug
 	) => {
 		const { exitCode, stdout, stderr } = await dispatch(
 			(sandbox) =>
-				sandbox.exec([
-					"/usr/bin/python3",
-					"-I",
-					"-c",
-					READ,
-					at(rel),
-					String(offset),
-					String(length),
-				]),
+				sandbox.exec(
+					["/usr/bin/python3", "-I", "-c", READ, at(rel), String(offset), String(length)],
+					AS_AGENT,
+				),
 			signal,
 		)
 		if (
@@ -272,8 +289,10 @@ export const makeSandboxMount = (root: string, inSandbox: InSandbox): Passthroug
 		strategy: "passthrough",
 		mode: "read-write",
 		stat: async (rel, options) => {
-			const { exitCode, stdout, stderr } = await dispatch(
-				command(atRoot(rel, STAT), [at(rel)]),
+			const { exitCode, stdout, stderr } = await atRoot(
+				rel,
+				STAT,
+				[at(rel)],
 				callSignal(options?.signal),
 			)
 			if (exitCode === MISSING) {
@@ -286,13 +305,15 @@ export const makeSandboxMount = (root: string, inSandbox: InSandbox): Passthroug
 		},
 		readdir: async (rel, options) => {
 			const limit = Math.min(options?.limit ?? LISTING_ENTRIES, LISTING_ENTRIES)
-			const { exitCode, stdout, stderr } = await dispatch(
-				command(atRoot(rel, READDIR), [
+			const { exitCode, stdout, stderr } = await atRoot(
+				rel,
+				READDIR,
+				[
 					at(rel),
 					options?.recursive === true ? "1000000" : "1",
 					String((limit + 1) * 5),
 					String(LISTING_BYTES),
-				]),
+				],
 				callSignal(options?.signal),
 			)
 			if (exitCode === MISSING) {
@@ -376,7 +397,7 @@ export const makeSandboxMount = (root: string, inSandbox: InSandbox): Passthroug
 			const content = await bytesOf(body, signal)
 			const target = at(rel)
 			const writeWithMode = async (path: string, access?: SandboxCallOptions) => {
-				await dispatch((sandbox) => sandbox.writeFile(path, content), signal, access)
+				await done(WRITE_FILE, [path], signal, access, content)
 				if (options.mode !== undefined) {
 					await done('chmod "$2" -- "$1"', [path, options.mode.toString(8)], signal, access)
 				}
