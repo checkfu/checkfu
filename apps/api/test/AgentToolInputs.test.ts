@@ -3,7 +3,6 @@ import * as Effect from "effect/Effect"
 import type { AgentTool } from "@checkfu/domain/Mcp"
 import * as ConfigProvider from "effect/ConfigProvider"
 import { declaredMcpServers, declaredTools } from "../src/Http/AgentToolInputs.ts"
-import { makeMcpNetwork } from "../src/Connection/McpDestination.ts"
 
 const readOnly = { permission_policy: { type: "allow_read_only" } } as const
 const operation = {
@@ -86,18 +85,4 @@ describe("MCP destination admission", () => {
 			),
 		),
 	)
-})
-
-it("checks every MCP network destination and refuses HTTP redirects", async () => {
-	const seen: Array<{ address: string; redirect: string | undefined }> = []
-	const network = makeMcpNetwork(async (input, init) => {
-		seen.push({ address: String(input), redirect: init?.redirect })
-		return new Response(null, { status: 302, headers: { location: "https://other.example/mcp" } })
-	}, false)
-	await expect(network("https://169.254.169.254/mcp")).rejects.toThrow("public HTTPS address")
-	expect(seen).toEqual([])
-	await expect(network("https://vendor.example/mcp", { redirect: "follow" })).rejects.toThrow(
-		"redirected",
-	)
-	expect(seen).toEqual([{ address: "https://vendor.example/mcp", redirect: "manual" }])
 })

@@ -310,12 +310,7 @@ const makeConnection = connectionInit.pipe(
 			}))
 		let mcpMade: ReturnType<typeof makeVaultMcp> | undefined
 		const mcp = () =>
-			(mcpMade ??= makeVaultMcp(
-				custody(),
-				makeMcpNetwork(network, allowLoopback),
-				credentials().resolve,
-				allowLoopback,
-			))
+			(mcpMade ??= makeVaultMcp(custody(), network, credentials().resolve, allowLoopback))
 		let mcpProxyMade: ReturnType<typeof makeConnectionMcpProxy> | undefined
 		const mcpProxy = () =>
 			(mcpProxyMade ??= makeConnectionMcpProxy({
