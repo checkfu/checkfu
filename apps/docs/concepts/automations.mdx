@@ -261,7 +261,7 @@ The run's model and decision requests follow the same budget rules as a Session'
 
 - When a blocking budget is spent, a `model` or `decide` step takes its `error` exit with `budget_reached` and sends no request.
 - While a blocking budget applies, a model request with no reported cost makes the run's later `model` and `decide` steps take their `error` exit with `budget_unavailable`. An unconfirmed request also counts as having no reported cost.
-- When the run's spend reaches twice a blocking budget's limit, the run fails with `budget_exceeded` before its next step. Requests already sent finish first.
+- When one of the run's requests takes a blocking budget's spend to twice its limit, the run fails with `budget_exceeded` before its next step. Requests already sent finish first.
 
 Use `output_schema` for JSON. Set `additionalProperties: false` on each object and list every property in `required`. The schema supports nested objects, arrays, strings, numbers, integers, booleans and null. Use a model that supports strict structured output. If the reply fails validation, the step takes its `error` exit.
 
