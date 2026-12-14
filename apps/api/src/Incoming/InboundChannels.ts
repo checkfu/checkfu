@@ -33,7 +33,11 @@ import {
 import { webhookHandshake, webhookHeaders } from "@checkfu/integrations/webhooks"
 import type { WebhookJwtOptions } from "@checkfu/integrations/webhooks"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
-import { InboundChannel as InboundChannelSchema, statusOf } from "@checkfu/sdk/Api"
+import {
+	CreateChannelIdentity,
+	InboundChannel as InboundChannelSchema,
+	statusOf,
+} from "@checkfu/sdk/Api"
 import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
 import {
 	MAX_MESSAGE_IMAGES,
@@ -41,7 +45,7 @@ import {
 	McpServerCredentials,
 	truncateText,
 } from "@checkfu/sdk/Schemas"
-import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { AutomationSessionInputs, VaultId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
@@ -161,7 +165,30 @@ interface Service {
 		workspace: WorkspaceId,
 		after: string | undefined,
 		limit: number,
+		sender: string | undefined,
 	) => Effect.Effect<ConversationPage | null>
+	readonly createIdentity: (
+		id: string,
+		workspace: WorkspaceId,
+		sender: string,
+		vaultIds: ReadonlyArray<VaultId>,
+	) => Effect.Effect<ChannelIdentity | "conflict" | { readonly inactive_vault: string } | null>
+	readonly identities: (
+		id: string,
+		workspace: WorkspaceId,
+		after: string | undefined,
+		limit: number,
+	) => Effect.Effect<IdentityPage | null>
+	readonly identity: (
+		id: string,
+		workspace: WorkspaceId,
+		identityId: string,
+	) => Effect.Effect<ChannelIdentity | null>
+	readonly deleteIdentity: (
+		id: string,
+		workspace: WorkspaceId,
+		identityId: string,
+	) => Effect.Effect<boolean>
 	readonly send: (
 		id: string,
 		workspace: WorkspaceId,
@@ -233,6 +260,7 @@ interface DeliveryJob {
 	readonly image?: MessageImage | null
 	readonly address?: ChannelAddress
 	readonly kind?: "direct" | "shared"
+	readonly sender?: string
 }
 
 interface ResourceDeliveryJob {
@@ -248,6 +276,7 @@ interface Conversation {
 	readonly session: SessionId
 	readonly lastActivityAt: number
 	readonly address?: ChannelAddress
+	readonly sender?: string
 }
 
 interface ConversationPage {
@@ -256,7 +285,22 @@ interface ConversationPage {
 		readonly kind: "direct" | "shared"
 		readonly session_id: string
 		readonly last_activity_at: number
+		readonly sender?: string
+		readonly space?: string
 	}>
+	readonly next: string | null
+}
+
+/** A sender linked to the vaults their direct conversations open sessions with. */
+export interface ChannelIdentity {
+	readonly id: string
+	readonly sender: string
+	readonly vaultIds: ReadonlyArray<VaultId>
+	readonly createdAt: number
+}
+
+interface IdentityPage {
+	readonly data: ReadonlyArray<ChannelIdentity>
 	readonly next: string | null
 }
 
@@ -312,6 +356,9 @@ const DISCORD_APPLICATION_LIMIT = 64 * 1024
 const CONVERSATION = "conversation:"
 const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
+const IDENTITY = "identity:"
+const identityKey = (id: string) => `${IDENTITY}${id}`
+const SENDER_SCAN = 256
 // Five messages a minute per conversation stops a runaway loop and leaves room for a real report.
 const SEND_WINDOW_MS = 60_000
 const SEND_WINDOW_LIMIT = 5
@@ -324,6 +371,16 @@ const conversationIdOf = (digest: Digest.Digest["Service"], channelId: string, t
 		sha256Json(digest, ["channel-conversation", channelId, thread]),
 		(hash) => `chc_${channelId.slice(4)}${hash.slice(0, 24)}`,
 	)
+
+const identityIdOf = (digest: Digest.Digest["Service"], channelId: string, sender: string) =>
+	Effect.map(
+		sha256Json(digest, ["channel-identity", channelId, sender]),
+		(hash) => `chi_${channelId.slice(4)}${hash.slice(0, 24)}`,
+	)
+
+const isSender = Schema.is(CreateChannelIdentity.fields.sender)
+const senderOf = (sender: string | undefined) =>
+	sender !== undefined && isSender(sender) ? { sender } : {}
 
 function canonicalStandardKey(secret: string): string | null {
 	if (!secret.startsWith(WEBHOOK_SECRET_PREFIX)) {
@@ -385,9 +442,6 @@ const boundedId = (value: string) => value.length > 0 && value.length <= 512
 
 const channelSenders = ({ senders }: Pick<ChannelInput, "senders">) =>
 	senders === undefined ? {} : { senders }
-
-const admitsSender = ({ senders }: Pick<InboundChannel, "senders">, sender: string | undefined) =>
-	senders?.type !== "listed" || (sender !== undefined && senders.ids.includes(sender))
 
 function deliveryRoute(
 	channel: InboundChannel,
@@ -747,7 +801,51 @@ const channelObject = Effect.gen(function* () {
 				}
 				return (yield* Effect.promise(() => readChannelReply(source, response))).ok
 			})
+			// An identity naming a vault that is no longer active links nobody.
+			const identityFor = Effect.fnUntraced(function* (
+				{ channel, workspaceId }: Pick<Binding, "channel" | "workspaceId">,
+				sender: string | undefined,
+			) {
+				const identity =
+					sender === undefined
+						? undefined
+						: yield* storage.get<ChannelIdentity>(
+								identityKey(yield* identityIdOf(digest, channel.id, sender)),
+							)
+				if (identity === undefined) {
+					return undefined
+				}
+				const tenant = tenants.forTenant(workspaceId)
+				for (const vaultId of identity.vaultIds) {
+					const held = yield* tenant.getVault(vaultId)
+					if (held === null || held.status !== "active" || held.workspace_id !== workspaceId) {
+						return undefined
+					}
+				}
+				return identity
+			})
+
+			const admitsSender = Effect.fnUntraced(function* (
+				owned: Pick<Binding, "channel" | "workspaceId">,
+				sender: string | undefined,
+			) {
+				const { senders } = owned.channel
+				if (senders === undefined || senders.type === "any") {
+					return true
+				}
+				if (senders.type === "listed") {
+					return sender !== undefined && senders.ids.includes(sender)
+				}
+				return (yield* identityFor(owned, sender)) !== undefined
+			})
+
 			const sessionFor = Effect.fnUntraced(function* (owned: Binding, job: DeliveryJob) {
+				// A shared conversation never runs with one member's vaults.
+				const identity = job.kind === "direct" ? yield* identityFor(owned, job.sender) : undefined
+				const sessionInputs =
+					identity === undefined
+						? owned.sessionInputs
+						: { ...owned.sessionInputs, vault_ids: identity.vaultIds }
 				const session = SessionId.make(
 					yield* idempotentId(digest, "sess", [
 						"channel",
@@ -757,6 +855,7 @@ const channelObject = Effect.gen(function* () {
 						owned.channel.team_id,
 						owned.channel.bot_user_id,
 						job.thread,
+						...(identity === undefined ? [] : ["identity", ...identity.vaultIds]),
 					]),
 				)
 				const current = yield* sessionRunner.getSession(session)
@@ -782,7 +881,7 @@ const channelObject = Effect.gen(function* () {
 						AgentId.make(owned.channel.agent_id),
 						version,
 						EnvironmentId.make(owned.channel.environment_id),
-						owned.sessionInputs,
+						sessionInputs,
 						undefined,
 						owned.workspaceId,
 					)
@@ -835,7 +934,7 @@ const channelObject = Effect.gen(function* () {
 						resources: prepared.success.resources,
 						mcp_server_credentials: mcpServerCredentials,
 						machine_credentials: machineCredentials,
-						vault_ids: [...owned.sessionInputs.vault_ids],
+						vault_ids: [...sessionInputs.vault_ids],
 						...(conversation === undefined ? {} : { channel_conversation: conversation }),
 					})
 					.pipe(Effect.option)
@@ -1052,6 +1151,10 @@ const channelObject = Effect.gen(function* () {
 				if (access !== "active") {
 					return access === "unavailable" ? "retry" : null
 				}
+				// An identity deleted since the delivery arrived no longer admits its sender.
+				if (owned.channel.senders?.type === "linked" && !(yield* admitsSender(owned, job.sender))) {
+					return null
+				}
 				const session = yield* sessionFor(owned, job)
 				if (session === "retry") {
 					return "retry"
@@ -1171,6 +1274,7 @@ const channelObject = Effect.gen(function* () {
 								kind: job.kind,
 								session: replyJob.session,
 								lastActivityAt: job.receivedAt,
+								...senderOf(job.sender),
 								...(job.address === undefined
 									? {}
 									: {
@@ -2228,14 +2332,15 @@ const channelObject = Effect.gen(function* () {
 				if (
 					result.status === "ok" &&
 					result.message !== null &&
-					admitsSender(owned.channel, result.message.sender) &&
-					result.message.content.length <= MAX_MESSAGE_TEXT_LENGTH
+					result.message.content.length <= MAX_MESSAGE_TEXT_LENGTH &&
+					(yield* admitsSender(owned, result.message.sender))
 				) {
 					const admitted = yield* enqueue({
 						deliveryId,
 						thread: job.resourceId,
 						text: result.message.content,
 						receivedAt: job.receivedAt,
+						...senderOf(result.message.sender),
 					})
 					if (admitted.status === 429) {
 						yield* reschedule(fetchResource, deliveryId, deliveryId)
@@ -2468,7 +2573,7 @@ const channelObject = Effect.gen(function* () {
 						interaction.kind === "unsupported" ||
 						interaction.applicationId !== owned.channel.space ||
 						interaction.text.length > MAX_MESSAGE_TEXT_LENGTH ||
-						!admitsSender(owned.channel, interaction.sender)
+						!(yield* admitsSender(owned, interaction.sender))
 					) {
 						return discordRefusal("This interaction is not supported.")
 					}
@@ -2478,6 +2583,7 @@ const channelObject = Effect.gen(function* () {
 						text: interaction.text,
 						receivedAt: Math.min(now, interaction.signedAt),
 						kind: interaction.conversation,
+						...senderOf(interaction.sender),
 						address: {
 							space: interaction.channelId,
 							thread: yield* secrets.seal(discordTokenScope(owned.channel.id), interaction.token),
@@ -2529,8 +2635,8 @@ const channelObject = Effect.gen(function* () {
 					const { message } = result
 					if (
 						message === null ||
-						!admitsSender(owned.channel, message.sender) ||
-						message.text.length > MAX_MESSAGE_TEXT_LENGTH
+						message.text.length > MAX_MESSAGE_TEXT_LENGTH ||
+						!(yield* admitsSender(owned, message.sender))
 					) {
 						return transport.acknowledgement
 					}
@@ -2540,6 +2646,7 @@ const channelObject = Effect.gen(function* () {
 						text: message.text,
 						receivedAt: now,
 						kind: "direct",
+						...senderOf(message.sender),
 					})
 					return admitted.status === 200 ? transport.acknowledgement : admitted
 				}
@@ -2586,7 +2693,7 @@ const channelObject = Effect.gen(function* () {
 						if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
 							continue
 						}
-						const route = admitsSender(owned.channel, message.sender)
+						const route = (yield* admitsSender(owned, message.sender))
 							? deliveryRoute(owned.channel, source, event, message)
 							: null
 						if (route === null) {
@@ -2613,6 +2720,7 @@ const channelObject = Effect.gen(function* () {
 								text,
 								receivedAt: now,
 								kind: message.kind,
+								...senderOf(message.sender),
 								...(file === undefined ? {} : { file }),
 								address: route.address,
 							},
@@ -2631,27 +2739,123 @@ const channelObject = Effect.gen(function* () {
 				workspace: WorkspaceId,
 				after: string | undefined,
 				limit: number,
+				sender: string | undefined,
 			) {
 				const owned = yield* binding
 				if (owned?.workspaceId !== workspace) {
 					return null
 				}
-				const listed = yield* storage.list<Conversation>({
-					prefix: CONVERSATION,
-					...(after === undefined ? {} : { startAfter: conversationKey(after) }),
+				const rows: Array<Conversation> = []
+				let cursor = after
+				for (;;) {
+					const size = sender === undefined ? limit + 1 : SENDER_SCAN
+					const listed = yield* storage.list<Conversation>({
+						prefix: CONVERSATION,
+						...(cursor === undefined ? {} : { startAfter: conversationKey(cursor) }),
+						limit: size,
+					})
+					const batch = [...listed.values()]
+					rows.push(...batch.filter((row) => sender === undefined || row.sender === sender))
+					cursor = batch.at(-1)?.id
+					if (sender === undefined || batch.length < size || rows.length > limit) {
+						break
+					}
+				}
+				const page = rows.slice(0, limit)
+				return {
+					data: page.map(({ id, kind, session, lastActivityAt, address, ...row }) => ({
+						id,
+						kind,
+						session_id: session,
+						last_activity_at: lastActivityAt,
+						...senderOf(row.sender),
+						...(address === undefined ? {} : { space: address.space }),
+					})),
+					next: rows.length > limit ? (page.at(-1)?.id ?? null) : null,
+				} satisfies ConversationPage
+			})
+
+			const createIdentity = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+				sender: string,
+				vaultIds: ReadonlyArray<VaultId>,
+			) {
+				const owned = yield* binding
+				if (owned?.workspaceId !== workspace) {
+					return null
+				}
+				const tenant = tenants.forTenant(workspace)
+				for (const vaultId of vaultIds) {
+					const held = yield* tenant.getVault(vaultId)
+					if (held === null || held.status !== "active" || held.workspace_id !== workspace) {
+						return { inactive_vault: vaultId }
+					}
+				}
+				const identity: ChannelIdentity = {
+					id: yield* identityIdOf(digest, owned.channel.id, sender),
+					sender,
+					vaultIds: [...new Set(vaultIds)],
+					createdAt: yield* Clock.currentTimeMillis,
+				}
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						const key = identityKey(identity.id)
+						if ((yield* binding) === undefined) {
+							return null
+						}
+						if ((yield* storage.get(key)) !== undefined) {
+							return "conflict" as const
+						}
+						yield* storage.put(key, identity)
+						return identity
+					}),
+				)
+			})
+
+			const identities = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+				after: string | undefined,
+				limit: number,
+			) {
+				if ((yield* binding)?.workspaceId !== workspace) {
+					return null
+				}
+				const listed = yield* storage.list<ChannelIdentity>({
+					prefix: IDENTITY,
+					...(after === undefined ? {} : { startAfter: identityKey(after) }),
 					limit: limit + 1,
 				})
 				const rows = [...listed.values()]
 				const page = rows.slice(0, limit)
 				return {
-					data: page.map(({ id, kind, session, lastActivityAt }) => ({
-						id,
-						kind,
-						session_id: session,
-						last_activity_at: lastActivityAt,
-					})),
+					data: page,
 					next: rows.length > limit ? (page.at(-1)?.id ?? null) : null,
-				} satisfies ConversationPage
+				} satisfies IdentityPage
+			})
+
+			const identity = Effect.fnUntraced(function* (workspace: WorkspaceId, identityId: string) {
+				return (yield* binding)?.workspaceId === workspace
+					? ((yield* storage.get<ChannelIdentity>(identityKey(identityId))) ?? null)
+					: null
+			})
+
+			const deleteIdentity = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+				identityId: string,
+			) {
+				if ((yield* binding)?.workspaceId !== workspace) {
+					return false
+				}
+				return yield* storage.transaction(
+					Effect.gen(function* () {
+						const key = identityKey(identityId)
+						if ((yield* storage.get(key)) === undefined) {
+							return false
+						}
+						yield* storage.delete(key)
+						return true
+					}),
+				)
 			})
 
 			const send = Effect.fnUntraced(function* (
@@ -2777,6 +2981,10 @@ const channelObject = Effect.gen(function* () {
 										}
 										yield* storage.put(REVOKED, workspace)
 										yield* storage.delete(BINDING)
+										const linked = yield* storage.list({ prefix: IDENTITY })
+										for (const key of linked.keys()) {
+											yield* storage.delete(key)
+										}
 										if (owned.resource?.receipt !== undefined) {
 											yield* queueResourceCleanup(
 												owned,
@@ -2795,8 +3003,23 @@ const channelObject = Effect.gen(function* () {
 				customVerificationHeaders: () => reportDefects(Effect.orDie(customVerificationHeaders)),
 				receive: (headers: Readonly<Record<string, string>>, bytes: string) =>
 					reportDefects(Effect.orDie(receive(headers, bytes))),
-				conversations: (workspace: WorkspaceId, after: string | undefined, limit: number) =>
-					reportDefects(Effect.orDie(conversations(workspace, after, limit))),
+				conversations: (
+					workspace: WorkspaceId,
+					after: string | undefined,
+					limit: number,
+					sender: string | undefined,
+				) => reportDefects(Effect.orDie(conversations(workspace, after, limit, sender))),
+				createIdentity: (
+					workspace: WorkspaceId,
+					sender: string,
+					vaultIds: ReadonlyArray<VaultId>,
+				) => reportDefects(Effect.orDie(createIdentity(workspace, sender, vaultIds))),
+				identities: (workspace: WorkspaceId, after: string | undefined, limit: number) =>
+					reportDefects(Effect.orDie(identities(workspace, after, limit))),
+				identity: (workspace: WorkspaceId, identityId: string) =>
+					reportDefects(Effect.orDie(identity(workspace, identityId))),
+				deleteIdentity: (workspace: WorkspaceId, identityId: string) =>
+					reportDefects(Effect.orDie(deleteIdentity(workspace, identityId))),
 				send: (
 					workspace: WorkspaceId,
 					conversationId: string,
@@ -2851,7 +3074,7 @@ export const InboundChannelsLive = Layer.effect(
 				callPlacedObject<ReadonlyArray<string>>(objects, id, "customVerificationHeaders"),
 			receive: (id, headers, bytes) =>
 				callPlacedObject<ChannelReply>(objects, id, "receive", headers, Base64.encode(bytes)),
-			conversations: (id, workspace, after, limit) =>
+			conversations: (id, workspace, after, limit, sender) =>
 				callPlacedObject<ConversationPage | null>(
 					objects,
 					id,
@@ -2859,7 +3082,23 @@ export const InboundChannelsLive = Layer.effect(
 					workspace,
 					after,
 					limit,
+					sender,
 				),
+			createIdentity: (id, workspace, sender, vaultIds) =>
+				callPlacedObject<ChannelIdentity | "conflict" | { readonly inactive_vault: string } | null>(
+					objects,
+					id,
+					"createIdentity",
+					workspace,
+					sender,
+					vaultIds,
+				),
+			identities: (id, workspace, after, limit) =>
+				callPlacedObject<IdentityPage | null>(objects, id, "identities", workspace, after, limit),
+			identity: (id, workspace, identityId) =>
+				callPlacedObject<ChannelIdentity | null>(objects, id, "identity", workspace, identityId),
+			deleteIdentity: (id, workspace, identityId) =>
+				callPlacedObject<boolean>(objects, id, "deleteIdentity", workspace, identityId),
 			send: (id, workspace, conversationId, text, agentId) =>
 				callPlacedObject<ChannelSend>(
 					objects,

@@ -5964,7 +5964,7 @@ const inboundChannelsCreateCommand = CommandMake(
 		senders: FlagString("senders").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. (JSON, YAML, or @file)",
+				"Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest. linked admits only senders that have an identity on the channel and ignores the rest. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -6051,6 +6051,14 @@ const inboundChannelsListConversationsCommandSpec: GeneratedOperationDescriptor 
 			min: 1,
 			max: 100,
 		},
+		{
+			propName: "sender",
+			flagName: "sender",
+			wireName: "sender",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -6065,6 +6073,10 @@ const inboundChannelsListConversationsCommand = CommandMake(
 		limit: FlagInt("limit").pipe(
 			FlagWithMetavar("N"),
 			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		sender: FlagString("sender").pipe(
+			FlagWithDescription("Only conversations whose latest admitted message this sender wrote."),
 			FlagOptional,
 		),
 	},
@@ -6188,6 +6200,203 @@ const inboundChannelsSendMessageCommand = CommandMake(
 		"Post a message to a conversation the channel stored, without a message from it first. The address is the one the vendor's verified delivery named; no field takes another. Each conversation accepts a few messages a minute, and a refusal by the vendor, such as when the bot was removed, answers 409. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
+
+const inboundChannelsIdentitiesCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels:identities create",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "create_identity",
+	hasBody: true,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "sender",
+			flagName: "sender",
+			wireName: "sender",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "vaultIds",
+			flagName: "vault-ids",
+			wireName: "vault_ids",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const inboundChannelsIdentitiesCreateCommand = CommandMake(
+	"create",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+		sender: FlagString("sender").pipe(
+			FlagWithDescription(
+				"The vendor's ID for the person, as its deliveries name them: a user ID, or a phone number for a text message channel. The same value senders.listed.ids matches.",
+			),
+			FlagOptional,
+		),
+		vaultIds: FlagString("vault-ids").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"The vaults the sender's direct conversations open their sessions with, in place of the channel's vault_ids. List a shared vault here too when the sender should also use it. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Link a sender to the vaults that hold the accounts they connected. From the sender's next message, each of their direct conversations on the channel runs in a session opened with these vaults, so the agent's tools use that person's credentials. A conversation that already had a session starts a new one. A sender has one identity on a channel; a second answers 409 until the first is deleted. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const inboundChannelsIdentitiesDeleteCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels:identities delete",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "delete_identity",
+	hasBody: false,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "identityId",
+			flagName: "identity-id",
+			wireName: "identity_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundChannelsIdentitiesDeleteCommand = CommandMake(
+	"delete",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+		identityId: FlagString("identity-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("identity id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesDeleteCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Unlink a sender. Their next direct message runs in a session without the identity's vaults, or is ignored when the channel admits only linked senders.",
+	),
+)
+
+const inboundChannelsIdentitiesListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels:identities list",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "list_identities",
+	hasBody: false,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const inboundChannelsIdentitiesListCommand = CommandMake(
+	"list",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesListCommandSpec, flags),
+).pipe(CommandWithDescription("List the senders linked to vaults on the channel, in ID order."))
+
+const inboundChannelsIdentitiesRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels:identities retrieve",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "get_identity",
+	hasBody: false,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "identityId",
+			flagName: "identity-id",
+			wireName: "identity_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundChannelsIdentitiesRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+		identityId: FlagString("identity-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("identity id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsIdentitiesRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve a channel identity"))
 
 const memoryStoresArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores archive",
@@ -11219,6 +11428,7 @@ export const buildGeneratedResourceCommands = <
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const InboundChannelsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const InboundChannelsIdentitiesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -11258,6 +11468,7 @@ export const buildGeneratedResourceCommands = <
 	readonly files?: FilesExtras
 	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "inbound-channels"?: InboundChannelsExtras
+	readonly "inbound-channels:identities"?: InboundChannelsIdentitiesExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
 	readonly models?: ModelsExtras
@@ -11479,6 +11690,16 @@ export const buildGeneratedResourceCommands = <
 				inboundChannelsRevokeCommand,
 				inboundChannelsSendMessageCommand,
 				...(extras?.["inbound-channels"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("inbound-channels:identities").pipe(
+			CommandWithDescription("Link channel senders to the vaults that hold their accounts"),
+			CommandWithSubcommands([
+				inboundChannelsIdentitiesCreateCommand,
+				inboundChannelsIdentitiesDeleteCommand,
+				inboundChannelsIdentitiesListCommand,
+				inboundChannelsIdentitiesRetrieveCommand,
+				...(extras?.["inbound-channels:identities"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("memory-stores").pipe(

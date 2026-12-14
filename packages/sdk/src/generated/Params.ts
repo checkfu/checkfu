@@ -138,6 +138,12 @@ export type InboundChannelListConversationsParams =
 /** Parameters for `inboundChannels.sendMessage`. */
 export type InboundChannelSendMessageParams =
 	PromiseOperationTypes["inboundChannels.sendMessage"]["body"]
+/** Parameters for `inboundChannels.identities.create`. */
+export type InboundChannelIdentitiesCreateParams =
+	PromiseOperationTypes["inboundChannels.identities.create"]["body"]
+/** Parameters for `inboundChannels.identities.list`. */
+export type InboundChannelIdentitiesListParams =
+	PromiseOperationTypes["inboundChannels.identities.list"]["query"]
 /** Parameters for `memoryStores.archive`. */
 export type MemoryStoreArchiveParams = PromiseOperationTypes["memoryStores.archive"]["query"]
 /** Parameters for `memoryStores.create`. */
@@ -340,6 +346,8 @@ export interface ParamsByOperation {
 	readonly "inboundChannels.create": InboundChannelCreateParams
 	readonly "inboundChannels.listConversations": InboundChannelListConversationsParams
 	readonly "inboundChannels.sendMessage": InboundChannelSendMessageParams
+	readonly "inboundChannels.identities.create": InboundChannelIdentitiesCreateParams
+	readonly "inboundChannels.identities.list": InboundChannelIdentitiesListParams
 	readonly "memoryStores.archive": MemoryStoreArchiveParams
 	readonly "memoryStores.create": MemoryStoreCreateParams
 	readonly "memoryStores.list": MemoryStoreListParams

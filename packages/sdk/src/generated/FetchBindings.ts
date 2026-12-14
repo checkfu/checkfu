@@ -267,7 +267,7 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		"GET",
 		"/v1/inbound_channels/{channel_id}/conversations",
 		0,
-		["page", "limit"],
+		["page", "limit", "sender"],
 	],
 	["inboundChannels.retrieve", "GET", "/v1/inbound_channels/{channel_id}", 0],
 	["inboundChannels.revoke", "DELETE", "/v1/inbound_channels/{channel_id}", 0],
@@ -276,6 +276,26 @@ export const SDK_FETCH_ROUTES: ReadonlyArray<SdkFetchBinding> = [
 		"POST",
 		"/v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages",
 		24,
+	],
+	["inboundChannels.identities.create", "POST", "/v1/inbound_channels/{channel_id}/identities", 24],
+	[
+		"inboundChannels.identities.delete",
+		"DELETE",
+		"/v1/inbound_channels/{channel_id}/identities/{identity_id}",
+		0,
+	],
+	[
+		"inboundChannels.identities.list",
+		"GET",
+		"/v1/inbound_channels/{channel_id}/identities",
+		0,
+		["page", "limit"],
+	],
+	[
+		"inboundChannels.identities.retrieve",
+		"GET",
+		"/v1/inbound_channels/{channel_id}/identities/{identity_id}",
+		0,
 	],
 	[
 		"memoryStores.archive",
@@ -2473,11 +2493,107 @@ export class InboundBindingsResource {
 	}
 }
 
-export class InboundChannelsResource {
+export class InboundChannelsIdentitiesResource {
 	readonly #runtime: PromiseSdkRuntime
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Link a sender to the vaults that hold the accounts they connected. From the sender's next message, each of their direct conversations on the channel runs in a session opened with these vaults, so the agent's tools use that person's credentials. A conversation that already had a session starts a new one. A sender has one identity on a channel; a second answers 409 until the first is deleted. */
+	create(
+		channelId: PromiseOperationTypes["inboundChannels.identities.create"]["path"]["channel_id"],
+		params: PromiseOperationTypes["inboundChannels.identities.create"]["body"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<
+		WithRequestId<PromiseOperationTypes["inboundChannels.identities.create"]["result"]>
+	> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.identities.create",
+				method: "POST",
+				path: "/v1/inbound_channels/{channel_id}/identities",
+				safety: "pre-commit-only",
+			},
+			{ path: { channel_id: channelId }, body: params },
+			options,
+		)
+	}
+
+	/** Unlink a sender. Their next direct message runs in a session without the identity's vaults, or is ignored when the channel admits only linked senders. */
+	delete(
+		channelId: PromiseOperationTypes["inboundChannels.identities.delete"]["path"]["channel_id"],
+		identityId: PromiseOperationTypes["inboundChannels.identities.delete"]["path"]["identity_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<
+		WithRequestId<PromiseOperationTypes["inboundChannels.identities.delete"]["result"]>
+	> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.identities.delete",
+				method: "DELETE",
+				path: "/v1/inbound_channels/{channel_id}/identities/{identity_id}",
+				safety: "idempotent",
+			},
+			{ path: { channel_id: channelId, identity_id: identityId } },
+			options,
+		)
+	}
+
+	/** List the senders linked to vaults on the channel, in ID order. */
+	list(
+		channelId: PromiseOperationTypes["inboundChannels.identities.list"]["path"]["channel_id"],
+		params?: PromiseOperationTypes["inboundChannels.identities.list"]["query"],
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<PromiseOperationTypes["inboundChannels.identities.list"]["result"]>>,
+		ItemOf<PromiseOperationTypes["inboundChannels.identities.list"]["result"]>
+	> {
+		return listOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.identities.list",
+				method: "GET",
+				path: "/v1/inbound_channels/{channel_id}/identities",
+				safety: "idempotent",
+				query: ["page", "limit"],
+			},
+			{ path: { channel_id: channelId }, query: params },
+			options,
+		)
+	}
+
+	/** Retrieve a channel identity */
+	retrieve(
+		channelId: PromiseOperationTypes["inboundChannels.identities.retrieve"]["path"]["channel_id"],
+		identityId: PromiseOperationTypes["inboundChannels.identities.retrieve"]["path"]["identity_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<
+		WithRequestId<PromiseOperationTypes["inboundChannels.identities.retrieve"]["result"]>
+	> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "inboundChannels.identities.retrieve",
+				method: "GET",
+				path: "/v1/inbound_channels/{channel_id}/identities/{identity_id}",
+				safety: "idempotent",
+			},
+			{ path: { channel_id: channelId, identity_id: identityId } },
+			options,
+		)
+	}
+}
+
+export class InboundChannelsResource {
+	readonly #runtime: PromiseSdkRuntime
+	readonly identities: InboundChannelsIdentitiesResource
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+		this.identities = new InboundChannelsIdentitiesResource(runtime)
 	}
 
 	/** Bind an agent to an incoming channel */
@@ -2514,7 +2630,7 @@ export class InboundChannelsResource {
 				method: "GET",
 				path: "/v1/inbound_channels/{channel_id}/conversations",
 				safety: "idempotent",
-				query: ["page", "limit"],
+				query: ["page", "limit", "sender"],
 			},
 			{ path: { channel_id: channelId }, query: params },
 			options,
@@ -6770,6 +6886,7 @@ export type JsonInboundChannel = {
 	readonly senders?:
 		| { readonly type: "any" }
 		| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
+		| { readonly type: "linked" }
 	readonly recipient?: string
 	readonly settings?: { readonly [key: string]: string }
 	readonly bot_user_id: string
@@ -6778,6 +6895,10 @@ export type JsonInboundChannel = {
 	readonly resource_state?: "pending" | "registered" | "uncertain"
 }
 export type JsonSendChannelMessageInput = { readonly text: string }
+export type JsonCreateChannelIdentityInput = {
+	readonly sender: string
+	readonly vault_ids: ReadonlyArray<string>
+}
 export type JsonCreateMemoryStoreBodyInput = {
 	readonly name: string
 	readonly description?: string | undefined
@@ -10085,6 +10206,7 @@ export interface PromiseOperationTypes {
 			readonly senders?:
 				| { readonly type: "any" }
 				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
+				| { readonly type: "linked" }
 				| undefined
 			readonly recipient?: string | undefined
 			readonly settings?: { readonly [key: string]: string } | undefined
@@ -10114,6 +10236,7 @@ export interface PromiseOperationTypes {
 			readonly senders?:
 				| { readonly type: "any" }
 				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
+				| { readonly type: "linked" }
 			readonly recipient?: string
 			readonly settings?: { readonly [key: string]: string }
 			readonly bot_user_id: string
@@ -10124,7 +10247,11 @@ export interface PromiseOperationTypes {
 	}
 	"inboundChannels.listConversations": {
 		readonly path: { readonly channel_id: string }
-		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly query: {
+			readonly page?: string | undefined
+			readonly limit?: number | undefined
+			readonly sender?: string | undefined
+		}
 		readonly body: never
 		readonly result: {
 			readonly data: ReadonlyArray<{
@@ -10134,6 +10261,8 @@ export interface PromiseOperationTypes {
 				readonly kind: "direct" | "shared"
 				readonly session_id: string
 				readonly last_activity_at: string
+				readonly sender?: string
+				readonly space?: string
 			}>
 			readonly next_page: string | null
 		}
@@ -10158,6 +10287,54 @@ export interface PromiseOperationTypes {
 			readonly type: "channel_message"
 			readonly id: string
 			readonly conversation_id: string
+			readonly created_at: string
+		}
+	}
+	"inboundChannels.identities.create": {
+		readonly path: { readonly channel_id: string }
+		readonly query: never
+		readonly body: JsonCreateChannelIdentityInput
+		readonly result: {
+			readonly type: "channel_identity"
+			readonly id: string
+			readonly channel_id: string
+			readonly sender: string
+			readonly vault_ids: ReadonlyArray<string>
+			readonly created_at: string
+		}
+	}
+	"inboundChannels.identities.delete": {
+		readonly path: { readonly channel_id: string; readonly identity_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: { readonly id: string; readonly type: "channel_identity_deleted" }
+	}
+	"inboundChannels.identities.list": {
+		readonly path: { readonly channel_id: string }
+		readonly query: { readonly page?: string | undefined; readonly limit?: number | undefined }
+		readonly body: never
+		readonly result: {
+			readonly data: ReadonlyArray<{
+				readonly type: "channel_identity"
+				readonly id: string
+				readonly channel_id: string
+				readonly sender: string
+				readonly vault_ids: ReadonlyArray<string>
+				readonly created_at: string
+			}>
+			readonly next_page: string | null
+		}
+	}
+	"inboundChannels.identities.retrieve": {
+		readonly path: { readonly channel_id: string; readonly identity_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: {
+			readonly type: "channel_identity"
+			readonly id: string
+			readonly channel_id: string
+			readonly sender: string
+			readonly vault_ids: ReadonlyArray<string>
 			readonly created_at: string
 		}
 	}

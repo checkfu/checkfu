@@ -3382,3 +3382,245 @@ it(
 		},
 	),
 )
+
+it.each(["linked", "any"] as const)(
+	"opens a direct conversation with its sender's identity vaults on a channel admitting %s senders",
+	{ timeout: 90_000 },
+	async (mode) => {
+		const replies: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
+			makeAssistantReply(model, null, `Reply to ${extractLastUserText(context)}`, 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const unexpected = (name: string) => () => Effect.die(`Unexpected ${name}.`)
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, {
+									resource: {
+										identity: unexpected("resource identity check"),
+										setup: unexpected("resource setup check"),
+										subscription: unexpected("resource subscription operation"),
+										discover: unexpected("resource subscription discovery"),
+										read: unexpected("resource message read"),
+										reply: unexpected("resource message reply"),
+									},
+									checkShared: unexpected("shared conversation check"),
+									checkForm: unexpected("form channel check"),
+									readForm: unexpected("form message read"),
+									replyForm: unexpected("form message reply"),
+									check: () => Effect.succeed(null),
+									checkCustom: () => Effect.succeed(null),
+									tokenSigner: unexpected("token signer lookup"),
+									call: unexpected("credential call"),
+									checkPrivate: (_, __, identity) =>
+										Effect.succeed({ identity, authorization: "private-revision" }),
+									active: () => Effect.succeed("active"),
+									file: unexpected("attachment"),
+									reply: (_, __, address) =>
+										Effect.sync(() => {
+											replies.push(address.space)
+											return true
+										}),
+								}),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+					const read = <A>(response: Response) =>
+						Effect.promise(() => response.json() as Promise<A>)
+					const create = Effect.fnUntraced(function* (path: string, body: unknown) {
+						const response = yield* api("POST", path, body)
+						expect(response.status, path).toBe(201)
+						return yield* read<{ id: string; path: string }>(response)
+					})
+					const agent = yield* create("/v1/agents", { name: "Linked agent", model: "gpt-4o-mini" })
+					const environment = yield* create("/v1/environments", { name: "Linked environment" })
+					const shared = yield* create("/v1/vaults", { display_name: "Shared" })
+					const first = yield* create("/v1/vaults", { display_name: "First person" })
+					const second = yield* create("/v1/vaults", { display_name: "Second person" })
+					const archived = yield* create("/v1/vaults", { display_name: "Archived" })
+					expect((yield* api("POST", `/v1/vaults/${archived.id}/archive`)).status).toBe(200)
+					const secret = "fixture-linked-callback-token"
+					const target = {
+						type: "telegram",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						signing_secret: secret,
+						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+						vault_ids: [shared.id],
+					}
+					const linked = yield* create("/v1/inbound_channels", {
+						...target,
+						identity_id: "123456",
+						senders: { type: mode },
+					})
+					const identities = (channel: { readonly id: string }) =>
+						`/v1/inbound_channels/${channel.id}/identities`
+					const person = "654321"
+					for (const body of [
+						{ sender: person, vault_ids: [] },
+						{ sender: "two words", vault_ids: [first.id] },
+						{ sender: person, vault_ids: [archived.id] },
+						{ sender: person, vault_ids: ["vlt_00000000000000000000000000"] },
+					]) {
+						expect((yield* api("POST", identities(linked), body)).status).toBe(400)
+					}
+					const identity = yield* create(identities(linked), {
+						sender: person,
+						vault_ids: [first.id, first.id],
+					})
+					expect(identity).toMatchObject({
+						type: "channel_identity",
+						channel_id: linked.id,
+						sender: person,
+						vault_ids: [first.id],
+					})
+					expect(
+						(yield* api("POST", identities(linked), { sender: person, vault_ids: [second.id] }))
+							.status,
+					).toBe(409)
+					expect(yield* read(yield* api("GET", `${identities(linked)}/${identity.id}`))).toEqual(
+						identity,
+					)
+					expect(yield* read(yield* api("GET", identities(linked)))).toEqual({
+						data: [identity],
+						next_page: null,
+					})
+					expect((yield* api("GET", `${identities(linked)}/chi_${"0".repeat(48)}`)).status).toBe(
+						404,
+					)
+
+					let update = 0
+					const post = (channel: { readonly path: string }, chat: string) => {
+						update += 1
+						return Effect.flatMap(
+							sendRequest(fetch, {
+								method: "POST",
+								path: channel.path,
+								body: {
+									update_id: update,
+									message: {
+										message_id: update,
+										chat: { id: Number(chat), type: "private" },
+										from: { id: Number(chat) },
+										text: `Message ${update}`,
+									},
+								},
+								headers: { "x-telegram-bot-api-secret-token": secret },
+							}),
+							(response) => read<{ readonly status: string }>(response),
+						)
+					}
+					let admitted = 0
+					const settle = host.fire.pipe(
+						Effect.repeat({
+							times: 45,
+							schedule: Schedule.spaced("150 millis"),
+							until: () => replies.length === admitted,
+						}),
+					)
+					// A sender without an identity is ignored only where the channel admits linked senders.
+					const unlinked = Effect.fnUntraced(function* (chat: string) {
+						const { status } = yield* post(linked, chat)
+						expect(status).toBe(mode === "linked" ? "ignored" : "accepted")
+						if (status === "accepted") {
+							admitted += 1
+							yield* settle
+						}
+					})
+					interface Stored {
+						readonly session_id: string
+						readonly sender?: string
+						readonly space?: string
+					}
+					const conversations = Effect.fnUntraced(function* (sender?: string) {
+						const listed = yield* api(
+							"GET",
+							`/v1/inbound_channels/${linked.id}/conversations${sender === undefined ? "" : `?sender=${sender}`}`,
+						)
+						expect(listed.status).toBe(200)
+						return (yield* read<{ readonly data: ReadonlyArray<Stored> }>(listed)).data
+					})
+					const vaultsOf = Effect.fnUntraced(function* (sessionId: string | undefined) {
+						const session = yield* api("GET", `/v1/sessions/${sessionId}`)
+						return (yield* read<{ readonly vault_ids: ReadonlyArray<string> }>(session)).vault_ids
+					})
+					const speak = Effect.fnUntraced(function* () {
+						expect(yield* post(linked, person)).toEqual({ status: "accepted" })
+						admitted += 1
+						yield* settle
+						const [stored, ...rest] = yield* conversations(person)
+						expect(rest).toEqual([])
+						expect(stored).toMatchObject({ sender: person, space: person })
+						return stored?.session_id
+					})
+
+					const stranger = "654322"
+					yield* unlinked(stranger)
+					const own = yield* speak()
+					expect(yield* vaultsOf(own)).toEqual([first.id])
+					const strangers = yield* conversations(stranger)
+					expect(yield* conversations()).toHaveLength(1 + strangers.length)
+					expect(
+						yield* Effect.forEach(strangers, ({ session_id }) => vaultsOf(session_id)),
+					).toEqual(mode === "linked" ? [] : [[shared.id]])
+
+					expect((yield* api("DELETE", `${identities(linked)}/${identity.id}`)).status).toBe(200)
+					expect((yield* api("DELETE", `${identities(linked)}/${identity.id}`)).status).toBe(404)
+					yield* unlinked(person)
+					if (mode === "any") {
+						const [unlinkedNow] = yield* conversations(person)
+						expect(unlinkedNow?.session_id).not.toBe(own)
+						expect(yield* vaultsOf(unlinkedNow?.session_id)).toEqual([shared.id])
+					}
+
+					// A sender linked to other vaults starts a session that never held the earlier ones.
+					const relinked = yield* create(identities(linked), {
+						sender: person,
+						vault_ids: [second.id, shared.id],
+					})
+					expect(relinked.id).toBe(identity.id)
+					const moved = yield* speak()
+					expect(moved).not.toBe(own)
+					expect(yield* vaultsOf(moved)).toEqual([second.id, shared.id])
+					expect(yield* vaultsOf(own)).toEqual([first.id])
+
+					// An identity naming a vault that is no longer active stays listed and links nobody.
+					expect((yield* api("POST", `/v1/vaults/${second.id}/archive`)).status).toBe(200)
+					yield* unlinked(person)
+					const [fallen] = yield* conversations(person)
+					expect(yield* vaultsOf(fallen?.session_id)).toEqual(
+						mode === "linked" ? [second.id, shared.id] : [shared.id],
+					)
+					expect(yield* read(yield* api("GET", `${identities(linked)}/${relinked.id}`))).toEqual(
+						relinked,
+					)
+					expect(replies).toHaveLength(admitted)
+
+					expect((yield* api("DELETE", `/v1/inbound_channels/${linked.id}`)).status).toBe(200)
+					expect([...(yield* host.storage.list({ prefix: "identity:" })).keys()]).toEqual([])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)

@@ -54,6 +54,7 @@ const workerdGroups = {
 		"HarnessOpenApi",
 		"CatalogOpenApiTools",
 		"ConnectSignInSessions",
+		"ConnectSignInChannels",
 	]),
 	"tool-contract": workerd("acceptance", ["ToolContract"]),
 	"provider-turns": workerd("acceptance", [
