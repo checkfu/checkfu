@@ -47,6 +47,23 @@ export {
 	subagentCredentialConflict,
 } from "../Protocol/Subagents.ts"
 export type { PreviewPacket, PreviewRequest } from "../Protocol/PreviewEvents.ts"
+export {
+	HISTORY_READ_CHARS,
+	HISTORY_SCAN_EVENTS,
+	HISTORY_SEARCH_MATCHES,
+	HISTORY_SNIPPET_CHARS,
+	HISTORY_SNIPPET_LEAD_CHARS,
+} from "../Protocol/History.ts"
+export type {
+	HistoryAuthor,
+	HistoryMatch,
+	HistoryMessage,
+	HistoryReadInput,
+	HistorySearchInput,
+	HistorySearchPage,
+	HistoryTurnPage,
+	PiHistory,
+} from "../Protocol/History.ts"
 export { NO_BROWSER_LIVE_VIEW, SessionBrowserLiveView } from "../Protocol/BrowserTools.ts"
 export { browserNetworkingProblem } from "../Protocol/BrowserNetworking.ts"
 export {

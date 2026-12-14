@@ -301,6 +301,28 @@ export const PiSessionLive = PiSession.make(
 								),
 						}
 					},
+					history: (session) => ({
+						search: (input) =>
+							run(
+								traceRpcEffect(
+									telemetry,
+									"PiSession",
+									"SessionDO",
+									"searchHistory",
+									sessionObject(session).searchHistory(input),
+								),
+							),
+						read: (input) =>
+							run(
+								traceRpcEffect(
+									telemetry,
+									"PiSession",
+									"SessionDO",
+									"readHistory",
+									sessionObject(session).readHistory(input),
+								),
+							),
+					}),
 					usage: recordHarnessUsage(sessionObject, telemetry, run),
 					createMcp: guardedSessionMcp(
 						raw.storage,

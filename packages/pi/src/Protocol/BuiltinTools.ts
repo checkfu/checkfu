@@ -15,6 +15,8 @@ export const BUILTIN_TOOL_NAMES = [
 	"codemode",
 	"web_fetch",
 	"web_search",
+	"search_history",
+	"read_history",
 ] as const
 export type BuiltinToolName = (typeof BUILTIN_TOOL_NAMES)[number]
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)

@@ -140,6 +140,8 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				appendEvent: w1("appendEvent", c.appendEvent),
 				listEvents: w1("listEvents", c.listEvents),
 				getLatestSeq: w0("getLatestSeq", c.getLatestSeq),
+				searchHistory: w1("searchHistory", c.searchHistory),
+				readHistory: w1("readHistory", c.readHistory),
 				getRun: w1("getRun", c.getRun),
 				getRunForEvent: w1("getRunForEvent", c.getRunForEvent),
 				listRuns: w1("listRuns", c.listRuns),

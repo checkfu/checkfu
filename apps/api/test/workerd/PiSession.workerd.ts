@@ -1753,6 +1753,8 @@ describe("PiSession real Durable Object under workerd", () => {
 			"copy_file",
 			"save_artifact",
 			"send_channel_message",
+			"search_history",
+			"read_history",
 			"codemode",
 		])
 		expect(requests[3]?.toolOutputs.join("")).toContain("PAPAYA-7")
