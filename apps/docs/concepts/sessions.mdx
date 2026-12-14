@@ -136,6 +136,8 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
 
 A run also carries `text`, the agent's last message; its `stop_reason` and token `usage`; up to 100 `tool_calls` and their full `tool_call_count`; and `first_event_seq` and `last_event_seq`, the range of its events in the [event log](/reference/events). `GET /v1/sessions/{session_id}/runs/{run_id}` reads one run, and `GET /v1/sessions/{session_id}/runs` lists them, oldest first.
 
+`GET /v1/sessions/{session_id}/runs/{run_id}/diff` reports what the run changed in the workspace: `files` lists each file it added, changed or deleted with its sizes, and `patch` is a unified diff of the text files. Binary files, symbolic links, files over 256 KiB and files with more than about 500 changed lines are listed without a patch, and `patch_truncated` says when the patch left a text file out. The workspace is saved when a run stops, so a run still going reports no changes yet, and so does a run in a Session whose machine never started. A [restore](#read-and-restore-the-saved-workspace) made after a run counts as part of that run's changes.
+
 ## Session tokens
 
 A session token lets a browser, or any client you would not give an API key, work with one Session. Mint one with your API key, then hand the token to the client:
@@ -212,6 +214,26 @@ checkfu sessions fork --session-id "$SESSION_ID" --at-seq 42 --title "Try the re
 | `/mnt/artifacts/<name>`       | [Artifact](/concepts/artifacts) versions |
 | `/mnt/session/uploads/<path>` | [Files](/concepts/files)                 |
 | `/mnt/skills/<name>`          | Skills (`SKILL.md` and supporting files) |
+
+### Read and restore the saved workspace
+
+The Session's machine saves `/workspace` and `/mnt/session/outputs` as a commit after each command and when a run stops. Four routes read the latest save without starting the machine:
+
+| Route                                                         | Returns                                                                 |
+| :------------------------------------------------------------ | :---------------------------------------------------------------------- |
+| `GET /v1/sessions/{session_id}/workspace/files?path=`         | The files and directories directly inside one directory, by name        |
+| `GET /v1/sessions/{session_id}/workspace/files/content?path=` | One file up to 1 MiB, as `utf8` text or `base64`                        |
+| `GET /v1/sessions/{session_id}/workspace/search?query=`       | The lines that contain the text, with `truncated` when it stopped early |
+| `GET /v1/sessions/{session_id}/workspace/commits`             | The saves, newest first                                                 |
+
+Paths are the absolute paths the agent sees, such as `/workspace/src`. A Session whose machine never started has saved nothing, so its lists are empty. Dependency directories the machine keeps outside its saved files, such as `node_modules` and `.venv`, are not included.
+
+`POST /v1/sessions/{session_id}/workspace/restore` with a `commit_id` from the commits list puts the saved files back to that commit. The machine is put to sleep first, which saves its current files, and the restore is saved as a new commit, so restoring to the commit before it undoes the restore. The next run starts from the restored files. A Session with a run going answers 409. The agent can do the same within a run with its `workspace_history`, `workspace_diff` and `workspace_restore` [tools](/concepts/tools#built-in-tools).
+
+```bash
+COMMIT_ID=$(checkfu sessions:workspace list-commits --session-id "$SESSION_ID" --transform data.1.id -r)
+checkfu sessions:workspace restore --session-id "$SESSION_ID" --commit-id "$COMMIT_ID"
+```
 
 Both the agent's file tools and `bash` see every mount path directly. Read-only mounts (`/mnt/skills`, `/mnt/artifacts`, `/mnt/session/uploads`, and read-only memory stores) reject writes, while edits to read-write `/mnt/memory/<store>` files sync back to Checkfu.
 

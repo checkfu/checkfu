@@ -25,6 +25,9 @@ const labels: Record<typeof WorkspaceToolName.Type, string> = {
 	save_artifact: "Save artifacts",
 	send_channel_message: "Message channel conversations",
 	codemode: "Run code-mode tools",
+	workspace_history: "List workspace commits",
+	workspace_diff: "Compare workspace commits",
+	workspace_restore: "Restore the workspace",
 }
 const styles = stylex.create({
 	summary: { cursor: "pointer", paddingBlock: space.sm },

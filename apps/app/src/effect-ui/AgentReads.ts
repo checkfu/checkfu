@@ -38,6 +38,9 @@ export const WorkspaceToolName = Schema.Literals([
 	"save_artifact",
 	"send_channel_message",
 	"codemode",
+	"workspace_history",
+	"workspace_diff",
+	"workspace_restore",
 ])
 export const WorkspaceToolPermission = Schema.Struct(PermissionConfig)
 const isAgentToolset = (value: unknown): value is ApiAgentToolset =>
