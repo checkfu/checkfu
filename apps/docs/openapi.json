@@ -26585,6 +26585,16 @@
 							"maxLength": 256
 						},
 						"required": false
+					},
+					{
+						"name": "include_unusable",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["true", "false"],
+							"description": "Also list suggested models the workspace cannot run yet, each with usable false and the reason: true or false (default false)"
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -26614,6 +26624,180 @@
 													},
 													"id": {
 														"type": "string"
+													},
+													"provider": {
+														"type": "string",
+														"description": "The provider that serves the model."
+													},
+													"usable": {
+														"type": "boolean",
+														"description": "Whether the workspace can run the model now, with a provider key the deployment is configured with or a provider credential saved in the workspace."
+													},
+													"unusable_reason": {
+														"anyOf": [
+															{
+																"type": "string",
+																"enum": ["provider_not_configured"]
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "Why the model is not usable, or null when it is. provider_not_configured: neither the deployment nor the workspace holds a key for the model's provider."
+													},
+													"context_window": {
+														"anyOf": [
+															{
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "Tokens the model reads in one request, or null when it is not known."
+													},
+													"max_output_tokens": {
+														"anyOf": [
+															{
+																"type": "integer",
+																"minimum": 1,
+																"maximum": 9007199254740991
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "Tokens the model writes in one reply, or null when it is not known."
+													},
+													"pricing": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["catalog"]
+																	},
+																	"currency": {
+																		"type": "string",
+																		"enum": ["USD"]
+																	},
+																	"source": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 256
+																	},
+																	"per_million_tokens": {
+																		"type": "object",
+																		"properties": {
+																			"input": {
+																				"type": "number",
+																				"minimum": 0
+																			},
+																			"output": {
+																				"type": "number",
+																				"minimum": 0
+																			},
+																			"cache_read": {
+																				"type": "number",
+																				"minimum": 0
+																			},
+																			"cache_write": {
+																				"type": "number",
+																				"minimum": 0
+																			}
+																		},
+																		"required": ["input", "output", "cache_read", "cache_write"],
+																		"additionalProperties": false
+																	},
+																	"tiers": {
+																		"type": "array",
+																		"items": {
+																			"type": "object",
+																			"properties": {
+																				"input_tokens_above": {
+																					"type": "integer",
+																					"minimum": 0,
+																					"maximum": 9007199254740991
+																				},
+																				"input": {
+																					"type": "number",
+																					"minimum": 0
+																				},
+																				"output": {
+																					"type": "number",
+																					"minimum": 0
+																				},
+																				"cache_read": {
+																					"type": "number",
+																					"minimum": 0
+																				},
+																				"cache_write": {
+																					"type": "number",
+																					"minimum": 0
+																				}
+																			},
+																			"required": [
+																				"input_tokens_above",
+																				"input",
+																				"output",
+																				"cache_read",
+																				"cache_write"
+																			],
+																			"additionalProperties": false
+																		},
+																		"maxItems": 32
+																	},
+																	"image_output_per_million_tokens": {
+																		"anyOf": [
+																			{
+																				"type": "number",
+																				"minimum": 0
+																			},
+																			{
+																				"type": "null"
+																			}
+																		]
+																	},
+																	"long_cache_write_input_multiplier": {
+																		"type": "number",
+																		"minimum": 0
+																	}
+																},
+																"required": [
+																	"type",
+																	"currency",
+																	"source",
+																	"per_million_tokens",
+																	"tiers",
+																	"image_output_per_million_tokens",
+																	"long_cache_write_input_multiplier"
+																],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["unknown"]
+																	},
+																	"reason": {
+																		"type": "string",
+																		"enum": [
+																			"custom_provider",
+																			"unlisted_model",
+																			"price_unavailable"
+																		]
+																	}
+																},
+																"required": ["type", "reason"],
+																"additionalProperties": false
+															}
+														],
+														"description": "Token rates a request to the model is priced at, or the reason no rate is known."
 													}
 												},
 												"required": ["type", "id"],
@@ -27023,7 +27207,7 @@
 						}
 					}
 				},
-				"description": "List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results.",
+				"description": "List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 				"summary": "List suggested models",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "list",
@@ -27082,6 +27266,176 @@
 										},
 										"id": {
 											"type": "string"
+										},
+										"provider": {
+											"type": "string",
+											"description": "The provider that serves the model."
+										},
+										"usable": {
+											"type": "boolean",
+											"description": "Whether the workspace can run the model now, with a provider key the deployment is configured with or a provider credential saved in the workspace."
+										},
+										"unusable_reason": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": ["provider_not_configured"]
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Why the model is not usable, or null when it is. provider_not_configured: neither the deployment nor the workspace holds a key for the model's provider."
+										},
+										"context_window": {
+											"anyOf": [
+												{
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Tokens the model reads in one request, or null when it is not known."
+										},
+										"max_output_tokens": {
+											"anyOf": [
+												{
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 9007199254740991
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Tokens the model writes in one reply, or null when it is not known."
+										},
+										"pricing": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["catalog"]
+														},
+														"currency": {
+															"type": "string",
+															"enum": ["USD"]
+														},
+														"source": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 256
+														},
+														"per_million_tokens": {
+															"type": "object",
+															"properties": {
+																"input": {
+																	"type": "number",
+																	"minimum": 0
+																},
+																"output": {
+																	"type": "number",
+																	"minimum": 0
+																},
+																"cache_read": {
+																	"type": "number",
+																	"minimum": 0
+																},
+																"cache_write": {
+																	"type": "number",
+																	"minimum": 0
+																}
+															},
+															"required": ["input", "output", "cache_read", "cache_write"],
+															"additionalProperties": false
+														},
+														"tiers": {
+															"type": "array",
+															"items": {
+																"type": "object",
+																"properties": {
+																	"input_tokens_above": {
+																		"type": "integer",
+																		"minimum": 0,
+																		"maximum": 9007199254740991
+																	},
+																	"input": {
+																		"type": "number",
+																		"minimum": 0
+																	},
+																	"output": {
+																		"type": "number",
+																		"minimum": 0
+																	},
+																	"cache_read": {
+																		"type": "number",
+																		"minimum": 0
+																	},
+																	"cache_write": {
+																		"type": "number",
+																		"minimum": 0
+																	}
+																},
+																"required": [
+																	"input_tokens_above",
+																	"input",
+																	"output",
+																	"cache_read",
+																	"cache_write"
+																],
+																"additionalProperties": false
+															},
+															"maxItems": 32
+														},
+														"image_output_per_million_tokens": {
+															"anyOf": [
+																{
+																	"type": "number",
+																	"minimum": 0
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"long_cache_write_input_multiplier": {
+															"type": "number",
+															"minimum": 0
+														}
+													},
+													"required": [
+														"type",
+														"currency",
+														"source",
+														"per_million_tokens",
+														"tiers",
+														"image_output_per_million_tokens",
+														"long_cache_write_input_multiplier"
+													],
+													"additionalProperties": false
+												},
+												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["unknown"]
+														},
+														"reason": {
+															"type": "string",
+															"enum": ["custom_provider", "unlisted_model", "price_unavailable"]
+														}
+													},
+													"required": ["type", "reason"],
+													"additionalProperties": false
+												}
+											],
+											"description": "Token rates a request to the model is priced at, or the reason no rate is known."
 										}
 									},
 									"required": ["type", "id"],
@@ -27475,7 +27829,7 @@
 						}
 					}
 				},
-				"description": "Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential.",
+				"description": "Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID.",
 				"summary": "Retrieve a model",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "retrieve",

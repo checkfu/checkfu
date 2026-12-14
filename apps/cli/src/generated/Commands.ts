@@ -7210,6 +7210,14 @@ const modelsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "includeUnusable",
+			flagName: "include-unusable",
+			wireName: "include_unusable",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
 	],
 }
 
@@ -7232,11 +7240,17 @@ const modelsListCommand = CommandMake(
 			FlagOptional,
 		),
 		search: FlagString("search").pipe(FlagWithDescription("Query parameter search"), FlagOptional),
+		includeUnusable: FlagLiterals("include-unusable", ["true", "false"]).pipe(
+			FlagWithDescription(
+				"Also list suggested models the workspace cannot run yet, each with usable false and the reason: true or false (default false)",
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(modelsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results.",
+		"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 	),
 )
 
@@ -7265,7 +7279,7 @@ const modelsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(modelsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential.",
+		"Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID.",
 	),
 )
 

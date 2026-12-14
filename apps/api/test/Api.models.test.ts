@@ -45,13 +45,47 @@ const catalog = JSON.stringify([
 	{ ...declaration, id: "studio", default_model: `studio/${candidate}` },
 ])
 
-const modelPage = Schema.decodeUnknownSync(
-	Schema.Struct({
-		data: Schema.Array(Schema.Struct({ type: Schema.Literal("model"), id: Schema.String })),
-		next_page: Schema.NullOr(Schema.String),
-	}),
+const Rates = {
+	input: Schema.Finite,
+	output: Schema.Finite,
+	cache_read: Schema.Finite,
+	cache_write: Schema.Finite,
+}
+const Model = Schema.Struct({
+	type: Schema.Literal("model"),
+	id: Schema.String,
+	provider: Schema.String,
+	usable: Schema.Boolean,
+	unusable_reason: Schema.NullOr(Schema.Literal("provider_not_configured")),
+	context_window: Schema.NullOr(Schema.Int),
+	max_output_tokens: Schema.NullOr(Schema.Int),
+	pricing: Schema.Union([
+		Schema.Struct({
+			type: Schema.Literal("catalog"),
+			currency: Schema.Literal("USD"),
+			source: Schema.String,
+			per_million_tokens: Schema.Struct(Rates),
+			tiers: Schema.Array(Schema.Struct({ input_tokens_above: Schema.Int, ...Rates })),
+			image_output_per_million_tokens: Schema.NullOr(Schema.Finite),
+			long_cache_write_input_multiplier: Schema.Finite,
+		}),
+		Schema.Struct({
+			type: Schema.Literal("unknown"),
+			reason: Schema.Literals(["custom_provider", "unlisted_model", "price_unavailable"]),
+		}),
+	]),
+})
+const decodeModel = Schema.decodeUnknownSync(Model, { onExcessProperty: "error" })
+const decodeModelPage = Schema.decodeUnknownSync(
+	Schema.Struct({ data: Schema.Array(Model), next_page: Schema.NullOr(Schema.String) }),
 	{ onExcessProperty: "error" },
 )
+const brief = ({ type, id }: typeof Model.Type) => ({ type, id })
+/** Every model is checked against the full shape; the pages compared below keep each model's type and ID. */
+const modelPage = (body: unknown) => {
+	const page = decodeModelPage(body)
+	return { data: page.data.map(brief), next_page: page.next_page }
+}
 
 it("lists only authenticated catalog suggestions and accepts a listed or manually typed model", async () => {
 	let providerRuns = 0
@@ -138,16 +172,34 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 					expect((yield* list("/v1/models?page=invalid_token")).status).toBe(400)
 					const retrieved = yield* list(`/v1/models/${encodeURIComponent(`lab/${candidate}`)}`)
 					expect(retrieved.status).toBe(200)
-					expect(yield* Effect.promise(() => retrieved.json())).toEqual({
+					expect(decodeModel(yield* Effect.promise(() => retrieved.json()))).toEqual({
 						type: "model",
 						id: `lab/${candidate}`,
+						provider: "lab",
+						usable: true,
+						unusable_reason: null,
+						context_window: 128_000,
+						max_output_tokens: 4096,
+						pricing: { type: "unknown", reason: "custom_provider" },
 					})
 					const knownModel = yield* list("/v1/models/claude-sonnet-5-5")
 					expect(knownModel.status).toBe(200)
-					expect(yield* Effect.promise(() => knownModel.json())).toEqual({
+					const known = decodeModel(yield* Effect.promise(() => knownModel.json()))
+					expect(known).toMatchObject({
 						type: "model",
 						id: "claude-sonnet-5-5",
+						provider: "anthropic",
+						usable: true,
+						unusable_reason: null,
+						pricing: { type: "catalog", currency: "USD" },
 					})
+					expect(known.context_window).toBeGreaterThan(0)
+					expect(known.max_output_tokens).toBeGreaterThan(0)
+					if (known.pricing.type !== "catalog") {
+						throw new Error("Expected catalog rates")
+					}
+					expect(known.pricing.per_million_tokens.input).toBeGreaterThan(0)
+					expect(known.pricing.per_million_tokens.output).toBeGreaterThan(0)
 					const unknown = yield* list(`/v1/models/${encodeURIComponent("lab/not-in-suggestions")}`)
 					expect(unknown.status).toBe(404)
 					expect(yield* Effect.promise(() => unknown.json())).toMatchObject({
@@ -236,7 +288,34 @@ it("lists only models whose provider has a deployment key or a saved credential"
 						path: "/v1/models/claude-sonnet-5-5",
 						headers: AUTH_HEADERS,
 					})
-					expect(missing.status).toBe(404)
+					expect(missing.status).toBe(200)
+					expect(decodeModel(yield* Effect.promise(() => missing.json()))).toMatchObject({
+						id: "claude-sonnet-5-5",
+						provider: "anthropic",
+						usable: false,
+						unusable_reason: "provider_not_configured",
+					})
+					const everyResponse = yield* sendRequest(fetch, {
+						method: "GET",
+						path: "/v1/models?include_unusable=true&limit=100",
+						headers: AUTH_HEADERS,
+					})
+					const every = decodeModelPage(yield* Effect.promise(() => everyResponse.json()))
+					expect(every.data.find(({ id }) => id === "gpt-6.2-sol")).toMatchObject({
+						usable: true,
+						unusable_reason: null,
+					})
+					expect(every.data.find(({ id }) => id === "claude-sonnet-5-5")).toMatchObject({
+						usable: false,
+						unusable_reason: "provider_not_configured",
+					})
+					expect(every.data.map(({ id }) => id)).toEqual(every.data.map(({ id }) => id).toSorted())
+					const unknownModel = yield* sendRequest(fetch, {
+						method: "GET",
+						path: "/v1/models/not-a-model",
+						headers: AUTH_HEADERS,
+					})
+					expect(unknownModel.status).toBe(404)
 					const before = yield* list("/v1/models?limit=1&search=-")
 					expect(before.data).toEqual([{ type: "model", id: "gpt-6.2-sol" }])
 

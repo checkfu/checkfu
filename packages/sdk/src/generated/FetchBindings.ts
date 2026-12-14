@@ -2512,7 +2512,7 @@ export class ModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results. */
+	/** List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	list(
 		params?: PromiseOperationTypes["models.list"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -2527,14 +2527,14 @@ export class ModelsResource {
 				method: "GET",
 				path: "/v1/models",
 				safety: "idempotent",
-				query: ["harness", "page", "limit", "search"],
+				query: ["harness", "page", "limit", "search", "include_unusable"],
 			},
 			{ query: params },
 			options,
 		)
 	}
 
-	/** Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential. */
+	/** Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID. */
 	retrieve(
 		modelId: PromiseOperationTypes["models.retrieve"]["path"]["model_id"],
 		options?: PromiseRequestOptions<never>,
@@ -10176,10 +10176,44 @@ export interface PromiseOperationTypes {
 			readonly page?: string | undefined
 			readonly limit?: number | undefined
 			readonly search?: string | undefined
+			readonly include_unusable?: boolean | undefined
 		}
 		readonly body: never
 		readonly result: {
-			readonly data: ReadonlyArray<{ readonly type: "model"; readonly id: string }>
+			readonly data: ReadonlyArray<{
+				readonly type: "model"
+				readonly id: string
+				readonly provider?: string
+				readonly usable?: boolean
+				readonly unusable_reason?: "provider_not_configured" | null
+				readonly context_window?: number | null
+				readonly max_output_tokens?: number | null
+				readonly pricing?:
+					| {
+							readonly type: "catalog"
+							readonly currency: "USD"
+							readonly source: string
+							readonly per_million_tokens: {
+								readonly input: number
+								readonly output: number
+								readonly cache_read: number
+								readonly cache_write: number
+							}
+							readonly tiers: ReadonlyArray<{
+								readonly input_tokens_above: number
+								readonly input: number
+								readonly output: number
+								readonly cache_read: number
+								readonly cache_write: number
+							}>
+							readonly image_output_per_million_tokens: number | null
+							readonly long_cache_write_input_multiplier: number
+					  }
+					| {
+							readonly type: "unknown"
+							readonly reason: "custom_provider" | "unlisted_model" | "price_unavailable"
+					  }
+			}>
 			readonly next_page: string | null
 		}
 	}
@@ -10187,7 +10221,40 @@ export interface PromiseOperationTypes {
 		readonly path: { readonly model_id: string }
 		readonly query: never
 		readonly body: never
-		readonly result: { readonly type: "model"; readonly id: string }
+		readonly result: {
+			readonly type: "model"
+			readonly id: string
+			readonly provider?: string
+			readonly usable?: boolean
+			readonly unusable_reason?: "provider_not_configured" | null
+			readonly context_window?: number | null
+			readonly max_output_tokens?: number | null
+			readonly pricing?:
+				| {
+						readonly type: "catalog"
+						readonly currency: "USD"
+						readonly source: string
+						readonly per_million_tokens: {
+							readonly input: number
+							readonly output: number
+							readonly cache_read: number
+							readonly cache_write: number
+						}
+						readonly tiers: ReadonlyArray<{
+							readonly input_tokens_above: number
+							readonly input: number
+							readonly output: number
+							readonly cache_read: number
+							readonly cache_write: number
+						}>
+						readonly image_output_per_million_tokens: number | null
+						readonly long_cache_write_input_multiplier: number
+				  }
+				| {
+						readonly type: "unknown"
+						readonly reason: "custom_provider" | "unlisted_model" | "price_unavailable"
+				  }
+		}
 	}
 	"oauthClients.create": {
 		readonly path: never

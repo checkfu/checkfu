@@ -20,7 +20,7 @@ const rate = (cost: Model<Api>["cost"]) => ({
 // or recalculate an old request using the catalog available when it is read.
 /** Copies immutable per-million-token pricing rates and tiers for a model before request dispatch. */
 export const snapshotRequestPricing = (
-	model: Model<Api>,
+	model: Pick<Model<Api>, "cost">,
 	evidence: ModelPriceEvidence,
 ): ModelPricingSnapshot => {
 	if (evidence.type === "unknown") {

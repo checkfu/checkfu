@@ -1580,7 +1580,7 @@ export const SDK_FETCH_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/models",
 		pathParams: [],
-		queryParams: ["harness", "page", "limit", "search"],
+		queryParams: ["harness", "page", "limit", "search", "include_unusable"],
 		requiredQueryParams: [],
 		kind: "paginated",
 		supportsIdempotencyKey: false,

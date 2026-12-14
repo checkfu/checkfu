@@ -40,7 +40,7 @@ import {
 import * as SchemaGetter from "effect/SchemaGetter"
 import { secretText } from "./Secret.ts"
 import * as Struct from "effect/Struct"
-import { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
+import { ModelPricingSnapshot, ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
 export { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
 import {
 	MAX_MODEL_USAGE_PAGE_SIZE,
@@ -3543,6 +3543,37 @@ const Auth = HttpApiGroup.make("auth")
 const ModelResource = Schema.Struct({
 	type: Schema.Literal("model"),
 	id: Schema.String,
+	provider: Schema.optionalKey(
+		Schema.String.annotate({ description: "The provider that serves the model." }),
+	),
+	usable: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Whether the workspace can run the model now, with a provider key the deployment is configured with or a provider credential saved in the workspace.",
+		}),
+	),
+	unusable_reason: Schema.optionalKey(
+		Schema.NullOr(Schema.Literal("provider_not_configured")).annotate({
+			description:
+				"Why the model is not usable, or null when it is. provider_not_configured: neither the deployment nor the workspace holds a key for the model's provider.",
+		}),
+	),
+	context_window: Schema.optionalKey(
+		Schema.NullOr(PositiveInt).annotate({
+			description: "Tokens the model reads in one request, or null when it is not known.",
+		}),
+	),
+	max_output_tokens: Schema.optionalKey(
+		Schema.NullOr(PositiveInt).annotate({
+			description: "Tokens the model writes in one reply, or null when it is not known.",
+		}),
+	),
+	pricing: Schema.optionalKey(
+		ModelPricingSnapshot.annotate({
+			description:
+				"Token rates a request to the model is priced at, or the reason no rate is known.",
+		}),
+	),
 })
 
 const MAX_MODEL_SEARCH_LENGTH = 256
@@ -3566,6 +3597,11 @@ const Models = HttpApiGroup.make("models")
 				search: Schema.optionalKey(
 					Schema.String.check(Schema.isMaxLength(MAX_MODEL_SEARCH_LENGTH)),
 				),
+				include_unusable: Schema.optionalKey(
+					booleanQuery(
+						"Also list suggested models the workspace cannot run yet, each with usable false and the reason: true or false (default false)",
+					),
+				),
 			},
 			success: listResponse(ModelResource),
 			error: HandlerErrors,
@@ -3573,7 +3609,7 @@ const Models = HttpApiGroup.make("models")
 			.annotate(OpenApi.Summary, "List suggested models")
 			.annotate(
 				OpenApi.Description,
-				"List models this deployment can run with its configured provider keys and saved provider credentials. Filter by harness or ID and follow the next page token for more results.",
+				"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "models",
@@ -3592,7 +3628,7 @@ const Models = HttpApiGroup.make("models")
 			.annotate(OpenApi.Summary, "Retrieve a model")
 			.annotate(
 				OpenApi.Description,
-				"Retrieve a suggested model by ID. Returns 404 when no harness lists the ID or its provider has no configured key or saved credential.",
+				"Retrieve a suggested model by ID, with whether the workspace can run it and why not. Returns 404 when no harness lists the ID.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "models",

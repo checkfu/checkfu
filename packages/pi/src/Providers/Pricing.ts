@@ -16,8 +16,8 @@ const zeroTokenRates = ({ input, output, cacheRead, cacheWrite }: Model<Api>["co
 	input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0
 
 export const modelPriceEvidence = (
-	config: ProviderRuntimeConfig,
-	model: Model<Api>,
+	config: Pick<ProviderRuntimeConfig, "customProviders" | "minContextWindow">,
+	model: Pick<Model<Api>, "provider" | "id">,
 ): ModelPriceEvidence => {
 	const spec = allProviders(config.customProviders).find((item) => item.id === model.provider)
 	if (spec === undefined) {
