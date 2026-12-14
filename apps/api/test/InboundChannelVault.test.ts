@@ -10,7 +10,11 @@ import * as Schema from "effect/Schema"
 import { credentialRefused, staticCredential } from "../src/Connection/CredentialResolver.ts"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
 import { HarnessCallFailed } from "../src/HarnessCall.ts"
-import { channelWebhookEvents, sharedChannelDelivery } from "../src/Incoming/CatalogChannels.ts"
+import {
+	channelCreation,
+	channelRegistration,
+	sharedChannelDelivery,
+} from "../src/Incoming/CatalogChannels.ts"
 import { makeInboundChannelVault } from "../src/Incoming/InboundChannelVault.ts"
 
 it.effect(
@@ -563,11 +567,64 @@ it.effect(
 		}),
 )
 
-it("registers a channel's webhook only where the bot credential and a made secret suffice", () => {
-	expect(channelWebhookEvents("telegram")).toEqual(["message"])
-	for (const source of ["slack", "linq", "agentmail", "viber", "discord", "custom"]) {
-		expect(channelWebhookEvents(source)).toBeNull()
+it("registers a channel's webhook only where the bot credential and a made or held secret suffice", () => {
+	expect(channelRegistration("telegram")).toEqual({
+		events: ["message"],
+		secret: "generated",
+		removable: true,
+	})
+	expect(channelRegistration("discord")).toEqual({
+		events: ["2"],
+		secret: "held",
+		removable: false,
+	})
+	expect(channelRegistration("line")).toEqual({
+		events: ["message"],
+		secret: "held",
+		removable: false,
+	})
+	// Viber's webhook needs the sender name setting, which a channel does not take.
+	for (const source of ["slack", "linq", "agentmail", "viber", "custom"]) {
+		expect(channelRegistration(source)).toBeNull()
 	}
+})
+
+it("reads what creating a channel takes from the rules the create path follows", () => {
+	expect(channelCreation("telegram")).toEqual({
+		inputs: [],
+		credential: "bot_token",
+		registration: "automatic",
+		manifest: false,
+		actions: true,
+		typing: true,
+	})
+	expect(channelCreation("discord")).toMatchObject({
+		inputs: [],
+		credential: "bot_token",
+		registration: "automatic",
+		typing: false,
+	})
+	expect(channelCreation("line")).toMatchObject({
+		inputs: ["signing_secret"],
+		credential: "channel_access_token",
+		registration: "automatic",
+	})
+	expect(channelCreation("slack")).toEqual({
+		inputs: ["application_id", "signing_secret"],
+		credential: "bot_token",
+		registration: "manual",
+		manifest: true,
+		actions: true,
+		typing: true,
+	})
+	expect(channelCreation("facebook-messenger")?.inputs).toEqual([
+		"signing_secret",
+		"verification_token",
+	])
+	expect(channelCreation("github")?.inputs).toEqual(["identity_id", "space", "signing_secret"])
+	expect(channelCreation("microsoft-teams")?.inputs).toEqual(["space"])
+	expect(channelCreation("custom")).toBeNull()
+	expect(channelCreation("viber")).toBeNull()
 })
 
 it("admits only signed human messages from the bound shared conversation", () => {

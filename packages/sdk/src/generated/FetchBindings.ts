@@ -6691,6 +6691,11 @@ export type JsonInboundChannel = {
 	readonly setup?: {
 		readonly steps: ReadonlyArray<string>
 		readonly values: { readonly [key: string]: string }
+		readonly manifest?: {
+			readonly format: "json"
+			readonly body: string
+			readonly create_url?: string
+		}
 	}
 }
 export type JsonListInboundChannelsResponse = {
@@ -9531,6 +9536,23 @@ export interface PromiseOperationTypes {
 					readonly choices?: ReadonlyArray<{ readonly value: string; readonly label: string }>
 				}>
 			}
+			readonly channel?: {
+				readonly inputs: ReadonlyArray<
+					| "space"
+					| "settings"
+					| "application_id"
+					| "identity_id"
+					| "recipient"
+					| "signing_secret"
+					| "verification_token"
+				>
+				readonly credential: string
+				readonly registration: "automatic" | "manual"
+				readonly manifest: boolean
+				readonly actions: boolean
+				readonly typing: boolean
+				readonly steps: ReadonlyArray<string>
+			}
 		}
 	}
 	"catalogEntries.openapiDocument.retrieve": {
@@ -10134,6 +10156,11 @@ export interface PromiseOperationTypes {
 			readonly setup?: {
 				readonly steps: ReadonlyArray<string>
 				readonly values: { readonly [key: string]: string }
+				readonly manifest?: {
+					readonly format: "json"
+					readonly body: string
+					readonly create_url?: string
+				}
 			}
 		}
 	}

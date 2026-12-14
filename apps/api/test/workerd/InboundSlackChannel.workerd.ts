@@ -421,3 +421,172 @@ it(
 		}
 	},
 )
+
+/** Every scope a channel's rules name, wherever the rule sits. */
+const scopesIn = (value: unknown): ReadonlyArray<string> =>
+	Array.isArray(value)
+		? value.flatMap(scopesIn)
+		: typeof value === "object" && value !== null
+			? Object.entries(value).flatMap(([key, field]) =>
+					key === "scopes" && Array.isArray(field)
+						? field.filter((scope): scope is string => typeof scope === "string")
+						: scopesIn(field),
+				)
+			: []
+
+it(
+	"answers a Slack channel with an app manifest pointing at its receiver URL, and a catalog entry with what create takes",
+	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 120_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const vendor = createServer((request, response) => {
+			const url =
+				typeof request.headers["x-fixture-provider-url"] === "string"
+					? new URL(request.headers["x-fixture-provider-url"])
+					: null
+			// https://docs.slack.dev/reference/methods/auth.test
+			response
+				.writeHead(200, { "content-type": "application/json" })
+				.end(
+					JSON.stringify(
+						url?.origin === "https://slack.com" &&
+							url.pathname === "/api/auth.test" &&
+							request.headers.authorization === `Bearer ${token}`
+							? { ok: true, team_id: team, user_id: bot, bot_id: "B123ABC456", team: "Fixture" }
+							: { ok: false, error: "invalid_auth" },
+					),
+				)
+		})
+		await new Promise<void>((ready) => {
+			vendor.listen(0, "127.0.0.1", ready)
+		})
+		const address = vendor.address()
+		if (address === null || typeof address === "string") {
+			throw new Error("Slack fixture did not bind a port.")
+		}
+		const provider = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: "unused" }))
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
+				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+				oauthProviderOrigin: "https://slack.com",
+				waitForApply: true,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/InboundRegistrationFixture.stack.ts",
+					stack: "InboundRegistrationFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const entries = Object.fromEntries(
+				await Promise.all(
+					["telegram", "slack", "discord", "line"].map(
+						async (id) =>
+							[
+								id,
+								(await api.apiJson<{ readonly channel?: unknown }>(`/v1/catalog_entries/${id}`))
+									.body.channel,
+							] as const,
+					),
+				),
+			)
+			expect(entries).toMatchObject({
+				telegram: { inputs: [], credential: "bot_token", registration: "automatic" },
+				slack: {
+					inputs: ["application_id", "signing_secret"],
+					credential: "bot_token",
+					registration: "manual",
+					manifest: true,
+					actions: true,
+					typing: true,
+				},
+				discord: { inputs: [], credential: "bot_token", registration: "automatic", typing: false },
+				line: {
+					inputs: ["signing_secret"],
+					credential: "channel_access_token",
+					registration: "automatic",
+				},
+			})
+			expect((entries["slack"] as { readonly steps: ReadonlyArray<string> }).steps).toContain(
+				"Enter this address as the Request URL: {events_url}",
+			)
+
+			const [agent, environment, vault] = await Promise.all([
+				api.createResource("/v1/agents", {
+					name: "Support desk agent for the whole Fixture workspace",
+					model: "gpt-4o-mini",
+				}),
+				api.createResource("/v1/environments", { name: "Slack manifest environment" }),
+				api.createResource("/v1/vaults", { display_name: "Slack manifest vault" }),
+			])
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				auth: {
+					type: "static_secret",
+					token,
+					scope: { match: "prefix", targets: ["https://slack.com/api/"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				},
+			})
+			const created = await api.createResource<{
+				readonly id: string
+				readonly receiver_url: string
+				readonly setup: {
+					readonly manifest?: {
+						readonly format: string
+						readonly body: string
+						readonly create_url?: string
+					}
+				}
+			}>("/v1/inbound_channels", {
+				type: "slack",
+				application_id: application,
+				agent_id: agent.id,
+				environment_id: environment.id,
+				signing_secret: secret,
+				credential: { vault_id: vault.id, credential_id: credential.id },
+			})
+			expect(created.receiver_url).toMatch(/^https:\/\/inbound-registration\.example\.com\/v1\//u)
+			const manifest = created.setup.manifest
+			if (manifest === undefined) {
+				throw new Error("The Slack channel was answered without an app manifest.")
+			}
+			expect(manifest.format).toBe("json")
+			const body = JSON.parse(manifest.body) as {
+				readonly display_information: { readonly name: string }
+				readonly oauth_config: { readonly scopes: { readonly bot: ReadonlyArray<string> } }
+				readonly settings: {
+					readonly event_subscriptions: { readonly request_url: string }
+					readonly interactivity: { readonly request_url: string }
+				}
+			}
+			// The agent's name, cut to the 35 characters an app name may have.
+			expect(body.display_information.name).toBe("Support desk agent for the whole Fi")
+			expect(body.settings.event_subscriptions.request_url).toBe(created.receiver_url)
+			expect(body.settings.interactivity.request_url).toBe(created.receiver_url)
+			const { channels } = await import("@checkfu/integrations/channels")
+			const needed = new Set(scopesIn(channels.slack.surface))
+			expect(needed.has("chat:write")).toBe(true)
+			expect(body.oauth_config.scopes.bot).toEqual(expect.arrayContaining([...needed]))
+			expect(manifest.create_url).toBe(
+				`https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(manifest.body)}`,
+			)
+			expect(
+				(await api.apiJson<{ readonly setup?: unknown }>(`/v1/inbound_channels/${created.id}`)).body
+					.setup,
+			).toEqual(created.setup)
+		} finally {
+			await worker?.stop()
+			await provider.close()
+			await new Promise<void>((closed) => {
+				vendor.close(() => closed())
+			})
+		}
+	},
+)

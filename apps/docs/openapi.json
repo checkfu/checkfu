@@ -43302,11 +43302,28 @@
 													"additionalProperties": {
 														"type": "string"
 													}
+												},
+												"manifest": {
+													"type": "object",
+													"properties": {
+														"format": {
+															"type": "string",
+															"enum": ["json"]
+														},
+														"body": {
+															"type": "string"
+														},
+														"create_url": {
+															"type": "string"
+														}
+													},
+													"required": ["format", "body"],
+													"additionalProperties": false
 												}
 											},
 											"required": ["steps", "values"],
 											"additionalProperties": false,
-											"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left."
+											"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, the values to paste, and for a vendor that configures apps from one, an app manifest with receiver_url in it. Empty when nothing is left."
 										}
 									},
 									"required": ["id", "type", "agent_id", "environment_id", "bot_user_id", "path"],
@@ -44447,11 +44464,28 @@
 																"additionalProperties": {
 																	"type": "string"
 																}
+															},
+															"manifest": {
+																"type": "object",
+																"properties": {
+																	"format": {
+																		"type": "string",
+																		"enum": ["json"]
+																	},
+																	"body": {
+																		"type": "string"
+																	},
+																	"create_url": {
+																		"type": "string"
+																	}
+																},
+																"required": ["format", "body"],
+																"additionalProperties": false
 															}
 														},
 														"required": ["steps", "values"],
 														"additionalProperties": false,
-														"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left."
+														"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, the values to paste, and for a vendor that configures apps from one, an app manifest with receiver_url in it. Empty when nothing is left."
 													}
 												},
 												"required": [
@@ -45089,11 +45123,28 @@
 													"additionalProperties": {
 														"type": "string"
 													}
+												},
+												"manifest": {
+													"type": "object",
+													"properties": {
+														"format": {
+															"type": "string",
+															"enum": ["json"]
+														},
+														"body": {
+															"type": "string"
+														},
+														"create_url": {
+															"type": "string"
+														}
+													},
+													"required": ["format", "body"],
+													"additionalProperties": false
 												}
 											},
 											"required": ["steps", "values"],
 											"additionalProperties": false,
-											"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left."
+											"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, the values to paste, and for a vendor that configures apps from one, an app manifest with receiver_url in it. Empty when nothing is left."
 										}
 									},
 									"required": ["id", "type", "agent_id", "environment_id", "bot_user_id", "path"],
@@ -45696,11 +45747,28 @@
 													"additionalProperties": {
 														"type": "string"
 													}
+												},
+												"manifest": {
+													"type": "object",
+													"properties": {
+														"format": {
+															"type": "string",
+															"enum": ["json"]
+														},
+														"body": {
+															"type": "string"
+														},
+														"create_url": {
+															"type": "string"
+														}
+													},
+													"required": ["format", "body"],
+													"additionalProperties": false
 												}
 											},
 											"required": ["steps", "values"],
 											"additionalProperties": false,
-											"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left."
+											"description": "What is left to do in the vendor's settings: its steps with receiver_url filled in, the values to paste, and for a vendor that configures apps from one, an app manifest with receiver_url in it. Empty when nothing is left."
 										}
 									},
 									"required": ["id", "type", "agent_id", "environment_id", "bot_user_id", "path"],
@@ -167869,6 +167937,65 @@
 							}
 						},
 						"required": ["formats", "settings"],
+						"additionalProperties": false
+					},
+					"channel": {
+						"type": "object",
+						"properties": {
+							"inputs": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"enum": [
+										"space",
+										"settings",
+										"application_id",
+										"identity_id",
+										"recipient",
+										"signing_secret",
+										"verification_token"
+									]
+								},
+								"description": "Fields POST /v1/inbound_channels needs for this channel beside its type, agent, environment and credential. The rest are read from the vendor or made."
+							},
+							"credential": {
+								"type": "string",
+								"description": "The catalog credential the bot's token is stored as"
+							},
+							"registration": {
+								"type": "string",
+								"enum": ["automatic", "manual"],
+								"description": "automatic when Checkfu points the vendor at the channel's receiver URL at create"
+							},
+							"manifest": {
+								"type": "boolean",
+								"description": "Whether a created channel's setup carries an app manifest"
+							},
+							"actions": {
+								"type": "boolean",
+								"description": "Whether the channel can post buttons"
+							},
+							"typing": {
+								"type": "boolean",
+								"description": "Whether the channel can show that the agent is typing"
+							},
+							"steps": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "The vendor's setup steps, with {events_url} for the channel's receiver URL"
+							}
+						},
+						"required": [
+							"inputs",
+							"credential",
+							"registration",
+							"manifest",
+							"actions",
+							"typing",
+							"steps"
+						],
 						"additionalProperties": false
 					}
 				},

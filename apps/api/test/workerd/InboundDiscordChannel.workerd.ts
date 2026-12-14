@@ -22,6 +22,19 @@ interface Fields {
 const publicHex = (key: KeyObject) =>
 	key.export({ format: "der", type: "spki" }).subarray(-32).toString("hex")
 
+const signedPost = (url: string, raw: string, key: KeyObject) => {
+	const timestamp = String(Math.floor(Date.now() / 1000))
+	return fetch(url, {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			"x-signature-timestamp": timestamp,
+			"x-signature-ed25519": sign(null, Buffer.from(timestamp + raw), key).toString("hex"),
+		},
+		body: raw,
+	})
+}
+
 it(
 	"answers Discord interactions, replies through the interaction and the bot token, and sends to a stored conversation",
 	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 240_000, tags: ["acceptance"] },
@@ -36,6 +49,9 @@ it(
 		const strangers = generateKeyPairSync("ed25519")
 		const publicKey = publicHex(keys.publicKey)
 		const sent: Array<Sent> = []
+		// Where the worker listens, for the PING Discord sends while an endpoint is being set.
+		let listening: string | undefined
+		const endpoints: Array<{ readonly url: string; readonly answered: unknown }> = []
 		const gateway = serve({
 			hostname: "127.0.0.1",
 			port: 0,
@@ -50,6 +66,36 @@ it(
 					return authorization === `Bot ${botToken}`
 						? Response.json({ id: appId, verify_key: publicKey, bot: { id: botId } })
 						: Response.json({ message: "401: Unauthorized", code: 0 }, { status: 401 })
+				}
+				if (request.method === "PATCH" && path === "/api/v10/applications/@me") {
+					// https://docs.discord.com/developers/interactions/receiving-and-responding#receiving-an-interaction
+					// Discord saves the address only when it answers a signed PING and refuses a wrongly signed one.
+					const { interactions_endpoint_url: url } = (await request.json()) as {
+						readonly interactions_endpoint_url: string
+					}
+					const target = URL.parse(url)
+					if (authorization !== `Bot ${botToken}` || target === null || listening === undefined) {
+						return new Response(null, { status: 401 })
+					}
+					const local = listening + target.pathname
+					const ping = JSON.stringify({ id: "1", application_id: appId, type: 1, version: 1 })
+					const pong = await signedPost(local, ping, keys.privateKey)
+					const answered: unknown = pong.ok ? await pong.json() : null
+					const forged = await signedPost(local, ping, strangers.privateKey)
+					endpoints.push({ url, answered })
+					return JSON.stringify(answered) === JSON.stringify({ type: 1 }) && forged.status === 401
+						? Response.json({ id: appId, interactions_endpoint_url: url })
+						: Response.json(
+								{
+									code: 50_035,
+									errors: {
+										interactions_endpoint_url: {
+											_errors: [{ code: "APPLICATION_INTERACTIONS_ENDPOINT_URL_INVALID" }],
+										},
+									},
+								},
+								{ status: 400 },
+							)
 				}
 				const body = (await request.json()) as { readonly content: string }
 				if (path.includes("/expired-token/")) {
@@ -86,6 +132,7 @@ it(
 				},
 			})
 			const baseUrl = worker.baseUrl
+			listening = baseUrl
 			const api = piSessionHelpers({
 				baseUrl: () => baseUrl,
 				agentId: () => "",
@@ -122,18 +169,34 @@ it(
 					(await api.apiJson("/v1/inbound_channels", { method: "POST", body: refused })).status,
 				).toBe(400)
 			}
-			const binding = await api.createResource<{ id: string; path: string; bot_user_id: string }>(
-				"/v1/inbound_channels",
-				input,
-			)
-			expect(binding.bot_user_id).toBe(botId)
-			// The bot token's application names the channel and the key its interactions are signed with.
+			const binding = await api.createResource<{
+				id: string
+				path: string
+				bot_user_id: string
+				receiver_url: string
+			}>("/v1/inbound_channels", input)
+			expect(binding).toMatchObject({ bot_user_id: botId, registration: { status: "registered" } })
+			// The bot token's application names the channel and the key its interactions are signed with,
+			// and the application is pointed at the channel after it answered Discord's PING.
 			const { space: _, signing_secret: __, ...unnamed } = input
-			const read = await api.createResource<{ id: string; path: string; space: string }>(
-				"/v1/inbound_channels",
-				unnamed,
-			)
-			expect(read.space).toBe(appId)
+			const read = await api.createResource<{
+				id: string
+				path: string
+				space: string
+				receiver_url: string
+			}>("/v1/inbound_channels", unnamed)
+			expect(read).toMatchObject({
+				space: appId,
+				registration: { status: "registered" },
+				setup: { steps: [], values: {} },
+			})
+			expect(endpoints).toEqual([
+				{ url: binding.receiver_url, answered: { type: 1 } },
+				{ url: read.receiver_url, answered: { type: 1 } },
+			])
+			expect((await api.apiJson(`/v1/inbound_channels/${read.id}`)).body).toMatchObject({
+				registration: { status: "registered" },
+			})
 
 			let sequence = 0
 			const interact = async (
