@@ -22485,6 +22485,77 @@
 				}
 			]
 		},
+		"checkfu channels": {
+			"command": "checkfu channels",
+			"args": [],
+			"flags": []
+		},
+		"checkfu channels add": {
+			"command": "checkfu channels add",
+			"args": [
+				{
+					"name": "type",
+					"required": false,
+					"variadic": false
+				}
+			],
+			"flags": [
+				{
+					"name": "agent",
+					"aliases": [],
+					"required": false,
+					"type": "ID|NAME"
+				},
+				{
+					"name": "application-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "environment",
+					"aliases": [],
+					"required": false,
+					"type": "ID|NAME"
+				},
+				{
+					"name": "setting",
+					"aliases": [],
+					"required": false,
+					"type": "key=value"
+				},
+				{
+					"name": "signing-secret-env",
+					"aliases": [],
+					"required": false,
+					"type": "NAME"
+				},
+				{
+					"name": "timeout",
+					"aliases": [],
+					"required": false,
+					"type": "SECONDS"
+				},
+				{
+					"name": "token-env",
+					"aliases": [],
+					"required": false,
+					"type": "NAME"
+				},
+				{
+					"name": "vault",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "wait",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
+				}
+			]
+		},
 		"checkfu custody": {
 			"command": "checkfu custody",
 			"args": [],
