@@ -36,6 +36,20 @@ checkfu sessions connect "$SESSION_ID"
 
 Passing an Agent ID pins its latest version at creation time. Later edits to the Agent don't change the Session.
 
+## Create or fetch a Session by key
+
+Give a Session your own `key`, such as a customer or thread ID (up to 255 characters, with no leading or trailing spaces). The first create with a key makes the Session. A later create with the same key returns that Session as it is now and applies nothing else from the request, except that `initial_events` start its first turn if it has not had one. So one call both finds and creates the Session for a conversation, and a retry is safe without an `Idempotency-Key`; sending both returns `400`.
+
+```ts
+const session = await client.sessions.create({
+	agent: process.env.AGENT_ID!,
+	key: "thread_8841",
+	initial_events: [{ type: "user.message", content: [{ type: "text", text: "Hello" }] }],
+})
+```
+
+Set `if_exists: "fail"` to get `409` instead when a Session already holds the key. One Session in a workspace holds a key, and the Session returns it as `key`. `GET /v1/sessions?key=thread_8841` finds it without creating one.
+
 ## Override the Agent for one Session
 
 To try another model, reasoning effort, system prompt, set of MCP servers, or tools without making a new Agent version, pass `overrides` in the `agent` object. The model must use the Agent's provider credential when it has one; an unsupported model returns 400. `system: null` runs without a system prompt. `mcp_servers` and `tools` take the same lists an Agent takes and each replaces the Agent version's whole list; a list left out comes from the Agent version. They are checked as an Agent's are, so an `mcp_toolset` must name one of the servers the Session ends up with, and the Session's vaults and `mcp_server_credentials` bind credentials to its own servers as they would to the Agent's.
@@ -135,6 +149,26 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
 | `failed`          | An error ended it. `error` holds the `session.error` that did so.                                             |
 
 A run also carries `text`, the agent's last message; its `stop_reason` and token `usage`; up to 100 `tool_calls` and their full `tool_call_count`; and `first_event_seq` and `last_event_seq`, the range of its events in the [event log](/reference/events). `GET /v1/sessions/{session_id}/runs/{run_id}` reads one run, and `GET /v1/sessions/{session_id}/runs` lists them, oldest first.
+
+### Ask for JSON that matches a schema
+
+Pass `output_schema`, a JSON Schema of up to 16,384 characters, to have the run's final reply checked. The agent is told to end with only a JSON value of that shape; a reply that holds the value in one fenced code block also counts. `output` is the parsed value when the reply matches, and `output_grade` reports `status` (`valid` or `invalid`), the `attempts` checked, and up to 8 `errors` explaining a mismatch. With `output_schema_retries` (0 by default, at most 5), a reply that does not match is sent back to the agent with the errors, in the same run, until it matches or the retries run out. A run with `output_schema` starts its own turn, so it cannot use `while_running: "steer"`, and a schema that is not valid JSON Schema returns `400`.
+
+```ts
+const run = await client.sessions.runs.create(session.id, {
+	prompt: "Classify the open ticket.",
+	wait: true,
+	output_schema: {
+		type: "object",
+		properties: { priority: { type: "string", enum: ["low", "high"] } },
+		required: ["priority"],
+	},
+	output_schema_retries: 2,
+})
+if (run.output_grade?.status === "valid") console.log(run.output)
+```
+
+Without `output_schema`, both are `null`. With one, `output_grade` is `null` until the run completes, and `output` stays `null` when the final reply does not match.
 
 `GET /v1/sessions/{session_id}/runs/{run_id}/diff` reports what the run changed in the workspace: `files` lists each file it added, changed or deleted with its sizes, and `patch` is a unified diff of the text files. Binary files, symbolic links, files over 256 KiB and files with more than about 500 changed lines are listed without a patch, and `patch_truncated` says when the patch left a text file out. The workspace is saved when a run stops, so a run still going reports no changes yet, and so does a run in a Session whose machine never started. A [restore](#read-and-restore-the-saved-workspace) made after a run counts as part of that run's changes.
 
@@ -241,7 +275,7 @@ Both the agent's file tools and `bash` see every mount path directly. Read-only 
 
 Sessions are listed by creation time, newest first by default. Pass `next_page` or `prev_page` from a response as the next request's `page` value. A cursor keeps its original order. You can change the page size and filters, and a creation-time filter must still include the cursor's position.
 
-Filter by Agent ID, Agent version, Automation, mounted Memory Store, status, or creation time. Supply an Agent ID when filtering by Agent version. A request with only `agent_version` returns a 400 error. Creation-time filters (`created_at[gt]`, `created_at[gte]`, `created_at[lt]`, `created_at[lte]`) accept ISO 8601 timestamps with a time zone and up to millisecond precision. Follow `next_page` when present, even if the status filter leaves the current page empty.
+Filter by Agent ID, Agent version, Automation, mounted Memory Store, Vault, status, part of the title, or creation time. `metadata=customer=cus_123` keeps the Sessions whose metadata holds that pair; the value is split at the first `=`, and repeating the parameter requires every pair. `key` returns the one Session created with that key and cannot be combined with another filter except `include_archived`. Supply an Agent ID when filtering by Agent version. A request with only `agent_version` returns a 400 error. Creation-time filters (`created_at[gt]`, `created_at[gte]`, `created_at[lt]`, `created_at[lte]`) accept ISO 8601 timestamps with a time zone and up to millisecond precision. Follow `next_page` when present, even if the status filter leaves the current page empty.
 
 Choose **Waiting on you** in Session history to find turns that need a tool approval or result. The API exposes those Sessions as `status: "idle"` with `requires_action: true`. You can filter for them with `requires_action=true` or run `checkfu sessions list --requires-action true`.
 

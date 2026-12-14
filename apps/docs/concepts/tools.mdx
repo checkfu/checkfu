@@ -13,17 +13,20 @@ For a text-only Agent, set `replies_only: true` when creating or updating it. Se
 
 Checkfu provides `tool_search` when an Agent has tools from an MCP server or an OpenAPI toolset. Search by the tool’s name, title or purpose. Results come back best match first, and a tool that matches only some of the words still appears lower in the list. Search for a server’s name to list its tools.
 
-| Tool                                                    | What it does                                                                                           |
-| :------------------------------------------------------ | :----------------------------------------------------------------------------------------------------- |
-| `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete` | Work with workspace files and mounted resources.                                                       |
-| `bash`                                                  | Runs a command on the Session's [Linux machine](/concepts/environments#the-linux-machine).             |
-| `copy_file`                                             | Copies one mounted File, Artifact, or Skill byte for byte into `/workspace`.                           |
-| `save_artifact`                                         | Saves a directory as an [Artifact](/concepts/artifacts) version.                                       |
-| `workspace_history`, `workspace_diff`                   | List the workspace's saved commits, and show the files and patch between two of them.                  |
-| `workspace_restore`                                     | Puts the workspace's files back to an earlier commit, saved as a new commit.                           |
-| `send_channel_message`                                  | Posts to a [stored channel conversation](/guides/incoming-integrations#send-to-a-stored-conversation). |
-| `codemode`                                              | Runs a JavaScript script that chains built-in and auto-allowed tools.                                  |
-| `tool_search`                                           | Finds MCP tools and OpenAPI operations by their name or purpose.                                       |
+| Tool                                                    | What it does                                                                                                                |
+| :------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------- |
+| `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete` | Work with workspace files and mounted resources.                                                                            |
+| `bash`                                                  | Runs a command on the Session's [Linux machine](/concepts/environments#the-linux-machine).                                  |
+| `copy_file`                                             | Copies one mounted File, Artifact, or Skill byte for byte into `/workspace`.                                                |
+| `save_artifact`                                         | Saves a directory as an [Artifact](/concepts/artifacts) version.                                                            |
+| `workspace_history`, `workspace_diff`                   | List the workspace's saved commits, and show the files and patch between two of them.                                       |
+| `workspace_restore`                                     | Puts the workspace's files back to an earlier commit, saved as a new commit.                                                |
+| `search_history`, `read_history`                        | Search the Session's earlier user and agent messages, and read one turn's, including ones no longer in the model's context. |
+| `send_channel_message`                                  | Posts to a [stored channel conversation](/guides/incoming-integrations#send-to-a-stored-conversation).                      |
+| `codemode`                                              | Runs a JavaScript script that chains built-in and auto-allowed tools.                                                       |
+| `tool_search`                                           | Finds MCP tools and OpenAPI operations by their name or purpose.                                                            |
+
+`search_history` matches a message that contains every word of the query, ignoring case, and returns up to 10 matches, newest first, each with its turn, event number, author and a short excerpt. `read_history` returns a turn's messages in order, up to 10,000 characters a call. Both look at up to 500 events a call and return a cursor for the rest.
 
 A Session started by a chat channel that sets `connection_requests` also gets `request_connection`. See [Ask a person to connect an account](#ask-a-person-to-connect-an-account).
 
@@ -48,7 +51,7 @@ Add one `agent_toolset` entry to `tools` to turn built-in tools off or require a
 }
 ```
 
-`configs[].name` is one of `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `send_channel_message`, `codemode`, `workspace_history`, `workspace_diff`, `workspace_restore`, `web_fetch`, or `web_search`. A named config overrides `default_config`. A disabled tool is left out of model requests. The [web tools](#web-tools) are off until a named config turns them on.
+`configs[].name` is one of `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `send_channel_message`, `codemode`, `workspace_history`, `workspace_diff`, `workspace_restore`, `search_history`, `read_history`, `web_fetch`, or `web_search`. A named config overrides `default_config`. A disabled tool is left out of model requests. The [web tools](#web-tools) are off until a named config turns them on.
 
 A built-in call that needs approval pauses the Session like an MCP call: it appears as an `agent.mcp_tool_use` event with `mcp_server_name: "builtin"` and `evaluated_permission: "ask"`, and you answer it with `user.tool_confirmation`. Its result arrives as `agent.mcp_tool_result`. The name `builtin` is reserved, so no MCP server or OpenAPI toolset can use it.
 
