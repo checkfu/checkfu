@@ -12,6 +12,7 @@ import { Schema } from "effect"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { DashboardRoute, IntegrationCatalogFilters } from "../effect-ui/routes.ts"
+import { guidedChannel } from "../guided-channels.ts"
 import { isSource } from "../incoming-setup-paths.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { isProvider } from "../model-provider-names.ts"
@@ -22,6 +23,10 @@ const CatalogMcpSetup = Component.lazy("CatalogMcpSetup", () =>
 
 const CatalogChannelSetup = Component.lazy("CatalogChannelSetup", () =>
 	import("./CatalogChannelSetup.ts").then(({ CatalogChannelSetup }) => CatalogChannelSetup),
+)
+
+const AddChannel = Component.lazy("AddChannel", () =>
+	import("./AddChannel.ts").then(({ AddChannel }) => AddChannel),
 )
 
 const CatalogApiKey = Component.lazy("CatalogApiKey", () =>
@@ -115,11 +120,7 @@ function setupAction(
 	filters: typeof IntegrationCatalogFilters.Type,
 ) {
 	const { surface } = capability
-	if (
-		surface === "channel" &&
-		(capability.formMessageSetup === true ||
-			(capability.supported && capability.resourceSubscriptionSetup === true))
-	) {
+	if (surface === "channel" && capability.supported) {
 		return {
 			href: hrefWith("/integrations", {
 				view: "catalog",
@@ -279,6 +280,23 @@ export const IntegrationCatalog = Html.component({
 			if (h.props.channel !== undefined) {
 				const { channel, channel_id } = h.props
 				const back = hrefWith("/integrations", { view: "catalog", category, q: query, setup })
+				const loading = (result: { readonly _tag: string }) =>
+					h.p
+						.attr("role", result._tag === "Failure" ? "alert" : "status")
+						.children(
+							result._tag === "Failure"
+								? "Could not load channel setup."
+								: "Loading channel setup…",
+						)
+				if (!guidedChannel(channel)) {
+					return h.div.attrs(sx(styles.root)).children(
+						AddChannel(h, {
+							key: channel,
+							props: { source: channel, back, backLabel: "Integration catalog" },
+							fallback: loading,
+						}),
+					)
+				}
 				return h.div.attrs(sx(styles.root)).children(
 					CatalogChannelSetup(h, {
 						key: JSON.stringify([channel, channel_id]),
@@ -287,14 +305,7 @@ export const IntegrationCatalog = Html.component({
 							back,
 							...(channel_id === undefined ? {} : { binding: channel_id }),
 						},
-						fallback: (result) =>
-							h.p
-								.attr("role", result._tag === "Failure" ? "alert" : "status")
-								.children(
-									result._tag === "Failure"
-										? "Could not load channel setup."
-										: "Loading channel setup…",
-								),
+						fallback: loading,
 					}),
 				)
 			}

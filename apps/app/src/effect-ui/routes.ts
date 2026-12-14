@@ -80,6 +80,8 @@ export const DashboardRoute = Route.union({
 			compare: optionalTextKey,
 			view: optionalTextKey,
 			connection: optionalTextKey,
+			channel: optionalTextKey,
+			channel_type: optionalTextKey,
 			from: optionalTextKey,
 			...SessionHistorySearch.fields,
 		},

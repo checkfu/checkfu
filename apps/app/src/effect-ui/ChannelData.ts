@@ -1,0 +1,246 @@
+import {
+	catalogEntriesList,
+	catalogEntriesRetrieve,
+	inboundChannelsList,
+	inboundChannelsListConversations,
+	inboundChannelsRetrieve,
+} from "@checkfu/sdk/fetch"
+import type { FetchResult } from "@checkfu/sdk/fetch"
+import { Query } from "effect/ui"
+import { Effect, Schema } from "effect"
+import { apiRequest } from "../api.ts"
+import { ChannelEntry, channelEntry } from "../channel-setup.ts"
+import { CollectionError, collectionError } from "./Collection.ts"
+import { valueOf } from "./query-result.ts"
+
+const MAX_PAGES = 10
+
+export const Registration = Schema.Struct({
+	status: Schema.Literals(["registered", "manual", "failed"]),
+	detail: Schema.optionalKey(Schema.String),
+})
+
+export const AgentChannel = Schema.Struct({
+	id: Schema.String,
+	type: Schema.String,
+	agent_id: Schema.String,
+	receiver_url: Schema.optionalKey(Schema.String),
+	registration: Schema.optionalKey(Registration),
+	setup: Schema.optionalKey(
+		Schema.Struct({
+			steps: Schema.Array(Schema.String),
+			values: Schema.Record(Schema.String, Schema.String),
+			manifest: Schema.optionalKey(
+				Schema.Struct({ body: Schema.String, create_url: Schema.optionalKey(Schema.String) }),
+			),
+		}),
+	),
+})
+export type AgentChannel = typeof AgentChannel.Type
+
+export const agentChannel = ({
+	id,
+	type,
+	agent_id,
+	receiver_url,
+	registration,
+	setup,
+}: FetchResult<"inboundChannels.retrieve">): AgentChannel => ({
+	id,
+	type,
+	agent_id,
+	...(receiver_url === undefined ? {} : { receiver_url }),
+	...(registration === undefined ? {} : { registration }),
+	...(setup === undefined
+		? {}
+		: {
+				setup: {
+					steps: setup.steps,
+					values: setup.values,
+					...(setup.manifest === undefined
+						? {}
+						: {
+								manifest: {
+									body: setup.manifest.body,
+									...(setup.manifest.create_url === undefined
+										? {}
+										: { create_url: setup.manifest.create_url }),
+								},
+							}),
+				},
+			}),
+})
+
+const Activity = Schema.NullOr(
+	Schema.Struct({ session_id: Schema.String, last_activity_at: Schema.String }),
+)
+
+const latestActivity = async (channel_id: string, limit: number, signal: AbortSignal) => {
+	const { data } = await apiRequest(inboundChannelsListConversations, {
+		path: { channel_id },
+		query: { limit },
+		signal,
+	})
+	const latest = data.reduce<(typeof data)[number] | undefined>(
+		(best, row) =>
+			best === undefined || String(row.last_activity_at) > String(best.last_activity_at)
+				? row
+				: best,
+		undefined,
+	)
+	return latest === undefined
+		? null
+		: { session_id: latest.session_id, last_activity_at: String(latest.last_activity_at) }
+}
+
+export class ListChannelEntries extends Query.Service<ListChannelEntries>()(
+	"dashboard/ListChannelEntries",
+	{ success: Schema.Array(ChannelEntry), error: CollectionError, staleTime: "Infinity" },
+) {
+	static readonly layer = this.toLayer(() =>
+		Effect.gen(function* () {
+			const summaries: Array<{ readonly id: string }> = []
+			let page: string | undefined
+			for (let round = 0; round < MAX_PAGES; round++) {
+				const listed = yield* Effect.tryPromise({
+					try: (signal) =>
+						apiRequest(catalogEntriesList, {
+							query: { kind: "channel", limit: 100, ...(page === undefined ? {} : { page }) },
+							signal,
+						}),
+					catch: collectionError,
+				})
+				summaries.push(...listed.data)
+				if (listed.next_page === null) {
+					break
+				}
+				page = listed.next_page
+			}
+			return yield* Effect.forEach(
+				summaries,
+				({ id }) =>
+					Effect.tryPromise({
+						try: async (signal) =>
+							channelEntry(
+								await apiRequest(catalogEntriesRetrieve, {
+									path: { catalog_entry_id: id },
+									signal,
+								}),
+							),
+						catch: collectionError,
+					}),
+				{ concurrency: 6 },
+			)
+		}),
+	)
+}
+
+export class GetChannelEntry extends Query.Service<GetChannelEntry>()("dashboard/GetChannelEntry", {
+	args: { id: Schema.String },
+	success: ChannelEntry,
+	error: CollectionError,
+	staleTime: "Infinity",
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: async (signal) =>
+				channelEntry(
+					await apiRequest(catalogEntriesRetrieve, { path: { catalog_entry_id: id }, signal }),
+				),
+			catch: collectionError,
+		}),
+	)
+}
+
+const ChannelRow = Schema.Struct({
+	id: Schema.String,
+	type: Schema.String,
+	registration: Schema.optionalKey(Registration),
+	activity: Activity,
+})
+
+export class ListAgentChannels extends Query.Service<ListAgentChannels>()(
+	"dashboard/ListAgentChannels",
+	{
+		args: { agent: Schema.String },
+		success: Schema.Array(ChannelRow),
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ agent }) =>
+		Effect.gen(function* () {
+			const channels: Array<FetchResult<"inboundChannels.retrieve">> = []
+			let page: string | undefined
+			for (let round = 0; round < MAX_PAGES; round++) {
+				const listed = yield* Effect.tryPromise({
+					try: (signal) =>
+						apiRequest(inboundChannelsList, {
+							query: { limit: 100, ...(page === undefined ? {} : { page }) },
+							signal,
+						}),
+					catch: collectionError,
+				})
+				channels.push(...listed.data.filter(({ agent_id }) => agent_id === agent))
+				if (listed.next_page === null) {
+					break
+				}
+				page = listed.next_page
+			}
+			return yield* Effect.forEach(
+				channels,
+				({ id, type, registration }) =>
+					Effect.tryPromise({
+						try: (signal) => latestActivity(id, 100, signal),
+						catch: collectionError,
+					}).pipe(
+						Effect.orElseSucceed(() => null),
+						Effect.map((activity) => ({
+							id,
+							type,
+							...(registration === undefined ? {} : { registration }),
+							activity,
+						})),
+					),
+				{ concurrency: 4 },
+			)
+		}),
+	)
+}
+
+export class GetAgentChannel extends Query.Service<GetAgentChannel>()("dashboard/GetAgentChannel", {
+	args: { id: Schema.String },
+	success: AgentChannel,
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: async (signal) =>
+				agentChannel(
+					await apiRequest(inboundChannelsRetrieve, { path: { channel_id: id }, signal }),
+				),
+			catch: collectionError,
+		}),
+	)
+}
+
+/** Polls a channel for its first conversation while its watcher is shown and the tab is visible. */
+export class WatchFirstMessage extends Query.Service<WatchFirstMessage>()(
+	"dashboard/WatchFirstMessage",
+	{
+		args: { id: Schema.String, attempt: Schema.Finite },
+		success: Activity,
+		error: CollectionError,
+		staleTime: 0,
+		refetchInterval: (result) =>
+			result._tag === "Success" && valueOf(result) === null ? "3 seconds" : undefined,
+	},
+) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: (signal) => latestActivity(id, 1, signal),
+			catch: collectionError,
+		}),
+	)
+}

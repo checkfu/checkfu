@@ -38,7 +38,7 @@ import { catalogOrigin } from "../catalog-navigation.ts"
 import { signInSearch } from "../return-to.ts"
 import { DashboardRoute, SessionHistorySearch } from "../effect-ui/routes.ts"
 import { sessionListSearch } from "../page-search.ts"
-import { agentSessionsPath } from "../agent-navigation.ts"
+import { agentChannelsPath, agentSessionsPath } from "../agent-navigation.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
 
 const AgentVersionHistory = Component.lazy("AgentVersionHistory", () =>
@@ -69,6 +69,10 @@ const AgentExamples = Component.lazy("AgentExamples", () =>
 
 const AgentSessions = Component.lazy("AgentSessions", () =>
 	import("./Sessions.ts").then(({ SessionList }) => SessionList),
+)
+
+const AgentChannels = Component.lazy("AgentChannels", () =>
+	import("./AgentChannels.ts").then(({ AgentChannels }) => AgentChannels),
 )
 
 const YamlRevision = Schema.Struct({ id: Schema.String, version: Schema.Finite })
@@ -201,6 +205,12 @@ const AgentProps = Schema.Struct({
 	versions: Schema.optionalKey(Schema.Boolean),
 	sessions: Schema.optionalKey(SessionHistorySearch),
 	connection: Schema.optionalKey(Schema.String),
+	channels: Schema.optionalKey(
+		Schema.Struct({
+			channel: Schema.optionalKey(Schema.String),
+			type: Schema.optionalKey(Schema.String),
+		}),
+	),
 	from: Schema.optional(Schema.String),
 })
 const agentKey = ({ id, version }: typeof AgentProps.Type) =>
@@ -212,17 +222,20 @@ const agentPath = ({
 	versions,
 	sessions,
 	connection,
+	channels,
 	from,
 }: typeof AgentProps.Type) =>
-	sessions === undefined
-		? hrefWith(`/agents/${encodeURIComponent(id)}`, {
-				version,
-				compare,
-				view: versions === true && compare === undefined ? "versions" : undefined,
-				connection,
-				from,
-			})
-		: agentSessionsPath(id, version, { ...sessionListSearch(sessions), from })
+	channels !== undefined
+		? agentChannelsPath(id, { ...channels, ...(from === undefined ? {} : { from }) })
+		: sessions === undefined
+			? hrefWith(`/agents/${encodeURIComponent(id)}`, {
+					version,
+					compare,
+					view: versions === true && compare === undefined ? "versions" : undefined,
+					connection,
+					from,
+				})
+			: agentSessionsPath(id, version, { ...sessionListSearch(sessions), from })
 const model = Schema.Struct({
 	editing: Schema.Boolean,
 	editDirty: Schema.Boolean,
@@ -522,9 +535,10 @@ const AgentDetail = Html.component({
 			const readOnly = h.props.version !== undefined
 			const active = agent.archived_at === null
 			const { archiving, archiveError, editAccess } = state
-			const { sessions, from } = h.props
+			const { sessions, channels, from } = h.props
 			const historySearch = sessions === undefined ? undefined : sessionListSearch(sessions)
-			const showingSessions = historySearch !== undefined
+			const showingChannels = channels !== undefined && !readOnly
+			const showingSessions = historySearch !== undefined || showingChannels
 			const editing = state.editing && !readOnly && !showingSessions
 			const archiveReview =
 				active && !readOnly && !showingSessions && !editing ? state.archiveReview : null
@@ -540,6 +554,7 @@ const AgentDetail = Html.component({
 				...(compare === undefined ? {} : { compare }),
 			})
 			const historyPath = agentSessionsPath(agent.id, h.props.version, { ...historySearch, from })
+			const channelsPath = agentChannelsPath(agent.id, from === undefined ? {} : { from })
 			const catalog = from === undefined ? "/agents" : withAnchor(from, agent.id)
 			const sectionLink = (href: string, label: string, selected: boolean) =>
 				routeLink<Message>(h, href, Message.Link({ href }))
@@ -610,7 +625,8 @@ const AgentDetail = Html.component({
 								.attrs({ "aria-label": "Agent sections", ...sx(styles.sectionNav) })
 								.children(
 									sectionLink(configurationPath, "Configuration", !showingSessions),
-									sectionLink(historyPath, "Sessions", showingSessions),
+									sectionLink(historyPath, "Sessions", showingSessions && !showingChannels),
+									readOnly ? null : sectionLink(channelsPath, "Channels", showingChannels),
 								),
 				),
 				state.resumeNavigation === null
@@ -696,20 +712,26 @@ const AgentDetail = Html.component({
 									}),
 								),
 						]
-					: historySearch === undefined
-						? configuration(h, agent, state, readOnly, showVersionHistory, compare, from)
-						: AgentSessions(h, {
-								props: {
-									search: {
-										...historySearch,
-										agent: agent.id,
-										...(h.props.version === undefined ? {} : { agent_version: h.props.version }),
+					: showingChannels
+						? AgentChannels(h, {
+								key: agent.id,
+								props: { agent: agent.id, ...channels, ...(from === undefined ? {} : { from }) },
+								fallback: (result) => deferred(result, h, "Loading channels…"),
+							})
+						: historySearch === undefined
+							? configuration(h, agent, state, readOnly, showVersionHistory, compare, from)
+							: AgentSessions(h, {
+									props: {
+										search: {
+											...historySearch,
+											agent: agent.id,
+											...(h.props.version === undefined ? {} : { agent_version: h.props.version }),
+										},
+										embedded: true,
+										from,
 									},
-									embedded: true,
-									from,
-								},
-								fallback: (result) => deferred(result, h, "Loading sessions…"),
-							}),
+									fallback: (result) => deferred(result, h, "Loading sessions…"),
+								}),
 			)
 		},
 	})
@@ -744,6 +766,8 @@ export const AgentPage = Html.component({
 			compare: rawCompare,
 			view,
 			connection,
+			channel,
+			channel_type,
 			from: source,
 			...sessions
 		} = search
@@ -766,6 +790,14 @@ export const AgentPage = Html.component({
 					: {}),
 				...(view === "versions" ? { versions: true } : {}),
 				...(view === "sessions" ? { sessions } : {}),
+				...(view === "channels"
+					? {
+							channels: {
+								...(channel === undefined ? {} : { channel }),
+								...(channel_type === undefined ? {} : { type: channel_type }),
+							},
+						}
+					: {}),
 				...(connection === undefined ? {} : { connection }),
 				from,
 			},
