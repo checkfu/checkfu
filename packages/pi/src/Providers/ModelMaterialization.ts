@@ -203,6 +203,31 @@ export const materializeModelPlan = (
 		})
 	}
 
+	if (plan.kind === "listed") {
+		const listed = plan.model
+		if (listed.api === plan.format && isWireFormatModel(listed)) {
+			return { ...listed, provider: spec.id, baseUrl }
+		}
+		// Thinking values and request settings belong to the table's own wire format. Only the
+		// levels the model lacks carry over.
+		const unsupported = Object.fromEntries(
+			Object.entries(listed.thinkingLevelMap ?? {}).filter(([, value]) => value === null),
+		)
+		return buildSynthesizedModel(plan.format, {
+			id: plan.wireModelId,
+			name: listed.name,
+			provider: spec.id,
+			baseUrl,
+			reasoning: listed.reasoning,
+			input: [...listed.input],
+			contextWindow: listed.contextWindow,
+			maxTokens: listed.maxTokens,
+			cost: listed.cost,
+			...(Object.keys(unsupported).length === 0 ? {} : { thinkingLevelMap: unsupported }),
+			...(listed.inputLimits === undefined ? {} : { inputLimits: listed.inputLimits }),
+		})
+	}
+
 	if (plan.kind === "primary") {
 		const primary = plan.model
 		if (plan.route === "default") {

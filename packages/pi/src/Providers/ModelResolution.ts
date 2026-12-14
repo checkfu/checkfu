@@ -22,7 +22,7 @@ export { isFreeVariantId, isValidModelId, stripVariantSuffix }
 export type { ModelRoute, ResolvedProviderModelPlan }
 
 const resolvedPlanWireFormat = (plan: ResolvedProviderModelPlan): WireFormat | undefined => {
-	if (plan.kind === "indexed" || plan.kind === "synthesized") {
+	if (plan.kind !== "primary") {
 		return plan.format
 	}
 	if (plan.route === "default") {

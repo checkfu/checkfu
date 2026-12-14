@@ -6,6 +6,7 @@ import type {
 	ProviderRuntimeConfig,
 	ProviderSpec,
 } from "../Providers/Catalog.ts"
+import { loadModelTables } from "../Providers/ModelTables.ts"
 import { allProviders } from "../Providers/Providers.ts"
 import { createProviderModels, modelPriceEvidence } from "../Providers/Runtime.ts"
 import type { ModelPriceEvidence } from "../Providers/Runtime.ts"
@@ -26,7 +27,10 @@ interface PiProviderOperationContext {
 /** Per-session provider factory exposing model construction, pricing evidence, and credential checks. */
 export interface PiSessionProviders {
 	readonly createModels: (operation?: PiProviderOperationContext) => MutableModels
-	readonly pricingFor: (model: Model<Api>) => ModelPriceEvidence
+	readonly pricingFor: (
+		model: Model<Api>,
+		operation?: PiProviderOperationContext,
+	) => ModelPriceEvidence
 	readonly checkCredentials: (provider: string) => ProviderCredentialCheck
 }
 
@@ -58,10 +62,16 @@ export const staticPiProviderRuntime = (
 	config: ProviderRuntimeConfig,
 ): PiProviderRuntimeService => ({
 	forSession: () =>
-		Effect.succeed({
-			createModels: (operation) => createProviderModels(operationConfig(config, operation)),
-			pricingFor: (model) => modelPriceEvidence(config, model),
-			checkCredentials: (provider) =>
-				checkCatalogProviderCredentials(provider, config, config.customProviders),
-		}),
+		Effect.as(
+			Effect.promise(() =>
+				loadModelTables(allProviders(config.customProviders).map(({ id }) => id)),
+			),
+			{
+				createModels: (operation) => createProviderModels(operationConfig(config, operation)),
+				pricingFor: (model, operation) =>
+					modelPriceEvidence(operationConfig(config, operation), model),
+				checkCredentials: (provider) =>
+					checkCatalogProviderCredentials(provider, config, config.customProviders),
+			},
+		),
 })

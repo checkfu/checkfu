@@ -9,7 +9,8 @@ import {
 	lacksCatalogLimits,
 	openAIBaseModelCandidates,
 } from "./ModelFamilies.ts"
-import { DEFAULT_SYNTHESIZED_CONTEXT_WINDOW, ownProperty } from "./Types.ts"
+import { findListedModel } from "./ModelTables.ts"
+import { DEFAULT_SYNTHESIZED_CONTEXT_WINDOW, isWireFormat, ownProperty } from "./Types.ts"
 import type { ProviderModelDefaults, ProviderSpec, WireFormat } from "./Types.ts"
 
 const PRIMARY_STATIC_CATALOGS = new Map<string, Readonly<Record<string, Model<Api>>>>([
@@ -91,6 +92,15 @@ export type ResolvedProviderModelPlan =
 			readonly isFreeVariant?: boolean
 	  }
 	| {
+			/** A model from its provider's table, served on a wire format the provider speaks. */
+			readonly kind: "listed"
+			readonly cataloged: true
+			readonly wireModelId: string
+			readonly format: WireFormat
+			readonly route: ModelRoute
+			readonly model: Model<Api>
+	  }
+	| {
 			readonly kind: "synthesized"
 			readonly cataloged: boolean
 			readonly wireModelId: string
@@ -108,6 +118,20 @@ export const resolveDeclaredOrUnlisted = (
 	route: ModelRoute,
 	minContextWindow: number,
 ): ResolvedProviderModelPlan | undefined => {
+	const listed = findListedModel(spec, modelId)
+	if (listed !== undefined) {
+		return listed.contextWindow < minContextWindow
+			? undefined
+			: {
+					kind: "listed",
+					cataloged: true,
+					wireModelId,
+					format:
+						isWireFormat(listed.api) && spec.formats.includes(listed.api) ? listed.api : format,
+					route,
+					model: listed,
+				}
+	}
 	const declared = ownProperty(spec.models, modelId)
 	if (
 		declared === undefined &&

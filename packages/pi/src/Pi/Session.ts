@@ -2,6 +2,7 @@ import type { HarnessSession } from "../Harness/Session.ts"
 import type { HarnessWorkspace } from "../Workspace/Host.ts"
 import { BEARER_KEY_ROUTE, deriveStoredProvider } from "../Providers/CatalogProviders.ts"
 import type { ProviderCredentials, StoredProviderAddress } from "../Providers/Credentials.ts"
+import { loadModelTables } from "../Providers/ModelTables.ts"
 import { ownProperty } from "../Providers/Types.ts"
 import type { WorkerObjectState } from "../Protocol/Cloudflare.ts"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
@@ -540,6 +541,7 @@ export const makePiSession = (
 			}
 			return cachedStoredAddresses
 		}
+		yield* Effect.promise(() => loadModelTables(Object.keys(storedAddresses())))
 		const invalidateKvCaches = (): void => {
 			admittedExecutionLoaded = false
 			cachedAdmittedExecution = undefined
@@ -589,6 +591,7 @@ export const makePiSession = (
 		const findModelCredential = async (id: string, provider: string) => {
 			const found = (await modelCredentials?.find(id, provider)) ?? null
 			if (found?.stored !== undefined) {
+				await loadModelTables([provider])
 				keepStoredProvider(provider, found.stored)
 			}
 			return found !== null
@@ -723,7 +726,11 @@ export const makePiSession = (
 								withStreamLoopGuard(capOutputTokens(harnessModels)),
 								sessionId,
 								admittedTurn,
-								(model) => sessionProviders.pricingFor(model),
+								(model) =>
+									sessionProviders.pricingFor(model, {
+										currentOperationId,
+										storedProviders: storedProviders(),
+									}),
 								meteredUsage,
 								currentToolLimitReached,
 							),
