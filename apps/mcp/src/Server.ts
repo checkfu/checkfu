@@ -256,31 +256,29 @@ const makeCodeModeLayer = (
 					const methodFilter = args.method?.toUpperCase()
 					const prefix = args.path_prefix
 					const limit = Math.max(1, Math.min(25, Math.floor(args.limit ?? 10)))
-					const endpoints: Array<Schema.JsonObject> = searchableCatalog
-						.filter((tool) => {
-							if (methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) {
-								return false
-							}
-							if (prefix !== undefined && !tool.path.startsWith(prefix)) {
-								return false
-							}
-							if (terms.length === 0) {
-								return true
-							}
-							const haystack =
-								`${tool.name} ${tool.title} ${tool.method} ${tool.path} ${tool.description}`.toLowerCase()
-							return terms.every((term) => haystack.includes(term))
-						})
-						.slice(0, limit)
-						.map((tool) => ({
-							name: tool.name,
-							method: tool.method,
-							path: tool.path,
-							title: tool.title,
-							description: tool.description,
-							readOnly: tool.readOnly,
-						}))
-					return { total: endpoints.length, endpoints }
+					const matches = searchableCatalog.filter((tool) => {
+						if (methodFilter !== undefined && tool.method.toUpperCase() !== methodFilter) {
+							return false
+						}
+						if (prefix !== undefined && !tool.path.startsWith(prefix)) {
+							return false
+						}
+						if (terms.length === 0) {
+							return true
+						}
+						const haystack =
+							`${tool.name} ${tool.title} ${tool.method} ${tool.path} ${tool.description}`.toLowerCase()
+						return terms.every((term) => haystack.includes(term))
+					})
+					const endpoints: Array<Schema.JsonObject> = matches.slice(0, limit).map((tool) => ({
+						name: tool.name,
+						method: tool.method,
+						path: tool.path,
+						title: tool.title,
+						description: tool.description,
+						readOnly: tool.readOnly,
+					}))
+					return { total: matches.length, endpoints }
 				}),
 
 			execute_read: (input: unknown): Effect.Effect<Schema.JsonObject, Schema.Json> =>

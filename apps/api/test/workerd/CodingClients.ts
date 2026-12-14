@@ -784,7 +784,7 @@ export const codingMcpClient = async (
 			}),
 		eventTools: async () => {
 			await listCodeModeTools()
-			const endpoints = await searchCatalog("sessions")
+			const endpoints = await searchCatalog("sessions events")
 			expect(endpoints.map(({ name }) => name)).toEqual(
 				expect.arrayContaining(["sessions_listEvents", "sessions_sendSessionEvents"]),
 			)
