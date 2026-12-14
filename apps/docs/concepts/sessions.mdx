@@ -136,7 +136,7 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
 
 A run also carries `text`, the agent's last message; its `stop_reason` and token `usage`; up to 100 `tool_calls` and their full `tool_call_count`; and `first_event_seq` and `last_event_seq`, the range of its events in the [event log](/reference/events). `GET /v1/sessions/{session_id}/runs/{run_id}` reads one run, and `GET /v1/sessions/{session_id}/runs` lists them, oldest first.
 
-`GET /v1/sessions/{session_id}/runs/{run_id}/diff` reports what the run changed in the workspace: `files` lists each file it added, changed or deleted with its sizes, and `patch` is a unified diff of the text files. Binary files, symbolic links and files over 256 KiB are listed without a patch, and `patch_truncated` says when the patch left a text file out. The workspace is saved when a run stops, so a run still going reports no changes yet, and so does a run in a Session whose machine never started. A [restore](#read-and-restore-the-saved-workspace) made after a run counts as part of that run's changes.
+`GET /v1/sessions/{session_id}/runs/{run_id}/diff` reports what the run changed in the workspace: `files` lists each file it added, changed or deleted with its sizes, and `patch` is a unified diff of the text files. Binary files, symbolic links, files over 256 KiB and files with more than about 500 changed lines are listed without a patch, and `patch_truncated` says when the patch left a text file out. The workspace is saved when a run stops, so a run still going reports no changes yet, and so does a run in a Session whose machine never started. A [restore](#read-and-restore-the-saved-workspace) made after a run counts as part of that run's changes.
 
 ## Session tokens
 
