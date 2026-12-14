@@ -8919,6 +8919,14 @@ const sessionsRunsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "whileRunning",
+			flagName: "while-running",
+			wireName: "while_running",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -8949,6 +8957,12 @@ const sessionsRunsCreateCommand = CommandMake(
 		timeoutMs: FlagInt("timeout-ms").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription("Maximum wait time in milliseconds when wait is true (default 30000)."),
+			FlagOptional,
+		),
+		whileRunning: FlagLiterals("while-running", ["queue", "steer"]).pipe(
+			FlagWithDescription(
+				"What the message does when a turn is running. queue (default) holds it for the next turn. steer shows it to the running turn before its next model call. A message with images, or one the running turn can no longer read, queues.",
+			),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(

@@ -69,6 +69,7 @@ export interface RunnerSendUserMessageInput {
 	readonly images?: ReadonlyArray<MessageImage>
 	readonly incoming_event?: unknown
 	readonly event_id?: string
+	readonly while_running?: "queue" | "steer"
 }
 
 /** Wire-safe outcome returned by `SessionDO.runnerSendUserMessage`. */

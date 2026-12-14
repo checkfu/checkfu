@@ -89,6 +89,7 @@ const messages = async (session: string) => {
 			: [],
 	)
 }
+const steering = (text: string) => ({ ...userMessage(text), while_running: "steer" as const })
 const settled = (session: string, turn: number) =>
 	expect
 		.poll(() => read(session), { timeout: 120_000, interval: 500 })
@@ -136,7 +137,7 @@ const waitingRun = async (first: string, prompt: string, then?: FakeOpenAIAction
 	await model.waitForRequest((request) => request.lastUserText === first, 120_000)
 	const pending = apiJson<SessionRun>(`/v1/sessions/${session}/runs`, {
 		method: "POST",
-		body: { prompt, wait: true, timeout_ms: 120_000 },
+		body: { prompt, wait: true, timeout_ms: 120_000, while_running: "steer" },
 		headers: { [WORKSPACE_HEADER]: workspace },
 	})
 	await expect
@@ -165,7 +166,7 @@ describe(
 			})
 			expect((await send(session, userMessage("Find the report"))).status).toBe(200)
 			await model.waitForRequest((request) => request.lastUserText === "Find the report", 120_000)
-			expect((await send(session, userMessage("Only the March one"))).status).toBe(200)
+			expect((await send(session, steering("Only the March one"))).status).toBe(200)
 			hold.resolve()
 
 			await settled(session, 1)
@@ -189,7 +190,7 @@ describe(
 				(request) => request.lastUserText === "Summarize the quarter",
 				120_000,
 			)
-			expect((await send(session, userMessage("And compare it to last year"))).status).toBe(200)
+			expect((await send(session, steering("And compare it to last year"))).status).toBe(200)
 			hold.resolve()
 
 			await settled(session, 2)
@@ -232,6 +233,28 @@ describe(
 			expect(carried.runs.map((run) => [run.turn, run.status, run.text])).toEqual([
 				[1, "completed", "First answer to Summarize the month"],
 				[2, "completed", "Answer after: Summarize the month | And compare it to last month"],
+			])
+		})
+
+		it("answers a message sent while a turn runs in the next turn unless it asks to steer", async () => {
+			const session = await created("/v1/sessions", { agent, environment_id })
+			const hold = holdOn("Plan the launch", {
+				kind: "tool_call",
+				name: "write",
+				arguments: { path: "/workspace/notes/launch.txt", content: "planned" },
+			})
+			expect((await send(session, userMessage("Plan the launch"))).status).toBe(200)
+			await model.waitForRequest((request) => request.lastUserText === "Plan the launch", 120_000)
+			expect((await send(session, userMessage("Then draft the email"))).status).toBe(200)
+			hold.resolve()
+
+			await settled(session, 2)
+			// The running turn made another model call after the message arrived, and still never saw it.
+			expect(await messages(session)).toEqual([
+				"user.message: Plan the launch",
+				"user.message: Then draft the email",
+				"agent.message: Answer after: Plan the launch",
+				"agent.message: Answer after: Plan the launch | Then draft the email",
 			])
 		})
 

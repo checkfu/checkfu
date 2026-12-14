@@ -40,7 +40,12 @@ type ApiFetch = Parameters<typeof sendRequest>[0]
 const createRun = (
 	apiFetch: ApiFetch,
 	sessionId: string,
-	body: { readonly prompt: string; readonly wait?: boolean; readonly timeout_ms?: number },
+	body: {
+		readonly prompt: string
+		readonly wait?: boolean
+		readonly timeout_ms?: number
+		readonly while_running?: "queue" | "steer"
+	},
 	idempotencyKey?: string,
 ) =>
 	Effect.gen(function* () {
@@ -275,6 +280,93 @@ describe("Session runs", () => {
 					}>(apiFetch, `/v1/sessions/${session.id}/runs?order=desc&limit=1`)
 					expect(newestFirst.body.data.map((run) => run.id)).toEqual([behind.id])
 					expect(newestFirst.body.next_page).not.toBeNull()
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			released.resolve()
+			await closeAll()
+		}
+	})
+
+	it("queues a message sent while a turn runs, and steers the turn only when the message asks to", async () => {
+		const released = Promise.withResolvers<void>()
+		const steered: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				const text = extractLastUserText(context)
+				if (text === "Hold") {
+					await released.promise
+				}
+				return makeAssistantReply(model, null, `Re: ${text}`, 8, 4)
+			},
+			{
+				steer: (text) => {
+					steered.push(text)
+					return "steered"
+				},
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const send = (text: string, whileRunning?: "queue" | "steer") =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(apiFetch, {
+								method: "POST",
+								path: `/v1/sessions/${session.id}/events`,
+								headers: AUTH_HEADERS,
+								body: {
+									events: [
+										{
+											type: "user.message",
+											content: [{ type: "text", text }],
+											...(whileRunning === undefined ? {} : { while_running: whileRunning }),
+										},
+									],
+								},
+							})
+							expect(res.status).toBe(200)
+							const body = (yield* Effect.promise(() => res.json())) as {
+								readonly data: ReadonlyArray<{ readonly turn: number }>
+							}
+							return body.data[0]?.turn
+						})
+
+					// An idle session starts a turn whatever the message asks.
+					expect(yield* send("Hold", "steer")).toBe(1)
+					expect(yield* send("By default")).toBe(2)
+					expect(yield* send("Asked to queue", "queue")).toBe(2)
+					expect(steered).toEqual([])
+					expect(yield* send("Asked to steer", "steer")).toBe(1)
+					expect(steered).toEqual(["Asked to steer"])
+
+					const joined = yield* createRun(apiFetch, session.id, {
+						prompt: "A run that steers",
+						while_running: "steer",
+					})
+					expect(joined).toMatchObject({ turn: 1, status: "running" })
+					const behind = yield* createRun(apiFetch, session.id, { prompt: "A run that queues" })
+					expect(behind).toMatchObject({ turn: 2, status: "queued" })
+					expect(steered).toEqual(["Asked to steer", "A run that steers"])
+
+					released.resolve()
+					yield* waitForSession(
+						apiFetch,
+						session.id,
+						(current) => current.status === "idle" && current.turn === 2,
+					)
+					expect(yield* getRun(apiFetch, session.id, joined.id)).toMatchObject({
+						turn: 1,
+						status: "completed",
+						text: "Re: Hold",
+					})
+					expect(yield* getRun(apiFetch, session.id, behind.id)).toMatchObject({
+						turn: 2,
+						status: "completed",
+						text: "Re: By default\nAsked to queue\nA run that queues",
+					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

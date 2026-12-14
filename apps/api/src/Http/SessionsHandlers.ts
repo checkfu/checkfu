@@ -154,6 +154,7 @@ import type {
 	CreateSessionResource,
 	SessionResourceItem,
 	SessionRunResource,
+	WhileRunning,
 } from "./Api.ts"
 import {
 	reusedKey,
@@ -254,6 +255,7 @@ type PreparedEvent =
 			readonly type: "user.message"
 			readonly content: UserMessageContent
 			readonly images?: MessageImages
+			readonly while_running?: WhileRunning
 	  }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
@@ -279,9 +281,11 @@ const eventFields = (item: PreparedEvent) => {
 		case "user.interrupt":
 			return {}
 		case "user.message":
-			return item.images === undefined
-				? { content: item.content }
-				: { content: item.content, images: item.images }
+			return {
+				content: item.content,
+				...(item.images === undefined ? {} : { images: item.images }),
+				...(item.while_running === undefined ? {} : { while_running: item.while_running }),
+			}
 		case "system.message":
 			return { content: item.content }
 		case "user.tool_confirmation":
@@ -2751,6 +2755,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							commandId,
 							content,
 							...(images.length === 0 ? {} : { images }),
+							...(event.while_running === undefined ? {} : { while_running: event.while_running }),
 						})
 					}
 
@@ -2943,6 +2948,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								blocks: item.content,
 								...(item.images === undefined ? {} : { images: item.images }),
 								event_id: eventId,
+								...(item.while_running === undefined ? {} : { while_running: item.while_running }),
 							})
 							if (res.status === "not_found") {
 								return yield* reject(404, `Session ${id} not found.`)
@@ -3153,6 +3159,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						text: payload.prompt,
 						blocks: sendContent,
 						event_id: eventId,
+						...(payload.while_running === undefined
+							? {}
+							: { while_running: payload.while_running }),
 					})
 					if (sent.status === "not_found") {
 						return yield* reject(404, `Session ${params.session_id} not found.`)

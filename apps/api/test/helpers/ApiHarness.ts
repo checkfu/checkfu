@@ -398,6 +398,7 @@ export const makePiDurableTestLayer = (
 		vaults,
 		wrapSessionClient,
 		beforePrepare,
+		steer,
 		abortGrace = AbortGrace.defaultValue(),
 		interruptTimeout = "50 millis",
 		mcpTools,
@@ -415,6 +416,8 @@ export const makePiDurableTestLayer = (
 		readonly vaults?: typeof VaultsTestLive
 		readonly wrapSessionClient?: (client: SessionClientService) => SessionClientService
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
+		/** Answers for the harness when a message asks to steer the running turn; it refuses when omitted. */
+		readonly steer?: (text: string) => "steered" | "idle"
 		readonly abortGrace?: Duration.Input
 		readonly interruptTimeout?: Duration.Input
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
@@ -894,7 +897,8 @@ export const makePiDurableTestLayer = (
 								await forgetPiState(conversation)
 							}),
 				),
-			steerTurn: () => Effect.succeed("idle" as const),
+			steerTurn: (_conversation, _operationId, _steerOperationId, text) =>
+				Effect.sync(() => steer?.(text) ?? "idle"),
 			abortTurn: (conversation, operationId) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)

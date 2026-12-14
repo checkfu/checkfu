@@ -12137,7 +12137,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["events"],
 					"requiredFields": ["events"],
-					"schemaHash": "37f19bda3b9074adc404a4dc5e3bf6db9a25af94838599405d5a5473c61a3f9e"
+					"schemaHash": "63094faccc8b364981deb1489dc43453f6d746ce89df038adc306b1960155ca3"
 				},
 				"responses": {
 					"200": {
@@ -12530,9 +12530,9 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["prompt", "timeout_ms", "wait"],
+					"fields": ["prompt", "timeout_ms", "wait", "while_running"],
 					"requiredFields": ["prompt"],
-					"schemaHash": "cc37e0061d159a88faac8f6983f4f499c1d0ca4229e87456755faa6f9ded1dbe"
+					"schemaHash": "f92fdaed985a068e8589ba2aa04bbf3a25d27ff293a9026dfc0cd89ceae1edbb"
 				},
 				"responses": {
 					"201": {
@@ -15662,9 +15662,9 @@
 				"schemaHash": "ca835664f7ffa6928370880de9795d1ef04430979ae623a7d0d56ddee7100a5f"
 			},
 			"user.message": {
-				"fields": ["content", "id", "type"],
+				"fields": ["content", "id", "type", "while_running"],
 				"required": ["content", "type"],
-				"schemaHash": "8899b069d705c0113d3b4bd656ba4a01cd06143d1671614d43a0a9602a7cbe41"
+				"schemaHash": "b2c9d1c89e1acf3df0d64de488f5055a176eefd7bdd59007f9fdbf7b2eca9e75"
 			},
 			"user.tool_confirmation": {
 				"fields": ["deny_message", "id", "result", "tool_use_id", "type"],
@@ -16258,6 +16258,7 @@
 					"WebhookEventSubscriptions",
 					"WebhookResource",
 					"WebhookSecretRotatedResource",
+					"WhileRunning",
 					"WorkBodyLimit",
 					"WorkHeartbeat",
 					"WorkHeartbeatBody",
@@ -16402,7 +16403,8 @@
 					"WebhookCreated",
 					"WebhookDeleted",
 					"WebhookDelivery",
-					"WebhookSecretRotated"
+					"WebhookSecretRotated",
+					"WhileRunning"
 				]
 			},
 			"./Api": {
@@ -16611,6 +16613,7 @@
 					"WebhookEventSubscriptions",
 					"WebhookResource",
 					"WebhookSecretRotatedResource",
+					"WhileRunning",
 					"WorkBodyLimit",
 					"WorkHeartbeat",
 					"WorkHeartbeatBody",
@@ -16755,7 +16758,8 @@
 					"WebhookCreated",
 					"WebhookDeleted",
 					"WebhookDelivery",
-					"WebhookSecretRotated"
+					"WebhookSecretRotated",
+					"WhileRunning"
 				]
 			},
 			"./BoundedBody": {
@@ -23989,6 +23993,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "boolean"
+				},
+				{
+					"name": "while-running",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				}
 			]
 		},

@@ -1550,8 +1550,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			},
 		)
 		expect(queuedRes.status).toBe(200)
-		// Sent while the turn runs, the message steers it. The interrupt ends the turn unanswered, so it queues.
-		expect(queuedRes.body.data[0]?.turn).toBe(1)
+		expect(queuedRes.body.data[0]?.turn).toBe(2)
 
 		const interruptRes = await apiJson(`/v1/sessions/${session.id}/events`, {
 			method: "POST",

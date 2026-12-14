@@ -230,6 +230,8 @@ export interface SessionRunnerService {
 		readonly images?: ReadonlyArray<MessageImage>
 		readonly incoming_event?: unknown
 		readonly event_id?: string
+		/** What the message does when a turn is running; it queues unless told to steer. */
+		readonly while_running?: "queue" | "steer"
 	}) => Effect.Effect<
 		| {
 				readonly status: "ok"
@@ -2236,10 +2238,11 @@ export const makeSessionRunner = Effect.gen(function* () {
 					} else if (yield* tenants.workspacePaused(input.workspace_id)) {
 						return { result: { status: "workspace_paused" as const }, fork: null }
 					}
-					// A text message sent while a turn runs reaches the model before its next call, instead of waiting
-					// for the turn to end. Steered only once the harness admits it, so a refusal or failure queues it.
+					// A text message told to steer reaches the model before the running turn's next call, instead of
+					// waiting for the turn to end. Steered only once the harness admits it, so a refusal or failure queues it.
 					let steeredTurn: number | undefined
 					if (
+						input.while_running === "steer" &&
 						turnExecutor !== undefined &&
 						!willStartTurn &&
 						snapshot.state.status === "running" &&
