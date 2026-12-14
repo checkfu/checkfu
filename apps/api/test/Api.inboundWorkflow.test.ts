@@ -3874,7 +3874,7 @@ it(
 									reply: (_, __, address) =>
 										Effect.sync(() => {
 											replies.push(address.space)
-											return true
+											return { status: "sent" } as const
 										}),
 								}),
 							]),
