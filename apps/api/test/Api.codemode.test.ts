@@ -193,6 +193,48 @@ describe("Code mode and tool search", () => {
 		expect(events[0]).toMatchObject({ name: "codemode", input: { code } })
 		expect(events[1]).toMatchObject({ tool_use_id: events[0]?.["tool_use_id"], is_error: false })
 		expect(resultText(events[1])).toContain('value of {"key":"alpha"} + value of {"key":"beta"}')
+		expect(events[1]?.["machine"]).toBeUndefined()
+	})
+
+	it("reports the machine time of a script's calls that ran in the machine, from the first start, in all", async () => {
+		const ran: Extension = {
+			name: "machine",
+			tools: [
+				{
+					name: "bash",
+					description: "Run a command in the machine.",
+					parameters: {
+						type: "object",
+						properties: { at: { type: "string" }, ms: { type: "number" } },
+					},
+					execute: (args) => {
+						const { at, ms } = args as { readonly at: string; readonly ms: number }
+						return Promise.resolve({
+							output: [{ type: "text", text: "ran" }],
+							details: { checkfu_machine: { started_at: at, duration_ms: ms } },
+						})
+					},
+				},
+			],
+		}
+		const code = [
+			'await tools.bash({ at: "2026-01-01T00:00:02.000Z", ms: 30 });',
+			'await tools.lookup({ key: "between" });',
+			'await tools.bash({ at: "2026-01-01T00:00:01.000Z", ms: 7 });',
+			'return "done";',
+		].join("\n")
+		const events = await runTurn(
+			(model, context) =>
+				toolResults(context).length === 0
+					? call(model, "codemode", { code })
+					: makeAssistantReply(model, null, "Done.", 5, 4),
+			withSandbox([lookup, ran]),
+		)
+		const [result] = events.filter((event) => event["type"] === "agent.tool_result")
+		expect(result).toMatchObject({
+			is_error: false,
+			machine: { started_at: "2026-01-01T00:00:01.000Z", duration_ms: 37 },
+		})
 	})
 
 	const answering =

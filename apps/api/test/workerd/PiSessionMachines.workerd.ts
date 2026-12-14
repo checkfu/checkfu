@@ -1846,6 +1846,15 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				"Take too long.": [
 					{ kind: "tool_call", name: "bash", arguments: { command: "sleep 30", timeout: 1 } },
 				],
+				"Script it.": [
+					{
+						kind: "tool_call",
+						name: "codemode",
+						arguments: {
+							code: 'await tools.bash({ command: "sleep 1" });\nawait tools.bash({ command: "echo b" });\nreturn "scripted";',
+						},
+					},
+				],
 			}),
 		)
 		fakeOpenAI.setHandler(
@@ -1881,6 +1890,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(await turn("Write a changelog and see it.")).toBe("Done: ## 2.0.0")
 		expect(await turn("Fail.")).toBe("Done: no\n[Exit code 3.]")
 		expect(await turn("Take too long.")).toBe("Done: [Stopped after 1 seconds.]")
+		expect(await turn("Script it.")).toContain("scripted")
 
 		expect(await turn("Leave a mark outside.")).toBe("Done: left")
 		const results = (await listAllEvents(session.id)).filter((e) => e.type === "agent.tool_result")
@@ -1890,6 +1900,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const failed = ended("[Exit code 3.]")
 		expect([failed?.is_error, typeof failed?.machine?.duration_ms]).toEqual([true, "number"])
 		expect(ended("[Stopped after 1 seconds.]")?.machine?.duration_ms).toBeGreaterThanOrEqual(1000)
+		expect(ended("scripted")?.machine?.duration_ms).toBeGreaterThanOrEqual(1000)
 		const logged = (line: string) =>
 			stripAnsi(workerLogs.join(""))
 				.split("\n")

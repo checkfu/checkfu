@@ -4,8 +4,8 @@ import type {
 	CodemodeRunOptions,
 	CodemodeSandboxBase,
 } from "@earendil-works/pi-codemode/portable"
-import { ToolTask, defineExtension, hook } from "@earendil-works/pi-durable"
-import type { Extension, ToolExecutionResult } from "@earendil-works/pi-durable"
+import { NestedCallDoc, ToolTask, defineExtension, hook } from "@earendil-works/pi-durable"
+import type { Extension, HookApi, ToolExecutionResult } from "@earendil-works/pi-durable"
 import { ExecutionError, FileError } from "@earendil-works/pi-durable/env"
 import type { ExecutionEnv, Result } from "@earendil-works/pi-durable/env"
 import type * as CodemodeSource from "@earendil-works/pi-codemode/source"
@@ -13,6 +13,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { SCRIPT_DEADLINE, SCRIPT_LIMITS } from "../Workspace/CodeModeLimits.ts"
 import type { ScriptDeadline, ScriptLimits } from "../Workspace/CodeModeLimits.ts"
+import { machineTimeIn, totalMachineTime, withMachineTime } from "../Workspace/PiWorkspace.ts"
 
 const IMAGE_LABEL_BYTES = 512
 
@@ -214,6 +215,38 @@ const markSavedOutput = (result: ToolExecutionResult): ToolExecutionResult | und
 		: undefined
 }
 
+const decodeScriptCalls = Schema.decodeUnknownOption(
+	Schema.Struct({ calls: Schema.Array(Schema.Struct({ id: Schema.Int })) }),
+)
+
+/**
+ * Adds the machine time of the script's tool calls to its result. The script's result lists its calls but not their
+ * details, so each one's stored result is read under the key code mode makes it with (`c<call id>`); the stored
+ * results survive a restart, so the total does too.
+ */
+const withScriptMachineTime = async (
+	result: ToolExecutionResult,
+	api: HookApi,
+	context: Parameters<HookApi["readSignal"]>[2],
+): Promise<ToolExecutionResult | undefined> => {
+	const calls = Option.match(decodeScriptCalls(result.details), {
+		onNone: () => [],
+		onSome: ({ calls }) => calls,
+	})
+	const nested = await Promise.all(
+		calls.map(({ id }) => api.snapshot(NestedCallDoc, api.taskId, `c${id}`, context)),
+	)
+	const machine = totalMachineTime(
+		nested.flatMap((call) => {
+			const time = machineTimeIn(call?.result?.details)
+			return time === undefined ? [] : [time]
+		}),
+	)
+	return machine === undefined
+		? undefined
+		: { ...result, details: withMachineTime(result.details, machine) }
+}
+
 interface ScriptSurfaceOptions {
 	readonly deadline?: ScriptDeadline
 	readonly limits?: ScriptLimits
@@ -241,10 +274,13 @@ const scriptOptionsExtension = (
 						? undefined
 						: { arguments: { ...call.arguments, code: clamped } }
 				},
-				afterTool: (call, result) =>
-					call.parent === undefined && call.name === codemodeTool
-						? markSavedOutput(result)
-						: undefined,
+				afterTool: async (call, result, api, context) => {
+					if (call.parent !== undefined || call.name !== codemodeTool) {
+						return undefined
+					}
+					const marked = markSavedOutput(result)
+					return (await withScriptMachineTime(marked ?? result, api, context)) ?? marked
+				},
 			}),
 		],
 	})
