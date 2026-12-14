@@ -237,6 +237,7 @@ describe("PiProviderRuntime", () => {
 								steerTurn: () => Effect.succeed("idle" as const),
 								abortTurn: () => Effect.succeed(false),
 								eraseConversation: () => Effect.void,
+								forkConversation: () => Effect.succeed(false),
 								browserLiveView: () => Effect.succeed({ tabs: [], expires_in_ms: 0 }),
 								prepareWorkspace: (_sessionId, _token, _repositories, config) =>
 									Effect.succeed({

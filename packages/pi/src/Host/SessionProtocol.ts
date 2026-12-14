@@ -12,6 +12,7 @@ export {
 	AgentEffort,
 	HARNESS_IMAGE_MEDIA_TYPES,
 	HarnessActionAnswer,
+	ConversationCut,
 	HarnessAnswerRefused,
 	HarnessImage,
 	HarnessImages,
@@ -25,6 +26,7 @@ export {
 	McpServerError,
 	McpTurn,
 	turnOperationId,
+	unpublishedTurns,
 } from "../Harness/TurnContract.ts"
 export type { HarnessParkedCall } from "../Harness/TurnContract.ts"
 export {

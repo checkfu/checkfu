@@ -7,6 +7,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session"
 import {
+	ConversationCut,
 	HarnessActionAnswer,
 	HarnessRecoveredTurn,
 	HarnessTurnOutcome,
@@ -56,6 +57,10 @@ export const SessionHostCalls = {
 		result: Schema.Literals(["steered", "idle"]),
 	},
 	eraseConversation: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
+	forkConversation: {
+		args: Schema.Tuple([Schema.String, Schema.String, ConversationCut]),
+		result: Schema.Boolean,
+	},
 	browserLiveView: { args: Schema.Tuple([Schema.String]), result: SessionBrowserLiveView },
 	listOutputs: {
 		args: Schema.Tuple([Schema.String, Schema.Int]),

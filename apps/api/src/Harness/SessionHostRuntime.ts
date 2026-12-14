@@ -157,6 +157,27 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 					"eraseConversation",
 					Effect.orDie(piSession(conversation).eraseConversation()),
 				),
+			forkConversation: (source, target, cut) =>
+				Effect.gen(function* () {
+					const messages = yield* traceRpcEffect(
+						telemetry,
+						"SessionHostWorker",
+						"PiSession",
+						"exportContext",
+						Effect.orDie(piSession(source).exportContext(cut)),
+					)
+					if (messages === null) {
+						return false
+					}
+					yield* traceRpcEffect(
+						telemetry,
+						"SessionHostWorker",
+						"PiSession",
+						"importContext",
+						Effect.orDie(piSession(target).importContext(cut.turn, messages)),
+					)
+					return true
+				}),
 			browserLiveView: (conversation) =>
 				traceRpcEffect(
 					telemetry,

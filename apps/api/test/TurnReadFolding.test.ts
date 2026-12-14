@@ -234,6 +234,7 @@ const makeFakeExecutor = (
 	pauseUsage: () => Effect.succeed({ input_tokens: 2, output_tokens: 1 }),
 	answerCall: () => Effect.succeed("delivered" as const),
 	eraseConversation: () => Effect.void,
+	forkConversation: () => Effect.succeed(false),
 })
 
 const waitOutputs = (c: SessionObjectController, turn: number) =>

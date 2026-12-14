@@ -341,7 +341,7 @@ const HarnessLive = SessionHarnessLive.pipe(
 )
 
 const SessionRunnerRuntimeLive = SessionRunnerRemoteLive.pipe(
-	Layer.provide([SessionClientRuntimeLive, RepoClientLive]),
+	Layer.provide([SessionClientRuntimeLive, RepoClientLive, TurnExecutorRuntimeLive]),
 )
 
 const SessionInputsRuntimeLive = SessionInputsLive.pipe(

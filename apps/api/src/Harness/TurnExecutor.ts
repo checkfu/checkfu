@@ -16,6 +16,7 @@ import { readTurnTelemetryReporter, traceRpcEffect } from "../Sqlite/TurnTelemet
 import { SessionHostWorker } from "./SessionHost.ts"
 import { failedHarnessTurn } from "@checkfu/pi/session-protocol"
 import type {
+	ConversationCut,
 	HarnessActionAnswer,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
@@ -39,6 +40,11 @@ export interface HarnessTurnWorker {
 		text: string,
 	) => Effect.Effect<"steered" | "idle">
 	readonly eraseConversation: (conversation: string) => Effect.Effect<void>
+	readonly forkConversation: (
+		source: string,
+		target: string,
+		cut: ConversationCut,
+	) => Effect.Effect<boolean>
 	readonly pauseUsage: (
 		conversation: string,
 		operationId: string,
@@ -79,6 +85,15 @@ export interface TurnExecutorService {
 		text: string,
 	) => Effect.Effect<"steered" | "idle", HarnessCallFailed>
 	readonly eraseConversation: (conversation: string) => Effect.Effect<void, HarnessCallFailed>
+	/**
+	 * Starts `target` from the context `source` had at `cut`. `false` when `source` cannot tell that context, which
+	 * leaves `target` untouched.
+	 */
+	readonly forkConversation: (
+		source: string,
+		target: string,
+		cut: ConversationCut,
+	) => Effect.Effect<boolean, HarnessCallFailed>
 	readonly pauseUsage: (
 		conversation: string,
 		operationId: string,
@@ -147,6 +162,10 @@ export const makeTurnExecutor = (
 		harnessCall(Effect.suspend(() => pi.eraseConversation(conversation))).pipe(
 			Effect.withSpan("TurnExecutor.eraseConversation"),
 		),
+	forkConversation: (source, target, cut) =>
+		harnessCall(Effect.suspend(() => pi.forkConversation(source, target, cut))).pipe(
+			Effect.withSpan("TurnExecutor.forkConversation"),
+		),
 	pauseUsage: (conversation, operationId, pause, _route, segment) =>
 		harnessCall(
 			Effect.suspend(() => pi.pauseUsage(conversation, operationId, pause, segment)),
@@ -205,6 +224,14 @@ export const TurnExecutorLive = Layer.effect(
 								"SessionHostWorker",
 								"eraseConversation",
 								raw.eraseConversation(conversation),
+							),
+						forkConversation: (source, target, cut) =>
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionHostWorker",
+								"forkConversation",
+								raw.forkConversation(source, target, cut),
 							),
 						pauseUsage: (conversation, operationId, pause, segment) =>
 							traceRpcEffect(
