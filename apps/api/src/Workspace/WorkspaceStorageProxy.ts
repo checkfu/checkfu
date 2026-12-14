@@ -1,25 +1,34 @@
 import * as Config from "effect/Config"
 import * as Mac from "effect/crypto/Mac"
 import * as Schema from "effect/Schema"
-import { commitOutcome } from "../Repo/RepoStore.ts"
+import * as Stream from "effect/Stream"
+import {
+	MAX_BLOB_BYTES,
+	MAX_CACHED_BLOB_BYTES,
+	commitOutcome,
+	readTreeOf,
+} from "../Repo/RepoStore.ts"
 import type {
 	CommitOutcome,
 	CommitRecord,
 	RefRecord,
+	RepoR2Port,
 	RepoStore,
 	TreeEntry,
 } from "../Repo/RepoStore.ts"
-import { readRequestBodyBounded } from "./BoundedBody.ts"
+import { parseContentLength, readRequestBodyBounded } from "./BoundedBody.ts"
 
 const SHA256_RE = /^[0-9a-f]{64}$/u
 const SHA256_PATH_RE = /^\/repo\/blobs\/([0-9a-f]{64})$/u
 const UPLOADED_BLOB_PREFIX = "storage-uploaded-blob:"
 const MAX_TRACKED_UPLOADED_BLOBS = 16_384
 
-/** Maximum bytes accepted on `PUT /dep-cache/session`. */
-export const MAX_DEP_CACHE_UPLOAD_BYTES = 32 * 1024 * 1024
+/** Maximum bytes accepted on `PUT /dep-cache/session`. The archive is stored in parts as it arrives. */
+export const MAX_DEP_CACHE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 /** Maximum bytes accepted on `PUT /repo/blobs/:sha256`. */
-export const MAX_REPO_BLOB_UPLOAD_BYTES = 16 * 1024 * 1024
+export const MAX_REPO_BLOB_UPLOAD_BYTES = MAX_BLOB_BYTES
+/** Maximum bytes of a blob upload that declares no length, which is held in memory to be stored. */
+export const MAX_UNDECLARED_BLOB_UPLOAD_BYTES = 16 * 1024 * 1024
 /** Maximum bytes accepted on `POST /repo/blobs/check`. */
 export const MAX_BLOBS_CHECK_BODY_BYTES = 1 * 1024 * 1024
 /** Maximum SHA-256 digests accepted in a single `POST /repo/blobs/check` payload. */
@@ -99,10 +108,23 @@ interface WorkspaceStorageProxyLimits {
 export interface WorkspaceStorageRepoPort {
 	readonly getRef: (refName: string) => Promise<RefRecord | null>
 	readonly getCommit: (commitId: string) => Promise<CommitRecord | null>
-	readonly getTree: (treeId: string) => Promise<ReadonlyArray<TreeEntry> | null>
+	/** The entries of a tree as one JSON array. */
+	readonly readTree: (treeId: string) => Stream.Stream<Uint8Array>
 	readonly entriesOfRef: (refName: string) => Promise<ReadonlyArray<TreeEntry>>
 	readonly hasBlobs: (shas: ReadonlyArray<string>) => Promise<ReadonlyArray<string>>
-	readonly getBlob: (sha256: string) => Promise<Uint8Array | null>
+	/** A blob of the tree at the ref's head, or null when that tree does not hold it. */
+	readonly openBlob: (
+		refName: string,
+		sha256: string,
+	) => Promise<{
+		readonly size: number
+		readonly body: Uint8Array | ReadableStream<Uint8Array>
+	} | null>
+	readonly putBlobStream: (
+		sha256: string,
+		size: number,
+		body: ReadableStream<Uint8Array>,
+	) => Promise<{ readonly sha256: string; readonly size: number }>
 	readonly putBlob: (
 		bytes: Uint8Array,
 		expectedSha256?: string,
@@ -126,7 +148,12 @@ type WorkspaceStorageDepCacheBody = ReadableStream<Uint8Array> | Uint8Array
 /** R2 object port for dependency-cache reads and strictly session-scoped archive writes. */
 export interface WorkspaceStorageDepCachePort {
 	readonly get: (key: string) => Promise<WorkspaceStorageDepCacheBody | null>
-	readonly putSession: (key: string, bytes: Uint8Array) => Promise<void>
+	/** Stores a session's archive as it arrives. Answers its size, or null for one over `maxBytes`. */
+	readonly putSession: (
+		key: string,
+		body: ReadableStream<Uint8Array>,
+		maxBytes: number,
+	) => Promise<number | null>
 }
 
 interface WorkspaceUploadedBlobStore {
@@ -238,14 +265,22 @@ export const requireMachineToken = (
 export const sessionDepCacheKey = (tenantId: string, sessionId: string): string =>
 	`dep-cache/${tenantId}/sessions/${sessionId}.tar.gz`
 
-/** Adapt an in-process `RepoStore` to `WorkspaceStorageRepoPort`. */
-export const makeRepoStoragePortFromStore = (repo: RepoStore): WorkspaceStorageRepoPort => ({
+/** Adapt an in-process `RepoStore`, and a reader of the objects it stores, to `WorkspaceStorageRepoPort`. */
+export const makeRepoStoragePortFromStore = (
+	repo: RepoStore,
+	readObject: RepoR2Port["get"],
+): WorkspaceStorageRepoPort => ({
 	getRef: (refName) => Promise.resolve(repo.getRef(refName)),
 	getCommit: (commitId) => Promise.resolve(repo.getCommit(commitId)),
-	getTree: (treeId) => Promise.resolve(repo.getTree(treeId)),
+	readTree: (treeId) => readTreeOf(repo, treeId),
 	entriesOfRef: (refName) => Promise.resolve(repo.entriesOfRef(refName)),
 	hasBlobs: (shas) => Promise.resolve(repo.hasBlobs(shas)),
-	getBlob: async (sha256) => (await repo.getBlob(sha256))?.bytes ?? null,
+	openBlob: async (refName, sha256) => {
+		const blob = await repo.getRefBlob(refName, sha256)
+		const body = blob === null ? null : (blob.bytes ?? (await readObject(blob.key)))
+		return blob === null || body === null ? null : { size: blob.size, body }
+	},
+	putBlobStream: (sha256, size, body) => repo.putBlobStream(sha256, size, body),
 	putBlob: (bytes, expectedSha256) => repo.putBlob(bytes, expectedSha256),
 	createTree: (entries) => repo.createTree(entries),
 	commitRef: (input) => commitOutcome(repo.commitRef(input)),
@@ -327,15 +362,24 @@ export const makeWorkspaceStorageProxy = (options: {
 				return depCacheResponse(body)
 			}
 			if (request.method === "PUT") {
-				const body = await readRequestBodyBounded(request, limits.maxDepCacheUploadBytes)
-				if (!body.ok) {
-					return jsonResponse(
-						{ error: `session dependency archive exceeds ${body.limitBytes}-byte limit` },
+				const tooLarge = (): Response =>
+					jsonResponse(
+						{
+							error: `session dependency archive exceeds ${limits.maxDepCacheUploadBytes}-byte limit`,
+						},
 						413,
 					)
+				const declared = parseContentLength(request.headers)
+				if (declared !== null && declared > limits.maxDepCacheUploadBytes) {
+					await request.body?.cancel().catch(() => undefined)
+					return tooLarge()
 				}
-				await options.depCache.putSession(sessionKey, body.bytes)
-				return jsonResponse({ ok: true, bytes: body.bytes.byteLength }, 200)
+				const stored = await options.depCache.putSession(
+					sessionKey,
+					request.body ?? new Blob([]).stream(),
+					limits.maxDepCacheUploadBytes,
+				)
+				return stored === null ? tooLarge() : jsonResponse({ ok: true, bytes: stored }, 200)
 			}
 			return jsonResponse({ error: "method not allowed" }, 405)
 		}
@@ -386,12 +430,18 @@ export const makeWorkspaceStorageProxy = (options: {
 			if (commit === null) {
 				return jsonResponse({ error: `commit ${currentRef.commitId} not found` }, 404)
 			}
-			const entries = (await repo.getTree(commit.treeId)) ?? []
-			return jsonResponse({
+			const head = JSON.stringify({
 				ref: scope.refName,
 				commit_id: commit.commitId,
 				tree_id: commit.treeId,
-				entries,
+			})
+			const manifest = Stream.make(utf8Encoder.encode(`${head.slice(0, -1)},"entries":`)).pipe(
+				Stream.concat(repo.readTree(commit.treeId)),
+				Stream.concat(Stream.make(utf8Encoder.encode("}"))),
+			)
+			return new Response(Stream.toReadableStream()(manifest), {
+				status: 200,
+				headers: { "content-type": "application/json", "cache-control": "no-store" },
 			})
 		}
 
@@ -440,16 +490,11 @@ export const makeWorkspaceStorageProxy = (options: {
 		if (blobMatch !== null) {
 			const sha256 = blobMatch[1] ?? ""
 			if (request.method === "GET") {
-				// Bound blob reads strictly to files reachable on this session's own ref.
-				const refEntries = await repo.entriesOfRef(scope.refName)
-				if (!refEntries.some((entry) => entry.sha256 === sha256)) {
+				const blob = await repo.openBlob(scope.refName, sha256)
+				if (blob === null) {
 					return jsonResponse({ error: "blob not found" }, 404)
 				}
-				const bytes = await repo.getBlob(sha256)
-				if (bytes === null) {
-					return jsonResponse({ error: "blob not found" }, 404)
-				}
-				return new Response(copyBytes(bytes), {
+				return new Response(ArrayBuffer.isView(blob.body) ? copyBytes(blob.body) : blob.body, {
 					status: 200,
 					headers: {
 						"content-type": "application/octet-stream",
@@ -459,18 +504,36 @@ export const makeWorkspaceStorageProxy = (options: {
 				})
 			}
 			if (request.method === "PUT") {
-				const body = await readRequestBodyBounded(request, limits.maxBlobUploadBytes)
-				if (!body.ok) {
-					return jsonResponse({ error: `blob upload exceeds ${body.limitBytes}-byte limit` }, 413)
+				const declared = parseContentLength(request.headers)
+				if (declared !== null && declared > limits.maxBlobUploadBytes) {
+					await request.body?.cancel().catch(() => undefined)
+					return jsonResponse(
+						{ error: `blob upload exceeds ${limits.maxBlobUploadBytes}-byte limit` },
+						413,
+					)
 				}
 				try {
 					const alreadyUploaded = uploadedBlobs.get(scopeKey, sha256) !== undefined
-					const stored = await repo.putBlob(body.bytes, sha256)
-					uploadedBlobs.put(scopeKey, stored.sha256, body.bytes.byteLength)
-					return jsonResponse(
-						{ sha256: stored.sha256, size: body.bytes.byteLength },
-						alreadyUploaded ? 409 : 201,
-					)
+					let size: number
+					// A blob too large to cache beside the tree goes to storage as it arrives.
+					if (declared !== null && declared > MAX_CACHED_BLOB_BYTES && request.body !== null) {
+						size = (await repo.putBlobStream(sha256, declared, request.body)).size
+					} else {
+						const body = await readRequestBodyBounded(
+							request,
+							Math.min(limits.maxBlobUploadBytes, MAX_UNDECLARED_BLOB_UPLOAD_BYTES),
+						)
+						if (!body.ok) {
+							return jsonResponse(
+								{ error: `blob upload exceeds ${body.limitBytes}-byte limit` },
+								413,
+							)
+						}
+						await repo.putBlob(body.bytes, sha256)
+						size = body.bytes.byteLength
+					}
+					uploadedBlobs.put(scopeKey, sha256, size)
+					return jsonResponse({ sha256, size }, alreadyUploaded ? 409 : 201)
 				} catch (error) {
 					return jsonResponse(
 						{ error: error instanceof Error ? error.message : String(error) },

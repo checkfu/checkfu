@@ -4,19 +4,22 @@ import { OUTBOX_FLUSH_JOB_ID, makeRepoLineageController } from "../src/Repo/Repo
 import {
 	MAX_CACHED_BLOB_BYTES,
 	MAX_R2_CONCURRENCY,
-	MAX_TREE_ENTRIES_BYTES,
+	MAX_TREE_PATH_LENGTH,
+	MAX_TREE_ROOT_BYTES,
 	RepoCommitMissingBlobs,
 	RepoParentConflict,
 	RepoTreeTooLarge,
 	environmentSeedDepCacheKey,
 	lineageBlobKey,
 	makeRepoStore,
+	putStreamBuffered,
 	sessionDepCacheKey,
 	sha256BytesHex,
 } from "../src/Repo/RepoStore.ts"
 import type { RepoR2Port } from "../src/Repo/RepoStore.ts"
+import { makeMemoryR2 as memoryR2Port } from "../src/Repo/RepoClientMemory.ts"
 import { REPO_MIGRATIONS } from "../src/Repo/RepoMigrations.ts"
-import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
+import { applyMigrations, assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
 import { rowNumber, sqlOne } from "../src/Sqlite/SqlStorage.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
@@ -37,15 +40,17 @@ const makeMemoryR2 = () => {
 		}
 	}
 
+	const put: RepoR2Port["put"] = (key, bytes) =>
+		track(async () => {
+			if (failNextPuts > 0) {
+				failNextPuts -= 1
+				throw new Error("R2 transient error")
+			}
+			objects.set(key, Uint8Array.from(bytes))
+		})
 	const port: RepoR2Port = {
-		put: (key, bytes) =>
-			track(async () => {
-				if (failNextPuts > 0) {
-					failNextPuts -= 1
-					throw new Error("R2 transient error")
-				}
-				objects.set(key, Uint8Array.from(bytes))
-			}),
+		put,
+		putStream: putStreamBuffered(put),
 		get: (key) => track(async () => objects.get(key) ?? null),
 		deleteMany: (keys) =>
 			track(async () => {
@@ -362,12 +367,14 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		}
 	})
 
-	it("refuses a tree too large for one SQLite row with an error naming the limit and entry count", async () => {
+	it("stores a tree larger than one row in chunks, shares the chunks a change leaves alone, and refuses a root over its limit", async () => {
 		const { sql, close } = makeTestDoSql()
 		try {
-			const store = makeRepoStore(sql, makeMemoryR2().port)
+			const r2 = makeMemoryR2().port
+			const store = makeRepoStore(sql, r2)
 			store.ensureLineage("t_acme", "lin_wide")
 			const stored = await store.putBlob(new TextEncoder().encode("x"))
+			const other = await store.putBlob(new TextEncoder().encode("y"))
 			const entryCount = 20_000
 			const entries = Array.from({ length: entryCount }, (_, i) => ({
 				path: `packages/some-package/node_modules/dependency/lib/file-${String(i).padStart(8, "0")}.js`,
@@ -375,17 +382,149 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 				size: stored.size,
 				mode: 0o644,
 			}))
+			expect(new TextEncoder().encode(JSON.stringify(entries)).byteLength).toBeGreaterThan(
+				MAX_TREE_ROOT_BYTES,
+			)
+			const chunkRows = () =>
+				rowNumber(sqlOne(sql, "SELECT COUNT(*) AS n FROM tree_chunks") ?? { n: 0 }, "n")
 
-			const refused = await store.createTree(entries).catch((error: unknown) => error)
+			const treeId = await store.createTree(entries.toReversed())
+			expect(store.getTree(treeId)).toEqual(entries)
+			const chunks = chunkRows()
+			expect(chunks).toBeGreaterThan(20)
+
+			const changed = entries.map((entry, i) =>
+				i === 12_345 ? { ...entry, sha256: other.sha256 } : entry,
+			)
+			const changedId = await store.createTree(changed)
+			expect(chunkRows()).toBe(chunks + 1)
+			expect(JSON.parse([...(store.treeJson(changedId) ?? [])].join(""))).toEqual(changed)
+			expect(await store.createTree(changed)).toBe(changedId)
+			expect(chunkRows()).toBe(chunks + 1)
+
+			const committed = await store.commitRef({
+				refName: "refs/heads/main",
+				treeId: changedId,
+				author: "agent",
+				message: "wide",
+			})
+			const read = await store.readFileAtRef(
+				"refs/heads/main",
+				"packages/some-package/node_modules/dependency/lib/file-00012345.js",
+			)
+			expect(read?.entry.sha256).toBe(other.sha256)
+			expect(new TextDecoder().decode(read?.bytes)).toBe("y")
+			expect(committed.commit.treeId).toBe(changedId)
+			const gc = await store.collectGarbage()
+			expect(gc.deletedTrees).toBe(1)
+			expect(chunkRows()).toBe(chunks)
+			expect(store.getTree(changedId)).toEqual(changed)
+
+			const narrow = makeRepoStore(sql, r2, { maxTreeRootBytes: 1000 })
+			const refused = await narrow.createTree(entries).catch((error: unknown) => error)
 			expect(refused).toBeInstanceOf(RepoTreeTooLarge)
-			expect(refused).toMatchObject({ entryCount, limitBytes: MAX_TREE_ENTRIES_BYTES })
-			expect((refused as RepoTreeTooLarge).entriesBytes).toBeGreaterThan(MAX_TREE_ENTRIES_BYTES)
+			expect(refused).toMatchObject({ entryCount, limitBytes: 1000 })
+			expect((refused as RepoTreeTooLarge).rootBytes).toBeGreaterThan(1000)
 			expect((refused as Error).message).toContain(`${entryCount} entries`)
-			expect((refused as Error).message).toContain(`${MAX_TREE_ENTRIES_BYTES}-byte`)
+			expect((refused as Error).message).toContain("1000-byte limit")
+			expect(store.getTree(await narrow.createTree(entries.slice(0, 10)))).toHaveLength(10)
+		} finally {
+			close()
+		}
+	}, 60_000)
 
-			// A tree under the limit is unaffected.
-			const treeId = await store.createTree(entries.slice(0, 1000))
-			expect(store.getTree(treeId)).toHaveLength(1000)
+	it("orders paths by code point and refuses a path longer than a tree holds", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeRepoStore(sql, makeMemoryR2().port)
+			store.ensureLineage("t_acme", "lin_order")
+			const stored = await store.putBlob(new TextEncoder().encode("x"))
+			const entry = (path: string) => ({ path, sha256: stored.sha256, size: 1, mode: 0o644 })
+			const paths = ["\u{1F600}.txt", "\uFF5E.txt", "a.txt", "\u00E9.txt"]
+			const treeId = await store.createTree(paths.map(entry))
+			expect(store.getTree(treeId)?.map((item) => item.path)).toEqual([
+				"a.txt",
+				"\u00E9.txt",
+				"\uFF5E.txt",
+				"\u{1F600}.txt",
+			])
+			await expect(store.createTree([entry("a".repeat(MAX_TREE_PATH_LENGTH))])).resolves.toMatch(
+				/^[0-9a-f]{64}$/u,
+			)
+			await expect(store.createTree([entry("a".repeat(MAX_TREE_PATH_LENGTH + 1))])).rejects.toThrow(
+				"Invalid repository path",
+			)
+		} finally {
+			close()
+		}
+	})
+
+	it("keeps the trees a lineage stored before trees were chunked", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			applyMigrations(sql, REPO_MIGRATIONS.slice(0, 1), 1)
+			const bytes = new TextEncoder().encode("legacy")
+			const sha = await sha256BytesHex(bytes)
+			const entries = [
+				{ path: "a.txt", sha256: sha, size: bytes.byteLength, mode: 0o644 },
+				{ path: "b/c.txt", sha256: sha, size: bytes.byteLength, mode: 0o644 },
+			]
+			const [treeId, emptyId, commitId] = ["1".repeat(64), "2".repeat(64), "3".repeat(64)]
+			sql.exec(
+				"INSERT INTO lineage_meta (id, tenant_id, lineage_id, created_at) VALUES (1, 't_acme', 'lin_legacy', 1)",
+			)
+			sql.exec(
+				"INSERT INTO blobs_index (sha256, size, r2_synced, created_at) VALUES (?, ?, 0, 1)",
+				sha,
+				bytes.byteLength,
+			)
+			sql.exec(
+				"INSERT INTO blobs_cache (sha256, bytes, size, last_accessed_at) VALUES (?, ?, ?, 1)",
+				sha,
+				bytes,
+				bytes.byteLength,
+			)
+			for (const [id, tree] of [
+				[treeId, entries],
+				[emptyId, []],
+			] as const) {
+				sql.exec(
+					"INSERT INTO trees (tree_id, entries_json, file_count, total_bytes, created_at) VALUES (?, ?, ?, ?, 1)",
+					id,
+					JSON.stringify(tree),
+					tree.length,
+					tree.length * bytes.byteLength,
+				)
+			}
+			sql.exec(
+				"INSERT INTO commits (commit_id, parent_id, tree_id, author, message, metadata_json, created_at) VALUES (?, NULL, ?, 'a', 'm', '{}', 1)",
+				commitId,
+				treeId,
+			)
+			sql.exec(
+				"INSERT INTO refs (ref_name, commit_id, lease_holder, lease_epoch, lease_expires_at, updated_at) VALUES ('refs/heads/main', ?, NULL, 0, NULL, 1)",
+				commitId,
+			)
+
+			const store = makeRepoStore(sql, makeMemoryR2().port)
+			expect(store.migrationReport.applied).toEqual([2])
+			expect(store.entriesOfRef("refs/heads/main")).toEqual(entries)
+			expect(store.getTree(emptyId)).toEqual([])
+			const read = await store.readFileAtRef("refs/heads/main", "b/c.txt")
+			expect(new TextDecoder().decode(read?.bytes)).toBe("legacy")
+			const next = await store.applyFileChanges({
+				refName: "refs/heads/main",
+				author: "agent",
+				message: "after",
+				writes: [{ path: "a.txt", bytes: new TextEncoder().encode("new") }],
+			})
+			expect(next.commit.parentId).toBe(commitId)
+			expect(store.entriesOfRef("refs/heads/main").map((entry) => entry.path)).toEqual([
+				"a.txt",
+				"b/c.txt",
+			])
+			expect((await store.collectGarbage()).deletedTrees).toBe(1)
+			expect(store.getTree(treeId)).toEqual(entries)
 		} finally {
 			close()
 		}
@@ -403,10 +542,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			releaseDelete = resolve
 		})
 		const r2Port: RepoR2Port = {
-			put: async (key, bytes) => {
-				objects.set(key, Uint8Array.from(bytes))
-			},
-			get: async (key) => objects.get(key) ?? null,
+			...memoryR2Port(objects),
 			deleteMany: async (keys) => {
 				deleteStarted()
 				await releaseDeletePromise
@@ -466,6 +602,80 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			const file = await store.readFileAtRef("refs/heads/sibling", "live.txt")
 			expect(file).not.toBeNull()
 			expect(new TextDecoder().decode(file!.bytes)).toBe("revived-during-gc")
+		} finally {
+			close()
+		}
+	})
+
+	it("streams a large blob to R2 only when it is the bytes named, and hands a ref only its own blobs", async () => {
+		const { sql, close } = makeTestDoSql()
+		const r2 = makeMemoryR2()
+		try {
+			const store = makeRepoStore(sql, r2.port)
+			store.ensureLineage("t_acme", "lin_stream")
+			const streamOf = (bytes: Uint8Array) => new Blob([Uint8Array.from(bytes)]).stream()
+			const large = new Uint8Array(MAX_CACHED_BLOB_BYTES + 1).fill(3)
+			const sha = await sha256BytesHex(large)
+			const key = lineageBlobKey("t_acme", "lin_stream", sha)
+
+			await expect(
+				store.putBlobStream(sha, large.byteLength, streamOf(large.slice().fill(4))),
+			).rejects.toThrow(/mismatch/u)
+			await expect(
+				store.putBlobStream(sha, large.byteLength, streamOf(large.subarray(1))),
+			).rejects.toThrow(/declared/u)
+			expect(r2.objects.has(key)).toBe(false)
+			expect(store.hasBlobs([sha])).toEqual([sha])
+
+			expect(await store.putBlobStream(sha, large.byteLength, streamOf(large))).toMatchObject({
+				size: large.byteLength,
+				deduplicated: false,
+			})
+			expect(r2.objects.get(key)?.byteLength).toBe(large.byteLength)
+			expect(store.sqliteCacheBytes()).toBe(0)
+			// A blob already stored is still checked against the bytes sent under its name.
+			await expect(
+				store.putBlobStream(sha, large.byteLength, streamOf(large.slice().fill(4))),
+			).rejects.toThrow(/mismatch/u)
+			expect(r2.objects.get(key)).toEqual(large)
+			expect(await store.putBlobStream(sha, large.byteLength, streamOf(large))).toMatchObject({
+				deduplicated: true,
+			})
+
+			// A small blob given as a stream is cached and queued like one given whole.
+			const small = new TextEncoder().encode("small")
+			const smallSha = await sha256BytesHex(small)
+			expect(await store.putBlobStream(smallSha, small.byteLength, streamOf(small))).toMatchObject({
+				queuedOutbox: true,
+			})
+
+			// Neither blob is on a ref yet, so neither ref is handed it.
+			expect(await store.getRefBlob("refs/heads/main", sha)).toBeNull()
+			const treeId = await store.createTree([
+				{ path: "large.bin", sha256: sha, size: large.byteLength, mode: 0o644 },
+				{ path: "small.txt", sha256: smallSha, size: small.byteLength, mode: 0o644 },
+			])
+			await store.commitRef({ refName: "refs/heads/main", treeId, author: "a", message: "m" })
+			expect(await store.getRefBlob("refs/heads/main", sha)).toEqual({
+				size: large.byteLength,
+				bytes: null,
+				key,
+			})
+			expect(await store.getRefBlob("refs/heads/main", smallSha)).toEqual({
+				size: small.byteLength,
+				bytes: small,
+			})
+			expect(await store.getRefBlob("refs/heads/other", sha)).toBeNull()
+
+			// A ref that moves off a blob stops handing it out.
+			const emptied = await store.createTree([])
+			await store.commitRef({
+				refName: "refs/heads/main",
+				treeId: emptied,
+				author: "a",
+				message: "m",
+			})
+			expect(await store.getRefBlob("refs/heads/main", sha)).toBeNull()
 		} finally {
 			close()
 		}
@@ -716,10 +926,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 		const objects = new Map<string, Uint8Array>()
 		let failDelete = true
 		const r2Port: RepoR2Port = {
-			put: async (key, bytes) => {
-				objects.set(key, Uint8Array.from(bytes))
-			},
-			get: async (key) => objects.get(key) ?? null,
+			...memoryR2Port(objects),
 			deleteMany: async (keys) => {
 				await Promise.resolve()
 				if (failDelete) {

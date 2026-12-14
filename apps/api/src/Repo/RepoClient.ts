@@ -3,10 +3,11 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Stream from "effect/Stream"
 import { placedStub, placement } from "../Placement.ts"
 import { RepoLineageDO } from "./RepoLineage.do.ts"
 import type { RepoLineageShape } from "./RepoLineage.do.ts"
-import { commitOutcome } from "./RepoStore.ts"
+import { commitOutcome, readTreeOf } from "./RepoStore.ts"
 import type { RepoStore } from "./RepoStore.ts"
 import { RepoWorker } from "./RepoWorkerDef.ts"
 
@@ -43,10 +44,20 @@ const makeRepoClientLayer = <E, R>(
 				return {
 					init: (tenantId, id) => call((s) => s.init(tenantId, id)),
 					putBlob: (bytes, expectedSha256) => call((s) => s.putBlob(bytes, expectedSha256)),
+					putBlobStream: (sha256, size, body) => call((s) => s.putBlobStream(sha256, size, body)),
 					getBlob: (sha256) => call((s) => s.getBlob(sha256)),
+					getRefBlob: (refName, sha256) => call((s) => s.getRefBlob(refName, sha256)),
 					hasBlobs: (shas) => call((s) => s.hasBlobs(shas)),
 					createTree: (entries) => call((s) => s.createTree(entries)),
 					getTree: (treeId) => call((s) => s.getTree(treeId)),
+					readTree: (treeId) =>
+						Stream.unwrap(
+							Effect.sync(() =>
+								stubs(lineageId)
+									.readTree(treeId)
+									.pipe(Stream.provideService(RuntimeContext, runtime), Stream.orDie),
+							),
+						),
 					getCommit: (commitId) => call((s) => s.getCommit(commitId)),
 					getRef: (refName) => call((s) => s.getRef(refName)),
 					listRefs: () => call((s) => s.listRefs()),
@@ -95,10 +106,14 @@ export const makeRepoClientFromStores = (
 					return { tenantId: meta.tenantId, lineageId: meta.lineageId }
 				}),
 			putBlob: (bytes, expectedSha256) => Effect.promise(() => s().putBlob(bytes, expectedSha256)),
+			putBlobStream: (sha256, size, body) =>
+				Effect.promise(() => s().putBlobStream(sha256, size, body)),
 			getBlob: (sha256) => Effect.promise(async () => (await s().getBlob(sha256))?.bytes ?? null),
+			getRefBlob: (refName, sha256) => Effect.promise(() => s().getRefBlob(refName, sha256)),
 			hasBlobs: (shas) => Effect.sync(() => s().hasBlobs(shas)),
 			createTree: (entries) => Effect.promise(() => s().createTree(entries)),
 			getTree: (treeId) => Effect.sync(() => s().getTree(treeId)),
+			readTree: (treeId) => readTreeOf(s(), treeId),
 			getCommit: (commitId) => Effect.sync(() => s().getCommit(commitId)),
 			getRef: (refName) => Effect.sync(() => s().getRef(refName)),
 			listRefs: () => Effect.sync(() => s().listRefs()),

@@ -58,6 +58,7 @@ const decodeCheckpointCompressed = (metadataJson: string): boolean => {
 // blob cache never evicts what is the only copy.
 const makeLocalOnlyR2 = (): RepoR2Port => ({
 	put: () => Promise.reject(new Error("No durable blob store is configured")),
+	putStream: () => Promise.reject(new Error("No durable blob store is configured")),
 	get: async () => null,
 	deleteMany: async () => undefined,
 })

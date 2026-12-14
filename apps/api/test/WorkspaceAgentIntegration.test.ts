@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { once } from "node:events"
 import { createServer, request as httpRequest } from "node:http"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -7,7 +8,8 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
-import { makeRepoStore } from "../src/Repo/RepoStore.ts"
+import { makeMemoryR2 } from "../src/Repo/RepoClientMemory.ts"
+import { MAX_CACHED_BLOB_BYTES, makeRepoStore } from "../src/Repo/RepoStore.ts"
 import { makeSessionStore } from "../src/Session/SessionStore.ts"
 import {
 	commitWorkspaceBeforeStep,
@@ -28,6 +30,7 @@ import {
 	sessionDepCacheKey,
 } from "../src/Workspace/WorkspaceStorageProxy.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
+import { memoryArchives } from "./helpers/MemoryArchives.ts"
 
 const makeUnixSocketTransport = (socketPath: string): WorkspaceAgentTransport => ({
 	request: ({ method, path, body }) =>
@@ -79,17 +82,8 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 		const r2Blobs = new Map<string, Uint8Array>()
 		const depCacheObjects = new Map<string, Uint8Array>()
 
-		const repo = makeRepoStore(repoSql.sql, {
-			put: async (key, bytes) => {
-				r2Blobs.set(key, new Uint8Array(bytes))
-			},
-			get: async (key) => r2Blobs.get(key) ?? null,
-			deleteMany: async (keys) => {
-				for (const key of keys) {
-					r2Blobs.delete(key)
-				}
-			},
-		})
+		const r2 = makeMemoryR2(r2Blobs)
+		const repo = makeRepoStore(repoSql.sql, r2)
 		repo.ensureLineage("ten_e2e", "lin_e2e")
 		const initial = await repo.applyFileChanges({
 			refName: "refs/heads/main",
@@ -123,12 +117,10 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				refName: "refs/heads/main",
 				seedKey,
 			}),
-			resolveRepo: () => makeRepoStoragePortFromStore(repo),
+			resolveRepo: () => makeRepoStoragePortFromStore(repo, r2.get),
 			depCache: {
 				get: async (key) => depCacheObjects.get(key) ?? null,
-				putSession: async (key, bytes) => {
-					depCacheObjects.set(key, new Uint8Array(bytes))
-				},
+				putSession: memoryArchives(depCacheObjects),
 			},
 		})
 		const httpServer = createServer((req, res) => {
@@ -220,6 +212,12 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			writeFileSync(join(workspaceDir, "src/new.ts"), "export const added = true\n")
 			mkdirSync(join(workspaceDir, "node_modules/fake-pkg"), { recursive: true })
 			writeFileSync(join(workspaceDir, "node_modules/fake-pkg/index.js"), "module.exports = 42\n")
+			// A file larger than one buffered upload, and dependencies larger than one stored part.
+			const largeFile = randomBytes(17 * 1024 * 1024)
+			const largeDependency = randomBytes(33 * 1024 * 1024)
+			mkdirSync(join(workspaceDir, "data"))
+			writeFileSync(join(workspaceDir, "data/model.bin"), largeFile)
+			writeFileSync(join(workspaceDir, "node_modules/fake-pkg/native.node"), largeDependency)
 
 			// 3. Enforce Commit-Before-Step ordering
 			const eventsOrder: Array<string> = []
@@ -247,9 +245,13 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			const repoEntries = repo.entriesOfRef("refs/heads/main")
 			expect(repoEntries.map((entry) => entry.path).toSorted()).toEqual([
 				"README.txt",
+				"data/model.bin",
 				"src/app.ts",
 				"src/new.ts",
 			])
+			expect(repoEntries.find((entry) => entry.path === "data/model.bin")?.size).toBe(
+				largeFile.byteLength,
+			)
 
 			// 4. Shared seed write via storage proxy is strictly refused (403); per-session save succeeds
 			const seedPut = await fetch(`${baseUrl}/dep-cache/seed`, {
@@ -261,7 +263,9 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 
 			const savedDep = await agent.saveDepCache()
 			expect(savedDep.saved).toBe(true)
-			expect(depCacheObjects.has(sessionDepCacheKey("ten_e2e", "sess_e2e"))).toBe(true)
+			expect(
+				depCacheObjects.get(sessionDepCacheKey("ten_e2e", "sess_e2e"))?.byteLength,
+			).toBeGreaterThan(largeDependency.byteLength)
 
 			// 5. Wipe workspace completely (simulate cold container restart) and restore both repo + dep cache
 			rmSync(workspaceDir, { recursive: true, force: true })
@@ -275,6 +279,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			expect(readFileSync(join(workspaceDir, "src/new.ts"), "utf8")).toBe(
 				"export const added = true\n",
 			)
+			expect(readFileSync(join(workspaceDir, "data/model.bin")).equals(largeFile)).toBe(true)
 
 			const restoredDep = await agent.restoreDepCache()
 			expect(restoredDep.restored).toBe(true)
@@ -282,6 +287,11 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			expect(readFileSync(join(workspaceDir, "node_modules/fake-pkg/index.js"), "utf8")).toBe(
 				"module.exports = 42\n",
 			)
+			expect(
+				readFileSync(join(workspaceDir, "node_modules/fake-pkg/native.node")).equals(
+					largeDependency,
+				),
+			).toBe(true)
 		} finally {
 			agentProc?.kill("SIGTERM")
 			await new Promise<void>((resolve) => {
@@ -322,12 +332,8 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 		const enc = (s: string) => new TextEncoder().encode(s)
 		const repoSql = makeTestDoSql()
 		try {
-			const r2 = new Map<string, Uint8Array>()
-			const repo = makeRepoStore(repoSql.sql, {
-				put: async (k, v) => void r2.set(k, new Uint8Array(v)),
-				get: async (k) => r2.get(k) ?? null,
-				deleteMany: async (ks) => ks.forEach((k) => void r2.delete(k)),
-			})
+			const r2 = makeMemoryR2(new Map<string, Uint8Array>())
+			const repo = makeRepoStore(repoSql.sql, r2)
 			repo.ensureLineage("t1", "lin1")
 			const bytesA = enc("own-file")
 			const bytesB = enc("sibling-secret")
@@ -368,7 +374,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 						refName: "refs/heads/main",
 						seedKey: "dep-cache/t1/seeds/e1/seed.tar.gz",
 					}),
-					resolveRepo: () => makeRepoStoragePortFromStore(repo),
+					resolveRepo: () => makeRepoStoragePortFromStore(repo, r2.get),
 					uploadedBlobs: makeKvUploadedBlobStore(kv),
 					...(limits === undefined ? {} : { limits }),
 					depCache: {
@@ -383,7 +389,7 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 										},
 									})
 						},
-						putSession: async (k, b) => void dep.set(k, new Uint8Array(b)),
+						putSession: memoryArchives(dep, 16),
 					},
 				})
 			const proxy = makeProxy()
@@ -433,6 +439,41 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				).status,
 			).toBe(201)
 			expect([...kvMap.keys()].some((k) => k.endsWith(shaNew))).toBe(false)
+
+			// A blob too large to cache arrives as a stream, is refused unless it is the bytes its name
+			// and length say, and is read back from storage once a commit holds it.
+			const large = new Uint8Array(MAX_CACHED_BLOB_BYTES + 1).fill(7)
+			const shaLarge = sha(large)
+			const putLarge = (body: Uint8Array, length = body.byteLength) =>
+				req(`/repo/blobs/${shaLarge}`, {
+					method: "PUT",
+					headers: { "content-length": String(length) },
+					body: Uint8Array.from(body),
+				})
+			expect((await putLarge(large.slice().fill(8))).status).toBe(400)
+			expect((await putLarge(large.subarray(1), large.byteLength)).status).toBe(400)
+			expect(repo.hasBlobs([shaLarge])).toEqual([shaLarge])
+			expect((await putLarge(large)).status).toBe(201)
+			expect((await req(`/repo/blobs/${shaLarge}`)).status).toBe(404)
+			expect(
+				(
+					await req("/repo/commits", {
+						method: "POST",
+						body: JSON.stringify({
+							entries: [
+								{ path: "n.txt", sha256: shaNew, size: bytesNew.byteLength },
+								{ path: "large.bin", sha256: shaLarge, size: large.byteLength },
+							],
+						}),
+					})
+				).status,
+			).toBe(201)
+			const readLarge = await req(`/repo/blobs/${shaLarge}`)
+			expect(readLarge.status).toBe(200)
+			expect(sha(new Uint8Array(await readLarge.arrayBuffer()))).toBe(shaLarge)
+			expect(repoSql.sql.exec("SELECT sha256 FROM blobs_cache WHERE sha256 = ?", shaLarge)).toEqual(
+				[],
+			)
 
 			// A commit on another parent than the ref's head is a conflict that names the head; any
 			// other refusal is not, whatever its wording.
@@ -520,8 +561,8 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			expect(resolveWorkspaceStorageScope({ get: () => undefined }, "s1")).toBeNull()
 			const unconfigured = makeWorkspaceStorageProxy({
 				resolveScope: () => resolveWorkspaceStorageScope({ get: () => undefined }, "s1"),
-				resolveRepo: () => makeRepoStoragePortFromStore(repo),
-				depCache: { get: async () => null, putSession: async () => undefined },
+				resolveRepo: () => makeRepoStoragePortFromStore(repo, r2.get),
+				depCache: { get: async () => null, putSession: async () => 0 },
 			})
 			expect(
 				(await unconfigured(new Request("http://checkfu-storage.internal/dep-cache/session")))

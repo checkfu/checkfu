@@ -43,11 +43,9 @@ const (
 	MaxConcurrency = 6
 
 	// MaxBlobBytes is the largest blob the storage proxy accepts; a larger file cannot be committed.
-	MaxBlobBytes = 16 << 20
+	MaxBlobBytes = 512 << 20
 	// MaxCommitBytes is the largest commit body the storage proxy accepts.
 	MaxCommitBytes = 4 << 20
-	// MaxTreeBytes is the largest serialized tree RepoLineageDO stores in one row.
-	MaxTreeBytes = 2_000_000 - 1024
 
 	stateSchemaVersion = 2
 	streamBufSize      = 32 * 1024
@@ -203,9 +201,12 @@ func NewHTTPClient() *http.Client {
 	transport.MaxIdleConns = MaxConcurrency * 2
 	transport.MaxIdleConnsPerHost = MaxConcurrency
 	transport.MaxConnsPerHost = MaxConcurrency
+	// A blob of MaxBlobBytes moves in one request, so the whole exchange gets the time that takes;
+	// a host that stops answering is caught by the header wait, which starts once the body is sent.
+	transport.ResponseHeaderTimeout = 2 * time.Minute
 	return &http.Client{
 		Transport: transport,
-		Timeout:   2 * time.Minute,
+		Timeout:   15 * time.Minute,
 	}
 }
 
@@ -688,9 +689,6 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 	}
 	if len(payload) > s.maxCommitBytes {
 		return nil, fmt.Errorf("%w: %d entries make a %d-byte commit, over the %d-byte limit", ErrTooLarge, len(treeEntries), len(payload), s.maxCommitBytes)
-	}
-	if tree, err := json.Marshal(treeEntries); err == nil && len(tree) > MaxTreeBytes {
-		return nil, fmt.Errorf("%w: %d entries make a %d-byte tree, over the %d-byte limit", ErrTooLarge, len(treeEntries), len(tree), MaxTreeBytes)
 	}
 
 	// Deduplicate changed files by content SHA-256 so identical files upload once.

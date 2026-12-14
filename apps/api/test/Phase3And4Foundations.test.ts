@@ -10,6 +10,7 @@ import {
 	makeVersionedMemoryStore,
 	resolveZeroCopyOutputs,
 } from "../src/Memory/VersionedMemoryStore.ts"
+import { makeMemoryR2 } from "../src/Repo/RepoClientMemory.ts"
 import { makeRepoStore } from "../src/Repo/RepoStore.ts"
 import {
 	SESSION_TOKEN_PREFIX,
@@ -338,26 +339,12 @@ describe("Phase 3 & 4 foundations (Native MCP Proxy, Versioned Memory, Zero-Copy
 		const r2 = new Map<string, Uint8Array>()
 		let clock = 10_000
 		try {
-			const repo = makeRepoStore(
-				sql,
-				{
-					put: async (key, bytes) => {
-						r2.set(key, Uint8Array.from(bytes))
-					},
-					get: async (key) => r2.get(key) ?? null,
-					deleteMany: async (keys) => {
-						for (const key of keys) {
-							r2.delete(key)
-						}
-					},
+			const repo = makeRepoStore(sql, makeMemoryR2(r2), {
+				now: () => {
+					clock += 10
+					return clock
 				},
-				{
-					now: () => {
-						clock += 10
-						return clock
-					},
-				},
-			)
+			})
 			repo.ensureLineage("t_acme", "mem_1")
 			const memory = makeVersionedMemoryStore(repo)
 

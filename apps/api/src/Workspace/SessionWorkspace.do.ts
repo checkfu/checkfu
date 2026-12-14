@@ -71,6 +71,7 @@ import type { WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
 import { machineSetupOf, runSetup } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import { buildLayer, layerBuildKey, layerStoreOf, provisionFromLayer } from "./EnvironmentLayers.ts"
+import { storeInParts } from "./PartUpload.ts"
 import { AGENT_COMMIT, makeWorkspaceMachine } from "./WorkspaceMachine.ts"
 import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
@@ -227,6 +228,9 @@ export const writePersistedMountState = (
 export const clearPersistedMountState = (kv: WorkspaceKvStore): void => {
 	kv.delete(MOUNT_STATE)
 }
+
+// A dependency archive is stored in parts of this size, one held in memory at a time.
+const DEP_CACHE_PART_BYTES = 8 * 1024 * 1024
 
 /**
  * Binds the workspace's storage proxy to the session's own lineage and ref, once: asks where the
@@ -823,15 +827,30 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const repoStubs = placedStub(repoLineages, where)
 				const runObject = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Promise<A> =>
 					runPromise(effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie))
+				const readStoredObject = (key: string): Promise<ReadableStream<Uint8Array> | null> =>
+					runObject(
+						Effect.map(artifactBucket.get(key), (obj) =>
+							obj === null ? null : (obj.readable ?? Stream.toReadableStream(obj.body)),
+						),
+					)
 				const resolveStorageRepo = (lineageId: string): WorkspaceStorageRepoPort => {
 					const stub = repoStubs(lineageId)
 					return {
 						getRef: (refName) => runObject(stub.getRef(refName)),
 						getCommit: (commitId) => runObject(stub.getCommit(commitId)),
-						getTree: (treeId) => runObject(stub.getTree(treeId)),
+						readTree: (treeId) =>
+							stub
+								.readTree(treeId)
+								.pipe(Stream.provideService(RuntimeContext, runtime), Stream.orDie),
 						entriesOfRef: (refName) => runObject(stub.entriesOfRef(refName)),
 						hasBlobs: (shas) => runObject(stub.hasBlobs(shas)),
-						getBlob: (sha256) => runObject(stub.getBlob(sha256)),
+						openBlob: async (refName, sha256) => {
+							const blob = await runObject(stub.getRefBlob(refName, sha256))
+							const body = blob === null ? null : (blob.bytes ?? (await readStoredObject(blob.key)))
+							return blob === null || body === null ? null : { size: blob.size, body }
+						},
+						putBlobStream: (sha256, size, body) =>
+							runObject(stub.putBlobStream(sha256, size, body)),
 						putBlob: (bytes, expectedSha256) => runObject(stub.putBlob(bytes, expectedSha256)),
 						createTree: (entries) => runObject(stub.createTree(entries)),
 						commitRef: (input) => runObject(stub.commitRef(input)),
@@ -842,14 +861,23 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					resolveRepo: resolveStorageRepo,
 					uploadedBlobs: makeKvUploadedBlobStore(storage.kv),
 					depCache: {
-						get: (key) =>
-							runObject(
-								Effect.map(artifactBucket.get(key), (obj) =>
-									obj === null ? null : (obj.readable ?? Stream.toReadableStream(obj.body)),
-								),
-							),
-						putSession: (key, bytes) =>
-							runObject(artifactBucket.put(key, bytes).pipe(Effect.asVoid)),
+						get: readStoredObject,
+						putSession: (key, body, maxBytes) =>
+							storeInParts({
+								body,
+								partBytes: DEP_CACHE_PART_BYTES,
+								maxBytes,
+								put: (bytes) => runObject(artifactBucket.put(key, bytes).pipe(Effect.asVoid)),
+								begin: async () => {
+									const upload = await runObject(artifactBucket.createMultipartUpload(key))
+									return {
+										uploadPart: (partNumber, bytes) =>
+											runObject(upload.uploadPart(partNumber, bytes)),
+										complete: (parts) => runObject(upload.complete([...parts]).pipe(Effect.asVoid)),
+										abort: () => runObject(upload.abort()),
+									}
+								},
+							}),
 					},
 				})
 				// With saving through the workspace agent turned off, the workspace saves archives.

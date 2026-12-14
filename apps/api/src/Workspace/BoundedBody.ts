@@ -1,4 +1,5 @@
-const parseContentLength = (headers: Headers): number | null => {
+/** The length a request declares for its body, or null when it declares none it can be held to. */
+export const parseContentLength = (headers: Headers): number | null => {
 	const raw = headers.get("content-length")
 	if (raw === null) {
 		return null

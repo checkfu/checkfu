@@ -6,8 +6,9 @@ import { randomBytes, randomUUID } from "node:crypto"
 import { sandboxContainerImage } from "@checkfu/pi/container-image"
 import * as Effect from "effect/Effect"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { makeMemoryR2 } from "../../src/Repo/RepoClientMemory.ts"
 import { makeRepoStore } from "../../src/Repo/RepoStore.ts"
-import type { RepoStore } from "../../src/Repo/RepoStore.ts"
+import type { RepoR2Port, RepoStore } from "../../src/Repo/RepoStore.ts"
 import {
 	MACHINE_ENTRYPOINT_SCRIPT,
 	MACHINE_TOKEN_PATH,
@@ -68,7 +69,7 @@ const until = async (check: () => Promise<boolean>, what: string) => {
 
 // The machine's outbound HTTP reaches this server the way Cloudflare's interception reaches the
 // egress Worker: the request names the storage origin, and the egress holds the boot token.
-const startEgress = (token: string, repo: RepoStore) => {
+const startEgress = (token: string, repo: RepoStore, readObject: RepoR2Port["get"]) => {
 	const proxy = makeWorkspaceStorageProxy({
 		resolveScope: () => ({
 			tenantId: "ten_machine",
@@ -76,8 +77,8 @@ const startEgress = (token: string, repo: RepoStore) => {
 			lineageId: "lin_machine",
 			refName: "refs/heads/main",
 		}),
-		resolveRepo: () => makeRepoStoragePortFromStore(repo),
-		depCache: { get: () => Promise.resolve(null), putSession: () => Promise.resolve() },
+		resolveRepo: () => makeRepoStoragePortFromStore(repo, readObject),
+		depCache: { get: () => Promise.resolve(null), putSession: () => Promise.resolve(0) },
 	})
 	return createServer((req, res) => {
 		void (async () => {
@@ -119,19 +120,8 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 	const token = randomBytes(32).toString("hex")
 	const repoSql = makeTestDoSql()
 	const blobs = new Map<string, Uint8Array>()
-	const repo = makeRepoStore(repoSql.sql, {
-		put: (key, bytes) => {
-			blobs.set(key, new Uint8Array(bytes))
-			return Promise.resolve()
-		},
-		get: (key) => Promise.resolve(blobs.get(key) ?? null),
-		deleteMany: (keys) => {
-			for (const key of keys) {
-				blobs.delete(key)
-			}
-			return Promise.resolve()
-		},
-	})
+	const r2 = makeMemoryR2(blobs)
+	const repo = makeRepoStore(repoSql.sql, r2)
 	let egress: Server | undefined
 	let container = ""
 
@@ -173,7 +163,7 @@ describe("the sandbox machine runs its workspace agent behind a per-boot storage
 		})
 		const { context, dockerfile } = sandboxContainerImage()
 		const image = await Effect.runPromise(buildImage(context, dockerfile))
-		egress = startEgress(token, repo)
+		egress = startEgress(token, repo, r2.get)
 		egress.listen(0, "0.0.0.0")
 		await once(egress, "listening")
 		const address = egress.address()

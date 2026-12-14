@@ -1,23 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { MAX_CACHED_BLOB_BYTES, lineageBlobKey, makeRepoStore } from "../src/Repo/RepoStore.ts"
-import type { RepoR2Port } from "../src/Repo/RepoStore.ts"
+import { makeMemoryR2 } from "../src/Repo/RepoClientMemory.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 const makeSharedMemoryR2 = () => {
 	const objects = new Map<string, Uint8Array>()
-	const port: RepoR2Port = {
-		put: (key, bytes) => {
-			objects.set(key, Uint8Array.from(bytes))
-			return Promise.resolve()
-		},
-		get: (key) => Promise.resolve(objects.get(key) ?? null),
-		deleteMany: (keys) => {
-			for (const key of keys) {
-				objects.delete(key)
-			}
-			return Promise.resolve()
-		},
-	}
+	const port = makeMemoryR2(objects)
 	return { objects, port }
 }
 
