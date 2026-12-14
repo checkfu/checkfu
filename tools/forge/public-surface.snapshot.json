@@ -17077,6 +17077,7 @@
 					"SessionWorkspaceReadFileParams",
 					"SessionWorkspaceRestoreParams",
 					"SessionWorkspaceSearchParams",
+					"StreamedSessionEvent",
 					"StreamSessionEventsParams",
 					"TaggedErrorArgs",
 					"TaggedErrorConstructor",

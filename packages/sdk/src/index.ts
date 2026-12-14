@@ -63,6 +63,7 @@ export type {
 	LocalToolRunRecord,
 	LocalToolSessionClient,
 	RunWithLocalToolsResult,
+	StreamedSessionEvent,
 } from "./LocalTools.ts"
 export { resumeToolCalls } from "./ToolCallRecovery.ts"
 export type {
