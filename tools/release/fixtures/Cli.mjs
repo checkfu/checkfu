@@ -574,6 +574,11 @@ assert.equal(
 	).turn,
 	singleRun.turn,
 )
+assert.ok(
+	(await run(["sessions:runs", "list", "--session-id", forkedSession.id])).data.some(
+		({ id }) => id === singleRun.id,
+	),
+)
 await run(["sessions", "delete", "--session-id", forkedSession.id])
 await run(["sessions", "archive", ...sessionId])
 const events = (await run(["sessions:events", "list", ...sessionId, "--limit", "100"])).data
