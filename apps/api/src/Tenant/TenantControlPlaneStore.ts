@@ -153,10 +153,21 @@ export interface TenantSettleWorkspaceBudgetsInput {
 	readonly now_ms: number
 }
 
+/** A budget's spend reached its soft or hard limit in a window; it is told once per window and limit. */
+export interface TenantBudgetAlert {
+	readonly budget_id: string
+	readonly event_type: "budget.threshold_reached" | "budget.exceeded"
+	readonly period_key: string
+	readonly limit_units: number
+	readonly occurred_at: number
+}
+
 /** Result of atomically debiting matching active workspace budgets and evaluating runaway abort. */
 export interface TenantSettleWorkspaceBudgetsResult {
 	readonly recorded_budget_ids: ReadonlyArray<string>
 	readonly runaway: boolean
+	/** The alerts this request's debit raised, also when the debit was already recorded. */
+	readonly alerts: ReadonlyArray<TenantBudgetAlert>
 }
 
 /** Persisted workspace budget policy and current-period spend counter row. */
@@ -393,6 +404,17 @@ const decodeNamedApiKey = (row: SqlRow): TenantNamedApiKeyRecord => ({
 	workspace_id: rowString(row, "workspace_id"),
 	created_at: rowNumber(row, "created_at"),
 	archived_at: rowNumber(row, "archived_at"),
+})
+
+const decodeBudgetAlert = (row: SqlRow): TenantBudgetAlert => ({
+	budget_id: rowString(row, "budget_id"),
+	event_type:
+		rowString(row, "event_type") === "budget.exceeded"
+			? "budget.exceeded"
+			: "budget.threshold_reached",
+	period_key: rowString(row, "period_key"),
+	limit_units: rowNumber(row, "limit_units"),
+	occurred_at: rowNumber(row, "occurred_at"),
 })
 
 const decodeWorkspaceBudget = (row: SqlRow): TenantWorkspaceBudgetRecord => {
@@ -1291,6 +1313,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				id,
 			)
 			sql.exec("DELETE FROM budget_spend_dedup WHERE budget_id = ?", id)
+			sql.exec("DELETE FROM budget_alerts WHERE budget_id = ?", id)
 			return {
 				ok: true as const,
 				budget: { ...existing, status: "archived", updated_at: ts, archived_at: ts },
@@ -1380,7 +1403,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		input: TenantSettleWorkspaceBudgetsInput,
 	): TenantSettleWorkspaceBudgetsResult => {
 		if (!input.record_spend && !input.check_runaway) {
-			return { recorded_budget_ids: [], runaway: false }
+			return { recorded_budget_ids: [], runaway: false, alerts: [] }
 		}
 		const maxCount = clampPageLimit(input.max_count, 100, 200)
 		const ts = input.now_ms
@@ -1443,6 +1466,29 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 									ts,
 									budget.id,
 								)
+								if (resetPeriod) {
+									sql.exec(
+										"DELETE FROM budget_alerts WHERE budget_id = ? AND period_key != ?",
+										budget.id,
+										nextPeriodKey,
+									)
+								}
+								for (const [eventType, limit] of [
+									["budget.threshold_reached", budget.soft_limit],
+									["budget.exceeded", budget.hard_limit],
+								] as const) {
+									if (limit > 0 && nextSpent >= limit) {
+										sql.exec(
+											"INSERT INTO budget_alerts (budget_id, period_key, event_type, limit_units, request_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+											budget.id,
+											nextPeriodKey,
+											eventType,
+											limit,
+											input.request_id,
+											ts,
+										)
+									}
+								}
 								recordedIds.push(budget.id)
 								currentPeriodKey = nextPeriodKey
 								currentSpentUnits = nextSpent
@@ -1460,7 +1506,14 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					}
 				}
 			}
-			return { recorded_budget_ids: recordedIds, runaway }
+			const alerts = input.record_spend
+				? sqlAll(
+						sql,
+						"SELECT budget_id, event_type, period_key, limit_units, occurred_at FROM budget_alerts WHERE request_id = ? ORDER BY budget_id, event_type",
+						input.request_id,
+					).map(decodeBudgetAlert)
+				: []
+			return { recorded_budget_ids: recordedIds, runaway, alerts }
 		})
 	}
 

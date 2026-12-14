@@ -4,6 +4,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { Metrics } from "../Metrics.ts"
@@ -14,6 +15,7 @@ import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
+import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
 import { makeAutomationRunStore } from "./AutomationStore.ts"
 import type {
 	AutomationRunDetailsRecord,
@@ -544,11 +546,12 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 			const state = yield* Cloudflare.DurableObjectState
 			const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationRunDriver))
 			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+			const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 			const metrics = yield* Metrics
 			const telemetry = yield* readTurnTelemetryReporter
-			return { state, driver, tenants, metrics, telemetry }
+			return { state, driver, tenants, webhookEvents, metrics, telemetry }
 		}),
-		({ state, driver, tenants, metrics, telemetry }) =>
+		({ state, driver, tenants, webhookEvents, metrics, telemetry }) =>
 			Effect.gen(function* () {
 				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
 				const { storage } = state.raw
@@ -568,10 +571,17 @@ export const AutomationRunDOLive = AutomationRunDO.make(
 					...(tenants === undefined
 						? {}
 						: {
-								deliverUsage: (usage: RunModelUsage) =>
-									tenants
-										.forTenant(WorkspaceId.make(usage.workspace_id))
-										.recordUsageSettlement(usage),
+								deliverUsage: (usage: RunModelUsage) => {
+									const workspaceId = WorkspaceId.make(usage.workspace_id)
+									return tenants
+										.forTenant(workspaceId)
+										.recordUsageSettlement(usage)
+										.pipe(
+											Effect.flatMap((alerts) =>
+												publishBudgetAlerts(webhookEvents, workspaceId, alerts),
+											),
+										)
+								},
 							}),
 					onUsageStuck: () => {
 						void runWith(

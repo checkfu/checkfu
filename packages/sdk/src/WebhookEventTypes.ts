@@ -40,11 +40,6 @@ const PROJECT_WEBHOOK_EVENT_TYPES = [
 
 export const WEBHOOK_EVENT_TYPES = [
 	...PROJECT_WEBHOOK_EVENT_TYPES,
-	"workspace.created",
-	"workspace.archived",
-	"workspace.erased",
-	"api_key.created",
-	"api_key.archived",
 	"budget.threshold_reached",
 	"budget.exceeded",
 	"webhook.test",

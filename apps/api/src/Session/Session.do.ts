@@ -47,6 +47,7 @@ import {
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import type { TenantListingEntry } from "../Tenant/TenantStore.ts"
+import { publishBudgetAlerts } from "../Webhooks/BudgetAlerts.ts"
 import { AutomationClient } from "../Workflow/AutomationClient.ts"
 import type { AutomationClientService } from "../Workflow/AutomationClient.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -1005,7 +1006,7 @@ export const makeSessionObjectController = (
 	): Promise<void> => {
 		if (item.kind === "usage_settlement") {
 			const payload = decodeSessionUsageSettlementOutboxPayload(item.payloadJson)
-			await runEffect(
+			const alerts = await runEffect(
 				tenantClient
 					.forTenant(payload.workspaceId)
 					.recordUsageSettlement({
@@ -1021,6 +1022,9 @@ export const makeSessionObjectController = (
 						occurred_at_ms: payload.settledAt,
 					})
 					.pipe(Effect.provideService(TurnTelemetryCaller, "SessionDO:outbox")),
+			)
+			await runEffect(
+				publishBudgetAlerts(options.webhookEvents, WorkspaceId.make(payload.workspaceId), alerts),
 			)
 			return
 		}

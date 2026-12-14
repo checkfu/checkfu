@@ -72,6 +72,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	webhook_outcome_dedup: "webhook_outcome_dedup",
 	workspace_budgets: "workspace_budget",
 	budget_spend_dedup: "budget_spend_dedup",
+	budget_alerts: "budget_alert",
 	usage_ledger: "usage_ledger",
 	audit_records: "audit_record",
 	audit_chain_head: "audit_chain_head",

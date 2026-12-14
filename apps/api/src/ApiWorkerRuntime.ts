@@ -289,7 +289,9 @@ const AutomationClientRuntimeLive = AutomationClientLive.pipe(
 					AutomationPollDriverLive,
 				]),
 			),
-			AutomationRunDOLive.pipe(Layer.provide([AutomationRunDriverLive, TenantClientLive])),
+			AutomationRunDOLive.pipe(
+				Layer.provide([AutomationRunDriverLive, TenantClientLive, WebhookEventsRuntimeLive]),
+			),
 		).pipe(Layer.provide(PlacedObjectHost)),
 	),
 )

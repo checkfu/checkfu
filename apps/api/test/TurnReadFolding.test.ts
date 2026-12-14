@@ -263,6 +263,7 @@ const runDoFixture = async <E>(
 			onRecoverCall?: () => void
 			db?: ReturnType<typeof makeTestDoSql>
 			metrics?: MetricsService
+			webhooks?: boolean
 		}) => SessionObjectController
 		lastDb: () => ReturnType<typeof makeTestDoSql>
 		fileStore: FileStore["Service"]
@@ -352,6 +353,7 @@ const runDoFixture = async <E>(
 						onRecoverCall?: () => void
 						db?: ReturnType<typeof makeTestDoSql>
 						metrics?: MetricsService
+						webhooks?: boolean
 					}) => {
 						const db = opts.db ?? makeTestDoSql()
 						if (opts.db === undefined) {
@@ -365,6 +367,7 @@ const runDoFixture = async <E>(
 							tenants: counted.service,
 							repos: repoMem.service,
 							...(opts.metrics === undefined ? {} : { metrics: opts.metrics }),
+							...(opts.webhooks === true ? { webhookEvents } : {}),
 							...(opts.onTurn === undefined
 								? {}
 								: {
@@ -606,7 +609,7 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 		await runDoFixture(
 			() => clockMs,
 			() => true,
-			({ tenantMem, counted, makeCtrl, open }) =>
+			({ tenantMem, counted, deliveryStore, makeCtrl, open }) =>
 				Effect.gen(function* () {
 					const store = tenantMem.storeFor(wsId)
 					const specs = [
@@ -677,8 +680,23 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 						})
 					}
 					store.pauseWorkspaceBudget("bdg_paused", wsId, clockMs)
+					const webhookId = WebhookId.make("whk_budget_fold")
+					store.createWebhookEndpoint({
+						id: webhookId,
+						workspace_id: wsId,
+						url: "https://example.test/budgets",
+						description: "Budget alerts",
+						event_types: "budget.threshold_reached,budget.exceeded",
+						secret_salt: "salt_budget_fold",
+						now_ms: clockMs,
+					})
+					tenantMem.storeFor(DEFAULT_WORKSPACE_ID).registerWebhookDirectory(webhookId, wsId)
+					const alerted = () =>
+						Effect.map(deliveryStore.listDeliveries(webhookId, { limit: 20 }), ({ data }) =>
+							data.map((delivery) => delivery.event_type).toSorted(),
+						)
 
-					const c = makeCtrl({})
+					const c = makeCtrl({ webhooks: true })
 					yield* open(c, sid, wsId, "agnt_budget", "env_budget")
 					yield* c.applyAction({ type: "start_turn", runId: "run_1" })
 					yield* c.runnerBeginModelUsage({
@@ -718,6 +736,7 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 					expect(
 						["bdg_ws_block", "bdg_agent_tok", "bdg_other_agent", "bdg_paused"].map(spent),
 					).toEqual([200, 120, 0, 0])
+					expect(yield* alerted()).toEqual(["budget.exceeded", "budget.threshold_reached"])
 
 					const replay = yield* counted.service.forTenant(wsId).settleWorkspaceBudgets({
 						workspace_id: wsId,
@@ -731,8 +750,28 @@ describe("PR 7 turn-path TenantDO & SessionDO read folding", () => {
 						max_count: 100,
 						now_ms: clockMs,
 					})
-					expect(replay).toEqual({ recorded_budget_ids: [], runaway: true })
+					expect(replay).toEqual({
+						recorded_budget_ids: [],
+						runaway: true,
+						alerts: [
+							{
+								budget_id: "bdg_ws_block",
+								event_type: "budget.exceeded",
+								period_key: expect.any(String),
+								limit_units: 100,
+								occurred_at: clockMs,
+							},
+							{
+								budget_id: "bdg_ws_block",
+								event_type: "budget.threshold_reached",
+								period_key: expect.any(String),
+								limit_units: 50,
+								occurred_at: clockMs,
+							},
+						],
+					})
 					expect([spent("bdg_ws_block"), spent("bdg_agent_tok")]).toEqual([200, 120])
+					expect(yield* alerted()).toEqual(["budget.exceeded", "budget.threshold_reached"])
 				}),
 		)
 	})

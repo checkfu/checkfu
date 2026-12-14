@@ -13295,7 +13295,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "event_types", "url"],
 					"requiredFields": ["event_types", "url"],
-					"schemaHash": "147a46556c12a5950f81d8ee685917b29df5b405fc1507dc144ddb3cae17ca44"
+					"schemaHash": "be48f87a87d72e32cc677163e8d23d38c0bba664ad9167ee9c03a6486075c38d"
 				},
 				"responses": {
 					"201": {
@@ -13391,7 +13391,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "event_types", "reactivate", "url"],
 					"requiredFields": [],
-					"schemaHash": "e6452fe2eb25730045c7fa61451daa9d2cd76f0633233e5fea16f7a9dc08379b"
+					"schemaHash": "8543f18568652c105ed447b8784439574e02975f68ce1e999c050a296ba538df"
 				},
 				"responses": {
 					"200": {
@@ -15363,7 +15363,7 @@
 			"WebhookEventEnvelope": {
 				"fields": ["created_at", "data", "id", "type"],
 				"required": ["created_at", "data", "id", "type"],
-				"schemaHash": "9a9cd771f6d774f1d216b502af9ffeea6ef856e3572b86de4daab30a69cb778b"
+				"schemaHash": "bd8fa2e3f78efb7bdcfef83c2fbd00779fc66e62a0cee4d13aa2b753bd7973bd"
 			}
 		}
 	},
@@ -15677,8 +15677,6 @@
 				"agent.archived",
 				"agent.created",
 				"agent.updated",
-				"api_key.archived",
-				"api_key.created",
 				"artifact.created",
 				"artifact.deleted",
 				"artifact.version_added",
@@ -15715,12 +15713,9 @@
 				"vault.archived",
 				"vault.created",
 				"vault.deleted",
-				"webhook.test",
-				"workspace.archived",
-				"workspace.created",
-				"workspace.erased"
+				"webhook.test"
 			],
-			"schemaHash": "9a9cd771f6d774f1d216b502af9ffeea6ef856e3572b86de4daab30a69cb778b"
+			"schemaHash": "bd8fa2e3f78efb7bdcfef83c2fbd00779fc66e62a0cee4d13aa2b753bd7973bd"
 		}
 	},
 	"sdk": {

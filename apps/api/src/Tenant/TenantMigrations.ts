@@ -260,4 +260,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS usage_ledger_by_automation ON usage_ledger (automation_id, occurred_at_ms DESC) WHERE automation_id != ''",
 		],
 	},
+	{
+		version: 19,
+		name: "budget_alerts",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS budget_alerts (budget_id TEXT NOT NULL, period_key TEXT NOT NULL, event_type TEXT NOT NULL, limit_units INTEGER NOT NULL, request_id TEXT NOT NULL, occurred_at INTEGER NOT NULL, PRIMARY KEY (budget_id, period_key, event_type, limit_units))",
+			"CREATE INDEX IF NOT EXISTS budget_alerts_by_request ON budget_alerts (request_id)",
+		],
+	},
 ]

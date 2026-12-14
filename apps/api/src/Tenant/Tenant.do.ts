@@ -72,6 +72,7 @@ import type {
 	TenantMemoryWriteResult,
 	TenantNamedApiKeyPage,
 	TenantNamedApiKeyRecord,
+	TenantBudgetAlert,
 	TenantSettleWorkspaceBudgetsInput,
 	TenantSettleWorkspaceBudgetsResult,
 	TenantStore,
@@ -139,10 +140,19 @@ export const TenantSettleWorkspaceBudgetsInputSchema = Schema.Struct({
 	now_ms: Schema.Finite,
 })
 
+const TenantBudgetAlertSchema = Schema.Struct({
+	budget_id: Schema.String,
+	event_type: Schema.Literals(["budget.threshold_reached", "budget.exceeded"]),
+	period_key: Schema.String,
+	limit_units: Schema.Finite,
+	occurred_at: Schema.Finite,
+})
+
 /** Strict cross-object output payload schema for `TenantDO.settleWorkspaceBudgets`. */
 export const TenantSettleWorkspaceBudgetsResultSchema = Schema.Struct({
 	recorded_budget_ids: Schema.Array(Schema.String),
 	runaway: Schema.Boolean,
+	alerts: Schema.Array(TenantBudgetAlertSchema),
 })
 const webhookExpireSecretJobId = (webhookId: string): string =>
 	`tenant:webhook-expire-secret:${webhookId}`
@@ -187,7 +197,10 @@ export type TenantObjectShape = {
 	) => Effect.Effect<TenantAuditChainChronologicalPage>
 	readonly deleteAuditChainRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
 	/** Writes a model request's usage row and debits the budgets it falls under; a repeat changes nothing. */
-	readonly recordUsageSettlement: (entry: TenantUsageLedgerRow) => Effect.Effect<void>
+	/** Writes the usage row, debits the budgets once per request, and returns the alerts it raised. */
+	readonly recordUsageSettlement: (
+		entry: TenantUsageLedgerRow,
+	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	readonly listUsageLedgerRows: (
 		filter: TenantUsageLedgerFilter,
 		options?: { readonly limit?: number; readonly page?: string },
@@ -1040,9 +1053,11 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().deleteAuditChainRowsByWorkspace(workspaceId)),
 				recordUsageSettlement: (entry) =>
 					Effect.promise(async () => {
-						if (store().recordUsageSettlement(entry).length > 0) {
+						const settled = store().recordUsageSettlement(entry)
+						if (settled.recorded_budget_ids.length > 0) {
 							await ensureRetentionAlarmArmed(entry.occurred_at_ms)
 						}
+						return settled.alerts
 					}),
 				listUsageLedgerRows: (filter, options) =>
 					Effect.sync(() => store().listUsageLedgerRows(filter, options)),
