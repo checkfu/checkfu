@@ -468,7 +468,7 @@ describe("TenantDO SQLite store", () => {
 		}
 	})
 
-	it("drops a session's or a workspace's usage from the ledger and the rollup", () => {
+	it("drops a workspace's usage from the ledger and the rollup", () => {
 		const { sql, close } = makeTestDoSql()
 		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
 		const row = (id: string, workspace_id: string, session_id: string) => ({
@@ -488,9 +488,7 @@ describe("TenantDO SQLite store", () => {
 			store.recordUsageSettlement(row("a", "ws_1", "sesn_1"))
 			store.recordUsageSettlement(row("b", "ws_1", "sesn_2"))
 			store.recordUsageSettlement(row("c", "ws_2", "sesn_3"))
-			expect(store.deleteUsageLedgerRowsBySession("ws_1", "sesn_1")).toBe(1)
-			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).totals.requests).toBe(1)
-			expect(store.deleteUsageLedgerRowsByWorkspace("ws_1")).toBe(1)
+			expect(store.deleteUsageLedgerRowsByWorkspace("ws_1")).toBe(2)
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).totals.requests).toBe(0)
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_2" }).totals.requests).toBe(1)
 		} finally {

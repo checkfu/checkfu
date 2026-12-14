@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import { sessionCreateKey } from "../src/Session/SessionRuntimeStore.ts"
-import { MAX_PARALLEL_CHILDREN } from "../src/Session/SessionState.ts"
 import {
 	MAX_INLINE_TOOL_RESULT_BYTES,
 	WORKSPACE_COMMIT_STEP,
@@ -180,7 +179,7 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
-	it("isolates up to 16 parallel Pi children, blocks nesting, and flushes outbox to TenantStore", async () => {
+	it("flushes the outbox to TenantStore", async () => {
 		const sessionDb = makeTestDoSql()
 		const tenantDb = makeTestDoSql()
 		const clock = Date.UTC(2026, 11, 11, 12, 0, 0)
@@ -207,49 +206,6 @@ describe("SessionDO SQLite store", () => {
 				model: "anthropic/claude-sonnet-4-5",
 			})
 			session.applyAction({ type: "start_turn", runId: "run_1" })
-
-			for (let i = 0; i < MAX_PARALLEL_CHILDREN; i += 1) {
-				const child = session.registerChild({
-					childSessionId: `sess_child_${i}`,
-					parentTurn: 1,
-					harness: "pi",
-				})
-				expect(child.branchRef).toBe(`refs/heads/sub/sess_child_${i}`)
-			}
-			expect(() =>
-				session.registerChild({
-					childSessionId: "sess_child_overflow",
-					parentTurn: 1,
-					harness: "pi",
-				}),
-			).toThrow(/Maximum parallel child sessions/)
-
-			// Child session cannot spawn nested children.
-			const childDb = makeTestDoSql()
-			try {
-				const childStore = makeSessionStore(childDb.sql, { now: () => clock })
-				childStore.initSession({
-					sessionId: "sess_child_0",
-					tenantId: "t_acme",
-					agentId: "agnt_1",
-					agentVersion: 1,
-					environmentId: envId,
-					harness: "pi",
-					model: "anthropic/claude-sonnet-4-5",
-					lineageId: "sess_parent",
-					refName: "refs/heads/sub/sess_child_0",
-					parentSessionId: "sess_parent",
-				})
-				expect(() =>
-					childStore.registerChild({
-						childSessionId: "sess_grandchild",
-						parentTurn: 1,
-						harness: "pi",
-					}),
-				).toThrow(/Nested child sessions are not allowed/)
-			} finally {
-				childDb.close()
-			}
 
 			// Outbox flushes both status sync and usage settlement cleanly into TenantStore.
 			session.enqueueUsageSettlement({

@@ -56,7 +56,6 @@ export interface AuditStoreService {
 			readonly limit?: number
 		},
 	) => Effect.Effect<AuditChronologicalPage>
-	readonly deleteByWorkspace: (workspaceId: WorkspaceId) => Effect.Effect<number>
 }
 
 export class AuditStore extends Context.Service<AuditStore, AuditStoreService>()(
@@ -157,17 +156,6 @@ export const makeAuditStoreMemory = () => {
 					records,
 					next_after_sequence: matching.length > limit && last !== undefined ? last.sequence : null,
 				}
-			}),
-		deleteByWorkspace: (workspaceId) =>
-			Effect.sync(() => {
-				let deleted = 0
-				for (const [key, row] of rows) {
-					if (row.workspace_id === workspaceId) {
-						rows.delete(key)
-						deleted += 1
-					}
-				}
-				return deleted
 			}),
 	}
 

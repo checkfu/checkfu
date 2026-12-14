@@ -253,10 +253,6 @@ const makeTenantClientLayer = <E, R>(
 						call("aggregateUsageLedgerSeries", (s) =>
 							s.aggregateUsageLedgerSeries(filter, granularity),
 						),
-					deleteUsageLedgerRowsBySession: (wsId, sessionId) =>
-						call("deleteUsageLedgerRowsBySession", (s) =>
-							s.deleteUsageLedgerRowsBySession(wsId, sessionId),
-						),
 					deleteUsageLedgerRowsByWorkspace: (wsId) =>
 						call("deleteUsageLedgerRowsByWorkspace", (s) =>
 							s.deleteUsageLedgerRowsByWorkspace(wsId),
@@ -585,8 +581,6 @@ export const makeTenantClientFromStores = (
 				Effect.sync(() => s().listUsageLedgerRows(filter, options)),
 			aggregateUsageLedgerSeries: (filter, granularity) =>
 				Effect.sync(() => s().aggregateUsageLedgerSeries(filter, granularity)),
-			deleteUsageLedgerRowsBySession: (wsId, sessionId) =>
-				Effect.sync(() => s().deleteUsageLedgerRowsBySession(wsId, sessionId)),
 			deleteUsageLedgerRowsByWorkspace: (wsId) =>
 				Effect.sync(() => s().deleteUsageLedgerRowsByWorkspace(wsId)),
 			getWorkspace: (id) => Effect.sync(() => s().getWorkspace(id)),

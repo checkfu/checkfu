@@ -20,7 +20,6 @@ import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
 import {
 	CURRENT_STEP_SCHEMA_VERSION,
-	MAX_PARALLEL_CHILDREN,
 	buildContainerRebuildSeed,
 	checkSpendAdmission,
 	initialSessionCoreState,
@@ -424,17 +423,6 @@ export interface SessionOutboxItem {
 	readonly attempts: number
 }
 
-/** Child session branch registration tracked in the parent `SessionDO`. */
-export interface ChildSessionRecord {
-	readonly childSessionId: string
-	readonly parentTurn: number
-	readonly branchRef: string
-	readonly harness: string
-	readonly status: string
-	readonly createdAt: number
-	readonly finishedAt: number | null
-}
-
 /** Pagination options for exporting a bounded page of events when forking a session. */
 export interface SessionForkExportOptions {
 	readonly afterSeq?: number
@@ -612,16 +600,6 @@ const decodeStepSummary = (row: SqlRow): JournalStepSummary => ({
 	commitId: rowNullableString(row, "commit_id"),
 	payloadJson: rowString(row, "payload_json"),
 	compactionSummary: rowNullableString(row, "compaction_summary"),
-})
-
-const decodeChild = (row: SqlRow): ChildSessionRecord => ({
-	childSessionId: rowString(row, "child_session_id"),
-	parentTurn: rowNumber(row, "parent_turn"),
-	branchRef: rowString(row, "branch_ref"),
-	harness: rowString(row, "harness"),
-	status: rowString(row, "status"),
-	createdAt: rowNumber(row, "created_at"),
-	finishedAt: rowNullableNumber(row, "finished_at"),
 })
 
 const DEFAULT_SNAPSHOT_DETAILS: SessionDetailsRecord = {
@@ -1742,63 +1720,6 @@ export const makeSessionStore = (
 		}
 	}
 
-	// --- Cross-harness Child Sessions on Isolated Lineage Branches ---
-	const registerChild = (input: {
-		readonly childSessionId: string
-		readonly parentTurn: number
-		readonly harness: string
-	}): ChildSessionRecord => {
-		const meta = getMeta()
-		if (meta.parentSessionId !== null) {
-			throw new Error("Nested child sessions are not allowed.")
-		}
-		const activeRow = sqlOne(
-			sql,
-			"SELECT COUNT(*) AS count FROM children WHERE status IN ('running', 'paused')",
-		)
-		const activeCount = activeRow === undefined ? 0 : rowNumber(activeRow, "count")
-		if (activeCount >= MAX_PARALLEL_CHILDREN) {
-			throw new Error(`Maximum parallel child sessions (${MAX_PARALLEL_CHILDREN}) reached.`)
-		}
-		const branchRef = `refs/heads/sub/${input.childSessionId}`
-		const ts = now()
-		sql.exec(
-			"INSERT INTO children (child_session_id, parent_turn, branch_ref, harness, status, created_at, finished_at) VALUES (?, ?, ?, ?, 'running', ?, NULL)",
-			input.childSessionId,
-			input.parentTurn,
-			branchRef,
-			input.harness,
-			ts,
-		)
-		return {
-			childSessionId: input.childSessionId,
-			parentTurn: input.parentTurn,
-			branchRef,
-			harness: input.harness,
-			status: "running",
-			createdAt: ts,
-			finishedAt: null,
-		}
-	}
-
-	const settleChild = (
-		childSessionId: string,
-		status: "completed" | "failed" | "aborted",
-	): void => {
-		sql.exec(
-			"UPDATE children SET status = ?, finished_at = ? WHERE child_session_id = ?",
-			status,
-			now(),
-			childSessionId,
-		)
-	}
-
-	const listChildren = (): ReadonlyArray<ChildSessionRecord> =>
-		sqlAll(
-			sql,
-			"SELECT child_session_id, parent_turn, branch_ref, harness, status, created_at, finished_at FROM children ORDER BY created_at ASC",
-		).map(decodeChild)
-
 	// --- Tenant Outbox ---
 	const enqueueUsageSettlement = (input: {
 		readonly requestId: string
@@ -2264,7 +2185,6 @@ export const makeSessionStore = (
 		sql.exec("DELETE FROM steps")
 		sql.exec("DELETE FROM pending_inputs")
 		sql.exec("DELETE FROM steered_inputs")
-		sql.exec("DELETE FROM children")
 		sql.exec("DELETE FROM tenant_outbox")
 		sql.exec("DELETE FROM session_meta")
 	}
@@ -2413,9 +2333,6 @@ export const makeSessionStore = (
 		rebuildSeedForContainer,
 		exportForkSnapshot,
 		importForkEvents,
-		registerChild,
-		settleChild,
-		listChildren,
 		enqueueUsageSettlement,
 		countPendingOutbox,
 		flushTenantOutbox,

@@ -816,7 +816,7 @@ describe("TenantDO SQLite listing, usage, and audit storage (zero D1)", () => {
 			})
 			const usage = store.listUsageLedgerRows({ workspace_id: "ws_1" })
 			expect(usage.totals.total_tokens).toBe(150)
-			expect(store.deleteUsageLedgerRowsBySession("ws_1", "sess_1")).toBe(1)
+			expect(store.deleteUsageLedgerRowsByWorkspace("ws_1")).toBe(1)
 		} finally {
 			testSql.close()
 		}

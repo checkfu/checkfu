@@ -24,7 +24,6 @@ import type {
 } from "./SessionState.ts"
 import type {
 	BeginDeletionResult,
-	ChildSessionRecord,
 	DrainPendingInputsResult,
 	ImportForkEventsOptions,
 	OutboxFlushResult,
@@ -279,14 +278,6 @@ export type SessionObjectShape = {
 		headCommitId: string | null,
 		options?: ImportForkEventsOptions,
 	) => Effect.Effect<void>
-	readonly registerChild: (
-		input: Parameters<SessionStore["registerChild"]>[0],
-	) => Effect.Effect<ChildSessionRecord>
-	readonly settleChild: (
-		childSessionId: string,
-		status: "completed" | "failed" | "aborted",
-	) => Effect.Effect<void>
-	readonly listChildren: () => Effect.Effect<ReadonlyArray<ChildSessionRecord>>
 	readonly receiveTenantBudgetStop: () => Effect.Effect<SessionTransitionResult>
 	readonly getDetails: () => Effect.Effect<SessionDetailsRecord>
 	readonly patchDetails: (
