@@ -115,12 +115,12 @@ const script = (
 				(text, [key, value]) => text.replaceAll(`\${{ ${key} }}`, value),
 				step.run ?? "",
 			)
-			if (run.includes("${{")) {
-				throw new Error(`MainTriage cannot read the step: ${run}`)
-			}
 			const env = Object.entries(step.env ?? {}).map(
 				([key, value]) => `export ${key}=${quote(value)}`,
 			)
+			if ([run, ...env].some((text) => text.includes("${{"))) {
+				throw new Error(`MainTriage cannot read the step: ${run}`)
+			}
 			return [`(\n${[...env, run.trim()].join("\n")}\n)`]
 		})
 		.join("\n")
