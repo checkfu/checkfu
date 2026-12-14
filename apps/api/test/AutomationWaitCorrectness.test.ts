@@ -170,6 +170,10 @@ const makeSharedAutomationCluster = (
 						activeDriver?.resumeInterruptedRun === undefined
 							? Effect.void
 							: activeDriver.resumeInterruptedRun(input),
+					settleExhaustedRun: (input) =>
+						activeDriver?.settleExhaustedRun === undefined
+							? Effect.void
+							: activeDriver.settleExhaustedRun(input),
 					...(options?.pieces === true
 						? {
 								drivePiece: (
@@ -957,6 +961,15 @@ const silencingClient = (
 	}
 }
 
+/** A run object no call reaches, as from a piece whose Worker is cut before it does anything. */
+const unreachable = (run: AutomationRunObjectShape): AutomationRunObjectShape =>
+	new Proxy(run, {
+		get: (object, key) => {
+			const value = object[key as keyof AutomationRunObjectShape]
+			return typeof value === "function" ? () => Effect.never : value
+		},
+	})
+
 describe("Automation run recovery after its driver goes silent", () => {
 	it("re-attaches an agent step whose driver went silent mid-turn to the turn its session ran, starting no second turn", async () => {
 		let clockMs = 1_700_005_000_000
@@ -1125,6 +1138,244 @@ describe("Automation run recovery after its driver goes silent", () => {
 							})
 						} finally {
 							cluster.setDriver(undefined)
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	})
+
+	/**
+	 * An automation with one slot whose run's every piece is cut mid-action, taken to the tick
+	 * before its third strike. `strikeOut` rings that tick.
+	 */
+	const withRunAboutToStrikeOut = (
+		name: string,
+		body: (run: {
+			readonly cluster: ReturnType<typeof makeSharedAutomationCluster>
+			readonly executor: AutomationRunExecutor["Service"]
+			readonly entry: SharedRunEntry
+			readonly activeRuns: () => number
+			readonly startAnother: () => Effect.Effect<{ readonly status: string }>
+			readonly advance: (ms: number) => number
+		}) => Effect.Effect<void>,
+	) => {
+		let clockMs = 1_700_011_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make(`auto_${name}`)
+		const store = cluster.getAutomationStore(automationId)
+		const graph: AutomationGraph = {
+			start: "fetch",
+			nodes: {
+				fetch: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/issues",
+					then: { out: "done", error: null, refused: null },
+				},
+				done: { type: "end", result: "fetched" },
+			},
+		}
+		registerAutomation(store, automationId, name, graph)
+		store.upsertConfig({
+			automationId,
+			tenantId: WORKSPACE_ID,
+			name,
+			status: "active",
+			graphJson: JSON.stringify(graph),
+			maxConcurrency: 1,
+		})
+		const http: WorkflowHttp["Service"] = {
+			send: () => Effect.succeed({ output: { status: 200, body: "ok" } }),
+		}
+		// every piece's Worker is cut as soon as it has recorded the action it is about to send
+		const cut = silencingClient(
+			cluster.client,
+			(method, args) =>
+				method === "patchDetails" &&
+				JSON.stringify(args[0] ?? null).includes(String.raw`\"in_flight\":{`),
+		)
+		cluster.setRunWrapper(cut.hold)
+		return Effect.runPromise(
+			withVirtualClock(
+				Effect.gen(function* () {
+					const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, undefined, http)
+					cluster.setDriver(iso.executor)
+					try {
+						const startAnother = () =>
+							iso.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+						const started = yield* startAnother()
+						if (started.status !== "started") {
+							throw new Error("Expected run to start")
+						}
+						const entry = cluster.getRunEntry(started.run_id)
+						void entry.controller.fireAlarm(clockMs)
+						yield* waitUntil(cut.silenced, "the piece to record its action and be cut")
+						// the ring after the cut leaves the action as it stands
+						cut.speak()
+						clockMs += 2000
+						yield* Effect.promise(() => entry.controller.fireAlarm(clockMs))
+						// two recovery ticks find the run silent, and the pieces they drive are cut at once
+						cluster.setRunWrapper(unreachable)
+						for (const strikes of [1, 2]) {
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							void entry.controller.fireAlarm(clockMs)
+							yield* waitUntil(
+								() => entry.controller.store.getRun()?.strikeTimestamps.length === strikes,
+								`strike ${strikes}`,
+							)
+						}
+						expect(entry.controller.store.getRun()?.status).toBe("running")
+						expect(yield* startAnother()).toMatchObject({ status: "at_capacity" })
+						yield* body({
+							cluster,
+							executor: iso.executor,
+							entry,
+							activeRuns: () => store.activeRunCount(),
+							startAnother,
+							advance: (ms) => {
+								clockMs += ms
+								return clockMs
+							},
+						})
+					} finally {
+						cluster.setDriver(undefined)
+						yield* iso.close()
+					}
+				}),
+				() => clockMs,
+			),
+		).finally(() => cluster.close())
+	}
+
+	it("settles a run its third strike fails, giving its slot back to the automation", async () => {
+		await withRunAboutToStrikeOut("struck_out", ({ entry, activeRuns, startAnother, advance }) =>
+			Effect.gen(function* () {
+				yield* Effect.promise(() => entry.controller.fireAlarm(advance(RECOVERY_TICK_INTERVAL_MS)))
+				const run = entry.controller.store.getRun()
+				expect(run?.status).toBe("failed")
+				expect(parseRunOutcome(run?.outputsJson ?? "")).toMatchObject({
+					public_status: "failed",
+					error: { type: "recovery_exhausted" },
+				})
+				expect(
+					parseRunPosition(entry.controller.store.getDetails().position_json).public_status,
+				).toBe("failed")
+				expect(activeRuns()).toBe(0)
+				expect(entry.listAlarmJobs().map((job) => job.job_id)).not.toContain(RUN_RECOVERY_JOB_ID)
+				expect(yield* startAnother()).toMatchObject({ status: "started" })
+			}),
+		)
+	})
+
+	it("settles a struck-out run at a later ring when the first settle failed", async () => {
+		await withRunAboutToStrikeOut(
+			"struck_out_retry",
+			({ cluster, executor, entry, activeRuns, advance }) =>
+				Effect.gen(function* () {
+					let settles = 0
+					cluster.setDriver({
+						...executor,
+						settleExhaustedRun: (input) =>
+							Effect.suspend(() => {
+								settles += 1
+								return settles === 1
+									? Effect.die(new Error("settle cut"))
+									: executor.settleExhaustedRun(input)
+							}),
+					})
+					yield* Effect.promise(() =>
+						entry.controller.fireAlarm(advance(RECOVERY_TICK_INTERVAL_MS)),
+					)
+					expect(entry.controller.store.getRun()?.status).toBe("failed")
+					expect(activeRuns()).toBe(1)
+					const retryAt = entry.listAlarmJobs().find((job) => job.job_id === RUN_RECOVERY_JOB_ID)
+					if (retryAt === undefined) {
+						throw new Error("Expected the settle to be retried")
+					}
+
+					yield* Effect.promise(() =>
+						entry.controller.fireAlarm(advance(retryAt.due_at - advance(0))),
+					)
+					expect(settles).toBe(2)
+					expect(activeRuns()).toBe(0)
+					expect(parseRunOutcome(entry.controller.store.getRun()?.outputsJson ?? "")).toMatchObject(
+						{ public_status: "failed", error: { type: "recovery_exhausted" } },
+					)
+				}),
+		)
+	})
+
+	it("gives the slot back when a run fails to start after it was admitted", async () => {
+		const clockMs = 1_700_012_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs)
+		const automationId = AutomationId.make("auto_failed_start")
+		const store = cluster.getAutomationStore(automationId)
+		const graph: AutomationGraph = {
+			start: "done",
+			nodes: { done: { type: "end", result: "ok" } },
+		}
+		store.upsertConfig({
+			automationId,
+			tenantId: WORKSPACE_ID,
+			name: "Failed start",
+			status: "active",
+			graphJson: JSON.stringify(graph),
+			maxConcurrency: 1,
+		})
+		store.patchDetails({ revision: 1 })
+		let inits = 0
+		const failingFirstInit: AutomationClientService = {
+			forAutomation: cluster.client.forAutomation,
+			forRun: (runId) => {
+				const run = cluster.client.forRun(runId)
+				return {
+					...run,
+					initRun: (input) =>
+						Effect.suspend(() => {
+							inits += 1
+							return inits === 1
+								? Effect.die(new Error("run object unreachable"))
+								: run.initRun(input)
+						}),
+				}
+			},
+		}
+
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(
+							Layer.succeed(AutomationClient, failingFirstInit),
+							() => clockMs,
+						)
+						try {
+							const start = iso.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							expect(Exit.isFailure(yield* Effect.exit(start))).toBe(true)
+							expect(inits).toBe(1)
+							expect(store.activeRunCount()).toBe(0)
+
+							const started = yield* start
+							if (started.status !== "started") {
+								throw new Error("Expected the next run to start")
+							}
+							const run = cluster.getRunEntry(started.run_id).controller.store
+							yield* waitUntil(() => run.getRun()?.status === "completed", "the run to finish")
+							expect(store.activeRunCount()).toBe(0)
+						} finally {
 							yield* iso.close()
 						}
 					}),
