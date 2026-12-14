@@ -293,4 +293,9 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE workspaces ADD COLUMN stop_completed_at INTEGER NOT NULL DEFAULT 0",
 		],
 	},
+	{
+		version: 23,
+		name: "drop_erasure_jobs",
+		statements: ["DROP TABLE IF EXISTS erasure_jobs_v2"],
+	},
 ]

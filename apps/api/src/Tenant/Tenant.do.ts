@@ -44,11 +44,6 @@ import type {
 	TenantEnvironmentMutationResult,
 	TenantEnvironmentPage,
 	TenantEnvironmentRecord,
-	TenantErasureJobPage,
-	TenantErasureJobRecord,
-	TenantErasureMutationResult,
-	TenantErasureScopeKind,
-	TenantErasureStage,
 	TenantFileCreateResult,
 	TenantFilePage,
 	TenantFileRecord,
@@ -345,41 +340,6 @@ export type TenantObjectShape = {
 		readonly session_id: string
 		readonly seq: number
 	}) => Effect.Effect<void>
-
-	readonly getErasureJob: (id: string) => Effect.Effect<TenantErasureJobRecord | null>
-	readonly openErasureJob: (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly scope_kind: TenantErasureScopeKind
-		readonly target_session_id: string
-	}) => Effect.Effect<TenantErasureMutationResult>
-	readonly advanceErasureJobStage: (input: {
-		readonly id: string
-		readonly stage: TenantErasureStage
-		readonly objects_purged: number
-		readonly storage_purged: number
-		readonly index_purged: number
-	}) => Effect.Effect<TenantErasureMutationResult>
-	readonly markErasureJobBlocked: (input: {
-		readonly id: string
-		readonly reason: string
-	}) => Effect.Effect<TenantErasureMutationResult>
-	readonly retryErasureJob: (
-		id: string,
-		workspaceId: string,
-	) => Effect.Effect<TenantErasureMutationResult>
-	readonly completeErasureJob: (input: {
-		readonly id: string
-		readonly objects_purged: number
-		readonly storage_purged: number
-		readonly index_purged: number
-	}) => Effect.Effect<TenantErasureMutationResult>
-	readonly listErasureJobs: (options: {
-		readonly workspace_id: string
-		readonly order?: "asc" | "desc"
-		readonly limit?: number
-		readonly cursor?: string
-	}) => Effect.Effect<TenantErasureJobPage>
 
 	readonly registerWebhookDirectory: (webhookId: string, workspaceId: string) => Effect.Effect<void>
 	readonly lookupWebhookWorkspace: (webhookId: string) => Effect.Effect<string | null>
@@ -1177,28 +1137,6 @@ export const TenantDOLive = TenantDO.make(
 					),
 
 				releaseRunningClaim: (input) => Effect.sync(() => store().releaseRunningClaim(input)),
-				getErasureJob: (id) => Effect.sync(() => store().getErasureJob(id)),
-				openErasureJob: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().openErasureJob({ ...input, now_ms: nowMs }),
-					),
-				advanceErasureJobStage: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().advanceErasureJobStage({ ...input, now_ms: nowMs }),
-					),
-				markErasureJobBlocked: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().markErasureJobBlocked({ ...input, now_ms: nowMs }),
-					),
-				retryErasureJob: (id, workspaceId) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().retryErasureJob(id, workspaceId, nowMs),
-					),
-				completeErasureJob: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().completeErasureJob({ ...input, now_ms: nowMs }),
-					),
-				listErasureJobs: (options) => Effect.sync(() => store().listErasureJobs(options)),
 
 				registerWebhookDirectory: (webhookId, workspaceId) =>
 					Effect.sync(() => store().registerWebhookDirectory(webhookId, workspaceId)),

@@ -4521,7 +4521,7 @@ export class WorkspacesResource {
 		)
 	}
 
-	/** Delete a non-default workspace permanently. Sending the delete again is safe. */
+	/** Delete a non-default workspace and purge its sessions with their workspace files, vaults with their secrets, usage and audit records, and cancel its unsettled automation runs. The purge continues after the response: the workspace reads with status erasing until it is done, then as not found. Sending the delete again is safe. */
 	delete(
 		workspaceId: PromiseOperationTypes["workspaces.delete"]["path"]["workspace_id"],
 		options?: PromiseRequestOptions<never>,

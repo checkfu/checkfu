@@ -207,44 +207,6 @@ export type TenantBudgetMutationResult =
 	| { readonly ok: true; readonly budget: TenantWorkspaceBudgetRecord }
 	| { readonly ok: false; readonly error: "not_found" | "archived" | "already_exists" | "invalid" }
 
-/** Target scope of a tenant erasure job. */
-export type TenantErasureScopeKind = "session" | "workspace"
-/** Active execution stage of a multi-phase erasure job. */
-export type TenantErasureStage = "fencing" | "purging_objects" | "purging_storage" | "purging_index"
-/** Lifecycle status of an erasure job from pending through completion or block. */
-export type TenantErasureStatus = "pending" | TenantErasureStage | "completed" | "blocked"
-
-/** Persisted erasure job tracking purge progress for a session or workspace. */
-export type TenantErasureJobRecord = {
-	readonly id: string
-	readonly workspace_id: string
-	readonly scope_kind: TenantErasureScopeKind
-	readonly target_session_id: string
-	readonly status: TenantErasureStatus
-	readonly objects_purged: number
-	readonly storage_purged: number
-	readonly index_purged: number
-	readonly blocked_reason: string
-	readonly attempts: number
-	readonly created_at: number
-	readonly updated_at: number
-	readonly completed_at: number
-}
-
-/** Cursor-paginated page of erasure job records. */
-export type TenantErasureJobPage = {
-	readonly data: ReadonlyArray<TenantErasureJobRecord>
-	readonly next_cursor: string | null
-}
-
-/** Outcome of creating, advancing, or retrying an erasure job. */
-export type TenantErasureMutationResult =
-	| { readonly ok: true; readonly job: TenantErasureJobRecord }
-	| {
-			readonly ok: false
-			readonly error: "not_found" | "already_exists" | "invalid" | "completed" | "not_retryable"
-	  }
-
 /** Operational status of a workspace webhook endpoint. */
 export type TenantWebhookStatus =
 	| "active"
@@ -451,35 +413,6 @@ const decodeWorkspaceBudget = (row: SqlRow): TenantWorkspaceBudgetRecord => {
 	}
 }
 
-const decodeErasureJob = (row: SqlRow): TenantErasureJobRecord => {
-	const rawScope = rowString(row, "scope_kind")
-	const rawStatus = rowString(row, "status")
-	const status: TenantErasureStatus =
-		rawStatus === "fencing" ||
-		rawStatus === "purging_objects" ||
-		rawStatus === "purging_storage" ||
-		rawStatus === "purging_index" ||
-		rawStatus === "completed" ||
-		rawStatus === "blocked"
-			? rawStatus
-			: "pending"
-	return {
-		id: rowString(row, "id"),
-		workspace_id: rowString(row, "workspace_id"),
-		scope_kind: rawScope === "workspace" ? "workspace" : "session",
-		target_session_id: rowString(row, "target_session_id"),
-		status,
-		objects_purged: rowNumber(row, "objects_purged"),
-		storage_purged: rowNumber(row, "storage_purged"),
-		index_purged: rowNumber(row, "index_purged"),
-		blocked_reason: rowString(row, "blocked_reason"),
-		attempts: rowNumber(row, "attempts"),
-		created_at: rowNumber(row, "created_at"),
-		updated_at: rowNumber(row, "updated_at"),
-		completed_at: rowNumber(row, "completed_at"),
-	}
-}
-
 const decodeWebhookStatus = (raw: string): TenantWebhookStatus =>
 	raw === "paused" ||
 	raw === "disabled_redirect" ||
@@ -548,7 +481,7 @@ const APPLIES_TO_SCOPE =
 const shouldAbortRunaway = (settled: number, limit: number): boolean =>
 	limit <= 0 ? settled > 0 : settled >= limit * RUNAWAY_BUDGET_ABORT_MULTIPLIER
 
-/** Creates the SQLite store for workspaces, named API keys, audit heads, budgets, erasures, and webhooks. */
+/** Creates the SQLite store for workspaces, named API keys, audit heads, budgets, and webhooks. */
 export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date.now) => {
 	// =========================================================================
 	// 1. Workspaces (stored in directory TenantDO(ws_default))
@@ -1577,249 +1510,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	}
 
 	// =========================================================================
-	// 5. Erasure Jobs (per workspace TenantDO)
-	// =========================================================================
-	const getErasureJob = (id: string): TenantErasureJobRecord | null => {
-		const row = sqlOne(
-			sql,
-			`SELECT id, workspace_id, scope_kind, target_session_id, status, objects_purged, storage_purged, index_purged,
-			        blocked_reason, attempts, created_at, updated_at, completed_at
-			 FROM erasure_jobs_v2 WHERE id = ?`,
-			id,
-		)
-		return row === undefined ? null : decodeErasureJob(row)
-	}
-
-	const openErasureJob = (input: {
-		readonly id: string
-		readonly workspace_id: string
-		readonly scope_kind: TenantErasureScopeKind
-		readonly target_session_id: string
-		readonly now_ms?: number
-	}): TenantErasureMutationResult =>
-		sql.transaction(() => {
-			if (getErasureJob(input.id) !== null) {
-				return { ok: false as const, error: "already_exists" as const }
-			}
-			const validScope =
-				input.scope_kind === "session"
-					? input.target_session_id !== ""
-					: input.target_session_id === ""
-			if (!validScope) {
-				return { ok: false as const, error: "invalid" as const }
-			}
-			const ts = input.now_ms ?? now()
-			sql.exec(
-				`INSERT INTO erasure_jobs_v2 (
-					id, workspace_id, scope_kind, target_session_id, status,
-					objects_purged, storage_purged, index_purged, blocked_reason, attempts, created_at, updated_at, completed_at
-				) VALUES (?, ?, ?, ?, 'pending', 0, 0, 0, '', 1, ?, ?, 0)`,
-				input.id,
-				input.workspace_id,
-				input.scope_kind,
-				input.target_session_id,
-				ts,
-				ts,
-			)
-			return {
-				ok: true as const,
-				job: {
-					id: input.id,
-					workspace_id: input.workspace_id,
-					scope_kind: input.scope_kind,
-					target_session_id: input.target_session_id,
-					status: "pending",
-					objects_purged: 0,
-					storage_purged: 0,
-					index_purged: 0,
-					blocked_reason: "",
-					attempts: 1,
-					created_at: ts,
-					updated_at: ts,
-					completed_at: 0,
-				},
-			}
-		})
-
-	const advanceErasureJobStage = (input: {
-		readonly id: string
-		readonly stage: TenantErasureStage
-		readonly objects_purged: number
-		readonly storage_purged: number
-		readonly index_purged: number
-		readonly now_ms?: number
-	}): TenantErasureMutationResult =>
-		sql.transaction(() => {
-			const existing = getErasureJob(input.id)
-			if (existing === null) {
-				return { ok: false as const, error: "not_found" as const }
-			}
-			if (existing.status === "completed") {
-				return { ok: false as const, error: "completed" as const }
-			}
-			const ts = input.now_ms ?? now()
-			const objectsPurged = Math.max(existing.objects_purged, input.objects_purged)
-			const storagePurged = Math.max(existing.storage_purged, input.storage_purged)
-			const indexPurged = Math.max(existing.index_purged, input.index_purged)
-			sql.exec(
-				`UPDATE erasure_jobs_v2
-				 SET status = ?, objects_purged = ?, storage_purged = ?, index_purged = ?, blocked_reason = '', updated_at = ?
-				 WHERE id = ?`,
-				input.stage,
-				objectsPurged,
-				storagePurged,
-				indexPurged,
-				ts,
-				input.id,
-			)
-			return {
-				ok: true as const,
-				job: {
-					...existing,
-					status: input.stage,
-					objects_purged: objectsPurged,
-					storage_purged: storagePurged,
-					index_purged: indexPurged,
-					blocked_reason: "",
-					updated_at: ts,
-				},
-			}
-		})
-
-	const markErasureJobBlocked = (input: {
-		readonly id: string
-		readonly reason: string
-		readonly now_ms?: number
-	}): TenantErasureMutationResult =>
-		sql.transaction(() => {
-			const existing = getErasureJob(input.id)
-			if (existing === null) {
-				return { ok: false as const, error: "not_found" as const }
-			}
-			if (existing.status === "completed") {
-				return { ok: false as const, error: "completed" as const }
-			}
-			const ts = input.now_ms ?? now()
-			sql.exec(
-				"UPDATE erasure_jobs_v2 SET status = 'blocked', blocked_reason = ?, updated_at = ? WHERE id = ?",
-				input.reason,
-				ts,
-				input.id,
-			)
-			return {
-				ok: true as const,
-				job: { ...existing, status: "blocked", blocked_reason: input.reason, updated_at: ts },
-			}
-		})
-
-	const retryErasureJob = (
-		id: string,
-		workspaceId: string,
-		nowMs?: number,
-	): TenantErasureMutationResult =>
-		sql.transaction(() => {
-			const existing = getErasureJob(id)
-			if (existing === null || existing.workspace_id !== workspaceId) {
-				return { ok: false as const, error: "not_found" as const }
-			}
-			if (existing.status !== "blocked") {
-				return { ok: false as const, error: "not_retryable" as const }
-			}
-			const ts = nowMs ?? now()
-			const attempts = existing.attempts + 1
-			sql.exec(
-				"UPDATE erasure_jobs_v2 SET status = 'pending', blocked_reason = '', attempts = ?, updated_at = ? WHERE id = ?",
-				attempts,
-				ts,
-				id,
-			)
-			return {
-				ok: true as const,
-				job: { ...existing, status: "pending", blocked_reason: "", attempts, updated_at: ts },
-			}
-		})
-
-	const completeErasureJob = (input: {
-		readonly id: string
-		readonly objects_purged: number
-		readonly storage_purged: number
-		readonly index_purged: number
-		readonly now_ms?: number
-	}): TenantErasureMutationResult =>
-		sql.transaction(() => {
-			const existing = getErasureJob(input.id)
-			if (existing === null) {
-				return { ok: false as const, error: "not_found" as const }
-			}
-			if (existing.status === "completed") {
-				return { ok: true as const, job: existing }
-			}
-			const ts = input.now_ms ?? now()
-			const objectsPurged = Math.max(existing.objects_purged, input.objects_purged)
-			const storagePurged = Math.max(existing.storage_purged, input.storage_purged)
-			const indexPurged = Math.max(existing.index_purged, input.index_purged)
-			sql.exec(
-				`UPDATE erasure_jobs_v2
-				 SET status = 'completed', objects_purged = ?, storage_purged = ?, index_purged = ?, blocked_reason = '', updated_at = ?, completed_at = ?
-				 WHERE id = ?`,
-				objectsPurged,
-				storagePurged,
-				indexPurged,
-				ts,
-				ts,
-				input.id,
-			)
-			return {
-				ok: true as const,
-				job: {
-					...existing,
-					status: "completed",
-					objects_purged: objectsPurged,
-					storage_purged: storagePurged,
-					index_purged: indexPurged,
-					blocked_reason: "",
-					updated_at: ts,
-					completed_at: ts,
-				},
-			}
-		})
-
-	const listErasureJobs = (options: {
-		readonly workspace_id: string
-		readonly order?: "asc" | "desc"
-		readonly limit?: number
-		readonly cursor?: string
-	}): TenantErasureJobPage => {
-		const order = options.order ?? "desc"
-		const limit = clampPageLimit(options.limit)
-		const cur = parsePositionCursor(options.cursor)
-		const clauses: Array<string> = ["workspace_id = ?"]
-		const bindings: Array<SqlBinding> = [options.workspace_id]
-		if (cur !== null) {
-			const op = order === "asc" ? ">" : "<"
-			clauses.push(`(created_at ${op} ? OR (created_at = ? AND id ${op} ?))`)
-			bindings.push(cur.created_at, cur.created_at, cur.id)
-		}
-		const sqlOrder = order === "asc" ? "ASC" : "DESC"
-		bindings.push(limit + 1)
-		const rows = sqlAll(
-			sql,
-			`SELECT id, workspace_id, scope_kind, target_session_id, status, objects_purged, storage_purged, index_purged,
-			        blocked_reason, attempts, created_at, updated_at, completed_at
-			 FROM erasure_jobs_v2 WHERE ${clauses.join(" AND ")}
-			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
-			...bindings,
-		)
-		const hasMore = rows.length > limit
-		const data = rows.slice(0, limit).map(decodeErasureJob)
-		const last = data.at(-1)
-		return {
-			data,
-			next_cursor:
-				hasMore && last !== undefined ? formatPositionCursor(last.created_at, last.id) : null,
-		}
-	}
-
 	// =========================================================================
 	// 6. Webhooks + Atomic Subscription History + Directory
 	// =========================================================================
@@ -2613,13 +2303,6 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly now_ms?: number
 		}) => checkWorkspaceBudgetsThreshold(input, "runaway") === "blocked",
 		settleWorkspaceBudgets,
-		getErasureJob,
-		openErasureJob,
-		advanceErasureJobStage,
-		markErasureJobBlocked,
-		retryErasureJob,
-		completeErasureJob,
-		listErasureJobs,
 		registerWebhookDirectory,
 		lookupWebhookWorkspace,
 		getWebhookEndpoint,

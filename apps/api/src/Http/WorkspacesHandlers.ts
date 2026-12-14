@@ -17,6 +17,12 @@ import type { SessionRunner } from "../Session/SessionRunner.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import {
+	WorkspaceDeletionContinuation,
+	deleteWorkspaceInline,
+	firstWorkspaceDeletionStep,
+} from "../Workspaces/WorkspaceDeletion.ts"
+import type { WorkspaceDeletionServices } from "../Workspaces/WorkspaceDeletion.ts"
+import {
 	WorkspaceStopContinuation,
 	firstWorkspaceStopStep,
 	stopWorkspaceInline,
@@ -128,6 +134,8 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 		const stopServices = yield* Effect.context<
 			TenantClient | SessionRunner | AutomationRunExecutor
 		>()
+		const deletion = yield* Effect.serviceOption(WorkspaceDeletionContinuation)
+		const deletionServices = yield* Effect.context<WorkspaceDeletionServices>()
 
 		const requireLive = (id: WorkspaceId) =>
 			Effect.gen(function* () {
@@ -425,9 +433,18 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 							if (!begun.ok) {
 								return yield* rejectWorkspaceMutation(params.workspace_id, begun.error)
 							}
-							const completed = yield* directory.completeWorkspaceErasure(params.workspace_id)
-							if (!completed.ok) {
-								return yield* rejectWorkspaceMutation(params.workspace_id, completed.error)
+							if (begun.workspace.revision !== existing.revision) {
+								yield* appendWorkspaceAudit({
+									workspace_id: DEFAULT_WORKSPACE_ID,
+									action: "workspace.deleted",
+									resource_id: params.workspace_id,
+								})
+							}
+							const first = firstWorkspaceDeletionStep(params.workspace_id)
+							if (Option.isSome(deletion)) {
+								yield* deletion.value.start(first)
+							} else {
+								yield* deleteWorkspaceInline(first).pipe(Effect.provide(deletionServices))
 							}
 							return {
 								id: params.workspace_id,
