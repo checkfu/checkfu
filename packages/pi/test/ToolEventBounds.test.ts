@@ -13,7 +13,11 @@ import {
 	toolUseOf,
 	turnCalls,
 } from "../src/Protocol/ToolEventBounds.ts"
-import { machineTimeIn, piWorkspaceExtension } from "../src/Workspace/PiWorkspace.ts"
+import {
+	machineTimeIn,
+	piWorkspaceExtension,
+	totalMachineTime,
+} from "../src/Workspace/PiWorkspace.ts"
 import type { ToolResultFile } from "../src/Workspace/ToolResultFiles.ts"
 
 describe("ToolEventBounds and McpToolResult bounds", () => {
@@ -54,6 +58,10 @@ describe("ToolEventBounds and McpToolResult bounds", () => {
 		expect(stored).toEqual({ output: [expect.anything()], isError: true })
 		expect(machineTimeIn(inMachine?.details)).toEqual(machine)
 		expect(machineTimeIn({ checkfu_machine: { duration_ms: -1 } })).toBeUndefined()
+		expect(totalMachineTime([])).toBeUndefined()
+		expect(
+			totalMachineTime([machine, { started_at: "2025-12-31T23:59:59.000Z", duration_ms: 6 }]),
+		).toEqual({ started_at: "2025-12-31T23:59:59.000Z", duration_ms: 1010 })
 
 		const bounds = boundToolEvents(1)
 		for (const [id, task_id] of [

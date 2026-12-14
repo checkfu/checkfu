@@ -24,6 +24,26 @@ export const machineTimeIn = (details: unknown): MachineTime | undefined =>
 		? Option.getOrUndefined(decodeMachineTime(details[MACHINE_TIME_KEY]))
 		: undefined
 
+/** Machine time of several operations as one call reports it: the first start, and how long they ran in all. */
+export const totalMachineTime = (times: ReadonlyArray<MachineTime>): MachineTime | undefined =>
+	times.length === 0
+		? undefined
+		: {
+				started_at: new Date(
+					Math.min(...times.map(({ started_at }) => Date.parse(started_at))),
+				).toISOString(),
+				duration_ms: times.reduce((total, { duration_ms }) => total + duration_ms, 0),
+			}
+
+/** Puts machine time into a result's details, where `machineTimeIn` reads it. */
+export const withMachineTime = (
+	details: ToolExecutionResult["details"],
+	machine: MachineTime,
+): NonNullable<ToolExecutionResult["details"]> => ({
+	...(typeof details === "object" && details !== null && !Array.isArray(details) ? details : {}),
+	[MACHINE_TIME_KEY]: machine,
+})
+
 const INTERRUPTED: ToolExecutionResult = {
 	output: [{ type: "text", text: "The turn was interrupted before this call ran." }],
 	isError: true,
@@ -66,7 +86,7 @@ export const piWorkspaceExtension = (
 			return {
 				output: content,
 				isError,
-				...(machine === undefined ? {} : { details: { [MACHINE_TIME_KEY]: machine } }),
+				...(machine === undefined ? {} : { details: withMachineTime(undefined, machine) }),
 			}
 		},
 	})),
