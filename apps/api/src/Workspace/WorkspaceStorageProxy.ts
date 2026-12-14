@@ -66,7 +66,6 @@ export interface WorkspaceStorageScope {
 	readonly sessionId: string
 	readonly lineageId: string
 	readonly refName: string
-	readonly seedKey?: string
 }
 
 /** Configuration stored inside `SessionWorkspace` KV to bind storage ownership without container input. */
@@ -74,7 +73,6 @@ export interface WorkspaceStorageConfig {
 	readonly tenantId: string
 	readonly lineageId: string
 	readonly refName: string
-	readonly seedKey?: string
 }
 
 interface WorkspaceStorageProxyLimits {
@@ -214,8 +212,8 @@ const depCacheResponse = (body: WorkspaceStorageDepCacheBody): Response =>
  * - Repo reads and existence checks only reveal blobs on this session's own ref or sent for it.
  * - Repo commits are restricted to the session's own ref, only name blobs its head holds or that
  *   were sent for it, and at the size they are stored at.
- * - Shared environment dependency-cache seeds are strictly read-only (`GET /dep-cache/seed`);
- *   any write to `/dep-cache/seed` or any path other than `/dep-cache/session` is refused (`403`).
+ * - The only dependency-cache object a session reaches is its own archive (`/dep-cache/session`);
+ *   a write to any other `/dep-cache` path is refused (`403`).
  */
 export const makeWorkspaceStorageProxy = (options: {
 	readonly resolveScope: () => WorkspaceStorageScope | null
@@ -277,20 +275,6 @@ export const makeWorkspaceStorageProxy = (options: {
 				return stored === null ? tooLarge() : jsonResponse({ ok: true, bytes: stored }, 200)
 			}
 			return jsonResponse({ error: "method not allowed" }, 405)
-		}
-
-		if (pathname === "/dep-cache/seed") {
-			if (request.method === "GET") {
-				if (scope.seedKey === undefined || scope.seedKey === "") {
-					return jsonResponse({ error: "environment dependency seed not found" }, 404)
-				}
-				const body = await options.depCache.get(scope.seedKey)
-				if (body === null) {
-					return jsonResponse({ error: "environment dependency seed not found" }, 404)
-				}
-				return depCacheResponse(body)
-			}
-			return jsonResponse({ error: "writing shared dependency cache seeds is forbidden" }, 403)
 		}
 
 		if (pathname === "/dep-cache" || pathname.startsWith("/dep-cache/")) {

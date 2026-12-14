@@ -506,8 +506,8 @@ func (s *Server) writeSyncerError(w http.ResponseWriter, err error) {
 
 func (s *Server) writeDepCacheError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, depcache.ErrSeedWriteForbidden):
-		writeError(w, http.StatusForbidden, "seed_write_forbidden", err.Error())
+	case errors.Is(err, depcache.ErrWriteForbidden):
+		writeError(w, http.StatusForbidden, "write_forbidden", err.Error())
 	case errors.Is(err, depcache.ErrPathTraversal):
 		writeError(w, http.StatusBadRequest, "path_traversal", err.Error())
 	case errors.Is(err, depcache.ErrSymlinkEscape):

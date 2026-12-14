@@ -1524,7 +1524,7 @@ with open(os.path.join(root, "swapdir", "hostname"), "wb") as f:
 			await isoSh("chmod 0755 /usr/local/bin/checkfu-workspace-agent")
 
 			// Start an in-container mock storage server (root-owned state) + real UID 1002 workspace-agent.
-			const depSeedBase64 = await packDepTarGz()
+			const depArchiveBase64 = await packDepTarGz()
 			const mockServerScript = `
 const http = require("node:http");
 const crypto = require("node:crypto");
@@ -1540,7 +1540,7 @@ const entries = seedFiles.map((f) => {
   blobs.set(sha, buf);
   return { path: f.path, sha256: sha, size: buf.length, mode: f.mode };
 });
-const depSeed = Buffer.from(${JSON.stringify(depSeedBase64)}, "base64");
+const depArchive = Buffer.from(${JSON.stringify(depArchiveBase64)}, "base64");
 let lastCommit = null;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://127.0.0.1");
@@ -1591,9 +1591,9 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (req.method === "GET" && url.pathname === "/dep-cache/seed") {
+  if (req.method === "GET" && url.pathname === "/dep-cache/session") {
     res.writeHead(200, { "content-type": "application/gzip" });
-    res.end(depSeed);
+    res.end(depArchive);
     return;
   }
   res.writeHead(404);
@@ -1658,7 +1658,7 @@ server.listen(18443, "127.0.0.1");
 			const depOut = await isoSh(
 				"curl --silent --show-error --fail --unix-socket /run/checkfu-workspace-agent/control.sock -X POST -H \"content-type: application/json\" -d '{}' http://localhost/dep-cache/restore",
 			)
-			expect(JSON.parse(depOut)).toMatchObject({ restored: true, source: "seed" })
+			expect(JSON.parse(depOut)).toMatchObject({ restored: true, source: "session" })
 
 			// UID 1002 hydrated files carry exactly the modes they were saved with; dep-cache restore
 			// still shares its files with the agent's group (GID 1001).
@@ -1747,7 +1747,7 @@ server.listen(18443, "127.0.0.1");
 							scan_ms: 1,
 							commit_ms: 1,
 						}),
-						restoreDepCache: async () => ({ restored: true, source: "seed" }),
+						restoreDepCache: async () => ({ restored: true, source: "session" }),
 						saveDepCache: async () => ({ saved: true }),
 					}),
 				}),
