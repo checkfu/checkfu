@@ -280,7 +280,7 @@ Add the application's bot token to a Vault as a static secret scoped to `https:/
 
 Checkfu reads the application with the bot token and refuses the binding unless its ID and public key match. Paste the returned `path`, appended to your Checkfu API URL, into the application's **Interactions Endpoint URL**. Register a command with one text option, such as `/ask`, and give it contexts `[0, 1]` to use it in servers and in direct messages with the bot. [Receiving and responding](https://docs.discord.com/developers/interactions/receiving-and-responding)
 
-Checkfu verifies each interaction's Ed25519 signature and refuses one whose timestamp is more than five minutes old. It answers Discord's PING itself. A command or component use gets a deferred response within Discord's three-second window. The command's first text option, or the component's custom ID or selected values, becomes the message. Each Discord channel or direct message is one conversation with its own Session.
+Checkfu verifies each interaction's Ed25519 signature and refuses one whose timestamp is more than five minutes old. It answers Discord's PING itself. A command or component use gets a deferred response within Discord's three-second window. The command's first text option, or the component's custom ID or selected values, becomes the message. A press of an approval button Checkfu sent answers that approval and starts no turn. Each Discord channel or direct message is one conversation with its own Session.
 
 The reply edits the deferred response through the interaction token. That token lasts 15 minutes, so when a turn runs longer, or Discord refuses the token, Checkfu posts the reply to the same channel with the bot token instead. The bot must be able to send messages there. Replies longer than 2,000 characters are cut. Messages you send to a stored conversation with `POST /v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages` also go out with the bot token.
 
@@ -382,7 +382,7 @@ Send text with `POST /v1/inbound_channels/{channel_id}/conversations/{conversati
 
 Each conversation accepts five messages a minute, counting attempts the vendor refused; a sixth answers `429` with `Retry-After`. A vendor refusal, such as when the bot was removed from the conversation, answers `409`. A conversation ID from another channel or workspace answers `404`.
 
-An agent posts with the `send_channel_message` [built-in tool](/concepts/tools#built-in-tools). Without `conversation_id` it posts to the conversation that started the Session. It can name another stored conversation only on a channel bound to the Session's agent in the same workspace. The tool asks for approval by default. Channel Sessions and unattended automations cannot answer an approval, so allow the tool in the agent's `agent_toolset` for them:
+An agent posts with the `send_channel_message` [built-in tool](/concepts/tools#built-in-tools). Without `conversation_id` it posts to the conversation that started the Session. It can name another stored conversation only on a channel bound to the Session's agent in the same workspace. The tool asks for approval by default. In a channel Session someone has to answer each call (see [What a conversation sees while a turn runs](#what-a-conversation-sees-while-a-turn-runs)), and unattended automations cannot answer one at all. To skip the approval, allow the tool in the agent's `agent_toolset`:
 
 ```json
 {
@@ -395,7 +395,13 @@ An agent posts with the `send_channel_message` [built-in tool](/concepts/tools#b
 
 While the agent works, a channel whose catalog entry defines a typing indication shows one, renewed about every four seconds. A failed indication never affects the reply.
 
-A turn the model refuses answers with one short line, so the person is not left waiting. A turn that stops on a tool call needing approval tells the conversation which tools are waiting, once for each call. Approve or deny the call with a `user.tool_confirmation` event on the conversation's Session, the one its `session_id` names; the turn then carries on and its reply is sent to the conversation. The reply window still applies: an approval that arrives after it sends no reply.
+A turn the model refuses answers with one short line, so the person is not left waiting.
+
+A turn that stops on a tool call needing approval asks the conversation, once for each call. On a channel whose catalog entry supports buttons, the message carries **Approve** and **Deny** buttons. Only a sender the channel admits can answer, under the same `senders` rule its messages pass. Each press counts once, and a press answers the call the same way a `user.tool_confirmation` event does. On a channel that can edit a message, the buttons are then replaced with the decision; elsewhere the decision follows as a short line. A press for a call that was already answered, or whose wait ended, shows "This request was already answered." On Discord, buttons can go out only while the interaction's token is still valid (15 minutes); after that, the conversation gets the text notice.
+
+On other channels the conversation gets a text notice naming the waiting tools. Answer it with a `user.tool_confirmation` event on the conversation's Session, the one its `session_id` names. You can also answer this way on a channel with buttons.
+
+Either way, the turn then carries on and its reply is sent to the conversation. The reply window still applies: an approval that arrives after it sends no reply.
 
 ## Change a channel
 
