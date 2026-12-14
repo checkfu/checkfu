@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { fileURLToPath } from "node:url"
+import { sandboxContainerImage } from "@checkfu/pi/container-image"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -10,15 +10,14 @@ import { sandboxesContract } from "../SandboxesContract.ts"
 import { buildImage, dockerSandboxPlatform, removeContainers } from "./DockerSandboxPlatform.ts"
 import { waitForDocker } from "./WorkerdStack.ts"
 
-const IMAGE = fileURLToPath(new URL("../../src/Sandbox/image", import.meta.url))
-
 describe("a platform's sandboxes keep the sandbox contract through layerPlatform", () => {
 	const owner = randomUUID()
 	let layer: Layer.Layer<Sandboxes> | undefined
 
 	beforeAll(async () => {
 		await waitForDocker()
-		const image = await Effect.runPromise(buildImage(IMAGE))
+		const { context, dockerfile } = sandboxContainerImage()
+		const image = await Effect.runPromise(buildImage(context, dockerfile))
 		layer = layerPlatform(Effect.succeed(dockerSandboxPlatform(image, owner))).pipe(
 			Layer.provide(TestRuntimeContext),
 		)

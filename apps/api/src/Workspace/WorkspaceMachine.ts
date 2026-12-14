@@ -10,7 +10,7 @@ import {
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
-import { TIMED_OUT } from "../Sandbox/Sandboxes.ts"
+import { AGENT_UNIX_USER, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
 import { currentTurnSignal, unmetered } from "./CallSignal.ts"
 import { COMMAND_MARK, runMachineCommand } from "./MachineCommand.ts"
@@ -136,7 +136,6 @@ export async function* packDirectories(
 }
 
 const PART_BYTES = 2 * 1024 * 1024
-const AGENT_UNIX_USER = "agent"
 const AGENT_HOME = "/home/agent"
 // Restored directories belong to the agent's user, as the files it made did.
 const HAND_OVER = `for directory; do
