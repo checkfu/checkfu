@@ -3,6 +3,7 @@ import {
 	channels,
 	discordInteractionResponses,
 	discordPrivateResponse,
+	interactionVerificationHeaders,
 	verifyDiscordInteraction,
 } from "@checkfu/integrations/channels"
 import * as Option from "effect/Option"
@@ -44,6 +45,8 @@ const decodeApplication = Schema.decodeUnknownOption(
 	}),
 )
 
+// The library lists the signed timestamp first, then the signature.
+const [timestampHeader = ""] = interactionVerificationHeaders
 const TOKEN_MS = 15 * 60 * 1000
 const TOKEN_MARGIN_MS = 60 * 1000
 const userAgent = { host_url: "https://github.com/checkfu/checkfu", host_version: "1" }
@@ -128,7 +131,7 @@ export async function readDiscordInteraction(
 		text: said,
 		conversation:
 			context === 1 || (context === undefined && guild_id === undefined) ? "direct" : "shared",
-		signedAt: Number(headers.get("x-signature-timestamp")) * 1000,
+		signedAt: Number(headers.get(timestampHeader)) * 1000,
 	}
 }
 
