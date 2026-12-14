@@ -25,8 +25,6 @@ export type RejectionAggregate = string
 
 export type RejectionName = string
 
-export type DoCounterKind = "recovery_strike" | "alarm_job_failure"
-
 export interface MetricsService {
 	readonly turnFinished: (turn: {
 		readonly harness: AgentHarness
@@ -41,18 +39,9 @@ export interface MetricsService {
 		readonly aggregate: RejectionAggregate
 		readonly rejection: RejectionName
 	}) => Effect.Effect<void>
-	readonly phaseTiming: (timing: {
-		readonly phase: string
-		readonly scope: string
-		readonly durationMs: number
-	}) => Effect.Effect<void>
 	readonly outboxDeliveryStuck: (stuck: {
 		readonly object: string
 		readonly item: string
-	}) => Effect.Effect<void>
-	readonly doCounter: (event: {
-		readonly kind: DoCounterKind
-		readonly object: string
 	}) => Effect.Effect<void>
 }
 
@@ -71,10 +60,7 @@ export const makeMetrics = <E>(write: (point: DataPoint) => Effect.Effect<void, 
 		toolCallFailed: ({ tool, reason }) => record("tool_call_failed", [tool, reason], 1),
 		commandRejected: ({ aggregate, rejection }) =>
 			record("command_rejected", [aggregate, rejection], 1),
-		phaseTiming: ({ phase, scope, durationMs }) =>
-			record("phase_timing", [phase, scope], durationMs),
 		outboxDeliveryStuck: ({ object, item }) => record("outbox_delivery_stuck", [object, item], 1),
-		doCounter: ({ kind, object }) => record(kind, [object], 1),
 	} satisfies MetricsService
 }
 
