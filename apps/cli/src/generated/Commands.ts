@@ -9425,6 +9425,47 @@ const sessionsRunsCreateCommand = CommandMake(
 	),
 )
 
+const sessionsRunsDiffCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:runs diff",
+	apiGroup: "sessions",
+	apiEndpoint: "getRunDiff",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "runId",
+			flagName: "run-id",
+			wireName: "run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsRunsDiffCommand = CommandMake(
+	"diff",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		runId: FlagString("run-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Session run ID")),
+	},
+	(flags) => invokeGeneratedOperation(sessionsRunsDiffCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Retrieve what one run changed in the session's workspace: the files it added, changed or deleted, and a unified diff of the text files. The workspace is saved when a run stops, and only once the session's machine has started, so a running run and a run that never used the machine report no changes. Dependency directories the machine keeps outside its saved files, such as node_modules, are not compared.",
+	),
+)
+
 const sessionsRunsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:runs list",
 	apiGroup: "sessions",
@@ -11984,6 +12025,7 @@ export const buildGeneratedResourceCommands = <
 			CommandWithDescription("Create, retrieve, and list session runs"),
 			CommandWithSubcommands([
 				sessionsRunsCreateCommand,
+				sessionsRunsDiffCommand,
 				sessionsRunsListCommand,
 				sessionsRunsRetrieveCommand,
 				...(extras?.["sessions:runs"] ?? ([] as const)),

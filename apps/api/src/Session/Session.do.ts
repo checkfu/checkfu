@@ -1413,6 +1413,7 @@ export const makeSessionObjectController = (
 		readHistory: (input) => Effect.sync(() => store().readHistory(input)),
 		getRun: (turn) => Effect.sync(() => store().getRun(turn)),
 		getRunForEvent: (eventId) => Effect.sync(() => store().getRunForEvent(eventId)),
+		getRunCommits: (turn) => Effect.sync(() => store().getRunCommits(turn)),
 		listRuns: (opts) => Effect.sync(() => store().listRuns(opts)),
 		subscribeEvents: (sessionId) =>
 			Stream.unwrap(
@@ -1883,6 +1884,7 @@ export const SessionDOLive = SessionDO.make(
 					readHistory: controller.readHistory,
 					getRun: controller.getRun,
 					getRunForEvent: controller.getRunForEvent,
+					getRunCommits: controller.getRunCommits,
 					listRuns: controller.listRuns,
 					subscribeEvents: controller.subscribeEvents,
 					recordStep: controller.recordStep,

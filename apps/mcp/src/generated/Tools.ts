@@ -1097,6 +1097,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: false,
 	},
 	{
+		name: "sessions_getRunDiff",
+		title: "Retrieve a session run's diff",
+		description:
+			"Retrieve what one run changed in the session's workspace: the files it added, changed or deleted, and a unified diff of the text files. The workspace is saved when a run stops, and only once the session's machine has started, so a running run and a run that never used the machine report no changes. Dependency directories the machine keeps outside its saved files, such as node_modules, are not compared.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/runs/{run_id}/diff",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+	},
+	{
 		name: "sessions_getSession",
 		title: "Retrieve a session",
 		description: "Retrieve a session by ID",

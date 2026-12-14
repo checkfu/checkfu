@@ -240,6 +240,12 @@ export interface TreeEntry {
 	readonly mode: number
 }
 
+const FILE_TYPE_MASK = 0o17_0000
+/** Whether a tree entry's mode marks a directory saved on its own. */
+const isDirectoryMode = (mode: number): boolean => (mode & FILE_TYPE_MASK) === 0o4_0000
+/** Whether a tree entry's mode marks a symbolic link, whose blob is the link's target. */
+export const isSymlinkMode = (mode: number): boolean => (mode & FILE_TYPE_MASK) === 0o12_0000
+
 /** A blob of a ref's tree: its bytes, or the R2 key of one too large to hand over whole. */
 export type RefBlob =
 	| { readonly size: number; readonly bytes: Uint8Array }
@@ -289,6 +295,9 @@ export interface DiffEntry {
 	readonly status: "added" | "modified" | "deleted"
 	readonly beforeSha256: string | null
 	readonly afterSha256: string | null
+	readonly beforeSize: number | null
+	readonly afterSize: number | null
+	readonly mode: number
 }
 
 /** Reachability garbage-collection statistics returned by `collectGarbage`. */
@@ -1577,30 +1586,32 @@ export const makeRepoStore = (
 		fromCommitId: string | null,
 		toCommitId: string,
 	): ReadonlyArray<DiffEntry> => {
-		const fromCommit = fromCommitId === null ? null : getCommit(fromCommitId)
-		const toCommit = getCommit(toCommitId)
-		const before = new Map(
-			(fromCommit === null ? [] : (getTree(fromCommit.treeId) ?? [])).map((e) => [
-				e.path,
-				e.sha256,
-			]),
-		)
-		const after = new Map(
-			(toCommit === null ? [] : (getTree(toCommit.treeId) ?? [])).map((e) => [e.path, e.sha256]),
-		)
+		const filesOf = (commitId: string | null) => {
+			const commit = commitId === null ? null : getCommit(commitId)
+			return new Map(
+				(commit === null ? [] : (getTree(commit.treeId) ?? []))
+					.filter((entry) => !isDirectoryMode(entry.mode))
+					.map((entry) => [entry.path, entry]),
+			)
+		}
+		const before = filesOf(fromCommitId)
+		const after = filesOf(toCommitId)
 		const paths = [...new Set([...before.keys(), ...after.keys()])].toSorted()
 		const diffs: Array<DiffEntry> = []
 		for (const path of paths) {
-			const b = before.get(path) ?? null
-			const a = after.get(path) ?? null
-			if (b === a) {
+			const b = before.get(path)
+			const a = after.get(path)
+			if (b?.sha256 === a?.sha256) {
 				continue
 			}
 			diffs.push({
 				path,
-				status: b === null ? "added" : a === null ? "deleted" : "modified",
-				beforeSha256: b,
-				afterSha256: a,
+				status: b === undefined ? "added" : a === undefined ? "deleted" : "modified",
+				beforeSha256: b?.sha256 ?? null,
+				afterSha256: a?.sha256 ?? null,
+				beforeSize: b?.size ?? null,
+				afterSize: a?.size ?? null,
+				mode: (a ?? b)?.mode ?? 0,
 			})
 		}
 		return diffs
