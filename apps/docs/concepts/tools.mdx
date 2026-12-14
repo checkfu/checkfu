@@ -23,6 +23,8 @@ Checkfu provides `tool_search` when an Agent has tools from an MCP server or an 
 | `codemode`                                              | Runs a JavaScript script that chains built-in and auto-allowed tools.                                  |
 | `tool_search`                                           | Finds MCP tools and OpenAPI operations by their name or purpose.                                       |
 
+A Session started by a chat channel that sets `connection_requests` also gets `request_connection`. See [Ask a person to connect an account](#ask-a-person-to-connect-an-account).
+
 `codemode` cannot call custom tools or tools that require confirmation. A script sees only tools that run without approval; the model calls an `always_ask` tool directly, so the call can pause for confirmation.
 
 ### Configure built-in tools
@@ -267,6 +269,28 @@ checkfu catalog-entries:openapi-document retrieve \
 - `settings` is one JSON object of the entry's `api.settings` values by setting ID, such as `{"subdomain":"acme"}`. It fills the server address in the document. A setting the entry does not have answers `400`.
 
 Add `default_config` or `configs` to the returned definition to set permission policies. To authenticate the calls, save the user's key or sign-in for the same service in a Vault and pass it in the Session's `vault_ids`. When that Credential is the only one whose scope covers the toolset's `base_url`, Checkfu [binds it](/concepts/vaults#use-a-vault-in-a-session) without `mcp_server_credentials`.
+
+A Session matches the toolsets it left without a Credential against its Vaults again on every turn. A Credential saved after the Session opened is used from the next message, in the same Session. A toolset that two Credentials match stays unbound.
+
+### Ask a person to connect an account
+
+`request_connection` lets the Agent hand the person it is talking to a link that connects their account. It takes one argument, `service`, the catalog ID of the service:
+
+```json
+{ "service": "github" }
+```
+
+The result is a connect link for the person's Vault and that one service. The link works for 15 minutes. The Agent puts it in its reply, the person signs in on a page Checkfu serves, and their next message uses the account.
+
+The tool is not in `agent_toolset` and you cannot add it to an Agent. Checkfu offers it only when all of these hold:
+
+- The Session belongs to a direct conversation on a [chat channel](/guides/incoming-integrations#give-each-sender-a-vault-and-a-sign-in-link) created with `connection_requests: { "type": "reply" }`.
+- The sender's identity on the channel names exactly one Vault.
+- The Agent is not `replies_only`.
+
+A shared conversation never gets the tool, so a link for one person's account is never posted to a room. The tool returns an error instead of a link when `service` is not a catalog service an end user can connect, or when the service signs in with OAuth and the workspace has no [OAuth client](/concepts/vaults#let-a-user-sign-in-with-oauth) for it.
+
+In these Sessions, an `openapi_toolset` named for a connectable catalog service makes no request while it has no Credential. Each call fails with a result that tells the model the person has not connected the account and to call `request_connection` with that service. When a connected account stops working, the failed call's result says the same. `request_connection` is a reserved name: a custom tool cannot use it.
 
 ## Custom tools
 
