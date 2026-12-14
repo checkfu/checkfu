@@ -443,6 +443,8 @@ export interface SessionForkSnapshot {
 	readonly events: ReadonlyArray<SessionEventRow>
 	readonly commitIdAtSeq: string | null
 	readonly turnAtSeq: number
+	/** The newest turn that had ended at the cutoff: later events of an unfinished turn do not count. */
+	readonly endedTurnAtSeq: number
 	readonly lineageId: string
 	readonly cutoffSeq: number
 	readonly nextAfterSeq: number | null
@@ -1474,6 +1476,22 @@ export const makeSessionStore = (
 		}
 	}
 
+	const endedTurnAt = (cutoffSeq: number): number => {
+		const status = sqlOne(
+			sql,
+			"SELECT turn, type, json_extract(payload_json, '$.stop_reason.type') AS stop_reason FROM events WHERE seq <= ? AND type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') ORDER BY seq DESC LIMIT 1",
+			cutoffSeq,
+		)
+		if (status === undefined) {
+			return 0
+		}
+		const turn = rowNumber(status, "turn")
+		const waiting =
+			rowString(status, "type") === "session.status_running" ||
+			rowNullableString(status, "stop_reason") === "requires_action"
+		return waiting ? Math.max(0, turn - 1) : turn
+	}
+
 	/**
 	 * Paginated fork snapshot at `atSeq`: exports a bounded slice of events (<= 200 rows and
 	 * <= 4 MiB inline JSON) at or before `cutoffSeq`, plus the latest `commit_id` and `turn`
@@ -1539,6 +1557,7 @@ export const makeSessionStore = (
 			events: page,
 			commitIdAtSeq,
 			turnAtSeq,
+			endedTurnAtSeq: endedTurnAt(cutoffSeq),
 			lineageId: meta.lineageId,
 			cutoffSeq,
 			nextAfterSeq: hasMore && last !== undefined ? last.seq : null,

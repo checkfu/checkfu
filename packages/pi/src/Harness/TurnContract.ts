@@ -29,6 +29,12 @@ const TURN_OPERATION_PREFIX = "turn:"
 
 export const turnOperationId = (turn: number): string => `${TURN_OPERATION_PREFIX}${turn}`
 
+/** The operations of the turns after `lastContextTurn` and before `turn`, whose answers never reached the context. */
+export const unpublishedTurns = (lastContextTurn: number, turn: number): ReadonlyArray<string> =>
+	Array.from({ length: Math.max(0, turn - lastContextTurn - 1) }, (_, i) =>
+		turnOperationId(lastContextTurn + 1 + i),
+	)
+
 export const McpTurn = Schema.Struct({
 	servers: Schema.Array(McpServerBinding),
 	networking: Schema.NullOr(EnvironmentNetworking),
@@ -97,6 +103,16 @@ export const HarnessTurnRequest = Schema.Struct({
 	allowWebSearch: Schema.optionalKey(Schema.Boolean),
 })
 export type HarnessTurnRequest = typeof HarnessTurnRequest.Type
+
+/** Where a fork leaves its source's conversation: after `turn`, the last turn the fork keeps. */
+export const ConversationCut = Schema.Struct({
+	turn: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	/** The newest turn of the source. */
+	lastTurn: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+	/** Operations up to `turn` whose answers the source never published. */
+	unpublishedOperationIds: Schema.Array(Schema.String),
+})
+export type ConversationCut = typeof ConversationCut.Type
 
 export const HarnessTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),

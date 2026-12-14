@@ -18,8 +18,16 @@ const NO_WORKSPACES: SessionWorkspacesService = {
 }
 
 export const makeTurnExecutorLayer = (
-	turns: Omit<TurnExecutorService, "pauseUsage" | "answerCall" | "eraseConversation"> &
-		Partial<Pick<TurnExecutorService, "pauseUsage" | "answerCall" | "eraseConversation">>,
+	turns: Omit<
+		TurnExecutorService,
+		"pauseUsage" | "answerCall" | "eraseConversation" | "forkConversation"
+	> &
+		Partial<
+			Pick<
+				TurnExecutorService,
+				"pauseUsage" | "answerCall" | "eraseConversation" | "forkConversation"
+			>
+		>,
 	workspaces: SessionWorkspacesService = NO_WORKSPACES,
 ) =>
 	Layer.mergeAll(
@@ -28,6 +36,7 @@ export const makeTurnExecutorLayer = (
 				Effect.fail(new HarnessCallFailed({ cause: "No turn of this harness pauses" })),
 			answerCall: () => Effect.succeed("gone" as const),
 			eraseConversation: () => Effect.void,
+			forkConversation: () => Effect.succeed(false),
 			...turns,
 		}),
 		Layer.succeed(SessionWorkspaces, workspaces),

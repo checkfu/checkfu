@@ -32,9 +32,10 @@ import type {
 import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
-import { conversationName, turnOperationId } from "@checkfu/pi/session-protocol"
+import { conversationName, turnOperationId, unpublishedTurns } from "@checkfu/pi/session-protocol"
 import type { Unattended } from "@checkfu/pi/session-protocol"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
+import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import { DEFAULT_WORKSPACE_ID, MAX_AGENT_SYSTEM_LENGTH, WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
@@ -412,6 +413,22 @@ const decodeCachedActionReceipt = Schema.decodeUnknownOption(
 		}),
 	),
 )
+
+const decodeStoredSystemMessage = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			content: Schema.optionalKey(Schema.Array(Schema.Unknown)),
+			original_bytes: Schema.optionalKey(Schema.Finite),
+		}),
+	),
+)
+
+const systemContextLength = (event: SessionEventRow): number => {
+	const stored = Option.getOrUndefined(decodeStoredSystemMessage(event.payloadJson))
+	return event.spilloverR2Key === null
+		? JSON.stringify(stored?.content ?? []).length
+		: (stored?.original_bytes ?? MAX_AGENT_SYSTEM_LENGTH)
+}
 
 const resolveAutomationUnattended = (
 	automationRun: NonNullable<SessionExtendedContext["automation_run"]>,
@@ -1074,7 +1091,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 				last_reply_turn: ext.last_reply_turn ?? 0,
 				last_context_turn: ext.last_context_turn ?? 0,
 				segment,
-				...(runtime === undefined ? {} : { runtime, published: ext.published ?? [] }),
+				...(runtime === undefined ? {} : { runtime }),
+				...(runtime === undefined && ext.seed_published !== true
+					? {}
+					: { published: ext.published ?? [] }),
 				...(isFreshDispatch ? { fresh_dispatch: true as const } : {}),
 			}
 
@@ -2013,6 +2033,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 				...(input.model_spend_limit_micro_usd === undefined
 					? {}
 					: { model_spend_limit_micro_usd: input.model_spend_limit_micro_usd }),
+				...(input.inherited === undefined
+					? {}
+					: {
+							last_context_turn: input.inherited.turn,
+							published: input.inherited.published,
+							...(input.inherited.seed_published ? { seed_published: true as const } : {}),
+							...(input.inherited.system_messages.length === 0
+								? {}
+								: {
+										system_messages: input.inherited.system_messages,
+										system_context_length: input.inherited.system_context_length,
+									}),
+						}),
 			}
 			yield* stub.patchDetails({
 				title: input.title,
@@ -3104,6 +3137,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			{
 				sessions,
 				repos: Option.getOrUndefined(repoClientOpt),
+				turns: turnExecutor,
 				openSession,
 			},
 			input,
@@ -3316,6 +3350,7 @@ const executeForkSession = (
 	deps: {
 		readonly sessions: SessionClientService
 		readonly repos: RepoClientService | undefined
+		readonly turns: Pick<TurnExecutorService, "forkConversation"> | undefined
 		readonly openSession: (input: OpenSessionInput) => Effect.Effect<SessionViewSnapshot>
 	},
 	input: ForkSessionInput,
@@ -3378,6 +3413,9 @@ const executeForkSession = (
 		})
 		const forkRefName = `refs/heads/fork/${input.new_session_id}`
 		const sourceExt = decodeSessionExtendedContext(sourceDetails.system_context_json)
+		const runtime = decodeSessionRuntimeJson(sourceDetails.runtime_json)
+		const keptTurn = firstPage.endedTurnAtSeq
+		const published = (sourceExt.published ?? []).filter((exchange) => exchange.turn <= keptTurn)
 		let initializedByThisCall = false
 		// A fork that fails before it is published is undone by its own object, which retries what fails.
 		const rollbackUnpublishedFork = () =>
@@ -3445,7 +3483,15 @@ const executeForkSession = (
 			yield* lifecycleBoundary("fork.import", input.new_session_id)
 			let page = firstPage
 			let isFirstChunk = true
+			let systemMessages = 0
+			let systemLength = 0
 			for (;;) {
+				for (const event of page.events) {
+					if (event.type === "system.message") {
+						systemMessages += 1
+						systemLength += systemContextLength(event)
+					}
+				}
 				const nextAfterSeq = page.nextAfterSeq
 				const isFinal = !page.hasMore || nextAfterSeq === null
 				yield* targetStub.importForkEvents(page.events, isFinal ? firstPage.commitIdAtSeq : null, {
@@ -3463,8 +3509,30 @@ const executeForkSession = (
 				})
 			}
 
+			if (runtime !== undefined) {
+				// An abandoned fork erases the conversation of the runtime it was given.
+				yield* targetStub.patchDetails({ runtime_json: JSON.stringify(runtime) })
+			}
+			const inherited =
+				deps.turns === undefined || keptTurn === 0
+					? true
+					: yield* Effect.orDie(
+							deps.turns.forkConversation(
+								conversationName(input.source_session_id, runtime?.generation),
+								conversationName(input.new_session_id, runtime?.generation),
+								{
+									turn: keptTurn,
+									lastTurn: sourceSnapshot.state.turn,
+									unpublishedOperationIds: unpublishedTurns(
+										sourceExt.last_context_turn ?? 0,
+										keptTurn + 1,
+									),
+								},
+							),
+						)
+
 			yield* lifecycleBoundary("fork.publish", input.new_session_id)
-			const published = yield* deps.openSession({
+			const opened = yield* deps.openSession({
 				session_id: input.new_session_id,
 				workspace_id: input.workspace_id,
 				agent_id: sourceMeta.agentId,
@@ -3485,6 +3553,14 @@ const executeForkSession = (
 				lineage_id: firstPage.lineageId,
 				ref_name: forkRefName,
 				parent_session_id: input.source_session_id,
+				...(runtime === undefined ? {} : { runtime }),
+				inherited: {
+					turn: keptTurn,
+					published,
+					seed_published: !inherited && published.length > 0,
+					system_messages: (sourceExt.system_messages ?? []).slice(0, systemMessages),
+					system_context_length: systemLength,
+				},
 				...(input.idempotency === undefined
 					? {}
 					: {
@@ -3495,7 +3571,7 @@ const executeForkSession = (
 							},
 						}),
 			})
-			return { status: "ok" as const, session: published }
+			return { status: "ok" as const, session: opened }
 		}).pipe(Effect.onError(() => rollbackUnpublishedFork()))
 	})
 
@@ -3511,6 +3587,7 @@ const toRemoteViewSnapshot = (snapshot: SessionSnapshot | null) =>
 export const makeSessionRunnerRemote = (
 	sessions: SessionClientService,
 	repos?: RepoClientService,
+	turns?: Pick<TurnExecutorService, "forkConversation">,
 ): SessionRunnerService => {
 	const openSession: SessionRunnerService["openSession"] = (input) =>
 		Effect.map(sessions.forSession(input.session_id).runnerOpenSession(input), (snap) =>
@@ -3556,7 +3633,7 @@ export const makeSessionRunnerRemote = (
 			),
 		deleteSession: (sessionId, workspaceId) =>
 			sessions.forSession(sessionId).runnerDeleteSession(sessionId, workspaceId),
-		forkSession: (input) => executeForkSession({ sessions, repos, openSession }, input),
+		forkSession: (input) => executeForkSession({ sessions, repos, turns, openSession }, input),
 		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {
 			const timeoutMs = Math.max(0, Duration.toMillis(Duration.fromInputUnsafe(timeout)))
 			return Effect.map(
@@ -3602,6 +3679,7 @@ export const SessionRunnerRemoteLive = Layer.effect(
 	Effect.gen(function* () {
 		const sessions = yield* SessionClient
 		const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
-		return makeSessionRunnerRemote(sessions, repos)
+		const turns = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
+		return makeSessionRunnerRemote(sessions, repos, turns)
 	}),
 )

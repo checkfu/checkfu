@@ -78,9 +78,14 @@ import {
 } from "./PiTurnUsage.ts"
 import { failedHarnessTurn, unavailableModelCredential } from "../Harness/HarnessTurn.ts"
 import { toolLimitFailure } from "../Harness/ToolLimit.ts"
-import { HarnessAnswerRefused, mcpServerErrorKey } from "../Harness/TurnContract.ts"
+import {
+	HarnessAnswerRefused,
+	mcpServerErrorKey,
+	turnOperationId,
+} from "../Harness/TurnContract.ts"
 import type {
 	AgentEffort,
+	ConversationCut,
 	McpServerError,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
@@ -719,11 +724,15 @@ const omitTurnEntries = async (
 	await submission.wait(BACKGROUND_CONTEXT)
 }
 
+/** The request that starts a conversation from history it did not produce. Its entry's data names the last turn held. */
+const SEEDED_HISTORY_REQUEST = "checkfu:published-history"
+const SEEDED_HISTORY_KIND = "checkfu.published-history"
+
 const seedPublishedHistory = async (pi: Harness, request: HarnessTurnRequest): Promise<void> => {
 	if (request.published === undefined) {
 		return
 	}
-	const requestId = "checkfu:published-history"
+	const requestId = SEEDED_HISTORY_REQUEST
 	const saved = await pi.commit(
 		(tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId),
 		BACKGROUND_CONTEXT,
@@ -760,7 +769,7 @@ const seedPublishedHistory = async (pi: Harness, request: HarnessTurnRequest): P
 		{
 			type: "write",
 			requestId,
-			entry: { kind: "checkfu.published-history", model: messages },
+			entry: { kind: SEEDED_HISTORY_KIND, model: messages, data: { turn: request.turn - 1 } },
 		},
 		BACKGROUND_CONTEXT,
 	)
@@ -789,6 +798,170 @@ const finalizeSettledTurn = async (
 		}
 	}
 }
+
+/** Context reference bounding the serialized byte size of the context one conversation hands to another. */
+export const InheritedContextLimit = Context.Reference<number>(
+	"@checkfu/api/InheritedContextLimit",
+	{ defaultValue: () => 8 * 1024 * 1024 },
+)
+
+const INHERITED_ENTRY_BYTES = 128 * 1024
+
+const userEntryOf = async (pi: Harness, operationId: string): Promise<EntryId | undefined> => {
+	const record = await submissionOf(pi, operationId)
+	return record?.type === "input" ? record.entry : undefined
+}
+
+/** The user entry of the first turn after the cut that reached the conversation. */
+const firstEntryAfter = async (pi: Harness, cut: ConversationCut): Promise<EntryId | undefined> => {
+	for (let turn = cut.turn + 1; turn <= cut.lastTurn; turn += 1) {
+		const entry = await userEntryOf(pi, turnOperationId(turn))
+		if (entry !== undefined) {
+			return entry
+		}
+	}
+	// A turn admitted since the source last reported its newest turn.
+	const active = await pi.snapshot(ActiveUsage, BACKGROUND_CONTEXT)
+	return active === undefined || active.operation === null || active.turn <= cut.turn
+		? undefined
+		: userEntryOf(pi, active.operation)
+}
+
+/** The last turn held by the history this conversation was started from, if it was started from any. */
+const seededThrough = async (
+	pi: Harness,
+	conversation: Conversation,
+): Promise<number | undefined> => {
+	const seed = await submissionOf(pi, SEEDED_HISTORY_REQUEST)
+	if (seed?.type !== "write" || seed.entry === undefined) {
+		return undefined
+	}
+	const page = await conversation.entries(
+		{ minEntryId: seed.entry, maxEntryId: seed.entry },
+		1,
+		undefined,
+		BACKGROUND_CONTEXT,
+	)
+	const data = page.items[0]?.data
+	return Predicate.hasProperty(data, "turn") && typeof data.turn === "number"
+		? data.turn
+		: Number.POSITIVE_INFINITY
+}
+
+/**
+ * The model's context as it stood after the cut's turn: what the next turn started from, or the present context when
+ * no later turn has run. `null` when there is none, or when the conversation began from history that runs past the cut.
+ */
+export const exportPiContext = (
+	backend: PiDurableBackend,
+	cut: ConversationCut,
+): Effect.Effect<ReadonlyArray<Message> | null> =>
+	Effect.gen(function* () {
+		const restoredLimit = yield* RestoredHistoryLimit
+		const limit = yield* InheritedContextLimit
+		return yield* backend.withLock(
+			Effect.promise(async () => {
+				const pi = await backend.pi()
+				const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+				if (conversation === undefined) {
+					return null
+				}
+				const seeded = await seededThrough(pi, conversation)
+				if (seeded !== undefined && seeded > cut.turn) {
+					return null
+				}
+				const next = await firstEntryAfter(pi, cut)
+				let at: EntryId | undefined
+				if (next === undefined) {
+					for (const unpublished of cut.unpublishedOperationIds) {
+						await omitTurnEntries(pi, unpublished, restoredLimit)
+					}
+					const active = await pi.snapshot(ActiveUsage, BACKGROUND_CONTEXT)
+					if (active !== undefined && active.operation !== null) {
+						await finalizeSettledTurn(pi, active.operation, restoredLimit)
+					}
+				} else {
+					const page = await conversation.entries(
+						{ maxEntryId: next },
+						2,
+						undefined,
+						BACKGROUND_CONTEXT,
+					)
+					at = page.items.find((entry) => entry.id < next)?.id
+					if (at === undefined) {
+						return null
+					}
+				}
+				const view = await conversation.context(
+					BACKGROUND_CONTEXT,
+					at === undefined ? undefined : { at },
+				)
+				const messages = view.contributions.flatMap((contribution) =>
+					contribution.filter((message) => message.role !== "system"),
+				)
+				return messages.length === 0 ? null : newestTurnsWithin(messages, limit)
+			}),
+		)
+	})
+
+const entriesOf = (messages: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArray<Message>> => {
+	const entries: Array<Array<Message>> = []
+	let bytes = 0
+	for (const message of messages) {
+		const size = byteLength(message)
+		const open = entries.at(-1)
+		if (open === undefined || bytes + size > INHERITED_ENTRY_BYTES) {
+			entries.push([message])
+			bytes = size
+		} else {
+			open.push(message)
+			bytes += size
+		}
+	}
+	return entries
+}
+
+/** Starts the conversation from `messages`, the context another one had through `turn`. Does nothing once done. */
+export const importPiContext = (
+	backend: PiDurableBackend,
+	turn: number,
+	messages: ReadonlyArray<Message>,
+): Effect.Effect<void> =>
+	backend.withLock(
+		Effect.promise(async () => {
+			const pi = await backend.pi()
+			const seeded = await submissionOf(pi, SEEDED_HISTORY_REQUEST)
+			if (seeded !== undefined) {
+				await (await pi.submission(seeded.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
+				return
+			}
+			if ((await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)) === undefined) {
+				await backend.ensureRoot({})
+			}
+			const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+			if (conversation === undefined) {
+				throw new Error("Pi must have a conversation before Checkfu can seed its history.")
+			}
+			const entries = entriesOf(messages)
+			for (const [index, model] of entries.entries()) {
+				const last = index === entries.length - 1
+				const requestId = last ? SEEDED_HISTORY_REQUEST : `${SEEDED_HISTORY_REQUEST}:${index}`
+				const saved = await submissionOf(pi, requestId)
+				const submission =
+					saved === undefined
+						? await conversation.submit(
+								{
+									type: "write",
+									requestId,
+									entry: { kind: SEEDED_HISTORY_KIND, model, ...(last ? { data: { turn } } : {}) },
+								},
+								BACKGROUND_CONTEXT,
+							)
+						: await pi.submission(saved.id, BACKGROUND_CONTEXT)
+				await submission?.wait(BACKGROUND_CONTEXT)
+			}
+		}),
+	)
 
 /** Aborts a queued or active submission for `operationId` in the root conversation. */
 export const abortOperation = async (pi: Harness, operationId: string): Promise<boolean> => {

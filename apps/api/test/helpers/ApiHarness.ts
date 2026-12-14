@@ -11,6 +11,8 @@ import {
 	createInMemoryPiDurableBackend,
 	createPiTestRegistry,
 	customToolsExtension,
+	exportPiContext,
+	importPiContext,
 	makeScriptedPiModels,
 	pausePiDurableTurn,
 	recoverPiDurableTurn,
@@ -898,6 +900,18 @@ export const makePiDurableTestLayer = (
 								await forgetPiState(conversation)
 							}),
 				),
+			forkConversation: (source, target, cut) =>
+				Effect.gen(function* () {
+					if (!objects.has(source)) {
+						return false
+					}
+					const messages = yield* onObject(source, (backend) => exportPiContext(backend, cut))
+					if (messages === null) {
+						return false
+					}
+					yield* onObject(target, (backend) => importPiContext(backend, cut.turn, messages))
+					return true
+				}),
 			steerTurn: (_conversation, _operationId, _steerOperationId, text) =>
 				Effect.sync(() => steer?.(text) ?? "idle"),
 			abortTurn: (conversation, operationId) =>

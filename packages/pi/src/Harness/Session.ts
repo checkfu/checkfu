@@ -1,7 +1,9 @@
+import type { Message } from "@earendil-works/pi-ai"
 import type * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import type { ModelUsage } from "../Protocol/SessionFields.ts"
 import type {
+	ConversationCut,
 	HarnessActionAnswer,
 	HarnessAnswerRefused,
 	HarnessRecoveredTurn,
@@ -33,4 +35,8 @@ export interface HarnessSession {
 		text: string,
 	) => Effect.Effect<"steered" | "idle">
 	readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
+	/** The model's context as of `cut`; `null` when this conversation cannot tell it. */
+	readonly exportContext: (cut: ConversationCut) => Effect.Effect<ReadonlyArray<Message> | null>
+	/** Starts this conversation from `messages`, the context another one had through `turn`. */
+	readonly importContext: (turn: number, messages: ReadonlyArray<Message>) => Effect.Effect<void>
 }

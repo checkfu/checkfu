@@ -60,6 +60,8 @@ import { actionsExtension, customToolsExtension } from "./PiActions.ts"
 import {
 	abortOperation,
 	abortPiDurableTurn,
+	exportPiContext,
+	importPiContext,
 	isConversationIdle,
 	steerPiDurableTurn,
 	answerPiDurableCall,
@@ -884,6 +886,8 @@ export const makePiSession = (
 			pauseUsage: (operationId, pause, segment) =>
 				pausePiDurableTurn(backend, operationId, pause, segment),
 			answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),
+			exportContext: (cut) => exportPiContext(backend, cut),
+			importContext: (turn, messages) => importPiContext(backend, turn, messages),
 			browserLiveView: () =>
 				Effect.promise(async () => {
 					if (sessionBrowser !== undefined) {

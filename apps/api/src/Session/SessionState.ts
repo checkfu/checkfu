@@ -5,7 +5,7 @@ import type {
 	SessionResource,
 	SessionRuntime,
 } from "@checkfu/domain/Session"
-import type { Unattended } from "@checkfu/pi/session-protocol"
+import type { PublishedTurn, Unattended } from "@checkfu/pi/session-protocol"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import {
@@ -562,6 +562,15 @@ export interface OpenSessionInput {
 	readonly channel_conversation?: string
 	readonly unattended?: Unattended
 	readonly runtime?: SessionRuntime
+	/** What a fork keeps of its source's conversation: its turns through `turn`. */
+	readonly inherited?: {
+		readonly turn: number
+		readonly published: ReadonlyArray<PublishedTurn>
+		/** The source could not hand over its context, so the first turn starts from `published`. */
+		readonly seed_published: boolean
+		readonly system_messages: ReadonlyArray<string>
+		readonly system_context_length: number
+	}
 	readonly idempotency?: {
 		readonly key_hash: string
 		readonly fingerprint: string

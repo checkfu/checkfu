@@ -11,6 +11,7 @@ import { PI_WORKER_STARTUP_TIMEOUT_MS } from "./PiSessionStack.ts"
 import { apiAt, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 interface SessionEvent {
+	readonly seq: number
 	readonly type: string
 	readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>
 }
@@ -90,6 +91,22 @@ const messages = async (session: string) => {
 	)
 }
 const steering = (text: string) => ({ ...userMessage(text), while_running: "steer" as const })
+const eventsOf = async (session: string) => {
+	const events = await apiJson<{ readonly data: ReadonlyArray<SessionEvent> }>(
+		`/v1/sessions/${session}/events?limit=100`,
+		{ headers: { [WORKSPACE_HEADER]: workspace } },
+	)
+	expect(events.status).toBe(200)
+	return events.body.data
+}
+const fork = async (session: string, body: { readonly at_seq?: number } = {}) => {
+	const res = await apiJson<{ readonly id: string; readonly turn: number }>(
+		`/v1/sessions/${session}/fork`,
+		{ method: "POST", body, headers: { [WORKSPACE_HEADER]: workspace } },
+	)
+	expect(res.status).toBe(201)
+	return res.body
+}
 const settled = (session: string, turn: number) =>
 	expect
 		.poll(() => read(session), { timeout: 120_000, interval: 500 })
@@ -329,3 +346,60 @@ describe(
 		})
 	},
 )
+
+describe("a forked session on the whole stack", { timeout: 300_000, tags: ["acceptance"] }, () => {
+	it("continues the conversation its source had", async () => {
+		const session = await created("/v1/sessions", { agent, environment_id })
+		expect((await send(session, userMessage("The code word is heron"))).status).toBe(200)
+		await settled(session, 1)
+		expect((await send(session, userMessage("The colour is teal"))).status).toBe(200)
+		await settled(session, 2)
+
+		const forked = await fork(session)
+		expect(forked.turn).toBe(2)
+		expect((await send(forked.id, userMessage("What is the code word?"))).status).toBe(200)
+		await settled(forked.id, 3)
+
+		const asked = model.requests.findLast(
+			(request) => request.lastUserText === "What is the code word?",
+		)
+		expect(asked?.userTexts).toEqual([
+			"The code word is heron",
+			"The colour is teal",
+			"What is the code word?",
+		])
+		expect(asked?.assistantTexts).toEqual([
+			"Answer after: The code word is heron",
+			"Answer after: The code word is heron | The colour is teal",
+		])
+		// The source goes on from its own conversation, without what the fork was asked.
+		expect((await send(session, userMessage("And the shape?"))).status).toBe(200)
+		await settled(session, 3)
+		expect(
+			model.requests.findLast((request) => request.lastUserText === "And the shape?")?.userTexts,
+		).toEqual(["The code word is heron", "The colour is teal", "And the shape?"])
+	})
+
+	it("leaves out the turns after the event it was forked at", async () => {
+		const session = await created("/v1/sessions", { agent, environment_id })
+		expect((await send(session, userMessage("The river is the Tay"))).status).toBe(200)
+		await settled(session, 1)
+		const cut = (await eventsOf(session)).at(-1)?.seq ?? 0
+		expect(cut).toBeGreaterThan(0)
+		expect((await send(session, userMessage("The hill is Schiehallion"))).status).toBe(200)
+		await settled(session, 2)
+
+		const forked = await fork(session, { at_seq: cut })
+		expect(forked.turn).toBe(1)
+		expect(await messages(forked.id)).toEqual([
+			"user.message: The river is the Tay",
+			"agent.message: Answer after: The river is the Tay",
+		])
+		expect((await send(forked.id, userMessage("Which river?"))).status).toBe(200)
+		await settled(forked.id, 2)
+
+		const asked = model.requests.findLast((request) => request.lastUserText === "Which river?")
+		expect(asked?.userTexts).toEqual(["The river is the Tay", "Which river?"])
+		expect(asked?.assistantTexts).toEqual(["Answer after: The river is the Tay"])
+	})
+})

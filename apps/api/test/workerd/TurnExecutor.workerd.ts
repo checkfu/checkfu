@@ -205,6 +205,7 @@ const executor: TurnExecutorService = {
 	abortTurn: (conversation, operation, harness) =>
 		Effect.asVoid(execute({ kind: "abort", conversation, operation, harness }, decodeAborted)),
 	eraseConversation: () => Effect.die(new Error("This suite does not erase conversations")),
+	forkConversation: () => Effect.die(new Error("This suite does not fork conversations")),
 	pauseUsage: (conversation, operation, pause, harness, segment) =>
 		execute(
 			{

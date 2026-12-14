@@ -57,6 +57,8 @@ export interface SessionExtendedContext {
 	readonly last_reply_turn?: number
 	readonly last_context_turn?: number
 	readonly published?: ReadonlyArray<PublishedTurn>
+	/** A fork whose source could not hand over its context starts its conversation from `published`. */
+	readonly seed_published?: true
 	readonly turn_completed_at?: Readonly<Record<string, number>>
 }
 
@@ -147,6 +149,7 @@ const StoredExtendedContextSchema = Schema.Struct({
 	last_reply_turn: Schema.optionalKey(Schema.Finite),
 	last_context_turn: Schema.optionalKey(Schema.Finite),
 	published: Schema.optionalKey(Schema.Array(StoredPublishedTurnSchema)),
+	seed_published: Schema.optionalKey(Schema.Literal(true)),
 	turn_completed_at: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 })
 
@@ -212,6 +215,7 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 			? {}
 			: { last_context_turn: record.last_context_turn }),
 		...(record.published === undefined ? {} : { published: record.published }),
+		...(record.seed_published === undefined ? {} : { seed_published: record.seed_published }),
 		...(record.turn_completed_at === undefined
 			? {}
 			: { turn_completed_at: record.turn_completed_at }),

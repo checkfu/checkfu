@@ -1,5 +1,6 @@
 import { SessionId } from "@checkfu/domain/Session"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import type { TranscriptContext } from "@earendil-works/pi-ai"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
@@ -22,8 +23,10 @@ import {
 import { makeTenantClientMemory } from "../src/Tenant/TenantClientMemory.ts"
 import {
 	AUTH_HEADERS,
+	createIdleSession,
 	makeAssistantReply,
 	makePiDurableTestLayer,
+	sendAndSettle,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
 
@@ -422,6 +425,256 @@ describe("Session fork spillover isolation, idempotency, pagination, and atomici
 			sessionMem.close()
 			repoMem.close()
 			tenantMem.close()
+		}
+	})
+})
+
+const shown = (context: TranscriptContext): ReadonlyArray<string> =>
+	context.messages.flatMap((message) =>
+		message.role === "user" || message.role === "assistant"
+			? [
+					`${message.role}: ${
+						typeof message.content === "string"
+							? message.content
+							: message.content.map((part) => (part.type === "text" ? part.text : "")).join("")
+					}`,
+				]
+			: [],
+	)
+
+interface ForkedSession {
+	readonly id: string
+	readonly turn: number
+	readonly runtime?: { readonly model: { readonly id: string } }
+}
+
+const systemContext = (context: TranscriptContext): ReadonlyArray<string> =>
+	context.messages.flatMap((message) =>
+		message.role === "system" && typeof message.content === "string" ? [message.content] : [],
+	)
+
+describe("Session fork conversation", () => {
+	const world = () => {
+		const contexts: Array<ReadonlyArray<string>> = []
+		const systems: Array<ReadonlyArray<string>> = []
+		const made = makePiDurableTestLayer((model, context) => {
+			const lines = shown(context)
+			contexts.push(lines)
+			systems.push(systemContext(context))
+			return Promise.resolve(
+				makeAssistantReply(model, null, `Reply to ${lines.at(-1)?.slice("user: ".length)}`, 1, 1),
+			)
+		})
+		return { ...made, contexts, systems }
+	}
+	const calls = Effect.gen(function* () {
+		const { fetch } = yield* makeApiHandler
+		const post = (path: string, body: unknown) =>
+			sendRequest(fetch, { method: "POST", path, headers: AUTH_HEADERS, body })
+		return {
+			fetch,
+			post,
+			system: (sessionId: string, texts: ReadonlyArray<string>) =>
+				Effect.map(
+					post(`/v1/sessions/${sessionId}/events`, {
+						events: [
+							{ type: "system.message", content: texts.map((text) => ({ type: "text", text })) },
+						],
+					}),
+					(res) => res.status,
+				),
+			lastSeq: (sessionId: string) =>
+				Effect.gen(function* () {
+					const res = yield* sendRequest(fetch, {
+						method: "GET",
+						path: `/v1/sessions/${sessionId}/events?limit=100`,
+						headers: AUTH_HEADERS,
+					})
+					const page = (yield* Effect.promise(() => res.json())) as {
+						readonly data: ReadonlyArray<{ readonly seq: number }>
+					}
+					return page.data.at(-1)?.seq ?? 0
+				}),
+			fork: (sessionId: string, body: { readonly at_seq?: number } = {}) =>
+				Effect.gen(function* () {
+					const res = yield* post(`/v1/sessions/${sessionId}/fork`, body)
+					if (res.status !== 201) {
+						return yield* Effect.die(new Error(`Fork answered ${res.status}`))
+					}
+					return (yield* Effect.promise(() => res.json())) as ForkedSession
+				}),
+		}
+	})
+
+	it("starts a fork's model from the conversation up to the event it was forked at", async () => {
+		const { layer, closeAll, contexts } = world()
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, fork, lastSeq } = yield* calls
+					const source = yield* createIdleSession(fetch)
+					yield* sendAndSettle(fetch, source.id, ["The river is the Tay"], 1)
+					const afterFirst = yield* lastSeq(source.id)
+					yield* sendAndSettle(fetch, source.id, ["The hill is Schiehallion"], 2)
+
+					const latest = yield* fork(source.id)
+					expect(latest.turn).toBe(2)
+					yield* sendAndSettle(fetch, latest.id, ["Which hill?"], 3)
+					expect(contexts.at(-1)).toEqual([
+						"user: The river is the Tay",
+						"assistant: Reply to The river is the Tay",
+						"user: The hill is Schiehallion",
+						"assistant: Reply to The hill is Schiehallion",
+						"user: Which hill?",
+					])
+
+					const earlier = yield* fork(source.id, { at_seq: afterFirst })
+					expect(earlier.turn).toBe(1)
+					yield* sendAndSettle(fetch, earlier.id, ["Which river?"], 2)
+					expect(contexts.at(-1)).toEqual([
+						"user: The river is the Tay",
+						"assistant: Reply to The river is the Tay",
+						"user: Which river?",
+					])
+
+					// A fork of a fork, cut before the first fork was taken, starts from the retained messages.
+					const again = yield* fork(latest.id, { at_seq: afterFirst })
+					expect(again.turn).toBe(1)
+					yield* sendAndSettle(fetch, again.id, ["Which river was it?"], 2)
+					expect(contexts.at(-1)).toEqual([
+						"user: The river is the Tay",
+						"assistant: Reply to The river is the Tay",
+						"user: Which river was it?",
+					])
+
+					yield* sendAndSettle(fetch, source.id, ["And the loch?"], 3)
+					expect(contexts.at(-1)).toEqual([
+						"user: The river is the Tay",
+						"assistant: Reply to The river is the Tay",
+						"user: The hill is Schiehallion",
+						"assistant: Reply to The hill is Schiehallion",
+						"user: And the loch?",
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("keeps the runtime selected for its source", async () => {
+		const { layer, closeAll, contexts, requests } = world()
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, fork, post } = yield* calls
+					const source = yield* createIdleSession(fetch)
+					yield* sendAndSettle(fetch, source.id, ["The river is the Tay"], 1)
+					expect(
+						(yield* post(`/v1/sessions/${source.id}/runtime`, {
+							harness: "pi",
+							model: "claude-sonnet-5-5",
+						})).status,
+					).toBe(200)
+					yield* sendAndSettle(fetch, source.id, ["The hill is Schiehallion"], 2)
+
+					const forked = yield* fork(source.id)
+					expect(forked.runtime?.model.id).toBe("claude-sonnet-5-5")
+					yield* sendAndSettle(fetch, forked.id, ["Which hill?"], 3)
+					expect(requests.at(-1)?.modelId).toBe("claude-sonnet-5-5")
+					expect(contexts.at(-1)).toEqual([
+						"user: The river is the Tay",
+						"assistant: Reply to The river is the Tay",
+						"user: The hill is Schiehallion",
+						"assistant: Reply to The hill is Schiehallion",
+						"user: Which hill?",
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("erases the conversation it handed to a fork that is never published", async () => {
+		let publishing = true
+		const { layer, closeAll, erasedConversations } = makePiDurableTestLayer(
+			(model) => Promise.resolve(makeAssistantReply(model, null, "Reply", 1, 1)),
+			{
+				wrapSessionClient: (client) => ({
+					forSession: (sessionId) => {
+						const stub = client.forSession(sessionId)
+						return {
+							...stub,
+							patchDetails: (patch) =>
+								publishing || patch.title === undefined
+									? stub.patchDetails(patch)
+									: Effect.die(new Error("publish lost")),
+						}
+					},
+				}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, post } = yield* calls
+					const source = yield* createIdleSession(fetch)
+					yield* sendAndSettle(fetch, source.id, ["The river is the Tay"], 1)
+					expect(
+						(yield* post(`/v1/sessions/${source.id}/runtime`, {
+							harness: "pi",
+							model: "claude-sonnet-5-5",
+						})).status,
+					).toBe(200)
+					yield* sendAndSettle(fetch, source.id, ["The hill is Schiehallion"], 2)
+
+					publishing = false
+					expect((yield* post(`/v1/sessions/${source.id}/fork`, {})).status).toBe(500)
+					expect(
+						erasedConversations.filter(
+							(name) => name.startsWith("session-runtime/1/") && !name.endsWith(source.id),
+						),
+					).toHaveLength(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("keeps the system messages sent before the event it was forked at", async () => {
+		const { layer, closeAll, systems } = world()
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, fork, lastSeq, system } = yield* calls
+					const source = yield* createIdleSession(fetch)
+					expect(yield* system(source.id, ["Answer in French", "x".repeat(15_000)])).toBe(200)
+					yield* sendAndSettle(fetch, source.id, ["The river is the Tay"], 1)
+					const afterFirst = yield* lastSeq(source.id)
+					expect(yield* system(source.id, ["Answer briefly"])).toBe(200)
+					yield* sendAndSettle(fetch, source.id, ["The hill is Schiehallion"], 2)
+
+					const latest = yield* fork(source.id)
+					yield* sendAndSettle(fetch, latest.id, ["Which hill?"], 3)
+					expect(systems.at(-1)?.join("")).toContain(
+						`Answer in French\n${"x".repeat(15_000)}\n\nAnswer briefly`,
+					)
+
+					const earlier = yield* fork(source.id, { at_seq: afterFirst })
+					yield* sendAndSettle(fetch, earlier.id, ["Which river?"], 2)
+					expect(systems.at(-1)?.join("")).toContain(`Answer in French\n${"x".repeat(15_000)}`)
+					expect(systems.at(-1)?.join("")).not.toContain("Answer briefly")
+
+					// The fork counts the system messages it kept toward the Session's limit.
+					const fill = Array.from({ length: 5 }, () => "y".repeat(16_000))
+					expect(yield* system(earlier.id, fill)).toBe(200)
+					expect(yield* system(earlier.id, ["z".repeat(5000)])).toBe(400)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
 		}
 	})
 })

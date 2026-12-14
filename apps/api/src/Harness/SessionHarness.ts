@@ -13,6 +13,7 @@ import {
 	MAX_IMAGE_INPUT_BYTES,
 	conversationName,
 	turnOperationId,
+	unpublishedTurns,
 } from "@checkfu/pi/session-protocol"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { TurnExecutor } from "./TurnExecutor.ts"
@@ -314,11 +315,6 @@ const settleTimeout = Effect.gen(function* () {
 })
 
 type TurnOutcomeError = Extract<HarnessTurnOutcome, { readonly ok: false }>["error"]
-
-const unpublishedTurns = (lastContextTurn: number, turn: number): ReadonlyArray<string> =>
-	Array.from({ length: Math.max(0, turn - lastContextTurn - 1) }, (_, i) =>
-		turnOperationId(lastContextTurn + 1 + i),
-	)
 
 const checkoutLabel = ({ checkout }: RepositoryMount): string =>
 	checkout === null
