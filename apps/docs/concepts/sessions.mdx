@@ -125,14 +125,14 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/runs
 
 </CodeGroup>
 
-| `status`          | Meaning                                                           |
-| :---------------- | :---------------------------------------------------------------- |
-| `queued`          | Its message waits for the running turn to end.                    |
-| `running`         | The agent is working.                                             |
-| `requires_action` | Paused until the calls in `stop_reason.event_ids` are answered.   |
-| `completed`       | The agent ended its turn or refused.                              |
-| `stopped`         | An interrupt, a spend limit or archiving the Session ended it.    |
-| `failed`          | An error ended it. `error` holds the `session.error` that did so. |
+| `status`          | Meaning                                                                                                       |
+| :---------------- | :------------------------------------------------------------------------------------------------------------ |
+| `queued`          | Its message waits for the running turn to end.                                                                |
+| `running`         | The agent is working.                                                                                         |
+| `requires_action` | Paused until the calls in `stop_reason.event_ids` are answered.                                               |
+| `completed`       | The agent ended its turn or refused.                                                                          |
+| `stopped`         | An interrupt, a spend limit or archiving the Session ended it, or the Session was archived before it started. |
+| `failed`          | An error ended it. `error` holds the `session.error` that did so.                                             |
 
 A run also carries `text`, the agent's last message; its `stop_reason` and token `usage`; up to 100 `tool_calls` and their full `tool_call_count`; and `first_event_seq` and `last_event_seq`, the range of its events in the [event log](/reference/events). `GET /v1/sessions/{session_id}/runs/{run_id}` reads one run, and `GET /v1/sessions/{session_id}/runs` lists them, oldest first.
 
@@ -192,7 +192,7 @@ Forking creates a new Session that continues from this one. Pass `at_seq` to for
 - the context of the `system.message` events up to that point, which counts toward the fork's limit
 - the model chosen with [Change model](#change-model), and the Session's Agent version, Environment, resources, Vaults, and spend limit
 
-The source Session doesn't change. Send an `Idempotency-Key` to make a retry return the same fork.
+The fork never runs a turn that had not ended by then, or a message still queued: their runs are `stopped` in the fork. The source Session doesn't change. Send an `Idempotency-Key` to make a retry return the same fork.
 
 ```ts
 const fork = await client.sessions.fork(session.id, { at_seq: 42, title: "Try the refund" })
