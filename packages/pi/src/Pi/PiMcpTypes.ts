@@ -186,9 +186,12 @@ export const mcpCallScope = (
 	...(idempotencyKey === undefined ? {} : { idempotencyKey }),
 })
 
+/** HTTP header carrying a tool call's idempotency key. */
 export const IDEMPOTENCY_KEY_HEADER = "idempotency-key"
+/** MCP `_meta` key carrying a tool call's idempotency key. */
 export const IDEMPOTENCY_KEY_META = "checkfu/idempotency_key"
 
+/** Key that is the same for one tool call of a session and different for every other call. */
 export const toolCallIdempotencyKey = async (session: string, callId: string): Promise<string> =>
 	Array.from(
 		new Uint8Array(
