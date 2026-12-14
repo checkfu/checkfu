@@ -6161,6 +6161,62 @@ const inboundChannelsListConversationsCommand = CommandMake(
 	),
 )
 
+const inboundChannelsListEventsCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels list-events",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "list_events",
+	hasBody: false,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+	],
+}
+
+const inboundChannelsListEventsCommand = CommandMake(
+	"list-events",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsListEventsCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List what happened to the channel's verified deliveries, newest first. Events are kept for 14 days and never carry message content.",
+	),
+)
+
 const inboundChannelsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-channels retrieve",
 	apiGroup: "inbound_channels",
@@ -12273,6 +12329,7 @@ export const buildGeneratedResourceCommands = <
 				inboundChannelsCreateCommand,
 				inboundChannelsListCommand,
 				inboundChannelsListConversationsCommand,
+				inboundChannelsListEventsCommand,
 				inboundChannelsRetrieveCommand,
 				inboundChannelsRevokeCommand,
 				inboundChannelsSendMessageCommand,

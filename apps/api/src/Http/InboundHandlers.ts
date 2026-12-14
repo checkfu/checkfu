@@ -593,6 +593,31 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						}
 					}),
 				)
+				.handle("list_events", ({ params, query }) =>
+					Effect.gen(function* () {
+						const workspace = yield* CurrentWorkspace
+						const channels = yield* channelService
+						const page = yield* channels.events(
+							params.channel_id,
+							workspace,
+							query.page,
+							query.limit ?? 50,
+						)
+						if (page === null) {
+							return yield* reject(404, "Incoming channel not found.")
+						}
+						return {
+							data: page.data.map(({ at, session_id, ...event }) => ({
+								type: "channel_event" as const,
+								...event,
+								channel_id: params.channel_id,
+								...(session_id === undefined ? {} : { session_id: SessionId.make(session_id) }),
+								created_at: DateTime.makeUnsafe(at),
+							})),
+							next_page: page.next,
+						}
+					}),
+				)
 				.handle("create_identity", ({ params, payload }) =>
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace

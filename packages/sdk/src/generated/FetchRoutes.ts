@@ -197,6 +197,8 @@ export const inboundChannelsList =
 	"inboundChannels.list GET /v1/inbound_channels 0 page limit" as SdkFetchRoute<"inboundChannels.list">
 export const inboundChannelsListConversations =
 	"inboundChannels.listConversations GET /v1/inbound_channels/{channel_id}/conversations 0 page limit sender" as SdkFetchRoute<"inboundChannels.listConversations">
+export const inboundChannelsListEvents =
+	"inboundChannels.listEvents GET /v1/inbound_channels/{channel_id}/events 0 page limit" as SdkFetchRoute<"inboundChannels.listEvents">
 export const inboundChannelsRetrieve =
 	"inboundChannels.retrieve GET /v1/inbound_channels/{channel_id} 0" as SdkFetchRoute<"inboundChannels.retrieve">
 export const inboundChannelsRevoke =

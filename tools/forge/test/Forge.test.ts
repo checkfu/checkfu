@@ -544,6 +544,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "inbound-channels",
+				name: "list-events",
+				httpMethod: "GET",
+				path: "/v1/inbound_channels/{channel_id}/events",
+			},
+			{
+				group: "inbound-channels",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/inbound_channels/{channel_id}",

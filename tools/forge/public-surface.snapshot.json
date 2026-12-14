@@ -4608,6 +4608,69 @@
 					}
 				}
 			},
+			"GET /v1/inbound_channels/{channel_id}/events": {
+				"operationId": "inbound_channels.list_events",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "channel_id",
+						"required": true,
+						"schemaHash": "e7a1f70b7c1f4a78f255fed1b3744010d18d303cc3f67d8f05ecc4009d582e42"
+					},
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "582c37fac010634bc453665311bef3468ebbf39ff7d1d8dac408df24e5931b24"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "1b601394c9495feab6f02e5a42f02da7b939b594e94b733dd0376345ef763e5d"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/inbound_channels/{channel_id}/identities": {
 				"operationId": "inbound_channels.list_identities",
 				"parameters": [
@@ -16848,6 +16911,7 @@
 					"InboundChannelIdentitiesCreateParams",
 					"InboundChannelIdentitiesListParams",
 					"InboundChannelListConversationsParams",
+					"InboundChannelListEventsParams",
 					"InboundChannelListParams",
 					"InboundChannelSendMessageParams",
 					"InboundChannelUpdateParams",
@@ -17039,6 +17103,8 @@
 					"canonicalMcpServerUrl",
 					"ChannelConversation",
 					"ChannelConversationId",
+					"ChannelEvent",
+					"ChannelEventId",
 					"ChannelIdentity",
 					"ChannelIdentityId",
 					"ChannelMessage",
@@ -17100,6 +17166,7 @@
 					"ListAutomationRunsResponse",
 					"ListAutomationsResponse",
 					"ListChannelConversationsResponse",
+					"ListChannelEventsResponse",
 					"ListChannelIdentitiesResponse",
 					"ListCredentialsResponse",
 					"ListEnvironmentsResponse",
@@ -17244,6 +17311,7 @@
 					"AutomationRunQueued",
 					"AutomationVersion",
 					"ChannelConversation",
+					"ChannelEvent",
 					"ChannelIdentity",
 					"ChannelMessage",
 					"CheckfuHttpApiClient",
@@ -17295,6 +17363,7 @@
 					"ListAutomationRunsResponse",
 					"ListAutomationsResponse",
 					"ListChannelConversationsResponse",
+					"ListChannelEventsResponse",
 					"ListChannelIdentitiesResponse",
 					"ListCredentialsResponse",
 					"ListEnvironmentsResponse",
@@ -17419,6 +17488,8 @@
 					"canonicalMcpServerUrl",
 					"ChannelConversation",
 					"ChannelConversationId",
+					"ChannelEvent",
+					"ChannelEventId",
 					"ChannelIdentity",
 					"ChannelIdentityId",
 					"ChannelMessage",
@@ -17480,6 +17551,7 @@
 					"ListAutomationRunsResponse",
 					"ListAutomationsResponse",
 					"ListChannelConversationsResponse",
+					"ListChannelEventsResponse",
 					"ListChannelIdentitiesResponse",
 					"ListCredentialsResponse",
 					"ListEnvironmentsResponse",
@@ -17624,6 +17696,7 @@
 					"AutomationRunQueued",
 					"AutomationVersion",
 					"ChannelConversation",
+					"ChannelEvent",
 					"ChannelIdentity",
 					"ChannelMessage",
 					"CheckfuHttpApiClient",
@@ -17675,6 +17748,7 @@
 					"ListAutomationRunsResponse",
 					"ListAutomationsResponse",
 					"ListChannelConversationsResponse",
+					"ListChannelEventsResponse",
 					"ListChannelIdentitiesResponse",
 					"ListCredentialsResponse",
 					"ListEnvironmentsResponse",
@@ -18595,6 +18669,7 @@
 					"InboundChannelIdentitiesCreateParams",
 					"InboundChannelIdentitiesListParams",
 					"InboundChannelListConversationsParams",
+					"InboundChannelListEventsParams",
 					"InboundChannelListParams",
 					"InboundChannelSendMessageParams",
 					"InboundChannelUpdateParams",
@@ -18950,6 +19025,7 @@
 					"inboundChannelsIdentitiesRetrieve",
 					"inboundChannelsList",
 					"inboundChannelsListConversations",
+					"inboundChannelsListEvents",
 					"inboundChannelsRetrieve",
 					"inboundChannelsRevoke",
 					"inboundChannelsSendMessage",
@@ -20509,6 +20585,11 @@
 			"inboundChannels.listConversations": {
 				"httpMethod": "GET",
 				"path": "/v1/inbound_channels/{channel_id}/conversations",
+				"kind": "paginated"
+			},
+			"inboundChannels.listEvents": {
+				"httpMethod": "GET",
+				"path": "/v1/inbound_channels/{channel_id}/events",
 				"kind": "paginated"
 			},
 			"inboundChannels.retrieve": {
@@ -23975,6 +24056,30 @@
 				},
 				{
 					"name": "sender",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				}
+			]
+		},
+		"checkfu inbound-channels list-events": {
+			"command": "checkfu inbound-channels list-events",
+			"args": [],
+			"flags": [
+				{
+					"name": "channel-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
 					"aliases": [],
 					"required": false,
 					"type": "string"

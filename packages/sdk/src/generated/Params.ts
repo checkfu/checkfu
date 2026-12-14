@@ -137,6 +137,9 @@ export type InboundChannelListParams = PromiseOperationTypes["inboundChannels.li
 /** Parameters for `inboundChannels.listConversations`. */
 export type InboundChannelListConversationsParams =
 	PromiseOperationTypes["inboundChannels.listConversations"]["query"]
+/** Parameters for `inboundChannels.listEvents`. */
+export type InboundChannelListEventsParams =
+	PromiseOperationTypes["inboundChannels.listEvents"]["query"]
 /** Parameters for `inboundChannels.sendMessage`. */
 export type InboundChannelSendMessageParams =
 	PromiseOperationTypes["inboundChannels.sendMessage"]["body"]
@@ -365,6 +368,7 @@ export interface ParamsByOperation {
 	readonly "inboundChannels.create": InboundChannelCreateParams
 	readonly "inboundChannels.list": InboundChannelListParams
 	readonly "inboundChannels.listConversations": InboundChannelListConversationsParams
+	readonly "inboundChannels.listEvents": InboundChannelListEventsParams
 	readonly "inboundChannels.sendMessage": InboundChannelSendMessageParams
 	readonly "inboundChannels.update": InboundChannelUpdateParams
 	readonly "inboundChannels.identities.create": InboundChannelIdentitiesCreateParams
