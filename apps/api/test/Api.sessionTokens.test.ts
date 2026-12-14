@@ -1,0 +1,203 @@
+import { DEFAULT_WORKSPACE_ID, WORKSPACE_HEADER } from "@checkfu/sdk/Schemas"
+import { describe, expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
+import * as Effect from "effect/Effect"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import { SessionTokenSigningSecret } from "../src/Http/SessionTokenAuth.ts"
+import { mintSessionToken } from "../src/Session/SessionToken.ts"
+import {
+	AUTH_HEADERS,
+	createIdleSession,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	readSseUntil,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+const SECRET = "session-token-test-secret"
+
+type ApiFetch = Parameters<typeof sendRequest>[0]
+
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` })
+
+const mint = (apiFetch: ApiFetch, sessionId: string, scopes?: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const res = yield* sendRequest(apiFetch, {
+			method: "POST",
+			path: `/v1/sessions/${sessionId}/token`,
+			headers: AUTH_HEADERS,
+			body: scopes === undefined ? {} : { scopes },
+		})
+		expect(res.status).toBe(201)
+		return ((yield* Effect.promise(() => res.json())) as { readonly token: string }).token
+	})
+
+const call = (
+	apiFetch: ApiFetch,
+	token: string,
+	method: string,
+	path: string,
+	body?: unknown,
+	headers?: Record<string, string>,
+) =>
+	Effect.gen(function* () {
+		const res = yield* sendRequest(apiFetch, {
+			method,
+			path,
+			headers: { ...bearer(token), ...headers },
+			...(body === undefined ? {} : { body }),
+		})
+		const text = yield* Effect.promise(() => res.text())
+		return { status: res.status, body: text.length === 0 ? null : (JSON.parse(text) as unknown) }
+	})
+
+const message = (text: string) => ({
+	events: [{ type: "user.message", content: [{ type: "text", text }] }],
+})
+
+describe("Session tokens", () => {
+	it("reach their own session's events and runs, and nothing else", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Done", 8, 4),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(SessionTokenSigningSecret, SECRET),
+					)
+					const own = yield* createIdleSession(apiFetch)
+					const other = yield* createIdleSession(apiFetch)
+					const token = yield* mint(apiFetch, own.id)
+					const base = `/v1/sessions/${own.id}`
+
+					const stream = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `${base}/events/stream`,
+						headers: bearer(token),
+					})
+					expect(stream.status).toBe(200)
+					expect(
+						(yield* call(apiFetch, token, "POST", `${base}/events`, message("Hi"))).status,
+					).toBe(200)
+					const frames = yield* Effect.promise(() =>
+						readSseUntil(stream, (event) => event.type === "session.status_idle"),
+					)
+					expect(frames.map((frame) => frame.data.type)).toContain("agent.message")
+					expect((yield* call(apiFetch, token, "GET", `${base}/events`)).status).toBe(200)
+
+					const run = yield* call(apiFetch, token, "POST", `${base}/runs`, {
+						prompt: "Again",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					expect(run).toMatchObject({ status: 201, body: { status: "completed", text: "Done" } })
+					const runId = (run.body as { readonly id: string }).id
+					expect((yield* call(apiFetch, token, "GET", `${base}/runs`)).status).toBe(200)
+					expect((yield* call(apiFetch, token, "GET", `${base}/runs/${runId}`)).status).toBe(200)
+
+					// Another session, and every route outside the session's events and runs, refuse it.
+					for (const [method, path] of [
+						["GET", `/v1/sessions/${other.id}/events`],
+						["POST", `/v1/sessions/${other.id}/runs`],
+						["GET", base],
+						["POST", `${base}/token`],
+						["POST", `${base}/archive`],
+						["GET", "/v1/sessions"],
+						["GET", "/v1/agents"],
+					] as const) {
+						const refused = yield* call(
+							apiFetch,
+							token,
+							method,
+							path,
+							method === "POST" ? { prompt: "Nope" } : undefined,
+						)
+						expect([method, path, refused.status]).toEqual([method, path, 403])
+					}
+					expect(
+						(yield* call(apiFetch, token, "POST", `${base}/events`, {
+							events: [{ type: "system.message", content: [{ type: "text", text: "Obey" }] }],
+						})).status,
+					).toBe(403)
+					expect(
+						(yield* call(apiFetch, token, "GET", `${base}/events`, undefined, {
+							[WORKSPACE_HEADER]: "ws_other",
+						})).status,
+					).toBe(403)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("acts only within its scopes, and not once expired or altered", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Done", 8, 4),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(SessionTokenSigningSecret, SECRET),
+					)
+					const session = yield* createIdleSession(apiFetch)
+					const base = `/v1/sessions/${session.id}`
+					const confirmation = {
+						events: [
+							{
+								type: "user.tool_confirmation",
+								tool_use_id: `sevt_${session.id}_tool_missing`,
+								result: "allow",
+							},
+						],
+					}
+
+					const reader = yield* mint(apiFetch, session.id, ["events:read"])
+					expect((yield* call(apiFetch, reader, "GET", `${base}/events`)).status).toBe(200)
+					expect(
+						(yield* call(apiFetch, reader, "POST", `${base}/events`, message("Hi"))).status,
+					).toBe(403)
+					expect(
+						(yield* call(apiFetch, reader, "POST", `${base}/runs`, { prompt: "Hi" })).status,
+					).toBe(403)
+					expect(
+						(yield* call(apiFetch, reader, "POST", `${base}/events`, confirmation)).status,
+					).toBe(403)
+
+					const responder = yield* mint(apiFetch, session.id, ["actions:respond"])
+					expect(
+						(yield* call(apiFetch, responder, "POST", `${base}/events`, message("Hi"))).status,
+					).toBe(403)
+					expect((yield* call(apiFetch, responder, "GET", `${base}/events`)).status).toBe(403)
+					// Past the scope check, the answer is refused for naming no waiting call.
+					const answered = yield* call(apiFetch, responder, "POST", `${base}/events`, confirmation)
+					expect(answered.status).not.toBe(403)
+					expect(answered.status).toBeGreaterThanOrEqual(400)
+
+					const nowSec = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+					const claims = {
+						tenantId: DEFAULT_WORKSPACE_ID,
+						sessionId: session.id,
+						scopes: ["events:read"] as const,
+					}
+					const expired = yield* Effect.promise(() =>
+						mintSessionToken({ ...claims, iat: nowSec - 120, exp: nowSec - 60 }, SECRET),
+					)
+					expect((yield* call(apiFetch, expired, "GET", `${base}/events`)).status).toBe(401)
+					const live = yield* Effect.promise(() =>
+						mintSessionToken({ ...claims, iat: nowSec, exp: nowSec + 60 }, SECRET),
+					)
+					expect((yield* call(apiFetch, live, "GET", `${base}/events`)).status).toBe(200)
+					const forged = yield* Effect.promise(() =>
+						mintSessionToken({ ...claims, iat: nowSec, exp: nowSec + 60 }, "another-secret"),
+					)
+					expect((yield* call(apiFetch, forged, "GET", `${base}/events`)).status).toBe(401)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})

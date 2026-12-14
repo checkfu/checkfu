@@ -546,8 +546,8 @@ const GuardedArchiveErrors = handlerErrors(
 )
 const BodyErrors = [...HandlerErrors, ERRORS[413], ERRORS[415]]
 
-/** Effect service tag identifying whether the authenticated caller used a root or named key. */
-export class ApiCaller extends Context.Service<ApiCaller, "root" | "named">()(
+/** Effect service tag identifying whether the caller used the root key, a named key or a session token. */
+export class ApiCaller extends Context.Service<ApiCaller, "root" | "named" | "session">()(
 	"@checkfu/api/ApiCaller",
 ) {}
 
@@ -560,7 +560,7 @@ export class Authentication extends HttpApiMiddleware.Service<
 		bearer: HttpApiSecurity.bearer,
 		apiKey: HttpApiSecurity.apiKey({ in: "header", key: "x-api-key" }),
 	},
-	error: [ERRORS[401], ERRORS[503]],
+	error: [ERRORS[401], ERRORS[403], ERRORS[503]],
 }) {}
 
 /** HTTP API middleware resolving and validating the active workspace scope for a request. */
@@ -1369,6 +1369,12 @@ export type CreateSessionBody = typeof CreateSessionBody.Type
 export const SessionTokenScope = Schema.Literals(["events:read", "events:write", "actions:respond"])
 /** Union of capability scopes granted to a session token. */
 export type SessionTokenScope = typeof SessionTokenScope.Type
+
+/** Endpoint annotation: the scopes that let a session token call the endpoint. Endpoints without it refuse session tokens. */
+export class SessionTokenAccess extends Context.Service<
+	SessionTokenAccess,
+	ReadonlyArray<SessionTokenScope>
+>()("@checkfu/api/SessionTokenAccess") {}
 
 /** Request body schema for minting a scoped session token. */
 export const CreateSessionTokenBody = Schema.Struct({
@@ -5671,7 +5677,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Mint a scoped session token")
 			.annotate(
 				OpenApi.Description,
-				"Mint a short-lived browser-safe ses_tok_ bearer token restricted strictly to this session and scope set.",
+				"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
@@ -5721,6 +5727,7 @@ const Sessions = HttpApiGroup.make("sessions")
 					groupDescription: "Create, retrieve, and list session runs",
 				},
 			})
+			.annotate(SessionTokenAccess, ["events:write"])
 			.middleware(SessionBodyLimit),
 	)
 	.add(
@@ -5747,7 +5754,8 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-cli": {
 					intQueryParams: { limit: { min: 1, max: MAX_SESSION_RUN_PAGE_SIZE, metavar: "N" } },
 				},
-			}),
+			})
+			.annotate(SessionTokenAccess, ["events:read"]),
 	)
 	.add(
 		HttpApiEndpoint.get("getRun", "/v1/sessions/:session_id/runs/:run_id", {
@@ -5768,7 +5776,8 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "getRun" },
 				"x-checkfu-mcp": { name: "sessions_getRun" },
-			}),
+			})
+			.annotate(SessionTokenAccess, ["events:read"]),
 	)
 	.add(
 		HttpApiEndpoint.post("fork", "/v1/sessions/:session_id/fork", {
@@ -5864,6 +5873,7 @@ const Sessions = HttpApiGroup.make("sessions")
 					],
 				},
 			})
+			.annotate(SessionTokenAccess, ["events:write", "actions:respond"])
 			.middleware(EventBatchBodyLimit),
 	)
 	.add(
@@ -5904,7 +5914,8 @@ const Sessions = HttpApiGroup.make("sessions")
 						limit: { min: 1, max: 100, metavar: "N" },
 					},
 				},
-			}),
+			})
+			.annotate(SessionTokenAccess, ["events:read"]),
 	)
 	.add(
 		HttpApiEndpoint.get("streamEvents", "/v1/sessions/:session_id/events/stream", {
@@ -5946,7 +5957,8 @@ const Sessions = HttpApiGroup.make("sessions")
 						},
 					],
 				},
-			}),
+			})
+			.annotate(SessionTokenAccess, ["events:read"]),
 	)
 	.add(
 		HttpApiEndpoint.get("getOutputs", "/v1/sessions/:session_id/outputs", {

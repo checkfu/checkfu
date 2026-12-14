@@ -10,12 +10,12 @@ import { AgentsLive } from "../src/Http/AgentsHandlers.ts"
 import { CheckfuApi } from "../src/Http/Api.ts"
 import { AuthenticationLive } from "../src/Http/ApiKeyAuth.ts"
 import { makeApiHandler, makeApiHandlerFor } from "../src/Http/Router.ts"
+import { SessionsLive } from "../src/Http/SessionsHandlers.ts"
 import {
 	resolveSessionTokenSigningSecret,
-	SessionsLive,
 	SessionTokenSigningSecret,
 	verifyConfiguredSessionToken,
-} from "../src/Http/SessionsHandlers.ts"
+} from "../src/Http/SessionTokenAuth.ts"
 import { WorkspaceScopeLive } from "../src/Http/WorkspaceContext.ts"
 import { verifySessionToken } from "../src/Session/SessionToken.ts"
 import {

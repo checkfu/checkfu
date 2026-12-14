@@ -1024,7 +1024,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_createToken",
 		title: "Mint a scoped session token",
 		description:
-			"Mint a short-lived browser-safe ses_tok_ bearer token restricted strictly to this session and scope set.",
+			"Mint a short-lived browser-safe ses_tok_ bearer token restricted to this session and scope set. It works only on this session's event, stream and run endpoints: events:read lists and streams events and reads runs, events:write sends messages and starts runs, and actions:respond answers tool confirmations and custom tool results. It cannot send system.message events.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}/token",
 		readOnly: false,
