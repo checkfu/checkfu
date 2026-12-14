@@ -235,6 +235,13 @@ it.effect("checks an installation's bot against one held credential revision", (
 			identity: bot,
 		})
 		expect(captured.splice(0)).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
+		expect(yield* channel.checkPrivate(scope, "telegram", undefined, "read")).toEqual({
+			authorization: revision,
+			identity: bot,
+		})
+		expect(captured.splice(0)).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
+		expect(yield* channel.checkPrivate(scope, "whatsapp", undefined, "unnamed")).toBeNull()
+		expect(captured).toEqual([])
 		rotateAfterIdentity = true
 		expect(yield* channel.checkPrivate(scope, "telegram", bot, "revoked")).toBeNull()
 		expect(captured).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])

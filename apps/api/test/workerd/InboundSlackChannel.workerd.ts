@@ -183,11 +183,13 @@ it(
 					})
 				).status,
 			).toBe(400)
+			// The credential check reads the team, so only the app ID is carried by hand.
+			const { team_id: _, ...unteamed } = input
 			const created = await api.apiJson<{ readonly id: string; readonly path: string }>(
 				"/v1/inbound_channels",
 				{
 					method: "POST",
-					body: input,
+					body: unteamed,
 					signal,
 				},
 			)

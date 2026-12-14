@@ -149,8 +149,8 @@ it(
 									post: () => Effect.die("Unexpected credential call."),
 									checkPrivate: (_, __, identity) =>
 										Effect.succeed(
-											identity === "123456"
-												? { identity, authorization: "private-revision" }
+											identity === undefined || identity === "123456"
+												? { identity: "123456", authorization: "private-revision" }
 												: null,
 										),
 									active: () => Effect.succeed(active ? "active" : "ended"),
@@ -179,8 +179,12 @@ it(
 						})
 					const create = Effect.fnUntraced(function* (path: string, body: unknown) {
 						const response = yield* api("POST", path, body)
-						expect(response.status).toBe(201)
-						return (yield* Effect.promise(() => response.json())) as { id: string; path: string }
+						const created = (yield* Effect.promise(() => response.json())) as {
+							id: string
+							path: string
+						}
+						expect(response.status, JSON.stringify(created)).toBe(201)
+						return created
 					})
 					const agent = yield* create("/v1/agents", {
 						name: "Private channel agent",
@@ -213,10 +217,13 @@ it(
 							senders: { type: "listed", ids: [] },
 						})).status,
 					).toBe(400)
+					// The bot check reads the installation, so identity_id is not carried by hand.
+					const { identity_id: _, ...unnamed } = target
 					const binding = yield* create("/v1/inbound_channels", {
-						...target,
+						...unnamed,
 						senders: { type: "listed", ids: ["654321", "654322"] },
 					})
+					expect(binding).toMatchObject({ identity_id: "123456", bot_user_id: "123456" })
 					// https://core.telegram.org/bots/api#update
 					const post = ({
 						id = 1,
@@ -1609,10 +1616,9 @@ it(
 				)
 			}
 			expect(credentialChecks).toBe(0)
-			const binding = yield* create("/v1/inbound_channels", {
-				...target,
-				type: "slack",
-			})
+			const { team_id: _, ...unteamed } = target
+			const binding = yield* create("/v1/inbound_channels", { ...unteamed, type: "slack" })
+			expect(binding).toMatchObject({ application_id: "ALOCAL", team_id: "TLOCAL" })
 			expect(credentialChecks).toBe(1)
 			if (binding.path === undefined) {
 				return yield* Effect.die(new Error("Missing channel callback path."))
@@ -2892,14 +2898,14 @@ it(
 					})
 					const agent = yield* create("/v1/agents", { name: "Discord agent", model: "gpt-4o-mini" })
 					const environment = yield* create("/v1/environments", { name: "Discord environment" })
+					// The bot token's application names the channel and the key its interactions are signed with.
 					const binding = yield* create("/v1/inbound_channels", {
 						type: "discord",
 						agent_id: agent.id,
 						environment_id: environment.id,
-						space: appId,
-						signing_secret: verifyKey,
 						credential: { vault_id: "vault-fixture", credential_id: "discord-bot-fixture" },
 					})
+					expect(binding).toMatchObject({ space: appId })
 					const body = JSON.stringify({
 						type: 2,
 						id: "1400000000000000001",
@@ -3228,7 +3234,9 @@ const installationFixture =
 									checkForm: (_, __, address) =>
 										Effect.succeed({ identity: address.account, authorization: "revision" }),
 									checkPrivate: (_, __, identity) =>
-										Effect.succeed({ identity, authorization: "revision" }),
+										Effect.succeed(
+											identity === undefined ? null : { identity, authorization: "revision" },
+										),
 									active: () => Effect.succeed("active"),
 									readForm: (_, __, prepared) => {
 										const message = messages[prepared.resourceId]
@@ -3654,7 +3662,11 @@ it.each(["linked", "any"] as const)(
 									call: unexpected("credential call"),
 									post: unexpected("credential call"),
 									checkPrivate: (_, __, identity) =>
-										Effect.succeed({ identity, authorization: "private-revision" }),
+										Effect.succeed(
+											identity === undefined
+												? null
+												: { identity, authorization: "private-revision" },
+										),
 									active: () => Effect.succeed("active"),
 									file: unexpected("attachment"),
 									typing: () => Effect.succeed(false),
@@ -3914,7 +3926,11 @@ it(
 									call: unexpected("credential call"),
 									post: unexpected("credential post"),
 									checkPrivate: (_, __, identity) =>
-										Effect.succeed({ identity, authorization: "private-revision" }),
+										Effect.succeed(
+											identity === undefined
+												? null
+												: { identity, authorization: "private-revision" },
+										),
 									active: () => Effect.succeed("active"),
 									file: unexpected("attachment"),
 									typing: () => Effect.succeed(false),
