@@ -30,7 +30,11 @@ import { SandboxError, Sandboxes, machineIdle, machineSizeOf } from "../Sandbox/
 import type { Sandbox } from "../Sandbox/Sandboxes.ts"
 import { SelfHostedWorkFailed } from "../SelfHosted/SelfHostedPlatform.ts"
 import { SelfHostedSandboxes } from "../SelfHosted/SelfHostedSandboxes.ts"
-import { machineEnvironment, withMachineCredentials } from "./MachineCredentials.ts"
+import {
+	machineEnvironment,
+	machinePlaceholders,
+	withMachineCredentials,
+} from "./MachineCredentials.ts"
 import type { MachineCredentialBinding } from "./MachineCredentials.ts"
 import {
 	createMachineEgress,
@@ -726,8 +730,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						return { ok: false, step: "start", tail: messageOf(error) }
 					}
 				}
+				const placeholderOf = machinePlaceholders()
 				const sandboxEnvironment = (): Readonly<Record<string, string>> =>
-					repositoryEnvironment(mounted(), hasRepoToken, machineEnvironment(machineCredentials()))
+					repositoryEnvironment(
+						mounted(),
+						hasRepoToken,
+						machineEnvironment(machineCredentials(), placeholderOf),
+					)
 				const machine = makeWorkspaceMachine({
 					sandboxes,
 					key: sessionId,

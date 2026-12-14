@@ -21,8 +21,11 @@ import { makeApiHandler } from "../src/Http/Router.ts"
 import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
 import { MachineCredentialAccess } from "../src/MachineCredentialAccess.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
-import { machineEnvironment, withMachineCredentials } from "../src/Workspace/MachineCredentials.ts"
-import { machineCredentialPlaceholder } from "@checkfu/sdk/Schemas"
+import {
+	machineEnvironment,
+	machinePlaceholders,
+	withMachineCredentials,
+} from "../src/Workspace/MachineCredentials.ts"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
@@ -950,8 +953,11 @@ describe("Vaults", () => {
 				])
 
 				const bindings = yield* (yield* MachineCredentialAccess)(sessionBody.id)
-				const placeholder = machineCredentialPlaceholder(credential.id)
-				expect(machineEnvironment(bindings)).toEqual({ GITHUB_TOKEN: placeholder })
+				const placeholderOf = machinePlaceholders()
+				const placeholder = placeholderOf(credential.id)
+				expect(machineEnvironment(bindings, placeholderOf)).toEqual({
+					GITHUB_TOKEN: placeholder,
+				})
 
 				const sent: Array<Request> = []
 				const direct: Array<Request> = []

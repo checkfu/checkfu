@@ -1,6 +1,5 @@
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { MAX_MACHINE_CREDENTIALS } from "@checkfu/sdk/Limits"
-import { machineCredentialPlaceholder } from "@checkfu/sdk/Schemas"
 import type { MachineCredential } from "@checkfu/sdk/Schemas"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
@@ -104,14 +103,26 @@ export const resolveMachineCredentials = (input: {
 		: Result.succeed(resolved)
 }
 
+export const machinePlaceholders = (): ((credentialId: string) => string) => {
+	const made = new Map<string, string>()
+	return (credentialId) => {
+		const known = made.get(credentialId)
+		if (known !== undefined) {
+			return known
+		}
+		const placeholder = `checkfu-credential-${crypto.randomUUID().replaceAll("-", "")}`
+		made.set(credentialId, placeholder)
+		return placeholder
+	}
+}
+
 export const machineEnvironment = (
 	bindings: ReadonlyArray<MachineCredentialBinding>,
+	placeholderOf: (credentialId: string) => string,
 ): Readonly<Record<string, string>> =>
 	Object.fromEntries(
 		bindings.flatMap((binding) =>
-			binding.env === null
-				? []
-				: [[binding.env, machineCredentialPlaceholder(binding.credential_id)] as const],
+			binding.env === null ? [] : [[binding.env, placeholderOf(binding.credential_id)] as const],
 		),
 	)
 
