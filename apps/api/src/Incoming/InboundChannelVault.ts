@@ -26,7 +26,6 @@ import {
 	channelSharedConversationCheck,
 	channelSignedConversationCheck,
 	readChannelCredentialCheck,
-	readChannelPrivateConversation,
 	readChannelPrivateIdentity,
 	readChannelReply,
 	readChannelSharedConversation,
@@ -421,11 +420,16 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			scope: Scope,
 			source: CatalogChannelSource,
 			address: FormRecipient,
-			sender: string,
 			callId: string,
 		) {
 			const read = formMessageInstallationRequest(source, address)
-			const reply = formMessageReplyRequest(source, address, sender, "Check credential scope")
+			// Only the reply's address is used; it needs any sender other than the receiving number.
+			const reply = formMessageReplyRequest(
+				source,
+				address,
+				address.recipient === "+10000000000" ? "+10000000001" : "+10000000000",
+				"Check credential scope",
+			)
 			if (read === null || reply === null) {
 				return null
 			}
@@ -540,13 +544,14 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 		checkPrivate: Effect.fnUntraced(function* (
 			scope: Scope,
 			source: string,
-			target: { readonly identity: string; readonly space: string },
+			installation: string,
 			callId: string,
 		) {
-			const requests = channelPrivateConversationChecks(source, target.space)
+			// The library plans the identity read beside a conversation read this check does not send.
+			const requests = channelPrivateConversationChecks(source, installation)
 			const signed =
 				requests === null
-					? channelSignedConversationCheck(source, target.identity, target.space)
+					? channelSignedConversationCheck(source, installation, installation)
 					: null
 			const identityRequest = requests?.identity ?? signed?.identity
 			if (identityRequest === undefined) {
@@ -558,7 +563,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 					try: () =>
 						channelReplyRequest(
 							source,
-							{ route: target.identity, space: target.space, thread: null },
+							{ route: installation, space: installation, thread: null },
 							"Check credential scope",
 							undefined,
 							{ idempotencyKey: callId },
@@ -587,29 +592,10 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 					? readChannelPrivateIdentity(source, identityResponse)
 					: readChannelSignedConversationIdentity(source, identityResponse),
 			)
-			if (identity !== target.identity) {
-				return null
-			}
-			if (requests === null) {
-				return (yield* active(bound, destination, reservedHeader)) === "active"
-					? { identity, authorization: bound.authorization }
-					: null
-			}
-			const conversationResponse = yield* send(
-				bound,
-				requests.conversation,
-				`${callId}:conversation`,
-			)
-			if (conversationResponse === null) {
-				return null
-			}
-			const conversation = yield* Effect.promise(() =>
-				readChannelPrivateConversation(source, conversationResponse),
-			)
-			if (conversation !== target.space || (yield* active(bound)) !== "active") {
-				return null
-			}
-			return { identity, authorization: bound.authorization }
+			return identity === installation &&
+				(yield* active(bound, destination, reservedHeader)) === "active"
+				? { identity, authorization: bound.authorization }
+				: null
 		}),
 		tokenSigner: (scope: Scope, destination: string) =>
 			Effect.map(transport.sendRule(scope.workspaceId, scope.credential, destination), (send) =>

@@ -136,7 +136,6 @@ const channelTarget = {
 	environment_id: "env_fixture",
 	application_id: "A0123456789",
 	team_id: "T0123456789",
-	space: "D0123456789",
 }
 const channelInput = {
 	...channelTarget,

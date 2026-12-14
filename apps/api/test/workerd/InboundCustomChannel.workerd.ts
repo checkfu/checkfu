@@ -102,7 +102,6 @@ it(
 			const input = {
 				type: "custom",
 				identity_id: identity,
-				space,
 				agent_id: agent.id,
 				environment_id: environment.id,
 				signing_secret: signingSecret,
@@ -205,9 +204,6 @@ it(
 			expect(await (await deliver("foreign-account", "other-account")).json()).toEqual({
 				status: "ignored",
 			})
-			expect(await (await deliver("foreign-room", identity, "other-room")).json()).toEqual({
-				status: "ignored",
-			})
 			expect(model.requests).toHaveLength(0)
 			expect(requests).toHaveLength(0)
 
@@ -219,6 +215,20 @@ it(
 			expect(model.requests.map(({ lastUserText }) => lastUserText)).toEqual(["Custom message"])
 			expect(requests).toEqual([{ method: "POST", url: replyUrl, authorized: true }])
 			expect(replyKeys).toEqual([expect.stringMatching(/^reply_[0-9a-f]{64}$/u)])
+			expect(await (await deliver("event-one", identity, "other-room")).json()).toEqual({
+				status: "accepted",
+			})
+			await expect
+				.poll(() => replies, { timeout: 45_000 })
+				.toEqual([
+					{ room: space, message: "Reply to the bound conversation" },
+					{ room: "other-room", message: "Reply to the bound conversation" },
+				])
+			expect(new Set(replyKeys).size).toBe(2)
+			const conversations = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly session_id: string }>
+			}>(`/v1/inbound_channels/${binding.id}/conversations`, { signal })
+			expect(new Set(conversations.body.data.map(({ session_id }) => session_id)).size).toBe(2)
 
 			const revoke = await api.apiFetch(`/v1/inbound_channels/${binding.id}`, {
 				method: "DELETE",
@@ -258,9 +268,10 @@ it(
 			expect(bridgeReplies[0]?.id).toMatch(/^reply_[0-9a-f]{64}$/u)
 			expect(model.requests.map(({ lastUserText }) => lastUserText)).toEqual([
 				"Custom message",
+				"Custom message",
 				"Bridge message",
 			])
-			expect(requests).toHaveLength(2)
+			expect(requests).toHaveLength(3)
 			expect(
 				(await api.apiFetch(`/v1/inbound_channels/${bridge.id}`, { method: "DELETE", signal }))
 					.status,

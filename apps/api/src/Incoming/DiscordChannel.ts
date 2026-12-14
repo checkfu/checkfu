@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema"
 
 const Snowflake = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))
 const Token = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9._~-]{3,512}$/u))
+const User = Schema.Struct({ id: Snowflake })
 const decodeInteraction = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
 		Schema.Struct({
@@ -20,6 +21,8 @@ const decodeInteraction = Schema.decodeUnknownOption(
 			guild_id: Schema.optionalKey(Snowflake),
 			context: Schema.optionalKey(Schema.Finite),
 			token: Schema.optionalKey(Token),
+			member: Schema.optionalKey(Schema.Struct({ user: Schema.optionalKey(User) })),
+			user: Schema.optionalKey(User),
 			data: Schema.optionalKey(
 				Schema.Struct({
 					name: Schema.optionalKey(Schema.String),
@@ -58,6 +61,7 @@ export type DiscordInteraction =
 			readonly id: string
 			readonly applicationId: string
 			readonly channelId: string
+			readonly sender: string | undefined
 			readonly token: string
 			readonly text: string
 			readonly conversation: "direct" | "shared"
@@ -93,7 +97,8 @@ export async function readDiscordInteraction(
 	if (decoded?.type === 1) {
 		return { kind: "ping" }
 	}
-	const { id, application_id, channel_id, token, data, context, guild_id } = decoded ?? {}
+	const { id, application_id, channel_id, token, data, context, guild_id, member, user } =
+		decoded ?? {}
 	const said =
 		decoded?.type === 2
 			? (data?.options?.find(({ value }) => typeof value === "string")?.value ??
@@ -118,6 +123,7 @@ export async function readDiscordInteraction(
 		id,
 		applicationId: application_id,
 		channelId: channel_id,
+		sender: (member?.user ?? user)?.id,
 		token,
 		text: said,
 		conversation:

@@ -92,7 +92,6 @@ it(
 				{
 					type: linq.id,
 					identity_id: space,
-					space,
 					agent_id: agent.id,
 					environment_id: environment.id,
 					signing_secret: example.secret,

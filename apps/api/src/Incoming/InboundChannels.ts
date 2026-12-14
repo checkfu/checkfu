@@ -383,6 +383,12 @@ const channelSource = (binding: Binding) =>
 
 const boundedId = (value: string) => value.length > 0 && value.length <= 512
 
+const channelSenders = ({ senders }: Pick<ChannelInput, "senders">) =>
+	senders === undefined ? {} : { senders }
+
+const admitsSender = ({ senders }: Pick<InboundChannel, "senders">, sender: string | undefined) =>
+	senders?.type !== "listed" || (sender !== undefined && senders.ids.includes(sender))
+
 function deliveryRoute(
 	channel: InboundChannel,
 	source: CatalogChannelSource,
@@ -392,7 +398,7 @@ function deliveryRoute(
 	readonly deliveryId: string
 	readonly thread: string
 	readonly retrySeconds?: number
-	readonly address?: ChannelAddress
+	readonly address: ChannelAddress
 } | null {
 	const tokenSurface = typeof source === "string" ? catalogChannel(source)?.surface : undefined
 	if (
@@ -423,31 +429,41 @@ function deliveryRoute(
 	}
 	const surface = typeof source === "string" ? catalogChannel(source)?.surface : undefined
 	if (surface?.shared_conversation !== undefined && channel.identity_id !== undefined) {
-		return sharedChannelDelivery(channel, event, message)
+		const shared = sharedChannelDelivery(channel, event, message)
+		return shared === null
+			? null
+			: {
+					...shared,
+					address: { space: shared.thread, thread: null, route: channel.identity_id },
+				}
 	}
 	if (channel.identity_id !== undefined) {
 		const signed = surface?.signed_conversation
-		const resource = signed?.request !== undefined
+		const single = signed?.request !== undefined
 		const proof =
 			typeof source === "string" && signed === undefined
 				? (surface?.private_conversation_check?.proof ?? "shared_token")
 				: "signature"
 		if (
 			event.proof !== proof ||
-			(proof === "signature" &&
-				(resource ? message.space : event.account) !== channel.identity_id) ||
+			(proof === "signature" && (single ? message.space : event.account) !== channel.identity_id) ||
 			message.kind !== "direct" ||
-			message.space !== channel.space ||
 			message.thread !== null ||
+			!boundedId(message.space) ||
 			(signed === undefined
 				? !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u.test(message.id)
-				: (!resource && message.sender !== channel.space) || message.id.length > 512)
+				: (!single && message.sender !== message.space) || message.id.length > 512)
 		) {
 			return null
 		}
 		return {
 			deliveryId: message.id,
-			thread: channel.space,
+			thread: message.space,
+			address: {
+				space: message.space,
+				thread: null,
+				...(signed === undefined ? {} : { route: channel.identity_id }),
+			},
 			...(signed === undefined ? {} : { retrySeconds: signed.retry_seconds }),
 		}
 	}
@@ -455,10 +471,13 @@ function deliveryRoute(
 	return admission === undefined ||
 		admission.appId !== channel.application_id ||
 		admission.installation.team !== channel.team_id ||
-		admission.installation.botUser !== channel.bot_user_id ||
-		admission.reply.space !== channel.space
+		admission.installation.botUser !== channel.bot_user_id
 		? null
-		: { deliveryId: admission.deliveryId, thread: admission.reply.thread }
+		: {
+				deliveryId: admission.deliveryId,
+				thread: `${admission.reply.space}:${admission.reply.thread}`,
+				address: admission.reply,
+			}
 }
 
 const reschedule = <A>(callback: Callback.Callback<A>, id: string, payload: A) =>
@@ -737,7 +756,6 @@ const channelObject = Effect.gen(function* () {
 						owned.channel.application_id,
 						owned.channel.team_id,
 						owned.channel.bot_user_id,
-						owned.channel.space,
 						job.thread,
 					]),
 				)
@@ -880,40 +898,38 @@ const channelObject = Effect.gen(function* () {
 								id: replyId,
 								timestampSeconds: Math.floor((yield* Clock.currentTimeMillis) / 1000),
 							}
-				return yield* address !== undefined && typeof source === "string"
+				if (resource !== undefined) {
+					return yield* vault.resource.reply(
+						owned,
+						source,
+						thread,
+						{
+							inputs: resource.config.inputs,
+							tenant: resource.config.tenant,
+							sender: owned.channel.bot_user_id,
+						},
+						text,
+						key,
+					)
+				}
+				if (form !== null) {
+					return yield* vault.replyForm(owned, source, form, thread, text, key)
+				}
+				if (address === undefined) {
+					return false
+				}
+				return yield* typeof source === "string" && tokenChannel(source) !== undefined
 					? replyWithBearer(owned, source, address, text, key)
-					: resource !== undefined
-						? vault.resource.reply(
-								owned,
-								source,
-								thread,
-								{
-									inputs: resource.config.inputs,
-									tenant: resource.config.tenant,
-									sender: owned.channel.bot_user_id,
-								},
-								text,
-								key,
-							)
-						: form !== null
-							? vault.replyForm(owned, source, form, owned.channel.space, text, key)
-							: vault.reply(
-									owned,
-									source,
-									{
-										space: owned.channel.space,
-										thread: owned.channel.identity_id === undefined ? thread : null,
-										...(owned.channel.identity_id === undefined ||
-										(!shared && catalog?.surface.signed_conversation === undefined)
-											? {}
-											: { route: owned.channel.identity_id }),
-									},
-									text,
-									key,
-									shared ? owned.channel.bot_user_id : undefined,
-									replySignature,
-									replyId,
-								)
+					: vault.reply(
+							owned,
+							source,
+							address,
+							text,
+							key,
+							shared ? owned.channel.bot_user_id : undefined,
+							replySignature,
+							replyId,
+						)
 			})
 
 			const replyDiscord = Effect.fnUntraced(function* (
@@ -1690,7 +1706,8 @@ const channelObject = Effect.gen(function* () {
 					input.application_id !== undefined ||
 					input.team_id !== undefined ||
 					input.identity_id !== undefined ||
-					input.recipient !== undefined
+					input.recipient !== undefined ||
+					input.space !== undefined
 				) {
 					return "invalid_resource_coordinates" as const
 				}
@@ -1739,7 +1756,7 @@ const channelObject = Effect.gen(function* () {
 					type: input.type,
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
-					space: input.space,
+					...channelSenders(input),
 					bot_user_id: identity.identity,
 					path,
 					resource_state: "pending",
@@ -1780,7 +1797,7 @@ const channelObject = Effect.gen(function* () {
 					input.team_id !== undefined ||
 					input.identity_id !== undefined ||
 					input.recipient !== undefined ||
-					input.space.startsWith("+")
+					input.space === undefined
 				) {
 					return "invalid_coordinates"
 				}
@@ -1832,6 +1849,7 @@ const channelObject = Effect.gen(function* () {
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
 					space: input.space,
+					...channelSenders(input),
 					...(input.settings === undefined ? {} : { settings: input.settings }),
 					bot_user_id: botUser,
 					path: `/v1/incoming/${id}`,
@@ -1859,13 +1877,15 @@ const channelObject = Effect.gen(function* () {
 				verificationToken: string | undefined,
 				replySigningSecret: string | undefined,
 			): Effect.fn.Return<CreateChannelResult> {
+				const { space } = input
 				if (
 					input.application_id !== undefined ||
 					input.team_id !== undefined ||
 					input.identity_id !== undefined ||
 					input.recipient !== undefined ||
 					input.resource_subscription !== undefined ||
-					!isDiscordId(input.space)
+					space === undefined ||
+					!isDiscordId(space)
 				) {
 					return "invalid_coordinates"
 				}
@@ -1898,7 +1918,7 @@ const channelObject = Effect.gen(function* () {
 					checked === null
 						? null
 						: yield* Effect.promise(() =>
-								readDiscordApplication(checked.response, input.space, publicKey),
+								readDiscordApplication(checked.response, space, publicKey),
 							)
 				if (checked === null || botUser === null) {
 					return "invalid_credential"
@@ -1908,7 +1928,8 @@ const channelObject = Effect.gen(function* () {
 					type: input.type,
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
-					space: input.space,
+					space,
+					...channelSenders(input),
 					bot_user_id: botUser,
 					path: `/v1/incoming/${id}`,
 				}
@@ -1988,9 +2009,7 @@ const channelObject = Effect.gen(function* () {
 				const form = formAddress(input)
 				const formTransport = formMessageTransport(input.type)
 				if (
-					(input.recipient !== undefined ||
-						formTransport !== null ||
-						input.space.startsWith("+")) &&
+					(input.recipient !== undefined || formTransport !== null) &&
 					(form === null || formTransport === null || formOrigin === undefined)
 				) {
 					return "invalid_form_coordinates" as const
@@ -2017,6 +2036,10 @@ const channelObject = Effect.gen(function* () {
 						return "unsupported_channel" as const
 					}
 				}
+				const sharedThread = input.space
+				if ((shared && identity_id !== undefined) !== (sharedThread !== undefined)) {
+					return "invalid_coordinates" as const
+				}
 				if (
 					channelRequiresVerificationToken(input.type) !== (verificationToken !== undefined) ||
 					verificationToken === secret
@@ -2041,9 +2064,8 @@ const channelObject = Effect.gen(function* () {
 				}
 				const scope = { workspaceId, credential: input.credential }
 				const checkId = `channel:${id}:check`
-				const checkConversation = shared ? vault.checkShared : vault.checkPrivate
 				const proof = yield* form !== null
-					? vault.checkForm(scope, input.type, form, input.space, checkId)
+					? vault.checkForm(scope, input.type, form, checkId)
 					: identity_id === undefined
 						? Effect.map(vault.check(scope, input.type, checkId), (receipt) =>
 								receipt !== null && receipt.installation.team === team_id
@@ -2060,12 +2082,14 @@ const channelObject = Effect.gen(function* () {
 									custom.replyUrl,
 									custom.source.reference.surfaces.channel?.reply.idempotency_key === true,
 								)
-							: checkConversation(
-									scope,
-									input.type,
-									{ identity: identity_id, space: input.space },
-									checkId,
-								)
+							: sharedThread !== undefined
+								? vault.checkShared(
+										scope,
+										input.type,
+										{ identity: identity_id, space: sharedThread },
+										checkId,
+									)
+								: vault.checkPrivate(scope, input.type, identity_id, checkId)
 				if (proof === null) {
 					return "invalid_credential" as const
 				}
@@ -2084,7 +2108,8 @@ const channelObject = Effect.gen(function* () {
 					agent_id: input.agent_id,
 					environment_id: input.environment_id,
 					...coordinates,
-					space: input.space,
+					...(sharedThread === undefined ? {} : { space: sharedThread }),
+					...channelSenders(input),
 					...(form === null
 						? {}
 						: {
@@ -2203,6 +2228,7 @@ const channelObject = Effect.gen(function* () {
 				if (
 					result.status === "ok" &&
 					result.message !== null &&
+					admitsSender(owned.channel, result.message.sender) &&
 					result.message.content.length <= MAX_MESSAGE_TEXT_LENGTH
 				) {
 					const admitted = yield* enqueue({
@@ -2441,7 +2467,8 @@ const channelObject = Effect.gen(function* () {
 					if (
 						interaction.kind === "unsupported" ||
 						interaction.applicationId !== owned.channel.space ||
-						interaction.text.length > MAX_MESSAGE_TEXT_LENGTH
+						interaction.text.length > MAX_MESSAGE_TEXT_LENGTH ||
+						!admitsSender(owned.channel, interaction.sender)
 					) {
 						return discordRefusal("This interaction is not supported.")
 					}
@@ -2502,7 +2529,7 @@ const channelObject = Effect.gen(function* () {
 					const { message } = result
 					if (
 						message === null ||
-						message.sender !== owned.channel.space ||
+						!admitsSender(owned.channel, message.sender) ||
 						message.text.length > MAX_MESSAGE_TEXT_LENGTH
 					) {
 						return transport.acknowledgement
@@ -2559,12 +2586,14 @@ const channelObject = Effect.gen(function* () {
 						if (message.text.length > MAX_MESSAGE_TEXT_LENGTH) {
 							continue
 						}
-						const route = deliveryRoute(owned.channel, source, event, message)
+						const route = admitsSender(owned.channel, message.sender)
+							? deliveryRoute(owned.channel, source, event, message)
+							: null
 						if (route === null) {
 							continue
 						}
 						const file =
-							route.address === undefined
+							token === undefined
 								? channelImage(owned.channel.type, message.files ?? [])
 								: undefined
 						if (file === undefined && message.text === "") {
@@ -2572,16 +2601,11 @@ const channelObject = Effect.gen(function* () {
 						}
 						const text =
 							file === undefined ? message.text : message.text.replaceAll(file.url, "[attachment]")
-						const deliveryId =
-							route.address !== undefined
-								? yield* idempotentId(digest, "event", [
-										owned.channel.id,
-										route.thread,
-										route.deliveryId,
-									])
-								: route.retrySeconds === undefined
-									? route.deliveryId
-									: yield* idempotentId(digest, "event", [owned.channel.id, route.deliveryId])
+						const deliveryId = yield* idempotentId(digest, "event", [
+							owned.channel.id,
+							route.thread,
+							route.deliveryId,
+						])
 						const result = yield* enqueue(
 							{
 								deliveryId,
@@ -2590,7 +2614,7 @@ const channelObject = Effect.gen(function* () {
 								receivedAt: now,
 								kind: message.kind,
 								...(file === undefined ? {} : { file }),
-								...(route.address === undefined ? {} : { address: route.address }),
+								address: route.address,
 							},
 							route.retrySeconds,
 						)

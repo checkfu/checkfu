@@ -241,7 +241,6 @@ it(
 					type: "slack",
 					team_id: slack.team,
 					application_id: application,
-					space: slack.space,
 					agent_id: agent.id,
 					environment_id: environment.id,
 					signing_secret: secret,

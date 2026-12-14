@@ -6109,7 +6109,7 @@ export class EffectInboundChannelsResource {
 		this.#runtime = runtime
 	}
 
-	/** Bind an agent to a conversation */
+	/** Bind an agent to an incoming channel */
 	create(
 		params: RequestBody<"inbound_channels", "create">,
 		options: WithResponseRequestOptions<never>,

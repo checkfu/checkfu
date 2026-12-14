@@ -42063,21 +42063,50 @@
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
 											"maxLength": 256,
-											"description": "The credential identity or organization that owns the conversation."
+											"description": "The installation the credential answers for, such as the bot, page, number or account ID the vendor's deliveries name, or the organization that owns a shared thread."
 										},
 										"space": {
+											"type": "string",
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+											"maxLength": 256,
+											"description": "Given only when no other field names what the binding covers. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID. For a channel that follows one shared thread, that thread. Every other channel covers its whole installation, named by identity_id or by application_id and team_id, and gives each person who writes to it a conversation of their own."
+										},
+										"senders": {
 											"anyOf": [
 												{
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
-													"maxLength": 256
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["any"]
+														}
+													},
+													"required": ["type"],
+													"additionalProperties": false
 												},
 												{
-													"type": "string",
-													"pattern": "^\\+[1-9][0-9]{1,14}$"
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["listed"]
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"pattern": "^[!-~]{1,256}$"
+															},
+															"minItems": 1,
+															"maxItems": 256,
+															"description": "The vendor's IDs for the people admitted, as its deliveries name them: a user ID, or a phone number for a text message channel."
+														}
+													},
+													"required": ["type", "ids"],
+													"additionalProperties": false
 												}
 											],
-											"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID; every channel and direct message that uses its commands becomes a conversation."
+											"description": "Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest."
 										},
 										"recipient": {
 											"type": "string",
@@ -42111,15 +42140,7 @@
 											"enum": ["pending", "registered", "uncertain"]
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"agent_id",
-										"environment_id",
-										"space",
-										"bot_user_id",
-										"path"
-									],
+									"required": ["id", "type", "agent_id", "environment_id", "bot_user_id", "path"],
 									"additionalProperties": false
 								}
 							}
@@ -42606,7 +42627,7 @@
 						}
 					}
 				},
-				"summary": "Bind an agent to a conversation",
+				"summary": "Bind an agent to an incoming channel",
 				"requestBody": {
 					"content": {
 						"application/json": {
@@ -42639,21 +42660,50 @@
 										"type": "string",
 										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
 										"maxLength": 256,
-										"description": "The credential identity or organization that owns the conversation."
+										"description": "The installation the credential answers for, such as the bot, page, number or account ID the vendor's deliveries name, or the organization that owns a shared thread."
 									},
 									"space": {
+										"type": "string",
+										"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+										"maxLength": 256,
+										"description": "Given only when no other field names what the binding covers. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID. For a channel that follows one shared thread, that thread. Every other channel covers its whole installation, named by identity_id or by application_id and team_id, and gives each person who writes to it a conversation of their own."
+									},
+									"senders": {
 										"anyOf": [
 											{
-												"type": "string",
-												"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
-												"maxLength": 256
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["any"]
+													}
+												},
+												"required": ["type"],
+												"additionalProperties": false
 											},
 											{
-												"type": "string",
-												"pattern": "^\\+[1-9][0-9]{1,14}$"
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["listed"]
+													},
+													"ids": {
+														"type": "array",
+														"items": {
+															"type": "string",
+															"pattern": "^[!-~]{1,256}$"
+														},
+														"minItems": 1,
+														"maxItems": 256,
+														"description": "The vendor's IDs for the people admitted, as its deliveries name them: a user ID, or a phone number for a text message channel."
+													}
+												},
+												"required": ["type", "ids"],
+												"additionalProperties": false
 											}
 										],
-										"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID; every channel and direct message that uses its commands becomes a conversation."
+										"description": "Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest."
 									},
 									"recipient": {
 										"type": "string",
@@ -42963,7 +43013,7 @@
 										"pattern": "^[!-~]{16,512}$"
 									}
 								},
-								"required": ["type", "agent_id", "environment_id", "space", "credential"],
+								"required": ["type", "agent_id", "environment_id", "credential"],
 								"additionalProperties": false
 							}
 						}
@@ -43040,21 +43090,50 @@
 											"type": "string",
 											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
 											"maxLength": 256,
-											"description": "The credential identity or organization that owns the conversation."
+											"description": "The installation the credential answers for, such as the bot, page, number or account ID the vendor's deliveries name, or the organization that owns a shared thread."
 										},
 										"space": {
+											"type": "string",
+											"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
+											"maxLength": 256,
+											"description": "Given only when no other field names what the binding covers. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID. For a channel that follows one shared thread, that thread. Every other channel covers its whole installation, named by identity_id or by application_id and team_id, and gives each person who writes to it a conversation of their own."
+										},
+										"senders": {
 											"anyOf": [
 												{
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(?:={1,2})?$",
-													"maxLength": 256
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["any"]
+														}
+													},
+													"required": ["type"],
+													"additionalProperties": false
 												},
 												{
-													"type": "string",
-													"pattern": "^\\+[1-9][0-9]{1,14}$"
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"enum": ["listed"]
+														},
+														"ids": {
+															"type": "array",
+															"items": {
+																"type": "string",
+																"pattern": "^[!-~]{1,256}$"
+															},
+															"minItems": 1,
+															"maxItems": 256,
+															"description": "The vendor's IDs for the people admitted, as its deliveries name them: a user ID, or a phone number for a text message channel."
+														}
+													},
+													"required": ["type", "ids"],
+													"additionalProperties": false
 												}
 											],
-											"description": "The conversation. For a channel proven by the vendor's signed token, the organization whose conversations it admits, such as a tenant ID. For Discord, the application ID; every channel and direct message that uses its commands becomes a conversation."
+											"description": "Who may start a conversation. any, the default, admits everyone who can reach the installation, and each of them spends the workspace's budget. listed admits only the named senders and ignores the rest."
 										},
 										"recipient": {
 											"type": "string",
@@ -43088,15 +43167,7 @@
 											"enum": ["pending", "registered", "uncertain"]
 										}
 									},
-									"required": [
-										"id",
-										"type",
-										"agent_id",
-										"environment_id",
-										"space",
-										"bot_user_id",
-										"path"
-									],
+									"required": ["id", "type", "agent_id", "environment_id", "bot_user_id", "path"],
 									"additionalProperties": false
 								}
 							}

@@ -24,7 +24,6 @@ it.effect(
 			const space = "15fc5a73-aace-49f4-b303-8ee70851eb7e"
 			const read = `https://api.linqapp.com/api/partner/v3/chats/${space}`
 			const reply = `${read}/messages`
-			const target = { identity: space, space }
 			const address = { route: space, space, thread: null }
 			const captured: Array<string> = []
 			let authorization = "fixture-revision"
@@ -61,17 +60,14 @@ it.effect(
 				file: () => Effect.die(new Error("Unexpected attachment in resource receipt fixture.")),
 			})
 
-			expect(yield* channel.checkPrivate(scope, "linq", target, "lookup-only")).toBeNull()
+			expect(yield* channel.checkPrivate(scope, "linq", space, "lookup-only")).toBeNull()
 			replyAllowed = true
-			expect(
-				yield* channel.checkPrivate(scope, "linq", { ...target, space: "other-chat" }, "foreign"),
-			).toBeNull()
 			expect(captured).toEqual([])
 			receipt = { id: "other-chat", is_group: false }
-			expect(yield* channel.checkPrivate(scope, "linq", target, "bad-receipt")).toBeNull()
+			expect(yield* channel.checkPrivate(scope, "linq", space, "bad-receipt")).toBeNull()
 			expect(captured.splice(0)).toEqual([`GET ${read}`])
 			receipt = { id: space, is_group: false }
-			expect(yield* channel.checkPrivate(scope, "linq", target, "setup")).toEqual({
+			expect(yield* channel.checkPrivate(scope, "linq", space, "setup")).toEqual({
 				identity: space,
 				authorization,
 			})
@@ -173,7 +169,7 @@ it.effect("distinguishes an unavailable Vault revision from replacement and revo
 	}),
 )
 
-it.effect("checks a private conversation against one held credential revision", () =>
+it.effect("checks an installation's bot against one held credential revision", () =>
 	Effect.gen(function* () {
 		const scope = {
 			workspaceId: "workspace-a",
@@ -187,10 +183,9 @@ it.effect("checks a private conversation against one held credential revision", 
 			} satisfies CredentialAuth,
 			token: "123456:fixture-token",
 		}
-		const target = { identity: "123456", space: "654321" }
+		const bot = "123456"
 		let revision = "fixture-revision"
 		let rotateAfterIdentity = false
-		let conversation = { id: 654_321, type: "private" }
 		const captured: Array<string> = []
 		const custody = { read: () => held, ended: () => false }
 		const vault = makeVaultApi(
@@ -206,7 +201,7 @@ it.effect("checks a private conversation against one held credential revision", 
 					}
 					return Response.json({ ok: true, result: { id: 123_456, is_bot: true } })
 				}
-				return Response.json({ ok: true, result: conversation })
+				return new Response(null, { status: 404 })
 			},
 			async (id, url, _signal, expected) =>
 				expected === revision
@@ -221,39 +216,31 @@ it.effect("checks a private conversation against one held credential revision", 
 				Effect.promise(() => vault(credential.credential_id, request, undefined, expected)),
 			file: () => Effect.die(new Error("Unexpected attachment in identity fixture.")),
 		})
-		expect(
-			yield* channel.checkPrivate(scope, "telegram", { ...target, identity: "other" }, "wrong-bot"),
-		).toBeNull()
+		expect(yield* channel.checkPrivate(scope, "telegram", "other", "wrong-bot")).toBeNull()
 		expect(captured.splice(0)).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
-		expect(yield* channel.checkPrivate(scope, "telegram", target, "setup")).toEqual({
+		expect(yield* channel.checkPrivate(scope, "telegram", bot, "setup")).toEqual({
 			authorization: revision,
-			identity: target.identity,
+			identity: bot,
 		})
-		expect(captured.splice(0)).toEqual([
-			`https://api.telegram.org/bot${held.token}/getMe`,
-			`https://api.telegram.org/bot${held.token}/getChat?chat_id=${target.space}`,
-		])
-		conversation = { id: 654_322, type: "private" }
-		expect(yield* channel.checkPrivate(scope, "telegram", target, "other-chat")).toBeNull()
-		expect(captured.splice(0)).toHaveLength(2)
+		expect(captured.splice(0)).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
 		rotateAfterIdentity = true
-		expect(yield* channel.checkPrivate(scope, "telegram", target, "revoked")).toBeNull()
+		expect(yield* channel.checkPrivate(scope, "telegram", bot, "revoked")).toBeNull()
 		expect(captured).toEqual([`https://api.telegram.org/bot${held.token}/getMe`])
 	}),
 )
 
 it.effect(
-	"requires both the account receipt and the scoped reply address for a signed conversation",
+	"requires both the account receipt and the scoped reply address for a signed installation",
 	() =>
 		Effect.gen(function* () {
 			const scope = {
 				workspaceId: "workspace-a",
 				credential: { vault_id: "vault-a", credential_id: "bot" },
 			}
-			const target = { identity: "106540352242922", space: "US.13491208655302741918" }
-			const api = `https://graph.facebook.com/v27.0/${target.identity}`
+			const target = "106540352242922"
+			const api = `https://graph.facebook.com/v27.0/${target}`
 			const captured: Array<string> = []
-			let responseId = target.identity
+			let responseId = target
 			let replyAllowed = false
 			let authorization = "fixture-revision"
 			let rotateAfterIdentity = false
@@ -307,9 +294,9 @@ it.effect(
 			responseId = "106540352242921"
 			expect(yield* channel.checkPrivate(scope, "whatsapp", target, "wrong-account")).toBeNull()
 			expect(captured.splice(0)).toEqual([api])
-			responseId = target.identity
+			responseId = target
 			expect(yield* channel.checkPrivate(scope, "whatsapp", target, "setup")).toEqual({
-				identity: target.identity,
+				identity: target,
 				authorization,
 			})
 			expect(captured.splice(0)).toEqual([api])
@@ -879,5 +866,55 @@ it.effect("recovers a resource registration through bounded Vault-scoped pages",
 		mode = "denied"
 		expect(yield* find).toEqual({ status: "ended" })
 		expect(urls).toEqual([collection])
+	}),
+)
+
+it.effect("checks a text message number and its reply address without naming a sender", () =>
+	Effect.gen(function* () {
+		const scope = {
+			workspaceId: "workspace-a",
+			credential: { vault_id: "vault-a", credential_id: "account" },
+		}
+		const account = `AC${"0".repeat(32)}`
+		const api = `https://api.twilio.com/2010-04-01/Accounts/${account}`
+		let replyAllowed = false
+		const channel = makeInboundChannelVault({
+			sendRule: () => Effect.succeed(null),
+			hasCredential: (_, __, destination) =>
+				Effect.succeed(
+					destination === undefined ||
+						destination.startsWith(`${api}/IncomingPhoneNumbers.json`) ||
+						(replyAllowed && destination === `${api}/Messages.json`),
+				),
+			authorization: () => Effect.succeed("fixture-revision"),
+			send: (_, request) =>
+				Effect.succeed({
+					ok: true,
+					status: 200,
+					content_type: "application/json",
+					location: null,
+					body: JSON.stringify({
+						next_page_uri: null,
+						incoming_phone_numbers: [
+							{
+								account_sid: account,
+								phone_number: new URL(request.url).searchParams.get("PhoneNumber"),
+								capabilities: { sms: true },
+							},
+						],
+					}),
+				} satisfies ApiAnswer),
+			file: () => Effect.die(new Error("Unexpected attachment in text message fixture.")),
+		})
+		const check = (recipient: string) =>
+			channel.checkForm(scope, "twilio", { account, recipient }, `check:${recipient}`)
+		expect(yield* check("+15550001111")).toBeNull()
+		replyAllowed = true
+		for (const recipient of ["+15550001111", "+10000000000", "+10000000001"]) {
+			expect(yield* check(recipient)).toEqual({
+				identity: account,
+				authorization: "fixture-revision",
+			})
+		}
 	}),
 )
