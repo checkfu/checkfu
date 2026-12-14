@@ -37,7 +37,8 @@ export type RefreshOutcome =
 	| { readonly kind: "ended"; readonly reason: DeadGrant }
 	| { readonly kind: "retry"; readonly reason: RetryReason; readonly retryAfterMs: number }
 
-const retryAfterMs = (raw: string | null, now: number): number | null => {
+/** The wait a `Retry-After` header asks for, delay seconds or an HTTP date, kept between a second and an hour. */
+export const retryAfterMs = (raw: string | null, now: number): number | null => {
 	if (raw === null || raw.trim() === "") {
 		return null
 	}

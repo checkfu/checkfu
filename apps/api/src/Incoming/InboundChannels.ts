@@ -18,6 +18,7 @@ import {
 	prepareFormMessageLookup,
 	readChannelReply,
 	receiveChannelDeliveries,
+	splitText,
 } from "@checkfu/integrations/channel-messages"
 import type {
 	CatalogChannelSource,
@@ -98,7 +99,8 @@ import {
 	readDiscordInteraction,
 } from "./DiscordChannel.ts"
 import { channelImage, makeInboundChannelImages } from "./InboundChannelImages.ts"
-import { InboundChannelVault } from "./InboundChannelVault.ts"
+import { channelSendFailure, InboundChannelVault } from "./InboundChannelVault.ts"
+import type { ChannelSendOutcome } from "./InboundChannelVault.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
 import { ChannelNetwork, INBOUND_REGISTRATION_ORIGIN_ENV, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import { canActivateResourceRegistration } from "./ResourceChannelRegistration.ts"
@@ -159,6 +161,11 @@ interface Service {
 		bytes: Uint8Array,
 	) => Effect.Effect<ChannelReply>
 	readonly get: (id: string, workspace: WorkspaceId) => Effect.Effect<InboundChannel | null>
+	readonly list: (
+		workspace: WorkspaceId,
+		after: string | undefined,
+		limit: number,
+	) => Effect.Effect<ChannelPage>
 	readonly revoke: (id: string, workspace: WorkspaceId) => Effect.Effect<boolean>
 	readonly challenge: (id: string, query: string) => Effect.Effect<ChannelReply>
 	readonly customVerificationHeaders: (id: string) => Effect.Effect<ReadonlyArray<string>>
@@ -315,6 +322,11 @@ export interface ChannelIdentity {
 	readonly creating?: true
 }
 
+interface ChannelPage {
+	readonly data: ReadonlyArray<InboundChannel>
+	readonly next: string | null
+}
+
 interface IdentityPage {
 	readonly data: ReadonlyArray<ChannelIdentity>
 	readonly next: string | null
@@ -336,8 +348,12 @@ interface ReplyJob {
 	readonly thread: string
 	readonly turn: number
 	readonly receivedAt: number
-	readonly state: "pending" | "sending" | "sent" | "uncertain"
+	readonly state: "pending" | "sending" | "sent" | "failed" | "uncertain"
 	readonly address?: ChannelAddress
+	/** The part of a long reply to send next. */
+	readonly part?: number
+	/** How many times the vendor has put that part off. */
+	readonly attempts?: number
 }
 
 const BINDING = "binding"
@@ -362,6 +378,29 @@ const queueKey = (thread: string) => `queue:${thread}`
 const RESOURCE_SETUP_WINDOW_MS = 5 * 60 * 1000
 const RESOURCE_MESSAGE_MAX_AGE_MS = 10 * 60 * 1000
 const REPLY_MS = 10 * 60 * 1000
+/** Why a message from the chat was dropped or a reply to it was not sent, as the webhook event names it. */
+type DeliveryFailure =
+	| "reply_refused"
+	| "reply_throttled"
+	| "reply_unavailable"
+	| "reply_unconfirmed"
+	| "credential_unavailable"
+	| "message_expired"
+	| "session_unavailable"
+const REPLY_FAILURES = {
+	refused: "reply_refused",
+	throttled: "reply_throttled",
+	unavailable: "reply_unavailable",
+	uncertain: "reply_unconfirmed",
+	credential: "credential_unavailable",
+} as const satisfies Record<Exclude<ChannelSendOutcome["status"], "sent">, DeliveryFailure>
+const MAX_REPLY_PARTS = 10
+const MAX_REPLY_ATTEMPTS = 5
+const REPLY_BACKOFF_MS = 2000
+const MAX_REPLY_BACKOFF_MS = 60_000
+/** The wait before a part the vendor put off is sent again: its own, or a doubling one. */
+const replyWaitMs = (attempts: number, asked: number | undefined) =>
+	asked ?? Math.min(MAX_REPLY_BACKOFF_MS, REPLY_BACKOFF_MS * 2 ** attempts)
 const jobKey = (id: string) => `delivery:${id}`
 const seenKey = (deliveryId: string) => `received:${deliveryId}`
 const verificationTokenScope = (id: string) => `channel-verification:${id}`
@@ -373,6 +412,11 @@ const CONVERSATION = "conversation:"
 const conversationKey = (id: string) => `${CONVERSATION}${id}`
 const sendWindowKey = (id: string) => `send-window:${id}`
 const IDENTITY = "identity:"
+// A workspace's channels are listed from one object of this class that holds only their IDs.
+const ENROLLED = "enrolled:"
+const enrolledKey = (id: string) => `${ENROLLED}${id}`
+const directoryOf = (workspace: WorkspaceId) => `directory:${workspace}`
+const LIST_READS = 6
 const identityKey = (id: string) => `${IDENTITY}${id}`
 const SENDER_SCAN = 256
 const SENDER_VAULTS = "sender-vaults"
@@ -565,11 +609,16 @@ function deliveryRoute(
 			}
 }
 
-const reschedule = <A>(callback: Callback.Callback<A>, id: string, payload: A) =>
+const reschedule = <A>(
+	callback: Callback.Callback<A>,
+	id: string,
+	payload: A,
+	after: Duration.Input = "2 seconds",
+) =>
 	Effect.gen(function* () {
 		const status = yield* callback.getStatus(id)
 		yield* callback.schedule(id, {
-			after: "2 seconds",
+			after,
 			payload,
 			progress: (status?.progress ?? 0) + 1,
 		})
@@ -734,6 +783,34 @@ const channelObject = Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
 			const binding = storage.get<Binding>(BINDING)
+
+			// Tells the workspace's webhooks; the same failure of the same job is one event however often it is reported.
+			const reportFailure = Effect.fnUntraced(function* (
+				{ channel, workspaceId }: Pick<Binding, "channel" | "workspaceId">,
+				thread: string,
+				job: string,
+				reason: DeliveryFailure,
+			) {
+				if (webhookEvents === undefined) {
+					return
+				}
+				const conversation = yield* conversationIdOf(digest, channel.id, thread)
+				const stored = yield* storage.get<Conversation>(conversationKey(conversation))
+				const id = yield* sha256Json(digest, [channel.id, job, reason])
+				yield* webhookEvents
+					.publish({
+						event_id: `evt_inbound_channel_${id.slice(0, 32)}`,
+						event_type: "inbound_channel.delivery_failed",
+						resource_type: "inbound_channel",
+						resource_id: channel.id,
+						workspace_id: workspaceId,
+						occurred_at: yield* Clock.currentTimeMillis,
+						data: { reason, ...(stored === undefined ? {} : { conversation_id: conversation }) },
+					})
+					.pipe(
+						Effect.catchCause((cause) => Effect.logWarning("Webhook event not published", cause)),
+					)
+			})
 			let bearer: (Bearer & { readonly authorization: string }) | undefined
 
 			const keysFor = Effect.fnUntraced(function* (
@@ -797,7 +874,7 @@ const channelObject = Effect.gen(function* () {
 				address: ChannelAddress,
 				text: string,
 				callId: string,
-			) {
+			): Effect.fn.Return<ChannelSendOutcome> {
 				const grant = yield* Effect.promise(() => tokenGrant(source, owned.channel.settings))
 				const prepared = yield* Effect.try({
 					try: () => channelReplyRequest(source, address, text),
@@ -808,11 +885,11 @@ const channelObject = Effect.gen(function* () {
 					Option.isNone(prepared) ||
 					prepared.value.credential !== grant.credential
 				) {
-					return false
+					return { status: "refused" }
 				}
 				const token = yield* bearerFor(owned, grant, `${callId}:token`)
 				if (token === null) {
-					return false
+					return { status: "unavailable" }
 				}
 				const { request } = prepared.value
 				const headers = new Headers(request.headers)
@@ -828,12 +905,24 @@ const channelObject = Effect.gen(function* () {
 					),
 				)
 				if (response === null) {
-					return false
+					return { status: "uncertain" }
 				}
 				if (response.status === 401) {
 					bearer = undefined
 				}
+				if (response.status === 401 || response.status === 429 || response.status >= 500) {
+					yield* Effect.promise(
+						() => response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
+					)
+					return channelSendFailure(
+						response.status,
+						response.headers.get("retry-after"),
+						yield* Clock.currentTimeMillis,
+					)
+				}
 				return (yield* Effect.promise(() => readChannelReply(source, response))).ok
+					? { status: "sent" }
+					: { status: "refused" }
 			})
 			// An identity naming a vault that is no longer active links nobody.
 			const identityFor = Effect.fnUntraced(function* (
@@ -1085,7 +1174,7 @@ const channelObject = Effect.gen(function* () {
 				text: string,
 				key: string,
 				replyScope: ReadonlyArray<unknown>,
-			) {
+			): Effect.fn.Return<ChannelSendOutcome> {
 				const resource = owned.resource
 				const shared =
 					owned.channel.identity_id !== undefined &&
@@ -1126,7 +1215,7 @@ const channelObject = Effect.gen(function* () {
 					return yield* vault.replyForm(owned, source, form, thread, text, key)
 				}
 				if (address === undefined) {
-					return false
+					return { status: "refused" }
 				}
 				return yield* typeof source === "string" && tokenChannel(source) !== undefined
 					? replyWithBearer(owned, source, address, text, key)
@@ -1148,9 +1237,9 @@ const channelObject = Effect.gen(function* () {
 				text: string,
 				key: string,
 				receivedAt: number | undefined,
-			) {
+			): Effect.fn.Return<ChannelSendOutcome> {
 				if (address === undefined) {
-					return false
+					return { status: "refused" }
 				}
 				const now = yield* Clock.currentTimeMillis
 				if (
@@ -1170,23 +1259,17 @@ const channelObject = Effect.gen(function* () {
 					yield* Effect.promise(
 						() => response?.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
 					)
-					if (response?.status === 200) {
-						return true
+					if (response === null) {
+						return { status: "uncertain" }
 					}
-					if (response?.status !== 401 && response?.status !== 404) {
-						return false
+					if (response.status === 200) {
+						return { status: "sent" }
+					}
+					if (response.status !== 401 && response.status !== 404) {
+						return channelSendFailure(response.status, response.headers.get("retry-after"), now)
 					}
 				}
-				const posted = yield* vault.call(
-					owned,
-					discordMessageRequest(address.space, text),
-					key,
-					owned.authorization,
-				)
-				yield* Effect.promise(
-					() => posted?.response.body?.cancel().catch(() => undefined) ?? Promise.resolve(),
-				)
-				return posted !== null
+				return yield* vault.post(owned, discordMessageRequest(address.space, text), key)
 			})
 
 			const runReply = Effect.fnUntraced(function* (key: string) {
@@ -1197,10 +1280,10 @@ const channelObject = Effect.gen(function* () {
 				const owned = yield* binding
 				const now = yield* Clock.currentTimeMillis
 				const resource = owned?.resource
+				const window = owned?.channel.type === "discord" ? DISCORD_REPLY_MS : REPLY_MS
 				if (
 					owned === undefined ||
-					now - job.receivedAt >=
-						(owned.channel.type === "discord" ? DISCORD_REPLY_MS : REPLY_MS) ||
+					now - job.receivedAt >= window ||
 					(resource !== undefined &&
 						(resource.phase !== "registered" ||
 							resource.receipt === undefined ||
@@ -1216,6 +1299,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const access = yield* vault.active(owned)
 				if (access === "ended") {
+					yield* reportFailure(owned, job.thread, key, "credential_unavailable")
 					yield* storage.delete(key)
 					return
 				}
@@ -1228,18 +1312,70 @@ const channelObject = Effect.gen(function* () {
 					yield* reschedule(reply, key, key)
 					return
 				}
-				// Keep this durable fence before an external POST whose receipt can be lost.
-				yield* storage.put(key, { ...job, state: "sending" })
-				const clipped = truncateText(text, route.maxReplyCharacters)
-				const sent =
-					owned.channel.type === "discord"
-						? yield* replyDiscord(owned, job.address, clipped, key, job.receivedAt)
-						: yield* deliverText(owned, route, job.thread, job.address, clipped, key, [
-								owned.channel.id,
-								job.session,
-								job.turn,
-							])
-				yield* storage.put(key, { ...job, state: sent ? "sent" : "uncertain" } satisfies ReplyJob)
+				// A text message or a threaded resource reply stays one message, cut at its limit.
+				const split =
+					route.form !== null || resource !== undefined
+						? Option.none()
+						: yield* Effect.try({
+								try: () => splitText(route.source, text),
+								catch: () => "unsplit" as const,
+							}).pipe(Effect.option)
+				const parts = Option.match(split, {
+					onNone: () => [truncateText(text, route.maxReplyCharacters)],
+					onSome: (pieces) =>
+						pieces.filter((piece) => piece.trim() !== "").slice(0, MAX_REPLY_PARTS),
+				})
+				let attempts = job.attempts ?? 0
+				for (let part = job.part ?? 0; part < parts.length; part++) {
+					// Keep this durable fence before an external POST whose receipt can be lost.
+					yield* storage.put(key, { ...job, part, attempts, state: "sending" } satisfies ReplyJob)
+					const piece = parts[part] ?? ""
+					const callId = `${key}:${part}:${attempts}`
+					const outcome =
+						owned.channel.type === "discord"
+							? yield* replyDiscord(
+									owned,
+									job.address,
+									piece,
+									callId,
+									part === 0 ? job.receivedAt : undefined,
+								)
+							: yield* deliverText(owned, route, job.thread, job.address, piece, callId, [
+									owned.channel.id,
+									job.session,
+									job.turn,
+									part,
+								])
+					if (outcome.status === "sent") {
+						attempts = 0
+						continue
+					}
+					if (outcome.status === "throttled" || outcome.status === "unavailable") {
+						const wait = replyWaitMs(attempts, outcome.retryAfterMs)
+						if (
+							attempts < MAX_REPLY_ATTEMPTS &&
+							(yield* Clock.currentTimeMillis) + wait < job.receivedAt + window
+						) {
+							yield* storage.put(key, {
+								...job,
+								part,
+								attempts: attempts + 1,
+								state: "pending",
+							} satisfies ReplyJob)
+							yield* reschedule(reply, key, key, Duration.millis(wait))
+							return
+						}
+					}
+					yield* storage.put(key, {
+						...job,
+						part,
+						attempts,
+						state: outcome.status === "uncertain" ? "uncertain" : "failed",
+					} satisfies ReplyJob)
+					yield* reportFailure(owned, job.thread, key, REPLY_FAILURES[outcome.status])
+					return
+				}
+				yield* storage.put(key, { ...job, state: "sent" } satisfies ReplyJob)
 			})
 			const reply: Callback.Callback<string> = yield* Callback.makeCallback(
 				"replyToChannelTurn",
@@ -1253,14 +1389,17 @@ const channelObject = Effect.gen(function* () {
 
 			const admitMessage = Effect.fnUntraced(function* (
 				job: DeliveryJob,
-			): Effect.fn.Return<ReplyJob | "retry" | null> {
+			): Effect.fn.Return<ReplyJob | "retry" | DeliveryFailure | null> {
 				const owned = yield* binding
-				if (owned === undefined || (yield* Clock.currentTimeMillis) - job.receivedAt >= REPLY_MS) {
+				if (owned === undefined) {
 					return null
+				}
+				if ((yield* Clock.currentTimeMillis) - job.receivedAt >= REPLY_MS) {
+					return "message_expired"
 				}
 				const access = yield* vault.active(owned)
 				if (access !== "active") {
-					return access === "unavailable" ? "retry" : null
+					return access === "unavailable" ? "retry" : "credential_unavailable"
 				}
 				// An identity deleted since the delivery arrived no longer admits its sender.
 				if (owned.channel.senders?.type === "linked" && !(yield* admitsSender(owned, job.sender))) {
@@ -1271,7 +1410,7 @@ const channelObject = Effect.gen(function* () {
 					return "retry"
 				}
 				if (session === null) {
-					return null
+					return "session_unavailable"
 				}
 				const commandId = yield* idempotentCommandId(digest, "channel-message", [
 					owned.channel.id,
@@ -1304,7 +1443,7 @@ const channelObject = Effect.gen(function* () {
 				const text = job.text === "" ? "Image attachment" : job.text
 				const snapshot = yield* sessionRunner.getSession(session, owned.workspaceId)
 				if (snapshot === null || snapshot.status === "terminated") {
-					return null
+					return "session_unavailable"
 				}
 				const messageState = yield* readSessionMessageState(session, snapshot.turn, commandId)
 				if (messageState.alreadySent) {
@@ -1325,7 +1464,7 @@ const channelObject = Effect.gen(function* () {
 				}
 				const current = yield* vault.active(owned)
 				if (current !== "active") {
-					return current === "unavailable" ? "retry" : null
+					return current === "unavailable" ? "retry" : "credential_unavailable"
 				}
 				const sent = yield* sessionRunner.sendUserMessage({
 					session_id: session,
@@ -1340,7 +1479,7 @@ const channelObject = Effect.gen(function* () {
 					sent.status === "terminated" ||
 					sent.status === "workspace_paused"
 				) {
-					return null
+					return "session_unavailable"
 				}
 				if (sent.status === "queue_full" || sent.status === "concurrency_limited") {
 					return "retry"
@@ -1368,14 +1507,19 @@ const channelObject = Effect.gen(function* () {
 					yield* reschedule(deliver, id, id)
 					return
 				}
-				const replyJob = yield* admitMessage(job).pipe(
+				const admitted = yield* admitMessage(job).pipe(
 					Effect.catchDefect(() => Effect.succeed("retry" as const)),
 				)
-				if (replyJob === "retry") {
+				if (admitted === "retry") {
 					yield* reschedule(deliver, id, id)
 					return
 				}
-				const channel = (yield* binding)?.channel
+				const owned = yield* binding
+				const replyJob = typeof admitted === "string" ? null : admitted
+				if (typeof admitted === "string" && owned !== undefined) {
+					yield* reportFailure(owned, job.thread, jobKey(id), admitted)
+				}
+				const channel = owned?.channel
 				const conversation: Conversation | undefined =
 					replyJob === null || job.kind === undefined || channel === undefined
 						? undefined
@@ -3026,9 +3170,26 @@ const channelObject = Effect.gen(function* () {
 								key,
 								[owned.channel.id, id],
 							)
-				return sent ? { status: "sent", id, createdAt: now } : { status: "refused" }
+				return sent.status === "sent"
+					? { status: "sent", id, createdAt: now }
+					: { status: "refused" }
 			})
 			return {
+				enroll: (id: string) => reportDefects(Effect.orDie(storage.put(enrolledKey(id), true))),
+				withdraw: (id: string) => reportDefects(Effect.orDie(storage.delete(enrolledKey(id)))),
+				enrolled: (after: string | undefined, limit: number) =>
+					reportDefects(
+						Effect.orDie(
+							Effect.map(
+								storage.list<true>({
+									prefix: ENROLLED,
+									...(after === undefined ? {} : { startAfter: enrolledKey(after) }),
+									limit,
+								}),
+								(listed) => [...listed.keys()].map((key) => key.slice(ENROLLED.length)),
+							),
+						),
+					),
 				create: (
 					id: string,
 					input: ChannelInput,
@@ -3166,35 +3327,78 @@ export const InboundChannelsLive = Layer.effect(
 		const formOrigin =
 			configured === undefined ? undefined : (parsePublicHttpsWebhookUrl(configured) ?? undefined)
 		const objects = yield* host.declare("InboundChannels", yield* channelObject)
+		const get = (id: string, workspace: WorkspaceId) =>
+			callPlacedObject<InboundChannel | null>(objects, id, "get", workspace)
+		const withdraw = (id: string, workspace: WorkspaceId) =>
+			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id)
 		return {
-			create: (
-				id,
-				input,
-				secret,
-				workspace,
-				verificationToken,
-				resourceNonce,
-				replySigningSecret,
-				connectOrigin,
-			) =>
-				callPlacedObject<CreateChannelResult>(
-					objects,
+			// Enrolled before it is bound: an entry whose channel never bound is dropped when listed.
+			create: Effect.fnUntraced(
+				function* (
 					id,
-					"create",
-					id,
-					connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
+					input,
 					secret,
 					workspace,
 					verificationToken,
-					formOrigin,
 					resourceNonce,
 					replySigningSecret,
-				),
+					connectOrigin,
+				) {
+					yield* callPlacedObject<void>(objects, directoryOf(workspace), "enroll", id)
+					const created = yield* callPlacedObject<CreateChannelResult>(
+						objects,
+						id,
+						"create",
+						id,
+						connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
+						secret,
+						workspace,
+						verificationToken,
+						formOrigin,
+						resourceNonce,
+						replySigningSecret,
+					)
+					if (created === null || typeof created === "string") {
+						yield* withdraw(id, workspace)
+					}
+					return created
+				},
+			),
+			list: Effect.fnUntraced(function* (workspace, after, limit) {
+				const ids = yield* callPlacedObject<ReadonlyArray<string>>(
+					objects,
+					directoryOf(workspace),
+					"enrolled",
+					after,
+					limit + 1,
+				)
+				const page = ids.slice(0, limit)
+				const data = yield* Effect.forEach(
+					page,
+					Effect.fnUntraced(function* (id) {
+						const channel = yield* get(id, workspace)
+						if (channel === null) {
+							yield* withdraw(id, workspace)
+						}
+						return channel
+					}),
+					{ concurrency: LIST_READS },
+				)
+				return {
+					data: data.filter((channel) => channel !== null),
+					next: ids.length > limit ? (page.at(-1) ?? null) : null,
+				}
+			}),
 			receiveResource: (id, url, bytes) =>
 				callPlacedObject<ChannelReply>(objects, id, "receiveResource", url, Base64.encode(bytes)),
-			get: (id, workspace) =>
-				callPlacedObject<InboundChannel | null>(objects, id, "get", workspace),
-			revoke: (id, workspace) => callPlacedObject<boolean>(objects, id, "revoke", workspace),
+			get,
+			revoke: Effect.fnUntraced(function* (id, workspace) {
+				const revoked = yield* callPlacedObject<boolean>(objects, id, "revoke", workspace)
+				if (revoked) {
+					yield* withdraw(id, workspace)
+				}
+				return revoked
+			}),
 			challenge: (id, query) => callPlacedObject<ChannelReply>(objects, id, "challenge", query),
 			customVerificationHeaders: (id) =>
 				callPlacedObject<ReadonlyArray<string>>(objects, id, "customVerificationHeaders"),

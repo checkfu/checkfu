@@ -838,6 +838,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_channels", "create">,
 		EndpointJsonBody<"inbound_channels", "create">
 	>
+	readonly "inboundChannels.list": OperationShape<
+		EndpointParams<"inbound_channels", "list">,
+		RelaxOptionalProps<EndpointQuery<"inbound_channels", "list">>,
+		RequestBody<"inbound_channels", "list">,
+		EndpointSuccess<"inbound_channels", "list">,
+		EndpointJsonSuccess<"inbound_channels", "list">,
+		EndpointJsonBody<"inbound_channels", "list">
+	>
 	readonly "inboundChannels.listConversations": OperationShape<
 		EndpointParams<"inbound_channels", "list_conversations">,
 		RelaxOptionalProps<EndpointQuery<"inbound_channels", "list_conversations">>,
@@ -6415,6 +6423,75 @@ export class EffectInboundChannelsResource {
 			),
 			options,
 		)
+	}
+
+	/** List the workspace's bound incoming channels, in ID order, without credential material. */
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "list">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "list">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "list">
+		| WithResponse<EndpointSuccess<"inbound_channels", "list">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("inboundChannels.list", options), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.inboundChannels.list",
+					"idempotent",
+					options,
+					() =>
+						this.#runtime.raw.inbound_channels.list({
+							query: {
+								...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+								...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							},
+							responseMode: "decoded-and-response",
+						}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List the workspace's bound incoming channels, in ID order, without credential material. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"inbound_channels", "list">, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
+	}
+
+	/** Auto-paginate items for List the workspace's bound incoming channels, in ID order, without credential material. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"inbound_channels", "list">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"inbound_channels", "list">>, CheckfuSdkError> {
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
+				query?.page,
+			)
+		})
 	}
 
 	/** List the conversations the channel stored from verified deliveries, in ID order. Only these can receive a message the agent or the API starts. */

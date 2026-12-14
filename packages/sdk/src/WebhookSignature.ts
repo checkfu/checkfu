@@ -12,6 +12,8 @@ export const STANDARD_WEBHOOK_HEADERS = {
 	signature: "webhook-signature",
 } as const
 
+const CHANNEL_DELIVERY_FAILED = "inbound_channel.delivery_failed"
+
 const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set(WEBHOOK_EVENT_TYPES)
 
 const isWebhookEventType = (value: string): value is WebhookEventType =>
@@ -59,6 +61,13 @@ const decodeEvent = (json: unknown): WebhookEvent | undefined => {
 			return undefined
 		}
 		return { ...envelope, data: { ...data, type, id: data["id"] } }
+	}
+	if (type === CHANNEL_DELIVERY_FAILED) {
+		const conversation = optionalText(data, "conversation_id")
+		const reason = data["reason"]
+		return isNonEmptyText(reason) && conversation !== undefined
+			? { ...envelope, data: { type, id: data["id"], reason, ...conversation } }
+			: undefined
 	}
 	const vault = optionalText(data, "vault_id")
 	const automation = optionalText(data, "automation_id")
@@ -180,10 +189,28 @@ export interface KnownWebhookEvent {
 	readonly id: string
 	readonly created_at: string
 	readonly data: {
-		readonly type: WebhookEventType
+		readonly type: Exclude<WebhookEventType, typeof CHANNEL_DELIVERY_FAILED>
 		readonly id: string
 		readonly vault_id?: string
 		readonly automation_id?: string
+	}
+}
+
+/** The body of a delivery saying an inbound channel dropped a message or could not send a reply. */
+export interface InboundChannelDeliveryFailedEvent extends Omit<KnownWebhookEvent, "data"> {
+	readonly data: Omit<KnownWebhookEvent["data"], "type" | "id"> & {
+		readonly type: typeof CHANNEL_DELIVERY_FAILED
+		/** The inbound channel. */
+		readonly id: string
+		/**
+		 * Why. For a reply: `reply_refused` (the vendor turned it down), `reply_throttled` or
+		 * `reply_unavailable` (the vendor kept putting it off), `reply_unconfirmed` (no answer came back,
+		 * so it may have arrived). For either direction: `credential_unavailable`. For a message from the
+		 * chat: `message_expired` (it could not be handed over in time), `session_unavailable`.
+		 */
+		readonly reason: string
+		/** The stored conversation the message belongs to, when there is one. */
+		readonly conversation_id?: string
 	}
 }
 
@@ -199,7 +226,10 @@ export interface UnknownWebhookEvent {
 }
 
 /** A known event, or one added to the API after this SDK version, returned with its `data` as sent. */
-export type WebhookEvent = KnownWebhookEvent | UnknownWebhookEvent
+export type WebhookEvent =
+	| KnownWebhookEvent
+	| InboundChannelDeliveryFailedEvent
+	| UnknownWebhookEvent
 
 export class WebhookVerificationError extends TaggedError("WebhookVerificationError")<{
 	readonly message: string

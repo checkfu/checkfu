@@ -15,6 +15,7 @@ const space = "D024BE91L"
 const root = "1355517523.000005"
 const person = { user: "U123ABC456", channel: space }
 const stranger = { user: "U987ZYX654", channel: "D987ZYX65" }
+const longReply = `${"a".repeat(3000)}\n\n${"b".repeat(3000)}`
 
 function message(id: string, text: string, ts: string, thread?: string, from = person) {
 	return {
@@ -59,6 +60,7 @@ it(
 			thread: string | null
 			text: string | null
 		}> = []
+		let throttled = 0
 		const vendor = createServer((request, response) => {
 			const url =
 				typeof request.headers["x-fixture-provider-url"] === "string"
@@ -75,6 +77,11 @@ it(
 			})
 			request.on("end", () => {
 				const form = new URLSearchParams(body)
+				if (form.get("text") === "Reply to throttle once" && throttled === 0) {
+					throttled++
+					response.writeHead(429, { "retry-after": "1" }).end()
+					return
+				}
 				calls.push({
 					path: url.pathname,
 					credential: request.headers.authorization,
@@ -94,7 +101,9 @@ it(
 									team: "Fixture",
 									user: "bot",
 								}
-							: { ok: true, ts: "1355517600.000005" }
+							: form.get("text") === "Reply to refuse this"
+								? { ok: false, error: "channel_not_found" }
+								: { ok: true, ts: "1355517600.000005" }
 				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(receipt))
 			})
 		})
@@ -109,7 +118,9 @@ it(
 		const provider = await startFakeOpenAIResponsesServer((request) =>
 			request.lastUserText === "wait before reply"
 				? { kind: "hold", release: release.promise }
-				: { kind: "reply", text: `Reply to ${request.lastUserText}` },
+				: request.lastUserText === "long reply"
+					? { kind: "reply", text: longReply }
+					: { kind: "reply", text: `Reply to ${request.lastUserText}` },
 		)
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
@@ -189,6 +200,13 @@ it(
 			expect(created.body).not.toHaveProperty("space")
 			expect(JSON.stringify(created.body)).not.toContain(secret)
 			expect(JSON.stringify(created.body)).not.toContain(credential.id)
+			const bindings = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string }>
+				readonly next_page: string | null
+			}>("/v1/inbound_channels", { signal })
+			expect(bindings.status).toBe(200)
+			expect(bindings.body).toEqual({ data: [created.body], next_page: null })
+			expect(JSON.stringify(bindings.body)).not.toContain(secret)
 			const post = (payload: JsonObject, tampered = false, path = created.body.path) => {
 				const body = JSON.stringify(payload)
 				return fetch(baseUrl + path, {
@@ -284,6 +302,52 @@ it(
 			expect(calls.at(-1)).toMatchObject({ channel: space, text: "Reply to different root" })
 			expect((await list()).body.data).toHaveLength(3)
 
+			const followUp = async (id: string, text: string, ts: string) => {
+				expect(await (await post(message(id, text, ts, "1355517525.000005"))).json()).toEqual({
+					status: "accepted",
+				})
+			}
+			const repliesAfter = (start: number) =>
+				calls
+					.slice(start)
+					.flatMap((call) => (call.path === "/api/chat.postMessage" ? [call.text] : []))
+			let before = calls.length
+			await followUp("EvFixtureLong", "long reply", "1355517527.000005")
+			await expect
+				.poll(() => repliesAfter(before), { timeout: 45_000 })
+				.toEqual([`${"a".repeat(3000)}\n\n`, "b".repeat(3000)])
+			expect(calls.slice(before).every((call) => call.thread === "1355517525.000005")).toBe(true)
+
+			before = calls.length
+			await followUp("EvFixtureThrottled", "throttle once", "1355517527.500005")
+			await expect
+				.poll(() => repliesAfter(before), { timeout: 45_000 })
+				.toEqual(["Reply to throttle once"])
+			expect(throttled).toBe(1)
+
+			const hook = await api.createResource<{ readonly id: string }>("/v1/webhooks", {
+				url: "https://127.0.0.1.nip.io/channel-failures",
+				event_types: ["inbound_channel.delivery_failed"],
+			})
+			before = calls.length
+			await followUp("EvFixtureRefused", "refuse this", "1355517528.000005")
+			await expect
+				.poll(
+					async () =>
+						(
+							await api.apiJson<{
+								readonly data: ReadonlyArray<{ readonly event_type: string }>
+							}>(`/v1/webhooks/${hook.id}/deliveries?limit=50`, { signal })
+						).body.data.map((delivery) => delivery.event_type),
+					{ timeout: 45_000 },
+				)
+				.toEqual(["inbound_channel.delivery_failed"])
+			expect(repliesAfter(before)).toEqual(["Reply to refuse this"])
+			expect(throttled).toBe(1)
+			expect(
+				(await api.apiJson(`/v1/webhooks/${hook.id}`, { method: "DELETE", signal })).status,
+			).toBe(200)
+
 			expect(
 				await (
 					await post(
@@ -324,6 +388,14 @@ it(
 				(await api.apiJson(`/v1/inbound_channels/${created.body.id}`, { method: "DELETE", signal }))
 					.status,
 			).toBe(200)
+			expect(
+				(
+					await api.apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+						"/v1/inbound_channels",
+						{ signal },
+					)
+				).body.data.map(({ id }) => id),
+			).toEqual([guarded.id])
 			expect((await post(first)).status).toBe(404)
 		} finally {
 			release.resolve(null)

@@ -132,6 +132,8 @@ export type InboundBindingSetSigningSecretParams =
 export type InboundBindingUpdateParams = PromiseOperationTypes["inboundBindings.update"]["body"]
 /** Parameters for `inboundChannels.create`. */
 export type InboundChannelCreateParams = PromiseOperationTypes["inboundChannels.create"]["body"]
+/** Parameters for `inboundChannels.list`. */
+export type InboundChannelListParams = PromiseOperationTypes["inboundChannels.list"]["query"]
 /** Parameters for `inboundChannels.listConversations`. */
 export type InboundChannelListConversationsParams =
 	PromiseOperationTypes["inboundChannels.listConversations"]["query"]
@@ -344,6 +346,7 @@ export interface ParamsByOperation {
 	readonly "inboundBindings.setSigningSecret": InboundBindingSetSigningSecretParams
 	readonly "inboundBindings.update": InboundBindingUpdateParams
 	readonly "inboundChannels.create": InboundChannelCreateParams
+	readonly "inboundChannels.list": InboundChannelListParams
 	readonly "inboundChannels.listConversations": InboundChannelListConversationsParams
 	readonly "inboundChannels.sendMessage": InboundChannelSendMessageParams
 	readonly "inboundChannels.identities.create": InboundChannelIdentitiesCreateParams

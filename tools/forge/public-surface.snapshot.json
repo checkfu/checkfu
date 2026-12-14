@@ -4411,6 +4411,63 @@
 					}
 				}
 			},
+			"GET /v1/inbound_channels": {
+				"operationId": "inbound_channels.list",
+				"parameters": [
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
+					},
+					{
+						"in": "query",
+						"name": "page",
+						"required": false,
+						"schemaHash": "e7a1f70b7c1f4a78f255fed1b3744010d18d303cc3f67d8f05ecc4009d582e42"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": ["data", "next_page"],
+						"requiredFields": ["data", "next_page"],
+						"schemaHash": "e293f5cb5a843ccd9849ebfcb5c6108cab91f13cd360473943e7ab66192d30e2"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/inbound_channels/{channel_id}": {
 				"operationId": "inbound_channels.get",
 				"parameters": [
@@ -13606,7 +13663,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "event_types", "url"],
 					"requiredFields": ["event_types", "url"],
-					"schemaHash": "be48f87a87d72e32cc677163e8d23d38c0bba664ad9167ee9c03a6486075c38d"
+					"schemaHash": "1ce92b4f06fbeb43b7dd0e7cd7889b597f1ae61570f0a13d69024ed4ad445b00"
 				},
 				"responses": {
 					"201": {
@@ -13702,7 +13759,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["description", "event_types", "reactivate", "url"],
 					"requiredFields": [],
-					"schemaHash": "8543f18568652c105ed447b8784439574e02975f68ce1e999c050a296ba538df"
+					"schemaHash": "a9c1c0340c86f88d6b95f1f576e679b266374e37d41bbddd841d2a9b2a7f204b"
 				},
 				"responses": {
 					"200": {
@@ -15679,7 +15736,7 @@
 			"WebhookEventEnvelope": {
 				"fields": ["created_at", "data", "id", "type"],
 				"required": ["created_at", "data", "id", "type"],
-				"schemaHash": "bd8fa2e3f78efb7bdcfef83c2fbd00779fc66e62a0cee4d13aa2b753bd7973bd"
+				"schemaHash": "b23d0817f16e20acbb8e110fab94c2ba35ae5226a3f537c2d40b9ca9e45f507d"
 			}
 		}
 	},
@@ -16015,6 +16072,7 @@
 				"environment.updated",
 				"file.created",
 				"file.deleted",
+				"inbound_channel.delivery_failed",
 				"memory_store.archived",
 				"memory_store.created",
 				"memory_store.deleted",
@@ -16031,7 +16089,7 @@
 				"vault.deleted",
 				"webhook.test"
 			],
-			"schemaHash": "bd8fa2e3f78efb7bdcfef83c2fbd00779fc66e62a0cee4d13aa2b753bd7973bd"
+			"schemaHash": "b23d0817f16e20acbb8e110fab94c2ba35ae5226a3f537c2d40b9ca9e45f507d"
 		}
 	},
 	"sdk": {
@@ -16224,9 +16282,11 @@
 					"InboundBindingSetSigningSecretParams",
 					"InboundBindingUpdateParams",
 					"InboundChannelCreateParams",
+					"InboundChannelDeliveryFailedEvent",
 					"InboundChannelIdentitiesCreateParams",
 					"InboundChannelIdentitiesListParams",
 					"InboundChannelListConversationsParams",
+					"InboundChannelListParams",
 					"InboundChannelSendMessageParams",
 					"ItemOf",
 					"JsonAgent",
@@ -16476,6 +16536,7 @@
 					"ListCredentialsResponse",
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
+					"ListInboundChannelsResponse",
 					"ListMemoryStoresResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
@@ -16663,6 +16724,7 @@
 					"ListCredentialsResponse",
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
+					"ListInboundChannelsResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
 					"ListSessionEventsResponse",
@@ -16840,6 +16902,7 @@
 					"ListCredentialsResponse",
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
+					"ListInboundChannelsResponse",
 					"ListMemoryStoresResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
@@ -17027,6 +17090,7 @@
 					"ListCredentialsResponse",
 					"ListEnvironmentsResponse",
 					"ListFilesResponse",
+					"ListInboundChannelsResponse",
 					"ListOAuthClientsResponse",
 					"ListProviderCredentialsResponse",
 					"ListSessionEventsResponse",
@@ -17930,9 +17994,11 @@
 					"InboundBindingSetSigningSecretParams",
 					"InboundBindingUpdateParams",
 					"InboundChannelCreateParams",
+					"InboundChannelDeliveryFailedEvent",
 					"InboundChannelIdentitiesCreateParams",
 					"InboundChannelIdentitiesListParams",
 					"InboundChannelListConversationsParams",
+					"InboundChannelListParams",
 					"InboundChannelSendMessageParams",
 					"InboundSetup",
 					"InputBlock",
@@ -19624,6 +19690,11 @@
 				"httpMethod": "GET",
 				"path": "/v1/inbound_channels/{channel_id}/identities/{identity_id}",
 				"kind": "unary"
+			},
+			"inboundChannels.list": {
+				"httpMethod": "GET",
+				"path": "/v1/inbound_channels",
+				"kind": "paginated"
 			},
 			"inboundChannels.listConversations": {
 				"httpMethod": "GET",
@@ -22943,6 +23014,24 @@
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
+				}
+			]
+		},
+		"checkfu inbound-channels list": {
+			"command": "checkfu inbound-channels list",
+			"args": [],
+			"flags": [
+				{
+					"name": "limit",
+					"aliases": [],
+					"required": false,
+					"type": "N"
+				},
+				{
+					"name": "page",
+					"aliases": [],
+					"required": false,
+					"type": "string"
 				}
 			]
 		},
