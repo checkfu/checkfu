@@ -743,10 +743,12 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 			scope: BoundScope,
 			source: CatalogChannelSource,
 			address: ChannelAddress,
+			message: string | undefined,
 			callId: string,
 		) {
 			const prepared = yield* Effect.try({
-				try: () => channelTypingRequest(source, address),
+				try: () =>
+					channelTypingRequest(source, address, message === undefined ? undefined : { message }),
 				catch: () => "invalid_address" as const,
 			}).pipe(Effect.orElseSucceed(() => null))
 			if (prepared === null) {

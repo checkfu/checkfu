@@ -296,6 +296,7 @@ interface DeliveryJob {
 	readonly address?: ChannelAddress
 	readonly kind?: "direct" | "shared"
 	readonly sender?: string
+	readonly messageId?: string
 }
 
 interface ResourceDeliveryJob {
@@ -370,6 +371,8 @@ interface ReplyJob {
 	readonly part?: number
 	/** How many times the vendor has put that part off. */
 	readonly attempts?: number
+	/** The inbound message that started the turn. */
+	readonly messageId?: string
 	/** The tool calls whose wait for approval the conversation was already told about. */
 	readonly asked?: ReadonlyArray<string>
 }
@@ -1262,6 +1265,7 @@ const channelObject = Effect.gen(function* () {
 				owned: Binding,
 				route: NonNullable<ReturnType<typeof replyRoute>>,
 				address: ChannelAddress | undefined,
+				messageId: string | undefined,
 				callId: string,
 			) {
 				if (
@@ -1273,7 +1277,7 @@ const channelObject = Effect.gen(function* () {
 				) {
 					return
 				}
-				yield* vault.typing(owned, route.source, address, callId)
+				yield* vault.typing(owned, route.source, address, messageId, callId)
 			})
 
 			const deliverText = Effect.fnUntraced(function* (
@@ -1467,9 +1471,13 @@ const channelObject = Effect.gen(function* () {
 					// Polled every two seconds; an indication every other poll keeps it showing.
 					const polls = (yield* reply.getStatus(key))?.progress ?? 0
 					if (polls % 2 === 0) {
-						yield* indicateTyping(owned, route, job.address, `${key}:typing:${polls}`).pipe(
-							Effect.catchDefect(() => Effect.void),
-						)
+						yield* indicateTyping(
+							owned,
+							route,
+							job.address,
+							job.messageId,
+							`${key}:typing:${polls}`,
+						).pipe(Effect.catchDefect(() => Effect.void))
 					}
 					yield* reschedule(reply, key, key)
 					return
@@ -1639,6 +1647,7 @@ const channelObject = Effect.gen(function* () {
 					receivedAt: job.receivedAt,
 					state: "pending",
 					...(job.address === undefined ? {} : { address: job.address }),
+					...(job.messageId === undefined ? {} : { messageId: job.messageId }),
 				}
 			})
 			const work = Effect.fnUntraced(function* (id: string) {
@@ -3167,6 +3176,7 @@ const channelObject = Effect.gen(function* () {
 								...senderOf(message.sender),
 								...(file === undefined ? {} : { file }),
 								address: route.address,
+								messageId: message.id,
 							},
 							route.retrySeconds,
 						)
