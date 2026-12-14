@@ -119,10 +119,6 @@ export type AutomationObjectShape = {
 		runId: string,
 		status: "completed" | "failed" | "cancelled",
 	) => Effect.Effect<void>
-	readonly resolveOrBindReusableSession: (
-		reuseKey: string,
-		candidateSessionId: string,
-	) => Effect.Effect<{ readonly sessionId: string; readonly reused: boolean }>
 	readonly getDetails: () => Effect.Effect<AutomationDetailsRecord>
 	readonly patchDetails: (
 		patch: Partial<AutomationDetailsRecord>,
@@ -386,8 +382,6 @@ export const AutomationDOLive = AutomationDO.make(
 				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),
 			admitRun: (input) => Effect.sync(() => store().admitRun(input)),
 			releaseRun: (runId, status) => Effect.sync(() => store().releaseRun(runId, status)),
-			resolveOrBindReusableSession: (reuseKey, candidateSessionId) =>
-				Effect.sync(() => store().resolveOrBindReusableSession(reuseKey, () => candidateSessionId)),
 			getDetails: () => Effect.sync(() => store().getDetails()),
 			patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
 			recordVersion: (input) => Effect.sync(() => store().recordVersion(input)),

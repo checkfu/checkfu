@@ -9248,6 +9248,7 @@ export class EffectSessionsResource {
 							...(params?.["agent_version"] === undefined
 								? {}
 								: { agent_version: params["agent_version"] }),
+							...(params?.["key"] === undefined ? {} : { key: params["key"] }),
 							...(params?.["title"] === undefined ? {} : { title: params["title"] }),
 							...(params?.["automation_id"] === undefined
 								? {}

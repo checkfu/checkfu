@@ -88,6 +88,7 @@ import type {
 } from "@checkfu/sdk/Schemas"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
+import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Duration from "effect/Duration"
@@ -101,6 +102,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { forkBackground } from "../CloudflareWaitUntil.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
+import { keyedSessionId } from "../Session/SessionKey.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
@@ -1129,6 +1131,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const tenants = yield* TenantClient
 	const sessions = yield* SessionClient
 	const sessionRunner = yield* SessionRunner
+	const digest = yield* Digest.Digest
 	const scope = yield* Effect.scope
 
 	const runtimeOpt = yield* Effect.serviceOption(RuntimeContext)
@@ -1461,35 +1464,35 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		}
 		const slotTimeoutSeconds = params.node?.timeout ?? 3600
 
-		// Reusable session binding via AutomationDO when reuseKey is configured
-		let sessionId = params.candidateSessionId
-		if (params.config.reuseKey !== null && params.config.reuseKey !== "") {
-			const bound = yield* automations
-				.forAutomation(params.automationId)
-				.resolveOrBindReusableSession(params.config.reuseKey, sessionId)
-			sessionId = SessionId.make(bound.sessionId)
-			if (bound.reused) {
-				const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
-				if (existing !== null && existing.status !== "terminated") {
-					const sent = yield* whenRunningSlotFrees(
-						sessionRunner.sendUserMessage({
-							session_id: sessionId,
-							workspace_id: params.workspaceId,
-							text: rendered.text,
-						}),
-						(result) => result.status === "concurrency_limited",
-						slotTimeoutSeconds,
-					)
-					if (sent.status === "concurrency_limited") {
-						return runningLimitReached(sent.limit)
-					}
-					if (sent.status === "ok") {
-						return {
-							opened: true as const,
-							session_id: sessionId,
-							turn: sent.turn,
-							agent: { id: agentId, version: agentVersion },
-						}
+		const sessionKey =
+			params.config.reuseKey === null || params.config.reuseKey === ""
+				? undefined
+				: params.config.reuseKey
+		const sessionId =
+			sessionKey === undefined
+				? params.candidateSessionId
+				: yield* keyedSessionId(digest, sessionKey, params.workspaceId)
+		if (sessionKey !== undefined) {
+			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
+			if (existing !== null && existing.status !== "terminated") {
+				const sent = yield* whenRunningSlotFrees(
+					sessionRunner.sendUserMessage({
+						session_id: sessionId,
+						workspace_id: params.workspaceId,
+						text: rendered.text,
+					}),
+					(result) => result.status === "concurrency_limited",
+					slotTimeoutSeconds,
+				)
+				if (sent.status === "concurrency_limited") {
+					return runningLimitReached(sent.limit)
+				}
+				if (sent.status === "ok") {
+					return {
+						opened: true as const,
+						session_id: sessionId,
+						turn: sent.turn,
+						agent: { id: agentId, version: agentVersion },
 					}
 				}
 			}
@@ -1575,7 +1578,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						environment_id: environmentId,
 						title: params.automationName,
 						inputs,
-						...(params.config.reuseKey === null ? {} : { reuse_key: params.config.reuseKey }),
+						...(sessionKey === undefined ? {} : { key: sessionKey }),
 					}),
 				),
 			)
@@ -1659,7 +1662,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			mcp_server_credentials: [],
 			machine_credentials: [],
 			vault_ids: [],
-			...(params.config.reuseKey === null ? {} : { reuse_key: params.config.reuseKey }),
+			...(sessionKey === undefined ? {} : { key: sessionKey }),
 			automation_run: {
 				automation_id: params.automationId,
 				run_id: params.rootRunId,

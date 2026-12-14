@@ -190,6 +190,7 @@ import {
 import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
+import { keyedSessionId } from "../Session/SessionKey.ts"
 import { sessionCreateKey } from "../Session/SessionRuntimeStore.ts"
 import {
 	buildSessionViewSnapshot,
@@ -1783,18 +1784,74 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...(asked.length === 0 ? {} : { resources: asked }),
 						...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
 					}
-					const identity = yield* createIdentity(digest, random, {
-						resource: "session",
-						key: idempotencyKey,
-						scope: workspaceCreationScope(workspaceId),
-						body: bodyForFingerprint,
-					})
-					const id = SessionId.make(identity.id)
+					const key = payload.key
+					if (key !== undefined && idempotencyKey !== undefined) {
+						return yield* reject(
+							400,
+							"Send key or an Idempotency-Key header, not both: a create with a key is already safe to retry.",
+						)
+					}
+					if (key === undefined && payload.if_exists !== undefined) {
+						return yield* reject(400, "if_exists applies to a create with a key.")
+					}
+					const id =
+						key === undefined
+							? SessionId.make(
+									(yield* createIdentity(digest, random, {
+										resource: "session",
+										key: idempotencyKey,
+										scope: workspaceCreationScope(workspaceId),
+										body: bodyForFingerprint,
+									})).id,
+								)
+							: yield* keyedSessionId(digest, key, workspaceId)
 					const bodyFingerprint = yield* sha256Json(digest, bodyForFingerprint)
+					const retryKey = key === undefined ? idempotencyKey : `key\n${key}`
 
-					if (idempotencyKey !== undefined) {
+					if (retryKey !== undefined) {
 						const existingSnap = yield* runner.getSession(id, workspaceId)
-						if (existingSnap !== null) {
+						if (existingSnap !== null && payload.if_exists === "fail") {
+							return yield* reject(409, `A session already holds the key ${key}: ${id}.`, {
+								code: ERROR_CODES.sessionKeyTaken,
+							})
+						}
+						const resendInitial = Effect.fnUntraced(function* () {
+							if (messages.length === 0) {
+								return
+							}
+							const retryImages =
+								imageCount === 0
+									? []
+									: yield* Effect.forEach(splits, ({ pending }, index) =>
+											storeImages(intake, pending, [id, "initial", index], workspaceId),
+										)
+							const resent = yield* runner.sendInitialMessages({
+								session_id: id,
+								workspace_id: workspaceId,
+								messages: messages.map((blocks, idx) => {
+									const imgs = retryImages[idx] ?? []
+									return {
+										text: blocks.map((b) => b.text).join("\n"),
+										blocks,
+										...(imgs.length > 0 ? { images: imgs } : {}),
+									}
+								}),
+							})
+							if (resent.concurrency_limited !== undefined) {
+								return yield* rejectFirstTurnLimited(
+									workspaceId,
+									id,
+									resent.concurrency_limited.limit,
+								)
+							}
+						})
+						if (existingSnap !== null && idempotencyKey === undefined) {
+							if (existingSnap.turn === 0 && existingSnap.status === "idle") {
+								yield* resendInitial()
+							}
+							return yield* retrieve(id)
+						}
+						if (existingSnap !== null && idempotencyKey !== undefined) {
 							const claim = yield* sessions.forSession(id).claimIdempotency({
 								key_hash: sessionCreateKey(idempotencyKey),
 								fingerprint: bodyFingerprint,
@@ -1842,33 +1899,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									return cached
 								}
 							}
-							if (messages.length > 0) {
-								let retryImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
-								if (imageCount > 0) {
-									retryImages = yield* Effect.forEach(splits, ({ pending }, index) =>
-										storeImages(intake, pending, [id, "initial", index], workspaceId),
-									)
-								}
-								const resent = yield* runner.sendInitialMessages({
-									session_id: id,
-									workspace_id: workspaceId,
-									messages: messages.map((blocks, idx) => {
-										const imgs = retryImages[idx] ?? []
-										return {
-											text: blocks.map((b) => b.text).join("\n"),
-											blocks,
-											...(imgs.length > 0 ? { images: imgs } : {}),
-										}
-									}),
-								})
-								if (resent.concurrency_limited !== undefined) {
-									return yield* rejectFirstTurnLimited(
-										workspaceId,
-										id,
-										resent.concurrency_limited.limit,
-									)
-								}
-							}
+							yield* resendInitial()
 							const pinned = yield* resolvePinnedAgent(
 								existingSnap.agent_id,
 								existingSnap.agent_version,
@@ -1961,14 +1992,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							),
 							(resource, index) =>
 								Effect.map(
-									idempotencyKey === undefined
+									retryKey === undefined
 										? randomId(random, "sesrsc")
 										: idempotentId(digest, "sesrsc", [
 												"create",
 												"session",
 												"resource",
 												...(workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]),
-												idempotencyKey,
+												retryKey,
 												index,
 											]),
 									(resourceId) => ({ id: resourceId, ...resource }),
@@ -1998,6 +2029,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						machine_credentials:
 							given.machine === undefined ? [] : decodeMachineCredentials(given.machine),
 						vault_ids: vaultIds,
+						...(key === undefined ? {} : { key }),
 						...(spendLimit.model_spend_limit_micro_usd === undefined
 							? {}
 							: { model_spend_limit_micro_usd: spendLimit.model_spend_limit_micro_usd }),
@@ -2085,6 +2117,26 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const workspaceId = yield* CurrentWorkspace
 					if (query.agent_version !== undefined && query.agent_id === undefined) {
 						return yield* reject(400, "Specify agent_id when filtering by agent_version.")
+					}
+					if (query.key !== undefined) {
+						const { key, include_archived, limit: _limit, order: _order, ...others } = query
+						if (Object.keys(others).length > 0) {
+							return yield* reject(
+								400,
+								`key cannot be combined with ${Object.keys(others).join(", ")}.`,
+							)
+						}
+						const keyed = yield* runner.getSession(
+							yield* keyedSessionId(digest, key, workspaceId),
+							workspaceId,
+						)
+						const shown =
+							keyed !== null && (include_archived === true || keyed.archived_at === null)
+						return {
+							data: shown ? [yield* retrieve(keyed.id)] : [],
+							next_page: null,
+							prev_page: null,
+						}
 					}
 					const marker = query.page === undefined ? null : sessionPageMarker.exec(query.page)
 					if (query.page !== undefined && marker === null) {

@@ -21,7 +21,7 @@ import { makeAutomationRunStore, makeAutomationStore } from "../src/Workflow/Aut
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("AutomationDO and AutomationRunDO", () => {
-	it("persists schedule slots, polling cursors, admission caps, and reuse_key sessions across 10 firings", () => {
+	it("persists schedule slots, polling cursors and admission caps", () => {
 		expect(() => assertMonotonicMigrations(AUTOMATION_MIGRATIONS)).not.toThrow()
 		expect(() => assertMonotonicMigrations(AUTOMATION_RUN_MIGRATIONS)).not.toThrow()
 
@@ -96,25 +96,14 @@ describe("AutomationDO and AutomationRunDO", () => {
 			auto.releaseRun("arun_auto_1_1", "completed")
 			auto.releaseRun("arun_auto_1_2", "completed")
 
-			// reuse_key keeps continuous session identity across 10 scheduled firings.
-			const seenSessions = new Set<string>()
-			for (let firing = 0; firing < 10; firing += 1) {
-				const bound = auto.resolveOrBindReusableSession(
-					"triage-thread",
-					() => `sess_firing_${firing}`,
-				)
-				seenSessions.add(bound.sessionId)
-				expect(bound.reused).toBe(firing > 0)
-			}
-			expect([...seenSessions]).toEqual(["sess_firing_0"])
-
-			// Dead inbound_bindings table is dropped by migration v3.
+			// Dead inbound_bindings and session_reuse_bindings tables are dropped by migrations.
 			const tables = new Set(
 				Array.from(sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'"), (row) =>
 					String(row["name"]),
 				),
 			)
 			expect(tables.has("inbound_bindings")).toBe(false)
+			expect(tables.has("session_reuse_bindings")).toBe(false)
 		} finally {
 			close()
 		}

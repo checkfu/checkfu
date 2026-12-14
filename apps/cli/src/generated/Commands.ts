@@ -7904,6 +7904,22 @@ const sessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "key",
+			flagName: "key",
+			wireName: "key",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "ifExists",
+			flagName: "if-exists",
+			wireName: "if_exists",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "modelSpendLimitMicroUsd",
 			flagName: "model-spend-limit-micro-usd",
 			wireName: "model_spend_limit_micro_usd",
@@ -7987,6 +8003,18 @@ const sessionsCreateCommand = CommandMake(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
 				'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (accepts value, JSON/YAML object, or @file)',
+			),
+			FlagOptional,
+		),
+		key: FlagString("key").pipe(
+			FlagWithDescription(
+				"Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that initial_events start its first turn if it has not had one. Set if_exists to fail to refuse instead. Cannot be sent with an Idempotency-Key header.",
+			),
+			FlagOptional,
+		),
+		ifExists: FlagLiterals("if-exists", ["return", "fail"]).pipe(
+			FlagWithDescription(
+				"What a create with a key does when a session already holds the key: return it (the default), or fail with 409 and change nothing.",
 			),
 			FlagOptional,
 		),
@@ -8282,6 +8310,14 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			min: 1,
 		},
 		{
+			propName: "key",
+			flagName: "key",
+			wireName: "key",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "title",
 			flagName: "title",
 			wireName: "title",
@@ -8405,6 +8441,12 @@ const sessionsListCommand = CommandMake(
 		agentVersion: FlagInt("agent-version").pipe(
 			FlagWithMetavar("N"),
 			FlagWithDescription("Only sessions on this agent version when agent_id is set."),
+			FlagOptional,
+		),
+		key: FlagString("key").pipe(
+			FlagWithDescription(
+				"Only the session created with this key. Cannot be combined with another filter except include_archived.",
+			),
 			FlagOptional,
 		),
 		title: FlagString("title").pipe(

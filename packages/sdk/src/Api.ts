@@ -191,6 +191,7 @@ import {
 	SessionSnapshot,
 	SessionModelSpendLimit,
 	SessionStatus,
+	SessionKey,
 	SessionTitle,
 	MAX_METADATA_KEY_LENGTH,
 	MAX_METADATA_PAIRS,
@@ -1324,6 +1325,18 @@ const MessageInput = Schema.Array(InputBlock)
 /** Request body schema for creating a new agent session. */
 export const CreateSessionBody = Schema.Struct({
 	agent: SessionAgentReference,
+	key: Schema.optionalKey(
+		SessionKey.annotate({
+			description:
+				"Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that initial_events start its first turn if it has not had one. Set if_exists to fail to refuse instead. Cannot be sent with an Idempotency-Key header.",
+		}),
+	),
+	if_exists: Schema.optionalKey(
+		Schema.Literals(["return", "fail"]).annotate({
+			description:
+				"What a create with a key does when a session already holds the key: return it (the default), or fail with 409 and change nothing.",
+		}),
+	),
 	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),
 	initial_events: Schema.optionalKey(
 		Schema.Array(Schema.Struct({ type: Schema.Literal("user.message"), content: MessageInput }))
@@ -5891,6 +5904,12 @@ const Sessions = HttpApiGroup.make("sessions")
 					ResourceId.annotate({ description: "Only sessions created with this agent" }),
 				),
 				agent_version: Schema.optionalKey(SessionAgentVersionFromString),
+				key: Schema.optionalKey(
+					SessionKey.annotate({
+						description:
+							"Only the session created with this key. Cannot be combined with another filter except include_archived.",
+					}),
+				),
 				title: Schema.optionalKey(
 					SessionTitle.annotate({
 						description:

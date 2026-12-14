@@ -975,6 +975,11 @@ export const EnvironmentSnapshot = Schema.Struct({
 export type EnvironmentSnapshot = typeof EnvironmentSnapshot.Type
 
 export const SessionTitle = Schema.String.check(Schema.isMaxLength(MAX_TITLE_LENGTH))
+export const SessionKey = Schema.String.check(
+	Schema.isTrimmed(),
+	Schema.isMinLength(1),
+	Schema.isMaxLength(255),
+)
 export const MessageText = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
@@ -1673,6 +1678,12 @@ export const SessionSnapshot = Schema.Struct({
 	),
 	environment_id: Schema.String,
 	automation_run: Schema.optionalKey(WorkflowSessionLink),
+	key: Schema.optionalKey(
+		SessionKey.annotate({
+			description:
+				"The caller's own name for the session, given at create. One session in the workspace holds a key.",
+		}),
+	),
 	title: Schema.NullOr(Schema.String),
 	resources: SessionMounts,
 	model_spend_limit_micro_usd: Schema.optionalKey(SessionModelSpendLimit),

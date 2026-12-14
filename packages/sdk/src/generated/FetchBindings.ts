@@ -3318,6 +3318,7 @@ export class SessionsResource {
 					"include_archived",
 					"agent_id",
 					"agent_version",
+					"key",
 					"title",
 					"automation_id",
 					"memory_store_id",
@@ -6672,6 +6673,8 @@ export type JsonCreateSessionBodyInput = {
 					  }
 					| undefined
 		  }
+	readonly key?: string | undefined
+	readonly if_exists?: "return" | "fail" | undefined
 	readonly model_spend_limit_micro_usd?: number | undefined
 	readonly initial_events?:
 		| ReadonlyArray<{
@@ -10441,6 +10444,7 @@ export interface PromiseOperationTypes {
 				readonly branch_id?: string
 				readonly node: string
 			}
+			readonly key?: string
 			readonly title: string | null
 			readonly model_spend_limit_micro_usd?: number
 			readonly turn: number
@@ -10551,6 +10555,7 @@ export interface PromiseOperationTypes {
 				readonly branch_id?: string
 				readonly node: string
 			}
+			readonly key?: string
 			readonly title: string | null
 			readonly model_spend_limit_micro_usd?: number
 			readonly turn: number
@@ -10679,6 +10684,7 @@ export interface PromiseOperationTypes {
 				readonly branch_id?: string
 				readonly node: string
 			}
+			readonly key?: string
 			readonly title: string | null
 			readonly model_spend_limit_micro_usd?: number
 			readonly turn: number
@@ -10770,6 +10776,7 @@ export interface PromiseOperationTypes {
 			readonly include_archived?: boolean | undefined
 			readonly agent_id?: string | undefined
 			readonly agent_version?: number | undefined
+			readonly key?: string | undefined
 			readonly title?: string | undefined
 			readonly automation_id?: string | undefined
 			readonly memory_store_id?: string | undefined
@@ -10808,6 +10815,7 @@ export interface PromiseOperationTypes {
 					readonly branch_id?: string
 					readonly node: string
 				}
+				readonly key?: string
 				readonly title: string | null
 				readonly model_spend_limit_micro_usd?: number
 				readonly turn: number
@@ -10921,6 +10929,7 @@ export interface PromiseOperationTypes {
 				readonly branch_id?: string
 				readonly node: string
 			}
+			readonly key?: string
 			readonly title: string | null
 			readonly model_spend_limit_micro_usd?: number
 			readonly turn: number
@@ -11031,6 +11040,7 @@ export interface PromiseOperationTypes {
 				readonly branch_id?: string
 				readonly node: string
 			}
+			readonly key?: string
 			readonly title: string | null
 			readonly model_spend_limit_micro_usd?: number
 			readonly turn: number
@@ -11141,6 +11151,7 @@ export interface PromiseOperationTypes {
 				readonly branch_id?: string
 				readonly node: string
 			}
+			readonly key?: string
 			readonly title: string | null
 			readonly model_spend_limit_micro_usd?: number
 			readonly turn: number

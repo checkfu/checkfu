@@ -554,7 +554,7 @@ export interface OpenSessionInput {
 	readonly machine_credentials: ReadonlyArray<MachineCredential>
 	readonly vault_ids: ReadonlyArray<string>
 	readonly model_spend_limit_micro_usd?: number
-	readonly reuse_key?: string | null
+	readonly key?: string
 	readonly lineage_id?: string
 	readonly ref_name?: string
 	readonly parent_session_id?: string | null

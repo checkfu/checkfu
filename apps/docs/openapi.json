@@ -57354,6 +57354,13 @@
 											"required": ["run_id", "automation_id", "node"],
 											"additionalProperties": false
 										},
+										"key": {
+											"type": "string",
+											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+											"minLength": 1,
+											"maxLength": 255,
+											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
+										},
 										"title": {
 											"anyOf": [
 												{
@@ -60553,6 +60560,18 @@
 										],
 										"description": "Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type \"agent\", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session."
 									},
+									"key": {
+										"type": "string",
+										"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+										"minLength": 1,
+										"maxLength": 255,
+										"description": "Your own name for the session, such as a customer or thread ID. The first create with a key makes the session. A later create with the same key returns that session as it is now and applies nothing else from the request, except that initial_events start its first turn if it has not had one. Set if_exists to fail to refuse instead. Cannot be sent with an Idempotency-Key header."
+									},
+									"if_exists": {
+										"type": "string",
+										"enum": ["return", "fail"],
+										"description": "What a create with a key does when a session already holds the key: return it (the default), or fail with 409 and change nothing."
+									},
 									"model_spend_limit_micro_usd": {
 										"type": "integer",
 										"minimum": 0,
@@ -61056,6 +61075,18 @@
 							"type": "string",
 							"pattern": "^[1-9]\\d{0,14}$",
 							"description": "Only sessions on this agent version when agent_id is set."
+						},
+						"required": false
+					},
+					{
+						"name": "key",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+							"minLength": 1,
+							"maxLength": 255,
+							"description": "Only the session created with this key. Cannot be combined with another filter except include_archived."
 						},
 						"required": false
 					},
@@ -62185,6 +62216,13 @@
 														},
 														"required": ["run_id", "automation_id", "node"],
 														"additionalProperties": false
+													},
+													"key": {
+														"type": "string",
+														"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+														"minLength": 1,
+														"maxLength": 255,
+														"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
 													},
 													"title": {
 														"anyOf": [
@@ -65115,6 +65153,13 @@
 											"required": ["run_id", "automation_id", "node"],
 											"additionalProperties": false
 										},
+										"key": {
+											"type": "string",
+											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+											"minLength": 1,
+											"maxLength": 255,
+											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
+										},
 										"title": {
 											"anyOf": [
 												{
@@ -67990,6 +68035,13 @@
 											},
 											"required": ["run_id", "automation_id", "node"],
 											"additionalProperties": false
+										},
+										"key": {
+											"type": "string",
+											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+											"minLength": 1,
+											"maxLength": 255,
+											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
 										},
 										"title": {
 											"anyOf": [
@@ -72640,6 +72692,13 @@
 											},
 											"required": ["run_id", "automation_id", "node"],
 											"additionalProperties": false
+										},
+										"key": {
+											"type": "string",
+											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+											"minLength": 1,
+											"maxLength": 255,
+											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
 										},
 										"title": {
 											"anyOf": [
@@ -78657,6 +78716,13 @@
 											"required": ["run_id", "automation_id", "node"],
 											"additionalProperties": false
 										},
+										"key": {
+											"type": "string",
+											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+											"minLength": 1,
+											"maxLength": 255,
+											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
+										},
 										"title": {
 											"anyOf": [
 												{
@@ -81662,6 +81728,13 @@
 											},
 											"required": ["run_id", "automation_id", "node"],
 											"additionalProperties": false
+										},
+										"key": {
+											"type": "string",
+											"pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+											"minLength": 1,
+											"maxLength": 255,
+											"description": "The caller's own name for the session, given at create. One session in the workspace holds a key."
 										},
 										"title": {
 											"anyOf": [
@@ -151644,6 +151717,7 @@
 				"enum": [
 					"session_awaiting_action",
 					"idempotency_key_reused",
+					"session_key_taken",
 					"agent_model_unavailable",
 					"automation_reference_unavailable",
 					"automation_memory_store_archived",
