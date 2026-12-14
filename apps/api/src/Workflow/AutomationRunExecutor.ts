@@ -115,7 +115,12 @@ import type {
 	StartAutomationRunResult,
 } from "./AutomationRunExecutorService.ts"
 import { deterministicScheduleSlotId } from "./AutomationStore.ts"
-import type { AutomationConfigRecord, AutomationDetailsRecord } from "./AutomationStore.ts"
+import type {
+	AutomationConfigRecord,
+	AutomationDetailsRecord,
+	AutomationRunDetailsRecord,
+	AutomationRunMeta,
+} from "./AutomationStore.ts"
 
 const RUNNING_SLOT_POLL = Duration.seconds(1)
 
@@ -1733,15 +1738,17 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 	const keepRunAlive = (runId: string) =>
 		Effect.suspend(() => {
 			const drive = {}
+			// whatever starts a drive has just moved the run's recovery alarm on, so the drive beats
+			// at once and first reports to the run object an interval in
 			return Clock.currentTimeMillis.pipe(
 				Effect.tap((at) => Effect.sync(() => runBeats.set(runId, { drive, at }))),
+				Effect.andThen(Effect.sleep(RUN_KEEP_ALIVE_MS)),
 				Effect.andThen(
 					automations
 						.forRun(runId)
 						.keepRunAlive()
 						.pipe(Effect.catchDefect(() => Effect.void)),
 				),
-				Effect.andThen(Effect.sleep(RUN_KEEP_ALIVE_MS)),
 				Effect.forever,
 				Effect.ensuring(
 					Effect.sync(() => {
@@ -1760,6 +1767,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		readonly workspaceId: WorkspaceId
 		readonly config: AutomationConfigRecord
 		readonly details: AutomationDetailsRecord
+		/** The run's own details, when the piece that starts this drive has just read them. */
+		readonly runDetails?: AutomationRunDetailsRecord
 		readonly trigger: StoredRunTrigger
 		readonly graphJson: string
 		readonly createdAt: number
@@ -1828,7 +1837,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				normalDeadline,
 			)
 			const startNowMs = yield* Clock.currentTimeMillis
-			const existingDetails = yield* runStub.getDetails()
+			const existingDetails = params.runDetails ?? (yield* runStub.getDetails())
 			const existingPos = parseRunPosition(existingDetails.position_json)
 			const executionDeadline =
 				existingPos.execution_deadline ?? startNowMs + deadlineSeconds * 1000
@@ -3383,6 +3392,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						...(anyStoredOutputs ? { stored_outputs: true } : {}),
 					},
 					null,
+					{ details: latestDetails },
 				)
 				return
 			}
@@ -3457,7 +3467,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 						...(anyStoredOutputs ? { stored_outputs: true } : {}),
 					},
 					null,
-					{ steps: meteredSteps },
+					{ steps: meteredSteps, details: latestDetails },
 				)
 				return
 			}
@@ -3502,6 +3512,7 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				failureError.message,
 				{
 					steps: meteredSteps,
+					details: latestDetails,
 					...(outcome.kind === "failed" && outcome.unrecoverable
 						? { unrecoverableErrorType: outcome.error_type }
 						: {}),
@@ -3698,11 +3709,13 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		metaOptions?: {
 			readonly steps?: ReadonlyArray<AutomationRunStep>
 			readonly unrecoverableErrorType?: string
+			/** the run's details, when its drive has just read them */
+			readonly details?: AutomationRunDetailsRecord
 		},
 	) =>
 		Effect.gen(function* () {
 			const runStub = automations.forRun(params.runId)
-			const details = yield* runStub.getDetails()
+			const details = metaOptions?.details ?? (yield* runStub.getDetails())
 			const pos = parseRunPosition(details.position_json)
 			if (!params.isInlineBranch && doStatus === "completed" && pos.session_cursors !== undefined) {
 				const autoStub = automations.forAutomation(params.automationId)
@@ -4555,9 +4568,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 			) {
 				return
 			}
-			const resume = yield* continueRun(runId, false)
+			const resume = yield* continueRun(runId, { fresh: false, recovering: true })
 			if (resume !== undefined) {
-				const work = resume.work.pipe(
+				const work = executeGraphRun(resume.params).pipe(
 					Effect.ensuring(Effect.sync(() => activeRunFibers.delete(runId))),
 				)
 				activeRunFibers.set(runId, yield* forkBackground(work, scope))
@@ -4566,32 +4579,30 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 
 	// One piece of a run, driven inside its run object's alarm: the run goes on until it ends, parks
 	// on a wait, or parks on an agent's turn, which rings the alarm again.
-	const drivePiece: AutomationRunExecutorService["drivePiece"] = ({ runId }) =>
-		Effect.flatMap(continueRun(runId, true), (resume) => resume?.work ?? Effect.void)
+	const drivePiece: AutomationRunExecutorService["drivePiece"] = ({ runId, meta, recovering }) =>
+		Effect.flatMap(continueRun(runId, { fresh: true, recovering, meta }), (resume) =>
+			resume === undefined
+				? Effect.void
+				: executeGraphRun({ ...resume.params, runDetails: resume.details }),
+		)
 
-	// The drive that takes a running run on from the node it had in flight, or from its start when
-	// `fresh` allows one not yet begun. Undefined when the run is parked, ended or between nodes.
-	const continueRun = (runId: string, fresh: boolean) =>
+	// What drives a running run on from the node it had in flight, or from its start when `fresh`
+	// allows one not yet begun. A node in flight is taken up when it waits on an agent's turn, which
+	// any drive can ask after; an action a cut drive left in flight is taken up only when
+	// `recovering`, by the recovery tick, as a run silent for its interval. Undefined when the run
+	// is parked, ended or between nodes.
+	const continueRun = (
+		runId: string,
+		how: {
+			readonly fresh: boolean
+			readonly recovering: boolean
+			readonly meta?: AutomationRunMeta
+		},
+	) =>
 		Effect.gen(function* () {
 			const runStub = automations.forRun(runId)
-			const meta = yield* runStub.getRun()
+			const meta = how.meta ?? (yield* runStub.getRun())
 			if (meta === null || meta.status !== "running") {
-				return undefined
-			}
-			const details = yield* runStub.getDetails()
-			const position = parseRunPosition(details.position_json)
-			const inFlight = position.in_flight
-			const progress = parseRunProgress(details.progress_json)
-			const begun = inFlight !== undefined || progress.steps.length > 0
-			if (
-				details.cancel_requested ||
-				(inFlight === undefined && (begun || !fresh)) ||
-				(position.active_wait !== undefined && position.active_wait !== null) ||
-				(position.pending_join !== undefined && position.pending_join !== null) ||
-				progress.steps.some(
-					(step) => step.node === inFlight?.node && (step.visit ?? 1) === inFlight.visit,
-				)
-			) {
 				return undefined
 			}
 			const trigger = parseRunTrigger(meta.triggerJson)
@@ -4601,7 +4612,27 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				return undefined
 			}
 			const autoDetails = yield* autoStub.getDetails()
-			const work = executeGraphRun({
+			// read last: a piece starts from these details without reading them again
+			const details = yield* runStub.getDetails()
+			const position = parseRunPosition(details.position_json)
+			const inFlight = position.in_flight
+			const sent = position.active_session
+			const progress = parseRunProgress(details.progress_json)
+			const begun = inFlight !== undefined || progress.steps.length > 0
+			if (
+				details.cancel_requested ||
+				(inFlight === undefined
+					? begun || !how.fresh
+					: !how.recovering && !(sent?.node === inFlight.node && sent.visit === inFlight.visit)) ||
+				(position.active_wait !== undefined && position.active_wait !== null) ||
+				(position.pending_join !== undefined && position.pending_join !== null) ||
+				progress.steps.some(
+					(step) => step.node === inFlight?.node && (step.visit ?? 1) === inFlight.visit,
+				)
+			) {
+				return undefined
+			}
+			const params: ExecuteGraphRunParams = {
 				runId,
 				rootRunId: trigger.root_run_id ?? runId,
 				automationId: AutomationId.make(meta.automationId),
@@ -4615,8 +4646,8 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 				...(progress.inherited_steps === undefined
 					? {}
 					: { inheritedInputs: progress.inherited_steps }),
-			})
-			return { work }
+			}
+			return { params, details }
 		})
 
 	const resolveWait: AutomationRunExecutorService["resolveWait"] = (input) =>

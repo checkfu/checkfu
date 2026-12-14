@@ -6,6 +6,7 @@ import type {
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
+import type { AutomationRunMeta } from "./AutomationStore.ts"
 import type * as Effect from "effect/Effect"
 
 export interface StartAutomationRunInput {
@@ -83,8 +84,15 @@ export interface AutomationRunExecutorService {
 		readonly timedOut: boolean
 	}) => Effect.Effect<void>
 	readonly resumeInterruptedRun: (input: { readonly runId: string }) => Effect.Effect<void>
-	/** Drives one piece of a run inside its run object's alarm. */
-	readonly drivePiece: (input: { readonly runId: string }) => Effect.Effect<void>
+	/**
+	 * Drives one piece of a run inside its run object's alarm, from the run as the object read it.
+	 * A piece the recovery tick drives takes up an action a cut drive left in flight.
+	 */
+	readonly drivePiece: (input: {
+		readonly runId: string
+		readonly meta: AutomationRunMeta
+		readonly recovering: boolean
+	}) => Effect.Effect<void>
 	readonly requestCancel: (runId: string) => Effect.Effect<{ readonly cancelled: boolean }>
 	readonly recoverRun: (input: {
 		readonly automation_id: AutomationId

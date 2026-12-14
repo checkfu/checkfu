@@ -87,7 +87,16 @@ export interface AutomationRunDriverService {
 	 * Drives one piece of a run from where it stands, inside its run object's alarm. A piece that
 	 * leaves the run waiting on an agent's turn rings the alarm again with `armDrive`.
 	 */
-	readonly drivePiece?: (input: { readonly runId: string }) => Effect.Effect<void>
+	readonly drivePiece?: (input: {
+		readonly runId: string
+		/** the run as its object read it for this piece */
+		readonly meta: AutomationRunMeta
+		/**
+		 * Whether the recovery tick drives this piece. Only then is an action a cut drive left in
+		 * flight taken up; a ring takes up no more than an agent's turn it can ask after.
+		 */
+		readonly recovering: boolean
+	}) => Effect.Effect<void>
 }
 
 /**
@@ -250,8 +259,7 @@ export const makeAutomationRunObjectController = (
 	const store = () => (storeInstance ??= makeAutomationRunStore(options.sql, options.now))
 	const alarms = () => (alarmsInstance ??= makeAlarmJobs(options.sql, platform))
 
-	const syncRecoveryAlarm = async (nowMs: number) => {
-		const meta = store().getRun()
+	const syncRecoveryAlarm = async (nowMs: number, meta = store().getRun()) => {
 		if (meta !== null && meta.status === "running") {
 			await alarms().schedule({
 				jobId: RUN_RECOVERY_JOB_ID,
@@ -318,18 +326,13 @@ export const makeAutomationRunObjectController = (
 				if (outcome.exhausted) {
 					return
 				}
-				await syncRecoveryAlarm(nowMs)
-				// a run driven in pieces resumes at its next piece, which this rings if none is due
-				if (unresumed === null && options.driver?.drivePiece !== undefined) {
-					if (!currentAlarms.list().some((job) => job.kind === RUN_DRIVE_JOB_KIND)) {
-						await scheduleDrive(nowMs + 1)
-					}
-					return
-				}
+				await syncRecoveryAlarm(nowMs, meta)
 				try {
 					await (unresumed === null
 						? runDriver(meta.runId, (driver) =>
-								driver.resumeInterruptedRun?.({ runId: meta.runId }),
+								driver.drivePiece === undefined
+									? driver.resumeInterruptedRun?.({ runId: meta.runId })
+									: driver.drivePiece({ runId: meta.runId, meta, recovering: true }),
 							)
 						: invokeDriver({
 								runId: meta.runId,
@@ -346,9 +349,9 @@ export const makeAutomationRunObjectController = (
 				if (meta === null || meta.status !== "running") {
 					return
 				}
-				// a piece is the run at work, so its recovery alarm moves on
-				await syncRecoveryAlarm(nowMs)
-				await runDriver(meta.runId, (driver) => driver.drivePiece?.({ runId: meta.runId }))
+				await runDriver(meta.runId, (driver) =>
+					driver.drivePiece?.({ runId: meta.runId, meta, recovering: false }),
+				)
 			},
 			[WAIT_TIMEOUT_JOB_KIND]: async (job) => {
 				const payload = Option.getOrUndefined(decodeWaitTimeoutPayload(job.payloadJson))
@@ -368,8 +371,8 @@ export const makeAutomationRunObjectController = (
 				if (!resolved) {
 					return
 				}
-				await syncRecoveryAlarm(nowMs)
 				const meta = currentStore.getRun()
+				await syncRecoveryAlarm(nowMs, meta)
 				if (meta !== null) {
 					try {
 						await invokeDriver({
@@ -390,7 +393,7 @@ export const makeAutomationRunObjectController = (
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
 					const meta = store().initRun(input)
-					await syncRecoveryAlarm(nowMs)
+					await syncRecoveryAlarm(nowMs, meta)
 					return meta
 				}),
 			),
@@ -404,6 +407,11 @@ export const makeAutomationRunObjectController = (
 				Effect.promise(async () => {
 					if (options.driver?.drivePiece === undefined) {
 						return false
+					}
+					// a run that waits for its next ring is at work until then, and no piece moves its
+					// recovery alarm on as it begins
+					if (delayMs > 0) {
+						await syncRecoveryAlarm(nowMs + delayMs)
 					}
 					await scheduleDrive(nowMs + delayMs)
 					return true
