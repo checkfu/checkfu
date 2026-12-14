@@ -553,14 +553,27 @@ assert.match(sessionToken.token, /^ses_tok_/u)
 const forkedSession = await run(["sessions", "fork", ...sessionId, "--title", "CLI Fork"])
 assert.equal(forkedSession.title, "CLI Fork")
 const singleRun = await run([
-	"sessions",
-	"create-run",
+	"sessions:runs",
+	"create",
 	"--session-id",
 	forkedSession.id,
 	"--prompt",
 	"Quick CLI run",
 ])
 assert.equal(singleRun.type, "session_run")
+assert.equal(
+	(
+		await run([
+			"sessions:runs",
+			"retrieve",
+			"--session-id",
+			forkedSession.id,
+			"--run-id",
+			singleRun.id,
+		])
+	).turn,
+	singleRun.turn,
+)
 await run(["sessions", "delete", "--session-id", forkedSession.id])
 await run(["sessions", "archive", ...sessionId])
 const events = (await run(["sessions:events", "list", ...sessionId, "--limit", "100"])).data
