@@ -74,6 +74,8 @@ const sameJson = (left: unknown, right: unknown): boolean => {
 
 export { WEBHOOK_MAX_ATTEMPTS }
 export const WEBHOOK_RETRY_DELAYS_MS = [30_000, 120_000, 600_000, 3_600_000, 14_400_000] as const
+/** The longest wait a throttled receiver can ask for: the longest gap of the retry schedule. */
+export const WEBHOOK_MAX_RETRY_AFTER_MS = 14_400_000
 export const WEBHOOK_DELIVERY_TIMEOUT_MS = 10_000
 export const WEBHOOK_MAX_STORED_DELIVERIES = 500
 /** Maximum number of failed (dead-letter) webhook deliveries retained separately from succeeded/skipped FIFO eviction. */
@@ -92,7 +94,7 @@ export interface WebhookHttpRequest {
 }
 
 export type WebhookHttpResult =
-	| { readonly kind: "response"; readonly status: number }
+	| { readonly kind: "response"; readonly status: number; readonly retryAfter?: string }
 	| { readonly kind: "timeout" }
 	| { readonly kind: "invalid_destination"; readonly message: string }
 	| { readonly kind: "network_error"; readonly message: string }
@@ -123,6 +125,21 @@ export const retryDelayMsForAttempt = (
 	}
 	const clampedJitter = Math.max(-0.1, Math.min(0.1, jitterFraction))
 	return Math.max(1000, Math.round(base * (1 + clampedJitter)))
+}
+
+/** The wait a `429` or `503` response asks for in `Retry-After`: delay seconds or an HTTP date. */
+const throttleDelayMs = (result: WebhookHttpResult, now: number): number => {
+	if (
+		result.kind !== "response" ||
+		(result.status !== 429 && result.status !== 503) ||
+		result.retryAfter === undefined ||
+		result.retryAfter.trim() === ""
+	) {
+		return 0
+	}
+	const seconds = Number(result.retryAfter)
+	const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(result.retryAfter) - now
+	return Number.isNaN(ms) ? 0 : Math.min(WEBHOOK_MAX_RETRY_AFTER_MS, Math.max(0, Math.round(ms)))
 }
 
 export const StoredDelivery = Schema.Struct({
@@ -1089,6 +1106,7 @@ export const makeWebhookDeliveryEngine = (
 				const validatedUrl = parsePublicHttpsWebhookUrl(endpoint.url)
 				let classified: ClassifiedHttpResult
 				let finishedAt = attemptAt
+				let throttledMs = 0
 				if (validatedUrl === null) {
 					classified = {
 						...classifyHttpResult({
@@ -1150,6 +1168,7 @@ export const makeWebhookDeliveryEngine = (
 
 					finishedAt = yield* Clock.currentTimeMillis
 					classified = classifyHttpResult(httpResult)
+					throttledMs = throttleDelayMs(httpResult, finishedAt)
 				}
 				processed += 1
 
@@ -1163,12 +1182,13 @@ export const makeWebhookDeliveryEngine = (
 					result === "retryable" && deps.jitterFraction !== undefined
 						? yield* deps.jitterFraction
 						: 0
-				const retryDelay =
+				const scheduledDelay =
 					result === "retryable"
 						? (row.retry_delays_ms?.[nextAttemptCount - 1] ??
 							retryDelayMsForAttempt(nextAttemptCount, jitter) ??
 							0)
 						: 0
+				const retryDelay = scheduledDelay === 0 ? 0 : Math.max(scheduledDelay, throttledMs)
 				const delivery = recordDeliveryAttempt(lifecycleOf(row), result, finishedAt, retryDelay)
 				const healthOutcome =
 					classified.healthOutcome === "delivered" && endpoint.failure_window_started_at === 0

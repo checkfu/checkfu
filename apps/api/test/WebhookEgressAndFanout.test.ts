@@ -121,7 +121,7 @@ describe("Webhook egress", () => {
 			}),
 	)
 
-	it("reports a throttled receiver as HTTP 429 on both egress paths", async () => {
+	it("reports a throttled receiver's Retry-After on both egress paths", async () => {
 		for (const egressUrl of [null, "https://relay.example.com/egress"]) {
 			const headers = { "retry-after": "120" }
 			const client = HttpClient.make((request) =>
@@ -148,7 +148,7 @@ describe("Webhook egress", () => {
 						timeoutMs: 50,
 					}),
 				),
-			).toEqual({ kind: "response", status: 429 })
+			).toEqual({ kind: "response", status: 429, retryAfter: "120" })
 		}
 	})
 

@@ -999,6 +999,45 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 
+	it.effect("waits as long as a throttled receiver's Retry-After asks, within the schedule", () =>
+		Effect.gen(function* () {
+			const mac = yield* Mac.Mac
+			const masterKey = yield* makeWebhookMasterKey("retry-after-master")
+			const endpoint = activeEndpoint()
+			for (const [index, [status, retryAfter, wait]] of (
+				[
+					[429, "300", 300_000],
+					[503, "Thu, 01 Jan 2026 00:15:00 GMT", 900_000],
+					[429, "5", 30_000],
+					[429, "86400", 14_400_000],
+					[500, "300", 30_000],
+					[429, "soon", 30_000],
+				] as const
+			).entries()) {
+				yield* TestClock.setTime(T0)
+				const { engine } = engineOver(WebhookId.make(`whe_retry_after_${index}`))
+				engine.enqueue(
+					{
+						delivery_id: WebhookDeliveryId.make(`wdel_retry_after_${index}`),
+						event_id: WebhookEventId.make(`evt_retry_after_${index}`),
+						event_type: "agent.created",
+						dedupe_key: `retry-after-${index}`,
+						payload_json: "{}",
+					},
+					T0,
+				)
+				const result = yield* engine.drainDue({
+					readEndpoint: Effect.succeed(endpoint),
+					recordOutcome: () => Effect.succeed(endpoint),
+					mac,
+					masterKey: Effect.succeed(masterKey),
+					sender: { send: () => Effect.succeed({ kind: "response", status, retryAfter }) },
+				})
+				expect(result.nextAlarmAt, `${status} ${retryAfter}`).toBe(T0 + wait)
+			}
+		}).pipe(Effect.provide(CryptoLive)),
+	)
+
 	it.effect("retries a throttled receiver on the delivery clock until it recovers", () =>
 		Effect.gen(function* () {
 			yield* TestClock.setTime(T0)
