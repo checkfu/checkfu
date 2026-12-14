@@ -3867,6 +3867,7 @@ it(
 									checkCustom: () => Effect.succeed(null),
 									tokenSigner: unexpected("token signer lookup"),
 									call: unexpected("credential call"),
+									post: unexpected("credential post"),
 									checkPrivate: (_, __, identity) =>
 										Effect.succeed({ identity, authorization: "private-revision" }),
 									active: () => Effect.succeed("active"),
