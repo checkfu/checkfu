@@ -848,6 +848,24 @@ describe("real turn SQLite row and object-to-object call budget under workerd", 
 			const pausedTelemetry = collector.snapshot()
 			expect(pausedTelemetry.rpcByEdge["SessionDO->TenantDO.readTurnContext"] ?? 0).toBe(0)
 
+			// A stop of the paused workspace's running work runs to its end after the response.
+			type Stopped = { readonly admission: { readonly stop: { readonly status: string } | null } }
+			const stopRes = await apiJson<Stopped>(`/v1/workspaces/${wsId}`, {
+				method: "POST",
+				body: {
+					admission: { new_work: "paused", reason: "maintenance", stop_running_work: true },
+				},
+			})
+			expect(stopRes.status).toBe(200)
+			expect(stopRes.body.admission.stop?.status).toBe("in_progress")
+			let stopStatus = "in_progress"
+			for (let attempt = 0; attempt < 80 && stopStatus !== "completed"; attempt++) {
+				await sleep(250)
+				stopStatus =
+					(await apiJson<Stopped>(`/v1/workspaces/${wsId}`)).body.admission.stop?.status ?? "none"
+			}
+			expect(stopStatus).toBe("completed")
+
 			// Resuming must check directory admission once, fold turn-start reads on the workspace TenantDO,
 			// and atomically settle workspace budget spend in one settleWorkspaceBudgets RPC.
 			const resumedRes = await apiJson(`/v1/workspaces/${wsId}`, {

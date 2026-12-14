@@ -575,7 +575,8 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		required: true,
 		category: "durable_object",
 		workers: ["ApiWorker"],
-		description: "Durable Object fanning out published events across workspace webhook endpoints.",
+		description:
+			"Durable Object fanning out published events across workspace webhook endpoints and carrying a stop of a workspace's running work to its end.",
 	},
 ] as const
 

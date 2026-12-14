@@ -11477,7 +11477,7 @@ const workspacesUpdateCommand = CommandMake(
 		admission: FlagString("admission").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone. An omitted reason is cleared. (JSON, YAML, or @file)",
+				"Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set. An omitted reason is cleared. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

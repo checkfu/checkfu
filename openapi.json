@@ -650,9 +650,41 @@
 														}
 													],
 													"description": "When new_work or reason last changed. Null until the first change."
+												},
+												"stop": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"status": {
+																	"type": "string",
+																	"enum": ["in_progress", "completed"]
+																},
+																"requested_at": {
+																	"type": "string"
+																},
+																"completed_at": {
+																	"anyOf": [
+																		{
+																			"type": "string"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																}
+															},
+															"required": ["status", "requested_at", "completed_at"],
+															"additionalProperties": false
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "The last stop of running work since the workspace was paused. Null when none was asked for; cleared when new work is allowed again."
 												}
 											},
-											"required": ["new_work", "reason", "changed_at"],
+											"required": ["new_work", "reason", "changed_at", "stop"],
 											"additionalProperties": false
 										},
 										"limits": {
@@ -1398,9 +1430,41 @@
 																	}
 																],
 																"description": "When new_work or reason last changed. Null until the first change."
+															},
+															"stop": {
+																"anyOf": [
+																	{
+																		"type": "object",
+																		"properties": {
+																			"status": {
+																				"type": "string",
+																				"enum": ["in_progress", "completed"]
+																			},
+																			"requested_at": {
+																				"type": "string"
+																			},
+																			"completed_at": {
+																				"anyOf": [
+																					{
+																						"type": "string"
+																					},
+																					{
+																						"type": "null"
+																					}
+																				]
+																			}
+																		},
+																		"required": ["status", "requested_at", "completed_at"],
+																		"additionalProperties": false
+																	},
+																	{
+																		"type": "null"
+																	}
+																],
+																"description": "The last stop of running work since the workspace was paused. Null when none was asked for; cleared when new work is allowed again."
 															}
 														},
-														"required": ["new_work", "reason", "changed_at"],
+														"required": ["new_work", "reason", "changed_at", "stop"],
 														"additionalProperties": false
 													},
 													"limits": {
@@ -1986,9 +2050,41 @@
 														}
 													],
 													"description": "When new_work or reason last changed. Null until the first change."
+												},
+												"stop": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"status": {
+																	"type": "string",
+																	"enum": ["in_progress", "completed"]
+																},
+																"requested_at": {
+																	"type": "string"
+																},
+																"completed_at": {
+																	"anyOf": [
+																		{
+																			"type": "string"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																}
+															},
+															"required": ["status", "requested_at", "completed_at"],
+															"additionalProperties": false
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "The last stop of running work since the workspace was paused. Null when none was asked for; cleared when new work is allowed again."
 												}
 											},
-											"required": ["new_work", "reason", "changed_at"],
+											"required": ["new_work", "reason", "changed_at", "stop"],
 											"additionalProperties": false
 										},
 										"limits": {
@@ -2548,9 +2644,41 @@
 														}
 													],
 													"description": "When new_work or reason last changed. Null until the first change."
+												},
+												"stop": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"status": {
+																	"type": "string",
+																	"enum": ["in_progress", "completed"]
+																},
+																"requested_at": {
+																	"type": "string"
+																},
+																"completed_at": {
+																	"anyOf": [
+																		{
+																			"type": "string"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																}
+															},
+															"required": ["status", "requested_at", "completed_at"],
+															"additionalProperties": false
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "The last stop of running work since the workspace was paused. Null when none was asked for; cleared when new work is allowed again."
 												}
 											},
-											"required": ["new_work", "reason", "changed_at"],
+											"required": ["new_work", "reason", "changed_at", "stop"],
 											"additionalProperties": false
 										},
 										"limits": {
@@ -3177,11 +3305,15 @@
 														"type": "null"
 													}
 												]
+											},
+											"stop_running_work": {
+												"type": "boolean",
+												"description": "With new_work paused, also interrupt every running turn and cancel every queued, running or waiting automation run. The stop continues after the response; admission.stop reports when it completes."
 											}
 										},
 										"required": ["new_work"],
 										"additionalProperties": false,
-										"description": "Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone. An omitted reason is cleared."
+										"description": "Pause or resume new work. Root API key only. A paused workspace refuses new turns, runs, and machines with workspace_paused and leaves running work alone unless stop_running_work is set. An omitted reason is cleared."
 									},
 									"limits": {
 										"type": "object",
@@ -3757,9 +3889,41 @@
 														}
 													],
 													"description": "When new_work or reason last changed. Null until the first change."
+												},
+												"stop": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"status": {
+																	"type": "string",
+																	"enum": ["in_progress", "completed"]
+																},
+																"requested_at": {
+																	"type": "string"
+																},
+																"completed_at": {
+																	"anyOf": [
+																		{
+																			"type": "string"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																}
+															},
+															"required": ["status", "requested_at", "completed_at"],
+															"additionalProperties": false
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "The last stop of running work since the workspace was paused. Null when none was asked for; cleared when new work is allowed again."
 												}
 											},
-											"required": ["new_work", "reason", "changed_at"],
+											"required": ["new_work", "reason", "changed_at", "stop"],
 											"additionalProperties": false
 										},
 										"limits": {
@@ -4322,9 +4486,41 @@
 														}
 													],
 													"description": "When new_work or reason last changed. Null until the first change."
+												},
+												"stop": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"status": {
+																	"type": "string",
+																	"enum": ["in_progress", "completed"]
+																},
+																"requested_at": {
+																	"type": "string"
+																},
+																"completed_at": {
+																	"anyOf": [
+																		{
+																			"type": "string"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																}
+															},
+															"required": ["status", "requested_at", "completed_at"],
+															"additionalProperties": false
+														},
+														{
+															"type": "null"
+														}
+													],
+													"description": "The last stop of running work since the workspace was paused. Null when none was asked for; cleared when new work is allowed again."
 												}
 											},
-											"required": ["new_work", "reason", "changed_at"],
+											"required": ["new_work", "reason", "changed_at", "stop"],
 											"additionalProperties": false
 										},
 										"limits": {
