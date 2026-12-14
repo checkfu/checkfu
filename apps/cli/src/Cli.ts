@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream"
 import { agentCommand } from "./Commands/Agent.ts"
 import { applyCommand } from "./Commands/Apply.ts"
 import { artifactsDownloadCommand } from "./Commands/Artifacts.ts"
+import { channelsCommand } from "./Commands/Channels.ts"
 import { deployCommand, destroyCommand } from "./Commands/Deploy.ts"
 import { doctorCommand } from "./Commands/Doctor.ts"
 import { filesCommands } from "./Commands/Files.ts"
@@ -30,6 +31,7 @@ export const CheckfuCli = RootCommand.pipe(
 	Command.withSubcommands([
 		applyCommand,
 		agentCommand,
+		channelsCommand,
 		deployCommand,
 		doctorCommand,
 		loginCommand,
