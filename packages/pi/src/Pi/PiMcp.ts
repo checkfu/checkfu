@@ -271,7 +271,7 @@ export type McpDispatch = (
 	tool: McpToolDescriptor,
 	args: Schema.JsonObject,
 	signal: AbortSignal | undefined,
-	authorization?: ToolAuthorization | null,
+	call: { readonly callId?: string; readonly authorization?: ToolAuthorization | null },
 ) => Promise<McpCallOutcome>
 
 /** Workspace callbacks allowing MCP tool execution to save spilled files and check model image support. */
@@ -321,13 +321,10 @@ export const mcpExtension = (
 					permission === "ask" && binding.credential_id !== null
 						? (actionAuthorization(await api.memo(ACTION_MEMO, context)) ?? null)
 						: undefined
-				const outcome = await dispatch(
-					binding,
-					tool,
-					isJsonObject(args) ? args : {},
-					signal,
-					...(approved === undefined ? [] : [approved]),
-				)
+				const outcome = await dispatch(binding, tool, isJsonObject(args) ? args : {}, signal, {
+					callId: api.callId,
+					...(approved === undefined ? {} : { authorization: approved }),
+				})
 				if (!outcome.ok) {
 					return {
 						output: [{ type: "text" as const, text: mcpFailureText(outcome) }],

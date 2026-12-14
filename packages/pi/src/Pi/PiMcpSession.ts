@@ -33,6 +33,7 @@ import {
 import type { McpDispatch, McpRegistry, McpResultWorkspace, McpServerEntry } from "./PiMcp.ts"
 import type { McpCaller, McpPeer } from "./PiMcpCaller.ts"
 import {
+	IDEMPOTENCY_KEY_HEADER,
 	MAX_MCP_RESPONSE_BYTES,
 	MCP_CALL_TIMEOUT_MS,
 	MCP_CREDENTIAL_EMPTY,
@@ -44,6 +45,7 @@ import {
 	NO_CREDENTIAL,
 	mcpCallScope,
 	mcpTimedOut,
+	toolCallIdempotencyKey,
 	toolDisplay,
 	unconfirmedMcp,
 	withMcpDeadline,
@@ -148,6 +150,7 @@ export interface SessionVaults {
 		args: Schema.JsonObject,
 		signal: AbortSignal | undefined,
 		expectedAuthorization?: string,
+		idempotencyKey?: string,
 	) => Promise<McpCallOutcome>
 	readonly api: (
 		vaultId: string,
@@ -180,6 +183,7 @@ export interface VaultMcpRemote {
 		args: Schema.JsonObject,
 		callId: string,
 		expectedAuthorization?: string,
+		idempotencyKey?: string,
 	) => Promise<Schema.Json>
 	readonly mcpCancel: (callId: string) => Promise<void>
 	readonly apiCall: (
@@ -319,7 +323,7 @@ export const vaultsOver = (
 					),
 				{ type: "list" },
 			),
-		call: (vaultId, credentialId, url, tool, args, signal, expectedAuthorization) =>
+		call: (vaultId, credentialId, url, tool, args, signal, expectedAuthorization, idempotencyKey) =>
 			asked(
 				vaultId,
 				credentialId,
@@ -333,7 +337,8 @@ export const vaultsOver = (
 						tool,
 						args,
 						callId,
-						...authorizationArgs(expectedAuthorization),
+						expectedAuthorization,
+						idempotencyKey,
 					),
 				{ type: "call" },
 			),
@@ -358,6 +363,7 @@ export const vaultsOver = (
 
 /** Creates a session-scoped MCP and OpenAPI tool coordinator handling discovery, caching, and dispatch. */
 export const makeSessionMcp = (options: {
+	readonly session: string
 	readonly kv: SessionKv
 	readonly vaults: SessionVaults
 	readonly admittedTurn: () => number
@@ -707,6 +713,7 @@ export const makeSessionMcp = (options: {
 		args: Schema.JsonObject,
 		signal: AbortSignal | undefined,
 		generation: string | undefined,
+		idempotencyKey: string | undefined,
 	): Promise<McpCallOutcome> => {
 		const operation = toolset.operations.find((declared) => declared.name === tool.name)
 		if (operation === undefined) {
@@ -720,9 +727,14 @@ export const makeSessionMcp = (options: {
 		if (Result.isFailure(built)) {
 			return { ok: false, kind: "connection", message: built.failure.message }
 		}
+		const headers = built.success.headers.map(([name, value]) => [name, value] as const)
 		const request: ApiRequest = {
 			...built.success,
-			headers: built.success.headers.map(([name, value]) => [name, value] as const),
+			headers:
+				idempotencyKey === undefined ||
+				headers.some(([name]) => name.toLowerCase() === IDEMPOTENCY_KEY_HEADER)
+					? headers
+					: [...headers, [IDEMPOTENCY_KEY_HEADER, idempotencyKey] as const],
 		}
 		const { vault_id, credential_id, connect } = binding
 		// The person's account is the only way in: nothing is sent to the API without it.
@@ -768,7 +780,12 @@ export const makeSessionMcp = (options: {
 				}
 	}
 
-	const dispatch: McpDispatch = async (binding, tool, args, signal, authorization) => {
+	const dispatch: McpDispatch = async (binding, tool, args, signal, call) => {
+		const { authorization } = call
+		const idempotencyKey =
+			call.callId === undefined
+				? undefined
+				: await toolCallIdempotencyKey(options.session, call.callId)
 		const turn = options.admittedTurn()
 		const refused = refusal(binding, turn, signal)
 		if (refused !== undefined) {
@@ -786,10 +803,10 @@ export const makeSessionMcp = (options: {
 		const generation = authorization?.generation
 		const toolset = apiOf(binding)
 		if (toolset !== undefined) {
-			return callApi(toolset, binding, tool, args, signal, generation)
+			return callApi(toolset, binding, tool, args, signal, generation, idempotencyKey)
 		}
 		if (binding.credential_id === null) {
-			const scope = mcpCallScope(turn, MAX_MCP_RESPONSE_BYTES, signal)
+			const scope = mcpCallScope(turn, MAX_MCP_RESPONSE_BYTES, signal, idempotencyKey)
 			return (await loaded()).call(binding.name, peerOf(binding), scope, tool, args)
 		}
 		const { vault_id, credential_id, url } = binding
@@ -802,7 +819,8 @@ export const makeSessionMcp = (options: {
 					tool,
 					args,
 					signal,
-					...authorizationArgs(generation),
+					generation,
+					idempotencyKey,
 				)
 	}
 
@@ -856,7 +874,14 @@ export const makeSessionMcp = (options: {
 						args: Schema.JsonObject,
 						signal: AbortSignal,
 						approved?: ToolAuthorization | null,
-					) => dispatch(binding, tool, args, signal, approved),
+					) =>
+						dispatch(
+							binding,
+							tool,
+							args,
+							signal,
+							approved === undefined ? {} : { authorization: approved },
+						),
 				}
 			},
 		)
@@ -935,6 +960,7 @@ export const durableSessionMcp =
 		agentTools: () => ReadonlyArray<AgentTool>,
 	): Promise<SessionMcp> =>
 		makeSessionMcp({
+			session,
 			kv: {
 				get: (key) => storage.kv.get<string>(key),
 				put: (key, value) => {

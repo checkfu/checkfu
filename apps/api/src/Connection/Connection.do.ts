@@ -619,9 +619,19 @@ const makeConnection = connectionInit.pipe(
 				args: Schema.JsonObject,
 				callId: string,
 				expectedAuthorization?: string,
+				idempotencyKey?: string,
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() =>
-					mcp().call(credentialId, sessionKey, url, tool, args, callId, expectedAuthorization),
+					mcp().call(
+						credentialId,
+						sessionKey,
+						url,
+						tool,
+						args,
+						callId,
+						expectedAuthorization,
+						idempotencyKey,
+					),
 				),
 			mcpEventRpc: (
 				credentialId: string,
