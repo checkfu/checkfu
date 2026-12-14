@@ -3359,11 +3359,16 @@ export const UsageEntry = Schema.Struct({
 	session_id: Schema.NullOr(SessionId).annotate({
 		description: "The session that made the request; null for a request made by an automation run.",
 	}),
-	agent_id: Schema.NullOr(AgentId),
+	agent_id: Schema.NullOr(AgentId).annotate({
+		description:
+			"The agent of the session that made the request; null for a request made by an automation run.",
+	}),
 	automation_id: Schema.NullOr(AutomationId).annotate({
 		description: "The automation whose run made the request; null for a session's request.",
 	}),
-	automation_run_id: Schema.NullOr(Schema.String),
+	automation_run_id: Schema.NullOr(ResourceId).annotate({
+		description: "The automation run that made the request; null for a session's request.",
+	}),
 	model: Schema.String,
 	input_tokens: NonNegativeInt,
 	output_tokens: NonNegativeInt,

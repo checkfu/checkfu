@@ -11833,7 +11833,8 @@
 															{
 																"type": "null"
 															}
-														]
+														],
+														"description": "The agent of the session that made the request; null for a request made by an automation run."
 													},
 													"automation_id": {
 														"anyOf": [
@@ -11851,12 +11852,15 @@
 													"automation_run_id": {
 														"anyOf": [
 															{
-																"type": "string"
+																"type": "string",
+																"minLength": 1,
+																"maxLength": 256
 															},
 															{
 																"type": "null"
 															}
-														]
+														],
+														"description": "The automation run that made the request; null for a session's request."
 													},
 													"model": {
 														"type": "string"
