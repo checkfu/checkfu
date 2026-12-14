@@ -41,7 +41,7 @@ export const makeVaultMcp = (
 	},
 	fetchFn?: typeof fetch,
 	resolve?: CredentialResolver,
-	allowLocalEvents = false,
+	allowLoopback = false,
 ) => {
 	let caller: McpCaller | undefined
 	const loaded = async (): Promise<McpCaller> => {
@@ -49,7 +49,7 @@ export const makeVaultMcp = (
 		caller ??= makeMcpCaller({
 			capacity: MAX_VAULT_MCP_CLIENTS,
 			idleMs: VAULT_MCP_IDLE_MS,
-			...(fetchFn === undefined ? {} : { fetch: fetchFn }),
+			...(fetchFn === undefined ? {} : { fetch: makeMcpNetwork(fetchFn, allowLoopback) }),
 		})
 		return caller
 	}
@@ -176,11 +176,7 @@ export const makeVaultMcp = (
 	): Promise<McpEventRpcResult> =>
 		withCall(callId, async (signal) => {
 			const address = URL.parse(url)
-			if (
-				address === null ||
-				!mcpAddressAllowed(address.href, allowLocalEvents) ||
-				signal.aborted
-			) {
+			if (address === null || !mcpAddressAllowed(address.href, allowLoopback) || signal.aborted) {
 				return { status: "refused" }
 			}
 			const scope = mcpCallScope(0, MAX_MCP_RESPONSE_BYTES, signal)
@@ -188,7 +184,7 @@ export const makeVaultMcp = (
 			if ("refused" in credential || credential.valid === undefined) {
 				return { status: "refused" }
 			}
-			const network = makeMcpNetwork(fetchFn ?? fetch, allowLocalEvents)
+			const network = makeMcpNetwork(fetchFn ?? fetch, allowLoopback, 0)
 			const reply = await sendMcpEventRpc(
 				address,
 				request,

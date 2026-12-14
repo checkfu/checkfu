@@ -46,17 +46,89 @@ export const mcpAddressAllowed = (value: string, allowLoopback: boolean): boolea
 	)
 }
 
+export const MAX_MCP_REDIRECTS = 5
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const CROSS_ORIGIN_HEADERS = new Set([
+	"accept",
+	"content-type",
+	"last-event-id",
+	"mcp-protocol-version",
+	"mcp-session-id",
+])
+
+const REPLAYABLE_BODIES = new Set(["[object ArrayBuffer]", "[object URLSearchParams]"])
+
+const replayable = (body: RequestInit["body"]): boolean =>
+	body === undefined ||
+	body === null ||
+	typeof body === "string" ||
+	ArrayBuffer.isView(body) ||
+	REPLAYABLE_BODIES.has(Object.prototype.toString.call(body))
+
 export const makeMcpNetwork =
-	(network: typeof fetch, allowLoopback: boolean): typeof fetch =>
+	(network: typeof fetch, allowLoopback: boolean, maxRedirects = MAX_MCP_REDIRECTS): typeof fetch =>
 	async (input, init) => {
-		const url = typeof input === "object" && "url" in input ? input.url : String(input)
-		if (!mcpAddressAllowed(url, allowLoopback)) {
+		const request = typeof input === "object" && "url" in input ? input : null
+		const first = request?.url ?? String(input)
+		if (!mcpAddressAllowed(first, allowLoopback)) {
 			throw new Error(MCP_ADDRESS_REQUIRED)
 		}
-		const response = await network(input, { ...init, redirect: "manual" })
-		if (response.redirected || (response.status >= 300 && response.status < 400)) {
+		const origin = new URL(first).origin
+		const method = (init?.method ?? request?.method ?? "GET").toUpperCase()
+		const headers = new Headers(init?.headers ?? request?.headers)
+		const body = init?.body ?? request?.body
+		let response = await network(input, { ...init, redirect: "manual" })
+		let address = first
+		let withheld: ReadonlyArray<string> = []
+		for (let hop = 0; REDIRECT_STATUSES.has(response.status); hop++) {
 			void response.body?.cancel().catch(() => undefined)
-			throw new Error("The MCP server redirected the request.")
+			const location = response.headers.get("location")
+			const next = location === null ? null : URL.parse(location, address)
+			if (next === null) {
+				throw new Error("The MCP server redirected without a valid location.")
+			}
+			if (hop >= maxRedirects) {
+				throw new Error(
+					maxRedirects === 0
+						? "The MCP server redirected the request."
+						: `The MCP server redirected more than ${maxRedirects} times.`,
+				)
+			}
+			if (
+				method !== "GET" &&
+				method !== "HEAD" &&
+				response.status !== 307 &&
+				response.status !== 308
+			) {
+				throw new Error(
+					`The MCP server answered ${method} with ${response.status} to ${next.origin}${next.pathname}, which drops the request body. Set the server's URL to the new address.`,
+				)
+			}
+			if (!replayable(body)) {
+				throw new Error("The MCP server redirected a request whose body cannot be sent again.")
+			}
+			if (!mcpAddressAllowed(next.href, allowLoopback)) {
+				throw new Error(`The MCP server redirected to ${next.origin}. ${MCP_ADDRESS_REQUIRED}`)
+			}
+			address = next.href
+			withheld =
+				next.origin === origin
+					? []
+					: [...headers.keys()].filter((name) => !CROSS_ORIGIN_HEADERS.has(name))
+			response = await network(address, {
+				...init,
+				method,
+				headers: new Headers([...headers].filter(([name]) => !withheld.includes(name))),
+				...(body === undefined || body === null ? {} : { body }),
+				redirect: "manual",
+			})
+		}
+		if (withheld.length > 0 && (response.status === 401 || response.status === 403)) {
+			void response.body?.cancel().catch(() => undefined)
+			throw new Error(
+				`The MCP server redirected to ${new URL(address).origin}, which answered ${response.status}. Its credentials are sent only to ${origin}; set the server's URL to the new address.`,
+			)
 		}
 		return response
 	}
