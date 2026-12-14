@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,10 +45,10 @@ const (
 
 	// MaxBlobBytes is the largest blob the storage proxy accepts; a larger file cannot be committed.
 	MaxBlobBytes = 512 << 20
-	// MaxCommitBytes is the largest commit body the storage proxy accepts.
-	MaxCommitBytes = 4 << 20
+	// MaxCommitBytes is the largest commit body, the changes a commit makes, the storage proxy accepts.
+	MaxCommitBytes = 64 << 20
 
-	stateSchemaVersion = 2
+	stateSchemaVersion = 3
 	streamBufSize      = 32 * 1024
 )
 
@@ -179,6 +180,9 @@ type refState struct {
 	Ref          string         `json:"ref"`
 	HeadCommitID string         `json:"head_commit_id"`
 	Index        *scanner.Index `json:"index"`
+	// IndexIsTree is set when Index lists exactly the tree of HeadCommitID, so that a commit can
+	// send only how the workspace differs from it.
+	IndexIsTree bool `json:"index_is_tree"`
 }
 
 // Syncer performs bounded-concurrency hydrate and incremental commit operations
@@ -358,6 +362,7 @@ func (s *Syncer) Hydrate(ctx context.Context, req HydrateRequest) (*HydrateRespo
 		Ref:          resolvedRef,
 		HeadCommitID: manifest.CommitID,
 		Index:        nextIndex,
+		IndexIsTree:  indexListsTree(nextIndex, validatedEntries),
 	}
 	if err := s.saveState(stateTarget, resolvedRef, state); err != nil {
 		return nil, err
@@ -660,35 +665,18 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 	if parentCommit == "" {
 		parentCommit = prevState.HeadCommitID
 	}
-	sortedEntries := nextIndex.SortedEntries()
-	treeEntries := make([]TreeEntry, len(sortedEntries))
-	for i, e := range sortedEntries {
-		treeEntries[i] = TreeEntry{
-			Path:   e.Path,
-			SHA256: e.SHA256,
-			Size:   e.Size,
-			Mode:   e.Mode,
-		}
+	// Only how the workspace differs from the parent's tree is sent, when the index lists that tree.
+	replace := parentCommit == "" || parentCommit != prevState.HeadCommitID || !prevState.IndexIsTree
+	base := prevState.Index
+	if replace {
+		base = scanner.NewIndex()
 	}
-	changedPaths := make([]string, len(changed))
-	for i, c := range changed {
-		changedPaths[i] = roots[c.root].join(c.entry.Path)
-	}
-	sort.Strings(changedPaths)
-	sort.Strings(deleted)
-	payload, err := json.Marshal(createCommitPayload{
-		Ref:            ref,
-		ParentCommitID: parentCommit,
-		Message:        req.Message,
-		Entries:        treeEntries,
-		ChangedPaths:   changedPaths,
-		DeletedPaths:   deleted,
-	})
+	payload, changeCount, err := commitChanges(base, nextIndex)
 	if err != nil {
-		return nil, fmt.Errorf("syncer: marshal commit payload: %w", err)
+		return nil, err
 	}
 	if len(payload) > s.maxCommitBytes {
-		return nil, fmt.Errorf("%w: %d entries make a %d-byte commit, over the %d-byte limit", ErrTooLarge, len(treeEntries), len(payload), s.maxCommitBytes)
+		return nil, fmt.Errorf("%w: %d changes make a %d-byte commit, over the %d-byte limit", ErrTooLarge, changeCount, len(payload), s.maxCommitBytes)
 	}
 
 	// Deduplicate changed files by content SHA-256 so identical files upload once.
@@ -737,7 +725,12 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 		uploadedBlobs = uploaded
 	}
 
-	commitResult, err := s.createCommit(ctx, baseURL, payload)
+	commitResult, err := s.createCommit(ctx, baseURL, commitQuery{
+		ref:     ref,
+		parent:  parentCommit,
+		message: req.Message,
+		replace: replace,
+	}, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -748,6 +741,7 @@ func (s *Syncer) Commit(ctx context.Context, req CommitRequest) (*CommitResponse
 		Ref:          ref,
 		HeadCommitID: commitResult.CommitID,
 		Index:        nextIndex,
+		IndexIsTree:  true,
 	}
 	if err := s.saveState(stateTarget, ref, nextState); err != nil {
 		return nil, err
@@ -1164,13 +1158,63 @@ func (s *Syncer) putBlob(
 	}
 }
 
-type createCommitPayload struct {
-	Ref            string      `json:"ref"`
-	ParentCommitID string      `json:"parent_commit_id,omitempty"`
-	Message        string      `json:"message,omitempty"`
-	Entries        []TreeEntry `json:"entries"`
-	ChangedPaths   []string    `json:"changed_paths,omitempty"`
-	DeletedPaths   []string    `json:"deleted_paths,omitempty"`
+// deletedPath is a line of a commit's body that deletes a path; a TreeEntry line puts one.
+type deletedPath struct {
+	Path    string `json:"path"`
+	Deleted bool   `json:"deleted"`
+}
+
+// commitChanges writes how next differs from base, one JSON object per line in path order.
+func commitChanges(base, next *scanner.Index) ([]byte, int, error) {
+	paths := make([]string, 0, len(next.Entries))
+	for p, entry := range next.Entries {
+		before, ok := base.Entries[p]
+		if !ok || before.SHA256 != entry.SHA256 || before.Size != entry.Size || before.Mode != entry.Mode {
+			paths = append(paths, p)
+		}
+	}
+	for p := range base.Entries {
+		if _, ok := next.Entries[p]; !ok {
+			paths = append(paths, p)
+		}
+	}
+	sort.Strings(paths)
+	var body bytes.Buffer
+	encoder := json.NewEncoder(&body)
+	for _, p := range paths {
+		var line any = deletedPath{Path: p, Deleted: true}
+		if entry, ok := next.Entries[p]; ok {
+			line = TreeEntry{Path: p, SHA256: entry.SHA256, Size: entry.Size, Mode: entry.Mode}
+		}
+		if err := encoder.Encode(line); err != nil {
+			return nil, 0, fmt.Errorf("syncer: encode commit change: %w", err)
+		}
+	}
+	return body.Bytes(), len(paths), nil
+}
+
+// indexListsTree reports whether index lists exactly entries. A tree that names a mode without
+// type bits differs, so the next commit lists the whole tree with them.
+func indexListsTree(index *scanner.Index, entries []TreeEntry) bool {
+	if len(index.Entries) != len(entries) {
+		return false
+	}
+	for _, entry := range entries {
+		got, ok := index.Entries[entry.Path]
+		if !ok || got.SHA256 != entry.SHA256 || got.Size != entry.Size || got.Mode != entry.Mode {
+			return false
+		}
+	}
+	return true
+}
+
+// commitQuery names the ref a commit moves, the commit its changes apply to, and whether they
+// list the whole tree instead.
+type commitQuery struct {
+	ref     string
+	parent  string
+	message string
+	replace bool
 }
 
 type createCommitResponse struct {
@@ -1182,14 +1226,25 @@ type createCommitResponse struct {
 func (s *Syncer) createCommit(
 	ctx context.Context,
 	baseURL *url.URL,
+	query commitQuery,
 	body []byte,
 ) (*createCommitResponse, error) {
 	u := baseURL.JoinPath("commits")
+	q := u.Query()
+	q.Set("ref", query.ref)
+	if query.parent != "" {
+		q.Set("parent_commit_id", query.parent)
+	}
+	if query.message != "" {
+		q.Set("message", query.message)
+	}
+	q.Set("replace", strconv.FormatBool(query.replace))
+	u.RawQuery = q.Encode()
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("syncer: build commit request: %w", err)
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Content-Type", "application/x-ndjson")
 	httpReq.Header.Set("Accept", "application/json")
 
 	resp, err := s.client.Do(httpReq)
@@ -1424,6 +1479,7 @@ func (s *Syncer) loadState(absTarget, ref string) (*refState, error) {
 				Ref:          st.Ref,
 				HeadCommitID: st.HeadCommitID,
 				Index:        st.Index.Clone(),
+				IndexIsTree:  st.IndexIsTree,
 			}, nil
 		}
 		return &refState{
@@ -1460,6 +1516,7 @@ func (s *Syncer) loadState(absTarget, ref string) (*refState, error) {
 	if st.Version != stateSchemaVersion || st.Index == nil {
 		st.Version = stateSchemaVersion
 		st.Index = scanner.NewIndex()
+		st.IndexIsTree = false
 	}
 	if st.Index.Entries == nil {
 		st.Index.Entries = make(map[string]scanner.IndexEntry)
@@ -1478,6 +1535,7 @@ func (s *Syncer) saveState(absTarget, ref string, st *refState) error {
 			Ref:          st.Ref,
 			HeadCommitID: st.HeadCommitID,
 			Index:        st.Index.Clone(),
+			IndexIsTree:  st.IndexIsTree,
 		}
 		return nil
 	}

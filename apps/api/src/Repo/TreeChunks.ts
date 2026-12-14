@@ -1,4 +1,6 @@
+import * as Data from "effect/Data"
 import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 
 /** One file of a tree, as a chunk stores it. */
 interface ChunkEntry {
@@ -68,7 +70,7 @@ const entryJson = (entry: ChunkEntry): string =>
  * Cuts entries, given in path order, into chunks. Where a chunk ends depends only on the entries
  * since the last cut, so the same entries always make the same chunks.
  */
-const makeChunker = () => {
+export const makeChunker = () => {
 	let open: Array<string> = []
 	let first = ""
 	let chars = 0
@@ -152,4 +154,74 @@ export const chunkIndexOf = (chunks: ReadonlyArray<ChunkRef>, path: string): num
 		}
 	}
 	return found
+}
+
+/** Thrown when the changes sent for a commit are over their byte limit. */
+export class RepoChangesTooLarge extends Data.TaggedError("RepoChangesTooLarge")<{
+	readonly limitBytes: number
+}> {
+	override get message(): string {
+		return `commit payload exceeds ${this.limitBytes}-byte limit`
+	}
+}
+
+/** One change a commit makes to its parent's tree: a path's new entry, or null to delete it. */
+export interface TreeChange {
+	readonly path: string
+	readonly entry: ChunkEntry | null
+}
+
+const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+const decodeChangeLine = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Union([
+			Schema.Struct({ path: Schema.String, deleted: Schema.Literal(true) }),
+			Schema.Struct({
+				path: Schema.String,
+				sha256: Schema.String,
+				size: NonNegativeInt,
+				mode: Schema.optionalKey(NonNegativeInt),
+			}),
+		]),
+	),
+)
+
+/**
+ * Reads changes sent one JSON object per line: `{"path","sha256","size","mode"}` puts an entry and
+ * `{"path","deleted":true}` deletes one. Fails past `maxBytes` of body.
+ */
+export const readTreeChanges = (
+	body: ReadableStream<Uint8Array>,
+	maxBytes: number,
+): AsyncIterable<TreeChange> => {
+	let received = 0
+	return Stream.toAsyncIterable(
+		Stream.fromReadableStream({ evaluate: () => body, onError: (cause) => cause }).pipe(
+			Stream.map((bytes) => {
+				received += bytes.byteLength
+				if (received > maxBytes) {
+					throw new RepoChangesTooLarge({ limitBytes: maxBytes })
+				}
+				return bytes
+			}),
+			Stream.decodeText,
+			Stream.splitLines,
+			Stream.filter((line) => line.trim() !== ""),
+			Stream.map((line): TreeChange => {
+				const change = decodeChangeLine(line)
+				return "deleted" in change
+					? { path: change.path, entry: null }
+					: {
+							path: change.path,
+							entry: {
+								path: change.path,
+								sha256: change.sha256,
+								size: change.size,
+								mode: change.mode ?? 0o644,
+							},
+						}
+			}),
+		),
+	)
 }

@@ -32,6 +32,22 @@ import { parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
 const sha256Hex = (text: string): string => createHash("sha256").update(text).digest("hex")
 
 // Each fixture machine booted with `machineToken(session)`; its workspace agent presents it.
+const commitChanges = (
+	url: string,
+	changes: ReadonlyArray<{
+		readonly path: string
+		readonly sha256?: string
+		readonly size?: number
+		readonly deleted?: true
+	}>,
+	query: Record<string, string> = { replace: "true" },
+) =>
+	egressFetch(`${url}?${new URLSearchParams(query)}`, {
+		method: "POST",
+		headers: { "content-type": "application/x-ndjson" },
+		body: changes.map((change) => JSON.stringify(change)).join("\n"),
+	})
+
 const egressFetch = (url: string, init: RequestInit = {}) => {
 	const session = /\/egress\/([^/?]+)/u.exec(url)?.[1] ?? ""
 	const headers = new Headers(init.headers)
@@ -292,13 +308,9 @@ describe("container outbound storage proxy under workerd", () => {
 		)
 		expect(crossRefTree.status).toBe(403)
 
-		const crossRefCommit = await egressFetch(`${baseUrl}/egress/sess_a/repo/commits`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				ref: "refs/heads/sibling",
-				entries: [],
-			}),
+		const crossRefCommit = await commitChanges(`${baseUrl}/egress/sess_a/repo/commits`, [], {
+			ref: "refs/heads/sibling",
+			replace: "true",
 		})
 		expect(crossRefCommit.status).toBe(403)
 	}, 60_000)
@@ -560,17 +572,10 @@ describe("container outbound storage proxy under workerd", () => {
 		expect(await checkRes.json()).toEqual({ missing: [shaSibling, shaAbsent] })
 
 		// POST /repo/commits must reject referencing a sibling ref's blob, keeping GET 404.
-		const stealCommit = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				ref: "refs/heads/main",
-				entries: [
-					{ path: "own.txt", sha256: shaOwn, size: ownText.length },
-					{ path: "stolen.txt", sha256: shaSibling, size: siblingBytes.byteLength },
-				],
-			}),
-		})
+		const stealCommit = await commitChanges(`${baseUrl}/egress/sess_oracle/repo/commits`, [
+			{ path: "own.txt", sha256: shaOwn, size: ownText.length },
+			{ path: "stolen.txt", sha256: shaSibling, size: siblingBytes.byteLength },
+		])
 		expect(stealCommit.status).toBe(403)
 		const stillHidden = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/blobs/${shaSibling}`)
 		expect(stillHidden.status).toBe(404)
@@ -616,29 +621,17 @@ describe("container outbound storage proxy under workerd", () => {
 
 		// Forged, negative, float, and mismatched tree entry sizes are rejected with 400.
 		for (const badSize of [-1, 1.5, uploadedBytes.byteLength + 1, uploadedBytes.byteLength - 1]) {
-			const forgedCommit = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({
-					ref: "refs/heads/main",
-					entries: [{ path: "uploaded.txt", sha256: shaUploaded, size: badSize }],
-				}),
-			})
+			const forgedCommit = await commitChanges(`${baseUrl}/egress/sess_oracle/repo/commits`, [
+				{ path: "uploaded.txt", sha256: shaUploaded, size: badSize },
+			])
 			expect(forgedCommit.status, `badSize=${badSize}`).toBe(400)
 		}
 
 		// Valid commit with exact verified size succeeds and makes the blob readable on the session ref.
-		const validCommit = await egressFetch(`${baseUrl}/egress/sess_oracle/repo/commits`, {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				ref: "refs/heads/main",
-				entries: [
-					{ path: "own.txt", sha256: shaOwn, size: ownText.length },
-					{ path: "uploaded.txt", sha256: shaUploaded, size: uploadedBytes.byteLength },
-				],
-			}),
-		})
+		const validCommit = await commitChanges(`${baseUrl}/egress/sess_oracle/repo/commits`, [
+			{ path: "own.txt", sha256: shaOwn, size: ownText.length },
+			{ path: "uploaded.txt", sha256: shaUploaded, size: uploadedBytes.byteLength },
+		])
 		expect(validCommit.status).toBe(201)
 
 		const afterCommitRead = await egressFetch(

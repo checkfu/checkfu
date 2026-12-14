@@ -8,6 +8,7 @@ import { placedStub, placement } from "../Placement.ts"
 import { RepoLineageDO } from "./RepoLineage.do.ts"
 import type { RepoLineageShape } from "./RepoLineage.do.ts"
 import { commitOutcome, readTreeOf } from "./RepoStore.ts"
+import { readTreeChanges } from "./TreeChunks.ts"
 import type { RepoStore } from "./RepoStore.ts"
 import { RepoWorker } from "./RepoWorkerDef.ts"
 
@@ -44,7 +45,9 @@ const makeRepoClientLayer = <E, R>(
 				return {
 					init: (tenantId, id) => call((s) => s.init(tenantId, id)),
 					putBlob: (bytes, expectedSha256) => call((s) => s.putBlob(bytes, expectedSha256)),
-					putBlobStream: (sha256, size, body) => call((s) => s.putBlobStream(sha256, size, body)),
+					uploadBlob: (refName, sha256, size, body) =>
+						call((s) => s.uploadBlob(refName, sha256, size, body)),
+					unsentBlobs: (refName, shas) => call((s) => s.unsentBlobs(refName, shas)),
 					getBlob: (sha256) => call((s) => s.getBlob(sha256)),
 					getRefBlob: (refName, sha256) => call((s) => s.getRefBlob(refName, sha256)),
 					hasBlobs: (shas) => call((s) => s.hasBlobs(shas)),
@@ -63,6 +66,7 @@ const makeRepoClientLayer = <E, R>(
 					listRefs: () => call((s) => s.listRefs()),
 					acquireRefLease: (input) => call((s) => s.acquireRefLease(input)),
 					commitRef: (input) => call((s) => s.commitRef(input)),
+					commitChanges: (input, changes) => call((s) => s.commitChanges(input, changes)),
 					forkRef: (input) => call((s) => s.forkRef(input)),
 					deleteRef: (refName) => call((s) => s.deleteRef(refName)),
 					listCommitHistory: (refName, limit) => call((s) => s.listCommitHistory(refName, limit)),
@@ -106,8 +110,9 @@ export const makeRepoClientFromStores = (
 					return { tenantId: meta.tenantId, lineageId: meta.lineageId }
 				}),
 			putBlob: (bytes, expectedSha256) => Effect.promise(() => s().putBlob(bytes, expectedSha256)),
-			putBlobStream: (sha256, size, body) =>
-				Effect.promise(() => s().putBlobStream(sha256, size, body)),
+			uploadBlob: (refName, sha256, size, body) =>
+				Effect.promise(() => s().uploadBlob(refName, sha256, size, body)),
+			unsentBlobs: (refName, shas) => Effect.sync(() => s().unsentBlobs(refName, shas)),
 			getBlob: (sha256) => Effect.promise(async () => (await s().getBlob(sha256))?.bytes ?? null),
 			getRefBlob: (refName, sha256) => Effect.promise(() => s().getRefBlob(refName, sha256)),
 			hasBlobs: (shas) => Effect.sync(() => s().hasBlobs(shas)),
@@ -119,6 +124,12 @@ export const makeRepoClientFromStores = (
 			listRefs: () => Effect.sync(() => s().listRefs()),
 			acquireRefLease: (input) => Effect.sync(() => s().acquireRefLease(input)),
 			commitRef: (input) => Effect.promise(() => commitOutcome(s().commitRef(input))),
+			commitChanges: (input, changes) =>
+				Effect.promise(() =>
+					commitOutcome(
+						s().commitChanges({ ...input, changes: readTreeChanges(changes, input.maxBytes) }),
+					),
+				),
 			forkRef: (input) => Effect.sync(() => s().forkRef(input)),
 			deleteRef: (refName) => Effect.sync(() => s().deleteRef(refName)),
 			listCommitHistory: (refName, limit) =>

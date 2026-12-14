@@ -31,4 +31,11 @@ export const REPO_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"ALTER TABLE trees DROP COLUMN total_bytes",
 		],
 	},
+	{
+		version: 3,
+		name: "grant_sent_blobs_to_refs",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS blob_grants (grant_id INTEGER PRIMARY KEY AUTOINCREMENT, ref_name TEXT NOT NULL, sha256 TEXT NOT NULL, UNIQUE (ref_name, sha256))",
+		],
+	},
 ]

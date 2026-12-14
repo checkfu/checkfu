@@ -24,7 +24,6 @@ import {
 	MAX_COMMIT_BODY_BYTES,
 	MAX_DEP_CACHE_UPLOAD_BYTES,
 	MAX_REPO_BLOB_UPLOAD_BYTES,
-	makeKvUploadedBlobStore,
 	makeRepoStoragePortFromStore,
 	makeWorkspaceStorageProxy,
 	sessionDepCacheKey,
@@ -356,15 +355,6 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				["dep-cache/t1/sessions/s1.tar.gz", enc("tgz")],
 				["dep-cache/t1/seeds/e1/seed.tar.gz", enc("seed-tgz")],
 			])
-			const kvMap = new Map<string, unknown>()
-			const kv = {
-				put: (k: string, v: unknown) => void kvMap.set(k, v),
-				delete: (k: string) => kvMap.delete(k),
-				list: <A = unknown>(opts?: { readonly prefix?: string }) =>
-					[...kvMap.entries()].filter(([k]) =>
-						opts?.prefix ? k.startsWith(opts.prefix) : true,
-					) as Array<readonly [string, A]>,
-			}
 			const makeProxy = (limits?: Parameters<typeof makeWorkspaceStorageProxy>[0]["limits"]) =>
 				makeWorkspaceStorageProxy({
 					resolveScope: () => ({
@@ -375,7 +365,6 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 						seedKey: "dep-cache/t1/seeds/e1/seed.tar.gz",
 					}),
 					resolveRepo: () => makeRepoStoragePortFromStore(repo, r2.get),
-					uploadedBlobs: makeKvUploadedBlobStore(kv),
 					...(limits === undefined ? {} : { limits }),
 					depCache: {
 						get: async (k) => {
@@ -395,6 +384,19 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			const proxy = makeProxy()
 			const req = (path: string, initReq?: RequestInit) =>
 				proxy(new Request(`http://checkfu-storage.internal${path}`, initReq))
+			const commitRequest = (
+				changes: ReadonlyArray<{
+					readonly path: string
+					readonly sha256?: string
+					readonly size?: number
+					readonly deleted?: true
+				}>,
+				query: Record<string, string> = { replace: "true" },
+			) =>
+				new Request(`http://checkfu-storage.internal/repo/commits?${new URLSearchParams(query)}`, {
+					method: "POST",
+					body: changes.map((change) => JSON.stringify(change)).join("\n"),
+				})
 
 			// Cross-ref check oracle & commit exfiltration must be blocked; GET stays 404.
 			const check = await req("/repo/blobs/check", {
@@ -402,43 +404,33 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 				body: JSON.stringify({ sha256s: [shaA, shaB] }),
 			})
 			expect(await check.json()).toEqual({ missing: [shaB] })
-			const steal = await req("/repo/commits", {
-				method: "POST",
-				body: JSON.stringify({
-					entries: [{ path: "steal.txt", sha256: shaB, size: bytesB.byteLength }],
-				}),
-			})
+			const steal = await proxy(
+				commitRequest([{ path: "steal.txt", sha256: shaB, size: bytesB.byteLength }]),
+			)
 			expect(steal.status).toBe(403)
 			expect((await req(`/repo/blobs/${shaB}`)).status).toBe(404)
 			expect((await req(`/repo/blobs/${shaB}`, { method: "PUT", body: bytesB })).status).toBe(201)
 
-			// Session-uploaded blob survives proxy recreation via KV, enforces exact non-negative int size, then clears KV on commit.
+			// A blob sent for the ref is granted to it in the lineage, so a recreated proxy commits it at
+			// exactly its size, and the commit ends the grant.
 			expect((await req(`/repo/blobs/${shaNew}`, { method: "PUT", body: bytesNew })).status).toBe(
 				201,
 			)
 			const recreated = makeProxy()
 			for (const badSize of [-1, 1.5, bytesNew.byteLength + 1, bytesNew.byteLength - 1]) {
 				const bad = await recreated(
-					new Request("http://checkfu-storage.internal/repo/commits", {
-						method: "POST",
-						body: JSON.stringify({ entries: [{ path: "n.txt", sha256: shaNew, size: badSize }] }),
-					}),
+					commitRequest([{ path: "n.txt", sha256: shaNew, size: badSize }]),
 				)
 				expect(bad.status, `size=${badSize}`).toBe(400)
 			}
 			expect(
 				(
 					await recreated(
-						new Request("http://checkfu-storage.internal/repo/commits", {
-							method: "POST",
-							body: JSON.stringify({
-								entries: [{ path: "n.txt", sha256: shaNew, size: bytesNew.byteLength }],
-							}),
-						}),
+						commitRequest([{ path: "n.txt", sha256: shaNew, size: bytesNew.byteLength }]),
 					)
 				).status,
 			).toBe(201)
-			expect([...kvMap.keys()].some((k) => k.endsWith(shaNew))).toBe(false)
+			expect(repoSql.sql.exec("SELECT sha256 FROM blob_grants")).toEqual([])
 
 			// A blob too large to cache arrives as a stream, is refused unless it is the bytes its name
 			// and length say, and is read back from storage once a commit holds it.
@@ -457,15 +449,12 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 			expect((await req(`/repo/blobs/${shaLarge}`)).status).toBe(404)
 			expect(
 				(
-					await req("/repo/commits", {
-						method: "POST",
-						body: JSON.stringify({
-							entries: [
-								{ path: "n.txt", sha256: shaNew, size: bytesNew.byteLength },
-								{ path: "large.bin", sha256: shaLarge, size: large.byteLength },
-							],
-						}),
-					})
+					await proxy(
+						commitRequest([
+							{ path: "large.bin", sha256: shaLarge, size: large.byteLength },
+							{ path: "n.txt", sha256: shaNew, size: bytesNew.byteLength },
+						]),
+					)
 				).status,
 			).toBe(201)
 			const readLarge = await req(`/repo/blobs/${shaLarge}`)
@@ -477,32 +466,66 @@ describe("RepoLineageDO + real Go workspace-agent end-to-end integration", () =>
 
 			// A commit on another parent than the ref's head is a conflict that names the head; any
 			// other refusal is not, whatever its wording.
-			const head = repo.getRef("refs/heads/main")?.commitId
-			const stale = await req("/repo/commits", {
-				method: "POST",
-				body: JSON.stringify({
+			const head = repo.getRef("refs/heads/main")?.commitId ?? ""
+			const stale = await proxy(
+				commitRequest([{ path: "a.txt", sha256: shaNew, size: bytesNew.byteLength }], {
 					parent_commit_id: init.commit.commitId,
-					entries: [{ path: "a.txt", sha256: shaNew, size: bytesNew.byteLength }],
 				}),
-			})
+			)
 			expect([stale.status, await stale.json()]).toEqual([
 				409,
 				{ error: "the ref's head is not the expected parent commit", head_commit_id: head },
 			])
 			expect(repo.getRef("refs/heads/main")?.commitId).toBe(head)
-			const twice = await req("/repo/commits", {
-				method: "POST",
-				body: JSON.stringify({
-					entries: [
-						{ path: "expected/parent.txt", sha256: shaNew, size: bytesNew.byteLength },
-						{ path: "expected/parent.txt", sha256: shaNew, size: bytesNew.byteLength },
+			for (const unordered of [
+				[
+					{ path: "expected/parent.txt", sha256: shaNew, size: bytesNew.byteLength },
+					{ path: "expected/parent.txt", sha256: shaNew, size: bytesNew.byteLength },
+				],
+				[
+					{ path: "z.txt", sha256: shaNew, size: bytesNew.byteLength },
+					{ path: "a.txt", deleted: true } as const,
+				],
+			]) {
+				expect((await proxy(commitRequest(unordered, { parent_commit_id: head }))).status).toBe(400)
+			}
+			expect(repo.getRef("refs/heads/main")?.commitId).toBe(head)
+
+			// Changes apply to the tree of the head they name: the rest of the tree stays as it was.
+			const changed = await proxy(
+				commitRequest(
+					[
+						{ path: "copy.txt", sha256: shaNew, size: bytesNew.byteLength },
+						{ path: "n.txt", deleted: true },
 					],
-				}),
-			})
-			expect(twice.status).toBe(400)
+					{ parent_commit_id: head, message: "copy" },
+				),
+			)
+			expect(changed.status).toBe(201)
+			const changedHead = repo.getRef("refs/heads/main")?.commitId ?? ""
+			const changedTree = repo.getCommit(changedHead)
+			expect(changedTree?.message).toBe("copy")
+			expect(repo.getTree(changedTree?.treeId ?? "")?.map((entry) => entry.path)).toEqual([
+				"copy.txt",
+				"large.bin",
+			])
+			const overLimit = await makeProxy({ maxCommitBodyBytes: 64 })(
+				commitRequest(
+					[
+						{ path: "big-a.txt", sha256: shaNew, size: bytesNew.byteLength },
+						{ path: "big-b.txt", sha256: shaNew, size: bytesNew.byteLength },
+					],
+					{ parent_commit_id: changedHead },
+				),
+			)
+			expect([overLimit.status, repo.getRef("refs/heads/main")?.commitId]).toEqual([
+				413,
+				changedHead,
+			])
 			const readNew = await recreated(
 				new Request(`http://checkfu-storage.internal/repo/blobs/${shaNew}`),
 			)
+			expect((await req(`/repo/blobs/${shaB}`)).status).toBe(404)
 			expect([readNew.status, await readNew.text()]).toEqual([200, "new-upload"])
 
 			// Streamed dep-cache reads + Content-Length / streaming 413 caps + digest count cap + unconfigured 503.

@@ -1580,7 +1580,11 @@ const server = http.createServer((req, res) => {
     const chunks = [];
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
-      lastCommit = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      lastCommit = {
+        ref: url.searchParams.get("ref"),
+        replace: url.searchParams.get("replace") === "true",
+        entries: Buffer.concat(chunks).toString("utf8").split("\\n").filter(Boolean).map((line) => JSON.parse(line)),
+      };
       fs.writeFileSync("/run/checkfu-last-commit.json", JSON.stringify(lastCommit));
       res.writeHead(201, { "content-type": "application/json" });
       res.end(JSON.stringify({ commit_id: "c2", tree_id: "t2", ref: lastCommit.ref }));
@@ -1844,9 +1848,12 @@ server.listen(18443, "127.0.0.1");
 				'curl --silent --show-error --fail --unix-socket /run/checkfu-workspace-agent/control.sock -X POST -H "content-type: application/json" -d \'{"ref":"refs/heads/main","message":"agent edits"}\' http://localhost/commit',
 			)
 			expect(JSON.parse(commitOut)).toMatchObject({ changed_files: 2, total_files: 3 })
+			// The seeded tree names modes without type bits, so the first commit lists the whole tree.
 			const committed = JSON.parse(await isoSh("cat /run/checkfu-last-commit.json")) as {
+				readonly replace: boolean
 				readonly entries: ReadonlyArray<{ readonly path: string; readonly mode: number }>
 			}
+			expect(committed.replace).toBe(true)
 			const modesByPath = Object.fromEntries(
 				committed.entries.map((entry) => [entry.path, entry.mode]),
 			)
