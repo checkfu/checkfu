@@ -681,7 +681,29 @@ describe("an API request sent with an access token a jwt_bearer key earned", () 
 		])
 	})
 
-	it("passes a 401 on without retrying, and earns a new token for the next call", async () => {
+	it("earns a new token and sends the call once more when the API answers a held token with 401", async () => {
+		const key = await keyFile()
+		const bodies: Array<string> = []
+		const { calls, assertions, fetch } = service(async (request, minted) => {
+			bodies.push(await request.text())
+			return new Response("no", { status: calls.length > 1 && minted === 1 ? 401 : 200 })
+		})
+		const run = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: authFor("held-rejected"), token: key.token } }),
+			fetch,
+		)
+		expect((await run(asked(api))).status).toBe(200)
+		expect((await run(asked(api, {}, { method: "POST", body: '{"n":1}' }))).status).toBe(200)
+		expect(assertions).toHaveLength(2)
+		expect(calls.map((call) => call.headers.get("authorization"))).toEqual([
+			"Bearer minted-SECRET-1",
+			"Bearer minted-SECRET-1",
+			"Bearer minted-SECRET-2",
+		])
+		expect(bodies).toEqual(["", '{"n":1}', '{"n":1}'])
+	})
+
+	it("passes on the 401 a token it just earned gets, and earns a new token for the next call", async () => {
 		const key = await keyFile()
 		const { calls, assertions, fetch } = service(
 			(_, minted) => new Response("no", { status: minted === 1 ? 401 : 200 }),
@@ -753,5 +775,191 @@ describe("an API request sent with an access token a jwt_bearer key earned", () 
 			expect((await run(asked(url))).status).toBe(403)
 		}
 		expect([calls.length, assertions.length]).toEqual([0, 0])
+	})
+})
+
+describe("an API request sent with an access token a client ID and secret earned", () => {
+	const api = "https://api.fixture.example.com/v1/items"
+	const token = "client-fixture-1:shh-SECRET/+value"
+	type Rule = Extract<CredentialAuth["send"], { readonly type: "client_credentials" }>
+	const authFor = (name: string, rule: Partial<Rule> = {}): CredentialAuth => ({
+		type: "static_secret",
+		scope: { match: "prefix", targets: ["https://api.fixture.example.com/v1"] },
+		send: {
+			type: "client_credentials",
+			token_url: `https://login.fixture.example.com/${name}`,
+			...rule,
+		},
+	})
+	const service = (
+		answer: (request: Request, minted: number) => Response | Promise<Response> = () =>
+			new Response("ok"),
+		expiresIn = 3600,
+	) => {
+		const calls: Array<Request> = []
+		const exchanges: Array<{
+			readonly authorization: string | null
+			readonly form: Record<string, string>
+		}> = []
+		return {
+			calls,
+			exchanges,
+			fetch: (async (input: RequestInfo | URL) => {
+				const request = input as Request
+				if (new URL(request.url).host === "login.fixture.example.com") {
+					expect(request.method).toBe("POST")
+					expect(request.redirect).toBe("manual")
+					expect(request.headers.get("content-type")).toBe("application/x-www-form-urlencoded")
+					exchanges.push({
+						authorization: request.headers.get("authorization"),
+						form: Object.fromEntries(new URLSearchParams(await request.text())),
+					})
+					return Response.json({
+						token_type: "Bearer",
+						expires_in: expiresIn,
+						access_token: `earned-SECRET-${exchanges.length}`,
+					})
+				}
+				calls.push(request)
+				return answer(request, exchanges.length)
+			}) as typeof fetch,
+		}
+	}
+	const basic = `Basic ${btoa("client-fixture-1:shh-SECRET%2F%2Bvalue")}`
+
+	it("proves the client with Basic auth, asks for the scopes and audience, reuses the token, and shows no secret", async () => {
+		const auth = authFor("basic", {
+			scopes: ["items.read", "items.write"],
+			audience: "https://api.fixture.example.com/",
+		})
+		const { calls, exchanges, fetch } = service((request) =>
+			Response.json(
+				{ echoed: request.headers.get("authorization"), secret: "shh-SECRET/+value", basic },
+				{ headers: { "x-echo": request.headers.get("authorization") ?? "" } },
+			),
+		)
+		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth, token } }), fetch)
+		const first = await run(asked(api, { authorization: "Bearer chosen-by-caller" }))
+		const second = await run(asked(`${api}/2`, {}, { method: "POST", body: "{}" }))
+		expect([first.status, second.status]).toEqual([200, 200])
+		expect(exchanges).toEqual([
+			{
+				authorization: basic,
+				form: {
+					grant_type: "client_credentials",
+					scope: "items.read items.write",
+					audience: "https://api.fixture.example.com/",
+				},
+			},
+		])
+		expect(calls.map((call) => [call.url, call.headers.get("authorization")])).toEqual([
+			[api, "Bearer earned-SECRET-1"],
+			[`${api}/2`, "Bearer earned-SECRET-1"],
+		])
+		const shown = `${await first.text()}${first.headers.get("x-echo")}${await second.text()}`
+		expect(shown).toContain("[redacted]")
+		for (const secret of ["earned-SECRET", "shh-SECRET", token, basic, basic.slice(6)]) {
+			expect(shown).not.toContain(secret)
+		}
+	})
+
+	it("sends the client ID and secret as form fields when the rule says body", async () => {
+		const { exchanges, fetch } = service()
+		const run = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: authFor("body", { client_auth: "body" }), token } }),
+			fetch,
+		)
+		expect((await run(asked(api))).status).toBe(200)
+		expect(exchanges).toEqual([
+			{
+				authorization: null,
+				form: {
+					grant_type: "client_credentials",
+					client_id: "client-fixture-1",
+					client_secret: "shh-SECRET/+value",
+				},
+			},
+		])
+	})
+
+	it("shares one token request between concurrent calls and earns a new token near the end of the held one", async () => {
+		const { calls, exchanges, fetch } = service(undefined, 600)
+		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth: authFor("expiry"), token } }), fetch)
+		vi.useFakeTimers({ toFake: ["Date"] })
+		try {
+			await Promise.all([run(asked(api)), run(asked(api))])
+			vi.setSystemTime(Date.now() + 299_000)
+			await run(asked(api))
+			expect(exchanges).toHaveLength(1)
+			vi.setSystemTime(Date.now() + 2000)
+			await run(asked(api))
+		} finally {
+			vi.useRealTimers()
+		}
+		expect(exchanges).toHaveLength(2)
+		expect(calls.map((call) => call.headers.get("authorization"))).toEqual([
+			"Bearer earned-SECRET-1",
+			"Bearer earned-SECRET-1",
+			"Bearer earned-SECRET-1",
+			"Bearer earned-SECRET-2",
+		])
+	})
+
+	it("earns one new token and sends the call once more when the API answers a held token with 401", async () => {
+		const bodies: Array<string> = []
+		const { calls, exchanges, fetch } = service(async (request) => {
+			bodies.push(await request.text())
+			return Response.json(
+				{ echoed: request.headers.get("authorization") },
+				{ status: calls.length === 1 ? 200 : 401 },
+			)
+		})
+		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth: authFor("rejected"), token } }), fetch)
+		expect((await run(asked(api))).status).toBe(200)
+		const refused = await run(asked(api, {}, { method: "POST", body: '{"n":1}' }))
+		expect(refused.status).toBe(401)
+		expect(await refused.text()).not.toContain("earned-SECRET")
+		expect(exchanges).toHaveLength(2)
+		expect(calls.map((call) => call.headers.get("authorization"))).toEqual([
+			"Bearer earned-SECRET-1",
+			"Bearer earned-SECRET-1",
+			"Bearer earned-SECRET-2",
+		])
+		expect(bodies).toEqual(["", '{"n":1}', '{"n":1}'])
+		expect((await run(asked(api))).status).toBe(401)
+		expect(exchanges).toHaveLength(3)
+		expect(calls).toHaveLength(4)
+	})
+
+	it("refuses the call without a secret in the message when no token is earned or the token names no secret", async () => {
+		const sent: Array<string> = []
+		const network = (async (input: RequestInfo | URL) => {
+			sent.push((input as Request).url)
+			return new Response("denied shh-SECRET", { status: 401 })
+		}) as typeof fetch
+		const denied = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: authFor("denied"), token } }),
+			network,
+		)
+		const response = await denied(asked(api))
+		expect(response.status).toBe(403)
+		expect(await response.text()).toBe(
+			"The credential vcrd_1 could not get an access token from https://login.fixture.example.com. Check its client ID and secret, token_url and scopes.",
+		)
+		expect(sent).toEqual(["https://login.fixture.example.com/denied"])
+		for (const unusable of ["no-colon-here", ":secret-only", "client-only:"]) {
+			const run = makeMachineFetch(
+				custodyOf({ vcrd_1: { auth: authFor("unusable"), token: unusable } }),
+				network,
+			)
+			expect((await run(asked(api))).status).toBe(403)
+		}
+		expect(sent).toHaveLength(1)
+		const outside = makeMachineFetch(
+			custodyOf({ vcrd_1: { auth: authFor("outside"), token } }),
+			network,
+		)
+		expect((await outside(asked("https://login.fixture.example.com/outside"))).status).toBe(403)
+		expect(sent).toHaveLength(1)
 	})
 })

@@ -7,6 +7,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { tokenChannelServices } from "../generated/TokenChannelServices.ts"
 import { JWT_BEARER_GRANT } from "../Connection/JwtBearer.ts"
+import { settingValue, tokenAddress } from "../Connection/TokenAddress.ts"
 import { catalogChannel } from "./CatalogChannels.ts"
 
 export type KeySet = WebhookJwtOptions["keySet"]
@@ -74,9 +75,6 @@ export const fetchKeySet = async (
 	}
 }
 
-const settingValue = (pattern: string | undefined, value: string | undefined) =>
-	value !== undefined && (pattern === undefined || new RegExp(pattern, "u").test(value))
-
 /**
  * How the host mints the bearer a token channel replies with, from the definition's reply
  * credential: a client secret held as Basic auth, or a service account key that signs an
@@ -137,24 +135,10 @@ export const tokenGrant = async (
 	) {
 		return null
 	}
-	let complete = true
-	const address = grantEntry.token_url.replaceAll(/\{([^{}]+)\}/gu, (_, name: string) => {
-		const field = fields.find(({ id }) => id === name)
-		const value = Object.hasOwn(settings, name) ? settings[name] : field?.default
-		if (field === undefined || value === undefined || !settingValue(field.pattern, value)) {
-			complete = false
-			return ""
-		}
-		return encodeURIComponent(value)
-	})
-	const url = complete ? URL.parse(address) : null
-	return url?.protocol === "https:" &&
-		url.username === "" &&
-		url.password === "" &&
-		url.search === "" &&
-		url.hash === ""
-		? { type, credential, tokenUrl: url.href, scopes: grantEntry.scopes ?? [], audience }
-		: null
+	const tokenUrl = tokenAddress(grantEntry.token_url, fields, settings)
+	return tokenUrl === null
+		? null
+		: { type, credential, tokenUrl, scopes: grantEntry.scopes ?? [], audience }
 }
 
 /** The token request for a grant; the credential path adds the client secret or the assertion. */

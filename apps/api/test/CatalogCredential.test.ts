@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 import stripeDefinition from "@checkfu/integrations/services/stripe"
 import type { ServiceDefinition } from "@checkfu/integrations/validate"
-import { checkCatalogCredential } from "../src/Connection/CatalogCredential.ts"
+import {
+	catalogCredentialCheckable,
+	checkCatalogCredential,
+} from "../src/Connection/CatalogCredential.ts"
 
 const token = "integration-test-only"
 const stripe = { service: "stripe", credential: "api_key", token }
@@ -146,5 +149,62 @@ describe("catalog credential checks", () => {
 			),
 		).toMatchObject({ ok: false })
 		expect(fetcher).not.toHaveBeenCalled()
+	})
+
+	it("earns an access token with a catalog client ID and secret, checks with it, and stores a client_credentials rule", async () => {
+		const client = "falcon-client-1:falcon-SECRET"
+		const fetcher = vi.fn<typeof fetch>(async (input) => {
+			const request = new Request(input)
+			expect(request.redirect).toBe("manual")
+			if (request.url === "https://api.us-2.crowdstrike.com/oauth2/token") {
+				expect(request.headers.has("authorization")).toBe(false)
+				expect(Object.fromEntries(new URLSearchParams(await request.text()))).toEqual({
+					grant_type: "client_credentials",
+					client_id: "falcon-client-1",
+					client_secret: "falcon-SECRET",
+				})
+				return Response.json({ token_type: "bearer", expires_in: 1799, access_token: "earned" })
+			}
+			expect(request.url).toBe(
+				"https://api.us-2.crowdstrike.com/devices/queries/devices/v1?limit=1",
+			)
+			expect(request.headers.get("authorization")).toBe("Bearer earned")
+			return Response.json({ resources: [], errors: [] })
+		})
+		const settings = { host: "api.us-2.crowdstrike.com" }
+		expect(
+			await checkCatalogCredential(
+				{ service: "crowdstrike", credential: "client", token: client, settings },
+				fetcher,
+			),
+		).toMatchObject({
+			ok: true,
+			auth: {
+				type: "static_secret",
+				scope: { match: "prefix", targets: ["https://api.us-2.crowdstrike.com/"] },
+				send: {
+					type: "client_credentials",
+					token_url: "https://api.us-2.crowdstrike.com/oauth2/token",
+					client_auth: "body",
+				},
+			},
+		})
+		expect(fetcher).toHaveBeenCalledTimes(2)
+		expect(
+			await checkCatalogCredential(
+				{ service: "crowdstrike", credential: "client", token: "no-colon-in-this", settings },
+				fetcher,
+			),
+		).toEqual({ ok: false, message: expect.stringContaining("client_id:client_secret") })
+		expect(
+			await checkCatalogCredential(
+				{ service: "crowdstrike", credential: "client", token: client },
+				fetcher,
+			),
+		).toEqual({ ok: false, message: "The service's token address needs its settings." })
+		expect(fetcher).toHaveBeenCalledTimes(2)
+		expect(catalogCredentialCheckable("crowdstrike", "client")).toBe(true)
+		expect(catalogCredentialCheckable("spotify", "app")).toBe(true)
+		expect(catalogCredentialCheckable("twitch", "app")).toBe(false)
 	})
 })

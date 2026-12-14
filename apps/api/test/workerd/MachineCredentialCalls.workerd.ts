@@ -217,3 +217,182 @@ it(
 		}
 	},
 )
+
+it(
+	"sends a run's API calls with an access token a client ID and secret earned, holds it between calls, and earns another when it ends or the API refuses it",
+	{ tags: ["acceptance"], timeout: 300_000 },
+	async ({ signal }) => {
+		const origin = "https://login.fixture-vendor.com"
+		const tokenUrl = `${origin}/oauth/token`
+		const itemsUrl = `${origin}/v1/items`
+		const clientId = "workerd-client-1"
+		const clientSecret = "workerd-client-SECRET/+1"
+		const basic = btoa(`${clientId}:${encodeURIComponent(clientSecret)}`)
+		const audience = "https://api.fixture-vendor.com/"
+		const exchanges: Array<{
+			readonly authorization: string | null
+			readonly form: Readonly<Record<string, string>>
+		}> = []
+		const calls: Array<{ readonly method: string; readonly authorization: string | null }> = []
+		const refusedTokens = new Set<string>()
+		let lifetime = 3600
+		const stack = await startConnectSignIn(
+			origin,
+			async (request) => {
+				const authorization = request.headers.get("authorization")
+				if (request.url === tokenUrl) {
+					exchanges.push({
+						authorization,
+						form: Object.fromEntries(new URLSearchParams(await request.text())),
+					})
+					return Response.json({
+						token_type: "Bearer",
+						expires_in: lifetime,
+						access_token: `earned-SECRET-workerd-${exchanges.length}`,
+					})
+				}
+				calls.push({ method: request.method, authorization })
+				return refusedTokens.has(authorization ?? "")
+					? Response.json({ ok: false, echoed: authorization }, { status: 401 })
+					: Response.json({ ok: true, echoed: authorization })
+			},
+			signal,
+		)
+		let leaked: ((written: string) => void) | undefined
+		try {
+			const vault = await stack.apiJson<{ readonly id: string }>("/v1/vaults", {
+				method: "POST",
+				body: { display_name: "Workerd client" },
+			})
+			const create = async (
+				send: Readonly<Record<string, string | ReadonlyArray<string>>>,
+				targets: string,
+			) => {
+				const created = await stack.apiJson<{ readonly id: string }>(
+					`/v1/vaults/${vault.body.id}/credentials`,
+					{
+						method: "POST",
+						body: {
+							auth: {
+								type: "static_secret",
+								token: `${clientId}:${clientSecret}`,
+								scope: { match: "prefix", targets: [targets] },
+								send: { type: "client_credentials", token_url: tokenUrl, ...send },
+							},
+						},
+					},
+				)
+				stack.transcript.push(JSON.stringify(created.body))
+				return created
+			}
+			for (const refused of [
+				{ token_url: "https://127.0.0.1/oauth/token" },
+				{ token_url: "http://login.fixture-vendor.com/oauth/token" },
+				{ client_auth: "none" },
+			]) {
+				expect((await create(refused, `${origin}/v1`)).status).toBe(400)
+			}
+			const withBasic = await create(
+				{ scopes: ["items.read", "items.write"], audience },
+				`${origin}/v1`,
+			)
+			expect(withBasic.status, JSON.stringify(withBasic.body)).toBe(201)
+			expect(withBasic.body).toMatchObject({
+				auth: {
+					send: {
+						type: "client_credentials",
+						token_url: tokenUrl,
+						scopes: ["items.read", "items.write"],
+						audience,
+					},
+				},
+			})
+			const api = { vault_id: vault.body.id, credential_id: withBasic.body.id }
+			const succeeded = {
+				status: "succeeded",
+				steps: [
+					{ node: "call", exit: "out", output: { status: 200, body: { ok: true } } },
+					{ node: "done" },
+				],
+			}
+			const post = {
+				method: "POST",
+				url: `${itemsUrl}/1`,
+				headers: { "content-type": "application/json" },
+				body: "{}",
+			}
+			for (const request of [{ method: "GET", url: itemsUrl }, post]) {
+				const called = await runCall(stack, signal, request, api)
+				expect(called.run, called.text).toMatchObject(succeeded)
+			}
+			expect(exchanges).toEqual([
+				{
+					authorization: `Basic ${basic}`,
+					form: { grant_type: "client_credentials", scope: "items.read items.write", audience },
+				},
+			])
+			const first = "Bearer earned-SECRET-workerd-1"
+			expect(calls).toEqual([
+				{ method: "GET", authorization: first },
+				{ method: "POST", authorization: first },
+			])
+
+			refusedTokens.add(first)
+			const replaced = await runCall(stack, signal, post, api)
+			expect(replaced.run, replaced.text).toMatchObject(succeeded)
+			expect(exchanges).toHaveLength(2)
+			expect(calls.slice(2)).toEqual([
+				{ method: "POST", authorization: first },
+				{ method: "POST", authorization: "Bearer earned-SECRET-workerd-2" },
+			])
+
+			const offScope = await runCall(stack, signal, { method: "GET", url: tokenUrl }, api)
+			expect(offScope.run, offScope.text).toMatchObject({
+				status: "failed",
+				steps: [{ node: "call", exit: "error", error: { type: "http_failed" } }],
+			})
+			expect([exchanges.length, calls.length]).toEqual([2, 4])
+
+			lifetime = 2
+			const withBody = await create({ client_auth: "body" }, `${origin}/v2`)
+			expect(withBody.status, JSON.stringify(withBody.body)).toBe(201)
+			const short = { vault_id: vault.body.id, credential_id: withBody.body.id }
+			const shortCall = { method: "GET", url: `${origin}/v2/items` }
+			expect((await runCall(stack, signal, shortCall, short)).run).toMatchObject(succeeded)
+			expect(exchanges[2]).toEqual({
+				authorization: null,
+				form: {
+					grant_type: "client_credentials",
+					client_id: clientId,
+					client_secret: clientSecret,
+				},
+			})
+			await new Promise<void>((settle) => {
+				setTimeout(settle, 1500)
+			})
+			expect((await runCall(stack, signal, shortCall, short)).run).toMatchObject(succeeded)
+			expect(exchanges).toHaveLength(4)
+			expect(calls.slice(4).map(({ authorization }) => authorization)).toEqual([
+				"Bearer earned-SECRET-workerd-3",
+				"Bearer earned-SECRET-workerd-4",
+			])
+
+			const listed = await stack.apiJson(`/v1/vaults/${vault.body.id}/credentials`)
+			stack.transcript.push(JSON.stringify(listed.body))
+			leaked = (written) => {
+				for (const secret of [
+					clientSecret,
+					encodeURIComponent(clientSecret),
+					`${clientId}:`,
+					basic,
+					"earned-SECRET",
+				]) {
+					expect(written).not.toContain(secret)
+				}
+			}
+		} finally {
+			const written = await stack.stop()
+			leaked?.(written)
+		}
+	},
+)

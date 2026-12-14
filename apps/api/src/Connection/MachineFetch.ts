@@ -14,7 +14,8 @@ import type { SecretCustody } from "./SecretCustody.ts"
 import { APPROVAL_AUTHORIZATION_CHANGED } from "./CredentialResolver.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
 import type { FixedRequestHeaders } from "./FixedRequestHeaders.ts"
-import { mintedBearer, signedTokenRequest } from "./JwtBearer.ts"
+import { signedTokenRequest } from "./JwtBearer.ts"
+import { mintedBearer, mintRule } from "./MintedBearer.ts"
 
 const DROPPED_HEADERS = [
 	CREDENTIAL_HEADER,
@@ -101,12 +102,9 @@ export const makeCredentialedFetch =
 				status: 403,
 			}
 		}
-		const mintRule =
-			binding.send.type === "jwt_bearer" && binding.send.token_url !== undefined
-				? { ...binding.send, token_url: binding.send.token_url }
-				: undefined
+		const rule = mintRule(binding.send)
 		const signed =
-			binding.send.type === "jwt_bearer" && mintRule === undefined
+			binding.send.type === "jwt_bearer" && rule === undefined
 				? await signedTokenRequest(request, held.token, Date.now())
 				: undefined
 		if (signed === null) {
@@ -120,13 +118,13 @@ export const makeCredentialedFetch =
 		if (address === null) {
 			return { refused: "The credential cannot be attached to this request.", status: 403 }
 		}
-		const bearer =
-			mintRule === undefined ? undefined : await mintedBearer(mintRule, held.token, fetchFn)
+		const noToken: Refused = {
+			refused: `The credential ${credentialId} could not get an access token from ${new URL(rule?.token_url ?? request.url).origin}. Check its ${rule?.type === "client_credentials" ? "client ID and secret" : "key"}, token_url and scopes.`,
+			status: 403,
+		}
+		const bearer = rule === undefined ? undefined : await mintedBearer(rule, held.token, fetchFn)
 		if (bearer === null) {
-			return {
-				refused: `The credential ${credentialId} could not get an access token from ${new URL(mintRule?.token_url ?? request.url).origin}. Check its key, token_url and scopes.`,
-				status: 403,
-			}
+			return noToken
 		}
 		const added: ReadonlyArray<readonly [string, string]> =
 			bearer === undefined
@@ -163,17 +161,44 @@ export const makeCredentialedFetch =
 		if (fixedHeaders.some(([name, value]) => outbound.headers.get(name) !== value)) {
 			return fixedHeaderConflict
 		}
-		const response = await fetchFn(outbound).catch(() => null)
+		// A held access token the API refuses is replaced once, so only that case keeps a copy to resend.
+		const again = rule !== undefined && bearer?.held === true ? outbound.clone() : undefined
+		let response = await fetchFn(outbound).catch(() => null)
+		const bearers = bearer === undefined ? [] : [bearer.token]
+		const retried =
+			response?.status === 401 &&
+			rule !== undefined &&
+			again !== undefined &&
+			lease?.valid() !== false &&
+			!request.signal.aborted
+		if (!retried) {
+			void again?.body?.cancel().catch(() => undefined)
+		}
+		if (response?.status === 401) {
+			lease?.rejected?.()
+			bearer?.rejected()
+			if (retried) {
+				void response.body?.cancel().catch(() => undefined)
+				const fresh = await mintedBearer(rule, held.token, fetchFn)
+				if (fresh === null) {
+					void again.body?.cancel().catch(() => undefined)
+					return noToken
+				}
+				bearers.push(fresh.token)
+				const resent = new Headers(again.headers)
+				resent.set("Authorization", `Bearer ${fresh.token}`)
+				response = await fetchFn(new Request(again, { headers: resent })).catch(() => null)
+				if (response?.status === 401) {
+					fresh.rejected()
+				}
+			}
+		}
 		if (response === null) {
 			return {
 				refused: `The credential ${credentialId} was added, but ${new URL(request.url).origin} could not be reached.`,
 				status: 502,
 				outcome_unconfirmed: true,
 			}
-		}
-		if (response.status === 401) {
-			lease?.rejected?.()
-			bearer?.rejected()
 		}
 		const encoding = response.headers.get("content-encoding")?.trim().toLowerCase() ?? ""
 		if (encoding !== "" && encoding !== "identity") {
@@ -183,7 +208,7 @@ export const makeCredentialedFetch =
 		const secrets = [
 			...sentSecrets(binding.send, held.token),
 			...(signed === undefined ? [] : [signed.assertion]),
-			...(bearer === undefined ? [] : [bearer.token, `Bearer ${bearer.token}`]),
+			...bearers.flatMap((earned) => [earned, `Bearer ${earned}`]),
 		]
 		const scrub = scrubValue(secrets)
 		const headerNameSecrets = secrets.flatMap(secretForms).map((form) => form.toLowerCase())

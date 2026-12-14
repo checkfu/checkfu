@@ -1,19 +1,23 @@
 import {
 	anonymousCheckDenialStatuses,
 	apiRequest,
+	apiSetup,
 	checkRequest,
 	credentialSend,
 	readCheck,
 } from "@checkfu/integrations/api"
 import type { ApiInput } from "@checkfu/integrations/api"
+import type { ServiceDefinition } from "@checkfu/integrations/validate"
 import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
 import { sendProblem, tokenProblem } from "@checkfu/sdk/CredentialTarget"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { MAX_CREDENTIAL_SECRET_LENGTH, MIN_CREDENTIAL_SECRET_LENGTH } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Schema from "effect/Schema"
+import { clientCredentialServices } from "../generated/ClientCredentialServices.ts"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
+import { tokenAddress } from "./TokenAddress.ts"
 
 interface CatalogCredentialRequest {
 	readonly service: ApiInput
@@ -30,6 +34,76 @@ const failure = (message: string): CatalogCredentialResult => ({ ok: false, mess
 const unavailable = "This catalog credential cannot be checked with a single secret."
 const placeholder = /\{[a-zA-Z][a-zA-Z0-9_]*\}/gu
 const replaceWithToken = (value: string) => value.replaceAll(placeholder, "{token}")
+
+const CLIENT_AUTH: ReadonlyMap<string | undefined, "basic" | "body"> = new Map([
+	[undefined, "basic"],
+	["client_secret_basic", "basic"],
+	["client_secret_post", "body"],
+])
+
+const own = <Value>(record: Readonly<Record<string, Value>>, key: string): Value | undefined =>
+	Object.hasOwn(record, key) ? record[key] : undefined
+
+const catalogClients: Readonly<
+	Record<
+		string,
+		{
+			readonly credentials: ReadonlyArray<string>
+			readonly load: () => Promise<ServiceDefinition>
+		}
+	>
+> = clientCredentialServices
+
+// The definition of a client-credentials credential whose access token travels as a plain
+// Bearer header, or undefined for any other credential.
+async function clientGrant(service: ApiInput, credential: string) {
+	if (!clientGranted(service, credential)) {
+		return undefined
+	}
+	const definition =
+		typeof service === "string" ? await own(catalogClients, service)?.load() : service
+	const entry =
+		definition === undefined ? undefined : own(definition.reference.credentials, credential)
+	const client_auth =
+		entry?.type === "client_credentials" ? CLIENT_AUTH.get(entry.client_auth) : undefined
+	return entry?.type !== "client_credentials" || client_auth === undefined
+		? undefined
+		: { token_url: entry.token_url, scopes: entry.scopes ?? [], client_auth }
+}
+
+function clientGranted(service: ApiInput, credential: string): boolean {
+	const send = credentialSend(service, credential)
+	return (
+		send !== undefined &&
+		"header" in send &&
+		send.headers === undefined &&
+		send.header.toLowerCase() === "authorization" &&
+		send.value === "Bearer {access_token}" &&
+		(typeof service === "string"
+			? own(catalogClients, service)?.credentials.includes(credential) === true
+			: own(service.reference.credentials, credential)?.type === "client_credentials")
+	)
+}
+
+async function clientAttachment(
+	service: ApiInput,
+	credential: string,
+	settings: Readonly<Record<string, string>>,
+): Promise<CredentialAuth["send"] | undefined> {
+	const grant = await clientGrant(service, credential)
+	const token_url =
+		grant === undefined
+			? null
+			: tokenAddress(grant.token_url, apiSetup(service)?.settings ?? [], settings)
+	return grant === undefined || token_url === null
+		? undefined
+		: {
+				type: "client_credentials",
+				token_url,
+				...(grant.scopes.length === 0 ? {} : { scopes: grant.scopes }),
+				...(grant.client_auth === "body" ? { client_auth: grant.client_auth } : {}),
+			}
+}
 
 function attachment(service: ApiInput, credential: string): CredentialAuth["send"] | undefined {
 	const send = credentialSend(service, credential)
@@ -79,6 +153,9 @@ function vendorMessage(body: string, status: number): string {
 
 export function catalogCredentialCheckable(service: string, credential: string): boolean {
 	try {
+		if (clientGranted(service, credential)) {
+			return true
+		}
 		const send = attachment(service, credential)
 		return send !== undefined && sendProblem(send) === undefined
 	} catch {
@@ -101,9 +178,12 @@ export async function checkCatalogCredential(
 	let request: Request
 	let anonymousDenials: ReadonlyArray<number> | null
 	try {
-		const send = attachment(service, credential)
+		const client = clientGranted(service, credential)
+		const send = client
+			? await clientAttachment(service, credential, settings ?? {})
+			: attachment(service, credential)
 		if (send === undefined || sendProblem(send) !== undefined) {
-			return failure(unavailable)
+			return failure(client ? "The service's token address needs its settings." : unavailable)
 		}
 		const refused = tokenProblem(send, token)
 		if (refused !== undefined) {
