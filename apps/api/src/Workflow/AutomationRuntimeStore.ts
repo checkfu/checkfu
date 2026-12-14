@@ -488,10 +488,6 @@ const progressChunks = (text: string): ReadonlyArray<string> => {
 }
 
 export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
-	const ensureDetailsRow = () => {
-		sql.exec("INSERT OR IGNORE INTO run_details (id) VALUES (1)")
-	}
-
 	// A run's progress lists every step and output, so a long run outgrows a single row. Progress
 	// over one chunk lives in run_progress_chunks and the column is left empty.
 	const readProgress = (column: string): string => {
@@ -510,19 +506,26 @@ export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
 		return ""
 	}
 
-	const getDetails = (): AutomationRunDetailsRecord => {
+	// The details row as it is stored: its progress column is empty while chunks hold the progress.
+	const readRow = (): AutomationRunDetailsRecord | undefined => {
 		const row = sqlOne(sql, "SELECT * FROM run_details WHERE id = 1")
-		if (row === undefined) {
-			return DEFAULT_RUN_DETAILS
-		}
-		const details = decodeRunDetails(row)
-		return { ...details, progress_json: readProgress(details.progress_json) }
+		return row === undefined ? undefined : decodeRunDetails(row)
+	}
+
+	const getDetails = (): AutomationRunDetailsRecord => {
+		const stored = readRow()
+		return stored === undefined
+			? DEFAULT_RUN_DETAILS
+			: { ...stored, progress_json: readProgress(stored.progress_json) }
 	}
 
 	const patchDetails = (patch: Partial<AutomationRunDetailsRecord>): AutomationRunDetailsRecord =>
 		sql.transaction(() => {
-			ensureDetailsRow()
-			const current = getDetails()
+			const stored = readRow()
+			if (stored === undefined) {
+				sql.exec("INSERT INTO run_details (id) VALUES (1)")
+			}
+			const current = stored ?? DEFAULT_RUN_DETAILS
 			const next: AutomationRunDetailsRecord = {
 				automation_version: patch.automation_version ?? current.automation_version,
 				trigger_type: patch.trigger_type ?? current.trigger_type,
@@ -532,12 +535,12 @@ export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
 				delivery_erased: patch.delivery_erased ?? current.delivery_erased,
 				cancel_requested: patch.cancel_requested ?? current.cancel_requested,
 				position_json: patch.position_json ?? current.position_json,
-				progress_json: patch.progress_json ?? current.progress_json,
+				progress_json: patch.progress_json ?? readProgress(current.progress_json),
 				recovery_json:
 					patch.recovery_json === undefined ? current.recovery_json : patch.recovery_json,
 			}
 			sql.exec(
-				"UPDATE run_details SET automation_version = ?, trigger_type = ?, delivery_body = ?, delivery_sealed = ?, delivery_erased = ?, cancel_requested = ?, position_json = ?, recovery_json = ? WHERE id = 1",
+				"UPDATE run_details SET automation_version = ?, trigger_type = ?, delivery_body = ?, delivery_sealed = ?, delivery_erased = ?, cancel_requested = ?, position_json = ?, progress_json = ?, recovery_json = ? WHERE id = 1",
 				next.automation_version,
 				next.trigger_type,
 				next.delivery_body,
@@ -545,14 +548,11 @@ export const makeAutomationRunRuntimeStore = (sql: DoSql) => {
 				next.delivery_erased ? 1 : 0,
 				next.cancel_requested ? 1 : 0,
 				next.position_json,
+				patch.progress_json === undefined
+					? current.progress_json
+					: writeProgress(patch.progress_json),
 				next.recovery_json,
 			)
-			if (patch.progress_json !== undefined) {
-				sql.exec(
-					"UPDATE run_details SET progress_json = ? WHERE id = 1",
-					writeProgress(patch.progress_json),
-				)
-			}
 			return next
 		})
 

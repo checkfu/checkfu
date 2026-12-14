@@ -1,6 +1,11 @@
 import { DatabaseSync } from "node:sqlite"
 import * as Schema from "effect/Schema"
-import { AutomationId, SessionInputsUnresolved, automationRunId } from "@checkfu/domain/Automation"
+import {
+	AutomationId,
+	SessionInputsUnresolved,
+	WorkflowHttp,
+	automationRunId,
+} from "@checkfu/domain/Automation"
 import { Harness } from "@checkfu/domain/Session"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -167,7 +172,9 @@ const makeSharedAutomationCluster = (
 							: activeDriver.resumeInterruptedRun(input),
 					...(options?.pieces === true
 						? {
-								drivePiece: (input: { readonly runId: string }) =>
+								drivePiece: (
+									input: Parameters<NonNullable<AutomationRunDriverService["drivePiece"]>>[0],
+								) =>
 									Effect.gen(function* () {
 										const local = yield* LocalAutomationRun
 										if (activeDriver?.drivePiece !== undefined) {
@@ -292,6 +299,8 @@ const makeIsolatedExecutor = (
 	readNow: () => number,
 	/** a harness that runs agent steps' turns; their sessions are then opened directly */
 	harness?: Harness["Service"],
+	/** what answers the run's HTTP steps */
+	http?: WorkflowHttp["Service"],
 ) =>
 	Effect.gen(function* () {
 		const scope = yield* Scope.make()
@@ -312,6 +321,7 @@ const makeIsolatedExecutor = (
 				sessionMem.layer,
 				sessionRunnerLayer,
 				...(harness === undefined ? [SessionInputsUnresolved] : []),
+				...(http === undefined ? [] : [Layer.succeed(WorkflowHttp, http)]),
 				SecureRandom.layerWebCrypto,
 			]),
 		)
@@ -1027,6 +1037,92 @@ describe("Automation run recovery after its driver goes silent", () => {
 								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
 							).toMatchObject({ public_status: "succeeded", result: "KIR-2 is the only issue." })
 							expect(turns).toBe(1)
+						} finally {
+							cluster.setDriver(undefined)
+							yield* iso.close()
+						}
+					}),
+					() => clockMs,
+				),
+			)
+		} finally {
+			cluster.close()
+		}
+	})
+
+	it("leaves an action a cut piece had in flight to the recovery tick, which takes it up with a strike", async () => {
+		let clockMs = 1_700_009_000_000
+		const cluster = makeSharedAutomationCluster(() => clockMs, { pieces: true })
+		const automationId = AutomationId.make("auto_cut_action")
+		registerAutomation(cluster.getAutomationStore(automationId), automationId, "Cut action", {
+			start: "fetch",
+			nodes: {
+				fetch: {
+					type: "http",
+					method: "GET",
+					url: "https://example.com/issues",
+					then: { out: "done", error: null, refused: null },
+				},
+				done: { type: "end", result: "fetched" },
+			},
+		})
+		let sends = 0
+		const http: WorkflowHttp["Service"] = {
+			send: () =>
+				Effect.sync(() => {
+					sends += 1
+					return { output: { status: 200, body: "ok" } }
+				}),
+		}
+		// the piece's Worker is cut as soon as it has recorded the action it is about to send
+		const cut = silencingClient(
+			cluster.client,
+			(method, args) =>
+				method === "patchDetails" &&
+				JSON.stringify(args[0] ?? null).includes(String.raw`\"in_flight\":{`),
+		)
+		cluster.setRunWrapper(cut.hold)
+
+		try {
+			await Effect.runPromise(
+				withVirtualClock(
+					Effect.gen(function* () {
+						const iso = yield* makeIsolatedExecutor(cluster.layer, () => clockMs, undefined, http)
+						cluster.setDriver(iso.executor)
+						try {
+							const started = yield* iso.executor.startRun({
+								automation_id: automationId,
+								workspace_id: WORKSPACE_ID,
+								trigger_type: "manual",
+							})
+							if (started.status !== "started") {
+								throw new Error("Expected run to start")
+							}
+							const runEntry = cluster.getRunEntry(started.run_id)
+							const run = () => runEntry.controller.store.getRun()
+
+							// the first piece never returns
+							void runEntry.controller.fireAlarm(clockMs)
+							yield* waitUntil(cut.silenced, "the piece to record its action and be cut")
+							yield* waitUntil(() => sends === 1, "the action to be sent")
+
+							// the platform rings the alarm whose invocation was cut again, and the ring
+							// leaves the action as it stands
+							cut.speak()
+							clockMs += 2000
+							yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+							expect(sends).toBe(1)
+							expect(run()).toMatchObject({ status: "running", strikeTimestamps: [] })
+
+							// the run has been silent for its recovery interval
+							clockMs += RECOVERY_TICK_INTERVAL_MS
+							yield* Effect.promise(() => runEntry.controller.fireAlarm(clockMs))
+							expect(sends).toBe(2)
+							expect(run()).toMatchObject({ status: "completed", strikeTimestamps: [clockMs] })
+							expect(parseRunOutcome(run()?.outputsJson ?? "")).toMatchObject({
+								public_status: "succeeded",
+								result: "fetched",
+							})
 						} finally {
 							cluster.setDriver(undefined)
 							yield* iso.close()
