@@ -38,7 +38,6 @@ import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import { MAX_MODEL_ID_LENGTH, resolveModelSpecifier } from "@checkfu/pi/providers"
-import { schemaFault } from "@checkfu/pi/openapi"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import {
@@ -198,6 +197,7 @@ import { SessionClient } from "../Session/SessionClient.ts"
 import { SessionEventBus } from "../Session/SessionEventBus.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { keyedSessionId } from "../Session/SessionKey.ts"
+import { CustomToolFaults } from "./ToolSchemas.ts"
 import { sessionCreateKey } from "../Session/SessionRuntimeStore.ts"
 import {
 	buildSessionViewSnapshot,
@@ -3202,9 +3202,19 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								"A run with output_schema starts its own turn: it cannot steer.",
 							)
 						}
-						const fault = schemaFault(outputSchema)
-						if (fault !== null) {
-							return yield* reject(400, `output_schema is not a usable JSON Schema: ${fault}`)
+						const [fault] = yield* (yield* CustomToolFaults)(
+							[{ name: "output_schema", input_schema: outputSchema }],
+							[],
+						).pipe(
+							Effect.catchTag("CustomToolsUncheckable", () =>
+								reject(503, "The output_schema could not be checked. Try again."),
+							),
+						)
+						if (fault !== null && fault !== undefined) {
+							return yield* reject(
+								400,
+								`output_schema is not a usable JSON Schema: ${fault.slice(fault.indexOf(": ") + 2)}`,
+							)
 						}
 					}
 					const commandId =
