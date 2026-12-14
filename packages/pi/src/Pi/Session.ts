@@ -84,6 +84,8 @@ import { withStreamLoopGuard } from "./RunValidation.ts"
 import { BROWSER_NOT_OPENED, browserExtension } from "./PiBrowser.ts"
 import type { PiBrowserBindings } from "./PiBrowser.ts"
 import { loadWebTools, webExtension } from "./PiWeb.ts"
+import { historyExtension } from "./PiHistory.ts"
+import type { PiHistory } from "../Protocol/History.ts"
 import type { PiWebBindings } from "./PiWeb.ts"
 import { subagentExtension } from "./Subagent.ts"
 import { SqliteTurnFence } from "./TurnFence.ts"
@@ -128,6 +130,8 @@ export interface PiSessionOptions {
 	readonly browser?: PiBrowserBindings
 	/** The Workers AI binding for `web_fetch` and `web_search`. Without it they report they are unavailable. */
 	readonly web?: PiWebBindings
+	/** The session's event log, for `search_history` and `read_history`. Without it they are not offered. */
+	readonly history?: (sessionId: string) => PiHistory
 	readonly createMcp?: (
 		sessionId: string,
 		turn: () => number,
@@ -423,6 +427,7 @@ export const makePiSession = (
 				: yield* Effect.promise(() =>
 						loadWebTools(webBindings, () => admittedExecution()?.networking),
 					)
+		const sessionHistory = options.history?.(sessionId)
 		const currentOperationId = (): string | null => admittedExecution()?.operationId ?? null
 		const toolLimit = toolLimitLog(rawCtx.storage.kv)
 		const currentToolLimitReached = () => {
@@ -629,6 +634,7 @@ export const makePiSession = (
 					sessionWebTools,
 					customTools().map(({ name }) => name),
 				),
+				...(sessionHistory === undefined ? [] : [historyExtension(sessionHistory)]),
 				...browserExtensions,
 			])) {
 				registry.install(extension)

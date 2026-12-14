@@ -149,6 +149,8 @@ const CHECKFU_TOOLS = new Set([
 	"read_upload",
 	"read_artifact",
 	"copy_upload_to_workspace",
+	"search_history",
+	"read_history",
 ])
 
 export const classifyToolKind = (name: string, mcpServerName?: string): ToolKind => {

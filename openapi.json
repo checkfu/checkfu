@@ -15543,7 +15543,9 @@
 																				"send_channel_message",
 																				"codemode",
 																				"web_fetch",
-																				"web_search"
+																				"web_search",
+																				"search_history",
+																				"read_history"
 																			]
 																		},
 																		"enabled": {
@@ -15565,7 +15567,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 14,
+																"maxItems": 16,
 																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
@@ -17346,7 +17348,9 @@
 																			"send_channel_message",
 																			"codemode",
 																			"web_fetch",
-																			"web_search"
+																			"web_search",
+																			"search_history",
+																			"read_history"
 																		]
 																	},
 																	"enabled": {
@@ -17368,7 +17372,7 @@
 																"required": ["name"],
 																"additionalProperties": false
 															},
-															"maxItems": 14,
+															"maxItems": 16,
 															"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 														}
 													},
@@ -18468,7 +18472,9 @@
 																							"send_channel_message",
 																							"codemode",
 																							"web_fetch",
-																							"web_search"
+																							"web_search",
+																							"search_history",
+																							"read_history"
 																						]
 																					},
 																					"enabled": {
@@ -18490,7 +18496,7 @@
 																				"required": ["name"],
 																				"additionalProperties": false
 																			},
-																			"maxItems": 14,
+																			"maxItems": 16,
 																			"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																		}
 																	},
@@ -19967,7 +19973,9 @@
 																				"send_channel_message",
 																				"codemode",
 																				"web_fetch",
-																				"web_search"
+																				"web_search",
+																				"search_history",
+																				"read_history"
 																			]
 																		},
 																		"enabled": {
@@ -19989,7 +19997,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 14,
+																"maxItems": 16,
 																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
@@ -21437,7 +21445,9 @@
 																				"send_channel_message",
 																				"codemode",
 																				"web_fetch",
-																				"web_search"
+																				"web_search",
+																				"search_history",
+																				"read_history"
 																			]
 																		},
 																		"enabled": {
@@ -21459,7 +21469,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 14,
+																"maxItems": 16,
 																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
@@ -23260,7 +23270,9 @@
 																			"send_channel_message",
 																			"codemode",
 																			"web_fetch",
-																			"web_search"
+																			"web_search",
+																			"search_history",
+																			"read_history"
 																		]
 																	},
 																	"enabled": {
@@ -23282,7 +23294,7 @@
 																"required": ["name"],
 																"additionalProperties": false
 															},
-															"maxItems": 14,
+															"maxItems": 16,
 															"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 														}
 													},
@@ -24352,7 +24364,9 @@
 																							"send_channel_message",
 																							"codemode",
 																							"web_fetch",
-																							"web_search"
+																							"web_search",
+																							"search_history",
+																							"read_history"
 																						]
 																					},
 																					"enabled": {
@@ -24374,7 +24388,7 @@
 																				"required": ["name"],
 																				"additionalProperties": false
 																			},
-																			"maxItems": 14,
+																			"maxItems": 16,
 																			"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																		}
 																	},
@@ -25853,7 +25867,9 @@
 																				"send_channel_message",
 																				"codemode",
 																				"web_fetch",
-																				"web_search"
+																				"web_search",
+																				"search_history",
+																				"read_history"
 																			]
 																		},
 																		"enabled": {
@@ -25875,7 +25891,7 @@
 																	"required": ["name"],
 																	"additionalProperties": false
 																},
-																"maxItems": 14,
+																"maxItems": 16,
 																"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 															}
 														},
@@ -56714,7 +56730,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -56736,7 +56754,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -57845,7 +57863,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -57867,7 +57887,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -59929,7 +59949,9 @@
 																									"send_channel_message",
 																									"codemode",
 																									"web_fetch",
-																									"web_search"
+																									"web_search",
+																									"search_history",
+																									"read_history"
 																								]
 																							},
 																							"enabled": {
@@ -59951,7 +59973,7 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 14,
+																					"maxItems": 16,
 																					"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																				}
 																			},
@@ -61540,7 +61562,9 @@
 																									"send_channel_message",
 																									"codemode",
 																									"web_fetch",
-																									"web_search"
+																									"web_search",
+																									"search_history",
+																									"read_history"
 																								]
 																							},
 																							"enabled": {
@@ -61562,7 +61586,7 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 14,
+																					"maxItems": 16,
 																					"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																				}
 																			},
@@ -62678,7 +62702,9 @@
 																									"send_channel_message",
 																									"codemode",
 																									"web_fetch",
-																									"web_search"
+																									"web_search",
+																									"search_history",
+																									"read_history"
 																								]
 																							},
 																							"enabled": {
@@ -62700,7 +62726,7 @@
 																						"required": ["name"],
 																						"additionalProperties": false
 																					},
-																					"maxItems": 14,
+																					"maxItems": 16,
 																					"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																				}
 																			},
@@ -64465,7 +64491,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -64487,7 +64515,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -65596,7 +65624,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -65618,7 +65648,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -67337,7 +67367,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -67359,7 +67391,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -68468,7 +68500,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -68490,7 +68524,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -70516,7 +70550,9 @@
 																					"send_channel_message",
 																					"codemode",
 																					"web_fetch",
-																					"web_search"
+																					"web_search",
+																					"search_history",
+																					"read_history"
 																				]
 																			},
 																			"enabled": {
@@ -70538,7 +70574,7 @@
 																		"required": ["name"],
 																		"additionalProperties": false
 																	},
-																	"maxItems": 14,
+																	"maxItems": 16,
 																	"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																}
 															},
@@ -71981,7 +72017,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -72003,7 +72041,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -73112,7 +73150,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -73134,7 +73174,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -77550,7 +77590,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -77572,7 +77614,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -78681,7 +78723,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -78703,7 +78747,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -80552,7 +80596,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -80574,7 +80620,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},
@@ -81683,7 +81729,9 @@
 																						"send_channel_message",
 																						"codemode",
 																						"web_fetch",
-																						"web_search"
+																						"web_search",
+																						"search_history",
+																						"read_history"
 																					]
 																				},
 																				"enabled": {
@@ -81705,7 +81753,7 @@
 																			"required": ["name"],
 																			"additionalProperties": false
 																		},
-																		"maxItems": 14,
+																		"maxItems": 16,
 																		"description": "Per-tool overrides. web_fetch and web_search are off unless a config names them with enabled: true. web_fetch reaches only the environment's allowed_hosts under limited networking; web_search needs unrestricted networking."
 																	}
 																},

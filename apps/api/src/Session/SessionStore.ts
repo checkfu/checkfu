@@ -13,6 +13,7 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlRow } from "../Sqlite/SqlStorage.ts"
 import { SESSION_MIGRATIONS } from "./SessionMigrations.ts"
+import { readHistory, searchHistory } from "./SessionHistory.ts"
 import { sessionVaultIds } from "./SessionSnapshotCodec.ts"
 import { makeSessionRuntimeStore } from "./SessionRuntimeStore.ts"
 import type { SessionDetailsRecord } from "./SessionRuntimeStore.ts"
@@ -2371,6 +2372,8 @@ export const makeSessionStore = (
 		appendEvent,
 		listEvents,
 		getLatestSeq,
+		searchHistory: (input: Parameters<typeof searchHistory>[1]) => searchHistory(sql, input),
+		readHistory: (input: Parameters<typeof readHistory>[1]) => readHistory(sql, input),
 		getRun,
 		getRunForEvent,
 		listRuns,

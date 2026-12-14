@@ -590,6 +590,8 @@ export const BUILTIN_TOOL_NAMES = [
 	"codemode",
 	"web_fetch",
 	"web_search",
+	"search_history",
+	"read_history",
 ] as const
 export const BuiltinToolName = Schema.Literals(BUILTIN_TOOL_NAMES)
 export type BuiltinToolName = typeof BuiltinToolName.Type

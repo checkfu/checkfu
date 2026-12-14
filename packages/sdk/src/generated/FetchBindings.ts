@@ -4810,6 +4810,8 @@ export type JsonBuiltinToolName =
 	| "codemode"
 	| "web_fetch"
 	| "web_search"
+	| "search_history"
+	| "read_history"
 export type JsonAgentToolset = {
 	readonly type: "agent_toolset"
 	readonly default_config?: {
@@ -4913,6 +4915,8 @@ export type JsonBuiltinToolNameInput =
 	| "codemode"
 	| "web_fetch"
 	| "web_search"
+	| "search_history"
+	| "read_history"
 export type JsonBrowserToolNameInput = "browser" | "request_browser_handoff"
 export type JsonAgentToolInputInput =
 	| {

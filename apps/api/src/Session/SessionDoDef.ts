@@ -1,5 +1,11 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { MessageImage, SessionId, TextBlock, ToolResultContent } from "@checkfu/domain/Session"
+import type {
+	HistoryReadInput,
+	HistorySearchInput,
+	HistorySearchPage,
+	HistoryTurnPage,
+} from "@checkfu/pi/session-protocol"
 import type { BeginUsageInput, ModelUsageCalls, SettleUsageInput } from "@checkfu/pi/usage"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type * as Effect from "effect/Effect"
@@ -235,6 +241,10 @@ export type SessionObjectShape = {
 		readonly types?: ReadonlyArray<string>
 	}) => Effect.Effect<SessionEventPage>
 	readonly getLatestSeq: () => Effect.Effect<number>
+	/** Searches the session's earlier user and agent messages, for the agent's history tools. */
+	readonly searchHistory: (input: HistorySearchInput) => Effect.Effect<HistorySearchPage>
+	/** Reads one turn's user and agent messages, for the agent's history tools. */
+	readonly readHistory: (input: HistoryReadInput) => Effect.Effect<HistoryTurnPage>
 	readonly getRun: (turn: number) => Effect.Effect<SessionRunRecord | null>
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
 	readonly listRuns: (options?: {
