@@ -131,9 +131,9 @@ export const correctionsSent = async (
 	return 0
 }
 
-/** The contract of the turn `operationId`, or null when it asked for no output schema. */
 const decodeSchema = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
 
+/** The contract of the turn `operationId`, or null when it asked for no output schema. */
 export const contractOf = (
 	state: TurnOutputState | undefined,
 	operationId: string | null | undefined,
