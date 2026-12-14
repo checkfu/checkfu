@@ -1024,7 +1024,7 @@ describe("OpenAPI toolsets on agents", () => {
 		)
 	})
 
-	it("binds a session's prefix-scope credential to the toolset by name, never by vault alone", async () => {
+	it("binds the one prefix-scope credential the session's vaults hold for the toolset, refuses two, and takes the one named", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
 				const agent = yield* call("POST", "/v1/agents", {
@@ -1033,38 +1033,67 @@ describe("OpenAPI toolsets on agents", () => {
 					tools: [{ type: "openapi_toolset", name: "billing", document: BILLING }],
 				})
 				const env = yield* environment(call)
-				const vault = yield* call("POST", "/v1/vaults", { display_name: "Team" })
-				const token = (match: "exact" | "prefix", targets: ReadonlyArray<string>) =>
-					call("POST", `/v1/vaults/${vault.body.id}/credentials`, {
-						auth: {
-							type: "static_secret",
-							scope: { match, targets },
-							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-							token: TOKEN,
-						},
+				const vaultOf = () =>
+					Effect.map(call("POST", "/v1/vaults", { display_name: "End user" }), (res) => {
+						expect(res.status).toBe(201)
+						return res.body.id as string
 					})
-				const prefix = yield* token("prefix", ["https://billing.example.com/"])
-				const exact = yield* token("exact", ["https://billing.example.com/v1"])
-				const create = (credential_id?: string) =>
+				const token = (vault: string, match: "exact" | "prefix", targets: ReadonlyArray<string>) =>
+					Effect.map(
+						call("POST", `/v1/vaults/${vault}/credentials`, {
+							auth: {
+								type: "static_secret",
+								scope: { match, targets },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token: TOKEN,
+							},
+						}),
+						(res) => {
+							expect(res.status, JSON.stringify(res.body)).toBe(201)
+							return res.body.id as string
+						},
+					)
+				const [first, second, empty] = [yield* vaultOf(), yield* vaultOf(), yield* vaultOf()]
+				const prefix = yield* token(first, "prefix", ["https://billing.example.com/"])
+				const exact = yield* token(first, "exact", ["https://billing.example.com/v1"])
+				yield* token(first, "prefix", ["https://billing.example.com/v2"])
+				const other = yield* token(second, "prefix", ["https://billing.example.com/v1"])
+				const create = (vault_ids: ReadonlyArray<string>, credential_id?: string) =>
 					call("POST", "/v1/sessions", {
 						agent: agent.body.id,
 						environment_id: env.id,
-						vault_ids: [vault.body.id],
+						vault_ids,
 						...(credential_id === undefined
 							? {}
 							: { mcp_server_credentials: [{ mcp_server_name: "billing", credential_id }] }),
 					})
-				const byVault = yield* create()
-				expect(byVault.status).toBe(201)
-				expect(byVault.body.mcp_server_credentials).toEqual([])
-				const named = yield* create(prefix.body.id)
+				const placed = (credential_id: string, vault_id: string) => [
+					{ mcp_server_name: "billing", credential_id, vault_id },
+				]
+
+				const byVault = yield* create([first])
+				expect(byVault.status, JSON.stringify(byVault.body)).toBe(201)
+				expect(byVault.body.mcp_server_credentials).toEqual(placed(prefix, first))
+				const unheld = yield* create([empty])
+				expect(unheld.status).toBe(201)
+				expect(unheld.body.mcp_server_credentials).toEqual([])
+
+				const both = yield* create([first, second])
+				expect(both.status).toBe(400)
+				expect(both.body.error.code).toBe("mcp_server_credentials_ambiguous")
+				expect(both.body.error.message).toContain('openapi_toolset "billing"')
+				const named = yield* create([first, second], other)
 				expect(named.status).toBe(201)
-				expect(named.body.mcp_server_credentials).toEqual([
-					{ mcp_server_name: "billing", credential_id: prefix.body.id, vault_id: vault.body.id },
-				])
-				const wrong = yield* create(exact.body.id)
+				expect(named.body.mcp_server_credentials).toEqual(placed(other, second))
+				const wrong = yield* create([first], exact)
 				expect(wrong.status).toBe(400)
 				expect(wrong.body.error.code).toBe("mcp_server_credential_invalid")
+
+				const archived = yield* call("POST", `/v1/vaults/${second}/credentials/${other}/archive`)
+				expect(archived.status, JSON.stringify(archived.body)).toBe(200)
+				const afterArchive = yield* create([first, second])
+				expect(afterArchive.status).toBe(201)
+				expect(afterArchive.body.mcp_server_credentials).toEqual(placed(prefix, first))
 			}),
 		)
 	})

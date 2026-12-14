@@ -5,11 +5,12 @@ import { buffer } from "node:stream/consumers"
 import { expect } from "vitest"
 import { apiAt, startAlchemyDev } from "./WorkerdStack.ts"
 
-/** Starts the connect sign-in stack with every request to `origin` answered by `vendor`. */
+/** Starts the connect sign-in stack with every request to `origin` answered by `vendor`, and with the session harness when `harness` names a model. */
 export const startConnectSignIn = async (
 	origin: string,
 	vendor: (request: Request) => Promise<Response>,
 	signal: AbortSignal,
+	harness?: { readonly modelUrl: string },
 ) => {
 	const proxy = createServer((request, response) => {
 		const run = async () => {
@@ -48,14 +49,23 @@ export const startConnectSignIn = async (
 		await closeProxy()
 		throw new Error("Missing fixture address")
 	}
-	const worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+	const modelUrl = harness?.modelUrl ?? "http://127.0.0.1:1"
+	const worker = await startAlchemyDev(modelUrl, modelUrl, undefined, {
 		oauthProviderUrl: `http://127.0.0.1:${address.port}`,
 		oauthProviderOrigin: origin,
-		fixture: {
-			config: "apps/api/test/workerd/ConnectSignInFixture.stack.ts",
-			stack: "ConnectSignInFixture",
-			worker: "ApiWorker",
-		},
+		fixture:
+			harness === undefined
+				? {
+						config: "apps/api/test/workerd/ConnectSignInFixture.stack.ts",
+						stack: "ConnectSignInFixture",
+						worker: "ApiWorker",
+					}
+				: {
+						config: "apps/api/test/workerd/ConnectSignInSessionFixture.stack.ts",
+						stack: "ConnectSignInSessionFixture",
+						worker: "ApiWorker",
+						harness: true,
+					},
 		signal,
 	}).catch(async (error: unknown) => {
 		await closeProxy()
