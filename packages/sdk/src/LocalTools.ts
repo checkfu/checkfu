@@ -112,12 +112,36 @@ export type LocalToolOutgoingEvent =
 			readonly content: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
 	  }
 
+export interface StreamedSessionEvent {
+	readonly type?: unknown
+	readonly id?: unknown
+	readonly seq?: unknown
+	readonly name?: unknown
+	readonly input?: unknown
+	readonly tool_use_id?: unknown
+	readonly custom_tool_use_id?: unknown
+	readonly content?: unknown
+	readonly stop_reason?: unknown
+}
+
 export interface LocalToolSessionClient {
-	readonly sendEvent: (sessionId: string, event: LocalToolOutgoingEvent) => Promise<void>
-	readonly listEvents: (
-		sessionId: string,
-		afterSeq?: number,
-	) => Promise<ReadonlyArray<LocalToolEvent>>
+	readonly sessions: {
+		readonly events: {
+			readonly list: (
+				sessionId: string,
+				params: { readonly limit: number; readonly order: "desc" },
+			) => PromiseLike<{ readonly data: ReadonlyArray<StreamedSessionEvent> }>
+			readonly send: (
+				sessionId: string,
+				params: { readonly events: ReadonlyArray<LocalToolOutgoingEvent> },
+			) => PromiseLike<object>
+			readonly stream: (
+				sessionId: string,
+				params: { readonly after?: number },
+				options: { readonly signal?: AbortSignal },
+			) => AsyncIterable<StreamedSessionEvent>
+		}
+	}
 }
 
 export interface LocalToolRunRecord {
@@ -168,43 +192,65 @@ const customToolCallId = (event: LocalToolEvent): string | undefined =>
 			? event.id
 			: undefined
 
-const sleepWithSignal = (ms: number, signal?: AbortSignal): Promise<void> => {
-	if (signal === undefined) {
-		return new Promise<void>((resolve) => {
-			setTimeout(resolve, ms)
-		})
+const isJsonValue = (value: unknown): value is LocalToolJsonValue =>
+	value === null ||
+	typeof value === "string" ||
+	typeof value === "number" ||
+	typeof value === "boolean" ||
+	(Array.isArray(value) && value.every(isJsonValue)) ||
+	(typeof value === "object" &&
+		!Array.isArray(value) &&
+		Object.values(value).every((entry) => entry === undefined || isJsonValue(entry)))
+
+const textOf = (value: unknown): string | undefined =>
+	typeof value === "string" ? value : undefined
+
+const readContent = (value: unknown): ReadonlyArray<LocalToolContentBlock> | undefined =>
+	Array.isArray(value)
+		? value.flatMap((block: unknown) =>
+				typeof block === "object" &&
+				block !== null &&
+				"type" in block &&
+				typeof block.type === "string"
+					? [
+							{
+								type: block.type,
+								...("text" in block && typeof block.text === "string" ? { text: block.text } : {}),
+							},
+						]
+					: [],
+			)
+		: undefined
+
+const readEvent = (event: StreamedSessionEvent): LocalToolEvent | undefined => {
+	const type = textOf(event.type)
+	if (type === undefined) {
+		return undefined
 	}
-	return new Promise<void>((resolve, reject) => {
-		const rejectAborted = () => {
-			try {
-				signal.throwIfAborted()
-			} catch (error) {
-				reject(error)
-				return
-			}
-			const error = new Error("The operation was aborted.")
-			error.name = "AbortError"
-			reject(error)
-		}
-		if (signal.aborted) {
-			rejectAborted()
-			return
-		}
-		const onAbort = () => {
-			clearTimeout(timer)
-			rejectAborted()
-		}
-		const timer = setTimeout(() => {
-			signal.removeEventListener("abort", onAbort)
-			resolve()
-		}, ms)
-		signal.addEventListener("abort", onAbort, { once: true })
-	})
+	const stop = event.stop_reason
+	const stopType =
+		typeof stop === "object" && stop !== null && "type" in stop ? textOf(stop.type) : undefined
+	const id = textOf(event.id)
+	const name = textOf(event.name)
+	const toolUseId = textOf(event.tool_use_id)
+	const customToolUseId = textOf(event.custom_tool_use_id)
+	const content = readContent(event.content)
+	return {
+		type,
+		...(id === undefined ? {} : { id }),
+		...(typeof event.seq === "number" ? { seq: event.seq } : {}),
+		...(name === undefined ? {} : { name }),
+		...(isJsonValue(event.input) ? { input: event.input } : {}),
+		...(toolUseId === undefined ? {} : { tool_use_id: toolUseId }),
+		...(customToolUseId === undefined ? {} : { custom_tool_use_id: customToolUseId }),
+		...(content === undefined ? {} : { content }),
+		...(stopType === undefined ? {} : { stop_reason: { type: stopType } }),
+	}
 }
 
 /**
- * Executes a Checkfu session turn with local in-process tools over the existing `requires_action`
- * pause/resume event protocol (zero extra WebSocket required).
+ * Sends a prompt to a session and answers its custom tool calls with in-process tools, following
+ * the session's event stream until the turn ends. Pass a `Checkfu` client.
  */
 export const runWithLocalTools = async (
 	client: LocalToolSessionClient,
@@ -212,90 +258,100 @@ export const runWithLocalTools = async (
 		readonly sessionId: string
 		readonly prompt: string
 		readonly tools: ReadonlyArray<ErasedLocalToolDefinition>
-		readonly maxIterations?: number
-		readonly pollIntervalMs?: number
 		readonly signal?: AbortSignal
 	},
 ): Promise<RunWithLocalToolsResult> => {
 	options.signal?.throwIfAborted()
-
+	const { events } = client.sessions
 	const toolMap = new Map(options.tools.map((tool) => [tool.name, tool]))
-	const maxIterations = options.maxIterations ?? 50
-	const pollIntervalMs = options.pollIntervalMs ?? 50
 	const seenIds = new Set<string>()
 	const answeredCallIds = new Set<string>()
 	const allEvents: Array<LocalToolEvent> = []
 	const toolRuns: Array<LocalToolRunRecord> = []
-	let lastSeq: number | undefined
+	const pendingCalls: Array<{
+		readonly callId: string
+		readonly eventId: string | undefined
+		readonly name: string
+		readonly input: LocalToolJsonValue
+	}> = []
 	let assistantText = ""
 
-	// Anchor cursor past any pre-existing history so prior turns cannot re-execute local tools
-	// or short-circuit this turn with stale assistant text / idle events.
-	for (;;) {
-		options.signal?.throwIfAborted()
-		const previousLastSeq = lastSeq
-		const existing = await client.listEvents(options.sessionId, lastSeq)
-		options.signal?.throwIfAborted()
-		if (existing.length === 0) {
-			break
-		}
-		let sawNewEvent = false
-		for (const event of existing) {
-			if (event.seq !== undefined) {
-				lastSeq = lastSeq === undefined ? event.seq : Math.max(lastSeq, event.seq)
-			}
-			const dedupeKey = eventDedupeKey(event)
-			if (dedupeKey !== undefined && !seenIds.has(dedupeKey)) {
-				seenIds.add(dedupeKey)
-				sawNewEvent = true
-			}
+	const latest = await events.list(options.sessionId, { limit: 1, order: "desc" })
+	options.signal?.throwIfAborted()
+	const newest = latest.data[0] === undefined ? undefined : readEvent(latest.data[0])
+	let lastSeq = newest?.seq
+
+	await events.send(options.sessionId, {
+		events: [{ type: "user.message", content: [{ type: "text", text: options.prompt }] }],
+	})
+
+	const answer = async () => {
+		for (const call of pendingCalls.splice(0)) {
 			if (
-				event.type === "user.custom_tool_result" &&
-				typeof event.custom_tool_use_id === "string"
+				answeredCallIds.has(call.callId) ||
+				(call.eventId !== undefined && answeredCallIds.has(call.eventId))
 			) {
-				answeredCallIds.add(event.custom_tool_use_id)
-			} else if (event.type === "agent.custom_tool_use") {
-				const callId = customToolCallId(event)
-				if (callId !== undefined) {
-					answeredCallIds.add(callId)
-				}
-				if (typeof event.id === "string") {
-					answeredCallIds.add(event.id)
+				continue
+			}
+			options.signal?.throwIfAborted()
+			answeredCallIds.add(call.callId)
+			if (call.eventId !== undefined) {
+				answeredCallIds.add(call.eventId)
+			}
+			const tool = toolMap.get(call.name)
+			let output: string
+			let isError = false
+			if (tool === undefined) {
+				isError = true
+				output = `Unknown local tool "${call.name}".`
+			} else {
+				try {
+					output = stringifyToolResult(
+						await tool.execute(call.input, {
+							sessionId: options.sessionId,
+							callId: call.callId,
+							signal: options.signal,
+						}),
+					)
+				} catch (error) {
+					options.signal?.throwIfAborted()
+					isError = true
+					output = error instanceof Error ? error.message : String(error)
 				}
 			}
-		}
-		if (!sawNewEvent && lastSeq === previousLastSeq) {
-			break
+			options.signal?.throwIfAborted()
+			toolRuns.push({ callId: call.callId, toolName: call.name, isError, output })
+			await events.send(options.sessionId, {
+				events: [
+					{
+						type: "user.custom_tool_result",
+						custom_tool_use_id: call.callId,
+						is_error: isError,
+						content: [{ type: "text", text: output }],
+					},
+				],
+			})
 		}
 	}
 
-	const baselineSeq = lastSeq
-
-	options.signal?.throwIfAborted()
-	await client.sendEvent(options.sessionId, {
-		type: "user.message",
-		content: [{ type: "text", text: options.prompt }],
-	})
-
-	for (let iteration = 0; iteration < maxIterations; iteration += 1) {
+	for (;;) {
 		options.signal?.throwIfAborted()
-		const batch = await client.listEvents(options.sessionId, lastSeq)
-		options.signal?.throwIfAborted()
-		const pendingCalls: Array<{
-			readonly callId: string
-			readonly eventId: string | undefined
-			readonly name: string
-			readonly input: LocalToolJsonValue
-		}> = []
-		let idleStopReason: string | null = null
-		let terminalStopReason: string | null = null
-
-		for (const event of batch) {
+		const stream = events.stream(
+			options.sessionId,
+			lastSeq === undefined ? {} : { after: lastSeq },
+			options.signal === undefined ? {} : { signal: options.signal },
+		)
+		for await (const raw of stream) {
+			options.signal?.throwIfAborted()
+			const event = readEvent(raw)
+			if (event === undefined) {
+				continue
+			}
 			if (event.seq !== undefined) {
-				lastSeq = lastSeq === undefined ? event.seq : Math.max(lastSeq, event.seq)
-				if (baselineSeq !== undefined && event.seq <= baselineSeq) {
+				if (lastSeq !== undefined && event.seq <= lastSeq) {
 					continue
 				}
+				lastSeq = event.seq
 			}
 			const dedupeKey = eventDedupeKey(event)
 			if (dedupeKey !== undefined) {
@@ -305,30 +361,28 @@ export const runWithLocalTools = async (
 				seenIds.add(dedupeKey)
 			}
 			allEvents.push(event)
-
+			const settled = (stopReason: string): RunWithLocalToolsResult => ({
+				text: assistantText,
+				stopReason,
+				toolRuns,
+				events: allEvents,
+			})
 			if (event.type === "agent.message" && event.content !== undefined) {
 				const text = event.content
-					.filter(
-						(block): block is { readonly type: "text"; readonly text: string } =>
-							block.type === "text" && typeof block.text === "string",
+					.flatMap((block) =>
+						block.type === "text" && block.text !== undefined ? [block.text] : [],
 					)
-					.map((block) => block.text)
 					.join("")
 				if (text.length > 0) {
 					assistantText = text
 				}
 			} else if (event.type === "user.custom_tool_result") {
-				if (typeof event.custom_tool_use_id === "string") {
+				if (event.custom_tool_use_id !== undefined) {
 					answeredCallIds.add(event.custom_tool_use_id)
 				}
 			} else if (event.type === "agent.custom_tool_use") {
 				const callId = customToolCallId(event)
-				if (
-					callId !== undefined &&
-					typeof event.name === "string" &&
-					!answeredCallIds.has(callId) &&
-					(event.id === undefined || !answeredCallIds.has(event.id))
-				) {
+				if (callId !== undefined && event.name !== undefined) {
 					pendingCalls.push({
 						callId,
 						eventId: event.id,
@@ -336,97 +390,17 @@ export const runWithLocalTools = async (
 						input: event.input ?? null,
 					})
 				}
-			} else if (event.type === "session.status_running") {
-				idleStopReason = null
 			} else if (event.type === "session.status_idle") {
 				const stopReason = event.stop_reason?.type ?? "end_turn"
-				idleStopReason = stopReason
 				if (stopReason !== "requires_action") {
-					pendingCalls.length = 0
+					return settled(stopReason)
 				}
+				await answer()
 			} else if (event.type === "session.status_terminated") {
-				pendingCalls.length = 0
-				terminalStopReason = event.stop_reason?.type ?? "terminated"
+				return settled(event.stop_reason?.type ?? "terminated")
 			} else if (event.type === "session.archived") {
-				pendingCalls.length = 0
-				terminalStopReason = terminalStopReason ?? event.stop_reason?.type ?? "archived"
+				return settled(event.stop_reason?.type ?? "archived")
 			}
-		}
-
-		if (terminalStopReason !== null) {
-			return {
-				text: assistantText,
-				stopReason: terminalStopReason,
-				toolRuns,
-				events: allEvents,
-			}
-		}
-
-		const unansweredCalls = pendingCalls.filter(
-			(call) =>
-				!answeredCallIds.has(call.callId) &&
-				(call.eventId === undefined || !answeredCallIds.has(call.eventId)),
-		)
-
-		if (unansweredCalls.length > 0) {
-			for (const call of unansweredCalls) {
-				options.signal?.throwIfAborted()
-				answeredCallIds.add(call.callId)
-				if (call.eventId !== undefined) {
-					answeredCallIds.add(call.eventId)
-				}
-				const tool = toolMap.get(call.name)
-				let output: string
-				let isError = false
-				if (tool === undefined) {
-					isError = true
-					output = `Unknown local tool "${call.name}".`
-				} else {
-					try {
-						const result = await tool.execute(call.input, {
-							sessionId: options.sessionId,
-							callId: call.callId,
-							signal: options.signal,
-						})
-						output = stringifyToolResult(result)
-					} catch (error) {
-						if (options.signal?.aborted) {
-							options.signal.throwIfAborted()
-						}
-						isError = true
-						output = error instanceof Error ? error.message : String(error)
-					}
-				}
-				options.signal?.throwIfAborted()
-				toolRuns.push({
-					callId: call.callId,
-					toolName: call.name,
-					isError,
-					output,
-				})
-				await client.sendEvent(options.sessionId, {
-					type: "user.custom_tool_result",
-					custom_tool_use_id: call.callId,
-					is_error: isError,
-					content: [{ type: "text", text: output }],
-				})
-			}
-			continue
-		}
-
-		if (idleStopReason !== null && idleStopReason !== "requires_action") {
-			return {
-				text: assistantText,
-				stopReason: idleStopReason,
-				toolRuns,
-				events: allEvents,
-			}
-		}
-
-		if (pollIntervalMs > 0 && iteration + 1 < maxIterations) {
-			await sleepWithSignal(pollIntervalMs, options.signal)
 		}
 	}
-
-	throw new Error(`runWithLocalTools exceeded maxIterations (${maxIterations}) without settling.`)
 }
