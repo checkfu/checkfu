@@ -1268,6 +1268,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "createRun">,
 		EndpointJsonBody<"sessions", "createRun">
 	>
+	readonly "sessions.runs.diff": OperationShape<
+		EndpointParams<"sessions", "getRunDiff">,
+		EndpointQuery<"sessions", "getRunDiff">,
+		RequestBody<"sessions", "getRunDiff">,
+		EndpointSuccess<"sessions", "getRunDiff">,
+		EndpointJsonSuccess<"sessions", "getRunDiff">,
+		EndpointJsonBody<"sessions", "getRunDiff">
+	>
 	readonly "sessions.runs.list": OperationShape<
 		EndpointParams<"sessions", "listRuns">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listRuns">>,
@@ -8654,6 +8662,49 @@ export class EffectSessionsRunsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "sessions", endpoint: "createRun" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Retrieve what one run changed in the session's workspace: the files it added, changed or deleted, and a unified diff of the text files. The workspace is saved when a run stops, and only once the session's machine has started, so a running run and a run that never used the machine report no changes. Dependency directories the machine keeps outside its saved files, such as node_modules, are not compared. */
+	diff(
+		sessionId: PathParam<"sessions", "getRunDiff", "session_id">,
+		runId: PathParam<"sessions", "getRunDiff", "run_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "getRunDiff">>, CheckfuSdkError>
+	diff(
+		sessionId: PathParam<"sessions", "getRunDiff", "session_id">,
+		runId: PathParam<"sessions", "getRunDiff", "run_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "getRunDiff">, CheckfuSdkError>
+	diff(
+		sessionId: PathParam<"sessions", "getRunDiff", "session_id">,
+		runId: PathParam<"sessions", "getRunDiff", "run_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "getRunDiff">
+		| WithResponse<EndpointSuccess<"sessions", "getRunDiff">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "getRunDiff", { session_id: sessionId, run_id: runId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.runs.diff", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.runs.diff",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.getRunDiff({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
 						),
 					),
 			),

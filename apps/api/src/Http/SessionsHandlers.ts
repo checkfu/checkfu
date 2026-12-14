@@ -129,6 +129,8 @@ import {
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
 import type { AgentToolInput } from "@checkfu/sdk/Api"
+import { RepoClient } from "../Repo/RepoClient.ts"
+import { diffOfCommits } from "./SessionRunDiff.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import {
 	declaredMcpServers,
@@ -1226,6 +1228,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
 		const sessions = yield* SessionClient
+		const repos = yield* RepoClient
 		const runner = yield* SessionRunner
 		const eventBus = yield* SessionEventBus
 		const resolveSessionTokenSecret = yield* makeSessionTokenSigningSecretResolver
@@ -3210,6 +3213,29 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						return yield* reject(404, `Session run ${params.run_id} not found.`)
 					}
 					return serializeSessionRun(params.session_id, run)
+				}).pipe(handled),
+			)
+			.handle("getRunDiff", ({ params }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					const turn = turnOfSessionRunId(params.session_id, params.run_id)
+					const session = sessions.forSession(params.session_id)
+					if (turn === null || (yield* session.getRun(turn)) === null) {
+						return yield* reject(404, `Session run ${params.run_id} not found.`)
+					}
+					const commits = yield* session.getRunCommits(turn)
+					return {
+						type: "session_run_diff" as const,
+						run_id: params.run_id,
+						session_id: params.session_id,
+						base_commit_id: commits.fromCommitId,
+						commit_id: commits.toCommitId,
+						...(yield* diffOfCommits(
+							repos.forLineage(commits.lineageId),
+							commits.fromCommitId,
+							commits.toCommitId,
+						)),
+					}
 				}).pipe(handled),
 			)
 			.handle("fork", ({ params, payload, headers }) =>

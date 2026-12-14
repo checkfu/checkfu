@@ -816,6 +816,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "sessions:runs",
+				name: "diff",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/runs/{run_id}/diff",
+			},
+			{
+				group: "sessions:runs",
 				name: "list",
 				httpMethod: "GET",
 				path: "/v1/sessions/{session_id}/runs",

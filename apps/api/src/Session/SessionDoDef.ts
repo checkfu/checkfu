@@ -30,6 +30,7 @@ import type {
 	SessionDetailsRecord,
 	SessionEventPage,
 	SessionRunPage,
+	SessionRunCommits,
 	SessionRunRecord,
 	SessionEventRow,
 	SessionForkExportOptions,
@@ -247,6 +248,7 @@ export type SessionObjectShape = {
 	readonly readHistory: (input: HistoryReadInput) => Effect.Effect<HistoryTurnPage>
 	readonly getRun: (turn: number) => Effect.Effect<SessionRunRecord | null>
 	readonly getRunForEvent: (eventId: string) => Effect.Effect<SessionRunRecord | null>
+	readonly getRunCommits: (turn: number) => Effect.Effect<SessionRunCommits>
 	readonly listRuns: (options?: {
 		readonly afterTurn?: number
 		readonly limit?: number

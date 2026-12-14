@@ -54,6 +54,8 @@ import {
 	MAX_QUERY_INTEGER,
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MAX_SESSION_RUN_PAGE_SIZE,
+	MAX_SESSION_RUN_DIFF_FILES,
+	MAX_SESSION_RUN_PATCH_BYTES,
 	MAX_SESSION_RUN_TOOL_CALLS,
 	MIN_FILE_LIFETIME_SECONDS,
 	MAX_FILE_LIFETIME_SECONDS,
@@ -1535,6 +1537,44 @@ export const SessionRunResource = Schema.Struct({
 }).annotate({ identifier: "SessionRunResource" })
 /** Decoded response type for a session run. */
 export type SessionRunResource = typeof SessionRunResource.Type
+
+/** Response schema for the workspace changes one session run saved. */
+export const SessionRunDiffResource = Schema.Struct({
+	type: Schema.Literal("session_run_diff"),
+	run_id: Schema.String,
+	session_id: SessionId,
+	base_commit_id: Schema.NullOr(Schema.String).annotate({
+		description:
+			"The workspace commit the run started from. Null when no earlier run saved the workspace.",
+	}),
+	commit_id: Schema.NullOr(Schema.String).annotate({
+		description:
+			"The workspace commit saved by the end of the run. Null when the workspace has not been saved yet; equal to base_commit_id when the run changed nothing.",
+	}),
+	files: Schema.Array(
+		Schema.Struct({
+			path: Schema.String.annotate({ description: "Absolute path in the session's machine" }),
+			status: Schema.Literals(["added", "modified", "deleted"]),
+			size: Schema.NullOr(NonNegativeInt).annotate({
+				description: "Bytes after the run, or null for a deleted file",
+			}),
+			previous_size: Schema.NullOr(NonNegativeInt).annotate({
+				description: "Bytes before the run, or null for an added file",
+			}),
+		}),
+	).annotate({
+		description: `The files the run added, changed or deleted, by path, up to ${MAX_SESSION_RUN_DIFF_FILES}. file_count counts them all.`,
+	}),
+	file_count: NonNegativeInt,
+	patch: Schema.String.annotate({
+		description: `A unified diff of the changed text files, up to ${MAX_SESSION_RUN_PATCH_BYTES} bytes. Binary files and files too large to compare are listed in files only.`,
+	}),
+	patch_truncated: Schema.Boolean.annotate({
+		description: "Whether the patch leaves out a changed text file because of its size limit",
+	}),
+}).annotate({ identifier: "SessionRunDiffResource" })
+/** Decoded response type for a session run's workspace changes. */
+export type SessionRunDiffResource = typeof SessionRunDiffResource.Type
 
 /** Request body schema for forking a session at an optional sequence number. */
 export const ForkSessionBody = Schema.Struct({
@@ -6040,6 +6080,28 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "getRun" },
 				"x-checkfu-mcp": { name: "sessions_getRun" },
+			})
+			.annotate(SessionTokenAccess, ["events:read"]),
+	)
+	.add(
+		HttpApiEndpoint.get("getRunDiff", "/v1/sessions/:session_id/runs/:run_id/diff", {
+			params: {
+				...sessionParams,
+				run_id: Schema.String.annotate({ description: "Session run ID" }),
+			},
+			success: SessionRunDiffResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a session run's diff")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve what one run changed in the session's workspace: the files it added, changed or deleted, and a unified diff of the text files. The workspace is saved when a run stops, and only once the session's machine has started, so a running run and a run that never used the machine report no changes. Dependency directories the machine keeps outside its saved files, such as node_modules, are not compared.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.runs",
+				"x-forge-method-name": "diff",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "getRunDiff" },
+				"x-checkfu-mcp": { name: "sessions_getRunDiff" },
 			})
 			.annotate(SessionTokenAccess, ["events:read"]),
 	)

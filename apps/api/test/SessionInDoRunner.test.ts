@@ -144,6 +144,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				readHistory: w1("readHistory", c.readHistory),
 				getRun: w1("getRun", c.getRun),
 				getRunForEvent: w1("getRunForEvent", c.getRunForEvent),
+				getRunCommits: w1("getRunCommits", c.getRunCommits),
 				listRuns: w1("listRuns", c.listRuns),
 				subscribeEvents: (sid) =>
 					Stream.unwrap(

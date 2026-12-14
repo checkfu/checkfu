@@ -3062,6 +3062,25 @@ export class SessionsRunsResource {
 		)
 	}
 
+	/** Retrieve what one run changed in the session's workspace: the files it added, changed or deleted, and a unified diff of the text files. The workspace is saved when a run stops, and only once the session's machine has started, so a running run and a run that never used the machine report no changes. Dependency directories the machine keeps outside its saved files, such as node_modules, are not compared. */
+	diff(
+		sessionId: PromiseOperationTypes["sessions.runs.diff"]["path"]["session_id"],
+		runId: PromiseOperationTypes["sessions.runs.diff"]["path"]["run_id"],
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<WithRequestId<PromiseOperationTypes["sessions.runs.diff"]["result"]>> {
+		return callOperation(
+			this.#runtime,
+			{
+				id: "sessions.runs.diff",
+				method: "GET",
+				path: "/v1/sessions/{session_id}/runs/{run_id}/diff",
+				safety: "idempotent",
+			},
+			{ path: { session_id: sessionId, run_id: runId } },
+			options,
+		)
+	}
+
 	/** List a session's runs, one for each turn, oldest first by default. Continue with next_page until it is null. */
 	list(
 		sessionId: PromiseOperationTypes["sessions.runs.list"]["path"]["session_id"],
@@ -6785,6 +6804,22 @@ export type JsonSessionRunToolCall = {
 	readonly name: string
 	readonly mcp_server_name?: string
 	readonly is_error: boolean | null
+}
+export type JsonSessionRunDiffResource = {
+	readonly type: "session_run_diff"
+	readonly run_id: string
+	readonly session_id: string
+	readonly base_commit_id: string | null
+	readonly commit_id: string | null
+	readonly files: ReadonlyArray<{
+		readonly path: string
+		readonly status: "added" | "modified" | "deleted"
+		readonly size: number | null
+		readonly previous_size: number | null
+	}>
+	readonly file_count: number
+	readonly patch: string
+	readonly patch_truncated: boolean
 }
 export type JsonModelRequestCost =
 	| { readonly type: "catalog_estimate" | "provider_reported"; readonly micro_usd: number }
@@ -11773,6 +11808,12 @@ export interface PromiseOperationTypes {
 			readonly started_at: string | null
 			readonly completed_at: string | null
 		}
+	}
+	"sessions.runs.diff": {
+		readonly path: { readonly session_id: string; readonly run_id: string }
+		readonly query: never
+		readonly body: never
+		readonly result: JsonSessionRunDiffResource
 	}
 	"sessions.runs.list": {
 		readonly path: { readonly session_id: string }
