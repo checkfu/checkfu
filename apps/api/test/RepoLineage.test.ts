@@ -498,6 +498,11 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			})
 			expect(r2.objects.get(key)?.byteLength).toBe(large.byteLength)
 			expect(store.sqliteCacheBytes()).toBe(0)
+			// A blob already stored is still checked against the bytes sent under its name.
+			await expect(
+				store.putBlobStream(sha, large.byteLength, streamOf(large.slice().fill(4))),
+			).rejects.toThrow(/mismatch/u)
+			expect(r2.objects.get(key)).toEqual(large)
 			expect(await store.putBlobStream(sha, large.byteLength, streamOf(large))).toMatchObject({
 				deduplicated: true,
 			})

@@ -609,7 +609,8 @@ export const makeRepoStore = (
 
 	/**
 	 * Stores a blob from a stream of `size` bytes. A blob over `MAX_CACHED_BLOB_BYTES` goes to R2
-	 * without being held in memory, and R2 refuses a body that is not `size` bytes of `sha256`.
+	 * without being held in memory, and R2 refuses a body that is not `size` bytes of `sha256`. A
+	 * blob already stored is put again, so that a body is always checked against its name.
 	 */
 	const putBlobStream = (sha256: string, size: number, body: ReadableStream<Uint8Array>) =>
 		withSharedLock(async () => {
@@ -621,20 +622,7 @@ export const makeRepoStore = (
 			if (size <= MAX_CACHED_BLOB_BYTES) {
 				return putBlobUnlocked(await readAll(body, size), sha256)
 			}
-			const existing = sqlOne(
-				sql,
-				"SELECT size, r2_synced FROM blobs_index WHERE sha256 = ?",
-				sha256,
-			)
-			if (existing !== undefined && rowNumber(existing, "r2_synced") === 1) {
-				await body.cancel().catch(() => undefined)
-				return {
-					sha256,
-					size: rowNumber(existing, "size"),
-					deduplicated: true,
-					queuedOutbox: false,
-				}
-			}
+			const existing = sqlOne(sql, "SELECT 1 AS present FROM blobs_index WHERE sha256 = ?", sha256)
 			const lineage = getLineage()
 			await r2.putStream(
 				lineageBlobKey(lineage.tenantId, lineage.lineageId, sha256),
