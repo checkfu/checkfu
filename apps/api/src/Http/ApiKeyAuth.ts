@@ -9,6 +9,7 @@ import type * as HttpRouter from "effect/http/HttpRouter"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
+import { AuditActor } from "../Audit/AuditStore.ts"
 import { optionalSecret } from "../Secrets.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { parseTenantApiKey } from "../Tenant/TenantStore.ts"
@@ -19,6 +20,7 @@ import { handled, reject } from "./HttpHelpers.ts"
 import { makeSessionTokenVerifier, SessionTokenGrant } from "./SessionTokenAuth.ts"
 
 export const NAMED_KEY_PREFIX = "cfk_"
+const ROOT_ACTOR = "root"
 const NAMED_KEY = /^cfk_[A-Za-z0-9_-]{43}$/
 
 const utf8 = new TextEncoder()
@@ -40,7 +42,10 @@ export const AuthenticatedApiKeyWorkspace = Context.Reference<WorkspaceId | null
 interface NamedAuthResult {
 	readonly caller: "named" | "none"
 	readonly workspaceId: WorkspaceId | null
+	readonly keyId: string
 }
+
+const NO_CALLER: NamedAuthResult = { caller: "none", workspaceId: null, keyId: "" }
 
 const isWorkspaceId = (value: string): value is WorkspaceId => value.length > 0
 
@@ -53,7 +58,7 @@ const loadNamedCaller = Effect.gen(function* () {
 	const enabled = yield* NamedApiKeysEnabled
 	const tenants = yield* Effect.serviceOption(TenantClient)
 	if (!enabled || Option.isNone(tenants)) {
-		return () => Effect.succeed<NamedAuthResult>({ caller: "none", workspaceId: null })
+		return () => Effect.succeed(NO_CALLER)
 	}
 	const client = tenants.value
 	return (presented: string) =>
@@ -67,25 +72,30 @@ const loadNamedCaller = Effect.gen(function* () {
 						workspace.status === "erased" ||
 						workspace.status === "erasing"
 					) {
-						return { caller: "none", workspaceId: null }
+						return NO_CALLER
 					}
 				}
 				const verified = yield* client.forTenant(routed.tenantId).verifyApiKey(presented)
 				if (verified !== null) {
-					return { caller: "named", workspaceId: WorkspaceId.make(routed.tenantId) }
+					return {
+						caller: "named",
+						workspaceId: WorkspaceId.make(routed.tenantId),
+						keyId: verified.id,
+					}
 				}
-				return { caller: "none", workspaceId: null }
+				return NO_CALLER
 			}
 			if (!NAMED_KEY.test(presented)) {
-				return { caller: "none", workspaceId: null }
+				return NO_CALLER
 			}
 			const hash = yield* hashApiKey(digest, presented)
 			const state = yield* client.directory.getNamedApiKeyByHash(hash)
 			if (state === null || state.status !== "active" || state.secret_hash !== hash) {
-				return { caller: "none", workspaceId: null }
+				return NO_CALLER
 			}
 			return {
 				caller: "named",
+				keyId: state.id,
 				workspaceId: isWorkspaceId(state.workspace_id)
 					? WorkspaceId.make(state.workspace_id)
 					: null,
@@ -147,6 +157,7 @@ const authenticationLayer = <R>(
 								WorkspaceId.make(claims.tenantId),
 							),
 							Effect.provideService(SessionTokenGrant, claims),
+							Effect.provideService(AuditActor, claims.sessionId),
 						)
 					}
 					const isRoot = yield* mac
@@ -156,6 +167,7 @@ const authenticationLayer = <R>(
 						return yield* handler.pipe(
 							Effect.provideService(ApiCaller, "root"),
 							Effect.provideService(AuthenticatedApiKeyWorkspace, null),
+							Effect.provideService(AuditActor, ROOT_ACTOR),
 						)
 					}
 					const named = yield* fallback(presented)
@@ -165,6 +177,7 @@ const authenticationLayer = <R>(
 					return yield* handler.pipe(
 						Effect.provideService(ApiCaller, named.caller),
 						Effect.provideService(AuthenticatedApiKeyWorkspace, named.workspaceId),
+						Effect.provideService(AuditActor, named.keyId),
 					)
 				})
 			return {

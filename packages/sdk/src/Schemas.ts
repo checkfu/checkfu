@@ -3429,7 +3429,10 @@ export const AuditRecord = Schema.Struct({
 	workspace_id: WorkspaceId,
 	sequence: PositiveInt,
 	action: Schema.String,
-	actor_id: Schema.NullOr(Schema.String),
+	actor_id: Schema.NullOr(Schema.String).annotate({
+		description:
+			'Who made the change: an API key ID, "root" for the deployment\'s root key, or a session ID for a session token. Null when the change was not made through an authenticated API request.',
+	}),
 	resource_id: Schema.String,
 	detail: Schema.JsonObject,
 	previous_head_hash: Schema.String,

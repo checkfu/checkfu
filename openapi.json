@@ -12979,7 +12979,8 @@
 															{
 																"type": "null"
 															}
-														]
+														],
+														"description": "Who made the change: an API key ID, \"root\" for the deployment's root key, or a session ID for a session token. Null when the change was not made through an authenticated API request."
 													},
 													"resource_id": {
 														"type": "string"
@@ -13988,7 +13989,8 @@
 															{
 																"type": "null"
 															}
-														]
+														],
+														"description": "Who made the change: an API key ID, \"root\" for the deployment's root key, or a session ID for a session token. Null when the change was not made through an authenticated API request."
 													},
 													"resource_id": {
 														"type": "string"

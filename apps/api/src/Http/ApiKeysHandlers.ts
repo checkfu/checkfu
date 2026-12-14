@@ -103,6 +103,15 @@ export const ApiKeysLive = HttpApiBuilder.group(CheckfuApi, "api_keys", (handler
 						if (archived === null) {
 							return yield* reject(404, `API key ${params.api_key_id} not found.`)
 						}
+						yield* appendWorkspaceAudit({
+							workspace_id:
+								archived.workspace_id === ""
+									? DEFAULT_WORKSPACE_ID
+									: WorkspaceId.make(archived.workspace_id),
+							action: "api_key.archived",
+							resource_id: archived.id,
+							detail: { name: archived.name },
+						})
 						return apiKeyResource(archived)
 					}),
 				),

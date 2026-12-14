@@ -88,6 +88,68 @@ const run = async <A, E>(
 }
 
 describe("Named API keys", () => {
+	it("records the acting key on audit entries for key, vault and credential changes", async () => {
+		await run((call) =>
+			Effect.gen(function* () {
+				const key = decodeKey((yield* call("POST", "/v1/api_keys", { name: "ops" })).body)
+				const asKey = bearer(key.secret ?? "")
+				const vault = (yield* call("POST", "/v1/vaults", { display_name: "Keys" }, asKey)).body as {
+					readonly id: string
+				}
+				const credential = yield* call(
+					"POST",
+					`/v1/vaults/${vault.id}/credentials`,
+					{
+						auth: {
+							type: "static_secret",
+							token: "tok-first-do-not-leak",
+							scope: { match: "prefix", targets: ["https://service.example.com/"] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						},
+					},
+					asKey,
+				)
+				expect(credential.status).toBe(201)
+				const credentialId = (credential.body as { readonly id: string }).id
+				const credentialPath = `/v1/vaults/${vault.id}/credentials/${credentialId}`
+				expect(
+					(yield* call("POST", credentialPath, { token: "tok-second-do-not-leak" }, asKey)).status,
+				).toBe(200)
+				expect((yield* call("POST", `${credentialPath}/archive`, undefined, asKey)).status).toBe(
+					200,
+				)
+				expect((yield* call("DELETE", `/v1/vaults/${vault.id}`, undefined, asKey)).status).toBe(200)
+				expect((yield* call("POST", `/v1/api_keys/${key.id}/archive`)).status).toBe(200)
+
+				const audit = (yield* call("GET", "/v1/audit?limit=100")).body as {
+					readonly data: ReadonlyArray<{
+						readonly action: string
+						readonly actor_id: string | null
+						readonly resource_id: string
+						readonly detail: unknown
+					}>
+				}
+				expect(
+					audit.data
+						.map((record) => [record.action, record.actor_id, record.resource_id])
+						.toReversed(),
+				).toEqual([
+					["api_key.created", "root", key.id],
+					["vault.created", key.id, vault.id],
+					["vault_credential.created", key.id, credentialId],
+					["vault_credential.updated", key.id, credentialId],
+					["vault_credential.archived", key.id, credentialId],
+					["vault.deleted", key.id, vault.id],
+					["vault_credential.deleted", key.id, credentialId],
+					["api_key.archived", "root", key.id],
+				])
+				expect(audit.data.at(-4)?.detail).toEqual({ vault_id: vault.id, secret_replaced: true })
+				expect(JSON.stringify(audit)).not.toContain("do-not-leak")
+				expect((yield* call("GET", "/v1/audit/verify")).body).toMatchObject({ valid: true })
+			}),
+		)
+	})
+
 	it("returns the secret once, authenticates until archived, and keeps key management to the root key", async () => {
 		await run((call) =>
 			Effect.gen(function* () {

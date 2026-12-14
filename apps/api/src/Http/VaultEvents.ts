@@ -3,6 +3,7 @@ import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
+import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 
 interface VaultEventServices {
 	readonly webhookEvents: WebhookEvents["Service"] | undefined
@@ -20,6 +21,12 @@ export const publishVaultEvent = (
 	},
 ) =>
 	Effect.gen(function* () {
+		yield* appendWorkspaceAudit({
+			workspace_id: input.workspace_id,
+			action: input.event_type,
+			resource_id: input.resource_id,
+			...(input.vault_id === undefined ? {} : { detail: { vault_id: input.vault_id } }),
+		})
 		if (webhookEvents === undefined) {
 			return
 		}

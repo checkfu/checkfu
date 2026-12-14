@@ -57,6 +57,7 @@ import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
 import { oauthEndpoint, oauthScopes } from "../Connection/OAuthHttp.ts"
 import type { SuppliedOAuthGrant } from "../Connection/SuppliedOAuth.ts"
 import { VaultCustodySettler } from "../Connection/VaultCustodySettler.ts"
+import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantCredentialRecord, TenantVaultRecord } from "../Tenant/TenantStore.ts"
 import { publishVaultEvent } from "./VaultEvents.ts"
@@ -1083,6 +1084,12 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					if (updated.status === "vault_archived") {
 						return yield* reject(409, "Vault is archived and cannot be modified.")
 					}
+					yield* appendWorkspaceAudit({
+						workspace_id: workspaceId,
+						action: "vault_credential.updated",
+						resource_id: id,
+						detail: { vault_id, secret_replaced: token !== undefined || oauth !== undefined },
+					})
 					return yield* renderCredential(yield* exposedRecord(updated.credential))
 				}).pipe(handled),
 			)

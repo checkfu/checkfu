@@ -181,6 +181,25 @@ describe("Provider credentials", () => {
 					expect(
 						(yield* call("POST", path, { provider: "openai", display_name: "No key" })).status,
 					).toBe(400)
+
+					const audit = (yield* call("GET", "/v1/audit?limit=100")).body as {
+						readonly data: ReadonlyArray<{
+							readonly action: string
+							readonly actor_id: string | null
+							readonly resource_id: string
+							readonly detail: unknown
+						}>
+					}
+					const ofFirst = audit.data.filter((record) => record.resource_id === first.id)
+					expect(ofFirst.map((record) => record.action).toReversed()).toEqual([
+						"provider_credential.created",
+						"provider_credential.updated",
+						"provider_credential.deleted",
+						"provider_credential.deleted",
+					])
+					expect(ofFirst.map((record) => record.actor_id)).toEqual(["root", "root", "root", "root"])
+					expect(ofFirst.at(-2)?.detail).toEqual({ key_replaced: true })
+					expect(JSON.stringify(audit)).not.toContain(KEY)
 				}),
 			)
 			const written = [transcript.join("\n"), JSON.stringify(logs)].join("\n")

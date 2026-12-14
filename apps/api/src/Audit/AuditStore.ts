@@ -178,6 +178,11 @@ export const makeAuditStoreMemory = () => {
 	}
 }
 
+/** Who is making the current request: an API key ID, `root`, or a session ID for a session token. */
+export const AuditActor = Context.Reference<string>("@checkfu/api/AuditActor", {
+	defaultValue: () => "",
+})
+
 export const appendWorkspaceAudit = (input: {
 	readonly workspace_id: WorkspaceId
 	readonly action: string
@@ -200,7 +205,7 @@ export const appendWorkspaceAudit = (input: {
 		}
 		const tenant = tenants.forTenant(input.workspace_id)
 		const detailJson = canonicalJson(input.detail ?? {})
-		const actorId = input.actor_id ?? ""
+		const actorId = input.actor_id ?? (yield* AuditActor)
 		const recordId = AuditRecordId.make(yield* randomId(random, "aud"))
 
 		for (let attempt = 0; attempt < 5; attempt += 1) {
