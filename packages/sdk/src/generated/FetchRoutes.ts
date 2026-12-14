@@ -301,6 +301,8 @@ export const sessionsResourcesUpdate =
 	"sessions.resources.update POST /v1/sessions/{session_id}/resources/{resource_id} 24" as SdkFetchRoute<"sessions.resources.update">
 export const sessionsRunsCreate =
 	"sessions.runs.create POST /v1/sessions/{session_id}/runs 26" as SdkFetchRoute<"sessions.runs.create">
+export const sessionsRunsDiff =
+	"sessions.runs.diff GET /v1/sessions/{session_id}/runs/{run_id}/diff 0" as SdkFetchRoute<"sessions.runs.diff">
 export const sessionsRunsList =
 	"sessions.runs.list GET /v1/sessions/{session_id}/runs 0 page limit order" as SdkFetchRoute<"sessions.runs.list">
 export const sessionsRunsRetrieve =

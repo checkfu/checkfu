@@ -18582,6 +18582,7 @@
 					"sessionsResourcesUpdate",
 					"sessionsRetrieve",
 					"sessionsRunsCreate",
+					"sessionsRunsDiff",
 					"sessionsRunsList",
 					"sessionsRunsRetrieve",
 					"sessionsSelectRuntime",
