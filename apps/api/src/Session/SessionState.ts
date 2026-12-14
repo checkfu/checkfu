@@ -40,7 +40,6 @@ export type SessionStopReason =
 	| "refusal"
 	| "budget_reached"
 	| "budget_unavailable"
-	| "max_steps"
 	| "interrupted"
 	| "recovery_exhausted"
 	| "error"
@@ -79,7 +78,6 @@ export interface SessionCoreState {
 	readonly turn: number
 	readonly activeRunId: string | null
 	readonly stepsInTurn: number
-	readonly maxSteps: number | undefined
 	readonly openToolCalls: ReadonlyArray<OpenToolCall>
 	readonly pendingInputs: ReadonlyArray<string>
 	readonly pendingActionCallIds: ReadonlyArray<string>
@@ -91,16 +89,14 @@ export interface SessionCoreState {
 	readonly steered: number
 }
 
-/** Creates an idle initial `SessionCoreState` with optional spend and step limits. */
+/** Creates an idle initial `SessionCoreState` with an optional spend limit. */
 export const initialSessionCoreState = (options?: {
 	readonly limitMicroUsd?: number
-	readonly maxSteps?: number
 }): SessionCoreState => ({
 	status: "idle",
 	turn: 0,
 	activeRunId: null,
 	stepsInTurn: 0,
-	maxSteps: options?.maxSteps,
 	openToolCalls: [],
 	pendingInputs: [],
 	pendingActionCallIds: [],
@@ -301,20 +297,10 @@ export const reduceSession = (
 			if (state.status !== "running") {
 				return unchanged(state)
 			}
-			const nextSteps = state.stepsInTurn + 1
-			const hitMaxSteps = state.maxSteps !== undefined && nextSteps >= state.maxSteps
 			return unchanged({
 				...state,
-				stepsInTurn: nextSteps,
+				stepsInTurn: state.stepsInTurn + 1,
 				headCommitId: action.commitId ?? state.headCommitId,
-				...(hitMaxSteps
-					? {
-							status: "idle" as const,
-							activeRunId: null,
-							openToolCalls: [],
-							lastStopReason: "max_steps" as const,
-						}
-					: {}),
 			})
 		}
 
@@ -568,7 +554,6 @@ export interface OpenSessionInput {
 	readonly machine_credentials: ReadonlyArray<MachineCredential>
 	readonly vault_ids: ReadonlyArray<string>
 	readonly model_spend_limit_micro_usd?: number
-	readonly max_steps?: number
 	readonly reuse_key?: string | null
 	readonly lineage_id?: string
 	readonly ref_name?: string
