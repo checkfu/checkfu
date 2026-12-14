@@ -24,7 +24,7 @@
 	},
 	"scripts": {
 		"typecheck": "effect-tsgo tsc --noEmit",
-		"test": "vitest run --pool=threads --no-allowOnly"
+		"test": "vitest run --pool=threads --no-allowOnly && go -C container/workspace-agent vet ./... && go -C container/workspace-agent test -count=1 ./..."
 	},
 	"dependencies": {
 		"@checkfu/integrations": "catalog:",
