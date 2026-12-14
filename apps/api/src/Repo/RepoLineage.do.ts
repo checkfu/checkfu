@@ -9,6 +9,7 @@ import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 import { commitOutcome, makeRepoStore, readTreeOf } from "./RepoStore.ts"
+import { readTreeChanges } from "./TreeChunks.ts"
 import type {
 	ApplyFileChangesInput,
 	CommitOutcome,
@@ -45,15 +46,21 @@ export type RepoLineageShape = {
 		readonly size: number
 		readonly deduplicated: boolean
 	}>
-	readonly putBlobStream: (
+	/**
+	 * Stores a blob of `size` bytes sent for `refName`, checked against its name, and grants it to
+	 * the ref until the ref's next commit. Answers whether it was granted already.
+	 */
+	readonly uploadBlob: (
+		refName: string,
 		sha256: string,
 		size: number,
-		body: ReadableStream<Uint8Array>,
-	) => Effect.Effect<{
-		readonly sha256: string
-		readonly size: number
-		readonly deduplicated: boolean
-	}>
+		body: Uint8Array | ReadableStream<Uint8Array>,
+	) => Effect.Effect<{ readonly size: number; readonly alreadyGranted: boolean }>
+	/** Of `shas`, those a commit of `refName` may not name until they are sent for it. */
+	readonly unsentBlobs: (
+		refName: string,
+		shas: ReadonlyArray<string>,
+	) => Effect.Effect<ReadonlyArray<string>>
 	readonly getBlob: (sha256: string) => Effect.Effect<Uint8Array | null>
 	readonly getRefBlob: (refName: string, sha256: string) => Effect.Effect<RefBlob | null>
 	readonly hasBlobs: (shas: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>
@@ -81,6 +88,21 @@ export type RepoLineageShape = {
 		readonly expectedParentId?: string | null
 		readonly leaseEpoch?: number
 	}) => Effect.Effect<CommitOutcome>
+	/**
+	 * Commits changes read from `changes`, one JSON object per line in strictly ascending path
+	 * order, to the tree of the ref's head (see `RepoStore.commitChanges`).
+	 */
+	readonly commitChanges: (
+		input: {
+			readonly refName: string
+			readonly author: string
+			readonly message: string
+			readonly parentCommitId: string | null
+			readonly replace: boolean
+			readonly maxBytes: number
+		},
+		changes: ReadableStream<Uint8Array>,
+	) => Effect.Effect<CommitOutcome>
 	readonly forkRef: (input: {
 		readonly sourceCommitId: string
 		readonly newRefName: string
@@ -249,20 +271,17 @@ export const makeRepoLineageController = (options: {
 					}
 				}),
 			),
-		putBlobStream: (sha256, size, body) =>
+		uploadBlob: (refName, sha256, size, body) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
-					const result = await store().putBlobStream(sha256, size, body)
+					const result = await store().uploadBlob(refName, sha256, size, body)
 					if (result.queuedOutbox) {
 						await scheduleOutboxFlush(nowMs)
 					}
-					return {
-						sha256: result.sha256,
-						size: result.size,
-						deduplicated: result.deduplicated,
-					}
+					return { size: result.size, alreadyGranted: result.alreadyGranted }
 				}),
 			),
+		unsentBlobs: (refName, shas) => Effect.sync(() => store().unsentBlobs(refName, shas)),
 		getBlob: (sha256) => Effect.promise(async () => (await store().getBlob(sha256))?.bytes ?? null),
 		getRefBlob: (refName, sha256) => Effect.promise(() => store().getRefBlob(refName, sha256)),
 		hasBlobs: (shas) => Effect.sync(() => store().hasBlobs(shas)),
@@ -274,6 +293,12 @@ export const makeRepoLineageController = (options: {
 		listRefs: () => Effect.sync(() => store().listRefs()),
 		acquireRefLease: (input) => Effect.sync(() => store().acquireRefLease(input)),
 		commitRef: (input) => Effect.promise(() => commitOutcome(store().commitRef(input))),
+		commitChanges: (input, changes) =>
+			Effect.promise(() =>
+				commitOutcome(
+					store().commitChanges({ ...input, changes: readTreeChanges(changes, input.maxBytes) }),
+				),
+			),
 		forkRef: (input) =>
 			Effect.promise(() => {
 				const currentStore = store()

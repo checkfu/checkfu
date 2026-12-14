@@ -39,10 +39,19 @@ type mockRepoLineageServer struct {
 	blobGets      map[string]int
 	blobPuts      map[string]int
 	commitSeq     int
-	lastCommitReq createCommitPayload
+	lastCommitReq mockCommit
 
 	inFlight    atomic.Int32
 	maxInFlight atomic.Int32
+}
+
+// mockCommit is a commit the mock made: the changes it was sent and the tree they made.
+type mockCommit struct {
+	Ref     string
+	Parent  string
+	Replace bool
+	Changes []map[string]any
+	Entries []TreeEntry
 }
 
 func newMockRepoLineageServer(t *testing.T) *mockRepoLineageServer {
@@ -190,29 +199,77 @@ func (m *mockRepoLineageServer) handle(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 
 	case r.Method == http.MethodPost && r.URL.Path == "/commits":
-		var req createCommitPayload
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
+		query := r.URL.Query()
+		commit := mockCommit{
+			Ref:     query.Get("ref"),
+			Parent:  query.Get("parent_commit_id"),
+			Replace: query.Get("replace") == "true",
+		}
+		decoder := json.NewDecoder(r.Body)
+		for decoder.More() {
+			var change map[string]any
+			if err := decoder.Decode(&change); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			commit.Changes = append(commit.Changes, change)
 		}
 		m.mu.Lock()
+		defer m.mu.Unlock()
+		head := m.refs[commit.Ref]
+		if commit.Parent != "" && commit.Parent != head.CommitID {
+			http.Error(w, `{"error":"the ref's head is not the expected parent commit"}`, http.StatusConflict)
+			return
+		}
+		if !commit.Replace && commit.Parent == "" && head.CommitID != "" {
+			http.Error(w, "changes need the parent they apply to", http.StatusBadRequest)
+			return
+		}
+		tree := make(map[string]TreeEntry)
+		if !commit.Replace {
+			for _, entry := range head.Entries {
+				tree[entry.Path] = entry
+			}
+		}
+		previous := ""
+		for _, change := range commit.Changes {
+			p, _ := change["path"].(string)
+			if previous != "" && p <= previous {
+				http.Error(w, "changes are not in path order", http.StatusBadRequest)
+				return
+			}
+			previous = p
+			if change["deleted"] == true {
+				delete(tree, p)
+				continue
+			}
+			sha, _ := change["sha256"].(string)
+			size, _ := change["size"].(float64)
+			mode, _ := change["mode"].(float64)
+			tree[p] = TreeEntry{Path: p, SHA256: sha, Size: int64(size), Mode: uint32(mode)}
+		}
+		entries := make([]TreeEntry, 0, len(tree))
+		for _, entry := range tree {
+			entries = append(entries, entry)
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
+		commit.Entries = entries
 		m.commitSeq++
 		commitID := fmt.Sprintf("commit-%04d", m.commitSeq)
 		treeID := fmt.Sprintf("tree-%04d", m.commitSeq)
-		m.refs[req.Ref] = TreeManifest{
-			Ref:      req.Ref,
+		m.refs[commit.Ref] = TreeManifest{
+			Ref:      commit.Ref,
 			CommitID: commitID,
 			TreeID:   treeID,
-			Entries:  req.Entries,
+			Entries:  entries,
 		}
-		m.lastCommitReq = req
-		m.mu.Unlock()
+		m.lastCommitReq = commit
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(createCommitResponse{
 			CommitID: commitID,
 			TreeID:   treeID,
-			Ref:      req.Ref,
+			Ref:      commit.Ref,
 		})
 
 	default:
@@ -337,11 +394,13 @@ func TestIncrementalSingleFileCommitFastUnder500ms(t *testing.T) {
 
 	// Seed 1,000 files into RepoLineageDO and hydrate workspace.
 	files := make(map[string][]byte, 1000)
+	modes := make(map[string]uint32, 1000)
 	for i := 0; i < 1000; i++ {
 		name := fmt.Sprintf("dir-%02d/file-%03d.ts", i/50, i%50)
 		files[name] = []byte(fmt.Sprintf("export const id = %d;\n", i))
+		modes[name] = scanner.ModeRegular | 0o644
 	}
-	mock.seedRef(DefaultRef, "commit-base", files, nil)
+	mock.seedRef(DefaultRef, "commit-base", files, modes)
 
 	ws := t.TempDir()
 	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
@@ -393,8 +452,12 @@ func TestIncrementalSingleFileCommitFastUnder500ms(t *testing.T) {
 	if commitRes.TotalFiles != 1000 {
 		t.Fatalf("TotalFiles = %d, want 1000", commitRes.TotalFiles)
 	}
-	if mock.lastCommitReq.ParentCommitID != "commit-base" {
-		t.Fatalf("ParentCommitID = %q, want commit-base", mock.lastCommitReq.ParentCommitID)
+	if mock.lastCommitReq.Parent != "commit-base" {
+		t.Fatalf("parent = %q, want commit-base", mock.lastCommitReq.Parent)
+	}
+	// A workspace hydrated from its parent sends only the change, not the 1,000 entries.
+	if mock.lastCommitReq.Replace || len(mock.lastCommitReq.Changes) != 1 || len(mock.lastCommitReq.Entries) != 1000 {
+		t.Fatalf("commit replace=%v changes=%d entries=%d, want only the one change", mock.lastCommitReq.Replace, len(mock.lastCommitReq.Changes), len(mock.lastCommitReq.Entries))
 	}
 
 	// Delete 1 file and commit again: 0 blobs uploaded, 1 deleted.
@@ -411,8 +474,11 @@ func TestIncrementalSingleFileCommitFastUnder500ms(t *testing.T) {
 	if delRes.ChangedFiles != 0 || delRes.DeletedFiles != 1 || delRes.UploadedBlobs != 0 {
 		t.Fatalf("unexpected delete commit stats: %+v", delRes)
 	}
-	if mock.lastCommitReq.ParentCommitID != commitRes.CommitID {
-		t.Fatalf("ParentCommitID = %q, want %q", mock.lastCommitReq.ParentCommitID, commitRes.CommitID)
+	if deleted := mock.lastCommitReq.Changes; len(deleted) != 1 || deleted[0]["path"] != "dir-00/file-000.ts" || deleted[0]["deleted"] != true || len(mock.lastCommitReq.Entries) != 999 {
+		t.Fatalf("delete commit sent %v and made %d entries, want one deletion of 999", deleted, len(mock.lastCommitReq.Entries))
+	}
+	if mock.lastCommitReq.Parent != commitRes.CommitID {
+		t.Fatalf("parent = %q, want %q", mock.lastCommitReq.Parent, commitRes.CommitID)
 	}
 }
 
@@ -1465,5 +1531,52 @@ func TestRootsMustBeCleanAbsoluteAndApart(t *testing.T) {
 	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
 	if _, err := s.Hydrate(context.Background(), HydrateRequest{Ref: DefaultRef, Roots: []string{"/a", "/b"}}); !errors.Is(err, ErrInvalidRequest) {
 		t.Fatalf("expected ErrInvalidRequest for an entry outside every root, got %v", err)
+	}
+}
+
+func TestCommitSendsTheWholeTreeOnlyWhenItsIndexIsNotTheParentsTree(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockRepoLineageServer(t)
+	ws := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if err := os.WriteFile(filepath.Join(ws, name), []byte(name), 0o644); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	s := New(Config{StateDir: filepath.Join(t.TempDir(), "state"), RepoEndpoint: mock.server.URL})
+
+	first, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws})
+	if err != nil {
+		t.Fatalf("first Commit: %v", err)
+	}
+	if got := mock.lastCommitReq; !got.Replace || got.Parent != "" || len(got.Changes) != 3 {
+		t.Fatalf("first commit replace=%v parent=%q changes=%d, want the whole tree with no parent", got.Replace, got.Parent, len(got.Changes))
+	}
+
+	if err := os.WriteFile(filepath.Join(ws, "b.txt"), []byte("changed"), 0o644); err != nil {
+		t.Fatalf("edit b.txt: %v", err)
+	}
+	if err := os.Remove(filepath.Join(ws, "c.txt")); err != nil {
+		t.Fatalf("remove c.txt: %v", err)
+	}
+	if _, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws}); err != nil {
+		t.Fatalf("second Commit: %v", err)
+	}
+	got := mock.lastCommitReq
+	if got.Replace || got.Parent != first.CommitID || len(got.Changes) != 2 ||
+		got.Changes[0]["path"] != "b.txt" || got.Changes[1]["path"] != "c.txt" || got.Changes[1]["deleted"] != true {
+		t.Fatalf("second commit replace=%v parent=%q changes=%v, want b.txt put and c.txt deleted on %s", got.Replace, got.Parent, got.Changes, first.CommitID)
+	}
+	if len(got.Entries) != 2 {
+		t.Fatalf("second commit made %d entries, want 2", len(got.Entries))
+	}
+
+	// A parent other than the one the index lists sends the whole tree, checked against that parent.
+	head := mock.refs[DefaultRef].CommitID
+	if _, err := s.Commit(ctx, CommitRequest{Ref: DefaultRef, TargetDir: ws, ParentCommitID: first.CommitID}); err == nil {
+		t.Fatalf("a commit on a parent that is no longer the head succeeded")
+	}
+	if got := mock.refs[DefaultRef].CommitID; got != head {
+		t.Fatalf("a refused commit moved the ref to %s", got)
 	}
 }

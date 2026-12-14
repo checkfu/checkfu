@@ -92,11 +92,7 @@ import {
 import type { SandboxMountSnapshot } from "./MountMaterializer.ts"
 import { makeWorkspaceAgentClient, sandboxAgentTransport } from "./WorkspaceAgentBridge.ts"
 import { purgeTables } from "./WorkspaceStorage.ts"
-import {
-	makeKvUploadedBlobStore,
-	makeWorkspaceStorageProxy,
-	workspaceAgentSaves,
-} from "./WorkspaceStorageProxy.ts"
+import { makeWorkspaceStorageProxy, workspaceAgentSaves } from "./WorkspaceStorageProxy.ts"
 import type {
 	WorkspaceStorageConfig,
 	WorkspaceStorageRepoPort,
@@ -843,24 +839,20 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							stub
 								.readTree(treeId)
 								.pipe(Stream.provideService(RuntimeContext, runtime), Stream.orDie),
-						entriesOfRef: (refName) => runObject(stub.entriesOfRef(refName)),
-						hasBlobs: (shas) => runObject(stub.hasBlobs(shas)),
 						openBlob: async (refName, sha256) => {
 							const blob = await runObject(stub.getRefBlob(refName, sha256))
 							const body = blob === null ? null : (blob.bytes ?? (await readStoredObject(blob.key)))
 							return blob === null || body === null ? null : { size: blob.size, body }
 						},
-						putBlobStream: (sha256, size, body) =>
-							runObject(stub.putBlobStream(sha256, size, body)),
-						putBlob: (bytes, expectedSha256) => runObject(stub.putBlob(bytes, expectedSha256)),
-						createTree: (entries) => runObject(stub.createTree(entries)),
-						commitRef: (input) => runObject(stub.commitRef(input)),
+						uploadBlob: (refName, sha256, size, body) =>
+							runObject(stub.uploadBlob(refName, sha256, size, body)),
+						unsentBlobs: (refName, shas) => runObject(stub.unsentBlobs(refName, shas)),
+						commitChanges: (input, changes) => runObject(stub.commitChanges(input, changes)),
 					}
 				}
 				const storageProxy = makeWorkspaceStorageProxy({
 					resolveScope: () => resolveWorkspaceStorageScope(storage.kv, sessionId),
 					resolveRepo: resolveStorageRepo,
-					uploadedBlobs: makeKvUploadedBlobStore(storage.kv),
 					depCache: {
 						get: readStoredObject,
 						putSession: (key, body, maxBytes) =>
