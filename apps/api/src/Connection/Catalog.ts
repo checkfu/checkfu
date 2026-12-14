@@ -1,4 +1,4 @@
-import { apiSetup } from "@checkfu/integrations/api"
+import { actionDocument, actions, apiSetup, openApi } from "@checkfu/integrations/api"
 import { catalog } from "@checkfu/integrations/catalog"
 import type { CatalogEntry } from "@checkfu/integrations/catalog"
 import { indexedConnectors } from "@checkfu/integrations/index"
@@ -166,6 +166,64 @@ export const catalogEntry = (id: string) => {
 						settings: (provider.settings ?? []).map(setting),
 					},
 				}),
+	}
+}
+
+const refused = (status: 400 | 404, message: string) => ({ refused: status, message })
+
+// A curated API as an openapi_toolset tool definition: a document of its actions, or a reference
+// to the service's own OpenAPI document.
+export const catalogOpenApiToolset = (
+	id: string,
+	action: string | undefined,
+	settings: Readonly<Record<string, string>>,
+) => {
+	const summary = summaries.get(id)
+	if (summary === undefined) {
+		return refused(404, `Catalog entry ${id} not found.`)
+	}
+	const api = summary.tier === "curated" ? apiSetup(id) : null
+	if (api === null) {
+		return refused(400, `${summary.name} has no API in the catalog.`)
+	}
+	const unknown = Object.keys(settings).find(
+		(name) => !api.settings.some((field) => field.id === name && field.secret !== true),
+	)
+	if (unknown !== undefined) {
+		return refused(400, `${summary.name} has no setting ${unknown}.`)
+	}
+	if (action !== undefined && !actions(id).some(({ name }) => name === action)) {
+		return refused(400, `${summary.name} has no action ${action}.`)
+	}
+	const toolset = { type: "openapi_toolset" as const, name: id }
+	try {
+		const document = actionDocument(id, settings, action === undefined ? undefined : { action })
+		if (document !== null) {
+			return { ...toolset, document }
+		}
+		if (action !== undefined) {
+			return refused(400, `The ${action} action of ${summary.name} has no OpenAPI description.`)
+		}
+		if (api.documentUrl === null) {
+			return refused(400, `${summary.name} has no OpenAPI document. Name one of its actions.`)
+		}
+		const base = openApi(id, settings)?.baseUrl ?? null
+		const include = {
+			...(api.documentOperations === undefined ? {} : { operations: api.documentOperations }),
+			...(api.documentPathItem === undefined ? {} : { path_item: api.documentPathItem }),
+			...(api.documentOmitQueryParameters === undefined
+				? {}
+				: { omit_query_parameters: api.documentOmitQueryParameters }),
+			...(api.documentResponseSchemas === false ? { response_schemas: false } : {}),
+		}
+		return {
+			...toolset,
+			document_url: api.documentUrl,
+			...(base === null ? {} : { base_url: base }),
+			...(Object.keys(include).length === 0 ? {} : { include }),
+		}
+	} catch (error) {
+		return refused(400, error instanceof Error ? error.message : String(error))
 	}
 }
 

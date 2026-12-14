@@ -50,7 +50,7 @@ const workerdGroups = {
 		"ScheduleArming",
 		"WorkerRetirement",
 	]),
-	"harness-connections": workerd("acceptance", ["HarnessOpenApi"]),
+	"harness-connections": workerd("acceptance", ["HarnessOpenApi", "CatalogOpenApiTools"]),
 	"tool-contract": workerd("acceptance", ["ToolContract"]),
 	"provider-turns": workerd("acceptance", [
 		"ProviderCredentials",

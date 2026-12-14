@@ -3541,6 +3541,69 @@
 					}
 				}
 			},
+			"GET /v1/catalog_entries/{catalog_entry_id}/openapi_document": {
+				"operationId": "catalog_entries.getOpenApiDocument",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "catalog_entry_id",
+						"required": true,
+						"schemaHash": "22ccdeb48f624bafdacfb712e743ec4657e45ec75873bfb84d42d95a29ada24c"
+					},
+					{
+						"in": "query",
+						"name": "action",
+						"required": false,
+						"schemaHash": "29ec966ad6b37d138ce2bb9a66d3242c99e3e644bdc66b199a9e593f801851d5"
+					},
+					{
+						"in": "query",
+						"name": "settings",
+						"required": false,
+						"schemaHash": "66f34441032fb10a7eb56845b820496e2bd40f8007fa351216dd815089543253"
+					}
+				],
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "38a5199e5609a9c65cbb6c79bd31c5309ca5b8a2f39b138ce9d14e3279dd5956"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"GET /v1/environments": {
 				"operationId": "environments.list",
 				"parameters": [
@@ -15052,6 +15115,11 @@
 				"required": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
 				"schemaHash": "86222cd09b4847d1c6789c41892032aabc213fe16dcb4fab91cd87ffc43e8090"
 			},
+			"CatalogOpenApiToolset": {
+				"fields": ["base_url", "document", "document_url", "include", "name", "type"],
+				"required": ["document", "document_url", "name", "type"],
+				"schemaHash": "abb5fb3684013ddf2a3f688ee9ab7172dfc95fd28654fd4f759fb5f14d4fe0b3"
+			},
 			"CatalogSetting": {
 				"fields": ["choices", "default", "help", "id", "label", "placeholder"],
 				"required": ["id", "label"],
@@ -15878,6 +15946,7 @@
 					"BudgetListParams",
 					"BudgetUpdateParams",
 					"CatalogEntryListParams",
+					"CatalogEntryOpenapiDocumentRetrieveParams",
 					"CheckfuApiError",
 					"CheckfuApiStatusError",
 					"CheckfuOptions",
@@ -17520,6 +17589,7 @@
 					"BuiltinToolName",
 					"CacheCreationUsage",
 					"CatalogEntryListParams",
+					"CatalogEntryOpenapiDocumentRetrieveParams",
 					"CheckfuApiError",
 					"CheckfuApiStatusError",
 					"CheckfuClientConfig",
@@ -19108,6 +19178,11 @@
 				"httpMethod": "GET",
 				"path": "/v1/catalog_entries",
 				"kind": "paginated"
+			},
+			"catalogEntries.openapiDocument.retrieve": {
+				"httpMethod": "GET",
+				"path": "/v1/catalog_entries/{catalog_entry_id}/openapi_document",
+				"kind": "unary"
 			},
 			"catalogEntries.retrieve": {
 				"httpMethod": "GET",
@@ -21709,6 +21784,35 @@
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				}
+			]
+		},
+		"checkfu catalog-entries:openapi-document": {
+			"command": "checkfu catalog-entries:openapi-document",
+			"args": [],
+			"flags": []
+		},
+		"checkfu catalog-entries:openapi-document retrieve": {
+			"command": "checkfu catalog-entries:openapi-document retrieve",
+			"args": [],
+			"flags": [
+				{
+					"name": "action",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "catalog-entry-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "settings",
+					"aliases": [],
+					"required": false,
+					"type": "string"
 				}
 			]
 		},
@@ -25428,6 +25532,13 @@
 			"catalogEntries_getCatalogEntry": {
 				"method": "GET",
 				"path": "/v1/catalog_entries/{catalog_entry_id}",
+				"readOnly": true,
+				"idempotent": true,
+				"destructive": false
+			},
+			"catalogEntries_getOpenApiDocument": {
+				"method": "GET",
+				"path": "/v1/catalog_entries/{catalog_entry_id}/openapi_document",
 				"readOnly": true,
 				"idempotent": true,
 				"destructive": false

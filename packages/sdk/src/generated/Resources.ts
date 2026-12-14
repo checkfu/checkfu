@@ -606,6 +606,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"catalog_entries", "get">,
 		EndpointJsonBody<"catalog_entries", "get">
 	>
+	readonly "catalogEntries.openapiDocument.retrieve": OperationShape<
+		EndpointParams<"catalog_entries", "getOpenApiDocument">,
+		RelaxOptionalProps<EndpointQuery<"catalog_entries", "getOpenApiDocument">>,
+		RequestBody<"catalog_entries", "getOpenApiDocument">,
+		EndpointSuccess<"catalog_entries", "getOpenApiDocument">,
+		EndpointJsonSuccess<"catalog_entries", "getOpenApiDocument">,
+		EndpointJsonBody<"catalog_entries", "getOpenApiDocument">
+	>
 	readonly "custody.rewrap": OperationShape<
 		EndpointParams<"custody", "rewrap">,
 		EndpointQuery<"custody", "rewrap">,
@@ -4682,11 +4690,74 @@ export class EffectBudgetsResource {
 	}
 }
 
-export class EffectCatalogEntriesResource {
+export class EffectCatalogEntriesOpenapiDocumentResource {
 	readonly #runtime: EffectSdkRuntime
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** Retrieve a catalog entry's API as an openapi_toolset tool definition, ready to place in an agent's tools. Add default_config or configs to set permission policies, and bind a vault credential to its name when a session starts. */
+	retrieve(
+		catalogEntryId: PathParam<"catalog_entries", "getOpenApiDocument", "catalog_entry_id">,
+		params: RelaxOptionalProps<EndpointQuery<"catalog_entries", "getOpenApiDocument">> | undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"catalog_entries", "getOpenApiDocument">>, CheckfuSdkError>
+	retrieve(
+		catalogEntryId: PathParam<"catalog_entries", "getOpenApiDocument", "catalog_entry_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"catalog_entries", "getOpenApiDocument">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"catalog_entries", "getOpenApiDocument">, CheckfuSdkError>
+	retrieve(
+		catalogEntryId: PathParam<"catalog_entries", "getOpenApiDocument", "catalog_entry_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"catalog_entries", "getOpenApiDocument">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"catalog_entries", "getOpenApiDocument">
+		| WithResponse<EndpointSuccess<"catalog_entries", "getOpenApiDocument">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("catalog_entries", "getOpenApiDocument", {
+					catalog_entry_id: catalogEntryId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(
+						forbidIdempotencyKey("catalogEntries.openapiDocument.retrieve", options),
+						() =>
+							executeWithRetries(
+								this.#runtime,
+								"checkfu.catalogEntries.openapiDocument.retrieve",
+								"idempotent",
+								options,
+								() =>
+									this.#runtime.raw.catalog_entries.getOpenApiDocument({
+										params: pathParams,
+										query: {
+											...(params?.["action"] === undefined ? {} : { action: params["action"] }),
+											...(params?.["settings"] === undefined
+												? {}
+												: { settings: params["settings"] }),
+										},
+										responseMode: "decoded-and-response",
+									}),
+							),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectCatalogEntriesResource {
+	readonly #runtime: EffectSdkRuntime
+	readonly openapiDocument: EffectCatalogEntriesOpenapiDocumentResource
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+		this.openapiDocument = new EffectCatalogEntriesOpenapiDocumentResource(runtime)
 	}
 
 	/** List the services this deployment knows how to connect: curated entries first, then indexed MCP servers, each by name. Filter by text, kind, or tier and follow the next page token for more results. */

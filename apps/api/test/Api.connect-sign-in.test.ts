@@ -235,12 +235,12 @@ describe("Connect page OAuth sign-in", () => {
 				expect(callback.origin).toBe("http://localhost")
 				const back = `${callback.pathname}${callback.search}&iss=https%3A%2F%2Fgithub.com`
 				const done = yield* html(send, "GET", back)
-				expect(done).toMatchObject({
-					status: 303,
-					location: "https://app.example.com/done?status=connected&service=github",
-				})
 				const saved = yield* credentialsOf(send, vault)
 				expect(saved).toHaveLength(1)
+				expect(done).toMatchObject({
+					status: 303,
+					location: `https://app.example.com/done?status=connected&service=github&vault_id=${vault}&credential_id=${saved[0]?.id}`,
+				})
 				expect(saved[0]).toMatchObject({
 					display_name: "GitHub",
 					custody: "held",

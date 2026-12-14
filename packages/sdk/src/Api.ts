@@ -2154,13 +2154,13 @@ export const CreateVaultConnectSessionBody = Schema.Struct({
 	services: Schema.optionalKey(
 		Schema.Array(CatalogReference).check(Schema.isMinLength(1), Schema.isMaxLength(32)).annotate({
 			description:
-				"Catalog entry IDs the end user may connect. Each needs a checkable API credential. Defaults to every such curated entry.",
+				"Catalog entry IDs the end user may connect. Each needs a checkable API credential or a registered OAuth client that can sign in to it. Defaults to every such curated entry.",
 		}),
 	),
 	return_url: Schema.optionalKey(
 		Schema.String.check(Schema.isMaxLength(2048)).annotate({
 			description:
-				"Public HTTPS URL the browser is sent to after a credential is saved, with status=connected and service added to its query.",
+				"Public HTTPS URL the browser is sent to after a credential is saved, with status=connected, service, vault_id and credential_id added to its query.",
 		}),
 	),
 	expires_in_seconds: Schema.optionalKey(
@@ -3688,6 +3688,33 @@ const CatalogListPage = Schema.String.check(
 		"Page token returned by a previous list request with the same query, kind, and tier.",
 })
 
+const CatalogDocumentSettings = Schema.String.check(Schema.isMaxLength(4096)).annotate({
+	description:
+		'Values for the entry\'s API settings by setting ID, as one JSON object, such as {"subdomain":"acme"}',
+})
+
+const catalogToolset = {
+	type: Schema.Literal("openapi_toolset"),
+	name: Schema.String.annotate({ description: "The catalog entry ID" }),
+}
+
+const CatalogOpenApiToolset = Schema.Union([
+	Schema.Struct({
+		...catalogToolset,
+		document: Schema.JsonObject.annotate({
+			description: "An OpenAPI 3.1 document holding the selected actions and where they are served",
+		}),
+	}),
+	Schema.Struct({
+		...catalogToolset,
+		document_url: Schema.String.annotate({
+			description: "The service's own OpenAPI document",
+		}),
+		base_url: Schema.optionalKey(Schema.String),
+		include: Schema.optionalKey(OpenApiSelection),
+	}),
+]).annotate({ identifier: "CatalogOpenApiToolset" })
+
 const CatalogEntries = HttpApiGroup.make("catalog_entries")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/catalog_entries", {
@@ -3738,6 +3765,41 @@ const CatalogEntries = HttpApiGroup.make("catalog_entries")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "catalog_entries", endpoint: "get" },
 				"x-checkfu-mcp": { name: "catalogEntries_getCatalogEntry" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get(
+			"getOpenApiDocument",
+			"/v1/catalog_entries/:catalog_entry_id/openapi_document",
+			{
+				params: {
+					catalog_entry_id: NonEmptyString.check(Schema.isMaxLength(256)).annotate({
+						description: "ID of a curated catalog entry with an API",
+					}),
+				},
+				query: {
+					action: Schema.optionalKey(
+						NonEmptyString.check(Schema.isMaxLength(128)).annotate({
+							description:
+								"One of the entry's named actions. Without it the document holds the entry's read actions, or the response points at the service's own OpenAPI document.",
+						}),
+					),
+					settings: Schema.optionalKey(CatalogDocumentSettings),
+				},
+				success: CatalogOpenApiToolset,
+				error: HandlerErrors,
+			},
+		)
+			.annotate(OpenApi.Summary, "Retrieve a catalog entry's OpenAPI tools")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve a catalog entry's API as an openapi_toolset tool definition, ready to place in an agent's tools. Add default_config or configs to set permission policies, and bind a vault credential to its name when a session starts.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "catalogEntries.openapiDocument",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "catalog_entries", endpoint: "getOpenApiDocument" },
+				"x-checkfu-mcp": { name: "catalogEntries_getOpenApiDocument" },
 			}),
 	)
 	.annotate(OpenApi.Description, "Discover services and how to connect them")

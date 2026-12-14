@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Base64Url from "effect/encoding/Base64Url"
@@ -11,6 +12,10 @@ const utf8 = new TextEncoder()
 
 const decodeCursor = Schema.decodeUnknownResult(
 	Schema.fromJsonString(Schema.Struct({ search: Schema.String, after: Schema.String })),
+)
+
+const decodeSettings = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
 )
 
 const loadCatalog = Effect.promise(() => import("../Connection/Catalog.ts"))
@@ -65,6 +70,17 @@ export const CatalogLive = HttpApiBuilder.group(CheckfuApi, "catalog_entries", (
 					catalogEntry(params.catalog_entry_id) ??
 					(yield* reject(404, `Catalog entry ${params.catalog_entry_id} not found.`))
 				)
+			}).pipe(handled),
+		)
+		.handle("getOpenApiDocument", ({ params, query }) =>
+			Effect.gen(function* () {
+				const settings = decodeSettings(query.settings ?? "{}")
+				if (Option.isNone(settings)) {
+					return yield* reject(400, "settings must be a JSON object of text values by setting ID.")
+				}
+				const { catalogOpenApiToolset } = yield* loadCatalog
+				const toolset = catalogOpenApiToolset(params.catalog_entry_id, query.action, settings.value)
+				return "refused" in toolset ? yield* reject(toolset.refused, toolset.message) : toolset
 			}).pipe(handled),
 		),
 )

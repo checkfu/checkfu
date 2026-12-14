@@ -841,6 +841,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/budgets/{budget_id}/resume",
 						"/v1/catalog_entries",
 						"/v1/catalog_entries/{catalog_entry_id}",
+						"/v1/catalog_entries/{catalog_entry_id}/openapi_document",
 						"/v1/custody/rewrap",
 						"/v1/environments",
 						"/v1/environments/{environment_id}",
