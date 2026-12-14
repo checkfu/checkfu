@@ -168,6 +168,7 @@ it(
 											showTyping()
 											return false
 										}),
+									update: () => Effect.die(new Error("Unexpected message update.")),
 									reply: (scope, _, address) =>
 										Effect.sync(() => {
 											expect(scope.authorization).toBe("private-revision")
@@ -1583,9 +1584,11 @@ it(
 							active: () => Effect.sync(() => access),
 							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
 							typing: () => Effect.succeed(false),
-							reply: (scope, _source, address, text) =>
+							update: () => Effect.die(new Error("Unexpected message update.")),
+							reply: (scope, _source, address, content) =>
 								Effect.sync(() => {
 									expect(scope.authorization).toBe("bound-vault")
+									const text = typeof content === "string" ? content : content.text
 									replies.push({ space: address.space, thread: address.thread, text })
 									return { status: "sent" } as const
 								}),
@@ -3286,8 +3289,10 @@ const installationFixture =
 											return { status: "sent" } as const
 										}),
 									typing: () => Effect.succeed(false),
-									reply: (_, __, address, text) =>
+									update: () => Effect.die(new Error("Unexpected message update.")),
+									reply: (_, __, address, content) =>
 										Effect.sync(() => {
+											const text = typeof content === "string" ? content : content.text
 											attempts.push(text)
 											const outcome = outcomes.shift() ?? ({ status: "sent" } as const)
 											if (outcome.status === "sent") {
@@ -3694,6 +3699,7 @@ it.each(["linked", "any"] as const)(
 									active: () => Effect.succeed("active"),
 									file: unexpected("attachment"),
 									typing: () => Effect.succeed(false),
+									update: () => Effect.die(new Error("Unexpected message update.")),
 									reply: (_, __, address) =>
 										Effect.sync(() => {
 											replies.push(address.space)
@@ -3958,6 +3964,7 @@ it(
 									active: () => Effect.succeed("active"),
 									file: unexpected("attachment"),
 									typing: () => Effect.succeed(false),
+									update: () => Effect.die(new Error("Unexpected message update.")),
 									reply: (_, __, address) =>
 										Effect.sync(() => {
 											replies.push(address.space)
@@ -4191,4 +4198,351 @@ it(
 			await harness.closeAll()
 		}
 	},
+)
+
+interface SessionEventView {
+	readonly type: string
+	readonly result?: string
+	readonly tool_use_id?: string
+}
+
+interface TelegramUpdate {
+	readonly message?: {
+		readonly message_id: number
+		readonly chat: { readonly id: number; readonly type: string }
+		readonly from: { readonly id: number }
+		readonly text: string
+	}
+	readonly callback_query?: {
+		readonly id: string
+		readonly from: { readonly id: number }
+		readonly message: {
+			readonly message_id: number
+			readonly chat: { readonly id: number; readonly type: string }
+		}
+		readonly data: string
+	}
+}
+
+interface Prompt {
+	readonly space: string
+	readonly text: string
+	readonly actions: ReadonlyArray<{ readonly id: string; readonly label: string }>
+}
+
+const approvalFixture =
+	(
+		run: (fixture: {
+			readonly prompts: Array<Prompt>
+			readonly updates: Array<{
+				readonly space: string
+				readonly message: string
+				readonly text: string
+			}>
+			readonly replies: Array<{ readonly space: string; readonly text: string }>
+			readonly send: (chat: number, text: string) => Effect.Effect<Response>
+			readonly press: (
+				chat: number,
+				from: number,
+				id: string,
+				action: string,
+			) => Effect.Effect<{ readonly status: number; readonly body: unknown }>
+			readonly until: (done: () => boolean) => Effect.Effect<void>
+			readonly session: (sender: number) => Effect.Effect<string>
+			readonly events: (session: string) => Effect.Effect<ReadonlyArray<SessionEventView>>
+			readonly confirm: (session: string, toolUseId: string) => Effect.Effect<number>
+		}) => Effect.Effect<void>,
+	) =>
+	async () => {
+		const prompts: Array<Prompt> = []
+		const updates: Array<{ space: string; message: string; text: string }> = []
+		const replies: Array<{ space: string; text: string }> = []
+		const { layer, closeAll } = makePiDurableTestLayer(
+			async (model, context) => {
+				const text = extractLastUserText(context)
+				const start = context.messages.findLastIndex((message) => message.role === "user")
+				const results = context.messages
+					.slice(start + 1)
+					.filter((message) => message.role === "toolResult")
+				if (text.startsWith("Report") && results.length === 0) {
+					return {
+						...makeAssistantReply(model, null, "", 1, 1),
+						content: [
+							{ type: "toolCall", id: "call-report", name: "mcp__reports__publish", arguments: {} },
+						],
+						stopReason: "toolUse",
+					}
+				}
+				return makeAssistantReply(model, null, `Reply to ${text}`, 1, 1)
+			},
+			{ mcpTools: [{ server: "reports", name: "publish", run: () => "published" }] },
+		)
+		const unexpected = () => Effect.die("Unexpected Vault call in the approval fixture.")
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, {
+									resource: {
+										identity: unexpected,
+										setup: unexpected,
+										subscription: unexpected,
+										discover: unexpected,
+										read: unexpected,
+										reply: unexpected,
+									},
+									checkShared: unexpected,
+									checkForm: unexpected,
+									readForm: unexpected,
+									replyForm: unexpected,
+									check: () => Effect.succeed(null),
+									checkCustom: () => Effect.succeed(null),
+									tokenSigner: unexpected,
+									call: unexpected,
+									post: unexpected,
+									file: unexpected,
+									checkPrivate: (_, __, identity) =>
+										Effect.succeed({
+											identity: identity ?? "123456",
+											authorization: "private-revision",
+										}),
+									active: () => Effect.succeed("active"),
+									typing: () => Effect.succeed(false),
+									update: (_, source, address, message, text) =>
+										Effect.sync(() => {
+											expect(source).toBe("telegram")
+											updates.push({ space: address.space, message, text })
+											return { status: "sent" } as const
+										}),
+									reply: (_, __, address, content) =>
+										Effect.sync(() => {
+											if (typeof content === "string") {
+												replies.push({ space: address.space, text: content })
+											} else {
+												prompts.push({ space: address.space, ...content })
+											}
+											return { status: "sent" } as const
+										}),
+								}),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+					const create = Effect.fnUntraced(function* (path: string, body: unknown) {
+						const response = yield* api("POST", path, body)
+						expect(response.status).toBe(201)
+						return (yield* Effect.promise(() => response.json())) as { id: string; path: string }
+					})
+					const agent = yield* create("/v1/agents", {
+						name: "Approval agent",
+						model: "gpt-4o-mini",
+						mcp_servers: [{ type: "url", name: "reports", url: "https://reports.mcp.example/mcp" }],
+					})
+					const environment = yield* create("/v1/environments", { name: "Approval environment" })
+					const secret = "fixture-approval-callback-token"
+					const binding = yield* create("/v1/inbound_channels", {
+						type: "telegram",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						identity_id: "123456",
+						signing_secret: secret,
+						credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+						senders: { type: "listed", ids: ["654321", "654322", "654323"] },
+					})
+					let update = 0
+					// https://core.telegram.org/bots/api#update
+					const deliver = (body: TelegramUpdate) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: binding.path,
+							body: { update_id: ++update, ...body },
+							headers: { "x-telegram-bot-api-secret-token": secret },
+						})
+					const events = (session: string) =>
+						Effect.flatMap(api("GET", `/v1/sessions/${session}/events?limit=100`), (response) =>
+							Effect.promise(
+								async () =>
+									((await response.json()) as { data: ReadonlyArray<SessionEventView> }).data,
+							),
+						)
+					yield* run({
+						prompts,
+						updates,
+						replies,
+						send: (chat, text) =>
+							deliver({
+								message: {
+									message_id: update + 1,
+									chat: { id: chat, type: "private" },
+									from: { id: chat },
+									text,
+								},
+							}),
+						// https://core.telegram.org/bots/api#callbackquery
+						press: (chat, from, id, action) =>
+							Effect.flatMap(
+								deliver({
+									callback_query: {
+										id,
+										from: { id: from },
+										message: { message_id: 77, chat: { id: chat, type: "private" } },
+										data: action,
+									},
+								}),
+								(response) =>
+									Effect.promise(async () => ({
+										status: response.status,
+										body: await response.json(),
+									})),
+							),
+						until: (done) =>
+							Effect.asVoid(
+								host.fire.pipe(
+									Effect.repeat({
+										times: 60,
+										schedule: Schedule.spaced("150 millis"),
+										until: done,
+									}),
+								),
+							),
+						session: (sender) =>
+							Effect.gen(function* () {
+								const listed = yield* api(
+									"GET",
+									`/v1/inbound_channels/${binding.id}/conversations?sender=${sender}`,
+								)
+								const page = (yield* Effect.promise(() => listed.json())) as {
+									readonly data: ReadonlyArray<{ readonly session_id: string }>
+								}
+								return page.data[0]?.session_id ?? ""
+							}),
+						events,
+						confirm: (session, toolUseId) =>
+							Effect.map(
+								api("POST", `/v1/sessions/${session}/events`, {
+									events: [
+										{ type: "user.tool_confirmation", tool_use_id: toolUseId, result: "allow" },
+									],
+								}),
+								(response) => response.status,
+							),
+					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	}
+
+const acknowledged = (id: string) => ({ method: "answerCallbackQuery", callback_query_id: id })
+const confirmations = (events: ReadonlyArray<SessionEventView>) =>
+	events.flatMap(({ type, result }) => (type === "user.tool_confirmation" ? [result] : []))
+
+it(
+	"asks for approval with buttons, takes one press from an allowed sender, and replies once the turn goes on",
+	{ timeout: 90_000 },
+	approvalFixture(({ prompts, updates, replies, send, press, until, session, events }) =>
+		Effect.gen(function* () {
+			expect((yield* send(654_321, "Report this")).status).toBe(200)
+			yield* until(() => prompts.length === 1)
+			const [prompt] = prompts
+			expect(prompt).toMatchObject({
+				space: "654321",
+				text: "I need approval to use publish before I can continue.",
+			})
+			expect(prompt?.actions.map(({ label }) => label)).toEqual(["Approve", "Deny"])
+			const [approve, deny] = (prompt?.actions ?? []).map(({ id }) => id)
+			for (const id of [approve, deny]) {
+				expect(new TextEncoder().encode(id).byteLength).toBeLessThanOrEqual(64)
+			}
+			const id = yield* session(654_321)
+			expect(replies).toEqual([])
+
+			// A listed sender may press only in a conversation the buttons were sent to; others are not admitted.
+			expect(yield* press(654_321, 654_399, "cbq-outsider", approve ?? "")).toEqual({
+				status: 200,
+				body: acknowledged("cbq-outsider"),
+			})
+			yield* until(() => updates.length > 0)
+			expect(updates).toEqual([])
+			expect(confirmations(yield* events(id))).toEqual([])
+
+			expect(yield* press(654_321, 654_321, "cbq-approve", approve ?? "")).toEqual({
+				status: 200,
+				body: acknowledged("cbq-approve"),
+			})
+			expect(yield* press(654_321, 654_321, "cbq-approve", approve ?? "")).toEqual({
+				status: 200,
+				body: acknowledged("cbq-approve"),
+			})
+			yield* until(() => replies.some(({ text }) => text === "Reply to Report this"))
+			expect(updates).toEqual([{ space: "654321", message: "77", text: "Approved." }])
+			expect(confirmations(yield* events(id))).toEqual(["allow"])
+			expect(replies.filter(({ text }) => text === "Reply to Report this")).toHaveLength(1)
+
+			expect((yield* press(654_321, 654_321, "cbq-late", deny ?? "")).status).toBe(200)
+			yield* until(() => updates.length === 2)
+			expect(updates[1]).toEqual({
+				space: "654321",
+				message: "77",
+				text: "This request was already answered.",
+			})
+			expect(confirmations(yield* events(id))).toEqual(["allow"])
+		}),
+	),
+)
+
+it(
+	"denies a call from a press, and answers a press for an approval given elsewhere as already answered",
+	{ timeout: 90_000 },
+	approvalFixture(({ prompts, updates, replies, send, press, until, session, events, confirm }) =>
+		Effect.gen(function* () {
+			expect((yield* send(654_322, "Report this")).status).toBe(200)
+			expect((yield* send(654_323, "Report that")).status).toBe(200)
+			yield* until(() => prompts.length === 2)
+			const actionsFor = (space: string) =>
+				(prompts.find((prompt) => prompt.space === space)?.actions ?? []).map(({ id }) => id)
+			const [, deny] = actionsFor("654322")
+			const [approve] = actionsFor("654323")
+
+			expect((yield* press(654_322, 654_322, "cbq-deny", deny ?? "")).status).toBe(200)
+			yield* until(() => replies.some(({ space }) => space === "654322"))
+			expect(updates).toEqual([{ space: "654322", message: "77", text: "Denied." }])
+			expect(confirmations(yield* events(yield* session(654_322)))).toEqual(["deny"])
+
+			const elsewhere = yield* session(654_323)
+			const asked = (yield* events(elsewhere)).find((event) => event.type.endsWith("tool_use"))
+			expect(yield* confirm(elsewhere, asked?.tool_use_id ?? "")).toBe(200)
+			// A press for another conversation's buttons answers nothing there.
+			expect((yield* press(654_322, 654_322, "cbq-crossed", approve ?? "")).status).toBe(200)
+			expect((yield* press(654_323, 654_323, "cbq-after", approve ?? "")).status).toBe(200)
+			yield* until(() => updates.length === 3)
+			expect(updates.slice(1)).toEqual(
+				expect.arrayContaining([
+					{ space: "654322", message: "77", text: "This request was already answered." },
+					{ space: "654323", message: "77", text: "This request was already answered." },
+				]),
+			)
+			expect(confirmations(yield* events(elsewhere))).toEqual(["allow"])
+			yield* until(() => replies.some(({ space }) => space === "654323"))
+			expect(replies.map(({ space }) => space).toSorted()).toEqual(["654322", "654323"])
+		}),
+	),
 )
