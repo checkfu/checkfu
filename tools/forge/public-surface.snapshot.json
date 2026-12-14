@@ -6173,7 +6173,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "totals", "workspace_id"],
 						"requiredFields": ["data", "next_page", "totals", "workspace_id"],
-						"schemaHash": "e0bd77337f9a23e218456f23865f10a5c33493f4618aa16e6bffd1285838b30b"
+						"schemaHash": "da60f4ffd87607304925651c590cabb3f81cb6eaf384cd61ec150af9b6e82020"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
