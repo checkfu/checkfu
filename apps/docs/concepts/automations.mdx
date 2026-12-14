@@ -255,6 +255,14 @@ A `model` step sends one prompt to an OpenRouter model using a provider credenti
 
 If Checkfu loses the reply after the request may have reached the provider, the step takes the `error` exit with `workflow_model_outcome_unconfirmed`. Checkfu sends at most one model request for that step, including after a Worker restart.
 
+A model step's request counts toward the workspace's budgets and appears in workspace usage with the Automation and run IDs. List a single Automation's requests with `GET /v1/usage?automation_id=<id>`. The cost is the amount OpenRouter reports billing for the reply. If the reply arrives but fails validation, its cost still counts. A `decide` step counts the tokens it reads in the same way. Its service does not report a price, so it counts as no spend.
+
+The run's model and decision requests follow the same budget rules as a Session's requests:
+
+- When a blocking budget is spent, a `model` or `decide` step takes its `error` exit with `budget_reached` and sends no request.
+- While a blocking budget applies, a model request with no reported cost makes the run's later `model` and `decide` steps take their `error` exit with `budget_unavailable`. An unconfirmed request also counts as having no reported cost.
+- When the run's spend reaches twice a blocking budget's limit, the run fails with `budget_exceeded` before its next step. Requests already sent finish first.
+
 Use `output_schema` for JSON. Set `additionalProperties: false` on each object and list every property in `required`. The schema supports nested objects, arrays, strings, numbers, integers, booleans and null. Use a model that supports strict structured output. If the reply fails validation, the step takes its `error` exit.
 
 ```yaml
