@@ -150,6 +150,7 @@ export const connect = async (
 	origin: string,
 	vaultId: string,
 	redirectUri: string,
+	credential = "app",
 ) => {
 	const { apiJson, page, transcript } = stack
 	const link = await apiJson<{ readonly url: string }>(`/v1/vaults/${vaultId}/connect_sessions`, {
@@ -164,7 +165,9 @@ export const connect = async (
 	expect(started.status).toBe(303)
 	const authorization = new URL(started.location ?? "")
 	expect(authorization.searchParams.get("redirect_uri")).toBe(redirectUri)
-	const callback = new URL(vendor.authorize("app", authorization.searchParams).redirectUrl ?? "")
+	const callback = new URL(
+		vendor.authorize(credential, authorization.searchParams).redirectUrl ?? "",
+	)
 	const done = await page(`${callback.pathname}${callback.search}`)
 	expect(done.status, done.body).toBe(200)
 	const saved = await apiJson<Listed>(`/v1/vaults/${vaultId}/credentials`)
@@ -179,6 +182,7 @@ export const signIn = async (
 	service: string,
 	origin: string,
 	app: { readonly clientId: string; readonly clientSecret: string },
+	credential = "app",
 ) => {
 	const { apiJson, transcript } = stack
 	const client = await apiJson<{ readonly redirect_uri: string }>("/v1/oauth_clients", {
@@ -198,6 +202,7 @@ export const signIn = async (
 		origin,
 		vault.body.id,
 		client.body.redirect_uri,
+		credential,
 	)
 	expect(credentials.map(({ auth }) => auth.type)).toEqual(["api_oauth"])
 	return {

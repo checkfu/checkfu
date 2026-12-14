@@ -9,7 +9,10 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import { OAuthClientRegistry } from "../Connection/OAuthClientRegistry.ts"
-import type { StoredOAuthClient } from "../Connection/OAuthClientRegistry.ts"
+import type {
+	OAuthClientRegistryCalls,
+	StoredOAuthClient,
+} from "../Connection/OAuthClientRegistry.ts"
 import { issuerKey } from "../Connection/OAuthHttp.ts"
 import { CheckfuApi } from "./Api.ts"
 import {
@@ -25,6 +28,11 @@ import { CurrentWorkspace } from "./WorkspaceContext.ts"
 const PREFIX = "oac_"
 const ID_HEX_LENGTH = 32
 const DEFAULT_LIMIT = 50
+const MAX_LIMIT = 100
+
+type StoredOAuthClientPage = Effect.Success<
+	ReturnType<OAuthClientRegistryCalls["listOAuthClients"]>
+>
 
 const registry = Effect.gen(function* () {
 	const service = yield* OAuthClientRegistry
@@ -35,11 +43,43 @@ const registry = Effect.gen(function* () {
 })
 
 const loadSignIn = Effect.promise(async () => {
-	const [{ apiSignIn }, { connectableService }] = await Promise.all([
+	const [{ apiSignIn }, { connectService }] = await Promise.all([
 		import("../Connection/ApiOAuthSignIn.ts"),
 		import("../Connection/Catalog.ts"),
 	])
-	return { apiSignIn, connectableService }
+	return { apiSignIn, connectService }
+})
+
+/** The authorization endpoint of each sign-in the workspace's OAuth clients can run, by service. */
+export const offeredSignIns = Effect.fnUntraced(function* (
+	clients: OAuthClientRegistryCalls | null,
+	workspaceId: WorkspaceId,
+	services: ReadonlyArray<string> | null,
+) {
+	const offered = new Map<string, string>()
+	let page: string | null = null
+	while (clients !== null) {
+		const listed: StoredOAuthClientPage = yield* clients.listOAuthClients(
+			workspaceId,
+			page,
+			MAX_LIMIT,
+			null,
+		)
+		for (const client of listed.data) {
+			if (services === null || services.includes(client.service)) {
+				const { apiSignIn } = yield* loadSignIn
+				const signIn = apiSignIn(client.service, client.settings)
+				if (signIn !== null) {
+					offered.set(client.service, signIn.api.authorization_endpoint)
+				}
+			}
+		}
+		if (listed.next_page === null) {
+			break
+		}
+		page = listed.next_page
+	}
+	return offered
 })
 
 const notFound = (id: string) => reject(404, `OAuth client ${id} not found.`)
@@ -57,8 +97,8 @@ const signInFor = (
 	clientSecret: string | null | undefined,
 ) =>
 	Effect.gen(function* () {
-		const { apiSignIn, connectableService } = yield* loadSignIn
-		const entry = connectableService(service)
+		const { apiSignIn, connectService } = yield* loadSignIn
+		const entry = connectService(service)
 		if (entry === null) {
 			return yield* reject(
 				400,

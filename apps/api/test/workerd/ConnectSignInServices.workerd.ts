@@ -1,5 +1,6 @@
 import { apiOAuth } from "@checkfu/integrations/api"
 import gitlab from "@checkfu/integrations/services/gitlab"
+import ringcentral from "@checkfu/integrations/services/ringcentral"
 import slack from "@checkfu/integrations/services/slack"
 import { fakeService } from "@checkfu/integrations/testing"
 import { expect, it } from "vitest"
@@ -193,6 +194,53 @@ it(
 			expect(seen.slice(5)).toEqual([
 				{ url: `${versionUrl}?private_token=${QUERY_KEY}`, authorization: null, form: {} },
 			])
+		} finally {
+			noSecrets(await stack.stop())
+		}
+	},
+)
+
+it(
+	"signs in to a service that takes no key and calls its API with the bearer across a refresh",
+	{ tags: ["acceptance"], timeout: 300_000 },
+	async ({ signal }) => {
+		const origin = "https://platform.ringcentral.com"
+		const tokenUrl = `${origin}/restapi/oauth/token`
+		const extensionUrl = `${origin}/restapi/v1.0/account/~/extension/~`
+		const vendor = fakeService(ringcentral, { credentials: {}, oauth: { ringex_oauth: CLIENT } })
+		const { seen, issued, answer } = recorded(vendor, tokenUrl, LIFETIME)
+		const stack = await startConnectSignIn(origin, answer, signal)
+		try {
+			const { vaultId, credentialId } = await signIn(
+				stack,
+				vendor,
+				"ringcentral",
+				origin,
+				CLIENT,
+				"ringex_oauth",
+			)
+			const pages = stack.transcript.join("\n")
+			expect(pages).toContain("<button>Sign in with RingCentral RingEX</button></form></body>")
+			expect(pages).not.toContain('name="token"')
+			expect(seen).toHaveLength(1)
+			expect(seen[0]).toMatchObject({ url: tokenUrl, form: { grant_type: "authorization_code" } })
+			expect(seen[0]?.authorization).toMatch(/^Basic /u)
+			const credential = { vault_id: vaultId, credential_id: credentialId }
+
+			await call(stack, signal, { method: "GET", url: extensionUrl }, credential)
+			expect(seen.slice(1)).toEqual([
+				{ url: extensionUrl, authorization: `Bearer ${issued[0]?.access_token}`, form: {} },
+			])
+			expect(vendor.calls).toMatchObject([{ kind: "check", credential: "ringex_oauth" }])
+
+			await expired()
+			await call(stack, signal, { method: "GET", url: extensionUrl }, credential)
+			expect(seen[2]).toMatchObject({
+				url: tokenUrl,
+				form: { grant_type: "refresh_token", refresh_token: issued[0]?.refresh_token },
+			})
+			expect(seen[3]?.authorization).toBe(`Bearer ${issued[1]?.access_token}`)
+			expect(seen).toHaveLength(4)
 		} finally {
 			noSecrets(await stack.stop())
 		}

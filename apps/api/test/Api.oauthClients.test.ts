@@ -181,6 +181,30 @@ describe("OAuth clients", () => {
 		)
 	})
 
+	it("registers a client for a service an end user can only sign in to", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const created = yield* call("POST", "/v1/oauth_clients", {
+					service: "google-calendar",
+					client_id: "calendar-client",
+					client_secret: SECRET,
+				})
+				expect(created.status, JSON.stringify(created.body)).toBe(201)
+				expect(created.body).toMatchObject({ service: "google-calendar", settings: {} })
+				expect(created.body.redirect_uri).toMatch(CALLBACK)
+				const rotated = yield* call("POST", `/v1/oauth_clients/${created.body.id}`, {
+					client_secret: ROTATED,
+				})
+				expect(rotated.status).toBe(200)
+				const unset = yield* call("POST", `/v1/oauth_clients/${created.body.id}`, {
+					settings: { host: "x" },
+				})
+				expect(unset.status).toBe(400)
+				expect(unset.body.error.message).toContain("no setting host")
+			}),
+		)
+	})
+
 	it("refuses services and settings without an OAuth sign-in it can run", async () => {
 		await world((call) =>
 			Effect.gen(function* () {

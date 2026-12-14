@@ -19,7 +19,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi, CreateCatalogCredentialBody, CreateCredentialBody, statusOf } from "./Api.ts"
 import { CONNECT_PAGE_STYLE, formPage, messagePage, servicesPage } from "./ConnectPage.ts"
 import { handled } from "./HttpHelpers.ts"
-import { connectCallbackUrl } from "./OAuthClientsHandlers.ts"
+import { connectCallbackUrl, offeredSignIns } from "./OAuthClientsHandlers.ts"
 import { CatalogCredentialNetwork, CredentialCreator } from "./VaultsHandlers.ts"
 
 const loadCatalog = Effect.promise(() => import("../Connection/Catalog.ts"))
@@ -141,25 +141,20 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 			if (refused !== null) {
 				return refused
 			}
-			const { connectableServices } = yield* loadCatalog
+			const { connectServices } = yield* loadCatalog
 			const { services } = claims
-			const offered =
-				services === null
-					? connectableServices()
-					: connectableServices().filter(({ id }) => services.includes(id))
-			return { ...claims, offered, service: (id: string) => offered.find((s) => s.id === id) }
-		})
-
-		const offeredSignIn = Effect.fnUntraced(function* (workspaceId: WorkspaceId, service: string) {
-			if (registry === null) {
-				return null
+			const signIns = yield* offeredSignIns(registry, claims.workspace_id, services)
+			const offered = connectServices().filter(
+				({ id, credentials }) =>
+					(services === null || services.includes(id)) &&
+					(credentials.length > 0 || signIns.has(id)),
+			)
+			return {
+				...claims,
+				offered,
+				service: (id: string) => offered.find((s) => s.id === id),
+				signIn: (id: string) => signIns.get(id) ?? null,
 			}
-			const client = (yield* registry.listOAuthClients(workspaceId, null, 1, service)).data[0]
-			if (client === undefined) {
-				return null
-			}
-			const { apiSignIn } = yield* loadSignIn
-			return apiSignIn(service, client.settings)?.api.authorization_endpoint ?? null
 		})
 
 		const requestUrl = Effect.gen(function* () {
@@ -363,6 +358,9 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 					}
 					const [only, ...others] = session.offered
 					const id = query.service ?? (others.length === 0 ? only?.id : undefined)
+					if (only === undefined) {
+						return page(404, noService)
+					}
 					if (id === undefined) {
 						return page(200, servicesPage(session.offered))
 					}
@@ -370,7 +368,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 					if (service === undefined) {
 						return page(404, noService)
 					}
-					const authorization = yield* offeredSignIn(session.workspace_id, service.id)
+					const authorization = session.signIn(service.id)
 					return page(200, formPage(service, {}, undefined, authorization !== null), [
 						session.return_url,
 						authorization,
@@ -412,7 +410,7 @@ export const ConnectPagesLive = HttpApiBuilder.group(CheckfuApi, "connect_pages"
 							return value === "" ? [] : [[id, value] as const]
 						}),
 					)
-					const authorization = yield* offeredSignIn(session.workspace_id, service.id)
+					const authorization = session.signIn(service.id)
 					const again = (status: number, message: string) =>
 						page(status, formPage(service, values, message, authorization !== null), [
 							session.return_url,
