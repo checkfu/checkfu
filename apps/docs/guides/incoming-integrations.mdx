@@ -423,6 +423,10 @@ A conversation's Session belongs to the agent and environment it was opened with
 
 An ignored message has the reason `sender_not_admitted`, when `senders` does not admit whoever wrote it, or `not_covered`, when it came from a conversation the binding does not cover. A failed one has `queue_full`, `reply_refused`, `reply_throttled`, `reply_unavailable`, `reply_unconfirmed`, `credential_unavailable`, `message_expired` or `session_unavailable`. Events carry the conversation and the sender's ID where known, and never message content. A delivery whose signature does not verify is not logged. Events are kept for 14 days, the latest 1,000 for each channel.
 
+## Test a channel without posting
+
+`POST /v1/inbound_channels/{channel_id}/test` with `{ "text": "..." }`, or `checkfu inbound-channels test --channel-id <id>`, answers a message as the channel would and posts nothing to the chat. The message goes to a new Session opened as a new conversation of the channel would open it, bound to no conversation. The request is held until the run settles or `timeout_ms` passes (30 seconds by default, 120 at most) and returns the [session run](/concepts/sessions#runs): its `text` is the reply the chat would have received. A run still going when the time is up comes back with that status; read it again through its Session. When the channel's agent, environment or Session inputs are not available, the request returns `409`.
+
 ## Register a vendor webhook through a Vault
 
 After creating a supported endpoint, open its receipt and choose **Set up with Vault**. Select a credential that covers the vendor’s registration and removal requests. Checkfu uses its configured public API origin for the callback. The binding’s selected event determines which registration event you can send.
