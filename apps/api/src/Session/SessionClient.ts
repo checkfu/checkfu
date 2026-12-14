@@ -92,10 +92,6 @@ const makeSessionClientLayer = <E, R>(
 						call("exportForkSnapshot", (s) => s.exportForkSnapshot(atSeq, options)),
 					importForkEvents: (events, headCommitId, options) =>
 						call("importForkEvents", (s) => s.importForkEvents(events, headCommitId, options)),
-					registerChild: (input) => call("registerChild", (s) => s.registerChild(input)),
-					settleChild: (childSessionId, status) =>
-						call("settleChild", (s) => s.settleChild(childSessionId, status)),
-					listChildren: () => call("listChildren", (s) => s.listChildren()),
 					receiveTenantBudgetStop: () =>
 						call("receiveTenantBudgetStop", (s) => s.receiveTenantBudgetStop()),
 					getDetails: () => call("getDetails", (s) => s.getDetails()),
@@ -211,10 +207,6 @@ export const makeSessionClientFromStores = (
 				Effect.sync(() => s().exportForkSnapshot(atSeq, options)),
 			importForkEvents: (events, headCommitId, options) =>
 				Effect.promise(() => s().importForkEvents(events, headCommitId, options)),
-			registerChild: (input) => Effect.sync(() => s().registerChild(input)),
-			settleChild: (childSessionId, status) =>
-				Effect.sync(() => s().settleChild(childSessionId, status)),
-			listChildren: () => Effect.sync(() => s().listChildren()),
 			receiveTenantBudgetStop: () =>
 				Effect.sync(() => s().applyAction({ type: "tenant_budget_stop" })),
 			getDetails: () => Effect.sync(() => s().getDetails()),

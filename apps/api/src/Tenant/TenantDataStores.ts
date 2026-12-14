@@ -193,8 +193,6 @@ export const TenantAuditStore = Layer.effect(
 							next_after_sequence: page.next_after_sequence,
 						})),
 					),
-			deleteByWorkspace: (workspaceId) =>
-				tenants.forTenant(workspaceId).deleteAuditChainRowsByWorkspace(workspaceId),
 		})
 	}),
 )
@@ -229,10 +227,6 @@ export const TenantUsageStore = Layer.effect(
 					),
 			series: (filter, granularity) =>
 				tenants.forTenant(filter.workspace_id).aggregateUsageLedgerSeries(filter, granularity),
-			deleteBySession: (workspaceId, sessionId) =>
-				tenants.forTenant(workspaceId).deleteUsageLedgerRowsBySession(workspaceId, sessionId),
-			deleteByWorkspace: (workspaceId) =>
-				tenants.forTenant(workspaceId).deleteUsageLedgerRowsByWorkspace(workspaceId),
 		})
 	}),
 )

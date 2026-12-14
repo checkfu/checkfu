@@ -1518,26 +1518,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		}
 	}
 
-	const deleteUsageLedgerRowsBySession = (workspaceId: string, sessionId: string): number => {
-		const countRow = sqlOne(
-			sql,
-			"SELECT COUNT(*) AS n FROM usage_ledger WHERE workspace_id = ? AND session_id = ?",
-			workspaceId,
-			sessionId,
-		)
-		sql.exec(
-			"DELETE FROM usage_ledger WHERE workspace_id = ? AND session_id = ?",
-			workspaceId,
-			sessionId,
-		)
-		sql.exec(
-			"DELETE FROM usage_day_totals WHERE workspace_id = ? AND session_id = ?",
-			workspaceId,
-			sessionId,
-		)
-		return countRow === undefined ? 0 : rowNumber(countRow, "n")
-	}
-
 	const deleteUsageLedgerRowsByWorkspace = (workspaceId: string): number => {
 		const countRow = sqlOne(
 			sql,
@@ -1701,7 +1681,6 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 		listUsageLedgerRows,
 		aggregateUsageLedgerSeries,
 		pruneExpiredRetentionData,
-		deleteUsageLedgerRowsBySession,
 		deleteUsageLedgerRowsByWorkspace,
 	}
 }

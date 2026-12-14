@@ -80,11 +80,6 @@ export interface UsageStoreService {
 		filter: UsageFilter,
 		granularity: UsageSeriesGranularity,
 	) => Effect.Effect<UsageSeriesResult>
-	readonly deleteBySession: (
-		workspaceId: WorkspaceId,
-		sessionId: SessionId,
-	) => Effect.Effect<number>
-	readonly deleteByWorkspace: (workspaceId: WorkspaceId) => Effect.Effect<number>
 }
 
 export class UsageStore extends Context.Service<UsageStore, UsageStoreService>()(
@@ -239,28 +234,6 @@ export const makeUsageStoreMemory = () => {
 			Effect.sync(() => {
 				const matching = [...rows.values()].filter((row) => matchesFilter(row, filter))
 				return buildSeries(matching, granularity)
-			}),
-		deleteBySession: (workspaceId, sessionId) =>
-			Effect.sync(() => {
-				let deleted = 0
-				for (const [id, row] of rows) {
-					if (row.workspace_id === workspaceId && row.session_id === sessionId) {
-						rows.delete(id)
-						deleted += 1
-					}
-				}
-				return deleted
-			}),
-		deleteByWorkspace: (workspaceId) =>
-			Effect.sync(() => {
-				let deleted = 0
-				for (const [id, row] of rows) {
-					if (row.workspace_id === workspaceId) {
-						rows.delete(id)
-						deleted += 1
-					}
-				}
-				return deleted
 			}),
 	}
 

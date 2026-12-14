@@ -162,7 +162,7 @@ const makeStubHarness = (onDiscardWorkspace?: (sessionId: string) => void): Harn
 describe("Durable session deletion", () => {
 	it("upgrades v2 SQLite databases cleanly to v3 with durable deletion marker helpers", () => {
 		expect(() => assertMonotonicMigrations(SESSION_MIGRATIONS)).not.toThrow()
-		expect(SESSION_SCHEMA_VERSION).toBe(8)
+		expect(SESSION_SCHEMA_VERSION).toBe(9)
 		expect(SESSION_MIGRATIONS).toHaveLength(SESSION_SCHEMA_VERSION)
 
 		const db = new DatabaseSync(":memory:")
@@ -174,8 +174,13 @@ describe("Durable session deletion", () => {
 
 			const store = makeSessionStore(sql, { now: () => 1_700_000_001_000 })
 			expect(store.migrationReport.previousVersion).toBe(2)
-			expect(store.migrationReport.currentVersion).toBe(8)
-			expect(store.migrationReport.applied).toEqual([3, 4, 5, 6, 7, 8])
+			expect(store.migrationReport.currentVersion).toBe(9)
+			expect(store.migrationReport.applied).toEqual([3, 4, 5, 6, 7, 8, 9])
+			expect(
+				db
+					.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'children'")
+					.all(),
+			).toEqual([])
 			expect(store.getDeletionMarker()).toBeNull()
 
 			const marker = store.recordDeletionMarker({
@@ -321,9 +326,6 @@ describe("Durable session deletion", () => {
 					fingerprint: "fp_1",
 					result_json: "{}",
 				}),
-			)
-			await Effect.runPromise(
-				controller.registerChild({ childSessionId: "sesn_child_1", parentTurn: 1, harness: "pi" }),
 			)
 			await Effect.runPromise(
 				controller.appendEvent({
@@ -477,7 +479,6 @@ describe("Durable session deletion", () => {
 				"runs",
 				"steps",
 				"pending_inputs",
-				"children",
 				"tenant_outbox",
 				"session_details",
 				"tool_confirmations",

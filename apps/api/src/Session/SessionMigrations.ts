@@ -72,4 +72,9 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS run_records (turn INTEGER PRIMARY KEY, record_json TEXT NOT NULL)",
 		],
 	},
+	{
+		version: 9,
+		name: "session_drop_children",
+		statements: ["DROP TABLE IF EXISTS children"],
+	},
 ]

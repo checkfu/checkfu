@@ -205,10 +205,6 @@ export type TenantObjectShape = {
 		filter: TenantUsageLedgerFilter,
 		granularity: TenantUsageSeriesGranularity,
 	) => Effect.Effect<TenantUsageSeriesResult>
-	readonly deleteUsageLedgerRowsBySession: (
-		workspaceId: string,
-		sessionId: string,
-	) => Effect.Effect<number>
 	readonly deleteUsageLedgerRowsByWorkspace: (workspaceId: string) => Effect.Effect<number>
 
 	// --- Control Plane (Workspaces, Named API Keys, Audit Chain, Budgets, Erasure, Webhooks) ---
@@ -1024,8 +1020,6 @@ export const TenantDOLive = TenantDO.make(
 					Effect.sync(() => store().listUsageLedgerRows(filter, options)),
 				aggregateUsageLedgerSeries: (filter, granularity) =>
 					Effect.sync(() => store().aggregateUsageLedgerSeries(filter, granularity)),
-				deleteUsageLedgerRowsBySession: (workspaceId, sessionId) =>
-					Effect.sync(() => store().deleteUsageLedgerRowsBySession(workspaceId, sessionId)),
 				deleteUsageLedgerRowsByWorkspace: (workspaceId) =>
 					Effect.sync(() => store().deleteUsageLedgerRowsByWorkspace(workspaceId)),
 

@@ -28,8 +28,6 @@ export const SessionRecoveryTickMs = Context.Reference<number>(
 )
 /** Settled-spend multiplier above the spend limit that triggers runaway session abort. */
 export const RUNAWAY_SPEND_MULTIPLIER = 2
-/** Maximum number of concurrent child sessions permitted under one parent session. */
-export const MAX_PARALLEL_CHILDREN = 16
 
 /** Coarse lifecycle state of a session state machine. */
 export type SessionLifecycleStatus = "idle" | "running" | "paused" | "terminated"

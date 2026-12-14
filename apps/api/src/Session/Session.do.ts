@@ -1455,10 +1455,6 @@ export const makeSessionObjectController = (
 					return store().importForkEvents(events, headCommitId, importOptions)
 				}),
 			),
-		registerChild: (input) => Effect.sync(() => store().registerChild(input)),
-		settleChild: (childSessionId, status) =>
-			Effect.sync(() => store().settleChild(childSessionId, status)),
-		listChildren: () => Effect.sync(() => store().listChildren()),
 		receiveTenantBudgetStop: () =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
@@ -1891,9 +1887,6 @@ export const SessionDOLive = SessionDO.make(
 					rebuildSeedForContainer: controller.rebuildSeedForContainer,
 					exportForkSnapshot: controller.exportForkSnapshot,
 					importForkEvents: controller.importForkEvents,
-					registerChild: controller.registerChild,
-					settleChild: controller.settleChild,
-					listChildren: controller.listChildren,
 					receiveTenantBudgetStop: controller.receiveTenantBudgetStop,
 					getDetails: controller.getDetails,
 					patchDetails: controller.patchDetails,
