@@ -4,6 +4,7 @@ import { allWebhookHeaders, webhookPollEvent } from "@checkfu/integrations/webho
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { InboundChannelId } from "@checkfu/sdk/Api"
+import type { InboundChannel } from "@checkfu/sdk/Api"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
@@ -336,6 +337,22 @@ const channelService = Effect.gen(function* () {
 	return channels === null ? yield* reject(503, "Incoming channels are unavailable.") : channels
 })
 
+/** The origin a channel's receiver URL is under: the configured public one, else the request's. */
+const receiverOrigin = (configured: string | undefined) =>
+	Effect.gen(function* () {
+		if (configured !== undefined) {
+			return configured
+		}
+		const request = yield* HttpServerRequest.HttpServerRequest
+		return (URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request)))
+			?.origin
+	})
+
+const presentChannel = (channel: InboundChannel, origin: string | undefined): InboundChannel =>
+	channel.receiver_url !== undefined || origin === undefined
+		? channel
+		: { ...channel, receiver_url: new URL(channel.path, origin).href }
+
 const identityResource = (channelId: string, identity: ChannelIdentity) => ({
 	type: "channel_identity" as const,
 	id: identity.id,
@@ -471,7 +488,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						}
 						return created === null
 							? yield* reject(404, "Active agent or environment not found.")
-							: created
+							: presentChannel(created, yield* receiverOrigin(channels.receiverOrigin))
 					}),
 				)
 				.handle("list", ({ query }) =>
@@ -479,7 +496,11 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
 						const page = yield* channels.list(workspace, query.page, query.limit ?? 50)
-						return { data: page.data, next_page: page.next }
+						const origin = yield* receiverOrigin(channels.receiverOrigin)
+						return {
+							data: page.data.map((channel) => presentChannel(channel, origin)),
+							next_page: page.next,
+						}
 					}),
 				)
 				.handle("get", ({ params }) =>
@@ -487,7 +508,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
 						const channel = yield* channels.get(params.channel_id, workspace)
-						return channel === null ? yield* reject(404, "Incoming channel not found.") : channel
+						return channel === null
+							? yield* reject(404, "Incoming channel not found.")
+							: presentChannel(channel, yield* receiverOrigin(channels.receiverOrigin))
 					}),
 				)
 				.handle("update", ({ params, payload }) =>
@@ -504,7 +527,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						if (updated === "invalid_target") {
 							return yield* reject(404, "Active agent or environment not found.")
 						}
-						return updated === null ? yield* reject(404, "Incoming channel not found.") : updated
+						return updated === null
+							? yield* reject(404, "Incoming channel not found.")
+							: presentChannel(updated, yield* receiverOrigin(channels.receiverOrigin))
 					}),
 				)
 				.handle("revoke", ({ params }) =>

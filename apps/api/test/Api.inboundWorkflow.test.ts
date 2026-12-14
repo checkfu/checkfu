@@ -1619,6 +1619,10 @@ it(
 			const { team_id: _, ...unteamed } = target
 			const binding = yield* create("/v1/inbound_channels", { ...unteamed, type: "slack" })
 			expect(binding).toMatchObject({ application_id: "ALOCAL", team_id: "TLOCAL" })
+			expect(binding).toHaveProperty(
+				"receiver_url",
+				expect.stringMatching(/^https?:\/\/[^/]+\/v1\/incoming\/inc_/u),
+			)
 			expect(credentialChecks).toBe(1)
 			if (binding.path === undefined) {
 				return yield* Effect.die(new Error("Missing channel callback path."))

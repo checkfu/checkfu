@@ -149,6 +149,8 @@ export type ChannelReply =
 	  }
 
 interface Service {
+	/** The deployment's configured public origin, which every channel's receiver URL is under when set. */
+	readonly receiverOrigin?: string
 	readonly create: (
 		id: string,
 		input: ChannelInput,
@@ -3435,6 +3437,7 @@ export const InboundChannelsLive = Layer.effect(
 		const withdraw = (id: string, workspace: WorkspaceId) =>
 			callPlacedObject<void>(objects, directoryOf(workspace), "withdraw", id)
 		return {
+			...(formOrigin === undefined ? {} : { receiverOrigin: formOrigin }),
 			// Enrolled before it is bound: an entry whose channel never bound is dropped when listed.
 			create: Effect.fnUntraced(
 				function* (

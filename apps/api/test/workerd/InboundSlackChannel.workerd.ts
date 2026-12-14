@@ -198,6 +198,7 @@ it(
 				team_id: team,
 				bot_user_id: bot,
 				application_id: application,
+				receiver_url: new URL(created.body.path, baseUrl).href,
 			})
 			expect(created.body).not.toHaveProperty("space")
 			expect(JSON.stringify(created.body)).not.toContain(secret)
