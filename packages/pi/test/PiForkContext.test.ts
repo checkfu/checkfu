@@ -91,9 +91,7 @@ it("starts a fork from everything its source's model had seen", async () => {
 		await ask(source, 1, "The code word is heron")
 		await ask(source, 2, "The colour is teal")
 		const target = await world.open()
-		expect(await fork(source, target, { turn: 2, lastTurn: 2, unpublishedOperationIds: [] })).toBe(
-			true,
-		)
+		expect(await fork(source, target, { turn: 2, unpublishedOperationIds: [] })).toBe(true)
 
 		await ask(target, 3, "What is the code word?")
 		expect(world.contexts.at(-1)).toEqual([
@@ -125,9 +123,7 @@ it("leaves the turns after the cut out of a fork taken at an earlier turn", asyn
 		await ask(source, 2, "The hill is Schiehallion")
 		await ask(source, 3, "The loch is Rannoch")
 		const target = await world.open()
-		expect(await fork(source, target, { turn: 1, lastTurn: 3, unpublishedOperationIds: [] })).toBe(
-			true,
-		)
+		expect(await fork(source, target, { turn: 1, unpublishedOperationIds: [] })).toBe(true)
 
 		await ask(target, 2, "Which river?")
 		expect(world.contexts.at(-1)).toEqual([
@@ -147,9 +143,7 @@ it("leaves out a turn whose answer the source never published", async () => {
 		await ask(source, 1, "The river is the Tay")
 		await ask(source, 2, "Forget this one")
 		const target = await world.open()
-		expect(
-			await fork(source, target, { turn: 2, lastTurn: 2, unpublishedOperationIds: ["turn:2"] }),
-		).toBe(true)
+		expect(await fork(source, target, { turn: 2, unpublishedOperationIds: ["turn:2"] })).toBe(true)
 
 		await ask(target, 3, "Which river?")
 		expect(world.contexts.at(-1)).toEqual([
@@ -182,9 +176,7 @@ it("hands over a compacted context as its summary and what came after", async ()
 		const compacted = world.contexts.at(-1) ?? []
 		expect(compacted.join("\n")).not.toContain("user: The river is the Tay")
 		const target = await world.open()
-		expect(await fork(source, target, { turn: 3, lastTurn: 3, unpublishedOperationIds: [] })).toBe(
-			true,
-		)
+		expect(await fork(source, target, { turn: 3, unpublishedOperationIds: [] })).toBe(true)
 
 		await ask(target, 4, "Which loch?")
 		expect(world.contexts.at(-1)).toEqual([
@@ -203,7 +195,7 @@ it("writes the history once, and not again from the published turns", async () =
 		const source = await world.open()
 		await ask(source, 1, "The river is the Tay")
 		const target = await world.open()
-		const cut = { turn: 1, lastTurn: 1, unpublishedOperationIds: [] }
+		const cut = { turn: 1, unpublishedOperationIds: [] }
 		expect(await fork(source, target, cut)).toBe(true)
 		expect(await fork(source, target, cut)).toBe(true)
 
@@ -236,19 +228,13 @@ it("hands over nothing for a cut before the history a conversation was started f
 		await ask(source, 1, "The river is the Tay")
 		await ask(source, 2, "The hill is Schiehallion")
 		const first = await world.open()
-		expect(await fork(source, first, { turn: 2, lastTurn: 2, unpublishedOperationIds: [] })).toBe(
-			true,
-		)
+		expect(await fork(source, first, { turn: 2, unpublishedOperationIds: [] })).toBe(true)
 		await ask(first, 3, "The loch is Rannoch")
 
 		const early = await world.open()
-		expect(await fork(first, early, { turn: 1, lastTurn: 3, unpublishedOperationIds: [] })).toBe(
-			false,
-		)
+		expect(await fork(first, early, { turn: 1, unpublishedOperationIds: [] })).toBe(false)
 		const exact = await world.open()
-		expect(await fork(first, exact, { turn: 2, lastTurn: 3, unpublishedOperationIds: [] })).toBe(
-			true,
-		)
+		expect(await fork(first, exact, { turn: 2, unpublishedOperationIds: [] })).toBe(true)
 		await ask(exact, 3, "Which hill?")
 		expect(world.contexts.at(-1)).toEqual([
 			"user: The river is the Tay",
@@ -267,9 +253,7 @@ it("hands over nothing from a conversation with no turns", async () => {
 	try {
 		const source = await world.open()
 		const target = await world.open()
-		expect(await fork(source, target, { turn: 0, lastTurn: 0, unpublishedOperationIds: [] })).toBe(
-			false,
-		)
+		expect(await fork(source, target, { turn: 0, unpublishedOperationIds: [] })).toBe(false)
 	} finally {
 		await world.close()
 	}
@@ -285,7 +269,7 @@ it("hands over only the newest turns that fit the size limit", async () => {
 		await ask(source, 2, second)
 		await ask(source, 3, third)
 		const target = await world.open()
-		const cut = { turn: 3, lastTurn: 3, unpublishedOperationIds: [] }
+		const cut = { turn: 3, unpublishedOperationIds: [] }
 		expect(await fork(source, target, cut, 9000)).toBe(true)
 
 		await ask(target, 4, "Which letters?")

@@ -12,6 +12,7 @@ import type { RepoClientService } from "../src/Repo/RepoClient.ts"
 import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import type { SessionClientService } from "../src/Session/SessionClient.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
+import type { SessionSnapshot } from "../src/Session/SessionStore.ts"
 import { makeSessionClientMemory } from "../src/Session/SessionClientMemory.ts"
 import { SessionEventBusLive } from "../src/Session/SessionEventBus.ts"
 import { SessionRunner, SessionRunnerLive } from "../src/Session/SessionRunner.ts"
@@ -454,7 +455,7 @@ const systemContext = (context: TranscriptContext): ReadonlyArray<string> =>
 	)
 
 describe("Session fork conversation", () => {
-	const world = () => {
+	const world = (options?: Parameters<typeof makePiDurableTestLayer>[1]) => {
 		const contexts: Array<ReadonlyArray<string>> = []
 		const systems: Array<ReadonlyArray<string>> = []
 		const made = makePiDurableTestLayer((model, context) => {
@@ -464,7 +465,7 @@ describe("Session fork conversation", () => {
 			return Promise.resolve(
 				makeAssistantReply(model, null, `Reply to ${lines.at(-1)?.slice("user: ".length)}`, 1, 1),
 			)
-		})
+		}, options)
 		return { ...made, contexts, systems }
 	}
 	const calls = Effect.gen(function* () {
@@ -555,6 +556,58 @@ describe("Session fork conversation", () => {
 						"assistant: Reply to The hill is Schiehallion",
 						"user: And the loch?",
 					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("reads its source's details after the events it was forked at", async () => {
+		let source: string | undefined
+		let before: SessionSnapshot | null | undefined
+		const { layer, closeAll, contexts } = world({
+			wrapSessionClient: (client) => ({
+				forSession: (sessionId) => {
+					const stub = client.forSession(sessionId)
+					return sessionId !== source
+						? stub
+						: {
+								...stub,
+								getSnapshot: () =>
+									before === undefined ? stub.getSnapshot() : Effect.succeed(before),
+								exportForkSnapshot: (atSeq, options) => {
+									before = undefined
+									return stub.exportForkSnapshot(atSeq, options)
+								},
+							}
+				},
+			}),
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch, fork } = yield* calls
+					const created = yield* createIdleSession(fetch)
+					source = created.id
+					yield* sendAndSettle(fetch, created.id, ["The river is the Tay"], 1)
+					const afterFirst = yield* (yield* SessionClient).forSession(created.id).getSnapshot()
+					yield* sendAndSettle(fetch, created.id, ["The hill is Schiehallion"], 2)
+
+					// The fork first sees its source as it was before the second turn ended.
+					before = afterFirst
+					const forked = yield* fork(created.id)
+					expect(forked.turn).toBe(2)
+					const both = [
+						"user: The river is the Tay",
+						"assistant: Reply to The river is the Tay",
+						"user: The hill is Schiehallion",
+						"assistant: Reply to The hill is Schiehallion",
+					]
+					yield* sendAndSettle(fetch, forked.id, ["Which hill?"], 3)
+					expect(contexts.at(-1)).toEqual([...both, "user: Which hill?"])
+					yield* sendAndSettle(fetch, created.id, ["And the loch?"], 3)
+					expect(contexts.at(-1)).toEqual([...both, "user: And the loch?"])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

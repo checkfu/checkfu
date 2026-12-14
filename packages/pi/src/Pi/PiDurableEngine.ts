@@ -814,17 +814,14 @@ const userEntryOf = async (pi: Harness, operationId: string): Promise<EntryId | 
 
 /** The user entry of the first turn after the cut that reached the conversation. */
 const firstEntryAfter = async (pi: Harness, cut: ConversationCut): Promise<EntryId | undefined> => {
-	for (let turn = cut.turn + 1; turn <= cut.lastTurn; turn += 1) {
+	const newest = (await pi.snapshot(ActiveUsage, BACKGROUND_CONTEXT))?.turn ?? 0
+	for (let turn = cut.turn + 1; turn <= newest; turn += 1) {
 		const entry = await userEntryOf(pi, turnOperationId(turn))
 		if (entry !== undefined) {
 			return entry
 		}
 	}
-	// A turn admitted since the source last reported its newest turn.
-	const active = await pi.snapshot(ActiveUsage, BACKGROUND_CONTEXT)
-	return active === undefined || active.operation === null || active.turn <= cut.turn
-		? undefined
-		: userEntryOf(pi, active.operation)
+	return undefined
 }
 
 /** The last turn held by the history this conversation was started from, if it was started from any. */
