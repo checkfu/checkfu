@@ -198,7 +198,7 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateCa
 						...(input.options !== undefined
 							? {
 									identity_id: input.account,
-									space: input.sender,
+									senders: { type: "listed", ids: [input.sender] },
 									signing_secret: secret,
 									options: input.options,
 									...(replySecret === "" ? {} : { reply_signing_secret: replySecret }),
@@ -207,10 +207,10 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateCa
 								? {
 										identity_id: input.account,
 										recipient: input.recipient,
-										space: input.sender,
+										senders: { type: "listed", ids: [input.sender] },
 										signing_secret: secret,
 									}
-								: { space: input.resource.tenant, resource_subscription: input.resource }),
+								: { resource_subscription: input.resource }),
 					},
 					signal,
 				})
@@ -580,7 +580,7 @@ export const CatalogChannelSetup = Html.component({
 						...(
 							[
 								["account", "Allowed account ID"],
-								["sender", "Allowed conversation ID"],
+								["sender", "Allowed sender ID"],
 							] as const
 						).map(([field, label]) =>
 							Field(h, { id: `custom-binding-${field}`, label }, (attrs) => [

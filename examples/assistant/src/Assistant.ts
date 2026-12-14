@@ -86,7 +86,7 @@ export const createAssistant = async (options: AssistantOptions) => {
 		const channel = await client.inboundChannels.create({
 			type: "custom",
 			identity_id: "assistant",
-			space: id,
+			senders: { type: "listed", ids: [id] },
 			agent_id: agent.id,
 			environment_id: environment.id,
 			signing_secret: incomingSecret,
