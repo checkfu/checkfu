@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite"
+import * as Schema from "effect/Schema"
 import { AutomationId, SessionInputsUnresolved, automationRunId } from "@checkfu/domain/Automation"
 import { Harness } from "@checkfu/domain/Session"
 import type { AutomationGraph } from "@checkfu/sdk/Schemas"
@@ -344,6 +345,17 @@ const registerAutomation = (
 	})
 	store.patchDetails({ revision: 1 })
 }
+
+/** A recorded step's node and times, as its output keeps them. */
+const StepTimes = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			node: Schema.optionalKey(Schema.String),
+			started_at: Schema.optionalKey(Schema.Finite),
+			finished_at: Schema.optionalKey(Schema.Finite),
+		}),
+	),
+)
 
 describe("Automation waits and alarm re-drive correctness", () => {
 	it("completes a ten-minute delay via AutomationRunDO alarm with zero incoming requests", async () => {
@@ -1127,6 +1139,7 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 							expect(turns.list_issues).toBe(0)
 
 							// two pieces return while the listing turn runs on
+							const sentAt = clockMs
 							yield* ring()
 							yield* waitUntil(() => turns.list_issues === 1, "the listing turn to start")
 							yield* ring()
@@ -1143,6 +1156,14 @@ describe("Automation runs driven in pieces by their run object's alarm", () => {
 								parseRunOutcome(runEntry.controller.store.getRun()?.outputsJson ?? ""),
 							).toMatchObject({ public_status: "succeeded", result: "Posted KIR-2." })
 							expect(turns).toEqual({ list_issues: 1, post_list: 1 })
+							// the step began when its turn was sent, not when a later piece took it up:
+							// it reads as long as its turn ran
+							const listed = runEntry.controller.store
+								.listSteps()
+								.map((step) => StepTimes(step.outputJson ?? "{}"))
+								.find((step) => step.node === "list_issues")
+							expect(listed?.started_at).toBe(sentAt)
+							expect(listed?.finished_at).toBeGreaterThan(sentAt)
 						} finally {
 							cluster.setDriver(undefined)
 							yield* iso.close()
