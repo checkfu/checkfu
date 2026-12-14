@@ -1618,7 +1618,12 @@ it(
 			expect(credentialChecks).toBe(0)
 			const { team_id: _, ...unteamed } = target
 			const binding = yield* create("/v1/inbound_channels", { ...unteamed, type: "slack" })
-			expect(binding).toMatchObject({ application_id: "ALOCAL", team_id: "TLOCAL" })
+			expect(binding).toMatchObject({
+				application_id: "ALOCAL",
+				team_id: "TLOCAL",
+				registration: { status: "manual" },
+			})
+			expect(JSON.stringify(binding)).toContain("as the Request URL: http")
 			expect(binding).toHaveProperty(
 				"receiver_url",
 				expect.stringMatching(/^https?:\/\/[^/]+\/v1\/incoming\/inc_/u),

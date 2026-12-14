@@ -291,6 +291,7 @@ it(
 				identity_id: String(bot),
 				receiver_url: `https://inbound-registration.example.com${binding.path}`,
 				registration: { status: "registered" },
+				setup: { steps: [], values: {} },
 			})
 			expect(hooks).toHaveLength(1)
 			const [hook] = hooks

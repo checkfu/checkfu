@@ -4324,6 +4324,15 @@ export const InboundChannel = Schema.Struct({
 		description:
 			"Whether Checkfu pointed the vendor at receiver_url (registered, or failed with a detail) or the developer does (manual).",
 	}),
+	setup: Schema.optionalKey(
+		Schema.Struct({
+			steps: Schema.Array(Schema.String),
+			values: Schema.Record(Schema.String, Schema.String),
+		}),
+	).annotate({
+		description:
+			"What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left.",
+	}),
 })
 /** Decoded API resource type for a bound inbound conversation channel. */
 export type InboundChannel = typeof InboundChannel.Type

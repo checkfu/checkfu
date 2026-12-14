@@ -6963,6 +6963,14 @@ export type JsonInboundChannel = {
 	readonly path: string
 	readonly receiver_url?: string
 	readonly resource_state?: "pending" | "registered" | "uncertain"
+	readonly registration?: {
+		readonly status: "registered" | "manual" | "failed"
+		readonly detail?: string
+	}
+	readonly setup?: {
+		readonly steps: ReadonlyArray<string>
+		readonly values: { readonly [key: string]: string }
+	}
 }
 export type JsonListInboundChannelsResponse = {
 	readonly data: ReadonlyArray<JsonInboundChannel>
@@ -10351,6 +10359,14 @@ export interface PromiseOperationTypes {
 			readonly path: string
 			readonly receiver_url?: string
 			readonly resource_state?: "pending" | "registered" | "uncertain"
+			readonly registration?: {
+				readonly status: "registered" | "manual" | "failed"
+				readonly detail?: string
+			}
+			readonly setup?: {
+				readonly steps: ReadonlyArray<string>
+				readonly values: { readonly [key: string]: string }
+			}
 		}
 	}
 	"inboundChannels.list": {

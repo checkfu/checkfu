@@ -4432,7 +4432,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "e293f5cb5a843ccd9849ebfcb5c6108cab91f13cd360473943e7ab66192d30e2"
+						"schemaHash": "a638a7c20d86b623bf7e17fd1b3ce08e416873e518c324d2db12ab9711f70f79"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4492,16 +4492,18 @@
 							"path",
 							"receiver_url",
 							"recipient",
+							"registration",
 							"resource_state",
 							"sender_vaults",
 							"senders",
 							"settings",
+							"setup",
 							"space",
 							"team_id",
 							"type"
 						],
 						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "e8aa3f4ee172cead94517171398a8ca1509ac78baddef02eceb3807bfd073ac7"
+						"schemaHash": "034bcdeff12b240a249bb5262a6853772777b6646caf4ef298652a406d2a3dd7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11099,16 +11101,18 @@
 							"path",
 							"receiver_url",
 							"recipient",
+							"registration",
 							"resource_state",
 							"sender_vaults",
 							"senders",
 							"settings",
+							"setup",
 							"space",
 							"team_id",
 							"type"
 						],
 						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "e8aa3f4ee172cead94517171398a8ca1509ac78baddef02eceb3807bfd073ac7"
+						"schemaHash": "034bcdeff12b240a249bb5262a6853772777b6646caf4ef298652a406d2a3dd7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11183,16 +11187,18 @@
 							"path",
 							"receiver_url",
 							"recipient",
+							"registration",
 							"resource_state",
 							"sender_vaults",
 							"senders",
 							"settings",
+							"setup",
 							"space",
 							"team_id",
 							"type"
 						],
 						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "e8aa3f4ee172cead94517171398a8ca1509ac78baddef02eceb3807bfd073ac7"
+						"schemaHash": "034bcdeff12b240a249bb5262a6853772777b6646caf4ef298652a406d2a3dd7"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

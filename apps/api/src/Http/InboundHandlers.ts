@@ -1,6 +1,6 @@
 import { interactionVerificationHeaders } from "@checkfu/integrations/channels"
 import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
-import { allWebhookHeaders, webhookPollEvent } from "@checkfu/integrations/webhooks"
+import { allWebhookHeaders, setupSteps, webhookPollEvent } from "@checkfu/integrations/webhooks"
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { InboundChannelId } from "@checkfu/sdk/Api"
@@ -348,16 +348,26 @@ const receiverOrigin = (configured: string | undefined) =>
 			?.origin
 	})
 
-const presentChannel = (channel: InboundChannel, origin: string | undefined): InboundChannel => ({
-	...channel,
-	...(channel.receiver_url !== undefined || origin === undefined
-		? {}
-		: { receiver_url: new URL(channel.path, origin).href }),
+const presentChannel = (channel: InboundChannel, origin: string | undefined): InboundChannel => {
+	const receiverUrl =
+		channel.receiver_url ?? (origin === undefined ? undefined : new URL(channel.path, origin).href)
 	// A channel whose subscription the server keeps reports it in resource_state instead.
-	...(channel.registration !== undefined || channel.resource_state !== undefined
-		? {}
-		: { registration: { status: "manual" as const } }),
-})
+	const registration =
+		channel.registration ??
+		(channel.resource_state === undefined ? { status: "manual" as const } : undefined)
+	return {
+		...channel,
+		...(receiverUrl === undefined ? {} : { receiver_url: receiverUrl }),
+		...(registration === undefined ? {} : { registration }),
+		setup:
+			registration?.status === "manual" && receiverUrl !== undefined
+				? {
+						steps: setupSteps(channel.type, { url: receiverUrl }),
+						values: { receiver_url: receiverUrl },
+					}
+				: { steps: [], values: {} },
+	}
+}
 
 const identityResource = (channelId: string, identity: ChannelIdentity) => ({
 	type: "channel_identity" as const,
