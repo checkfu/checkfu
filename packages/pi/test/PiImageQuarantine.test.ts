@@ -67,7 +67,10 @@ const harness = (steps: ReadonlyArray<Step>) => {
 		}
 		return { message: await source.result(), types }
 	}
-	const blocks = (index: number) => sent[index]?.messages.flatMap((message) => message.content)
+	const blocks = (index: number) =>
+		sent[index]?.messages.flatMap((message): Array<unknown> =>
+			typeof message.content === "string" ? [message.content] : [...message.content],
+		)
 	return { ask, sent, blocks }
 }
 

@@ -20,7 +20,7 @@ export const REJECTED_IMAGE_TEXT =
 /** The most images remembered as refused; the oldest is forgotten first. */
 export const MAX_QUARANTINED_IMAGES = 256
 
-const REFUSED_STATUSES: ReadonlyArray<number> = [400, 413, 415, 422]
+const REFUSED_STATUSES: ReadonlySet<number> = new Set([400, 413, 415, 422])
 
 /** True for a request the provider refused because of an image in it, before it produced anything. */
 export const isImageRejection = (message: AssistantMessage): boolean => {
@@ -31,7 +31,7 @@ export const isImageRejection = (message: AssistantMessage): boolean => {
 	const text = message.errorMessage?.toLowerCase() ?? ""
 	return (
 		status !== undefined &&
-		REFUSED_STATUSES.includes(status) &&
+		REFUSED_STATUSES.has(status) &&
 		(text.includes("image") || text.includes("media_type") || text.includes("media type"))
 	)
 }
