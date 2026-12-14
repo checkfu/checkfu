@@ -1,10 +1,9 @@
 import {
 	CATALOG_PROVIDERS,
-	catalogInferenceRoutes,
+	chatCompletionsRoute,
 	deriveStoredProvider,
-	WIRE_REQUEST_PATHS,
 } from "@checkfu/pi/catalog-providers"
-import type { CatalogInferenceRoute } from "@checkfu/pi/catalog-providers"
+import type { CatalogInferenceRoute, CatalogProvider } from "@checkfu/pi/catalog-providers"
 import { readBoundedBodyResult } from "@checkfu/sdk/BoundedBody"
 import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
 import { encodeResourceMetadata, mergeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
@@ -43,6 +42,43 @@ import { StoredModelList, StoredProviderDefinition } from "./ProviderCredentialR
 interface ProviderDispatch {
 	readonly response: Response
 	readonly outcome_unconfirmed?: true
+}
+
+/** A listed model's price in USD per million tokens. */
+export interface ListedTokenPrice {
+	readonly input: number
+	readonly output: number
+}
+
+const decodeChatRequest = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+
+/**
+ * The request a workflow model step sends to its credential's provider. A model named the way
+ * the workspace lists it, `provider/model`, is sent under the provider's own name for it. A
+ * router is told to bill the reply's cost and to send the request to one provider only.
+ */
+const workflowModelRequest = (provider: string, body: string) => {
+	const chat = Option.getOrUndefined(decodeChatRequest(body))
+	const named = chat?.["model"]
+	if (chat === undefined || typeof named !== "string") {
+		return undefined
+	}
+	const prefix = `${provider}/`
+	if (provider === "openrouter") {
+		return {
+			model: named,
+			body: JSON.stringify({
+				...chat,
+				usage: { include: true },
+				provider: {
+					allow_fallbacks: false,
+					...(chat["response_format"] === undefined ? {} : { require_parameters: true }),
+				},
+			}),
+		}
+	}
+	const model = named.startsWith(prefix) ? named.slice(prefix.length) : named
+	return { model, body: JSON.stringify({ ...chat, model }) }
 }
 
 const inferenceHeaders = [
@@ -310,6 +346,21 @@ export const makeProviderCredentials = (
 			decodeDefinition(first("SELECT definition FROM provider_credentials WHERE id = ?", id)),
 		)?.definition
 
+	// A key saved with an address goes to that address only, whatever the catalog says later.
+	const savedProvider = (
+		id: ProviderCredentialId,
+		provider: string,
+	): CatalogProvider | undefined => {
+		const stored = Option.getOrUndefined(
+			decodeDefinition(first("SELECT definition FROM provider_credentials WHERE id = ?", id)),
+		)
+		return stored === undefined
+			? undefined
+			: stored.definition === null
+				? CATALOG_PROVIDERS.get(provider)
+				: deriveStoredProvider(provider, stored.definition)
+	}
+
 	const checkReplacementKey = async (
 		id: ProviderCredentialId,
 		secret: string,
@@ -560,42 +611,49 @@ export const makeProviderCredentials = (
 			provider: ProviderCredentialProvider,
 			request: Request,
 		): Promise<Response> => {
-			// A key saved with an address goes to that address only, whatever the catalog says later.
-			const stored = Option.getOrUndefined(
-				decodeDefinition(first("SELECT definition FROM provider_credentials WHERE id = ?", id)),
-			)
-			const routes =
-				stored === undefined
-					? []
-					: stored.definition === null
-						? catalogInferenceRoutes(provider)
-						: (deriveStoredProvider(provider, stored.definition)?.routes ?? [])
-			const route = routes.find(({ url }) => url === request.url)
+			const route = savedProvider(id, provider)?.routes.find(({ url }) => url === request.url)
 			return request.method === "POST" && route !== undefined
 				? forwardWithCredential(id, provider, request, route)
 				: Promise.resolve(
 						new Response("This address cannot use a provider credential.", { status: 403 }),
 					)
 		},
-		dispatchWorkflowModel: (
+		/** Sends a workflow model step's request to the provider its credential was saved for. */
+		dispatchWorkflowModel: async (
 			workspaceId: WorkspaceId,
 			id: ProviderCredentialId,
 			body: string,
-		): Promise<ProviderDispatch> => {
-			const openRouterChat = catalogInferenceRoutes("openrouter").find(({ url }) =>
-				url.endsWith(WIRE_REQUEST_PATHS["openai-completions"][0]),
-			)
-			if (openRouterChat === undefined || get(id, workspaceId)?.provider !== "openrouter") {
-				return Promise.resolve({ response: new Response(null, { status: 403 }) })
+		): Promise<ProviderDispatch & { readonly listed_price?: ListedTokenPrice }> => {
+			const provider = get(id, workspaceId)?.provider
+			const saved = provider === undefined ? undefined : savedProvider(id, provider)
+			const route = chatCompletionsRoute(saved)
+			const sent = provider === undefined ? undefined : workflowModelRequest(provider, body)
+			if (
+				provider === undefined ||
+				saved === undefined ||
+				route === undefined ||
+				sent === undefined
+			) {
+				return { response: new Response(null, { status: 403 }) }
 			}
-			const request = new Request(openRouterChat.url, {
+			const request = new Request(route.url, {
 				method: "POST",
 				redirect: "manual",
 				headers: { "content-type": "application/json" },
-				body,
+				body: sent.body,
 				signal: AbortSignal.timeout(90_000),
 			})
-			return dispatchWithCredential(id, "openrouter", request, openRouterChat)
+			const dispatched = await dispatchWithCredential(id, provider, request, route)
+			// A router states each reply's cost. Any other reply is priced from its model's listed price.
+			if (!dispatched.response.ok || provider === "openrouter") {
+				return dispatched
+			}
+			const { findListedModel, loadModelTables } = await import("@checkfu/pi/provider-runtime")
+			await loadModelTables([provider])
+			const listed = findListedModel(saved.spec, sent.model)?.cost
+			return listed === undefined
+				? dispatched
+				: { ...dispatched, listed_price: { input: listed.input, output: listed.output } }
 		},
 		dispatchJudgment: (id: ProviderCredentialId, body: string): Promise<Response> => {
 			const provider = get(id)?.provider

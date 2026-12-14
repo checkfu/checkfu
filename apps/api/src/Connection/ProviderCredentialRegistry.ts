@@ -1,3 +1,4 @@
+import { CATALOG_PROVIDERS, chatCompletionsRoute } from "@checkfu/pi/catalog-providers"
 import type { Judgment } from "@checkfu/domain/Automation"
 import {
 	CredentialDisplayName,
@@ -97,6 +98,18 @@ export type ProviderCredentialAdminCalls = {
 		...args: Calls[Method]["args"]["Type"]
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
 }
+
+/**
+ * Whether a workflow model step can run on a credential. The step sends one Chat Completions
+ * request, so its provider must serve that format at the address the key is sent to.
+ */
+export const runsWorkflowModel = ({
+	provider,
+	format,
+}: Pick<ProviderCredential, "provider" | "format">): boolean =>
+	format === null
+		? chatCompletionsRoute(CATALOG_PROVIDERS.get(provider)) !== undefined
+		: format === "openai-completions"
 
 export type StoredJudgmentScope = Pick<
 	Parameters<typeof Judgment.Service.askMany>[0],

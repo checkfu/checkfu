@@ -439,11 +439,8 @@ const makeConnection = connectionInit.pipe(
 				Effect.sync(() => providers().remove(id, workspaceId)),
 			dispatchWorkflowModel: (workspaceId: WorkspaceId, id: ProviderCredentialId, body: string) =>
 				Effect.promise(async () => {
-					const { response, outcome_unconfirmed } = await providers().dispatchWorkflowModel(
-						workspaceId,
-						id,
-						body,
-					)
+					const { response, outcome_unconfirmed, listed_price } =
+						await providers().dispatchWorkflowModel(workspaceId, id, body)
 					if (!response.ok) {
 						await response.body?.cancel().catch(() => undefined)
 						return {
@@ -458,7 +455,11 @@ const makeConnection = connectionInit.pipe(
 						maximumBytes: MAX_UPSTREAM_DISPATCH_BODY_BYTES,
 					})
 					return read.ok
-						? { status: 200, text: read.body }
+						? {
+								status: 200,
+								text: read.body,
+								...(listed_price === undefined ? {} : { listed_price }),
+							}
 						: {
 								status: 502,
 								text: "",

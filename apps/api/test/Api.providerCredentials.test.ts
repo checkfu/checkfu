@@ -417,6 +417,35 @@ describe("Provider credentials", () => {
 							model: { id: "acme/any-model-the-vendor-names", provider_credential_id: customId },
 						},
 					})
+					// A coordinator on another provider delegates to the agent on the saved provider.
+					const subagents = {
+						max_concurrent: 1,
+						agents: [{ agent_id: (agent.body as { readonly id: string }).id }],
+					}
+					const coordinator = yield* call("POST", "/v1/agents", {
+						name: "Coordinator",
+						model: { id: "gpt-4o-mini" },
+						subagents,
+					})
+					expect(coordinator).toMatchObject({ status: 201, body: { subagents } })
+					// One provider's models share one credential within a turn.
+					const second = yield* call("POST", path, {
+						provider: "acme",
+						display_name: "Second",
+						key: ROTATED,
+						definition,
+					})
+					expect(second.status).toBe(201)
+					const conflict = yield* call("POST", "/v1/agents", {
+						name: "Coordinator on another key",
+						model: {
+							id: "acme/any-model-the-vendor-names",
+							provider_credential_id: (second.body as CredentialBody).id,
+						},
+						subagents,
+					})
+					expect(conflict.status).toBe(400)
+					expect(JSON.stringify(conflict.body)).toContain("Use one credential per provider.")
 					expect(
 						(yield* call("POST", "/v1/agents", {
 							name: "No such provider",

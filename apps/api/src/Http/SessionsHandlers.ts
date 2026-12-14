@@ -45,6 +45,7 @@ import {
 	conversationName,
 	subagentCredentialConflict,
 } from "@checkfu/pi/session-protocol"
+import type { SubagentAgent } from "@checkfu/pi/session-protocol"
 import { subagentAgentOf } from "../Harness/Subagents.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -1337,7 +1338,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			selectedHarness: string,
 			modelId: string,
 			source: ImageInputSource,
-		) => requireHarnessImageInput(selectedHarness, modelId, source, customProviders)
+			workspaceId: WorkspaceId,
+		) => requireHarnessImageInput(selectedHarness, modelId, source, customProviders, workspaceId)
 
 		const requireSessionImageInput = (
 			id: SessionId,
@@ -1355,7 +1357,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					session.runtime?.model.id ??
 					decodeSessionOverrides(session.overrides)?.model?.id ??
 					pinned.model.id
-				return yield* requireImageInput(session.runtime?.harness ?? pinned.harness, modelId, source)
+				return yield* requireImageInput(
+					session.runtime?.harness ?? pinned.harness,
+					modelId,
+					source,
+					session.workspace_id,
+				)
 			})
 
 		const checkQueuedImages = Effect.fn("Sessions.checkQueuedImages")(function* (
@@ -1440,10 +1447,16 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						(entry) => resolvePinnedAgent(entry.agent_id, entry.version ?? 0, workspaceId),
 						{ concurrency: 8 },
 					)
-					const roster = listed.flatMap((version) => {
-						const subagent = subagentAgentOf(version, customProviders)
-						return subagent === null ? [] : [subagent]
-					})
+					const roster: Array<SubagentAgent> = []
+					for (const version of listed) {
+						const subagent = subagentAgentOf(
+							version,
+							yield* providersForModel(version.model.id, customProviders, workspaceId),
+						)
+						if (subagent !== null) {
+							roster.push(subagent)
+						}
+					}
 					const subagentConflict = subagentCredentialConflict(
 						{
 							provider: resolved.provider,
@@ -1927,6 +1940,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							pinnedReady.harness,
 							overrideModel?.id ?? pinnedReady.model.id,
 							"user_message",
+							workspaceId,
 						)
 						yield* checkImageBytes(
 							"initial_events",

@@ -77,6 +77,7 @@ export const makeInboundChannelImages = Effect.gen(function* () {
 			modelId,
 			"user_message",
 			customProviders,
+			session.workspace_id,
 			canReadImages,
 		)
 		return outcome.supported

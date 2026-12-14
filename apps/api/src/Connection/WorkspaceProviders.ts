@@ -1,4 +1,5 @@
-import { BEARER_KEY_ROUTE, deriveStoredProvider } from "@checkfu/pi/catalog-providers"
+import { storedProviderSpec } from "@checkfu/pi/catalog-providers"
+import type { StoredProviderAddress } from "@checkfu/pi/provider-runtime"
 import { allProviders, resolveCatalogModel } from "@checkfu/pi/providers"
 import type { ProviderSpec } from "@checkfu/pi/providers"
 import type { ProviderCredential, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -8,11 +9,10 @@ import {
 	listWorkspaceProviderCredentials,
 } from "./ProviderCredentialRegistry.ts"
 
-// The credential store sends the key its own way, so the placement here is never used.
-const storedProviderSpec = ({ provider, base_url, format }: ProviderCredential) =>
+const savedProviderSpec = ({ provider, base_url, format }: ProviderCredential) =>
 	base_url === null || format === null
 		? undefined
-		: deriveStoredProvider(provider, { base_url, format, ...BEARER_KEY_ROUTE })?.spec
+		: storedProviderSpec(provider, { base_url, format })
 
 /**
  * The providers a model ID resolves against. A model no deployment provider serves also
@@ -31,10 +31,25 @@ export const providersForModel = (
 		const known = new Set(allProviders(customProviders).map(({ id }) => id))
 		const stored = new Map<string, ProviderSpec>()
 		for (const credential of yield* listWorkspaceProviderCredentials(registry, workspaceId)) {
-			const spec = known.has(credential.provider) ? undefined : storedProviderSpec(credential)
+			const spec = known.has(credential.provider) ? undefined : savedProviderSpec(credential)
 			if (spec !== undefined && !stored.has(spec.id)) {
 				stored.set(spec.id, spec)
 			}
 		}
 		return stored.size === 0 ? customProviders : [...customProviders, ...stored.values()]
 	})
+
+/** The address this workspace saved for a provider, among the providers `providersForModel` returned. */
+export const savedAddressOf = (
+	provider: string,
+	providers: ReadonlyArray<ProviderSpec>,
+	customProviders: ReadonlyArray<ProviderSpec>,
+): StoredProviderAddress | undefined => {
+	const spec =
+		providers === customProviders
+			? undefined
+			: providers.slice(customProviders.length).find(({ id }) => id === provider)
+	return spec?.baseUrl === undefined
+		? undefined
+		: { base_url: spec.baseUrl, format: spec.defaultFormat }
+}

@@ -1,5 +1,6 @@
 import { providers } from "@checkfu/integrations/providers"
 import type { ProviderDefinition } from "@checkfu/integrations/providers"
+import type { StoredProviderAddress } from "./Credentials.ts"
 import { isWireFormat } from "./Types.ts"
 import type { ProviderAuthSpec, ProviderSpec, WireFormat } from "./Types.ts"
 
@@ -172,6 +173,25 @@ export const deriveStoredProvider = (
 		environment: `${id.toUpperCase().replaceAll("-", "_")}_API_KEY`,
 		key_prefix: null,
 	})
+
+/**
+ * The provider an address saved with a credential defines. The credential store sends the key
+ * its own way, so the key placement of this provider is never used.
+ */
+export const storedProviderSpec = (
+	id: string,
+	address: StoredProviderAddress,
+): ProviderSpec | undefined => deriveStoredProvider(id, { ...address, ...BEARER_KEY_ROUTE })?.spec
+
+const CHAT_COMPLETIONS_PATH = WIRE_REQUEST_PATHS["openai-completions"][0]
+
+/** The address a provider serves Chat Completions at, if it serves that format. */
+export const chatCompletionsRoute = (
+	provider: CatalogProvider | undefined,
+): CatalogInferenceRoute | undefined =>
+	provider?.spec.formats.includes("openai-completions") === true
+		? provider.routes.find(({ url }) => url.endsWith(CHAT_COMPLETIONS_PATH))
+		: undefined
 
 export const catalogInferenceRoutes = (provider: string): ReadonlyArray<CatalogInferenceRoute> =>
 	CATALOG_PROVIDERS.get(provider)?.routes ?? []

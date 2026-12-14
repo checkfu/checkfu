@@ -1,6 +1,6 @@
 import type { HarnessSession } from "../Harness/Session.ts"
 import type { HarnessWorkspace } from "../Workspace/Host.ts"
-import { BEARER_KEY_ROUTE, deriveStoredProvider } from "../Providers/CatalogProviders.ts"
+import { storedProviderSpec } from "../Providers/CatalogProviders.ts"
 import type { ProviderCredentials, StoredProviderAddress } from "../Providers/Credentials.ts"
 import { loadModelTables } from "../Providers/ModelTables.ts"
 import { ownProperty } from "../Providers/Types.ts"
@@ -558,15 +558,14 @@ export const makePiSession = (
 		}
 		const storedProviders = () =>
 			Object.entries(storedAddresses()).flatMap(([id, address]) => {
-				const derived = deriveStoredProvider(id, { ...address, ...BEARER_KEY_ROUTE })
-				return derived === undefined ? [] : [derived.spec]
+				const spec = storedProviderSpec(id, address)
+				return spec === undefined ? [] : [spec]
 			})
 		const sessionModels = () =>
 			(catalog ??= sessionProviders.createModels({
 				currentOperationId,
 				storedProviders: storedProviders(),
 			}))
-		// The credential store sends the key its own way, so the placement here is never used.
 		const keepStoredProvider = (provider: string, address: StoredProviderAddress) => {
 			const saved = storedAddresses()
 			const current = ownProperty(saved, provider)

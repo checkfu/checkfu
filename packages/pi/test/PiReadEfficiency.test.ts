@@ -712,6 +712,82 @@ describe("PiSession KV read efficiency and cache consistency", () => {
 		}
 	})
 
+	it("keeps the address saved with a listed subagent's credential before the turn's first request", async () => {
+		const fakeDo = createFakeDurableObjectState("sess_subagent_address")
+		const models = makeScriptedPiModels(async (model) =>
+			makeAssistantReply(model, null, "delegation ready", 12, 4),
+		)
+		const acme: StoredProviderAddress = {
+			base_url: "https://llm.acme.example/v1",
+			format: "openai-completions",
+		}
+		const found: Array<readonly [string, string]> = []
+		const storedProviderCounts: Array<number> = []
+		const session = await Effect.runPromise(
+			makePiSession({
+				state: fakeDo.state,
+				providers: createSessionProviders(models, (count) => {
+					storedProviderCounts.push(count)
+				}),
+				workspace: () => ({
+					declarations: async () => [],
+					enter: async () => true,
+					call: async () => ({ content: [], isError: false }),
+					saveToolResultFiles: async () => true,
+					writeScriptOutput: async () => undefined,
+				}),
+				codeMode: () => ({ execute: async () => undefined }),
+				usage: { begin: async () => undefined, settle: async () => undefined },
+				modelCredentials: {
+					find: async (id, provider) => {
+						found.push([id, provider])
+						return provider === "acme" ? { stored: acme } : {}
+					},
+					fetch: () => fetch,
+				},
+			}),
+		)
+		const agent = (name: string, provider: string, modelCredentialId: string) => ({
+			name,
+			system: null,
+			provider,
+			modelId: "small-one",
+			modelCredentialId,
+		})
+		try {
+			const turn = await Effect.runPromise(
+				session.runTurn({
+					operationId: "turn:1",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					modelCredentialId: "pcred_1",
+					system: null,
+					text: "Plan the work.",
+					tools: "[]",
+					subagents: {
+						maxConcurrent: 2,
+						agents: [
+							agent("reader", "acme", "pcred_2"),
+							agent("writer", "acme", "pcred_2"),
+							agent("checker", "openai", "pcred_1"),
+						],
+					},
+				}),
+			)
+			expect(turn.ok).toBe(true)
+			expect(found).toEqual([
+				["pcred_1", "openai"],
+				["pcred_2", "acme"],
+			])
+			expect(fakeDo.kvStore.get("stored-providers")).toEqual({ acme })
+			expect(storedProviderCounts.at(-1)).toBe(1)
+		} finally {
+			fakeDo.close()
+		}
+	})
+
 	it("invalidates every in-memory KV cache on eraseConversation() and matches cold reopen semantics", async () => {
 		const fakeDo = createFakeDurableObjectState("sess_kv_erase", [
 			[

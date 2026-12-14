@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect"
 import * as Base64 from "effect/encoding/Base64"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
+import { providersForModel, savedAddressOf } from "../Connection/WorkspaceProviders.ts"
 import type { makeStoreFile } from "../Files/StoreFile.ts"
 import type { TenantClientService } from "../Tenant/TenantClient.ts"
 import { idempotentId, reject, reusedKey } from "./HttpHelpers.ts"
@@ -202,17 +203,23 @@ export const checkImageInputSupport = Effect.fn("MessageImages.checkSupport")(fu
 	modelId: string,
 	source: ImageInputSource,
 	customProviders: ReadonlyArray<ProviderSpec>,
-	canReadImages?: (provider: string, model: string) => Effect.Effect<boolean | null>,
+	workspaceId: WorkspaceId,
+	canReadImages?: typeof ModelImageSupport.Service,
 ): Effect.fn.Return<ImageInputSupport> {
 	if (!harnessAcceptsImages(harness, source) || !isAgentHarness(harness)) {
 		return { supported: false, reason: "harness" }
 	}
-	const resolved = resolveModelSpecifier(modelId, { customProviders })
+	const providers = yield* providersForModel(modelId, customProviders, workspaceId)
+	const resolved = resolveModelSpecifier(modelId, { customProviders: providers })
 	if (resolved === null) {
 		return { supported: false, reason: "model" }
 	}
 	const checkModel = canReadImages ?? (yield* ModelImageSupport)
-	const supported = yield* checkModel(resolved.provider, resolved.modelId)
+	const supported = yield* checkModel(
+		resolved.provider,
+		resolved.modelId,
+		savedAddressOf(resolved.provider, providers, customProviders),
+	)
 	if (supported === null) {
 		return { supported: null }
 	}
@@ -224,7 +231,8 @@ export const requireImageInput = (
 	modelId: string,
 	source: ImageInputSource,
 	customProviders: ReadonlyArray<ProviderSpec>,
-	canReadImages?: (provider: string, model: string) => Effect.Effect<boolean | null>,
+	workspaceId: WorkspaceId,
+	canReadImages?: typeof ModelImageSupport.Service,
 ) =>
 	Effect.gen(function* () {
 		const outcome = yield* checkImageInputSupport(
@@ -232,6 +240,7 @@ export const requireImageInput = (
 			modelId,
 			source,
 			customProviders,
+			workspaceId,
 			canReadImages,
 		)
 		if (outcome.supported === true) {

@@ -246,12 +246,14 @@ describe("AutomationDO and AutomationRunDO", () => {
 		const complete = (
 			reply: { readonly content: string; readonly finish: string },
 			usage: Schema.JsonObject,
+			listed_price?: { readonly input: number; readonly output: number },
 		) =>
 			Effect.runPromiseExit(
 				makeAutomationModelService({
 					dispatch: () =>
 						Effect.succeed({
 							status: 200,
+							...(listed_price === undefined ? {} : { listed_price }),
 							text: JSON.stringify({
 								choices: [{ finish_reason: reply.finish, message: { content: reply.content } }],
 								usage,
@@ -289,6 +291,23 @@ describe("AutomationDO and AutomationRunDO", () => {
 		)
 		expect(await complete(answered, { prompt_tokens: 10, completion_tokens: 4 })).toEqual(
 			Exit.succeed({ output: "All green", input_tokens: 10, output_tokens: 4 }),
+		)
+		// A reply that states no cost is priced from the model's listed price per million tokens.
+		const listed = { input: 0.15, output: 0.5 }
+		expect(await complete(answered, { prompt_tokens: 10, completion_tokens: 4 }, listed)).toEqual(
+			Exit.succeed({ output: "All green", input_tokens: 10, output_tokens: 4, cost_micro_usd: 4 }),
+		)
+		expect(
+			await complete(
+				answered,
+				{ prompt_tokens: 10, completion_tokens: 4, cost: 1.23e-5, is_byok: false },
+				listed,
+			),
+		).toEqual(
+			Exit.succeed({ output: "All green", input_tokens: 10, output_tokens: 4, cost_micro_usd: 13 }),
+		)
+		expect(await complete(answered, { completion_tokens: 4 }, listed)).toEqual(
+			Exit.succeed({ output: "All green", output_tokens: 4 }),
 		)
 		const cut = await complete(
 			{ content: "All", finish: "length" },

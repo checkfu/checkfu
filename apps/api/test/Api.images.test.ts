@@ -6,17 +6,24 @@ import type {
 	TranscriptContext,
 } from "@earendil-works/pi-ai"
 import { MAX_IMAGE_INPUT_BYTES as HARNESS_MAX_IMAGE_INPUT_BYTES } from "@checkfu/pi/session-protocol"
-import { MAX_IMAGE_INPUT_BYTES } from "@checkfu/sdk/Schemas"
+import {
+	DEFAULT_WORKSPACE_ID,
+	MAX_IMAGE_INPUT_BYTES,
+	ProviderCredentialId,
+} from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
+import { BEARER_KEY_ROUTE } from "@checkfu/pi/catalog-providers"
+import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredentialRegistry.ts"
 import { statusOf } from "../src/Http/Api.ts"
 import { checkImageInputSupport, requireImageInput } from "../src/Http/MessageImages.ts"
 import { ModelImageSupport } from "../src/Http/ModelImageSupport.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { makeProviderCredentialTestStore } from "./helpers/ProviderCredentialTestStore.ts"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
@@ -466,12 +473,26 @@ describe("image input", () => {
 		// Supported Pi model checks ModelImageSupport and succeeds.
 		expect(
 			await Effect.runPromise(
-				checkImageInputSupport("pi", "openai/gpt-4o-mini", "user_message", [], visionOnly),
+				checkImageInputSupport(
+					"pi",
+					"openai/gpt-4o-mini",
+					"user_message",
+					[],
+					DEFAULT_WORKSPACE_ID,
+					visionOnly,
+				),
 			),
 		).toEqual({ supported: true })
 		expect(
 			await Effect.runPromise(
-				checkImageInputSupport("pi", "openai/gpt-4o-mini", "custom_tool_result", [], visionOnly),
+				checkImageInputSupport(
+					"pi",
+					"openai/gpt-4o-mini",
+					"custom_tool_result",
+					[],
+					DEFAULT_WORKSPACE_ID,
+					visionOnly,
+				),
 			),
 		).toEqual({ supported: true })
 		expect(queried).toEqual([
@@ -482,13 +503,27 @@ describe("image input", () => {
 		// Non-vision Pi model is rejected with the exact model error.
 		expect(
 			await Effect.runPromise(
-				checkImageInputSupport("pi", "openai/gpt-text-only", "user_message", [], visionOnly),
+				checkImageInputSupport(
+					"pi",
+					"openai/gpt-text-only",
+					"user_message",
+					[],
+					DEFAULT_WORKSPACE_ID,
+					visionOnly,
+				),
 			),
 		).toEqual({ supported: false, reason: "model" })
 		const runRejected = <A, E>(effect: Effect.Effect<A, E>) =>
 			Effect.runPromise(Effect.flip(effect).pipe(Effect.annotateLogs({ request_id: "req_test" })))
 		const nonVisionErr = await runRejected(
-			requireImageInput("pi", "openai/gpt-text-only", "user_message", [], visionOnly),
+			requireImageInput(
+				"pi",
+				"openai/gpt-text-only",
+				"user_message",
+				[],
+				DEFAULT_WORKSPACE_ID,
+				visionOnly,
+			),
 		)
 		expect(statusOf(nonVisionErr)).toBe(400)
 		expect(nonVisionErr.error.message).toBe(
@@ -497,14 +532,28 @@ describe("image input", () => {
 
 		// Unsupported harness produces the exact user_message and tool_result errors.
 		const unsupportedUserErr = await runRejected(
-			requireImageInput("unsupported", "gpt-4o-mini", "user_message", [], visionOnly),
+			requireImageInput(
+				"unsupported",
+				"gpt-4o-mini",
+				"user_message",
+				[],
+				DEFAULT_WORKSPACE_ID,
+				visionOnly,
+			),
 		)
 		expect(statusOf(unsupportedUserErr)).toBe(400)
 		expect(unsupportedUserErr.error.message).toBe(
 			"The unsupported harness does not accept images in user messages. Send text or choose a harness that supports image input there.",
 		)
 		const unsupportedToolErr = await runRejected(
-			requireImageInput("unsupported", "gpt-4o-mini", "custom_tool_result", [], visionOnly),
+			requireImageInput(
+				"unsupported",
+				"gpt-4o-mini",
+				"custom_tool_result",
+				[],
+				DEFAULT_WORKSPACE_ID,
+				visionOnly,
+			),
 		)
 		expect(statusOf(unsupportedToolErr)).toBe(400)
 		expect(unsupportedToolErr.error.message).toBe(
@@ -513,7 +562,7 @@ describe("image input", () => {
 
 		// Unavailable ModelImageSupport returns null / 503.
 		const unavailableErr = await runRejected(
-			requireImageInput("pi", "openai/gpt-4o-mini", "user_message", []).pipe(
+			requireImageInput("pi", "openai/gpt-4o-mini", "user_message", [], DEFAULT_WORKSPACE_ID).pipe(
 				Effect.provideService(ModelImageSupport, () => Effect.succeed(null)),
 			),
 		)
@@ -521,5 +570,39 @@ describe("image input", () => {
 		expect(unavailableErr.error.message).toBe(
 			"Image capability could not be checked. Retry the request.",
 		)
+	})
+
+	it("checks a model of a provider the workspace saved at that provider's saved address", async () => {
+		const credentials = makeProviderCredentialTestStore()
+		const base_url = "https://llm.acme.example/v1"
+		const asked: Array<unknown> = []
+		const check = (model: string) =>
+			checkImageInputSupport("pi", model, "user_message", [], DEFAULT_WORKSPACE_ID, (...args) => {
+				asked.push(args)
+				return Effect.succeed(true)
+			}).pipe(Effect.provideService(ProviderCredentialRegistry, credentials.registry))
+		try {
+			expect(await Effect.runPromise(check("acme/vision-one"))).toEqual({
+				supported: false,
+				reason: "model",
+			})
+			await credentials.store.createChecked(
+				ProviderCredentialId.make(`pcrd_${"1".repeat(32)}`),
+				"acme",
+				"Acme",
+				{},
+				"acme-fixture-key-0001",
+				null,
+				{ source: "custom", base_url, format: "openai-completions", ...BEARER_KEY_ROUTE },
+			)
+			expect(await Effect.runPromise(check("acme/vision-one"))).toEqual({ supported: true })
+			expect(await Effect.runPromise(check("openai/gpt-4o-mini"))).toEqual({ supported: true })
+			expect(asked).toEqual([
+				["acme", "vision-one", { base_url, format: "openai-completions" }],
+				["openai", "gpt-4o-mini", undefined],
+			])
+		} finally {
+			credentials.close()
+		}
 	})
 })
