@@ -15285,20 +15285,20 @@
 																										"audience": {
 																											"type": "string",
 																											"pattern": "^[!-~]{1,512}$",
-																											"description": "The audience the access token is requested for, for a token address that asks for one."
+																											"description": "The audience the access token is requested for."
 																										},
 																										"client_auth": {
 																											"type": "string",
 																											"enum": ["basic", "body"],
-																											"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																											"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																										}
 																									},
 																									"required": ["type", "token_url"],
 																									"additionalProperties": false,
-																									"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																									"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -16925,20 +16925,20 @@
 																									"audience": {
 																										"type": "string",
 																										"pattern": "^[!-~]{1,512}$",
-																										"description": "The audience the access token is requested for, for a token address that asks for one."
+																										"description": "The audience the access token is requested for."
 																									},
 																									"client_auth": {
 																										"type": "string",
 																										"enum": ["basic", "body"],
-																										"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																										"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																									}
 																								},
 																								"required": ["type", "token_url"],
 																								"additionalProperties": false,
-																								"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																								"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																							}
 																						],
-																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																					}
 																				},
 																				"required": ["type", "scope", "send"],
@@ -18196,20 +18196,20 @@
 																													"audience": {
 																														"type": "string",
 																														"pattern": "^[!-~]{1,512}$",
-																														"description": "The audience the access token is requested for, for a token address that asks for one."
+																														"description": "The audience the access token is requested for."
 																													},
 																													"client_auth": {
 																														"type": "string",
 																														"enum": ["basic", "body"],
-																														"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																														"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																													}
 																												},
 																												"required": ["type", "token_url"],
 																												"additionalProperties": false,
-																												"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																												"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																											}
 																										],
-																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																									}
 																								},
 																								"required": ["type", "scope", "send"],
@@ -19709,20 +19709,20 @@
 																										"audience": {
 																											"type": "string",
 																											"pattern": "^[!-~]{1,512}$",
-																											"description": "The audience the access token is requested for, for a token address that asks for one."
+																											"description": "The audience the access token is requested for."
 																										},
 																										"client_auth": {
 																											"type": "string",
 																											"enum": ["basic", "body"],
-																											"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																											"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																										}
 																									},
 																									"required": ["type", "token_url"],
 																									"additionalProperties": false,
-																									"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																									"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -21179,20 +21179,20 @@
 																										"audience": {
 																											"type": "string",
 																											"pattern": "^[!-~]{1,512}$",
-																											"description": "The audience the access token is requested for, for a token address that asks for one."
+																											"description": "The audience the access token is requested for."
 																										},
 																										"client_auth": {
 																											"type": "string",
 																											"enum": ["basic", "body"],
-																											"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																											"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																										}
 																									},
 																									"required": ["type", "token_url"],
 																									"additionalProperties": false,
-																									"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																									"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -22839,20 +22839,20 @@
 																									"audience": {
 																										"type": "string",
 																										"pattern": "^[!-~]{1,512}$",
-																										"description": "The audience the access token is requested for, for a token address that asks for one."
+																										"description": "The audience the access token is requested for."
 																									},
 																									"client_auth": {
 																										"type": "string",
 																										"enum": ["basic", "body"],
-																										"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																										"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																									}
 																								},
 																								"required": ["type", "token_url"],
 																								"additionalProperties": false,
-																								"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																								"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																							}
 																						],
-																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																						"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																					}
 																				},
 																				"required": ["type", "scope", "send"],
@@ -24080,20 +24080,20 @@
 																													"audience": {
 																														"type": "string",
 																														"pattern": "^[!-~]{1,512}$",
-																														"description": "The audience the access token is requested for, for a token address that asks for one."
+																														"description": "The audience the access token is requested for."
 																													},
 																													"client_auth": {
 																														"type": "string",
 																														"enum": ["basic", "body"],
-																														"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																														"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																													}
 																												},
 																												"required": ["type", "token_url"],
 																												"additionalProperties": false,
-																												"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																												"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																											}
 																										],
-																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																										"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																									}
 																								},
 																								"required": ["type", "scope", "send"],
@@ -25595,20 +25595,20 @@
 																										"audience": {
 																											"type": "string",
 																											"pattern": "^[!-~]{1,512}$",
-																											"description": "The audience the access token is requested for, for a token address that asks for one."
+																											"description": "The audience the access token is requested for."
 																										},
 																										"client_auth": {
 																											"type": "string",
 																											"enum": ["basic", "body"],
-																											"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																											"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																										}
 																									},
 																									"required": ["type", "token_url"],
 																									"additionalProperties": false,
-																									"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																									"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																								}
 																							],
-																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																							"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																						}
 																					},
 																					"required": ["type", "scope", "send"],
@@ -55704,20 +55704,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -56835,20 +56835,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -58746,20 +58746,20 @@
 																															"audience": {
 																																"type": "string",
 																																"pattern": "^[!-~]{1,512}$",
-																																"description": "The audience the access token is requested for, for a token address that asks for one."
+																																"description": "The audience the access token is requested for."
 																															},
 																															"client_auth": {
 																																"type": "string",
 																																"enum": ["basic", "body"],
-																																"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																																"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																															}
 																														},
 																														"required": ["type", "token_url"],
 																														"additionalProperties": false,
-																														"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																														"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																													}
 																												],
-																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																											}
 																										},
 																										"required": ["type", "scope", "send"],
@@ -60509,20 +60509,20 @@
 																															"audience": {
 																																"type": "string",
 																																"pattern": "^[!-~]{1,512}$",
-																																"description": "The audience the access token is requested for, for a token address that asks for one."
+																																"description": "The audience the access token is requested for."
 																															},
 																															"client_auth": {
 																																"type": "string",
 																																"enum": ["basic", "body"],
-																																"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																																"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																															}
 																														},
 																														"required": ["type", "token_url"],
 																														"additionalProperties": false,
-																														"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																														"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																													}
 																												],
-																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																											}
 																										},
 																										"required": ["type", "scope", "send"],
@@ -61647,20 +61647,20 @@
 																															"audience": {
 																																"type": "string",
 																																"pattern": "^[!-~]{1,512}$",
-																																"description": "The audience the access token is requested for, for a token address that asks for one."
+																																"description": "The audience the access token is requested for."
 																															},
 																															"client_auth": {
 																																"type": "string",
 																																"enum": ["basic", "body"],
-																																"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																																"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																															}
 																														},
 																														"required": ["type", "token_url"],
 																														"additionalProperties": false,
-																														"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																														"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																													}
 																												],
-																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																												"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																											}
 																										},
 																										"required": ["type", "scope", "send"],
@@ -63434,20 +63434,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -64565,20 +64565,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -66306,20 +66306,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -67437,20 +67437,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -69324,20 +69324,20 @@
 																											"audience": {
 																												"type": "string",
 																												"pattern": "^[!-~]{1,512}$",
-																												"description": "The audience the access token is requested for, for a token address that asks for one."
+																												"description": "The audience the access token is requested for."
 																											},
 																											"client_auth": {
 																												"type": "string",
 																												"enum": ["basic", "body"],
-																												"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																												"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																											}
 																										},
 																										"required": ["type", "token_url"],
 																										"additionalProperties": false,
-																										"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																										"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																									}
 																								],
-																								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																							}
 																						},
 																						"required": ["type", "scope", "send"],
@@ -70950,20 +70950,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -72081,20 +72081,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -76519,20 +76519,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -77650,20 +77650,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -79521,20 +79521,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -80652,20 +80652,20 @@
 																												"audience": {
 																													"type": "string",
 																													"pattern": "^[!-~]{1,512}$",
-																													"description": "The audience the access token is requested for, for a token address that asks for one."
+																													"description": "The audience the access token is requested for."
 																												},
 																												"client_auth": {
 																													"type": "string",
 																													"enum": ["basic", "body"],
-																													"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																													"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																												}
 																											},
 																											"required": ["type", "token_url"],
 																											"additionalProperties": false,
-																											"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																											"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 																										}
 																									],
-																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+																									"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 																								}
 																							},
 																							"required": ["type", "scope", "send"],
@@ -129732,20 +129732,20 @@
 																	"audience": {
 																		"type": "string",
 																		"pattern": "^[!-~]{1,512}$",
-																		"description": "The audience the access token is requested for, for a token address that asks for one."
+																		"description": "The audience the access token is requested for."
 																	},
 																	"client_auth": {
 																		"type": "string",
 																		"enum": ["basic", "body"],
-																		"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																		"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																	}
 																},
 																"required": ["type", "token_url"],
 																"additionalProperties": false,
-																"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 															}
 														],
-														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"token": {
 														"type": "string",
@@ -130051,20 +130051,20 @@
 																	"audience": {
 																		"type": "string",
 																		"pattern": "^[!-~]{1,512}$",
-																		"description": "The audience the access token is requested for, for a token address that asks for one."
+																		"description": "The audience the access token is requested for."
 																	},
 																	"client_auth": {
 																		"type": "string",
 																		"enum": ["basic", "body"],
-																		"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																		"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																	}
 																},
 																"required": ["type", "token_url"],
 																"additionalProperties": false,
-																"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 															}
 														],
-														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"token": {
 														"type": "string",
@@ -130249,20 +130249,20 @@
 																	"audience": {
 																		"type": "string",
 																		"pattern": "^[!-~]{1,512}$",
-																		"description": "The audience the access token is requested for, for a token address that asks for one."
+																		"description": "The audience the access token is requested for."
 																	},
 																	"client_auth": {
 																		"type": "string",
 																		"enum": ["basic", "body"],
-																		"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+																		"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 																	}
 																},
 																"required": ["type", "token_url"],
 																"additionalProperties": false,
-																"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+																"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 															}
 														],
-														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+														"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 													},
 													"access_token": {
 														"type": "string",
@@ -150129,20 +150129,20 @@
 											"audience": {
 												"type": "string",
 												"pattern": "^[!-~]{1,512}$",
-												"description": "The audience the access token is requested for, for a token address that asks for one."
+												"description": "The audience the access token is requested for."
 											},
 											"client_auth": {
 												"type": "string",
 												"enum": ["basic", "body"],
-												"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+												"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 											}
 										},
 										"required": ["type", "token_url"],
 										"additionalProperties": false,
-										"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+										"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 									}
 								],
-								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 							}
 						},
 						"required": ["type", "scope", "send"],
@@ -150379,20 +150379,20 @@
 											"audience": {
 												"type": "string",
 												"pattern": "^[!-~]{1,512}$",
-												"description": "The audience the access token is requested for, for a token address that asks for one."
+												"description": "The audience the access token is requested for."
 											},
 											"client_auth": {
 												"type": "string",
 												"enum": ["basic", "body"],
-												"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+												"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 											}
 										},
 										"required": ["type", "token_url"],
 										"additionalProperties": false,
-										"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+										"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 									}
 								],
-								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 							}
 						},
 						"required": ["type", "name", "allowed_hosts", "send"],
@@ -150635,20 +150635,20 @@
 											"audience": {
 												"type": "string",
 												"pattern": "^[!-~]{1,512}$",
-												"description": "The audience the access token is requested for, for a token address that asks for one."
+												"description": "The audience the access token is requested for."
 											},
 											"client_auth": {
 												"type": "string",
 												"enum": ["basic", "body"],
-												"description": "How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body)."
+												"description": "How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body)."
 											}
 										},
 										"required": ["type", "token_url"],
 										"additionalProperties": false,
-										"description": "The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there."
+										"description": "The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there."
 									}
 								],
-								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+								"description": "How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 							},
 							"expires_at": {
 								"anyOf": [

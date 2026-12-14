@@ -91,16 +91,20 @@ export const QuerySend = Schema.Struct({
 
 const MAX_TOKEN_SCOPES = 32
 
+const TOKEN_URL_PROBLEM =
+	"The token URL must be an https:// URL on a public host with no user name, password, query, fragment or encoded slash."
+
 const tokenUrlProblem = (input: string): string | undefined => {
 	const url = parsedUrl(input, false)
-	return url === undefined ||
-		url.search !== "" ||
-		url.hash !== "" ||
-		ENCODED_SEPARATOR.test(input) ||
-		isLocalOrPrivateHost(url.hostname)
-		? "The token URL must be an https:// URL on a public host with no user name, password, query, fragment or encoded slash."
+	return url === undefined || url.search !== "" || url.hash !== "" || ENCODED_SEPARATOR.test(input)
+		? TOKEN_URL_PROBLEM
 		: undefined
 }
+
+// The schema checks the shape; the host is looked up only where a rule is about to be stored.
+const tokenHostProblem = (input: string): string | undefined =>
+	tokenUrlProblem(input) ??
+	(isLocalOrPrivateHost(new URL(input).hostname) ? TOKEN_URL_PROBLEM : undefined)
 
 const TokenUrl = Schema.String.check(
 	Schema.isMaxLength(MAX_CREDENTIAL_TARGET_LENGTH),
@@ -136,7 +140,7 @@ export const JwtBearerSend = Schema.Struct({
 export const ClientCredentialsSend = Schema.Struct({
 	type: Schema.Literal("client_credentials"),
 	token_url: TokenUrl.annotate({
-		description: `The public HTTPS token address that exchanges the client ID and secret for an access token (RFC 6749 client credentials grant). Each request to the scope is sent with \`Authorization: Bearer\` and an access token earned here, ${KEPT_TOKEN}.`,
+		description: `The public HTTPS token address that exchanges the client ID and secret for an access token, ${KEPT_TOKEN}.`,
 	}),
 	scopes: Schema.optionalKey(
 		TokenScopes.annotate({
@@ -147,23 +151,22 @@ export const ClientCredentialsSend = Schema.Struct({
 		Schema.String.check(
 			Schema.isPattern(/^[!-~]{1,512}$/u, { expected: "visible ASCII without spaces" }),
 		).annotate({
-			description:
-				"The audience the access token is requested for, for a token address that asks for one.",
+			description: "The audience the access token is requested for.",
 		}),
 	),
 	client_auth: Schema.optionalKey(
 		Schema.Literals(["basic", "body"]).annotate({
 			description:
-				"How the client ID and secret reach the token address: as HTTP Basic auth (basic, the default) or as the client_id and client_secret form fields (body).",
+				"How the client reaches the token address: HTTP Basic auth (basic, the default) or form fields (body).",
 		}),
 	),
 }).annotate({
 	description:
-		"The token is the OAuth client ID and client secret joined by a colon (client_id:client_secret); the client ID holds no colon. It is sent only to token_url, and each request to the scope carries the access token it earned there.",
+		"The token is client_id:client_secret. It is sent only to token_url, and each request to the scope carries the access token it earned there.",
 })
 
 const SEND_DESCRIPTION =
-	"How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key that signs token requests or earns the access token each request carries (jwt_bearer), or an OAuth client ID and secret that earn the access token each request carries (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
+	"How the token is attached to each request: a header, HTTP Basic auth, a path prefix, a query parameter, a service account key (jwt_bearer), or an OAuth client ID and secret (client_credentials). In a header, Basic auth or path prefix rule {token} appears exactly once. The remaining rule is stored and returned as written."
 
 export const CredentialSend = Schema.Union([
 	HeaderSend,
@@ -183,10 +186,10 @@ export const sendProblem = (send: CredentialSend): string | undefined => {
 			? send.scopes === undefined
 				? undefined
 				: "A jwt_bearer rule may name scopes only with a token_url."
-			: tokenUrlProblem(send.token_url)
+			: tokenHostProblem(send.token_url)
 	}
 	if (send.type === "client_credentials") {
-		return tokenUrlProblem(send.token_url)
+		return tokenHostProblem(send.token_url)
 	}
 	if (send.type === "path_prefix") {
 		return PATH_PREFIX.test(send.prefix)
@@ -369,7 +372,7 @@ export const clientCredentials = (token: string): ClientCredentials | null => {
 export const tokenProblem = (send: CredentialSend, token: string): string | undefined => {
 	if (send.type === "client_credentials") {
 		return clientCredentials(token) === null
-			? "A client_credentials credential's token is the client ID and client secret joined by a colon: client_id:client_secret."
+			? "The token must be client_id:client_secret."
 			: undefined
 	}
 	if (send.type === "jwt_bearer") {
