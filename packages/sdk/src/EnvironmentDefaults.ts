@@ -13,6 +13,7 @@ export const materializeEnvironmentConfig = (
 	...(config?.packages === undefined ? {} : { packages: config.packages }),
 	...(config?.setup === undefined ? {} : { setup: config.setup }),
 	...(config?.browser === undefined ? {} : { browser: config.browser }),
+	...(config?.machine === undefined ? {} : { machine: config.machine }),
 })
 
 export const environmentMetadata = (metadata: ResourceMetadata | undefined): ResourceMetadata =>

@@ -850,12 +850,46 @@ export const EnvironmentBrowser = Schema.Struct({
 })
 export type EnvironmentBrowser = typeof EnvironmentBrowser.Type
 
+export const EnvironmentInstanceType = Schema.Literals([
+	"standard-1",
+	"standard-2",
+	"standard-3",
+	"standard-4",
+]).annotate({
+	description:
+		"Size of the session's machine: standard-1 is 1/2 vCPU, 4 GiB of memory and 8 GB of disk; standard-2 is 1 vCPU, 6 GiB and 12 GB; standard-3 is 2 vCPU, 8 GiB and 16 GB; standard-4 is 4 vCPU, 12 GiB and 20 GB.",
+})
+export type EnvironmentInstanceType = typeof EnvironmentInstanceType.Type
+
+export const MIN_MACHINE_IDLE_TIMEOUT_SECONDS = 60
+export const MAX_MACHINE_IDLE_TIMEOUT_SECONDS = 3600
+
+export const EnvironmentMachine = Schema.Struct({
+	instance_type: Schema.optionalKey(EnvironmentInstanceType),
+	idle_timeout_seconds: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isBetween({
+				minimum: MIN_MACHINE_IDLE_TIMEOUT_SECONDS,
+				maximum: MAX_MACHINE_IDLE_TIMEOUT_SECONDS,
+			}),
+		).annotate({
+			description:
+				"How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting.",
+		}),
+	),
+}).annotate({
+	description:
+		"The session's machine, for a cloud environment. Defaults to standard-1. A change applies when a session's machine next starts.",
+})
+export type EnvironmentMachine = typeof EnvironmentMachine.Type
+
 export const EnvironmentConfigInput = Schema.Struct({
 	type: EnvironmentType,
 	networking: Schema.optionalKey(EnvironmentNetworking),
 	packages: Schema.optionalKey(EnvironmentPackages),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	browser: Schema.optionalKey(EnvironmentBrowser),
+	machine: Schema.optionalKey(EnvironmentMachine),
 })
 export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
 
@@ -865,6 +899,7 @@ export const EnvironmentConfig = Schema.Struct({
 	packages: Schema.optionalKey(EnvironmentPackages),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	browser: Schema.optionalKey(EnvironmentBrowser),
+	machine: Schema.optionalKey(EnvironmentMachine),
 })
 export type EnvironmentConfig = typeof EnvironmentConfig.Type
 

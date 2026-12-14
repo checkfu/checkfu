@@ -140,6 +140,24 @@
 					"required": ["type"],
 					"additionalProperties": false,
 					"description": "Gives the environment's sessions a web browser. cloud runs it on Checkfu. A session's agent also needs a browser_toolset to use it."
+				},
+				"machine": {
+					"type": "object",
+					"properties": {
+						"instance_type": {
+							"type": "string",
+							"enum": ["standard-1", "standard-2", "standard-3", "standard-4"],
+							"description": "Size of the session's machine: standard-1 is 1/2 vCPU, 4 GiB of memory and 8 GB of disk; standard-2 is 1 vCPU, 6 GiB and 12 GB; standard-3 is 2 vCPU, 8 GiB and 16 GB; standard-4 is 4 vCPU, 12 GiB and 20 GB."
+						},
+						"idle_timeout_seconds": {
+							"type": "integer",
+							"minimum": 60,
+							"maximum": 3600,
+							"description": "How long the machine stays up after its last command before its workspace is saved and it sleeps. Defaults to the deployment's setting."
+						}
+					},
+					"additionalProperties": false,
+					"description": "The session's machine, for a cloud environment. Defaults to standard-1. A change applies when a session's machine next starts."
 				}
 			},
 			"required": ["type"],

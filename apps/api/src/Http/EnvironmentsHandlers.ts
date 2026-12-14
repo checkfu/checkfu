@@ -38,12 +38,17 @@ const SELF_HOSTED_NETWORKING =
 const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString(EnvironmentConfig))
 const utf8 = new TextEncoder()
 
+const SELF_HOSTED_MACHINE =
+	"A self_hosted environment's runner chooses its machines: machine applies only to a cloud environment."
+
 const refuseUnsupportedConfig = (config: EnvironmentConfig) => {
 	const problem =
 		config.type === "self_hosted" && config.networking.type !== "unrestricted"
 			? SELF_HOSTED_NETWORKING
-			: (browserNetworkingProblem(config.browser, config.networking) ??
-				setupNetworkingProblem(config))
+			: config.type === "self_hosted" && config.machine !== undefined
+				? SELF_HOSTED_MACHINE
+				: (browserNetworkingProblem(config.browser, config.networking) ??
+					setupNetworkingProblem(config))
 	return problem === undefined ? Effect.void : reject(400, problem)
 }
 
@@ -304,6 +309,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 								...(input.packages === undefined ? {} : { packages: input.packages }),
 								...(input.setup === undefined ? {} : { setup: input.setup }),
 								...(input.browser === undefined ? {} : { browser: input.browser }),
+								...(input.machine === undefined ? {} : { machine: input.machine }),
 							}
 						}
 						if (patch !== undefined) {

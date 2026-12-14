@@ -439,6 +439,84 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
+	it("sizes a cloud environment's machine and refuses a machine on a self_hosted one", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const post = (path: string, body: Schema.JsonObject) =>
+						Effect.flatMap(
+							sendRequest(fetch, { method: "POST", path, headers: AUTH_HEADERS, body }),
+							(response) =>
+								Effect.promise(async () => ({
+									status: response.status,
+									body: (await response.json()) as {
+										id: string
+										config: unknown
+										error: { message: string }
+									},
+								})),
+						)
+					const machine = { instance_type: "standard-3", idle_timeout_seconds: 900 }
+					const created = yield* post("/v1/environments", {
+						name: "Large",
+						config: { type: "cloud", machine },
+					})
+					expect(created.status).toBe(201)
+					expect(created.body.config).toEqual({
+						type: "cloud",
+						networking: { type: "unrestricted" },
+						machine,
+					})
+					const path = `/v1/environments/${created.body.id}`
+					const setup = { script: "true" }
+					const kept = yield* post(path, { config: { type: "cloud", setup } })
+					expect(kept.status).toBe(200)
+					expect(kept.body.config).toEqual({
+						type: "cloud",
+						networking: { type: "unrestricted" },
+						setup,
+						machine,
+					})
+					const smaller = { instance_type: "standard-1" }
+					const resized = yield* post(path, { config: { type: "cloud", machine: smaller } })
+					expect(resized.status).toBe(200)
+					expect(resized.body.config).toMatchObject({ setup, machine: smaller })
+					for (const invalid of [
+						{ instance_type: "standard-5" },
+						{ idle_timeout_seconds: 59 },
+						{ idle_timeout_seconds: 3601 },
+						{ idle_timeout_seconds: 90.5 },
+					]) {
+						const refused = yield* post(path, { config: { type: "cloud", machine: invalid } })
+						expect(refused.status, JSON.stringify(invalid)).toBe(400)
+					}
+					const selfHosted = yield* post("/v1/environments", {
+						name: "Runner",
+						config: { type: "self_hosted", machine: { instance_type: "standard-2" } },
+					})
+					expect(selfHosted.status).toBe(400)
+					expect(selfHosted.body.error.message).toContain("machine applies only to a cloud")
+					const runner = yield* post("/v1/environments", {
+						name: "Runner",
+						config: { type: "self_hosted" },
+					})
+					expect(runner.status).toBe(201)
+					const sized = yield* post(`/v1/environments/${runner.body.id}`, {
+						config: { type: "self_hosted", machine: { idle_timeout_seconds: 120 } },
+					})
+					expect(sized.status).toBe(400)
+					expect(sized.body.error.message).toContain("machine applies only to a cloud")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("uses one environment config for workspace setup, preparation and MCP until the next turn", async () => {
 		const preparing = Deferred.makeUnsafe<void>()
 		const release = Deferred.makeUnsafe<void>()

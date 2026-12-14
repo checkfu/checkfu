@@ -4,6 +4,7 @@ import type { ExecOptions, ExecResult } from "alchemy/Sandbox"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import type { EnvironmentInstanceType, EnvironmentMachine } from "@checkfu/sdk/Schemas"
 
 export class SandboxError extends Schema.TaggedError<
 	SandboxError,
@@ -56,6 +57,22 @@ export const machineIdle = Config.withDefault(
 	Duration.minutes(10),
 )
 
+export interface MachineSize {
+	readonly instanceType: EnvironmentInstanceType
+	readonly idleMs: number
+}
+
+export const machineSizeOf = (
+	machine: EnvironmentMachine | undefined,
+	idle: Duration.Duration,
+): MachineSize => ({
+	instanceType: machine?.instance_type ?? "standard-1",
+	idleMs:
+		machine?.idle_timeout_seconds === undefined
+			? Duration.toMillis(idle)
+			: machine.idle_timeout_seconds * 1000,
+})
+
 export interface Sandbox {
 	readonly incarnation: string
 	readonly exec: (
@@ -73,7 +90,7 @@ export interface Sandbox {
 export class Sandboxes extends Context.Service<
 	Sandboxes,
 	{
-		readonly open: (key: string) => Effect.Effect<Sandbox, SandboxError>
+		readonly open: (key: string, size?: MachineSize) => Effect.Effect<Sandbox, SandboxError>
 		readonly remove: (key: string) => Effect.Effect<void, SandboxError>
 	}
 >()("@checkfu/api/Sandboxes") {}

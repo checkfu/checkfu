@@ -21,10 +21,11 @@ import {
 	Sandboxes,
 	TIMED_OUT,
 	machineIdle,
+	machineSizeOf,
 	sandboxCommand,
 } from "./Sandboxes.ts"
 import { WRITE_FILE } from "./WriteFile.ts"
-import type { Sandbox, SandboxExecOptions } from "./Sandboxes.ts"
+import type { MachineSize, Sandbox, SandboxExecOptions } from "./Sandboxes.ts"
 
 export const sandboxMachineProps = Effect.gen(function* () {
 	const managed = yield* Config.Boolean("CHECKFU_MANAGED_DEPLOYMENT").pipe(
@@ -48,6 +49,7 @@ const MACHINE = "machine"
 const STARTS = "starts"
 interface Started {
 	readonly incarnation: string
+	readonly idleMs: number
 }
 
 export const TRUST_EGRESS_SCRIPT = [
@@ -189,6 +191,15 @@ export const makeBoundedDestroy = <E, R>(target: BoundedDestroyTarget<E, R>) => 
 const EVERY_PERMIT = Number.MAX_SAFE_INTEGER
 const SAVE_HEADROOM_MS = 20 * 60 * 1000
 
+export const machineStartOptions = (size: MachineSize) => ({
+	entrypoint: ["sh", "-c", MACHINE_ENTRYPOINT_SCRIPT],
+	enableInternet: false,
+	instance: size.instanceType,
+})
+
+export const machineInactivityMs = (size: Pick<MachineSize, "idleMs">): number =>
+	size.idleMs + SAVE_HEADROOM_MS
+
 interface MachineCommand {
 	readonly cwd?: string
 	readonly env?: Readonly<Record<string, string>>
@@ -257,42 +268,42 @@ export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 				}
 				const commands = yield* Semaphore.make(EVERY_PERMIT)
 				const alone = Semaphore.withPermits(commands, EVERY_PERMIT)
-				const keepAlive = machine.setInactivityTimeout(Duration.toMillis(idle) + SAVE_HEADROOM_MS)
+				const started = (): Started | undefined => storage.kv.get<Started>(MACHINE)
+				const keepAlive = (idleMs: number) =>
+					machine.setInactivityTimeout(machineInactivityMs({ idleMs }))
 				if (yield* Effect.orElseSucceed(machine.running, () => false)) {
-					yield* Effect.ignore(keepAlive)
+					yield* Effect.ignore(
+						keepAlive(started()?.idleMs ?? machineSizeOf(undefined, idle).idleMs),
+					)
 				}
 
-				const start = Effect.gen(function* () {
-					const entrypoint = state.exports.default
-					if (entrypoint === undefined) {
-						return yield* Effect.die(new Error("The Worker hosting a sandbox has no entrypoint."))
-					}
-					// A fresh token each boot: the egress admits storage requests that carry it.
-					const token = Hex.encode(crypto.getRandomValues(new Uint8Array(32)))
-					yield* machine.start({
-						entrypoint: ["sh", "-c", MACHINE_ENTRYPOINT_SCRIPT],
-						enableInternet: false,
-						instance: "standard-1",
-					})
-					const egress = yield* entrypoint({ props: { sandbox, token } })
-					yield* machine.interceptAllOutboundHttp(egress)
-					yield* machine.interceptOutboundHttps("*", egress)
-					for (const [argv, stdin] of [
-						[TRUST_EGRESS, undefined],
-						[["sh", "-c", MACHINE_TOKEN_SCRIPT], new TextEncoder().encode(token)],
-					] as const) {
-						const set = yield* run(machine, argv, stdin === undefined ? {} : { stdin })
-						if (set.exitCode !== 0) {
-							return yield* Effect.die(
-								new Error(
-									`The machine could not be set up: ${new TextDecoder().decode(set.stderr)}`,
-								),
-							)
+				const start = (size: MachineSize) =>
+					Effect.gen(function* () {
+						const entrypoint = state.exports.default
+						if (entrypoint === undefined) {
+							return yield* Effect.die(new Error("The Worker hosting a sandbox has no entrypoint."))
 						}
-					}
-				})
+						// A fresh token each boot: the egress admits storage requests that carry it.
+						const token = Hex.encode(crypto.getRandomValues(new Uint8Array(32)))
+						yield* machine.start(machineStartOptions(size))
+						const egress = yield* entrypoint({ props: { sandbox, token } })
+						yield* machine.interceptAllOutboundHttp(egress)
+						yield* machine.interceptOutboundHttps("*", egress)
+						for (const [argv, stdin] of [
+							[TRUST_EGRESS, undefined],
+							[["sh", "-c", MACHINE_TOKEN_SCRIPT], new TextEncoder().encode(token)],
+						] as const) {
+							const set = yield* run(machine, argv, stdin === undefined ? {} : { stdin })
+							if (set.exitCode !== 0) {
+								return yield* Effect.die(
+									new Error(
+										`The machine could not be set up: ${new TextDecoder().decode(set.stderr)}`,
+									),
+								)
+							}
+						}
+					})
 
-				const started = (): Started | undefined => storage.kv.get<Started>(MACHINE)
 				const destroyer = makeBoundedDestroy({
 					running: machine.running,
 					destroy: Effect.suspend(() => machine.destroy()),
@@ -321,13 +332,17 @@ export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 
 				return {
 					alarm,
-					open: () =>
+					open: (requested?: MachineSize) =>
 						Effect.gen(function* () {
+							const size = requested ?? machineSizeOf(undefined, idle)
 							const running = yield* machine.running
 							const now = started()
 							if (running && now !== undefined) {
 								storage.kv.delete(ORPHAN_DESTROY)
-								yield* keepAlive
+								yield* keepAlive(size.idleMs)
+								if (now.idleMs !== size.idleMs) {
+									storage.kv.put(MACHINE, { ...now, idleMs: size.idleMs } satisfies Started)
+								}
 								return now.incarnation
 							}
 							storage.kv.delete(MACHINE)
@@ -343,14 +358,14 @@ export class SessionSandbox extends Cloudflare.DurableObject<SessionSandbox>()(
 									)
 								}
 							}
-							yield* Effect.onError(Effect.andThen(start, keepAlive), () =>
+							yield* Effect.onError(Effect.andThen(start(size), keepAlive(size.idleMs)), () =>
 								Effect.ignore(destroyer.destroy()),
 							)
 							storage.kv.delete(ORPHAN_DESTROY)
 							const starts = (storage.kv.get<number>(STARTS) ?? 0) + 1
 							const incarnation = String(starts)
 							storage.kv.put(STARTS, starts)
-							storage.kv.put(MACHINE, { incarnation } satisfies Started)
+							storage.kv.put(MACHINE, { incarnation, idleMs: size.idleMs } satisfies Started)
 							return incarnation
 						}).pipe(alone, Effect.orDie),
 					exec: (incarnation: string, argv: ReadonlyArray<string>, command?: MachineCommand) =>
@@ -450,8 +465,8 @@ export const SandboxesCloudflare = Layer.effect(
 		}
 
 		return {
-			open: (key) =>
-				Effect.map(asked(objectOf(key).open()), (incarnation) => sandboxOf(key, incarnation)),
+			open: (key, size) =>
+				Effect.map(asked(objectOf(key).open(size)), (incarnation) => sandboxOf(key, incarnation)),
 			remove: (key) => asked(objectOf(key).remove()),
 		}
 	}),
