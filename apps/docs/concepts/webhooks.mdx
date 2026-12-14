@@ -180,6 +180,7 @@ A wildcard subscription also receives new event types as they are added. Use the
 - **Vault credential:** `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`, `vault_credential.reconnect_required` (an OAuth sign-in ended and someone must reconnect it from the dashboard)
 - **Memory store:** `memory_store.created`, `memory_store.archived`, `memory_store.deleted`
 - **File:** `file.created`, `file.deleted`
+- **Budget:** `budget.threshold_reached` (spend reached the budget's soft limit) and `budget.exceeded` (spend reached its hard limit). Each is sent once per budget window and limit, for both `alert` and `block` budgets. A raised limit is reported again when spend reaches it.
 - **Webhook:** `webhook.test` (sent only by the test endpoint)
 
 `automation_run.succeeded` is sent when a graph finishes or when an automation opens a terminal agent session. Read the run to see its status and path. On a terminal agent session, a `session.status_idled` notification signals either a pause for input or the end of a turn. Read its `session.status_idle` events to check `turn` and `stop_reason`. See [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls) for how to resume a paused turn.
