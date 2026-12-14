@@ -279,6 +279,7 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 							{
 								...(query.limit === undefined ? {} : { limit: query.limit }),
 								...(query.page === undefined ? {} : { page: query.page }),
+								...(query.group_by === undefined ? {} : { group_by: query.group_by }),
 							},
 						)
 						const data: ReadonlyArray<UsageEntry> = result.entries.map((row) => ({
@@ -299,6 +300,14 @@ export const UsageLive = HttpApiBuilder.group(CheckfuApi, "usage", (handlers) =>
 						return {
 							workspace_id: workspaceId,
 							totals: result.totals,
+							...(result.groups === undefined
+								? {}
+								: {
+										groups: result.groups.map((group) => ({
+											...group,
+											key: group.key === "" ? null : group.key,
+										})),
+									}),
 							data,
 							next_page: result.next_page,
 						}

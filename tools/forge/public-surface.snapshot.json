@@ -6330,6 +6330,12 @@
 					},
 					{
 						"in": "query",
+						"name": "group_by",
+						"required": false,
+						"schemaHash": "fbea054fc997a37d48af4dde9cae0f99c607a5ccca3b91dd234c02a82400c127"
+					},
+					{
+						"in": "query",
 						"name": "limit",
 						"required": false,
 						"schemaHash": "3986917f9f24defc9a71f36eba30c8f4b6372366c7d09893c89738ad6068099f"
@@ -6356,9 +6362,9 @@
 				"responses": {
 					"200": {
 						"contentTypes": ["application/json"],
-						"fields": ["data", "next_page", "totals", "workspace_id"],
+						"fields": ["data", "groups", "next_page", "totals", "workspace_id"],
 						"requiredFields": ["data", "next_page", "totals", "workspace_id"],
-						"schemaHash": "da60f4ffd87607304925651c590cabb3f81cb6eaf384cd61ec150af9b6e82020"
+						"schemaHash": "d31de7ad1a1b842c258a9ca42b43d75862f415c90bb4c99b2df2cf760a21ed9a"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17687,6 +17693,8 @@
 					"UpdateAgentBody",
 					"UpdateEnvironmentBody",
 					"UsageEntry",
+					"UsageGroup",
+					"UsageGroupBy",
 					"UsageSeriesGranularity",
 					"UsageSeriesPoint",
 					"UsageSeriesResponse",
@@ -18058,6 +18066,7 @@
 					"UnknownSessionEvent",
 					"UnknownWebhookEvent",
 					"UsageEntry",
+					"UsageGroupBy",
 					"UsageListParams",
 					"UsageSeriesGranularity",
 					"UsageSeriesParams",
@@ -18800,6 +18809,8 @@
 					"totalModelTokens",
 					"truncateText",
 					"UsageEntry",
+					"UsageGroup",
+					"UsageGroupBy",
 					"UsageSeriesGranularity",
 					"UsageSeriesPoint",
 					"UsageSeriesResponse",
@@ -19001,6 +19012,7 @@
 					"ToolRejection",
 					"ToolTitle",
 					"UsageEntry",
+					"UsageGroupBy",
 					"UsageSeriesGranularity",
 					"UsageSeriesPoint",
 					"UsageSeriesResponse",
@@ -24624,6 +24636,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "group-by",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				},
 				{
 					"name": "limit",

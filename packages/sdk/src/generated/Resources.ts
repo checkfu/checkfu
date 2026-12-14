@@ -9263,7 +9263,7 @@ export class EffectUsageResource {
 		this.#runtime = runtime
 	}
 
-	/** List model usage ledger entries and aggregate totals for the current workspace. */
+	/** List model usage ledger entries and aggregate totals for the current workspace. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"usage", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -9294,6 +9294,7 @@ export class EffectUsageResource {
 								: { automation_id: params["automation_id"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["group_by"] === undefined ? {} : { group_by: params["group_by"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),
@@ -9303,7 +9304,7 @@ export class EffectUsageResource {
 		)
 	}
 
-	/** Auto-paginate pages for List model usage ledger entries and aggregate totals for the current workspace. */
+	/** Auto-paginate pages for List model usage ledger entries and aggregate totals for the current workspace. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"usage", "list">>,
 		options?: RequestOptions<never>,
@@ -9318,7 +9319,7 @@ export class EffectUsageResource {
 		})
 	}
 
-	/** Auto-paginate items for List model usage ledger entries and aggregate totals for the current workspace. */
+	/** Auto-paginate items for List model usage ledger entries and aggregate totals for the current workspace. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"usage", "list">>,
 		options?: RequestOptions<never>,
@@ -9333,7 +9334,7 @@ export class EffectUsageResource {
 		})
 	}
 
-	/** Return hourly or daily aggregated token and spend buckets for the current workspace. */
+	/** Return hourly or daily aggregated token and spend buckets for the current workspace. Daily buckets cover 400 days; hourly buckets cover the last 35 days. */
 	series(
 		params: RelaxOptionalProps<EndpointQuery<"usage", "series">> | undefined,
 		options: WithResponseRequestOptions<never>,

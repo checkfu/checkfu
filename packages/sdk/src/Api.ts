@@ -258,6 +258,7 @@ import {
 	ListBudgetsResponse,
 	ListUsageResponse,
 	ListWorkspacesResponse,
+	UsageGroupBy,
 	UsageSeriesGranularity,
 	UsageSeriesResponse,
 	Workspace,
@@ -9013,6 +9014,11 @@ const Usage = HttpApiGroup.make("usage")
 				...usageRangeQuery,
 				limit: Schema.optionalKey(ListLimitFromString),
 				page: Schema.optionalKey(Schema.String),
+				group_by: Schema.optionalKey(
+					UsageGroupBy.annotate({
+						description: 'Also return totals per "agent", "model" or "session".',
+					}),
+				),
 			},
 			success: ListUsageResponse,
 			error: [...HandlerErrors, ERRORS[403]],
@@ -9020,7 +9026,7 @@ const Usage = HttpApiGroup.make("usage")
 			.annotate(OpenApi.Summary, "List workspace usage")
 			.annotate(
 				OpenApi.Description,
-				"List model usage ledger entries and aggregate totals for the current workspace.",
+				"List model usage ledger entries and aggregate totals for the current workspace. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "usage",
@@ -9045,7 +9051,7 @@ const Usage = HttpApiGroup.make("usage")
 			.annotate(OpenApi.Summary, "Get usage time series")
 			.annotate(
 				OpenApi.Description,
-				"Return hourly or daily aggregated token and spend buckets for the current workspace.",
+				"Return hourly or daily aggregated token and spend buckets for the current workspace. Daily buckets cover 400 days; hourly buckets cover the last 35 days.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "usage",

@@ -74,6 +74,7 @@ const LIVE_TENANT_TABLE_OWNERS = {
 	budget_spend_dedup: "budget_spend_dedup",
 	budget_alerts: "budget_alert",
 	usage_ledger: "usage_ledger",
+	usage_day_totals: "usage_day_totals",
 	audit_records: "audit_record",
 	audit_chain_head: "audit_chain_head",
 	erasure_jobs_v2: "erasure_job",

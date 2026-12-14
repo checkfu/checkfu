@@ -3387,9 +3387,23 @@ export const UsageTotals = Schema.Struct({
 })
 export type UsageTotals = typeof UsageTotals.Type
 
+export const UsageGroupBy = Schema.Literals(["agent", "model", "session"])
+export type UsageGroupBy = typeof UsageGroupBy.Type
+
+export const UsageGroup = Schema.Struct({
+	key: Schema.NullOr(Schema.String),
+	...UsageTotals.fields,
+})
+
 export const ListUsageResponse = Schema.Struct({
 	workspace_id: WorkspaceId,
 	totals: UsageTotals,
+	groups: Schema.optionalKey(
+		Schema.Array(UsageGroup).annotate({
+			description:
+				"Totals per group_by value, highest cost first, at most 100. Present only when group_by is set. A null key holds requests that have no such resource.",
+		}),
+	),
 	data: Schema.Array(UsageEntry),
 	next_page: Schema.NullOr(Schema.String),
 })

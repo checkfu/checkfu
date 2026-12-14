@@ -9571,6 +9571,14 @@ const usageListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "groupBy",
+			flagName: "group-by",
+			wireName: "group_by",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
 	],
 }
 
@@ -9599,11 +9607,15 @@ const usageListCommand = CommandMake(
 			FlagOptional,
 		),
 		page: FlagString("page").pipe(FlagWithDescription("Query parameter page"), FlagOptional),
+		groupBy: FlagLiterals("group-by", ["agent", "model", "session"]).pipe(
+			FlagWithDescription('Also return totals per "agent", "model" or "session".'),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(usageListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List model usage ledger entries and aggregate totals for the current workspace.",
+		"List model usage ledger entries and aggregate totals for the current workspace. Entries are kept for 35 days. Totals and groups cover 400 days at whole UTC day resolution: a range that starts or ends inside a day older than 35 days counts that whole day.",
 	),
 )
 
@@ -9692,7 +9704,7 @@ const usageSeriesCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(usageSeriesCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Return hourly or daily aggregated token and spend buckets for the current workspace.",
+		"Return hourly or daily aggregated token and spend buckets for the current workspace. Daily buckets cover 400 days; hourly buckets cover the last 35 days.",
 	),
 )
 

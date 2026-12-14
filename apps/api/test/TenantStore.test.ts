@@ -25,6 +25,8 @@ import {
 	TENANT_RETENTION_CONTINUATION_DELAY_MS,
 	TENANT_RETENTION_INTERVAL_MS,
 	TENANT_RETENTION_PRUNE_BATCH,
+	USAGE_DAILY_RETENTION_DAYS,
+	USAGE_LEDGER_RETENTION_DAYS,
 	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
 	WEBHOOK_SUBSCRIPTION_HISTORY_RETENTION_MS,
 	armTenantRetentionAlarm,
@@ -332,6 +334,165 @@ describe("TenantDO SQLite store", () => {
 					"day",
 				).totals.requests,
 			).toBe(1)
+		} finally {
+			close()
+		}
+	})
+
+	it("rolls usage up by day, groups it, and keeps totals after raw rows are pruned", () => {
+		const { sql, close } = makeTestDoSql()
+		const DAY = 86_400_000
+		const today = Date.UTC(2026, 11, 11)
+		let nowMs = today + 12 * 3_600_000
+		const row = (id: string, at: number, agent_id: string, model: string, session_id: string) => ({
+			id,
+			workspace_id: "ws_roll",
+			session_id,
+			agent_id,
+			model,
+			input_tokens: 10,
+			output_tokens: 5,
+			total_tokens: 15,
+			cost_micro_usd: model === "lab/large" ? 900 : 100,
+			occurred_at_ms: at,
+		})
+		try {
+			const store = makeTenantStore(sql, () => nowMs)
+			store.recordUsageSettlement(row("r1", today - DAY + 1000, "agnt_a", "lab/small", "sesn_1"))
+			store.recordUsageSettlement(row("r2", today - DAY + 2000, "agnt_a", "lab/large", "sesn_1"))
+			store.recordUsageSettlement(row("r3", today + 1000, "agnt_b", "lab/small", "sesn_2"))
+			store.recordUsageSettlement(
+				row("r4", today + 10 * 3_600_000, "agnt_b", "lab/small", "sesn_2"),
+			)
+			store.recordUsageSettlement(
+				row("r4", today + 10 * 3_600_000, "agnt_b", "lab/small", "sesn_2"),
+			)
+			expect([
+				...sql.exec("SELECT COUNT(*) AS n, SUM(requests) AS r FROM usage_day_totals"),
+			]).toEqual([{ n: 3, r: 4 }])
+
+			const all = store.listUsageLedgerRows({ workspace_id: "ws_roll" }, { group_by: "agent" })
+			expect(all.totals).toMatchObject({ requests: 4, cost_micro_usd: 1200, total_tokens: 60 })
+			expect(all.groups).toEqual([
+				{
+					key: "agnt_a",
+					requests: 2,
+					input_tokens: 20,
+					output_tokens: 10,
+					total_tokens: 30,
+					cost_micro_usd: 1000,
+				},
+				{
+					key: "agnt_b",
+					requests: 2,
+					input_tokens: 20,
+					output_tokens: 10,
+					total_tokens: 30,
+					cost_micro_usd: 200,
+				},
+			])
+			expect(
+				store
+					.listUsageLedgerRows({ workspace_id: "ws_roll" }, { group_by: "model" })
+					.groups?.map((group) => [group.key, group.requests]),
+			).toEqual([
+				["lab/large", 1],
+				["lab/small", 3],
+			])
+			expect(
+				store
+					.listUsageLedgerRows(
+						{ workspace_id: "ws_roll", agent_id: "agnt_b" },
+						{ group_by: "session" },
+					)
+					.groups?.map((group) => [group.key, group.requests]),
+			).toEqual([["sesn_2", 2]])
+
+			// A range that cuts through both days counts only the rows inside it.
+			const partial = store.listUsageLedgerRows({
+				workspace_id: "ws_roll",
+				from_ms: today - DAY + 1500,
+				to_ms: today + 3_600_000,
+			})
+			expect(partial.totals).toMatchObject({ requests: 2, cost_micro_usd: 1000 })
+			expect(partial.entries.map((entry) => entry.id)).toEqual(["r3", "r2"])
+			const withinOneDay = store.listUsageLedgerRows({
+				workspace_id: "ws_roll",
+				from_ms: today + 500,
+				to_ms: today + 2000,
+			})
+			expect(withinOneDay.totals.requests).toBe(1)
+			const wholeDays = store.aggregateUsageLedgerSeries(
+				{ workspace_id: "ws_roll", from_ms: today - DAY, to_ms: today + DAY - 1 },
+				"day",
+			)
+			expect(wholeDays.buckets.map((bucket) => [bucket.bucket_start_ms, bucket.requests])).toEqual([
+				[today - DAY, 2],
+				[today, 2],
+			])
+			expect(
+				store.aggregateUsageLedgerSeries({ workspace_id: "ws_roll" }, "hour").buckets,
+			).toHaveLength(3)
+
+			// Past the raw retention window the rows go and the daily totals stay.
+			nowMs = today + (USAGE_LEDGER_RETENTION_DAYS + 1) * DAY
+			const report = store.pruneExpiredRetentionData(nowMs)
+			expect(report.usage_ledger_pruned).toBe(4)
+			expect(report.usage_daily_pruned).toBe(0)
+			expect(report.has_retained_data).toBe(true)
+			const pruned = store.listUsageLedgerRows({ workspace_id: "ws_roll" }, { group_by: "agent" })
+			expect(pruned.entries).toEqual([])
+			expect(pruned.totals).toEqual(all.totals)
+			expect(pruned.groups).toEqual(all.groups)
+			// A range edge inside a pruned day widens to the whole day.
+			expect(
+				store.listUsageLedgerRows({
+					workspace_id: "ws_roll",
+					from_ms: today - DAY + 1500,
+					to_ms: today + 3_600_000,
+				}).totals.requests,
+			).toBe(4)
+			expect(
+				store.listUsageLedgerRows({
+					workspace_id: "ws_roll",
+					from_ms: today + 500,
+					to_ms: today + 2000,
+				}).totals.requests,
+			).toBe(2)
+
+			nowMs = today + (USAGE_DAILY_RETENTION_DAYS + 1) * DAY
+			expect(store.pruneExpiredRetentionData(nowMs).usage_daily_pruned).toBe(3)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_roll" }).totals.requests).toBe(0)
+		} finally {
+			close()
+		}
+	})
+
+	it("drops a session's or a workspace's usage from the ledger and the rollup", () => {
+		const { sql, close } = makeTestDoSql()
+		const at = Date.UTC(2026, 11, 11, 12, 0, 0)
+		const row = (id: string, workspace_id: string, session_id: string) => ({
+			id,
+			workspace_id,
+			session_id,
+			agent_id: "agnt_1",
+			model: "lab/small",
+			input_tokens: 1,
+			output_tokens: 1,
+			total_tokens: 2,
+			cost_micro_usd: 10,
+			occurred_at_ms: at,
+		})
+		try {
+			const store = makeTenantStore(sql, () => at)
+			store.recordUsageSettlement(row("a", "ws_1", "sesn_1"))
+			store.recordUsageSettlement(row("b", "ws_1", "sesn_2"))
+			store.recordUsageSettlement(row("c", "ws_2", "sesn_3"))
+			expect(store.deleteUsageLedgerRowsBySession("ws_1", "sesn_1")).toBe(1)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).totals.requests).toBe(1)
+			expect(store.deleteUsageLedgerRowsByWorkspace("ws_1")).toBe(1)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).totals.requests).toBe(0)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_2" }).totals.requests).toBe(1)
 		} finally {
 			close()
 		}
