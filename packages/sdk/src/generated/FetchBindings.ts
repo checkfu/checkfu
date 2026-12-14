@@ -6889,6 +6889,8 @@ export type JsonCreateSessionRunBodyInput = {
 	readonly wait?: boolean | undefined
 	readonly timeout_ms?: number | undefined
 	readonly while_running?: "queue" | "steer" | undefined
+	readonly output_schema?: { readonly [key: string]: JsonValue } | undefined
+	readonly output_schema_retries?: number | undefined
 }
 export type JsonSessionRunStatus =
 	| "queued"
@@ -12003,6 +12005,12 @@ export interface PromiseOperationTypes {
 			readonly last_event_seq: number | null
 			readonly started_at: string | null
 			readonly completed_at: string | null
+			readonly output: JsonValue | null
+			readonly output_grade: {
+				readonly status: "valid" | "invalid"
+				readonly attempts: number
+				readonly errors: ReadonlyArray<string>
+			} | null
 		}
 	}
 	"sessions.runs.diff": {
@@ -12036,6 +12044,12 @@ export interface PromiseOperationTypes {
 				readonly last_event_seq: number | null
 				readonly started_at: string | null
 				readonly completed_at: string | null
+				readonly output: JsonValue | null
+				readonly output_grade: {
+					readonly status: "valid" | "invalid"
+					readonly attempts: number
+					readonly errors: ReadonlyArray<string>
+				} | null
 			}>
 			readonly next_page: string | null
 		}
@@ -12060,6 +12074,12 @@ export interface PromiseOperationTypes {
 			readonly last_event_seq: number | null
 			readonly started_at: string | null
 			readonly completed_at: string | null
+			readonly output: JsonValue | null
+			readonly output_grade: {
+				readonly status: "valid" | "invalid"
+				readonly attempts: number
+				readonly errors: ReadonlyArray<string>
+			} | null
 		}
 	}
 	"sessions.usage.retrieve": {

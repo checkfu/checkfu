@@ -23,6 +23,7 @@ import {
 	Unattended,
 } from "../Protocol/SessionFields.ts"
 import { CredentialReference } from "../Providers/Credentials.ts"
+import { TurnOutput, TurnOutputContract } from "../Protocol/TurnOutput.ts"
 import * as Schema from "effect/Schema"
 
 const TURN_OPERATION_PREFIX = "turn:"
@@ -103,6 +104,8 @@ export const HarnessTurnRequest = Schema.Struct({
 	allowWebSearch: Schema.optionalKey(Schema.Boolean),
 	/** The session can hand the person in its chat conversation a link to connect an account. */
 	connectionRequests: Schema.optionalKey(Schema.Literal(true)),
+	/** The JSON Schema the turn's final reply must match. */
+	output: Schema.optionalKey(TurnOutputContract),
 })
 export type HarnessTurnRequest = typeof HarnessTurnRequest.Type
 
@@ -125,6 +128,8 @@ export const HarnessTurnReply = Schema.Struct({
 	stop_reason: ModelStopReason,
 	/** Operations of the messages sent to steer the turn that it ended without answering. */
 	late_steers: Schema.optionalKey(Schema.Array(Schema.String)),
+	/** The final reply checked against the turn's output schema. */
+	output: Schema.optionalKey(TurnOutput),
 })
 
 const HarnessTurnFailed = Schema.TaggedStruct("TurnFailed", {

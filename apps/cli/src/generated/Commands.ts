@@ -9430,6 +9430,22 @@ const sessionsRunsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "outputSchema",
+			flagName: "output-schema",
+			wireName: "output_schema",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "outputSchemaRetries",
+			flagName: "output-schema-retries",
+			wireName: "output_schema_retries",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -9465,6 +9481,18 @@ const sessionsRunsCreateCommand = CommandMake(
 		whileRunning: FlagLiterals("while-running", ["queue", "steer"]).pipe(
 			FlagWithDescription(
 				"What the message does when a turn is running. queue (default) holds it for the next turn. steer shows it to the running turn before its next model call. A message with images, or one the running turn can no longer read, queues.",
+			),
+			FlagOptional,
+		),
+		outputSchema: FlagString("output-schema").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field output_schema (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		outputSchemaRetries: FlagInt("output-schema-retries").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How many times a reply that does not match output_schema is sent back to the agent with the errors, in the same run (default 0, at most 5).",
 			),
 			FlagOptional,
 		),

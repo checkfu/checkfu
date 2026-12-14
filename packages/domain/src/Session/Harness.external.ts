@@ -1,5 +1,10 @@
-import { PublishedTurn, truncateText } from "@checkfu/pi/session-protocol"
-import type { ModelStopReason, TurnFailed, TurnInterrupted } from "@checkfu/pi/session-protocol"
+import { PublishedTurn, TurnOutputContract, truncateText } from "@checkfu/pi/session-protocol"
+import type {
+	ModelStopReason,
+	TurnFailed,
+	TurnInterrupted,
+	TurnOutput,
+} from "@checkfu/pi/session-protocol"
 export { ModelStopReason, TurnFailed, TurnInterrupted } from "@checkfu/pi/session-protocol"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
@@ -58,6 +63,7 @@ export const HarnessTurnInput = Schema.Struct({
 	runtime: Schema.optionalKey(SessionRuntime),
 	published: Schema.optionalKey(Schema.Array(PublishedTurn)),
 	fresh_dispatch: Schema.optionalKey(Schema.Literal(true)),
+	output: Schema.optionalKey(TurnOutputContract),
 })
 export type HarnessTurnInput = typeof HarnessTurnInput.Type
 
@@ -71,6 +77,7 @@ export interface HarnessReply extends ModelUsage {
 	readonly late_steers?: ReadonlyArray<string>
 	readonly truncated?: true
 	readonly replies_only?: true
+	readonly output?: TurnOutput
 }
 
 export interface HarnessService {

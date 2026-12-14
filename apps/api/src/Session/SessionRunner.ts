@@ -33,7 +33,7 @@ import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { conversationName, turnOperationId, unpublishedTurns } from "@checkfu/pi/session-protocol"
-import type { Unattended } from "@checkfu/pi/session-protocol"
+import type { TurnOutput, TurnOutputContract, Unattended } from "@checkfu/pi/session-protocol"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import { DEFAULT_WORKSPACE_ID, MAX_AGENT_SYSTEM_LENGTH, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -234,6 +234,8 @@ export interface SessionRunnerService {
 		readonly event_id?: string
 		/** What the message does when a turn is running; it queues unless told to steer. */
 		readonly while_running?: "queue" | "steer"
+		/** The JSON Schema the reply of the turn that reads the message must match; such a message is never steered. */
+		readonly output?: TurnOutputContract
 	}) => Effect.Effect<
 		| {
 				readonly status: "ok"
@@ -700,6 +702,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			readonly type: string
 			readonly payload: unknown
 			readonly commitId?: string | null
+			readonly runOutput?: TurnOutput
 		},
 	): Effect.Effect<SessionEventRow> =>
 		Effect.gen(function* () {
@@ -1096,6 +1099,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					? {}
 					: { published: ext.published ?? [] }),
 				...(isFreshDispatch ? { fresh_dispatch: true as const } : {}),
+				...(ext.output_contracts?.[String(turn)] === undefined
+					? {}
+					: { output: ext.output_contracts[String(turn)] }),
 			}
 
 			let effectivePreloaded = preloadedReads
@@ -1450,9 +1456,17 @@ export const makeSessionRunner = Effect.gen(function* () {
 							stop_reason: stopReason,
 							usage: nextExt.turn_usage,
 						},
+						...(reply.output === undefined ? {} : { runOutput: reply.output }),
 					})
 					yield* updateExtendedContext(sessionId, (cur) => ({
 						...cur,
+						...(cur.output_contracts?.[String(turn)] === undefined
+							? {}
+							: {
+									output_contracts: Object.fromEntries(
+										Object.entries(cur.output_contracts).filter(([key]) => key !== String(turn)),
+									),
+								}),
 						turn_completed_at: {
 							...(cur.turn_completed_at ?? {}),
 							[String(turn)]: cur.turn_completed_at?.[String(turn)] ?? idleRow.createdAt,
@@ -2279,6 +2293,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 					let steeredTurn: number | undefined
 					if (
 						input.while_running === "steer" &&
+						input.output === undefined &&
 						turnExecutor !== undefined &&
 						!willStartTurn &&
 						snapshot.state.status === "running" &&
@@ -2363,6 +2378,19 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const event = submitted.event
 					if (event === null) {
 						return yield* Effect.die(new Error("submitUserInput returned null event"))
+					}
+					const output = input.output
+					if (output !== undefined) {
+						const turn = submitted.turn
+						yield* updateExtendedContext(input.session_id, (cur) => ({
+							...cur,
+							output_contracts: {
+								...Object.fromEntries(
+									Object.entries(cur.output_contracts ?? {}).filter(([key]) => Number(key) >= turn),
+								),
+								[String(turn)]: output,
+							},
+						}))
 					}
 					yield* bus.publish(input.session_id, event)
 					if (submitted.status === "queued" || submitted.status === "steered") {

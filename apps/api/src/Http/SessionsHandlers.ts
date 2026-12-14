@@ -38,6 +38,7 @@ import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import { MAX_MODEL_ID_LENGTH, resolveModelSpecifier } from "@checkfu/pi/providers"
+import { schemaFault } from "@checkfu/pi/openapi"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { configuredApiCustomProviders } from "../Pi/PiCatalog.ts"
 import {
@@ -1188,6 +1189,11 @@ const serializeSessionRun = (sessionId: SessionId, run: SessionRunRecord): Sessi
 		last_event_seq: run.lastSeq,
 		started_at: run.startedAt === null ? null : DateTime.makeUnsafe(run.startedAt),
 		completed_at: settledBy?.created_at ?? null,
+		output: run.output?.value ?? null,
+		output_grade:
+			run.output === undefined
+				? null
+				: { status: run.output.status, attempts: run.output.attempts, errors: run.output.errors },
 	}
 }
 
@@ -3188,6 +3194,19 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							reject(400, `prompt must be between 1 and ${MAX_MESSAGE_TEXT_LENGTH} characters.`),
 						),
 					)
+					const outputSchema = payload.output_schema
+					if (outputSchema !== undefined) {
+						if (payload.while_running === "steer") {
+							return yield* reject(
+								400,
+								"A run with output_schema starts its own turn: it cannot steer.",
+							)
+						}
+						const fault = schemaFault(outputSchema)
+						if (fault !== null) {
+							return yield* reject(400, `output_schema is not a usable JSON Schema: ${fault}`)
+						}
+					}
 					const commandId =
 						idempotencyKey === undefined
 							? yield* randomId(random, "run")
@@ -3202,6 +3221,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						...(payload.while_running === undefined
 							? {}
 							: { while_running: payload.while_running }),
+						...(outputSchema === undefined
+							? {}
+							: {
+									output: {
+										schema: outputSchema,
+										retries: payload.output_schema_retries ?? 0,
+									},
+								}),
 					})
 					if (sent.status === "not_found") {
 						return yield* reject(404, `Session ${params.session_id} not found.`)

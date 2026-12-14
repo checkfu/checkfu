@@ -35,6 +35,12 @@ interface Run {
 	readonly last_event_seq: number | null
 	readonly started_at: string | null
 	readonly completed_at: string | null
+	readonly output: unknown
+	readonly output_grade: {
+		readonly status: string
+		readonly attempts: number
+		readonly errors: ReadonlyArray<string>
+	} | null
 }
 
 type ApiFetch = Parameters<typeof sendRequest>[0]
@@ -47,6 +53,8 @@ const createRun = (
 		readonly wait?: boolean
 		readonly timeout_ms?: number
 		readonly while_running?: "queue" | "steer"
+		readonly output_schema?: unknown
+		readonly output_schema_retries?: number
 	},
 	idempotencyKey?: string,
 ) =>
@@ -133,6 +141,8 @@ describe("Session runs", () => {
 						tool_call_count: 1,
 						error: null,
 						first_event_seq: 1,
+						output: null,
+						output_grade: null,
 					})
 					expect(run.usage).toMatchObject({ input_tokens: 11, output_tokens: 6 })
 					expect(run.last_event_seq).toBeGreaterThan(run.first_event_seq ?? 0)
@@ -508,6 +518,77 @@ describe("Session runs", () => {
 			)
 		} finally {
 			released.resolve()
+			await closeAll()
+		}
+	})
+
+	it("checks a run's reply against its output schema, corrects it once, and returns the parsed value", async () => {
+		const schema = {
+			type: "object",
+			properties: { answer: { type: "number" } },
+			required: ["answer"],
+		}
+		const prompts: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer((model, context) => {
+			prompts.push(extractLastUserText(context))
+			return Promise.resolve(
+				makeAssistantReply(
+					model,
+					null,
+					prompts.length === 1 ? "Forty-two." : '{"answer":42}',
+					5,
+					3,
+				),
+			)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					for (const body of [
+						{ prompt: "Six times seven?", output_schema: { $ref: "#/missing" } },
+						{ prompt: "Six times seven?", output_schema: schema, while_running: "steer" },
+						{ prompt: "Six times seven?", output_schema: schema, output_schema_retries: 6 },
+					]) {
+						const refused = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `/v1/sessions/${session.id}/runs`,
+							headers: AUTH_HEADERS,
+							body,
+						})
+						expect(refused.status).toBe(400)
+					}
+
+					const run = yield* createRun(apiFetch, session.id, {
+						prompt: "Six times seven?",
+						wait: true,
+						timeout_ms: 10_000,
+						output_schema: schema,
+						output_schema_retries: 1,
+					})
+					expect(run).toMatchObject({
+						status: "completed",
+						text: '{"answer":42}',
+						output: { answer: 42 },
+						output_grade: { status: "valid", attempts: 2, errors: [] },
+					})
+					expect(prompts).toHaveLength(2)
+					expect(prompts[0]).toContain(JSON.stringify(schema))
+					expect(prompts[1]).toContain("The reply is not valid JSON.")
+					expect(yield* getRun(apiFetch, session.id, run.id)).toEqual(run)
+
+					const plain = yield* createRun(apiFetch, session.id, {
+						prompt: "And now in words?",
+						wait: true,
+						timeout_ms: 10_000,
+					})
+					expect(plain).toMatchObject({ status: "completed", output: null, output_grade: null })
+					expect(prompts).toHaveLength(3)
+					expect(prompts[2]).toBe("And now in words?")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
 			await closeAll()
 		}
 	})
