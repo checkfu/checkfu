@@ -1466,7 +1466,7 @@ export const SessionRunStatus = Schema.Literals([
 	"failed",
 ]).annotate({
 	description:
-		"queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt or a spend limit ended it. failed: an error ended it, or the session was terminated.",
+		"queued: its messages wait for the running turn to end. running: the agent is working. requires_action: paused until the calls in stop_reason.event_ids are answered. completed: the agent ended its turn or refused. stopped: an interrupt, a spend limit or archiving the session ended it. failed: an error ended it.",
 })
 /** Decoded status of a session run. */
 export type SessionRunStatus = typeof SessionRunStatus.Type

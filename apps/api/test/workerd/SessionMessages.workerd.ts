@@ -129,6 +129,29 @@ afterAll(async () => {
 	}
 })
 
+const waitingRun = async (first: string, prompt: string, then?: FakeOpenAIAction) => {
+	const session = await created("/v1/sessions", { agent, environment_id })
+	const hold = holdOn(first, then)
+	expect((await send(session, userMessage(first))).status).toBe(200)
+	await model.waitForRequest((request) => request.lastUserText === first, 120_000)
+	const pending = apiJson<SessionRun>(`/v1/sessions/${session}/runs`, {
+		method: "POST",
+		body: { prompt, wait: true, timeout_ms: 120_000 },
+		headers: { [WORKSPACE_HEADER]: workspace },
+	})
+	await expect
+		.poll(() => messages(session), { timeout: 120_000, interval: 500 })
+		.toContain(`user.message: ${prompt}`)
+	hold.resolve()
+	const run = await pending
+	expect(run.status).toBe(201)
+	const runs = await apiJson<{ readonly data: ReadonlyArray<SessionRun> }>(
+		`/v1/sessions/${session}/runs`,
+		{ headers: { [WORKSPACE_HEADER]: workspace } },
+	)
+	return { run: run.body, runs: runs.body.data }
+}
+
 describe(
 	"messages sent to a session on the whole stack",
 	{ timeout: 300_000, tags: ["acceptance"] },
@@ -185,29 +208,6 @@ describe(
 		})
 
 		it("returns from a waiting run the turn that read its prompt", async () => {
-			const waitingRun = async (first: string, prompt: string, then?: FakeOpenAIAction) => {
-				const session = await created("/v1/sessions", { agent, environment_id })
-				const hold = holdOn(first, then)
-				expect((await send(session, userMessage(first))).status).toBe(200)
-				await model.waitForRequest((request) => request.lastUserText === first, 120_000)
-				const pending = apiJson<SessionRun>(`/v1/sessions/${session}/runs`, {
-					method: "POST",
-					body: { prompt, wait: true, timeout_ms: 120_000 },
-					headers: { [WORKSPACE_HEADER]: workspace },
-				})
-				await expect
-					.poll(() => messages(session), { timeout: 120_000, interval: 500 })
-					.toContain(`user.message: ${prompt}`)
-				hold.resolve()
-				const run = await pending
-				expect(run.status).toBe(201)
-				const runs = await apiJson<{ readonly data: ReadonlyArray<SessionRun> }>(
-					`/v1/sessions/${session}/runs`,
-					{ headers: { [WORKSPACE_HEADER]: workspace } },
-				)
-				return { run: run.body, runs: runs.body.data }
-			}
-
 			// Read before the turn's next model call: the prompt is answered by the turn it joined.
 			const joined = await waitingRun("Find the invoice", "Only the paid one", {
 				kind: "tool_call",

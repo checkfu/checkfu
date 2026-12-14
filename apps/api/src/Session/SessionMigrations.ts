@@ -65,4 +65,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS steered_inputs (seq INTEGER PRIMARY KEY AUTOINCREMENT, input_id TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 8,
+		name: "session_run_records",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS run_records (turn INTEGER PRIMARY KEY, record_json TEXT NOT NULL)",
+		],
+	},
 ]

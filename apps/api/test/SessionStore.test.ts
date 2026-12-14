@@ -7,8 +7,21 @@ import {
 	makeSessionStore,
 } from "../src/Session/SessionStore.ts"
 import { assertMonotonicMigrations } from "../src/Sqlite/Migrations.ts"
+import { sqlAll } from "../src/Sqlite/SqlStorage.ts"
 import { makeTenantStore } from "../src/Tenant/TenantStore.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
+
+interface TurnEventFields {
+	readonly turn?: number
+	readonly tool_use_id?: string
+	readonly custom_tool_use_id?: string
+	readonly name?: string
+	readonly mcp_server_name?: string
+	readonly is_error?: boolean
+	readonly content?: ReadonlyArray<{ readonly type: "text"; readonly text: string }>
+	readonly stop_reason?: { readonly type: string }
+	readonly error?: { readonly type: string; readonly message: string }
+}
 
 describe("SessionDO SQLite store", () => {
 	it("validates monotonic migrations and initializes session metadata idempotently", () => {
@@ -392,7 +405,7 @@ describe("SessionDO SQLite store", () => {
 		}
 	})
 
-	it("reads each turn as a run from its events: status, last message, tool calls, error and range", async () => {
+	it("reads each turn as a run, and stores a run once when its settle event lands", async () => {
 		const { sql, close } = makeTestDoSql()
 		let clock = 1000
 		try {
@@ -415,8 +428,10 @@ describe("SessionDO SQLite store", () => {
 					maxPending: 8,
 					eventPayload: { type: "user.message", content: [{ type: "text", text: inputId }] },
 				})
-			const append = (turn: number, eventId: string, type: string, payload: object) =>
+			const append = (turn: number, eventId: string, type: string, payload: TurnEventFields) =>
 				store.appendEvent({ eventId, turn, type, payload: { type, ...payload } })
+			const storedTurns = () =>
+				sqlAll(sql, "SELECT turn FROM run_records ORDER BY turn").map((row) => row.turn)
 			expect(store.getRun(1)).toBeNull()
 			expect(store.listRuns()).toEqual({ data: [], nextAfterTurn: null })
 
@@ -456,9 +471,11 @@ describe("SessionDO SQLite store", () => {
 				stop_reason: { type: "requires_action" },
 			})
 			expect(store.getRun(1)).toMatchObject({ status: "paused", settledBy: { seq: paused.seq } })
+			expect(storedTurns()).toEqual([])
 
 			store.applyAction({ type: "resume_action", callId: "call_c" })
 			expect(store.getRun(1)).toMatchObject({ status: "running", settledBy: null })
+			await append(1, "run_1_again", "session.status_running", { turn: 1 })
 			await append(1, "res_c", "user.custom_tool_result", {
 				custom_tool_use_id: "call_c",
 				is_error: false,
@@ -468,11 +485,13 @@ describe("SessionDO SQLite store", () => {
 				content: [{ type: "text", text: "Done" }],
 			})
 			store.applyAction({ type: "complete_turn", stopReason: "error" })
+			// Settled in state, its settle event not yet written: still running.
+			expect(store.getRun(1)).toMatchObject({ status: "running", settledBy: null })
 			const idle = await append(1, "idle_end", "session.status_idle", {
 				turn: 1,
 				stop_reason: { type: "retries_exhausted" },
 			})
-			expect(store.getRun(1)).toEqual({
+			const settled = {
 				turn: 1,
 				status: "settled",
 				firstSeq: 1,
@@ -505,6 +524,18 @@ describe("SessionDO SQLite store", () => {
 					},
 				],
 				toolCallCount: 3,
+			}
+			expect(store.getRun(1)).toEqual(settled)
+			expect(storedTurns()).toEqual([1])
+
+			// The stored run is what a read returns: an event written to the turn later does not change it.
+			await append(1, "after", "agent.message", { content: [{ type: "text", text: "Later" }] })
+			expect(store.getRun(1)).toEqual(settled)
+			// A run with no stored record, such as one copied into a fork, is read from its events.
+			sql.exec("DELETE FROM run_records")
+			expect(store.getRun(1)).toEqual({
+				...settled,
+				message: expect.objectContaining({ eventId: "after" }),
 			})
 
 			expect(store.listRuns().data.map((run) => [run.turn, run.status])).toEqual([
@@ -523,6 +554,58 @@ describe("SessionDO SQLite store", () => {
 			expect(store.listRuns({ order: "desc", afterTurn: 2 })).toMatchObject({
 				data: [{ turn: 1 }],
 				nextAfterTurn: null,
+			})
+
+			// Turn 2 ends with an answer; archiving the idle session afterwards does not change how it ended.
+			expect(store.drainPendingInputs({ runId: "run_2" })).toMatchObject({ claimed: true, turn: 2 })
+			await append(2, "run_2", "session.status_running", { turn: 2 })
+			store.applyAction({ type: "complete_turn", stopReason: "end_turn" })
+			const answered = await append(2, "idle_2", "session.status_idle", {
+				turn: 2,
+				stop_reason: { type: "end_turn" },
+			})
+			store.applyAction({ type: "archive" })
+			await append(2, "terminated", "session.status_terminated", { turn: 2 })
+			expect(store.getRun(2)).toMatchObject({ status: "settled", settledBy: answered })
+			expect(store.getRun(3)).toBeNull()
+			expect(storedTurns()).toEqual([2])
+		} finally {
+			close()
+		}
+	})
+
+	it("ends a running turn's run with the terminated event that archived it", async () => {
+		const { sql, close } = makeTestDoSql()
+		try {
+			const store = makeSessionStore(sql, { now: () => 1000 })
+			store.initSession({
+				sessionId: "sess_archived",
+				tenantId: "t_owner",
+				agentId: "agnt_1",
+				agentVersion: 1,
+				environmentId: "env_1",
+				harness: "pi",
+				model: "openai/gpt-4o-mini",
+			})
+			await store.submitUserInput({
+				runId: "run_1",
+				inputId: "only",
+				text: "only",
+				images: [],
+				maxPending: 8,
+				eventPayload: { type: "user.message", content: [{ type: "text", text: "only" }] },
+			})
+			store.applyAction({ type: "archive" })
+			const terminated = await store.appendEvent({
+				eventId: "terminated",
+				turn: 1,
+				type: "session.status_terminated",
+				payload: { type: "session.status_terminated", turn: 1 },
+			})
+			expect(store.getRun(1)).toMatchObject({
+				status: "settled",
+				settledBy: terminated,
+				error: null,
 			})
 		} finally {
 			close()

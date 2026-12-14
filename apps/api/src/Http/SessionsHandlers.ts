@@ -1108,23 +1108,41 @@ const RUN_TOOL_CALL_TYPES = [
 	"agent.custom_tool_use",
 ] as const
 
+// A terminated session ends its running turn: archiving it stops the run, a terminal error fails it.
+const runStatus = (
+	run: SessionRunRecord,
+	stopType: string | undefined,
+): SessionRunResource["status"] => {
+	if (run.status === "queued" || run.status === "running") {
+		return run.status
+	}
+	if (run.status === "paused") {
+		return "requires_action"
+	}
+	switch (stopType) {
+		case "requires_action":
+			return "requires_action"
+		case "end_turn":
+		case "refusal":
+			return "completed"
+		case "retries_exhausted":
+			return "failed"
+		case undefined:
+			return run.settledBy?.type === "session.status_terminated" && run.error === null
+				? "stopped"
+				: "failed"
+		default:
+			return "stopped"
+	}
+}
+
 const serializeSessionRun = (sessionId: SessionId, run: SessionRunRecord): SessionRunResource => {
 	const settledBy =
 		run.settledBy === null ? null : serializeStoredEventRow(sessionId, run.settledBy)
 	const idle = settledBy?.type === "session.status_idle" ? settledBy : null
 	const message = run.message === null ? null : serializeStoredEventRow(sessionId, run.message)
 	const failure = run.error === null ? null : serializeStoredEventRow(sessionId, run.error)
-	const stopType = idle?.stop_reason.type
-	const status =
-		run.status === "queued" || run.status === "running"
-			? run.status
-			: run.status === "paused" || stopType === "requires_action"
-				? "requires_action"
-				: stopType === "end_turn" || stopType === "refusal"
-					? "completed"
-					: stopType === undefined || stopType === "retries_exhausted"
-						? "failed"
-						: "stopped"
+	const status = runStatus(run, idle?.stop_reason.type)
 	return {
 		type: "session_run",
 		id: sessionRunId(sessionId, run.turn),

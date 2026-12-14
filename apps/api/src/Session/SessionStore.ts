@@ -311,30 +311,85 @@ export interface SessionEventRow {
 	readonly createdAt: number
 }
 
-/** One tool call a turn made, read from its tool events. */
-export interface SessionRunToolCall {
-	readonly type: string
-	readonly toolUseId: string
-	readonly name: string
-	readonly serverName: string | null
+const SessionEventRowSchema = Schema.Struct({
+	seq: Schema.Int,
+	eventId: Schema.String,
+	turn: Schema.Int,
+	type: Schema.String,
+	payloadJson: Schema.String,
+	spilloverR2Key: Schema.NullOr(Schema.String),
+	bytes: Schema.Int,
+	commitId: Schema.NullOr(Schema.String),
+	createdAt: Schema.Finite,
+})
+
+const SessionRunToolCallSchema = Schema.Struct({
+	type: Schema.String,
+	toolUseId: Schema.String,
+	name: Schema.String,
+	serverName: Schema.NullOr(Schema.String),
 	/** Null until the call has a result. */
-	readonly isError: boolean | null
-}
+	isError: Schema.NullOr(Schema.Boolean),
+})
+
+/** One tool call a turn made, read from its tool events. */
+export type SessionRunToolCall = typeof SessionRunToolCallSchema.Type
+
+const SessionRunRecordSchema = Schema.Struct({
+	turn: Schema.Int,
+	status: Schema.Literals(["queued", "running", "paused", "settled"]),
+	firstSeq: Schema.NullOr(Schema.Int),
+	lastSeq: Schema.NullOr(Schema.Int),
+	startedAt: Schema.NullOr(Schema.Finite),
+	/** The idle or terminated event that ended or paused the turn. */
+	settledBy: Schema.NullOr(SessionEventRowSchema),
+	message: Schema.NullOr(SessionEventRowSchema),
+	error: Schema.NullOr(SessionEventRowSchema),
+	toolCalls: Schema.Array(SessionRunToolCallSchema),
+	toolCallCount: Schema.Int,
+})
 
 /** One turn of a session read as a run: where it stands and the events that describe its outcome. */
-export interface SessionRunRecord {
-	readonly turn: number
-	readonly status: "queued" | "running" | "paused" | "settled"
-	readonly firstSeq: number | null
-	readonly lastSeq: number | null
-	readonly startedAt: number | null
-	/** The idle or terminated event that ended or paused the turn. */
-	readonly settledBy: SessionEventRow | null
-	readonly message: SessionEventRow | null
-	readonly error: SessionEventRow | null
-	readonly toolCalls: ReadonlyArray<SessionRunToolCall>
-	readonly toolCallCount: number
+export type SessionRunRecord = typeof SessionRunRecordSchema.Type
+
+const decodeStoredRun = Schema.decodeUnknownSync(Schema.fromJsonString(SessionRunRecordSchema))
+
+const decodeStopReason = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ stop_reason: Schema.Struct({ type: Schema.String }) })),
+)
+
+const decodeStopReasonType = (payloadJson: string): string | null => {
+	const decoded = decodeStopReason(payloadJson)
+	return decoded._tag === "Some" ? decoded.value.stop_reason.type : null
 }
+
+const TURN_EVENTS_SQL = (() => {
+	const uses = "'agent.tool_use', 'agent.mcp_tool_use', 'agent.custom_tool_use'"
+	const results = "'agent.tool_result', 'agent.mcp_tool_result', 'user.custom_tool_result'"
+	const kept =
+		"'agent.message', 'session.error', 'session.status_idle', 'session.status_terminated'"
+	return [
+		"SELECT seq, event_id, turn, type, spillover_r2_key, bytes, commit_id, created_at,",
+		`CASE WHEN type IN (${kept}) THEN payload_json END AS payload_json,`,
+		`CASE WHEN type IN (${uses}, ${results}) THEN COALESCE(json_extract(payload_json, '$.tool_use_id'), json_extract(payload_json, '$.custom_tool_use_id')) END AS tool_use_id,`,
+		`CASE WHEN type IN (${uses}) THEN json_extract(payload_json, '$.name') END AS name,`,
+		`CASE WHEN type IN (${uses}) THEN json_extract(payload_json, '$.mcp_server_name') END AS server_name,`,
+		`CASE WHEN type IN (${results}) THEN json_extract(payload_json, '$.is_error') END AS is_error`,
+		"FROM events WHERE turn = ? ORDER BY seq ASC",
+	].join(" ")
+})()
+
+const pausedBy = (event: SessionEventRow): boolean =>
+	event.type === "session.status_idle" &&
+	decodeStopReasonType(event.payloadJson) === "requires_action"
+
+const running = (run: SessionRunRecord): SessionRunRecord => ({
+	...run,
+	status: "running",
+	settledBy: null,
+	message: null,
+	error: null,
+})
 
 /** Paginated slice of a session's runs with its continuation turn cursor. */
 export interface SessionRunPage {
@@ -1031,6 +1086,9 @@ export const makeSessionStore = (
 			ts,
 		)
 		if (inserted !== undefined) {
+			if (input.type === "session.status_idle" || input.type === "session.status_terminated") {
+				storeSettledRun(input.turn)
+			}
 			return {
 				seq: rowNumber(inserted, "seq"),
 				eventId: input.eventId,
@@ -1116,52 +1174,81 @@ export const makeSessionStore = (
 		return row === undefined ? 0 : rowNumber(row, "latest")
 	}
 
-	const EVENT_COLUMNS =
-		"seq, event_id, turn, type, payload_json, spillover_r2_key, bytes, commit_id, created_at"
-
-	const lastTurnEvent = (turn: number, types: ReadonlyArray<string>): SessionEventRow | null => {
-		const row = sqlOne(
-			sql,
-			`SELECT ${EVENT_COLUMNS} FROM events WHERE turn = ? AND type IN (${types.map(() => "?").join(", ")}) ORDER BY seq DESC LIMIT 1`,
-			turn,
-			...types,
-		)
-		return row === undefined ? null : decodeEventRow(row)
-	}
-
-	const turnToolCalls = (turn: number) => {
-		const rows = sqlAll(
-			sql,
-			"SELECT type, COALESCE(json_extract(payload_json, '$.tool_use_id'), json_extract(payload_json, '$.custom_tool_use_id')) AS tool_use_id, json_extract(payload_json, '$.name') AS name, json_extract(payload_json, '$.mcp_server_name') AS server_name, json_extract(payload_json, '$.is_error') AS is_error FROM events WHERE turn = ? AND type IN ('agent.tool_use', 'agent.mcp_tool_use', 'agent.custom_tool_use', 'agent.tool_result', 'agent.mcp_tool_result', 'user.custom_tool_result') ORDER BY seq ASC",
-			turn,
-		)
+	// One read of a turn's events. A status_running event reopens a paused turn, and a terminated event after the
+	// turn already ended (archiving an idle session) does not change how it ended.
+	const summarizeTurn = (turn: number): SessionRunRecord => {
 		const calls = new Map<string, SessionRunToolCall>()
-		for (const row of rows) {
-			const toolUseId = rowNullableString(row, "tool_use_id")
-			if (toolUseId === null) {
-				continue
-			}
+		let firstSeq: number | null = null
+		let lastSeq: number | null = null
+		let startedAt: number | null = null
+		let settledBy: SessionEventRow | null = null
+		let message: SessionEventRow | null = null
+		let error: SessionEventRow | null = null
+		for (const row of sqlAll(sql, TURN_EVENTS_SQL, turn)) {
+			const seq = rowNumber(row, "seq")
 			const type = rowString(row, "type")
-			const known = calls.get(toolUseId)
-			if (type.endsWith("_use")) {
-				if (known === undefined) {
-					calls.set(toolUseId, {
-						type,
-						toolUseId,
-						name: rowNullableString(row, "name") ?? "",
-						serverName: rowNullableString(row, "server_name"),
-						isError: null,
-					})
+			const event = rowNullableString(row, "payload_json") === null ? null : decodeEventRow(row)
+			firstSeq ??= seq
+			lastSeq = seq
+			if (type === "session.status_running") {
+				startedAt ??= rowNumber(row, "created_at")
+				settledBy = null
+			} else if (type === "session.status_idle") {
+				settledBy = event
+			} else if (type === "session.status_terminated") {
+				settledBy = settledBy === null || pausedBy(settledBy) ? event : settledBy
+			} else if (type === "agent.message") {
+				message = event
+			} else if (type === "session.error") {
+				error = event
+			} else {
+				const toolUseId = rowNullableString(row, "tool_use_id")
+				const known = toolUseId === null ? undefined : calls.get(toolUseId)
+				if (toolUseId === null) {
+					continue
+				} else if (type.endsWith("_use")) {
+					if (known === undefined) {
+						calls.set(toolUseId, {
+							type,
+							toolUseId,
+							name: rowNullableString(row, "name") ?? "",
+							serverName: rowNullableString(row, "server_name"),
+							isError: null,
+						})
+					}
+				} else if (known !== undefined) {
+					calls.set(toolUseId, { ...known, isError: rowNullableNumber(row, "is_error") === 1 })
 				}
-			} else if (known !== undefined) {
-				calls.set(toolUseId, { ...known, isError: rowNullableNumber(row, "is_error") === 1 })
 			}
 		}
-		return { calls: [...calls.values()].slice(0, MAX_SESSION_RUN_TOOL_CALLS), count: calls.size }
+		return {
+			turn,
+			status: settledBy === null ? "running" : pausedBy(settledBy) ? "paused" : "settled",
+			firstSeq,
+			lastSeq: settledBy?.seq ?? lastSeq,
+			startedAt,
+			settledBy,
+			message,
+			error,
+			toolCalls: [...calls.values()].slice(0, MAX_SESSION_RUN_TOOL_CALLS),
+			toolCallCount: calls.size,
+		}
 	}
 
-	const readRun = (turn: number, state: SessionCoreState): SessionRunRecord | null => {
-		if (!Number.isInteger(turn) || turn < 1 || turn > state.turn + 1) {
+	// Written once when the settle event lands, so a settled run is read as one row.
+	const storeSettledRun = (turn: number): void => {
+		const run = summarizeTurn(turn)
+		if (run.status === "settled") {
+			sql.exec(
+				"INSERT INTO run_records (turn, record_json) VALUES (?, ?) ON CONFLICT(turn) DO UPDATE SET record_json = excluded.record_json",
+				turn,
+				JSON.stringify(run),
+			)
+		}
+	}
+
+	const queuedRun = (turn: number, state: SessionCoreState): SessionRunRecord | null => {
+		if (state.status === "terminated") {
 			return null
 		}
 		const bounds = sqlOne(
@@ -1170,48 +1257,56 @@ export const makeSessionStore = (
 			turn,
 		)
 		const firstSeq = bounds === undefined ? null : rowNullableNumber(bounds, "first_seq")
-		const lastSeq = bounds === undefined ? null : rowNullableNumber(bounds, "last_seq")
-		if (turn > state.turn) {
-			return firstSeq === null || state.status === "terminated"
-				? null
-				: {
-						turn,
-						status: "queued",
-						firstSeq,
-						lastSeq,
-						startedAt: null,
-						settledBy: null,
-						message: null,
-						error: null,
-						toolCalls: [],
-						toolCallCount: 0,
-					}
-		}
-		const status =
-			turn < state.turn || (state.status !== "running" && state.status !== "paused")
-				? "settled"
-				: state.status
-		const started = sqlOne(
-			sql,
-			"SELECT created_at FROM events WHERE turn = ? AND type = 'session.status_running' ORDER BY seq ASC LIMIT 1",
-			turn,
+		return firstSeq === null
+			? null
+			: {
+					turn,
+					status: "queued",
+					firstSeq,
+					lastSeq: bounds === undefined ? null : rowNullableNumber(bounds, "last_seq"),
+					startedAt: null,
+					settledBy: null,
+					message: null,
+					error: null,
+					toolCalls: [],
+					toolCallCount: 0,
+				}
+	}
+
+	const storedRuns = (from: number, to: number): Map<number, SessionRunRecord> =>
+		new Map(
+			sqlAll(
+				sql,
+				"SELECT turn, record_json FROM run_records WHERE turn BETWEEN ? AND ?",
+				Math.min(from, to),
+				Math.max(from, to),
+			).map((row) => [rowNumber(row, "turn"), decodeStoredRun(rowString(row, "record_json"))]),
 		)
-		const tools = turnToolCalls(turn)
-		return {
-			turn,
-			status,
-			firstSeq,
-			lastSeq,
-			startedAt: started === undefined ? null : rowNumber(started, "created_at"),
-			settledBy:
-				status === "running"
-					? null
-					: lastTurnEvent(turn, ["session.status_idle", "session.status_terminated"]),
-			message: status === "running" ? null : lastTurnEvent(turn, ["agent.message"]),
-			error: status === "settled" ? lastTurnEvent(turn, ["session.error"]) : null,
-			toolCalls: tools.calls,
-			toolCallCount: tools.count,
+
+	const readRun = (
+		turn: number,
+		state: SessionCoreState,
+		stored?: Map<number, SessionRunRecord>,
+	): SessionRunRecord | null => {
+		if (!Number.isSafeInteger(turn) || turn < 1 || turn > state.turn + 1) {
+			return null
 		}
+		if (turn > state.turn) {
+			return queuedRun(turn, state)
+		}
+		const live = turn === state.turn && (state.status === "running" || state.status === "paused")
+		const settled = live ? undefined : (stored ?? storedRuns(turn, turn)).get(turn)
+		if (settled !== undefined) {
+			return settled
+		}
+		const run = summarizeTurn(turn)
+		if (live) {
+			return state.status === "running" ? running(run) : run
+		}
+		// The latest turn's settle event is still being written.
+		return turn === state.turn && run.status !== "settled"
+			? running(run)
+			: { ...run, status: "settled" }
 	}
 
 	/** Reads one turn as a run, or null when the session has no such turn. */
@@ -1235,28 +1330,25 @@ export const makeSessionStore = (
 		if (snapshot === null) {
 			return { data: [], nextAfterTurn: null }
 		}
+		const state = snapshot.state
 		const order = options?.order ?? "asc"
 		const limit = Math.max(1, Math.min(MAX_SESSION_RUN_PAGE_SIZE, Math.floor(options?.limit ?? 20)))
+		const newest = queuedRun(state.turn + 1, state) === null ? state.turn : state.turn + 1
 		const step = order === "asc" ? 1 : -1
-		const newest = snapshot.state.turn + 1
-		let turn =
+		const first =
 			options?.afterTurn === undefined ? (order === "asc" ? 1 : newest) : options.afterTurn + step
-		const data: Array<SessionRunRecord> = []
-		let last: number | null = null
-		while (turn >= 1 && turn <= newest && data.length < limit) {
-			const run = readRun(turn, snapshot.state)
-			if (run !== null) {
-				data.push(run)
-			}
-			last = turn
-			turn += step
+		const inRange = (turn: number) => turn >= 1 && turn <= newest
+		const turns: Array<number> = []
+		for (let turn = first; inRange(turn) && turns.length < limit; turn += step) {
+			turns.push(turn)
 		}
-		const more =
-			order === "desc"
-				? turn >= 1
-				: turn <= snapshot.state.turn ||
-					(turn === newest && readRun(newest, snapshot.state) !== null)
-		return { data, nextAfterTurn: more && last !== null ? last : null }
+		const last = turns.at(-1)
+		if (last === undefined) {
+			return { data: [], nextAfterTurn: null }
+		}
+		const stored = storedRuns(first, last)
+		const data = turns.flatMap((turn) => readRun(turn, state, stored) ?? [])
+		return { data, nextAfterTurn: inRange(last + step) ? last : null }
 	}
 
 	/**
@@ -2090,6 +2182,7 @@ export const makeSessionStore = (
 		runtimeStore.eraseRuntimeTables()
 		sql.exec("DELETE FROM events")
 		sql.exec("DELETE FROM runs")
+		sql.exec("DELETE FROM run_records")
 		sql.exec("DELETE FROM steps")
 		sql.exec("DELETE FROM pending_inputs")
 		sql.exec("DELETE FROM steered_inputs")
