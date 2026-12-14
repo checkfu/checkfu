@@ -1,3 +1,5 @@
+import * as Data from "effect/Data"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { applyMigrations } from "../Sqlite/Migrations.ts"
 import { drainSqlOutbox } from "../Sqlite/Outbox.ts"
@@ -76,6 +78,39 @@ export class RepoCommitMissingBlobs extends Error {
 		this.firstMissing = firstMissing
 	}
 }
+
+/** Thrown by `commitRef` when the ref's head is not the parent the caller expected. */
+export class RepoParentConflict extends Data.TaggedError("RepoParentConflict")<{
+	readonly refName: string
+	readonly expectedParentId: string | null
+	readonly headCommitId: string | null
+}> {
+	override get message(): string {
+		return `CAS conflict on ${this.refName}: expected parent ${this.expectedParentId}, actual ${this.headCommitId}`
+	}
+}
+
+const isParentConflict = (error: unknown): error is RepoParentConflict =>
+	Predicate.isTagged(error, "RepoParentConflict")
+
+/** A commit made on a ref, or the head that was there in place of the expected parent. */
+export type CommitOutcome =
+	| { readonly committed: true; readonly commit: CommitRecord; readonly durationMs: number }
+	| { readonly committed: false; readonly headCommitId: string | null }
+
+/** Answers a parent conflict as a value, so it survives a call between objects. */
+export const commitOutcome = (
+	commit: Promise<{ readonly commit: CommitRecord; readonly durationMs: number }>,
+): Promise<CommitOutcome> =>
+	commit.then(
+		(made): CommitOutcome => ({ committed: true, ...made }),
+		(error: unknown): CommitOutcome => {
+			if (isParentConflict(error)) {
+				return { committed: false, headCommitId: error.headCommitId }
+			}
+			throw error
+		},
+	)
 
 /** Builds the tenant- and lineage-scoped R2 object key for a content-addressed blob. */
 export const lineageBlobKey = (tenantId: string, lineageId: string, sha256: string): string =>
@@ -283,9 +318,11 @@ const verifyCommitPreconditions = (
 	}
 	const head = ref === null || ref.commitId === "" ? null : ref.commitId
 	if (input.expectedParentId !== undefined && input.expectedParentId !== head) {
-		throw new Error(
-			`CAS conflict on ${input.refName}: expected parent ${input.expectedParentId}, actual ${head}`,
-		)
+		throw new RepoParentConflict({
+			refName: input.refName,
+			expectedParentId: input.expectedParentId,
+			headCommitId: head,
+		})
 	}
 	return head
 }

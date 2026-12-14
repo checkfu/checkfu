@@ -6,6 +6,7 @@ import {
 	MAX_R2_CONCURRENCY,
 	MAX_TREE_ENTRIES_BYTES,
 	RepoCommitMissingBlobs,
+	RepoParentConflict,
 	RepoTreeTooLarge,
 	environmentSeedDepCacheKey,
 	lineageBlobKey,
@@ -514,7 +515,7 @@ describe("RepoLineageDO SQLite + R2 content-addressed store", () => {
 			const rejected = casResults.filter((r) => r.status === "rejected")
 			expect(fulfilled).toHaveLength(1)
 			expect(rejected).toHaveLength(1)
-			expect(String((rejected[0] as PromiseRejectedResult).reason)).toMatch(/CAS conflict/)
+			expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(RepoParentConflict)
 
 			// A commit racing with acquireRefLease (bumping leaseEpoch across sha256) must fail.
 			const lease1 = store.acquireRefLease({

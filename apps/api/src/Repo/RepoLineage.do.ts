@@ -7,9 +7,10 @@ import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import type { AlarmPlatformPort } from "../Sqlite/AlarmJobs.ts"
 import { rowNumber, sqlOne, wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
-import { makeRepoStore } from "./RepoStore.ts"
+import { commitOutcome, makeRepoStore } from "./RepoStore.ts"
 import type {
 	ApplyFileChangesInput,
+	CommitOutcome,
 	CommitRecord,
 	DiffEntry,
 	GcReport,
@@ -65,7 +66,7 @@ export type RepoLineageShape = {
 		readonly metadata?: unknown
 		readonly expectedParentId?: string | null
 		readonly leaseEpoch?: number
-	}) => Effect.Effect<{ readonly commit: CommitRecord; readonly durationMs: number }>
+	}) => Effect.Effect<CommitOutcome>
 	readonly forkRef: (input: {
 		readonly sourceCommitId: string
 		readonly newRefName: string
@@ -242,7 +243,7 @@ export const makeRepoLineageController = (options: {
 		getRef: (refName) => Effect.sync(() => store().getRef(refName)),
 		listRefs: () => Effect.sync(() => store().listRefs()),
 		acquireRefLease: (input) => Effect.sync(() => store().acquireRefLease(input)),
-		commitRef: (input) => Effect.promise(() => store().commitRef(input)),
+		commitRef: (input) => Effect.promise(() => commitOutcome(store().commitRef(input))),
 		forkRef: (input) =>
 			Effect.promise(() => {
 				const currentStore = store()
