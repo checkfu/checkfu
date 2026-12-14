@@ -6331,6 +6331,60 @@ const inboundChannelsSendMessageCommand = CommandMake(
 	),
 )
 
+const inboundChannelsTestCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-channels test",
+	apiGroup: "inbound_channels",
+	apiEndpoint: "test",
+	hasBody: true,
+	flags: [
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "text",
+			flagName: "text",
+			wireName: "text",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "timeoutMs",
+			flagName: "timeout-ms",
+			wireName: "timeout_ms",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const inboundChannelsTestCommand = CommandMake(
+	"test",
+	{
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("channel id parameter"),
+		),
+		text: FlagString("text").pipe(FlagWithDescription("Body field text"), FlagOptional),
+		timeoutMs: FlagInt("timeout-ms").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Maximum wait in milliseconds (default 30000)."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundChannelsTestCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Answer a message as the channel would, in a new session bound to no conversation, and post nothing to the chat. The request is held until the run settles or timeout_ms passes; the run's text is the reply. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const inboundChannelsUpdateCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "inbound-channels update",
 	apiGroup: "inbound_channels",
@@ -12333,6 +12387,7 @@ export const buildGeneratedResourceCommands = <
 				inboundChannelsRetrieveCommand,
 				inboundChannelsRevokeCommand,
 				inboundChannelsSendMessageCommand,
+				inboundChannelsTestCommand,
 				inboundChannelsUpdateCommand,
 				...(extras?.["inbound-channels"] ?? ([] as const)),
 			]),

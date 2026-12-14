@@ -205,6 +205,8 @@ export const inboundChannelsRevoke =
 	"inboundChannels.revoke DELETE /v1/inbound_channels/{channel_id} 0" as SdkFetchRoute<"inboundChannels.revoke">
 export const inboundChannelsSendMessage =
 	"inboundChannels.sendMessage POST /v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages 24" as SdkFetchRoute<"inboundChannels.sendMessage">
+export const inboundChannelsTest =
+	"inboundChannels.test POST /v1/inbound_channels/{channel_id}/test 24" as SdkFetchRoute<"inboundChannels.test">
 export const inboundChannelsUpdate =
 	"inboundChannels.update POST /v1/inbound_channels/{channel_id} 24" as SdkFetchRoute<"inboundChannels.update">
 export const inboundChannelsIdentitiesCreate =

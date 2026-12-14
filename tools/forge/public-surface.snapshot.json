@@ -11780,6 +11780,72 @@
 					}
 				}
 			},
+			"POST /v1/inbound_channels/{channel_id}/test": {
+				"operationId": "inbound_channels.test",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "channel_id",
+						"required": true,
+						"schemaHash": "e7a1f70b7c1f4a78f255fed1b3744010d18d303cc3f67d8f05ecc4009d582e42"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"contentTypes": ["application/json"],
+					"fields": ["text", "timeout_ms"],
+					"requiredFields": ["text"],
+					"schemaHash": "b2adfc01b1842975922eb9d05755f3fb0b84f0980e50bbbcb3ec6a2ce2e5537d"
+				},
+				"responses": {
+					"200": {
+						"contentTypes": ["application/json"],
+						"fields": [],
+						"requiredFields": [],
+						"schemaHash": "9bc6e771f5021d45f0725ef7932f3abdc5ee9e5b074b793d525f138d8fff1d65"
+					},
+					"400": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "2ec327d8230d5872fd443b79d3ca816a764b1f52d5eb40f0fa014fbcae3dcd53"
+					},
+					"401": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "ad09048dc653c4a8ea5186b52de3d115ca06ac43ec80cc8b0e9603f4bd6c1d8e"
+					},
+					"403": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "f1f1c022edd71835a34ccd7ad0b57b28dbaaffc5446dc5be63123bcb45f03c22"
+					},
+					"404": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+					},
+					"409": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+					},
+					"413": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "1ff65823038ba72ca65cc511a8bfb8edff0b726780fa12cd4ecbb3155381c374"
+					},
+					"415": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "385339208dd96a78802dd68f3a9d76917290514d44aa0d637a3e2b5e8708a156"
+					},
+					"429": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "34dbb3aab5ea8849845e8d7d5363080f105e7fa4f4aed2b41ca55e49a9c8d282"
+					},
+					"500": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "14f695ed3252b9117f985bac271437864216a132a28de8fb121d6441d7a95bb3"
+					},
+					"503": {
+						"contentTypes": ["application/json"],
+						"schemaHash": "95f985c1bd56cb3e62e81c1a4ca8917ec6278f84a90791088e98f4c8dc1f5c9b"
+					}
+				}
+			},
 			"POST /v1/incoming/{binding_id}": {
 				"operationId": "inbound_deliveries.receive",
 				"parameters": [
@@ -16914,6 +16980,7 @@
 					"InboundChannelListEventsParams",
 					"InboundChannelListParams",
 					"InboundChannelSendMessageParams",
+					"InboundChannelTestParams",
 					"InboundChannelUpdateParams",
 					"ItemOf",
 					"JsonAgent",
@@ -17248,6 +17315,7 @@
 					"SystemMessageEventReceipt",
 					"SystemMessageSessionEvent",
 					"TestAutomationBody",
+					"TestInboundChannel",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -17414,6 +17482,7 @@
 					"SessionWorkspaceFile",
 					"SessionWorkspaceSearch",
 					"TestAutomationBody",
+					"TestInboundChannel",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -17633,6 +17702,7 @@
 					"SystemMessageEventReceipt",
 					"SystemMessageSessionEvent",
 					"TestAutomationBody",
+					"TestInboundChannel",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -17799,6 +17869,7 @@
 					"SessionWorkspaceFile",
 					"SessionWorkspaceSearch",
 					"TestAutomationBody",
+					"TestInboundChannel",
 					"UpdateAgentBody",
 					"UpdateAutomationBody",
 					"UpdateBudgetBody",
@@ -18671,6 +18742,7 @@
 					"InboundChannelListEventsParams",
 					"InboundChannelListParams",
 					"InboundChannelSendMessageParams",
+					"InboundChannelTestParams",
 					"InboundChannelUpdateParams",
 					"InboundSetup",
 					"InputBlock",
@@ -19028,6 +19100,7 @@
 					"inboundChannelsRetrieve",
 					"inboundChannelsRevoke",
 					"inboundChannelsSendMessage",
+					"inboundChannelsTest",
 					"inboundChannelsUpdate",
 					"memoryStoresArchive",
 					"memoryStoresCreate",
@@ -20603,6 +20676,11 @@
 			"inboundChannels.sendMessage": {
 				"httpMethod": "POST",
 				"path": "/v1/inbound_channels/{channel_id}/conversations/{conversation_id}/messages",
+				"kind": "unary"
+			},
+			"inboundChannels.test": {
+				"httpMethod": "POST",
+				"path": "/v1/inbound_channels/{channel_id}/test",
 				"kind": "unary"
 			},
 			"inboundChannels.update": {
@@ -24129,6 +24207,30 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				}
+			]
+		},
+		"checkfu inbound-channels test": {
+			"command": "checkfu inbound-channels test",
+			"args": [],
+			"flags": [
+				{
+					"name": "channel-id",
+					"aliases": [],
+					"required": true,
+					"type": "ID"
+				},
+				{
+					"name": "text",
+					"aliases": [],
+					"required": false,
+					"type": "string"
+				},
+				{
+					"name": "timeout-ms",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
 				}
 			]
 		},

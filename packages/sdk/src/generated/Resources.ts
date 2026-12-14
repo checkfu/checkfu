@@ -886,6 +886,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"inbound_channels", "send_message">,
 		EndpointJsonBody<"inbound_channels", "send_message">
 	>
+	readonly "inboundChannels.test": OperationShape<
+		EndpointParams<"inbound_channels", "test">,
+		EndpointQuery<"inbound_channels", "test">,
+		RequestBody<"inbound_channels", "test">,
+		EndpointSuccess<"inbound_channels", "test">,
+		EndpointJsonSuccess<"inbound_channels", "test">,
+		EndpointJsonBody<"inbound_channels", "test">
+	>
 	readonly "inboundChannels.update": OperationShape<
 		EndpointParams<"inbound_channels", "update">,
 		EndpointQuery<"inbound_channels", "update">,
@@ -6864,6 +6872,51 @@ export class EffectInboundChannelsResource {
 									responseMode: "decoded-and-response",
 								}),
 							decodeResponse(CheckfuApi, { group: "inbound_channels", endpoint: "send_message" }),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Answer a message as the channel would, in a new session bound to no conversation, and post nothing to the chat. The request is held until the run settles or timeout_ms passes; the run's text is the reply. */
+	test(
+		channelId: PathParam<"inbound_channels", "test", "channel_id">,
+		params: RequestBody<"inbound_channels", "test">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"inbound_channels", "test">>, CheckfuSdkError>
+	test(
+		channelId: PathParam<"inbound_channels", "test", "channel_id">,
+		params: RequestBody<"inbound_channels", "test">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"inbound_channels", "test">, CheckfuSdkError>
+	test(
+		channelId: PathParam<"inbound_channels", "test", "channel_id">,
+		params: RequestBody<"inbound_channels", "test">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"inbound_channels", "test">
+		| WithResponse<EndpointSuccess<"inbound_channels", "test">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("inbound_channels", "test", { channel_id: channelId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("inboundChannels.test", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.inboundChannels.test",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.inbound_channels.test({
+									params: pathParams,
+									payload: requestPayload("inbound_channels", "test", params),
+									responseMode: "decoded-and-response",
+								}),
+							decodeResponse(CheckfuApi, { group: "inbound_channels", endpoint: "test" }),
 						),
 					),
 			),

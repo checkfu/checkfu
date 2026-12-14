@@ -568,6 +568,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "inbound-channels",
+				name: "test",
+				httpMethod: "POST",
+				path: "/v1/inbound_channels/{channel_id}/test",
+			},
+			{
+				group: "inbound-channels",
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/inbound_channels/{channel_id}",

@@ -4610,6 +4610,18 @@ export type ChannelEvent = typeof ChannelEvent.Type
 export const ListChannelEventsResponse = listResponse(ChannelEvent)
 /** Decoded paginated response type for listing a channel's events. */
 export type ListChannelEventsResponse = typeof ListChannelEventsResponse.Type
+/** Request body schema for testing an inbound channel's agent without posting to the channel. */
+export const TestInboundChannel = Schema.Struct({
+	text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
+	timeout_ms: Schema.optionalKey(
+		Schema.Int.check(
+			Schema.isGreaterThanOrEqualTo(100),
+			Schema.isLessThanOrEqualTo(120_000),
+		).annotate({ description: "Maximum wait in milliseconds (default 30000)." }),
+	),
+})
+/** Decoded request body type for testing an inbound channel's agent. */
+export type TestInboundChannel = typeof TestInboundChannel.Type
 /** Paginated response schema for listing a channel's stored conversations. */
 export const ListChannelConversationsResponse = listResponse(ChannelConversation)
 /** Decoded paginated response type for listing a channel's stored conversations. */
@@ -4811,6 +4823,25 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "list_events" },
 				"x-checkfu-mcp": false,
 				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("test", "/v1/inbound_channels/:channel_id/test", {
+			params: InboundChannelParams,
+			payload: TestInboundChannel,
+			success: SessionRunResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Test a channel's agent without posting")
+			.annotate(
+				OpenApi.Description,
+				"Answer a message as the channel would, in a new session bound to no conversation, and post nothing to the chat. The request is held until the run settles or timeout_ms passes; the run's text is the reply.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundChannels",
+				"x-forge-method-name": "test",
+				"x-checkfu-endpoint": { group: "inbound_channels", endpoint: "test" },
+				"x-checkfu-mcp": false,
 			}),
 	)
 	.add(

@@ -1237,6 +1237,76 @@ const askedResource = (resource: CreateSessionResource) => {
 	}
 }
 
+/** Sends a prompt to a session and reads its run, held until the run settles when a wait is given. */
+export const runSessionPrompt = Effect.fnUntraced(function* (
+	runner: SessionRunner["Service"],
+	sessions: SessionClient["Service"],
+	input: {
+		readonly sessionId: SessionId
+		readonly workspaceId: WorkspaceId
+		readonly prompt: string
+		readonly blocks?: Parameters<SessionRunner["Service"]["sendUserMessage"]>[0]["blocks"]
+		readonly eventId: string
+		readonly whileRunning?: WhileRunning
+		readonly output?: Parameters<SessionRunner["Service"]["sendUserMessage"]>[0]["output"]
+		readonly waitMs?: number
+	},
+) {
+	const { sessionId, workspaceId, eventId } = input
+	const sent = yield* runner.sendUserMessage({
+		session_id: sessionId,
+		workspace_id: workspaceId,
+		text: input.prompt,
+		...(input.blocks === undefined ? {} : { blocks: input.blocks }),
+		event_id: eventId,
+		...(input.whileRunning === undefined ? {} : { while_running: input.whileRunning }),
+		...(input.output === undefined ? {} : { output: input.output }),
+	})
+	if (sent.status === "not_found") {
+		return yield* reject(404, `Session ${sessionId} not found.`)
+	}
+	if (sent.status === "terminated") {
+		return yield* reject(409, `Session ${sessionId} is terminated.`)
+	}
+	if (sent.status === "workspace_paused") {
+		return yield* rejectWorkspacePaused(workspaceId)
+	}
+	if (sent.status === "concurrency_limited") {
+		return yield* rejectConcurrencyLimited(workspaceId, sent.limit)
+	}
+	if (sent.status === "queue_full") {
+		if (sent.awaiting_action === true) {
+			return yield* reject(409, `Session ${sessionId} is awaiting an action.`, {
+				code: ERROR_CODES.sessionAwaitingAction,
+			})
+		}
+		return yield* reject(429, `Session ${sessionId} has too many queued messages.`)
+	}
+	// The run is read through the message, which moves to a later turn when the one it joined ends unread.
+	const readRun = sessions.forSession(sessionId).getRunForEvent(eventId)
+	let run = yield* readRun
+	if (input.waitMs !== undefined) {
+		const deadline = (yield* Clock.currentTimeMillis) + input.waitMs
+		while (run !== null && (run.status === "queued" || run.status === "running")) {
+			const remaining = deadline - (yield* Clock.currentTimeMillis)
+			if (remaining <= 0) {
+				break
+			}
+			yield* runner.waitForTurnSettlement(sessionId, run.turn, Duration.millis(remaining))
+			const next = yield* readRun
+			const waited = next?.turn === run.turn && next.status === run.status
+			run = next
+			if (waited) {
+				break
+			}
+		}
+	}
+	if (run === null) {
+		return yield* reject(404, `Session ${sessionId} not found.`)
+	}
+	return serializeSessionRun(sessionId, run)
+})
+
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -3222,15 +3292,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? yield* randomId(random, "run")
 							: yield* idempotentCommandId(digest, "run", [params.session_id, idempotencyKey])
 					const eventId = submittedSessionEventId(params.session_id, commandId)
-					const sent = yield* runner.sendUserMessage({
-						session_id: params.session_id,
-						workspace_id: workspaceId,
-						text: payload.prompt,
+					return yield* runSessionPrompt(runner, sessions, {
+						sessionId: params.session_id,
+						workspaceId,
+						prompt: payload.prompt,
 						blocks: sendContent,
-						event_id: eventId,
-						...(payload.while_running === undefined
-							? {}
-							: { while_running: payload.while_running }),
+						eventId,
+						...(payload.while_running === undefined ? {} : { whileRunning: payload.while_running }),
 						...(outputSchema === undefined
 							? {}
 							: {
@@ -3239,54 +3307,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 										retries: payload.output_schema_retries ?? 0,
 									},
 								}),
+						...(payload.wait === true ? { waitMs: payload.timeout_ms ?? 30_000 } : {}),
 					})
-					if (sent.status === "not_found") {
-						return yield* reject(404, `Session ${params.session_id} not found.`)
-					}
-					if (sent.status === "terminated") {
-						return yield* reject(409, `Session ${params.session_id} is terminated.`)
-					}
-					if (sent.status === "workspace_paused") {
-						return yield* rejectWorkspacePaused(workspaceId)
-					}
-					if (sent.status === "concurrency_limited") {
-						return yield* rejectConcurrencyLimited(workspaceId, sent.limit)
-					}
-					if (sent.status === "queue_full") {
-						if (sent.awaiting_action === true) {
-							return yield* reject(409, `Session ${params.session_id} is awaiting an action.`, {
-								code: ERROR_CODES.sessionAwaitingAction,
-							})
-						}
-						return yield* reject(429, `Session ${params.session_id} has too many queued messages.`)
-					}
-					// The run is read through the message, which moves to a later turn when the one it joined ends unread.
-					const readRun = sessions.forSession(params.session_id).getRunForEvent(eventId)
-					let run = yield* readRun
-					if (payload.wait === true) {
-						const deadline = (yield* Clock.currentTimeMillis) + (payload.timeout_ms ?? 30_000)
-						while (run !== null && (run.status === "queued" || run.status === "running")) {
-							const remaining = deadline - (yield* Clock.currentTimeMillis)
-							if (remaining <= 0) {
-								break
-							}
-							yield* runner.waitForTurnSettlement(
-								params.session_id,
-								run.turn,
-								Duration.millis(remaining),
-							)
-							const next = yield* readRun
-							const waited = next?.turn === run.turn && next.status === run.status
-							run = next
-							if (waited) {
-								break
-							}
-						}
-					}
-					if (run === null) {
-						return yield* reject(404, `Session ${params.session_id} not found.`)
-					}
-					return serializeSessionRun(params.session_id, run)
 				}).pipe(handled),
 			)
 			.handle("listRuns", ({ params, query }) =>

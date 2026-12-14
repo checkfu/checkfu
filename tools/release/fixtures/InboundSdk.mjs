@@ -37,6 +37,7 @@ import {
 	inboundChannelsRetrieve,
 	inboundChannelsRevoke,
 	inboundChannelsSendMessage,
+	inboundChannelsTest,
 	inboundChannelsUpdate,
 } from "@checkfu/sdk/fetch"
 import openapi from "@checkfu/sdk/openapi.json" with { type: "json" }
@@ -208,6 +209,32 @@ const decodedEvents = {
 	data: [{ ...channelEvent, created_at: DateTime.makeUnsafe(at) }],
 }
 const eventsPath = `${channelCollection}/${channelId}/events`
+const channelTest = { text: "Dry run" }
+const channelRun = {
+	type: "session_run",
+	id: "srun_sess_fixture_1",
+	session_id: "sess_fixture",
+	turn: 1,
+	status: "completed",
+	stop_reason: { type: "end_turn" },
+	text: "Reply",
+	usage: null,
+	tool_calls: [],
+	tool_call_count: 0,
+	error: null,
+	first_event_seq: 1,
+	last_event_seq: 4,
+	started_at: at,
+	completed_at: at,
+	output: null,
+	output_grade: null,
+}
+const decodedRun = {
+	...channelRun,
+	started_at: DateTime.makeUnsafe(at),
+	completed_at: DateTime.makeUnsafe(at),
+}
+const testPath = `${channelCollection}/${channelId}/test`
 const conversationsPath = `${channelCollection}/${channelId}/conversations`
 const messagesPath = `${conversationsPath}/${conversationId}/messages`
 const channelText = { text: "Daily summary" }
@@ -256,6 +283,7 @@ const expected = [
 	[`GET ${channelCollection}/${channelId}`, undefined, 200, channelReceipt],
 	[`POST ${channelCollection}/${channelId}`, channelUpdate, 200, channelUpdated],
 	[`DELETE ${channelCollection}/${channelId}`, undefined, 200, channelDeleted],
+	[`POST ${testPath}`, channelTest, 200, channelRun],
 	[`GET ${conversationsPath}`, undefined, 200, conversations],
 	[`GET ${eventsPath}`, undefined, 200, channelEvents],
 	[`POST ${messagesPath}`, channelText, 201, channelMessage],
@@ -307,6 +335,7 @@ for (const [url, method] of [
 	[`${channelCollection}/{channel_id}`, "get"],
 	[`${channelCollection}/{channel_id}`, "post"],
 	[`${channelCollection}/{channel_id}`, "delete"],
+	[`${channelCollection}/{channel_id}/test`, "post"],
 	[`${channelCollection}/{channel_id}/conversations`, "get"],
 	[`${channelCollection}/{channel_id}/events`, "get"],
 	[`${channelCollection}/{channel_id}/conversations/{conversation_id}/messages`, "post"],
@@ -375,6 +404,7 @@ try {
 	assert.deepEqual(await channels.retrieve(channelId), channelReceipt)
 	assert.deepEqual(await channels.update(channelId, channelUpdate), channelUpdated)
 	assert.deepEqual(await channels.revoke(channelId), channelDeleted)
+	assert.deepEqual(await channels.test(channelId, channelTest), channelRun)
 	const listedConversations = await channels.listConversations(channelId)
 	assert.deepEqual(
 		{ data: listedConversations.data, next_page: listedConversations.next_page },
@@ -439,6 +469,7 @@ await Effect.runPromise(
 		assert.deepEqual(yield* channels.retrieve(channelId), channelReceipt)
 		assert.deepEqual(yield* channels.update(channelId, channelUpdate), channelUpdated)
 		assert.deepEqual(yield* channels.revoke(channelId), channelDeleted)
+		assert.deepEqual(yield* channels.test(channelId, channelTest), decodedRun)
 		assert.deepEqual(yield* channels.listConversations(channelId), decodedConversations)
 		assert.deepEqual(yield* channels.listEvents(channelId), decodedEvents)
 		assert.deepEqual(
@@ -518,6 +549,10 @@ assert.deepEqual(
 assert.deepEqual(
 	await request(inboundChannelsRevoke, { path: { channel_id: channelId } }),
 	channelDeleted,
+)
+assert.deepEqual(
+	await request(inboundChannelsTest, { path: { channel_id: channelId }, body: channelTest }),
+	channelRun,
 )
 assert.deepEqual(
 	await request(inboundChannelsListConversations, { path: { channel_id: channelId } }),
@@ -710,6 +745,10 @@ try {
 	assert.deepEqual(
 		JSON.parse(await run(["revoke", "--channel-id", channelId], undefined, "inbound-channels")),
 		channelDeleted,
+	)
+	assert.deepEqual(
+		JSON.parse(await run(["test", "--channel-id", channelId], channelTest, "inbound-channels")),
+		channelRun,
 	)
 	assert.deepEqual(
 		JSON.parse(
