@@ -41,6 +41,7 @@ const EgressEnvelopeSchema = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literal("response"),
 		status: Schema.Int.check(Schema.isBetween({ minimum: 200, maximum: 599 })),
+		retry_after: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("timeout"),
@@ -121,9 +122,17 @@ const proxyReport = (
 			catch: () => malformedReport,
 		})
 		const parsed = yield* decodeEgressEnvelope(text)
-		return parsed.kind === "invalid_destination" || parsed.kind === "network_error"
-			? { kind: parsed.kind, message: truncateError(parsed.message) }
-			: parsed
+		if (parsed.kind === "invalid_destination" || parsed.kind === "network_error") {
+			return { kind: parsed.kind, message: truncateError(parsed.message) }
+		}
+		if (parsed.kind === "response") {
+			return {
+				kind: parsed.kind,
+				status: parsed.status,
+				...(parsed.retry_after === undefined ? {} : { retryAfter: parsed.retry_after }),
+			}
+		}
+		return parsed
 	}).pipe(Effect.orElseSucceed(() => malformedReport))
 
 const sendDirectPublicFetch = (
@@ -143,6 +152,9 @@ const sendDirectPublicFetch = (
 				Effect.as(cancelResponseBody(response), {
 					kind: "response" as const,
 					status: response.status,
+					...(response.headers["retry-after"] === undefined
+						? {}
+						: { retryAfter: response.headers["retry-after"] }),
 				}),
 			),
 			Effect.catch((error) =>
