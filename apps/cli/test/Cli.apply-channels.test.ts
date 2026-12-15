@@ -406,6 +406,35 @@ describe("checkfu apply with channel files", () => {
 		),
 	)
 
+	it.live("keeps an agent a channel still answers with when its file is pruned", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const apply = (args: ReadonlyArray<string>) =>
+					cli.run(["apply", "--lock-file", files.lockFile, ...args, files.root], {
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: fake.intercept,
+					})
+				const agent = row(yield* apply(["--yes"]), "./agents/support.md")
+				yield* files.write(
+					"channels/support.yaml",
+					`channel: telegram\nagent: ${agent?.id}\ntoken_env: TELEGRAM_BOT_TOKEN\n`,
+				)
+				expect(row(yield* apply(["--yes"]), "./channels/support.yaml")).toMatchObject({
+					action: "unchanged",
+				})
+				yield* files.remove("agents/support.md")
+				expect(row(yield* apply(["--prune", "--dry-run"]), "./agents/support.md")).toMatchObject({
+					action: "blocked",
+					reason: expect.stringContaining("Channels ./channels/support.yaml use it"),
+				})
+			}).pipe(Effect.provide(layer)),
+		),
+	)
+
 	it.live("names the unset environment variable and changes nothing", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

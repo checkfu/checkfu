@@ -377,6 +377,7 @@ export const planProject = (
 		const channelUsers = yield* channelDependents(
 			api,
 			channels,
+			state,
 			new Map(
 				removed.flatMap(({ row, remote }) =>
 					row.action === "archive" && remote !== null ? [[remote.id, row.file] as const] : [],

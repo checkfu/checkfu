@@ -1169,7 +1169,7 @@ describe("YAML projects", () => {
 					const help = yield* cli.run(["apply", "--help"], { env: {} })
 					expect(help.exitCode).toBe(0)
 					expect(help.stdout).toContain("Memory Store")
-					expect(help.stdout).toContain("Vault definitions")
+					expect(help.stdout).toContain("Vault, and Channel definitions")
 					expect(help.stdout).toContain("checkfu apply . --dry-run")
 					expect(help.stdout).toContain("Archive tracked Agents, Environments, and Automations")
 					const savedWrites: Array<string> = []

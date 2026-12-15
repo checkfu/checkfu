@@ -6,7 +6,7 @@ import type { InboundChannel } from "@checkfu/sdk/Api"
 import { AgentId, CredentialId, EnvironmentId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
-import { catalogChannels, listAll, nextStep, resolveVault, secretEnv } from "../ChannelSetup.ts"
+import { catalogChannels, nextStep, resolveVault, secretEnv } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
 import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
@@ -327,12 +327,13 @@ export const planChannels = (
 	})
 
 /**
- * The archives that would leave a channel answering with an archived agent or environment, by the
- * file of the resource being archived, with the channels that still use it.
+ * The archives that would leave a project's channel answering with an archived agent or
+ * environment, by the file of the resource being archived, with the channels that still use it.
  */
 export const channelDependents = (
 	api: Api,
 	plan: ChannelPlan,
+	state: ProjectLockfile,
 	archived: ReadonlyMap<string, string>,
 ) =>
 	Effect.gen(function* () {
@@ -350,11 +351,9 @@ export const channelDependents = (
 				}
 			}
 		}
-		const handled = new Set<string>()
+		const planned = new Set<string>()
 		for (const { row, agent, environment, remote } of plan.channels) {
-			if (remote !== null) {
-				handled.add(remote.id)
-			}
+			planned.add(row.file)
 			if (row.action === "blocked" && remote !== null) {
 				uses(row.file, [remote.agent_id, remote.environment_id])
 			} else if (row.action !== "blocked") {
@@ -365,21 +364,18 @@ export const channelDependents = (
 			}
 		}
 		for (const { row, remote } of plan.removed) {
-			if (remote !== null) {
-				handled.add(remote.id)
-				if (row.action !== "revoke") {
-					uses(row.file, [remote.agent_id, remote.environment_id])
-				}
+			planned.add(row.file)
+			if (remote !== null && row.action !== "revoke") {
+				uses(row.file, [remote.agent_id, remote.environment_id])
 			}
 		}
-		const live = yield* listAll((page) =>
-			api.inbound_channels
-				.list({ query: { limit: 100, ...(page === undefined ? {} : { page }) } })
-				.pipe(Effect.mapError(formatClientError)),
-		)
-		for (const channel of live) {
-			if (!handled.has(channel.id)) {
-				uses(channel.id, [channel.agent_id, channel.environment_id])
+		// A tracked channel outside the selection keeps the agent and environment it has.
+		for (const [file, entry] of Object.entries(state.resources)) {
+			if (entry.kind === "channel" && !planned.has(file)) {
+				const remote = yield* readChannel(api, entry.id)
+				if (remote !== null) {
+					uses(file, [remote.agent_id, remote.environment_id])
+				}
 			}
 		}
 		return dependents
