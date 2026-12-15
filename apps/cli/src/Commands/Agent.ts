@@ -14,7 +14,7 @@ const infoCommand = Command.make("info", { file: Argument.String("file") }, ({ f
 			return yield* usageError(`${file}: expected an existing agent file.`)
 		}
 		const source = yield* readSource(absolute, file, "explicit", "agent")
-		if (source === undefined) {
+		if (source === undefined || source.kind === "channel") {
 			return yield* usageError(`${file}: expected an agent definition.`)
 		}
 		const definition = yield* decodeDefinition(source.kind, source.body, file)

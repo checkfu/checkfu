@@ -16,6 +16,7 @@ import {
 	PositiveInt,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import { ChannelDefinition } from "./Channel.ts"
 
 export const projectSourceExtension =
 	/\.(?:[yY][aA]?[mM][lL]|[jJ][sS][oO][nN]|[mM](?:[dD]|[aA][rR][kK][dD][oO][wW][nN]))$/u
@@ -97,4 +98,5 @@ export const projectSchemas = {
 	memory_store: Schema.Struct({ ...CreateMemoryStoreBody.fields, ...metadata("memory_store") }),
 	vault: Schema.Struct({ ...CreateVaultBody.fields, ...metadata("vault") }),
 	automation: automationProject,
+	channel: Schema.Struct({ ...ChannelDefinition.fields, ...metadata("channel") }),
 }

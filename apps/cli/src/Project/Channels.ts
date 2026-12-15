@@ -1,0 +1,653 @@
+import { channelCreateInputs, channelSecretSources } from "@checkfu/authoring/channel"
+import type { ChannelLockEntry, LockEntry, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import { canonicalProjectJson } from "@checkfu/authoring/project"
+import { looksLikeProjectPath } from "@checkfu/authoring/schemas"
+import type { InboundChannel } from "@checkfu/sdk/Api"
+import { AgentId, CredentialId, EnvironmentId } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import { catalogChannels, listAll, nextStep, resolveVault, secretEnv } from "../ChannelSetup.ts"
+import type { CheckfuClient } from "../Client.ts"
+import { formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
+import type { CliFailure } from "../Errors.ts"
+import type { PlanRow } from "./Plan.ts"
+import { fingerprint } from "./Resources.ts"
+import type { ProjectChannel } from "./Source.ts"
+
+type Api = CheckfuClient["api"]
+
+/** An agent or environment ID, or the project file whose ID the apply learns when it creates it. */
+type Target = { readonly id: string } | { readonly path: string }
+
+interface Requirements {
+	readonly name: string
+	readonly credential: string
+	readonly inputs: ReadonlyArray<string>
+	readonly apiSettings: ReadonlySet<string>
+}
+
+export interface PlannedChannel {
+	readonly row: PlanRow
+	readonly source: ProjectChannel
+	readonly requirements: Requirements | undefined
+	readonly agent: Target
+	readonly environment: Target
+	readonly lock: ChannelLockEntry | undefined
+	readonly remote: InboundChannel | null
+}
+
+export interface RemovedChannel {
+	readonly row: PlanRow
+	readonly lock: ChannelLockEntry
+	readonly remote: InboundChannel | null
+}
+
+export interface ChannelPlan {
+	readonly channels: ReadonlyArray<PlannedChannel>
+	readonly removed: ReadonlyArray<RemovedChannel>
+}
+
+const anySender = { type: "any" } as const
+
+/** What a channel is configured as, without its secrets: what the lock's hash covers. */
+const channelState = (channel: InboundChannel) => ({
+	type: channel.type,
+	agent_id: channel.agent_id,
+	environment_id: channel.environment_id,
+	senders: channel.senders ?? anySender,
+	...Object.fromEntries(
+		channelCreateInputs.flatMap((field) =>
+			channel[field] === undefined ? [] : [[field, channel[field]] as const],
+		),
+	),
+})
+
+export const channelHash = (channel: InboundChannel): string => fingerprint(channelState(channel))
+
+const same = (left: unknown, right: unknown) =>
+	canonicalProjectJson(left) === canonicalProjectJson(right)
+
+const readChannel = (api: Api, id: string) =>
+	api.inbound_channels
+		.get({ params: { channel_id: id } })
+		.pipe(
+			Effect.catch((error) =>
+				isApiErrorEnvelope(error) && error.error.type === "not_found_error"
+					? Effect.succeed(null)
+					: Effect.fail(formatClientError(error)),
+			),
+		)
+
+const target = (
+	source: ProjectChannel,
+	field: "agent" | "environment",
+	planned: (path: string) => string | undefined,
+): Target | undefined => {
+	const path = source.references.find((reference) => reference.field === field)?.target
+	if (path !== undefined) {
+		const id = planned(path)
+		return id === undefined ? { path } : { id }
+	}
+	const value = source.definition[field]
+	return value === undefined || looksLikeProjectPath(value) ? undefined : { id: value }
+}
+
+const missingSecrets = (source: ProjectChannel) =>
+	Effect.gen(function* () {
+		const unset: Array<string> = []
+		for (const field of channelSecretSources) {
+			const name = source.definition[field]
+			if (name !== undefined && Option.isNone(yield* secretEnv(name))) {
+				unset.push(`${name} (${field})`)
+			}
+		}
+		return unset
+	})
+
+const unsetReason = (unset: ReadonlyArray<string>) =>
+	`${unset.join(" and ")} ${unset.length === 1 ? "is" : "are"} not set. Export the secret in that environment variable and apply again.`
+
+/** Plans each channel file against its lock entry and the channel the API has. */
+export const planChannels = (
+	client: CheckfuClient,
+	sources: ReadonlyArray<ProjectChannel>,
+	missing: ReadonlySet<string>,
+	state: ProjectLockfile,
+	planned: (path: string) => string | undefined,
+	options: { readonly force: boolean; readonly prune: boolean; readonly rotateSecrets: boolean },
+) =>
+	Effect.gen(function* () {
+		const { api } = client
+		const catalog = new Map<string, Requirements | string>()
+		let offered: ReadonlyArray<string> | undefined
+		const requirementsOf = Effect.fnUntraced(function* (type: string) {
+			const known = catalog.get(type)
+			if (known !== undefined) {
+				return known
+			}
+			const entry = yield* api.catalog_entries
+				.get({ params: { catalog_entry_id: type } })
+				.pipe(
+					Effect.catch((error) =>
+						isApiErrorEnvelope(error) && error.error.type === "not_found_error"
+							? Effect.succeed(null)
+							: Effect.fail(formatClientError(error)),
+					),
+				)
+			let found: Requirements | string
+			if (entry === null || !entry.kinds.includes("channel")) {
+				offered ??= (yield* catalogChannels(client)).map(({ id }) => id)
+				found = `${type} is not a catalog channel. Choose one of: ${offered.join(", ")}.`
+			} else if (entry.channel === undefined) {
+				found = `${entry.name} channels are not created from a project file. Use the dashboard or the inbound channels API.`
+			} else {
+				found = {
+					name: entry.name,
+					credential: entry.channel.credential,
+					inputs: entry.channel.inputs,
+					apiSettings: new Set((entry.api?.settings ?? []).map(({ id }) => id)),
+				}
+			}
+			catalog.set(type, found)
+			return found
+		})
+
+		const channels: Array<PlannedChannel> = []
+		for (const source of sources) {
+			const file = source.key
+			const { definition } = source
+			const entry: LockEntry | undefined = state.resources[file]
+			const lock = entry?.kind === "channel" ? entry : undefined
+			const agent = target(source, "agent", planned)
+			const environment = target(source, "environment", planned)
+			const remote = lock === undefined ? null : yield* readChannel(api, lock.id)
+			const requirements = yield* requirementsOf(definition.channel)
+			const plan = (row: PlanRow): PlannedChannel => ({
+				row,
+				source,
+				requirements: typeof requirements === "string" ? undefined : requirements,
+				agent: agent ?? { id: "" },
+				environment: environment ?? { id: "" },
+				lock,
+				remote,
+			})
+			const blocked = (reason: string, id?: string) =>
+				plan({ file, action: "blocked", reason, ...(id === undefined ? {} : { id }) })
+			if (entry !== undefined && entry.kind !== "channel") {
+				channels.push(blocked(`File changed type from ${entry.kind} to channel.`, entry.id))
+				continue
+			}
+			if (state.pending_creates?.[file] !== undefined) {
+				channels.push(
+					blocked(
+						"A create is awaiting confirmation. Restore the original definition and its references, then apply it once.",
+					),
+				)
+				continue
+			}
+			if (typeof requirements === "string") {
+				channels.push(blocked(requirements, lock?.id))
+				continue
+			}
+			if (agent === undefined || environment === undefined) {
+				channels.push(blocked("The agent or environment reference could not be resolved."))
+				continue
+			}
+			const needed = requirements.inputs.flatMap((input) => {
+				const field =
+					input === "signing_secret"
+						? "signing_secret_env"
+						: input === "verification_token"
+							? "verification_token_env"
+							: input
+				return Object.hasOwn(definition, field) ? [] : [field]
+			})
+			if (needed.length > 0) {
+				channels.push(
+					blocked(
+						`${requirements.name} also needs ${needed.join(", ")}. Add ${needed.length === 1 ? "it" : "them"} to the file.`,
+						lock?.id,
+					),
+				)
+				continue
+			}
+
+			const create = Effect.fnUntraced(function* (row: PlanRow) {
+				const unset = yield* missingSecrets(source)
+				return unset.length === 0 ? plan(row) : blocked(unsetReason(unset), row.id ?? lock?.id)
+			})
+			if (lock === undefined) {
+				channels.push(yield* create({ file, action: "create" }))
+				continue
+			}
+			if (remote === null) {
+				channels.push(
+					options.force
+						? yield* create({
+								file,
+								action: "create",
+								reason: `Replace ${lock.id}, which was revoked outside this project.`,
+							})
+						: blocked(
+								"The channel was revoked or deleted. Use --force to create it again.",
+								lock.id,
+							),
+				)
+				continue
+			}
+			const edited = [
+				...(remote.type === definition.channel ? [] : ["channel"]),
+				...channelCreateInputs.filter(
+					(field) => definition[field] !== undefined && !same(definition[field], remote[field]),
+				),
+				...channelSecretSources.filter((field) => definition[field] !== lock[field]),
+			]
+			const rotated = options.rotateSecrets
+				? channelSecretSources.filter(
+						(field) => definition[field] !== undefined && !edited.includes(field),
+					)
+				: []
+			const replaced = [...edited, ...rotated]
+			const changed = [
+				...replaced,
+				...("path" in agent || agent.id !== remote.agent_id ? ["agent"] : []),
+				...("path" in environment || environment.id !== remote.environment_id
+					? ["environment"]
+					: []),
+				...(same(definition.senders ?? anySender, remote.senders ?? anySender) ? [] : ["senders"]),
+			]
+			if (changed.length === 0) {
+				channels.push(plan({ file, action: "unchanged", id: remote.id }))
+			} else if (channelHash(remote) !== lock.hash && !options.force) {
+				channels.push(
+					plan({
+						file,
+						action: "blocked",
+						id: remote.id,
+						reason:
+							"Remote configuration changed. Update the file to match the remote configuration, or use --force to overwrite it.",
+						fields: changed,
+					}),
+				)
+			} else if (replaced.length > 0) {
+				channels.push(
+					yield* create({
+						file,
+						action: "create",
+						fields: changed,
+						reason: `Replace ${remote.id}: ${
+							edited.length > 0
+								? `${edited.join(", ")} can only be set when a channel is created`
+								: "--rotate-secrets stores its secrets again"
+						}, so the channel is revoked and created again with a new receiver URL.`,
+					}),
+				)
+			} else {
+				channels.push(plan({ file, action: "update", id: remote.id, fields: changed }))
+			}
+		}
+
+		const removed: Array<RemovedChannel> = []
+		for (const file of missing) {
+			const lock = state.resources[file]
+			if (lock?.kind !== "channel") {
+				continue
+			}
+			if (!options.prune) {
+				removed.push({
+					row: {
+						file,
+						action: "skipped",
+						id: lock.id,
+						reason: "Source file is missing. Use --prune to revoke the channel.",
+					},
+					lock,
+					remote: null,
+				})
+				continue
+			}
+			const remote = yield* readChannel(api, lock.id)
+			removed.push({
+				row:
+					remote === null
+						? { file, action: "forget", id: lock.id }
+						: channelHash(remote) !== lock.hash && !options.force
+							? {
+									file,
+									action: "blocked",
+									id: lock.id,
+									reason: "Remote configuration changed. Use --force with --prune to revoke it.",
+								}
+							: { file, action: "revoke", id: lock.id },
+				lock,
+				remote,
+			})
+		}
+		return { channels, removed } satisfies ChannelPlan
+	})
+
+/**
+ * The archives that would leave a channel answering with an archived agent or environment, by the
+ * file of the resource being archived, with the channels that still use it.
+ */
+export const channelDependents = (
+	api: Api,
+	plan: ChannelPlan,
+	archived: ReadonlyMap<string, string>,
+) =>
+	Effect.gen(function* () {
+		const dependents = new Map<string, Set<string>>()
+		if (archived.size === 0) {
+			return dependents
+		}
+		const uses = (label: string, ids: ReadonlyArray<string>) => {
+			for (const id of ids) {
+				const file = archived.get(id)
+				if (file !== undefined) {
+					const set = dependents.get(file) ?? new Set<string>()
+					set.add(label)
+					dependents.set(file, set)
+				}
+			}
+		}
+		const handled = new Set<string>()
+		for (const { row, agent, environment, remote } of plan.channels) {
+			if (remote !== null) {
+				handled.add(remote.id)
+			}
+			if (row.action === "blocked" && remote !== null) {
+				uses(row.file, [remote.agent_id, remote.environment_id])
+			} else if (row.action !== "blocked") {
+				uses(row.file, [
+					...("id" in agent ? [agent.id] : []),
+					...("id" in environment ? [environment.id] : []),
+				])
+			}
+		}
+		for (const { row, remote } of plan.removed) {
+			if (remote !== null) {
+				handled.add(remote.id)
+				if (row.action !== "revoke") {
+					uses(row.file, [remote.agent_id, remote.environment_id])
+				}
+			}
+		}
+		const live = yield* listAll((page) =>
+			api.inbound_channels
+				.list({ query: { limit: 100, ...(page === undefined ? {} : { page }) } })
+				.pipe(Effect.mapError(formatClientError)),
+		)
+		for (const channel of live) {
+			if (!handled.has(channel.id)) {
+				uses(channel.id, [channel.agent_id, channel.environment_id])
+			}
+		}
+		return dependents
+	})
+
+const targetValue = (value: Target) => ("id" in value ? value.id : value.path)
+
+const resolveTarget = (
+	applied: (path: string) => string | undefined,
+	file: string,
+	value: Target,
+) =>
+	"id" in value
+		? Effect.succeed(value.id)
+		: Effect.fromNullishOr(applied(value.path)).pipe(
+				Effect.mapError(() => usageError(`${file}: no applied ID for ${value.path}.`)),
+			)
+
+export const detailedChannelPlan = (plan: ChannelPlan) => [
+	...plan.channels.map(({ row, source, remote, agent, environment }) => {
+		if (row.action === "create") {
+			return { ...row, configuration: source.document }
+		}
+		if (row.action !== "update" || remote === null) {
+			return row
+		}
+		const values = new Map([
+			["agent", { from: remote.agent_id, to: targetValue(agent) }],
+			["environment", { from: remote.environment_id, to: targetValue(environment) }],
+			[
+				"senders",
+				{ from: remote.senders ?? anySender, to: source.definition.senders ?? anySender },
+			],
+		])
+		return {
+			...row,
+			changes: Object.fromEntries((row.fields ?? []).map((field) => [field, values.get(field)])),
+		}
+	}),
+	...plan.removed.map(({ row }) => row),
+]
+
+export interface ChannelSetup {
+	readonly file: string
+	readonly name: string
+	readonly channel: InboundChannel
+}
+
+const readSecret = (source: ProjectChannel, field: (typeof channelSecretSources)[number]) =>
+	Effect.gen(function* () {
+		const name = source.definition[field]
+		if (name === undefined) {
+			return undefined
+		}
+		const value = yield* secretEnv(name)
+		if (Option.isNone(value)) {
+			return yield* usageError(`${source.key}: ${unsetReason([`${name} (${field})`])}`)
+		}
+		return value.value
+	})
+
+const forgetCredential = (api: Api, lock: ChannelLockEntry) =>
+	api.vaults
+		.deleteCredential({
+			params: {
+				vault_id: lock.credential.vault_id,
+				credential_id: CredentialId.make(lock.credential.credential_id),
+			},
+		})
+		.pipe(Effect.ignore)
+
+/**
+ * Applies the channel plan: updates in place, creates with a freshly stored token, and revokes a
+ * replaced or removed channel before its token is deleted. The lock is saved after each step.
+ */
+export const executeChannels = <R>(
+	client: CheckfuClient,
+	plan: ChannelPlan,
+	applied: (path: string) => string | undefined,
+	lock: {
+		readonly resources: Record<string, LockEntry>
+		readonly save: Effect.Effect<void, CliFailure, R>
+	},
+) =>
+	Effect.gen(function* () {
+		const { api } = client
+		const rows: Array<PlanRow> = []
+		const setups: Array<ChannelSetup> = []
+		const latest = Effect.fnUntraced(function* (file: string, remote: InboundChannel) {
+			const current = yield* readChannel(api, remote.id)
+			if (current !== null && channelHash(current) !== channelHash(remote)) {
+				return yield* usageError(`${file}: the channel changed after planning. Run apply again.`)
+			}
+			return current
+		})
+		const revoke = Effect.fnUntraced(function* (
+			file: string,
+			entry: ChannelLockEntry,
+			remote: InboundChannel | null,
+		) {
+			if (remote !== null && (yield* latest(file, remote)) !== null) {
+				yield* api.inbound_channels
+					.revoke({ params: { channel_id: remote.id } })
+					.pipe(
+						Effect.catch((error) =>
+							isApiErrorEnvelope(error) && error.error.type === "not_found_error"
+								? Effect.void
+								: Effect.fail(formatClientError(error)),
+						),
+					)
+			}
+			delete lock.resources[file]
+			yield* lock.save
+			// The token stays usable until the channel that registered it is gone.
+			yield* forgetCredential(api, entry)
+		})
+
+		for (const planned of plan.channels) {
+			const { row, source, requirements, remote } = planned
+			const file = row.file
+			const { definition } = source
+			if (row.action === "blocked" || requirements === undefined) {
+				return yield* usageError(`${file}: ${row.reason ?? "the channel cannot be applied."}`)
+			}
+			const agentId = yield* resolveTarget(applied, file, planned.agent)
+			const environmentId = yield* resolveTarget(applied, file, planned.environment)
+			let channel: InboundChannel
+			if (row.action !== "create") {
+				if (remote === null) {
+					return yield* usageError(`${file}: the plan has no channel to update.`)
+				}
+				const current = row.action === "update" ? yield* latest(file, remote) : remote
+				if (current === null) {
+					return yield* usageError(
+						`${file}: the channel was revoked after planning. Run apply again.`,
+					)
+				}
+				channel =
+					row.action === "unchanged"
+						? remote
+						: yield* api.inbound_channels
+								.update({
+									params: { channel_id: remote.id },
+									payload: {
+										...(agentId === remote.agent_id ? {} : { agent_id: AgentId.make(agentId) }),
+										...(environmentId === remote.environment_id
+											? {}
+											: { environment_id: EnvironmentId.make(environmentId) }),
+										...(row.fields?.includes("senders") === true
+											? { senders: definition.senders ?? anySender }
+											: {}),
+									},
+								})
+								.pipe(Effect.mapError(formatClientError))
+			} else {
+				const token = yield* readSecret(source, "token_env")
+				const signingSecret = yield* readSecret(source, "signing_secret_env")
+				const verificationToken = yield* readSecret(source, "verification_token_env")
+				if (token === undefined) {
+					return yield* usageError(`${file}: name the bot token's variable with token_env.`)
+				}
+				const settings = definition.settings ?? {}
+				const credentialSettings = Object.fromEntries(
+					Object.entries(settings).filter(([id]) => requirements.apiSettings.has(id)),
+				)
+				const vaultId = yield* resolveVault(client, undefined)
+				const credential = yield* api.vaults
+					.createCatalogCredential({
+						params: { vault_id: vaultId },
+						headers: { "idempotency-key": yield* client.generateIdempotencyKey },
+						payload: {
+							service: definition.channel,
+							credential: requirements.credential,
+							token,
+							...(Object.keys(credentialSettings).length === 0
+								? {}
+								: { settings: credentialSettings }),
+						},
+					})
+					.pipe(
+						Effect.mapError((error) =>
+							nextStep(
+								formatClientError(error),
+								`${file}: the token in ${definition.token_env} was not stored. Copy it again from ${requirements.name} and apply again.`,
+							),
+						),
+					)
+				if (planned.lock !== undefined) {
+					yield* revoke(file, planned.lock, remote)
+				}
+				const created = yield* api.inbound_channels
+					.create({
+						payload: {
+							type: definition.channel,
+							agent_id: AgentId.make(agentId),
+							environment_id: EnvironmentId.make(environmentId),
+							credential: { vault_id: vaultId, credential_id: credential.id },
+							...(definition.senders === undefined ? {} : { senders: definition.senders }),
+							...Object.fromEntries(
+								(
+									["application_id", "team_id", "identity_id", "space", "recipient"] as const
+								).flatMap((field) =>
+									definition[field] === undefined ? [] : [[field, definition[field]] as const],
+								),
+							),
+							...(definition.settings !== undefined && requirements.inputs.includes("settings")
+								? { settings: definition.settings }
+								: {}),
+							...(signingSecret === undefined ? {} : { signing_secret: signingSecret }),
+							...(verificationToken === undefined ? {} : { verification_token: verificationToken }),
+						},
+					})
+					.pipe(
+						Effect.catch((error) =>
+							Effect.gen(function* () {
+								const refusal = formatClientError(error)
+								// A token no channel uses should not stay behind in the vault.
+								yield* api.vaults
+									.deleteCredential({
+										params: { vault_id: vaultId, credential_id: credential.id },
+									})
+									.pipe(Effect.ignore)
+								return yield* nextStep(
+									refusal,
+									`${file}: fix the field named above and apply again. The token was not kept.`,
+								)
+							}),
+						),
+					)
+				channel = created
+				lock.resources[file] = {
+					kind: "channel",
+					id: created.id,
+					hash: channelHash(created),
+					credential: { vault_id: vaultId, credential_id: credential.id },
+					token_env: definition.token_env,
+					...(definition.signing_secret_env === undefined
+						? {}
+						: { signing_secret_env: definition.signing_secret_env }),
+					...(definition.verification_token_env === undefined
+						? {}
+						: { verification_token_env: definition.verification_token_env }),
+				}
+				yield* lock.save
+			}
+			const entry = lock.resources[file]
+			if (entry?.kind === "channel" && entry.hash !== channelHash(channel)) {
+				lock.resources[file] = { ...entry, hash: channelHash(channel) }
+				yield* lock.save
+			}
+			rows.push({ ...row, id: channel.id })
+			if (
+				row.action !== "unchanged" ||
+				(channel.setup?.steps.length ?? 0) > 0 ||
+				channel.registration?.status === "failed"
+			) {
+				setups.push({ file, name: requirements.name, channel })
+			}
+		}
+
+		for (const { row, lock: entry, remote } of plan.removed) {
+			if (row.action === "blocked") {
+				return yield* usageError(`${row.file}: ${row.reason ?? "the channel cannot be revoked."}`)
+			}
+			if (row.action === "revoke" || row.action === "forget") {
+				yield* revoke(row.file, entry, row.action === "revoke" ? remote : null)
+			}
+			rows.push(row)
+		}
+		return { rows, setups }
+	})

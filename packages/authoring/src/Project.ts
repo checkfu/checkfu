@@ -15,6 +15,10 @@ export const resourceKinds = [
 ] as const
 export type ResourceKind = (typeof resourceKinds)[number]
 
+/** Every kind a project file can declare: the API resources and the channels that put agents on chat. */
+export const projectKinds = [...resourceKinds, "channel"] as const
+export type ProjectKind = (typeof projectKinds)[number]
+
 export const maxProjectSourceBytes = 2 * 1024 * 1024
 
 export const canonicalProjectJson = canonicalJson

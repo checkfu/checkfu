@@ -1,26 +1,27 @@
 import type { ChannelConversation, InboundChannel } from "@checkfu/sdk/Api"
-import { VaultId } from "@checkfu/sdk/Schemas"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Prompt from "effect/cli/Prompt"
 import * as Clock from "effect/Clock"
-import * as Config from "effect/Config"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
-import type { CheckfuClient } from "../Client.ts"
 import {
-	CliFailure,
-	actionRequired,
-	formatClientError,
-	interrupted,
-	usageError,
-} from "../Errors.ts"
-import { decodePayload } from "../Input.ts"
+	CHANNEL_VAULT_NAME,
+	catalogChannels,
+	channelStatusLines,
+	listAll,
+	nextStep,
+	resolveVault,
+	secretFromEnv,
+} from "../ChannelSetup.ts"
+import type { CheckfuClient } from "../Client.ts"
+import type { CliFailure } from "../Errors.ts"
+import { actionRequired, formatClientError, interrupted, usageError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import {
@@ -29,11 +30,8 @@ import {
 	writeStdoutLine,
 } from "../TerminalOutput.ts"
 
-/** The vault the command keeps channel bot tokens in when --vault is not given. */
-const CHANNEL_VAULT_NAME = "Channel credentials"
 const DEFAULT_WAIT_SECONDS = 300
 const POLL_INTERVAL_MS = 2000
-const MAX_LIST_PAGES = 20
 const MAX_SECRET_BYTES = 8 * 1024
 
 /** The create fields this command asks for; a channel needing any other is created by hand. */
@@ -142,28 +140,6 @@ const askSecret = (message: string) =>
 		}),
 	)
 
-const listAll = <T>(
-	fetchPage: (
-		page: string | undefined,
-	) => Effect.Effect<
-		{ readonly data: ReadonlyArray<T>; readonly next_page: string | null },
-		CliFailure
-	>,
-) =>
-	Effect.gen(function* () {
-		const all: Array<T> = []
-		let page: string | undefined
-		for (let i = 0; i < MAX_LIST_PAGES; i++) {
-			const response = yield* fetchPage(page)
-			all.push(...response.data)
-			if (response.next_page === null) {
-				break
-			}
-			page = response.next_page
-		}
-		return all
-	})
-
 const pick = <T extends Named>(
 	label: { readonly noun: string; readonly flag: string; readonly create: string },
 	entries: ReadonlyArray<T>,
@@ -233,17 +209,6 @@ const readStdinSecret = Effect.gen(function* () {
 	return text.length === 0 ? Option.none() : Option.some(Redacted.make(text))
 })
 
-const secretFromEnv = (name: string) =>
-	Config.option(Config.Redacted(name)).pipe(
-		Effect.mapError(() => usageError(`Could not read the environment variable ${name}.`)),
-		Effect.flatMap((value) => {
-			const trimmed = Option.map(value, (secret) => Redacted.value(secret).trim())
-			return Option.isSome(trimmed) && trimmed.value.length > 0
-				? Effect.succeed(Redacted.make(trimmed.value))
-				: Effect.fail(usageError(`The environment variable ${name} is not set.`))
-		}),
-	)
-
 const optionalTrimmed = (value: Option.Option<string>, flag: string) =>
 	Option.match(value, {
 		onNone: () => Effect.succeed<string | undefined>(undefined),
@@ -253,10 +218,6 @@ const optionalTrimmed = (value: Option.Option<string>, flag: string) =>
 				: Effect.succeed<string | undefined>(raw.trim()),
 	})
 
-/** Adds the one thing to do next to an API refusal, keeping its exit code. */
-const nextStep = (error: CliFailure, step: string) =>
-	new CliFailure({ message: `${error.message}\n${step}`, exitCode: error.exitCode })
-
 const createRefusalStep = (message: string) =>
 	message.includes("public API origin")
 		? "Pass --signing-secret-env NAME and register the webhook yourself, or deploy with a public API origin."
@@ -265,40 +226,6 @@ const createRefusalStep = (message: string) =>
 			: message.includes("agent or environment")
 				? "Check --agent and --environment."
 				: "Fix the input named above and run the command again. Nothing was created."
-
-const catalogChannels = (client: CheckfuClient) =>
-	listAll((page) =>
-		client.api.catalog_entries
-			.list({ query: { kind: "channel", limit: 100, ...(page === undefined ? {} : { page }) } })
-			.pipe(Effect.mapError(formatClientError)),
-	)
-
-const resolveVault = (client: CheckfuClient, requested: string | undefined) =>
-	Effect.gen(function* () {
-		if (requested !== undefined) {
-			const id = yield* decodePayload(VaultId, requested, "--vault")
-			const vault = yield* client.api.vaults
-				.get({ params: { vault_id: id } })
-				.pipe(Effect.mapError(formatClientError))
-			return vault.id
-		}
-		const vaults = yield* listAll((page) =>
-			client.api.vaults
-				.list({ query: { limit: 100, ...(page === undefined ? {} : { page }) } })
-				.pipe(Effect.mapError(formatClientError)),
-		)
-		const existing = vaults.find(({ display_name }) => display_name === CHANNEL_VAULT_NAME)
-		if (existing !== undefined) {
-			return existing.id
-		}
-		const created = yield* client.api.vaults
-			.create({
-				headers: { "idempotency-key": yield* client.generateIdempotencyKey },
-				payload: { display_name: CHANNEL_VAULT_NAME },
-			})
-			.pipe(Effect.mapError(formatClientError))
-		return created.id
-	})
 
 const firstConversation = (client: CheckfuClient, channel: InboundChannel) =>
 	client.api.inbound_channels
@@ -333,29 +260,10 @@ const waitForConversation = (
 		}
 	})
 
-const describeChannel = (name: string, agent: Named, channel: InboundChannel, created: boolean) => {
-	const lines = [
-		`${created ? "Added" : "Already added:"} ${name} channel ${channel.id} for agent ${agent.name} (${agent.id})`,
-		`Registration: ${channel.registration?.status ?? channel.resource_state ?? "unknown"}${
-			channel.registration?.detail === undefined ? "" : ` (${channel.registration.detail})`
-		}`,
-	]
-	if (channel.receiver_url !== undefined) {
-		lines.push(`Receiver URL: ${channel.receiver_url}`)
-	}
-	const steps = channel.setup?.steps ?? []
-	if (steps.length > 0) {
-		lines.push(`Still to do at ${name}:`)
-		steps.forEach((step, index) => lines.push(`  ${index + 1}. ${step}`))
-		const values = Object.entries(channel.setup?.values ?? {}).filter(
-			([key]) => key !== "receiver_url",
-		)
-		for (const [key, value] of values) {
-			lines.push(`  ${key}: ${value}`)
-		}
-	}
-	return lines
-}
+const describeChannel = (name: string, agent: Named, channel: InboundChannel, created: boolean) => [
+	`${created ? "Added" : "Already added:"} ${name} channel ${channel.id} for agent ${agent.name} (${agent.id})`,
+	...channelStatusLines(name, channel),
+]
 
 export const channelsAddCommand = Command.make("add", flags, (input) =>
 	Effect.gen(function* () {

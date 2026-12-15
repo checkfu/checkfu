@@ -1,0 +1,491 @@
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as Layer from "effect/Layer"
+import * as Path from "effect/Path"
+import { USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { makeTestServer } from "./helpers/CliHarness.ts"
+import type { CliRunOptions, CliRunResult } from "./helpers/CliHarness.ts"
+
+const TOKEN = "123456:telegram-project-token-do-not-print"
+const SLACK_TOKEN = "xoxb-slack-project-token-do-not-print"
+const SIGNING_SECRET = "slack-signing-secret-do-not-print"
+const SECRETS = [TOKEN, SLACK_TOKEN, SIGNING_SECRET]
+const ORIGIN = "https://checkfu.example.com"
+
+interface Recorded {
+	readonly method: string
+	readonly path: string
+	readonly body: string | undefined
+}
+
+interface ChannelInput {
+	readonly type?: string
+	readonly agent_id?: string
+	readonly environment_id?: string
+	readonly application_id?: string
+	readonly senders?: { readonly type: string; readonly ids?: ReadonlyArray<string> }
+	readonly credential?: { readonly vault_id: string; readonly credential_id: string }
+	readonly signing_secret?: string
+}
+
+interface Channel extends Omit<ChannelInput, "credential" | "signing_secret"> {
+	readonly id: string
+	readonly bot_user_id: string
+	readonly path: string
+	readonly receiver_url: string
+	readonly registration: { readonly status: string }
+	readonly setup: {
+		readonly steps: ReadonlyArray<string>
+		readonly values: Readonly<Record<string, string>>
+	}
+}
+
+interface LockedChannel {
+	readonly kind: string
+	readonly id: string
+	readonly token_env: string
+	readonly signing_secret_env?: string
+	readonly credential: { readonly vault_id: string; readonly credential_id: string }
+}
+
+interface Lock {
+	readonly version: number
+	readonly resources: Readonly<Record<string, LockedChannel>>
+}
+
+const errorEnvelope = (type: string, message: string, status: number) =>
+	Response.json(
+		{ type: "error", error: { type, message }, request_id: "req_project_channels" },
+		{ status },
+	)
+
+// The inbound channel service and the vendor token check need the network, so these routes are
+// answered here; vaults, agents and environments go to the in-memory API.
+const fakeChannels = () => {
+	const recorded: Array<Recorded> = []
+	const channels = new Map<string, Channel>()
+	let created = 0
+	const intercept: NonNullable<CliRunOptions["interceptFetch"]> = async (next, request) => {
+		const url = new URL(request.url)
+		const body = request.method === "GET" ? undefined : await request.clone().text()
+		recorded.push({ method: request.method, path: url.pathname, body })
+		const catalog = /^\/v1\/vaults\/([^/]+)\/catalog_credentials$/u.exec(url.pathname)
+		if (catalog !== null && request.method === "POST") {
+			const input = JSON.parse(body ?? "{}") as { readonly token: string }
+			const headers = new Headers({ "content-type": "application/json" })
+			const authorization = request.headers.get("authorization")
+			if (authorization !== null) {
+				headers.set("authorization", authorization)
+			}
+			return next(
+				new Request(`${url.origin}/v1/vaults/${catalog[1]}/credentials`, {
+					method: "POST",
+					headers,
+					body: JSON.stringify({
+						auth: {
+							type: "static_secret",
+							token: input.token,
+							scope: { match: "prefix", targets: ["https://api.telegram.org/"] },
+							send: { type: "path_prefix", prefix: "/bot{token}" },
+						},
+					}),
+				}),
+			)
+		}
+		if (url.pathname === "/v1/inbound_channels" && request.method === "GET") {
+			return Response.json({ data: Array.from(channels.values()), next_page: null })
+		}
+		if (url.pathname === "/v1/inbound_channels" && request.method === "POST") {
+			const {
+				credential: _credential,
+				signing_secret: _secret,
+				...input
+			} = JSON.parse(body ?? "{}") as ChannelInput
+			created += 1
+			const id = `inc_${String(created).padStart(24, "0")}`
+			const path = `/v1/incoming/${id}`
+			const manual = input.type !== "telegram"
+			const channel: Channel = {
+				...input,
+				id,
+				bot_user_id: "B0123",
+				path,
+				receiver_url: `${ORIGIN}${path}`,
+				registration: { status: manual ? "manual" : "registered" },
+				setup: manual
+					? {
+							steps: [`Paste ${ORIGIN}${path} as the Request URL.`],
+							values: { receiver_url: `${ORIGIN}${path}` },
+						}
+					: { steps: [], values: {} },
+			}
+			channels.set(id, channel)
+			return Response.json(channel, { status: 201 })
+		}
+		const one = /^\/v1\/inbound_channels\/(inc_[0-9a-f]{24})$/u.exec(url.pathname)
+		if (one !== null) {
+			const id = one[1] ?? ""
+			const channel = channels.get(id)
+			if (channel === undefined) {
+				return errorEnvelope("not_found_error", "Incoming channel not found.", 404)
+			}
+			if (request.method === "GET") {
+				return Response.json(channel)
+			}
+			if (request.method === "POST") {
+				const updated: Channel = { ...channel, ...(JSON.parse(body ?? "{}") as ChannelInput) }
+				channels.set(id, updated)
+				return Response.json(updated)
+			}
+			if (request.method === "DELETE") {
+				channels.delete(id)
+				return Response.json({ id, type: "inbound_channel_deleted" })
+			}
+		}
+		return next(request)
+	}
+	return {
+		intercept,
+		channels,
+		calls: (method: string, path: RegExp) =>
+			recorded.filter((entry) => entry.method === method && path.test(entry.path)),
+		edit: (id: string, fields: Partial<Channel>) => {
+			const channel = channels.get(id)
+			if (channel !== undefined) {
+				channels.set(id, { ...channel, ...fields })
+			}
+		},
+	}
+}
+
+const env = (extra: Record<string, string> = {}) => ({
+	CHECKFU_API_KEY: "ck_cli_test_secret",
+	CHECKFU_BASE_URL: "http://localhost:1337",
+	...extra,
+})
+
+interface Row {
+	readonly file: string
+	readonly action: string
+	readonly id?: string
+	readonly reason?: string
+	readonly fields?: ReadonlyArray<string>
+}
+
+const rows = (result: CliRunResult) => {
+	expect(result.exitCode, result.stderr).toBe(0)
+	return JSON.parse(result.stdout) as ReadonlyArray<Row>
+}
+
+const row = (result: CliRunResult, file: string) =>
+	rows(result).find((entry) => entry.file === file)
+
+const project = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const root = yield* fs.makeTempDirectoryScoped()
+	const write = (file: string, text: string) =>
+		Effect.gen(function* () {
+			const target = path.join(root, file)
+			yield* fs.makeDirectory(path.dirname(target), { recursive: true })
+			yield* fs.writeFileString(target, text)
+		})
+	yield* write(
+		"agents/support.md",
+		"---\nname: Support\nmodel: gpt-6.2-sol\n---\nAnswer politely.\n",
+	)
+	yield* write("environments/cloud.yaml", "name: Cloud\n")
+	yield* write(
+		"channels/support.yaml",
+		"channel: telegram\nagent: ../agents/support.md\ntoken_env: TELEGRAM_BOT_TOKEN\n",
+	)
+	const lockFile = path.join(root, "checkfu-lock.json")
+	return {
+		root,
+		lockFile,
+		write,
+		remove: (file: string) => fs.remove(path.join(root, file)),
+		lock: fs.readFileString(lockFile),
+	}
+})
+
+const expectNoSecrets = (...texts: ReadonlyArray<string>) => {
+	for (const text of texts) {
+		for (const secret of SECRETS) {
+			expect(text).not.toContain(secret)
+		}
+	}
+}
+
+const layer = Layer.merge(NodeFileSystem.layer, Path.layer)
+
+describe("checkfu apply with channel files", () => {
+	it.live("creates, keeps, updates, replaces and revokes a channel from its file", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const apply = (args: ReadonlyArray<string>, extra: Record<string, string> = {}) =>
+					cli.run(["apply", "--lock-file", files.lockFile, "--yes", ...args, files.root], {
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN, ...extra }),
+						interceptFetch: fake.intercept,
+					})
+				const file = "./channels/support.yaml"
+
+				const first = yield* apply([])
+				expectNoSecrets(first.stdout, first.stderr)
+				const created = row(first, file)
+				expect(created).toMatchObject({ action: "create", id: expect.stringMatching(/^inc_/u) })
+				const agent = row(first, "./agents/support.md")
+				const environment = row(first, "./environments/cloud.yaml")
+				expect(first.stderr).toContain(`${file}: Telegram channel ${created?.id}`)
+				expect(first.stderr).toContain("Registration: registered")
+				const [stored] = fake.calls("POST", /catalog_credentials$/u)
+				expect(JSON.parse(stored?.body ?? "{}")).toEqual({
+					service: "telegram",
+					credential: "bot_token",
+					token: TOKEN,
+				})
+				const [createBody] = fake.calls("POST", /^\/v1\/inbound_channels$/u)
+				expect(JSON.parse(createBody?.body ?? "{}")).toEqual({
+					type: "telegram",
+					agent_id: agent?.id,
+					environment_id: environment?.id,
+					credential: {
+						vault_id: expect.stringMatching(/.+/u),
+						credential_id: expect.stringMatching(/.+/u),
+					},
+				})
+				const lock = JSON.parse(yield* files.lock) as Lock
+				expect(lock.version).toBe(2)
+				expect(lock.resources[file]).toMatchObject({
+					kind: "channel",
+					id: created?.id,
+					token_env: "TELEGRAM_BOT_TOKEN",
+					credential: { vault_id: expect.any(String), credential_id: expect.any(String) },
+				})
+				expectNoSecrets(yield* files.lock)
+
+				const again = yield* apply([])
+				expect(row(again, file)).toMatchObject({ action: "unchanged", id: created?.id })
+				expect(again.stderr).toBe("")
+				expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(1)
+				expect(fake.calls("POST", /^\/v1\/inbound_channels$/u)).toHaveLength(1)
+
+				yield* files.write(
+					"channels/support.yaml",
+					"channel: telegram\nagent: ../agents/support.md\ntoken_env: TELEGRAM_BOT_TOKEN\nsenders:\n  type: listed\n  ids: ['42']\n",
+				)
+				const preview = yield* cli.run(
+					["apply", "--lock-file", files.lockFile, "--dry-run", files.root],
+					{
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: fake.intercept,
+					},
+				)
+				expect(
+					(JSON.parse(preview.stdout) as ReadonlyArray<Row & { changes?: unknown }>).find(
+						(entry) => entry.file === file,
+					),
+				).toMatchObject({
+					action: "update",
+					fields: ["senders"],
+					changes: { senders: { from: { type: "any" }, to: { type: "listed", ids: ["42"] } } },
+				})
+				const updated = yield* apply([])
+				expect(row(updated, file)).toMatchObject({ action: "update", id: created?.id })
+				const [update] = fake.calls("POST", /^\/v1\/inbound_channels\/inc_/u)
+				expect(JSON.parse(update?.body ?? "{}")).toEqual({
+					senders: { type: "listed", ids: ["42"] },
+				})
+				expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(1)
+				expect(row(yield* apply([]), file)).toMatchObject({ action: "unchanged" })
+
+				yield* files.write(
+					"channels/support.yaml",
+					"channel: slack\nagent: ../agents/support.md\napplication_id: A0123456789\ntoken_env: SLACK_BOT_TOKEN\nsigning_secret_env: SLACK_SIGNING_SECRET\n",
+				)
+				const secrets = { SLACK_BOT_TOKEN: SLACK_TOKEN, SLACK_SIGNING_SECRET: SIGNING_SECRET }
+				const replacing = yield* cli.run(
+					["apply", "--lock-file", files.lockFile, "--dry-run", files.root],
+					{
+						fileSystem: NodeFileSystem.layer,
+						env: env(secrets),
+						interceptFetch: fake.intercept,
+					},
+				)
+				const planned = row(replacing, file)
+				expect(planned).toMatchObject({ action: "create" })
+				expect(planned?.reason).toContain(`Replace ${created?.id}`)
+				expect(planned?.reason).toContain("channel, application_id, token_env, signing_secret_env")
+				const replaced = yield* apply([], secrets)
+				expectNoSecrets(replaced.stdout, replaced.stderr)
+				const replacement = row(replaced, file)
+				expect(replacement?.id).not.toBe(created?.id)
+				expect(fake.channels.has(created?.id ?? "")).toBe(false)
+				expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(1)
+				expect(replaced.stderr).toContain("Registration: manual")
+				expect(replaced.stderr).toContain("Still to do at Slack:")
+				const [, slackBody] = fake.calls("POST", /^\/v1\/inbound_channels$/u)
+				expect(JSON.parse(slackBody?.body ?? "{}")).toMatchObject({
+					type: "slack",
+					application_id: "A0123456789",
+					signing_secret: SIGNING_SECRET,
+				})
+				const replacedLock = yield* files.lock
+				expectNoSecrets(replacedLock)
+				expect((JSON.parse(replacedLock) as Lock).resources[file]).toMatchObject({
+					id: replacement?.id,
+					token_env: "SLACK_BOT_TOKEN",
+					signing_secret_env: "SLACK_SIGNING_SECRET",
+				})
+
+				yield* files.remove("channels/support.yaml")
+				expect(row(yield* apply([]), file)).toMatchObject({ action: "skipped" })
+				expect(fake.channels.has(replacement?.id ?? "")).toBe(true)
+				const pruned = yield* apply(["--prune"])
+				expect(row(pruned, file)).toMatchObject({ action: "revoke", id: replacement?.id })
+				expect(fake.channels.size).toBe(0)
+				expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(2)
+				expect((JSON.parse(yield* files.lock) as Lock).resources[file]).toBeUndefined()
+			}).pipe(Effect.provide(layer)),
+		),
+	)
+
+	it.live("replaces a channel only when asked to store its token again", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const apply = (args: ReadonlyArray<string>) =>
+					cli.run(["apply", "--lock-file", files.lockFile, "--yes", ...args, files.root], {
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: fake.intercept,
+					})
+				const file = "./channels/support.yaml"
+				const first = row(yield* apply([]), file)
+				expect(row(yield* apply([]), file)).toMatchObject({ action: "unchanged" })
+				const rotated = row(yield* apply(["--rotate-secrets"]), file)
+				expect(rotated?.action).toBe("create")
+				expect(rotated?.reason).toContain("--rotate-secrets")
+				expect(rotated?.id).not.toBe(first?.id)
+				expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(2)
+			}).pipe(Effect.provide(layer)),
+		),
+	)
+
+	it.live("refuses to overwrite a channel changed outside the project without --force", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const apply = (args: ReadonlyArray<string>) =>
+					cli.run(["apply", "--lock-file", files.lockFile, "--yes", ...args, files.root], {
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: fake.intercept,
+					})
+				const file = "./channels/support.yaml"
+				const created = row(yield* apply([]), file)
+				fake.edit(created?.id ?? "", { senders: { type: "linked" } })
+				const refused = yield* apply([])
+				expect(refused.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(refused.stderr).toContain("Remote configuration changed")
+				const forced = row(yield* apply(["--force"]), file)
+				expect(forced).toMatchObject({ action: "update", fields: ["senders"] })
+				expect(fake.channels.get(created?.id ?? "")?.senders).toEqual({ type: "any" })
+			}).pipe(Effect.provide(layer)),
+		),
+	)
+
+	it.live("names the unset environment variable and changes nothing", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const options = {
+					fileSystem: NodeFileSystem.layer,
+					env: env(),
+					interceptFetch: fake.intercept,
+				}
+				const preview = yield* cli.run(
+					["apply", "--lock-file", files.lockFile, "--dry-run", files.root],
+					options,
+				)
+				expect(row(preview, "./channels/support.yaml")).toMatchObject({
+					action: "blocked",
+					reason: expect.stringContaining("TELEGRAM_BOT_TOKEN (token_env) is not set"),
+				})
+				const result = yield* cli.run(
+					["apply", "--lock-file", files.lockFile, "--yes", files.root],
+					options,
+				)
+				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.stderr).toContain("TELEGRAM_BOT_TOKEN (token_env) is not set")
+				expect(fake.calls("POST", /./u)).toEqual([])
+			}).pipe(Effect.provide(layer)),
+		),
+	)
+
+	it.live("refuses a token written in the file, an unknown channel and a missing agent file", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const fake = fakeChannels()
+				const files = yield* project
+				const preview = () =>
+					cli.run(["apply", "--lock-file", files.lockFile, "--dry-run", files.root], {
+						fileSystem: NodeFileSystem.layer,
+						env: env({ TELEGRAM_BOT_TOKEN: TOKEN }),
+						interceptFetch: fake.intercept,
+					})
+
+				yield* files.write(
+					"channels/support.yaml",
+					`channel: telegram\nagent: ../agents/support.md\ntoken: "${TOKEN}"\n`,
+				)
+				const inline = yield* preview()
+				expect(inline.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(inline.stderr).toContain("token_env")
+				expectNoSecrets(inline.stdout, inline.stderr)
+
+				yield* files.write(
+					"channels/support.yaml",
+					"channel: carrier-pigeon\nagent: ../agents/support.md\ntoken_env: TELEGRAM_BOT_TOKEN\n",
+				)
+				expect(row(yield* preview(), "./channels/support.yaml")).toMatchObject({
+					action: "blocked",
+					reason: expect.stringContaining("carrier-pigeon is not a catalog channel"),
+				})
+
+				yield* files.write(
+					"channels/support.yaml",
+					"channel: telegram\nagent: ../agents/sales.md\ntoken_env: TELEGRAM_BOT_TOKEN\n",
+				)
+				const missing = yield* preview()
+				expect(missing.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(missing.stderr).toContain(
+					"agent must reference an existing agent file inside the project (../agents/sales.md)",
+				)
+
+				yield* files.write("environments/staging.yaml", "name: Staging\n")
+				yield* files.write(
+					"channels/support.yaml",
+					"channel: telegram\nagent: ../agents/support.md\ntoken_env: TELEGRAM_BOT_TOKEN\n",
+				)
+				const ambiguous = yield* preview()
+				expect(ambiguous.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(ambiguous.stderr).toContain("set environment")
+			}).pipe(Effect.provide(layer)),
+		),
+	)
+})

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import type { CheckfuClient } from "../Client.ts"
 import { apiErrorStatus, formatClientError, isApiErrorEnvelope, usageError } from "../Errors.ts"
+import { executeChannels } from "./Channels.ts"
 import { writeLockfile } from "./Lockfile.ts"
 import { hashOf, pendingDefinition } from "./Plan.ts"
 import type { PlanRow, ProjectPlan } from "./Plan.ts"
@@ -313,9 +314,19 @@ export const executePlan = (
 			results.push({ ...row, id: confirmed.id })
 		}
 
+		// Channels move off an agent or environment before it is archived.
+		const channels = yield* executeChannels(
+			client,
+			plan.channels,
+			(path) => applied.get(path)?.id,
+			{
+				resources,
+				save,
+			},
+		)
 		for (const item of remaining) {
 			yield* remove(item)
 		}
-		results.push(...plan.removed.map(({ row }) => row))
-		return results
+		results.push(...channels.rows, ...plan.removed.map(({ row }) => row))
+		return { rows: results, setups: channels.setups }
 	})
