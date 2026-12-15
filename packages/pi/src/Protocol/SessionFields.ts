@@ -188,6 +188,12 @@ export const UNATTENDED_APPROVAL_REFUSAL =
 export const UNATTENDED_RESULT_REFUSAL =
 	"This tool needs a result from the owner and the Session is unattended. Continue without it and explain what you could not do."
 
+export const UNANSWERED_CONFIRMATION =
+	"Nobody answered the request to run this call in time, so it did not run. Continue without it and explain what you could not do."
+
+export const UNANSWERED_RESULT =
+	"Nobody returned a result for this call in time. Continue without it and explain what you could not do."
+
 export const ToolUse = Schema.Struct({
 	type: Schema.Literal("tool_use"),
 	tool_use_id: ResourceId,

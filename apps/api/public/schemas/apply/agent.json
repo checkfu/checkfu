@@ -1297,6 +1297,12 @@
 			],
 			"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off)."
 		},
+		"requires_action_timeout_seconds": {
+			"type": "integer",
+			"minimum": 60,
+			"maximum": 2592000,
+			"description": "How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit."
+		},
 		"type": {
 			"type": "string",
 			"enum": ["agent"]

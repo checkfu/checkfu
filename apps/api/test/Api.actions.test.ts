@@ -7,6 +7,7 @@ import type {
 	TranscriptContext,
 } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "@effect/vitest"
+import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -17,7 +18,7 @@ import type * as Scope from "effect/Scope"
 import { AgentId } from "@checkfu/domain/Agent"
 import { connectors } from "@checkfu/integrations/connectors"
 import { encodeAgentTools, encodeMcpServers } from "@checkfu/domain/Mcp"
-import { toolUseIdFromEvent } from "@checkfu/domain/Session"
+import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session"
 import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
 import {
@@ -30,7 +31,12 @@ import { ProviderCredentialRegistry } from "../src/Connection/ProviderCredential
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import { TenantClient } from "../src/Tenant/TenantClient.ts"
-import { conversationName } from "@checkfu/pi/session-protocol"
+import {
+	UNANSWERED_CONFIRMATION,
+	UNANSWERED_RESULT,
+	conversationName,
+} from "@checkfu/pi/session-protocol"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
@@ -890,6 +896,53 @@ describe("tool calls that wait on an answer", () => {
 					tool_use_id: use.tool_use_id,
 					rejected: "blocked",
 				})
+			}),
+		)
+	}, 30_000)
+
+	it("answers calls nobody answered within the agent's timeout as unanswered, and the turn goes on", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const agent = yield* call("POST", "/v1/agents", {
+					name: "Operator",
+					model: "gpt-4o-mini",
+					mcp_servers: [DOCS],
+					tools: [LOOKUP],
+					requires_action_timeout_seconds: 60,
+				})
+				expect(agent.body.requires_action_timeout_seconds).toBe(60)
+				const env = yield* call("POST", "/v1/environments", { name: "Env" })
+				const id = (yield* call("POST", "/v1/sessions", {
+					agent: agent.body.id,
+					environment_id: env.body.id,
+				})).body.id as string
+				yield* send(call, id, [message("mixed")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const mcp = find(paused, "agent.mcp_tool_use")
+				const runner = yield* SessionRunner
+				const now = yield* Clock.currentTimeMillis
+				yield* runner.expireUnansweredActions(
+					SessionId.make(id),
+					DEFAULT_WORKSPACE_ID,
+					now + 30_000,
+				)
+				expect(idles(yield* events(call, id)).length).toBe(1)
+				yield* runner.expireUnansweredActions(
+					SessionId.make(id),
+					DEFAULT_WORKSPACE_ID,
+					now + 61_000,
+				)
+				const all = yield* until(call, id, ended, "turn did not end")
+				expect(ran).toEqual([])
+				expect(lastMessage(all)).toContain(`error:${UNANSWERED_RESULT}`)
+				expect(lastMessage(all)).toContain(UNANSWERED_CONFIRMATION)
+				expect(all.some((e) => e.type === "user.tool_confirmation")).toBe(false)
+				expect((yield* send(call, id, [confirm(mcp.tool_use_id, "allow")])).status).toBe(409)
+				const cleared = yield* call("POST", `/v1/agents/${agent.body.id}`, {
+					requires_action_timeout_seconds: null,
+				})
+				expect(cleared.body.version).toBe(2)
+				expect(cleared.body.requires_action_timeout_seconds).toBeUndefined()
 			}),
 		)
 	}, 30_000)

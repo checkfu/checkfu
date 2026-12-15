@@ -158,6 +158,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "requiresActionTimeoutSeconds",
+			flagName: "requires-action-timeout-seconds",
+			wireName: "requires_action_timeout_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -227,6 +235,13 @@ const agentsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off). (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		requiresActionTimeoutSeconds: FlagInt("requires-action-timeout-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.",
 			),
 			FlagOptional,
 		),
@@ -487,6 +502,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "requiresActionTimeoutSeconds",
+			flagName: "requires-action-timeout-seconds",
+			wireName: "requires_action_timeout_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
 	],
 }
 
@@ -555,6 +578,13 @@ const agentsUpdateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Replacement subagent settings. null turns subagents off. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		requiresActionTimeoutSeconds: FlagInt("requires-action-timeout-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit. null removes the limit.",
 			),
 			FlagOptional,
 		),

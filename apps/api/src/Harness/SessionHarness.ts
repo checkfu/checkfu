@@ -11,6 +11,7 @@ import {
 import type { AgentHarness, AgentSubagents, WorkspaceId } from "@checkfu/sdk/Schemas"
 import {
 	MAX_IMAGE_INPUT_BYTES,
+	UNANSWERED_RESULT,
 	conversationName,
 	turnOperationId,
 	unpublishedTurns,
@@ -577,6 +578,7 @@ export const SessionHarnessLive = boundedHarness(
 			readonly session_id: SessionId
 			readonly turn: number
 			readonly segment: number
+			readonly actionTimeoutSeconds?: number
 		}
 
 		const record = (
@@ -646,6 +648,10 @@ export const SessionHarnessLive = boundedHarness(
 						call.awaits === "result" ? ("custom_tool" as const) : ("confirmation" as const)
 					const currentDetails = yield* retryRecording(stub.getDetails(), args.session_id)
 					if (!currentDetails.interrupted) {
+						const expiresAt =
+							args.actionTimeoutSeconds === undefined
+								? undefined
+								: (yield* Clock.currentTimeMillis) + args.actionTimeoutSeconds * 1000
 						yield* retryRecording(
 							stub.putToolConfirmation({
 								id: confirmationId,
@@ -655,6 +661,7 @@ export const SessionHarnessLive = boundedHarness(
 								server_name: call.mcp_server_name ?? null,
 								input_json: JSON.stringify(call.input),
 								kind,
+								...(expiresAt === undefined ? {} : { expires_at: expiresAt }),
 							}),
 							args.session_id,
 						)
@@ -697,7 +704,15 @@ export const SessionHarnessLive = boundedHarness(
 						stub.getToolConfirmation(confirmationId),
 						args.session_id,
 					)
-					if (state !== null && (state.status === "approved" || state.status === "denied")) {
+					if (state !== null && state.status === "expired") {
+						answers.push({
+							tool_use_id: call.tool_use_id,
+							answer:
+								state.kind === "custom_tool"
+									? { type: "result", text: UNANSWERED_RESULT, is_error: true }
+									: { type: "confirmation", allow: false, deny_message: "", unanswered: true },
+						})
+					} else if (state !== null && (state.status === "approved" || state.status === "denied")) {
 						const denyMessage = parseDenyMessageJson(state.result_json)
 						answers.push({
 							tool_use_id: call.tool_use_id,
@@ -919,6 +934,10 @@ export const SessionHarnessLive = boundedHarness(
 						route: selection,
 						repliesOnly,
 						repositoriesLength: repositories.length,
+						...(Result.isSuccess(pinned) &&
+						pinned.success.version.requires_action_timeout_seconds !== undefined
+							? { actionTimeoutSeconds: pinned.success.version.requires_action_timeout_seconds }
+							: {}),
 					}
 
 					const recover = (route: TurnControlRoute | null) =>

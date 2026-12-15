@@ -1289,7 +1289,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "2658e75a081be0ab5b946588291eb38938677851e7a1eb2278c9180e83219da8"
+						"schemaHash": "4c73a89c85e6116136a03d1350cd018e47ed7a06fbf3e3c0381a06ef5093a745"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1355,6 +1355,7 @@
 							"model",
 							"name",
 							"replies_only",
+							"requires_action_timeout_seconds",
 							"skills",
 							"subagents",
 							"system",
@@ -1379,7 +1380,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "ba1cfd6df7ceb0bf4c7a5903ed2ea7c0761eae3d22d81170cf6393589860415d"
+						"schemaHash": "3f7f9f9ab4a04545d8dde2f1ecd21f00c409495ecd2bf363f018eb296c7958ac"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1442,7 +1443,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "030f7cde71d8f046b30eb40c3431e6f6f77f43955ba214b01bb54827ed83ac72"
+						"schemaHash": "ae3ff084581b6c81a9adb649c2f4cd70e8add4d94da74962661b61eac1712571"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7733,13 +7734,14 @@
 						"model",
 						"name",
 						"replies_only",
+						"requires_action_timeout_seconds",
 						"skills",
 						"subagents",
 						"system",
 						"tools"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "04ad3edea3ee47ae876d3ff6c1387f4d49871f2f28f48e7ffc7740246a6309b9"
+					"schemaHash": "4c12d6fef3dbb9fd8828f9f82dcb36d50e2ffc47ad247cdffff6dea827dfc6d8"
 				},
 				"responses": {
 					"201": {
@@ -7755,6 +7757,7 @@
 							"model",
 							"name",
 							"replies_only",
+							"requires_action_timeout_seconds",
 							"skills",
 							"subagents",
 							"system",
@@ -7779,7 +7782,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "ba1cfd6df7ceb0bf4c7a5903ed2ea7c0761eae3d22d81170cf6393589860415d"
+						"schemaHash": "3f7f9f9ab4a04545d8dde2f1ecd21f00c409495ecd2bf363f018eb296c7958ac"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7844,6 +7847,7 @@
 						"model",
 						"name",
 						"replies_only",
+						"requires_action_timeout_seconds",
 						"skills",
 						"subagents",
 						"system",
@@ -7851,7 +7855,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "73ff575f08d2d5b54174b5330f8c966471c5903946761b7c2a690c432032105b"
+					"schemaHash": "9f3afcea089b6e77a1504a6383385d7de9aaf6a861dae92c5e64d66fe28fae1b"
 				},
 				"responses": {
 					"200": {
@@ -7867,6 +7871,7 @@
 							"model",
 							"name",
 							"replies_only",
+							"requires_action_timeout_seconds",
 							"skills",
 							"subagents",
 							"system",
@@ -7891,7 +7896,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "ba1cfd6df7ceb0bf4c7a5903ed2ea7c0761eae3d22d81170cf6393589860415d"
+						"schemaHash": "3f7f9f9ab4a04545d8dde2f1ecd21f00c409495ecd2bf363f018eb296c7958ac"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7965,6 +7970,7 @@
 							"model",
 							"name",
 							"replies_only",
+							"requires_action_timeout_seconds",
 							"skills",
 							"subagents",
 							"system",
@@ -7989,7 +7995,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "ba1cfd6df7ceb0bf4c7a5903ed2ea7c0761eae3d22d81170cf6393589860415d"
+						"schemaHash": "3f7f9f9ab4a04545d8dde2f1ecd21f00c409495ecd2bf363f018eb296c7958ac"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18308,6 +18314,7 @@
 					"MAX_OPENAPI_SIGN_IN_CREDENTIALS",
 					"MAX_OPENAPI_TOOLSETS",
 					"MAX_REPOSITORY_TOKEN_LENGTH",
+					"MAX_REQUIRES_ACTION_TIMEOUT_SECONDS",
 					"MAX_SESSION_ARTIFACTS",
 					"MAX_SESSION_FILES",
 					"MAX_SESSION_INITIAL_EVENTS",
@@ -18369,6 +18376,7 @@
 					"MIN_AUTOMATION_POLL_SECONDS",
 					"MIN_CREDENTIAL_SECRET_LENGTH",
 					"MIN_MACHINE_IDLE_TIMEOUT_SECONDS",
+					"MIN_REQUIRES_ACTION_TIMEOUT_SECONDS",
 					"ModelPricingSnapshot",
 					"ModelRequestCost",
 					"ModelRequestUsage",
@@ -18429,6 +18437,7 @@
 					"REQUEST_ID_HEADER",
 					"RequestId",
 					"RequiresActionStopReason",
+					"RequiresActionTimeoutSeconds",
 					"ResolvedAutomationScriptTools",
 					"ResolvedAutomationToolTarget",
 					"ResourceId",
@@ -19674,6 +19683,7 @@
 					"MAX_OPENAPI_SIGN_IN_CREDENTIALS",
 					"MAX_OPENAPI_TOOLSETS",
 					"MAX_REPOSITORY_TOKEN_LENGTH",
+					"MAX_REQUIRES_ACTION_TIMEOUT_SECONDS",
 					"MAX_SESSION_ARTIFACTS",
 					"MAX_SESSION_FILES",
 					"MAX_SESSION_INITIAL_EVENTS",
@@ -19735,6 +19745,7 @@
 					"MIN_AUTOMATION_POLL_SECONDS",
 					"MIN_CREDENTIAL_SECRET_LENGTH",
 					"MIN_MACHINE_IDLE_TIMEOUT_SECONDS",
+					"MIN_REQUIRES_ACTION_TIMEOUT_SECONDS",
 					"ModelRequestCost",
 					"ModelUsage",
 					"MountPath",
@@ -19783,6 +19794,7 @@
 					"RepositoryTokenText",
 					"RepositoryUrl",
 					"RequiresActionStopReason",
+					"RequiresActionTimeoutSeconds",
 					"ResolvedAutomationScriptTools",
 					"ResolvedAutomationToolTarget",
 					"ResourceId",
@@ -21260,6 +21272,12 @@
 					"type": "boolean"
 				},
 				{
+					"name": "requires-action-timeout-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "skills",
 					"aliases": [],
 					"required": false,
@@ -21396,6 +21414,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "boolean"
+				},
+				{
+					"name": "requires-action-timeout-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
 				},
 				{
 					"name": "skills",
@@ -26929,6 +26953,7 @@
 				"model",
 				"name",
 				"replies_only",
+				"requires_action_timeout_seconds",
 				"skills",
 				"subagents",
 				"system",
@@ -26937,7 +26962,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": [],
-			"schemaHash": "200a022efbd826269ba0b75c02be063f89fb8da5908021c77e8b70f2952d7d28"
+			"schemaHash": "c40ddb25fe4a0ff516dd70bcbbbdb16aca60a02bf8af42a8eb1cfac24f543ed4"
 		},
 		"automation": {
 			"fields": [

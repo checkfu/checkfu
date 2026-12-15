@@ -15729,6 +15729,11 @@
 												}
 											]
 										},
+										"requires_action_timeout_seconds": {
+											"type": "integer",
+											"minimum": 60,
+											"maximum": 2592000
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -17570,6 +17575,12 @@
 											}
 										],
 										"description": "Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off)."
+									},
+									"requires_action_timeout_seconds": {
+										"type": "integer",
+										"minimum": 60,
+										"maximum": 2592000,
+										"description": "How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit."
 									}
 								},
 								"required": ["name", "model"],
@@ -18711,6 +18722,11 @@
 																"type": "null"
 															}
 														]
+													},
+													"requires_action_timeout_seconds": {
+														"type": "integer",
+														"minimum": 60,
+														"maximum": 2592000
 													},
 													"metadata": {
 														"type": "object",
@@ -20232,6 +20248,11 @@
 												}
 											]
 										},
+										"requires_action_timeout_seconds": {
+											"type": "integer",
+											"minimum": 60,
+											"maximum": 2592000
+										},
 										"metadata": {
 											"type": "object",
 											"additionalProperties": {
@@ -21722,6 +21743,11 @@
 													"type": "null"
 												}
 											]
+										},
+										"requires_action_timeout_seconds": {
+											"type": "integer",
+											"minimum": 60,
+											"maximum": 2592000
 										},
 										"metadata": {
 											"type": "object",
@@ -23584,6 +23610,19 @@
 											}
 										],
 										"description": "Replacement subagent settings. null turns subagents off."
+									},
+									"requires_action_timeout_seconds": {
+										"anyOf": [
+											{
+												"type": "integer",
+												"minimum": 60,
+												"maximum": 2592000
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit. null removes the limit."
 									}
 								},
 								"additionalProperties": false
@@ -24695,6 +24734,11 @@
 																"type": "null"
 															}
 														]
+													},
+													"requires_action_timeout_seconds": {
+														"type": "integer",
+														"minimum": 60,
+														"maximum": 2592000
 													},
 													"metadata": {
 														"type": "object",
@@ -26217,6 +26261,11 @@
 													"type": "null"
 												}
 											]
+										},
+										"requires_action_timeout_seconds": {
+											"type": "integer",
+											"minimum": 60,
+											"maximum": 2592000
 										},
 										"metadata": {
 											"type": "object",

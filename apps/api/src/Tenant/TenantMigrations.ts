@@ -298,4 +298,12 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "drop_erasure_jobs",
 		statements: ["DROP TABLE IF EXISTS erasure_jobs_v2"],
 	},
+	{
+		version: 24,
+		name: "agent_requires_action_timeout",
+		statements: [
+			"ALTER TABLE agents_v2 ADD COLUMN requires_action_timeout_seconds INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE agent_versions_v2 ADD COLUMN requires_action_timeout_seconds INTEGER NOT NULL DEFAULT 0",
+		],
+	},
 ]

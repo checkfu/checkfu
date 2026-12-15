@@ -38,11 +38,12 @@ export interface SessionToolConfirmationRecord {
 	readonly server_name: string | null
 	readonly input_json: string
 	readonly kind: "confirmation" | "custom_tool"
-	readonly status: "pending" | "approved" | "denied" | "returned" | "cancelled"
+	readonly status: "pending" | "approved" | "denied" | "returned" | "cancelled" | "expired"
 	readonly approved: boolean | null
 	readonly result_json: string | null
 	readonly created_at: number
 	readonly resolved_at: number | null
+	readonly expires_at: number | null
 }
 
 /** Saved and skipped session outputs recorded for a single turn. */
@@ -156,13 +157,15 @@ const decodeToolConfirmation = (row: SqlRow): SessionToolConfirmationRecord => {
 			statusRaw === "approved" ||
 			statusRaw === "denied" ||
 			statusRaw === "returned" ||
-			statusRaw === "cancelled"
+			statusRaw === "cancelled" ||
+			statusRaw === "expired"
 				? statusRaw
 				: "pending",
 		approved: approvedRaw === null ? null : approvedRaw !== 0,
 		result_json: rowNullableString(row, "result_json"),
 		created_at: rowNumber(row, "created_at"),
 		resolved_at: rowNullableNumber(row, "resolved_at"),
+		expires_at: rowNullableNumber(row, "expires_at"),
 	}
 }
 
@@ -277,12 +280,14 @@ export const makeSessionRuntimeStore = (
 		readonly server_name?: string | null
 		readonly input_json: string
 		readonly kind: "confirmation" | "custom_tool"
+		readonly expires_at?: number
 	}): SessionToolConfirmationRecord => {
 		const ts = now()
 		const serverName = input.server_name ?? null
+		const expiresAt = input.expires_at ?? null
 		const inserted = sqlOne(
 			sql,
-			"INSERT INTO tool_confirmations (id, turn, tool_use_id, tool_name, server_name, input_json, kind, status, approved, result_json, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, NULL) ON CONFLICT(id) DO NOTHING RETURNING id",
+			"INSERT INTO tool_confirmations (id, turn, tool_use_id, tool_name, server_name, input_json, kind, status, approved, result_json, created_at, resolved_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL, ?, NULL, ?) ON CONFLICT(id) DO NOTHING RETURNING id",
 			input.id,
 			input.turn,
 			input.tool_use_id,
@@ -291,6 +296,7 @@ export const makeSessionRuntimeStore = (
 			input.input_json,
 			input.kind,
 			ts,
+			expiresAt,
 		)
 		if (inserted !== undefined) {
 			return {
@@ -306,6 +312,7 @@ export const makeSessionRuntimeStore = (
 				result_json: null,
 				created_at: ts,
 				resolved_at: null,
+				expires_at: expiresAt,
 			}
 		}
 		const row = sqlOne(sql, "SELECT * FROM tool_confirmations WHERE id = ?", input.id)
@@ -322,7 +329,7 @@ export const makeSessionRuntimeStore = (
 
 	const resolveToolConfirmation = (input: {
 		readonly id: string
-		readonly status: "approved" | "denied" | "returned" | "cancelled"
+		readonly status: "approved" | "denied" | "returned" | "cancelled" | "expired"
 		readonly approved?: boolean | null
 		readonly result_json?: string | null
 	}): SessionToolConfirmationRecord | null => {

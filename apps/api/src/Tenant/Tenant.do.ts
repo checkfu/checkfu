@@ -726,6 +726,7 @@ export type TenantObjectShape = {
 		readonly skills: string
 		readonly skill_history: string
 		readonly subagents: string
+		readonly requires_action_timeout_seconds?: number
 		readonly metadata_json: string
 		readonly idempotency_key_hash?: string
 		readonly idempotency_fingerprint?: string
@@ -749,6 +750,7 @@ export type TenantObjectShape = {
 		readonly skills: string
 		readonly skill_history: string
 		readonly subagents: string
+		readonly requires_action_timeout_seconds?: number
 		readonly metadata_json: string
 	}) => Effect.Effect<TenantAgentMutationResult>
 	readonly archiveAgentV2: (input: {

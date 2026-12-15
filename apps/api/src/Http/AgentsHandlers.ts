@@ -206,6 +206,9 @@ const agentResource = (record: TenantAgentRecord) => ({
 	tools: decodeAgentTools(record.tools),
 	skills: decodeAgentSkills(record.skills),
 	subagents: decodeAgentSubagents(record.subagents),
+	...(record.requires_action_timeout_seconds === 0
+		? {}
+		: { requires_action_timeout_seconds: record.requires_action_timeout_seconds }),
 	...resourceMetadataFields(StoredResourceMetadata.make(record.metadata_json)),
 	created_at: recordedAt(record.created_at),
 	updated_at: recordedAt(record.updated_at),
@@ -230,6 +233,9 @@ const agentVersionResource = (head: TenantAgentRecord, snapshot: TenantAgentVers
 	tools: decodeAgentTools(snapshot.tools),
 	skills: decodeAgentSkills(snapshot.skills),
 	subagents: decodeAgentSubagents(snapshot.subagents),
+	...(snapshot.requires_action_timeout_seconds === 0
+		? {}
+		: { requires_action_timeout_seconds: snapshot.requires_action_timeout_seconds }),
 	...resourceMetadataFields(StoredResourceMetadata.make(snapshot.metadata_json)),
 	created_at: recordedAt(head.created_at),
 	updated_at: recordedAt(snapshot.created_at),
@@ -539,6 +545,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						tools: toolInput,
 						skills,
 						subagents,
+						requires_action_timeout_seconds: actionTimeout,
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
 					const serverNames = mcpServers.servers.map((server) => server.name)
@@ -558,6 +565,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							tools: toolInput ?? [],
 							...(skills === undefined ? {} : { skills }),
 							...(subagents === undefined ? {} : { subagents }),
+							...(actionTimeout === undefined
+								? {}
+								: { requires_action_timeout_seconds: actionTimeout }),
 							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
@@ -626,6 +636,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						skills: skillsText,
 						skill_history: appendSkillHistory(NO_SKILL_HISTORY, NO_AGENT_SKILLS, 1, skillsText),
 						subagents: subagentsText,
+						requires_action_timeout_seconds: actionTimeout ?? 0,
 						metadata_json: metadataJson,
 						...(identity.options === undefined
 							? {}
@@ -863,6 +874,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 									{ harness, repliesOnly, model: resolvedModel },
 									workspaceId,
 								)
+					const nextActionTimeout =
+						named.requires_action_timeout_seconds === undefined
+							? head.requires_action_timeout_seconds
+							: (named.requires_action_timeout_seconds ?? 0)
 					const nextMetadataJson =
 						metadataPatch === undefined
 							? head.metadata_json
@@ -883,6 +898,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						nextTools === head.tools &&
 						nextSkills === head.skills &&
 						nextSubagents === head.subagents &&
+						nextActionTimeout === head.requires_action_timeout_seconds &&
 						nextMetadataJson === head.metadata_json
 					if (unchanged) {
 						return agentResource(head)
@@ -912,6 +928,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							nextSkills,
 						),
 						subagents: nextSubagents,
+						requires_action_timeout_seconds: nextActionTimeout,
 						metadata_json: nextMetadataJson,
 					})
 					if (updated.status === "not_found") {

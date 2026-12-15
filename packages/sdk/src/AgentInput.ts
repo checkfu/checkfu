@@ -27,6 +27,7 @@ export const normalizeAgentCreateBody = ({
 	tools,
 	skills,
 	subagents,
+	requires_action_timeout_seconds,
 }: CreateAgentBody) => ({
 	name,
 	harness: harness ?? DEFAULT_AGENT_HARNESS,
@@ -39,4 +40,5 @@ export const normalizeAgentCreateBody = ({
 	...(tools?.length ? { tools } : {}),
 	...(skills?.length ? { skills } : {}),
 	...(subagents ? { subagents } : {}),
+	...(requires_action_timeout_seconds === undefined ? {} : { requires_action_timeout_seconds }),
 })

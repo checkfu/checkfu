@@ -8,6 +8,7 @@ import {
 	ResourceId,
 	ToolAnnotations,
 	ToolTitle,
+	UNANSWERED_CONFIRMATION,
 	UNATTENDED_APPROVAL_REFUSAL,
 	UNATTENDED_RESULT_REFUSAL,
 } from "../Protocol/SessionFields.ts"
@@ -54,7 +55,7 @@ import { contentWithImages, hasImages } from "./PiImages.ts"
 const ToolConfirmationSignal = defineSignal({
 	name: "checkfu.tool_confirmation",
 	version: 1,
-	schema: obj({ allow: bool(), deny_message: str() }),
+	schema: obj({ allow: bool(), deny_message: str(), unanswered: opt(bool()) }),
 })
 
 const CustomToolResultSignal = defineSignal({
@@ -353,7 +354,11 @@ export const actionsExtension = (
 						? undefined
 						: blockAtGate(
 								api,
-								answer.kind === "value" ? denial(answer.value.deny_message) : denial(""),
+								answer.kind !== "value"
+									? denial("")
+									: answer.value.unanswered === true
+										? UNANSWERED_CONFIRMATION
+										: denial(answer.value.deny_message),
 								context,
 							)
 				},
@@ -519,7 +524,12 @@ export const parkedActions = async (
 
 /** User confirmation decision or external custom tool result delivered to resume a parked task. */
 export type ActionAnswer =
-	| { readonly type: "confirmation"; readonly allow: boolean; readonly deny_message: string }
+	| {
+			readonly type: "confirmation"
+			readonly allow: boolean
+			readonly deny_message: string
+			readonly unanswered?: true
+	  }
 	| {
 			readonly type: "result"
 			readonly text: string
@@ -555,6 +565,7 @@ export const deliverAnswer = async (
 			? signal(task, ToolConfirmationSignal, ANSWER, {
 					allow: answer.allow,
 					deny_message: answer.deny_message,
+					...(answer.unanswered === true ? { unanswered: true } : {}),
 				})
 			: signal(task, CustomToolResultSignal, ANSWER, {
 					text: answer.text,
