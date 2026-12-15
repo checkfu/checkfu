@@ -233,20 +233,6 @@ export const decodeSessionExtendedContext = (raw: string): SessionExtendedContex
 	}
 }
 
-/** Every vault a session's `system_context_json` names, for its own credentials, machines and MCP servers. */
-export const sessionVaultIds = (systemContextJson: string): ReadonlyArray<string> => {
-	const ext = decodeSessionExtendedContext(systemContextJson)
-	return Array.from(
-		new Set([
-			...ext.vault_ids,
-			...ext.machine_credentials.map((credential) => credential.vault_id),
-			...ext.mcp_server_credentials.flatMap((credential) =>
-				credential.vault_id === undefined ? [] : [credential.vault_id],
-			),
-		]),
-	)
-}
-
 const MAX_RETAINED_TURNS = 16
 const MAX_RETAINED_CHARACTERS = 32_768
 

@@ -73,7 +73,7 @@
 		"ts_source_lines": 261349,
 		"ts_test_lines": 253470,
 		"durable_object_classes": 18,
-		"files_mentioning_harness": 128,
+		"files_mentioning_harness": 127,
 		"in_memory_store_doubles": 7,
 		"openapi_json_copies": 3,
 		"pi_own_test_lines": 1865,
