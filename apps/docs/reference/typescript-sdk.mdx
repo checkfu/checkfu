@@ -231,6 +231,34 @@ try {
 
 Every error carries a `_tag` for Effect and matches `instanceof` on the classes attached to `Checkfu`. API errors expose `status`, `errorType`, `message`, `requestId`, `headers`, and `body`. The full list is in [SDK error classes](/reference/errors#sdk-error-classes).
 
+## Local tools
+
+A custom tool on an Agent pauses the Session with `requires_action` until your app sends its result. `defineTool` and `runWithLocalTools` run those tools in your process: `runWithLocalTools` sends the prompt, follows the Session's event stream, runs each `agent.custom_tool_use` with the tool of the same name, sends a `user.custom_tool_result`, and returns when the turn ends.
+
+```ts
+import Checkfu, { defineTool, runWithLocalTools } from "@checkfu/sdk"
+
+const client = new Checkfu()
+
+const lookupOrder = defineTool({
+	name: "lookup_order",
+	description: "Look up an order in the shop's database.",
+	inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+	execute: async (input) => ({ order: input, status: "shipped" }),
+})
+
+const result = await runWithLocalTools(client, {
+	sessionId: session.id,
+	prompt: "Where is order 1042?",
+	tools: [lookupOrder],
+})
+console.log(result.text, result.stopReason, result.toolRuns)
+```
+
+Declare the same tool on the Agent with `{ type: "custom", name, description, input_schema }`. Give `defineTool` a `parse` function to check the input before `execute` sees it. A tool that throws, or a call to a name with no tool, is answered with `is_error: true` and the error message.
+
+`runWithLocalTools` starts after the Session's newest event, so it never answers an earlier turn's calls again. It waits as long as the turn takes and reopens the stream if it closes; pass `signal` to stop it. It returns `text` (the last `agent.message`), `stopReason` (from `session.status_idle`, `session.status_terminated` or `session.archived`), `toolRuns` and the `events` it read.
+
 ## Types and helpers
 
 Every method that takes a body or query has a params type named after the resource and method: `AgentCreateParams`, `SessionListParams`, `SessionEventsSendParams`. `ParamsByOperation` maps each operation id to its params type.
