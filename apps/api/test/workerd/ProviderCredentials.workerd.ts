@@ -450,7 +450,18 @@ it(
 			})
 			const listed = await api.apiFetch("/v1/models?search=described-fixture")
 			expect(await listed.json()).toEqual({
-				data: [{ type: "model", id: `described-fixture/${describedModel}` }],
+				data: [
+					{
+						type: "model",
+						id: `described-fixture/${describedModel}`,
+						provider: "described-fixture",
+						usable: true,
+						unusable_reason: null,
+						context_window: null,
+						max_output_tokens: null,
+						pricing: { type: "unknown", reason: "custom_provider" },
+					},
+				],
 				next_page: null,
 			})
 			const model = `described-fixture/${describedModel}`
