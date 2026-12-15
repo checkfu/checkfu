@@ -504,6 +504,7 @@ it(
 					credential: "bot_token",
 					registration: "manual",
 					manifest: true,
+					create_without_credential: true,
 					actions: true,
 					typing: true,
 				},
@@ -581,6 +582,197 @@ it(
 				(await api.apiJson<{ readonly setup?: unknown }>(`/v1/inbound_channels/${created.id}`)).body
 					.setup,
 			).toEqual(created.setup)
+		} finally {
+			await worker?.stop()
+			await provider.close()
+			await new Promise<void>((closed) => {
+				vendor.close(() => closed())
+			})
+		}
+	},
+)
+
+it(
+	"creates a Slack channel before its app, answers Slack's URL check, and finishes it with the app's token and secret",
+	{ timeout: PI_WORKER_STARTUP_TIMEOUT_MS + 180_000, tags: ["acceptance"] },
+	async ({ signal }) => {
+		const posted: Array<{ readonly channel: string | null; readonly text: string | null }> = []
+		const vendor = createServer((request, response) => {
+			const url =
+				typeof request.headers["x-fixture-provider-url"] === "string"
+					? new URL(request.headers["x-fixture-provider-url"])
+					: null
+			request.setEncoding("utf8")
+			let body = ""
+			request.on("data", (chunk: string) => {
+				body += chunk
+			})
+			request.on("end", () => {
+				const authorized =
+					url?.origin === "https://slack.com" && request.headers.authorization === `Bearer ${token}`
+				if (authorized && url.pathname === "/api/chat.postMessage") {
+					const form = new URLSearchParams(body)
+					posted.push({ channel: form.get("channel"), text: form.get("text") })
+				}
+				response
+					.writeHead(200, { "content-type": "application/json" })
+					.end(
+						JSON.stringify(
+							!authorized
+								? { ok: false, error: "invalid_auth" }
+								: url.pathname === "/api/auth.test"
+									? { ok: true, team_id: team, user_id: bot, bot_id: "B123ABC456", team: "Fixture" }
+									: { ok: true, ts: "1355517600.000005" },
+						),
+					)
+			})
+		})
+		await new Promise<void>((ready) => {
+			vendor.listen(0, "127.0.0.1", ready)
+		})
+		const address = vendor.address()
+		if (address === null || typeof address === "string") {
+			throw new Error("Slack fixture did not bind a port.")
+		}
+		const provider = await startFakeOpenAIResponsesServer((request) => ({
+			kind: "reply",
+			text: `Reply to ${request.lastUserText}`,
+		}))
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
+				startupTimeoutMs: PI_WORKER_STARTUP_TIMEOUT_MS,
+				oauthProviderUrl: `http://127.0.0.1:${address.port}`,
+				oauthProviderOrigin: "https://slack.com",
+				waitForApply: true,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/InboundRegistrationFixture.stack.ts",
+					stack: "InboundRegistrationFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const [agent, environment, vault] = await Promise.all([
+				api.createResource("/v1/agents", { name: "Pending Slack agent", model: "gpt-4o-mini" }),
+				api.createResource("/v1/environments", { name: "Pending Slack environment" }),
+				api.createResource("/v1/vaults", { display_name: "Pending Slack vault" }),
+			])
+			const target = { type: "slack", agent_id: agent.id, environment_id: environment.id }
+			interface Channel {
+				readonly id: string
+				readonly path: string
+				readonly receiver_url: string
+				readonly registration: { readonly status: string; readonly detail?: string }
+				readonly setup: {
+					readonly steps: ReadonlyArray<string>
+					readonly manifest?: { readonly body: string; readonly create_url?: string }
+				}
+			}
+			const pending = await api.createResource<Channel>("/v1/inbound_channels", target)
+			expect(pending.registration.status).toBe("pending")
+			expect(pending).not.toHaveProperty("bot_user_id")
+			expect(pending.receiver_url).toMatch(/^https:\/\/inbound-registration\.example\.com\/v1\//u)
+			const manifest = pending.setup.manifest
+			if (manifest === undefined) {
+				throw new Error("The pending Slack channel was answered without an app manifest.")
+			}
+			const settings = (
+				JSON.parse(manifest.body) as {
+					readonly settings: {
+						readonly event_subscriptions: { readonly request_url: string }
+						readonly interactivity: { readonly request_url: string }
+					}
+				}
+			).settings
+			expect(settings.event_subscriptions.request_url).toBe(pending.receiver_url)
+			expect(settings.interactivity.request_url).toBe(pending.receiver_url)
+			expect(manifest.create_url).toContain("manifest_json=")
+			expect(pending.setup.steps).toHaveLength(3)
+
+			// Slack checks the request URL while it makes the app, before anyone holds its signing secret.
+			const receiver = baseUrl + pending.path
+			const checked = await fetch(receiver, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					token: "Jhj5dZrVaK7ZwHHjRyZWjbDl",
+					challenge: "3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P",
+					type: "url_verification",
+				}),
+				signal,
+			})
+			expect(checked.status).toBe(200)
+			expect(await checked.text()).toBe("3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P")
+			const deliver = (payload: JsonObject) => {
+				const body = JSON.stringify(payload)
+				return fetch(receiver, { method: "POST", headers: sign(body), body, signal })
+			}
+			const early = message("EvPendingEarly", "too early", root)
+			expect((await deliver(early)).status).toBe(409)
+			const sessions = () =>
+				api.apiJson<{ readonly data: ReadonlyArray<unknown> }>("/v1/sessions", { signal })
+			expect((await sessions()).body.data).toEqual([])
+
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				auth: {
+					type: "static_secret",
+					token,
+					scope: { match: "prefix", targets: ["https://slack.com/api/"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				},
+			})
+			const finished = await api.apiJson<Channel>(`/v1/inbound_channels/${pending.id}`, {
+				method: "POST",
+				body: {
+					credential: { vault_id: vault.id, credential_id: credential.id },
+					signing_secret: secret,
+				},
+				signal,
+			})
+			expect(finished.status, JSON.stringify(finished.body)).toBe(200)
+			expect(finished.body).toMatchObject({
+				id: pending.id,
+				team_id: team,
+				bot_user_id: bot,
+				registration: { status: "manual" },
+			})
+			expect(finished.body).not.toHaveProperty("application_id")
+
+			// Left unfinished, a second channel is deleted when its window closes.
+			const abandoned = await api.createResource<Channel>("/v1/inbound_channels", target)
+
+			const hello = message("EvPendingHello", "hello after finish", "1355517530.000005")
+			expect(await (await deliver(hello)).json()).toEqual({ status: "accepted" })
+			await expect
+				.poll(() => posted.map(({ text }) => text), { timeout: 60_000 })
+				.toEqual(["Reply to hello after finish"])
+			expect(posted[0]?.channel).toBe(space)
+			const bound = await api.apiJson(`/v1/inbound_channels/${pending.id}`, { signal })
+			expect(bound.body).toMatchObject({ application_id: application })
+			const foreign = { ...message("EvPendingForeign", "other app", "1355517531.000005") }
+			expect(await (await deliver({ ...foreign, api_app_id: "AOTHER" })).json()).toEqual({
+				status: "ignored",
+			})
+
+			await expect
+				.poll(
+					async () =>
+						(await api.apiJson(`/v1/inbound_channels/${abandoned.id}`, { signal })).status,
+					{ timeout: 90_000, interval: 2000 },
+				)
+				.toBe(404)
+			const listed = await api.apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				"/v1/inbound_channels",
+				{ signal },
+			)
+			expect(listed.body.data.map(({ id }) => id)).toEqual([pending.id])
 		} finally {
 			await worker?.stop()
 			await provider.close()
