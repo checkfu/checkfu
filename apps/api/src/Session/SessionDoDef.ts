@@ -1,4 +1,4 @@
-import type { ToolUrlCall } from "../Connection/ToolUrlCall.ts"
+import type { ToolUrlRequest } from "../Harness/ToolUrlRequest.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { MessageImage, SessionId, TextBlock, ToolResultContent } from "@checkfu/domain/Session"
 import type {
@@ -299,8 +299,15 @@ export type SessionObjectShape = {
 	readonly callToolUrl: (input: {
 		readonly id: string
 		readonly tool_use_id: string
-		readonly call: ToolUrlCall | { readonly refused: string }
+		readonly call: ToolUrlRequest | { readonly refused: string }
 	}) => Effect.Effect<void>
+	/** Answers a call whose url accepted it, once, for the holder of the call's callback token. */
+	readonly answerToolCallback: (input: {
+		readonly tool_use_id: string
+		readonly token: string
+		readonly text: string
+		readonly is_error: boolean
+	}) => Effect.Effect<"accepted" | "unknown" | "answered" | "expired">
 	readonly resolveToolConfirmation: (input: {
 		readonly id: string
 		readonly status: "approved" | "denied" | "returned" | "cancelled" | "expired"

@@ -1,6 +1,12 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { DELETED } from "@checkfu/domain/Listing"
-import { Harness, OutputsSaver, SessionId, submittedSessionEventId } from "@checkfu/domain/Session"
+import {
+	Harness,
+	OutputsSaver,
+	SessionId,
+	submittedSessionEventId,
+	toolConfirmationId,
+} from "@checkfu/domain/Session"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -117,6 +123,15 @@ const TOOL_URL_DEADLINE_MS = 120_000
 const TOOL_URL_CUT_OFF =
 	"The call to the tool's URL was cut off before it answered. It may have taken effect."
 const TOOL_URL_UNAVAILABLE = "This deployment cannot call a custom tool's URL."
+
+const sha256Hex = async (text: string): Promise<string> =>
+	Array.from(
+		new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
+		(byte) => byte.toString(16).padStart(2, "0"),
+	).join("")
+
+const callbackToken = (): string =>
+	`tcb_${Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
 /** Stable `alarm_jobs.job_id` for finishing or undoing a session that is not yet published. */
 export const CREATION_JOB_ID = "session:creation"
 /** Stable `alarm_jobs.kind` for finishing or undoing a session that is not yet published. */
@@ -768,21 +783,64 @@ export const makeSessionObjectController = (
 		const { call } = input
 		const send = options.connections?.callToolUrl
 		const sending = (async () => {
-			const answer: ToolUrlAnswer =
-				"refused" in call
-					? { text: call.refused, is_error: true }
-					: send === undefined
-						? { text: TOOL_URL_UNAVAILABLE, is_error: true }
-						: await runEffect(
-								send(call).pipe(
-									Effect.orElseSucceed(() => ({ text: TOOL_URL_CUT_OFF, is_error: true })),
-								),
-							)
-			await answerToolUrlCall(input.tool_use_id, answer)
+			let answer: ToolUrlAnswer
+			if ("refused" in call) {
+				answer = { text: call.refused, is_error: true }
+			} else if (send === undefined) {
+				answer = { text: TOOL_URL_UNAVAILABLE, is_error: true }
+			} else {
+				const token = callbackToken()
+				store().setToolCallbackHash(input.id, await sha256Hex(token))
+				const { payload, ...sent } = call
+				answer = await runEffect(
+					send({ ...sent, body: JSON.stringify({ ...payload, callback_token: token }) }).pipe(
+						Effect.orElseSucceed(() => ({ text: TOOL_URL_CUT_OFF, is_error: true })),
+					),
+				)
+			}
+			if (answer.accepted !== true) {
+				await answerToolUrlCall(input.tool_use_id, answer)
+			}
 			await alarms().cancel(jobId)
 		})().catch(() => undefined)
 		options.waitUntil?.(sending)
 	}
+
+	const answerToolCallback: SessionObjectShape["answerToolCallback"] = (input) =>
+		Effect.flatMap(Clock.currentTimeMillis, (clockMs) =>
+			Effect.promise(async () => {
+				const nowMs = options.now?.() ?? clockMs
+				const meta = store().getSnapshot()?.meta
+				const id =
+					meta === undefined
+						? undefined
+						: toolConfirmationId(SessionId.make(meta.sessionId), input.tool_use_id)
+				const waiting = id === undefined ? null : store().getToolConfirmation(id)
+				if (
+					waiting === null ||
+					waiting.kind !== "custom_tool" ||
+					waiting.callback_hash === null ||
+					waiting.callback_hash !== (await sha256Hex(input.token))
+				) {
+					return "unknown" as const
+				}
+				if (
+					waiting.status === "expired" ||
+					waiting.status === "cancelled" ||
+					(waiting.status === "pending" &&
+						waiting.expires_at !== null &&
+						nowMs >= waiting.expires_at)
+				) {
+					return "expired" as const
+				}
+				if (waiting.status !== "pending") {
+					return "answered" as const
+				}
+				await answerToolUrlCall(input.tool_use_id, { text: input.text, is_error: input.is_error })
+				const answered = store().getToolConfirmation(waiting.id)
+				return answered?.status === "returned" ? ("accepted" as const) : ("expired" as const)
+			}),
+		)
 
 	const cancelRecoveryAlarm = async () => {
 		recoveryAlarmArmed = false
@@ -1608,6 +1666,7 @@ export const makeSessionObjectController = (
 		getToolConfirmation: (id) => Effect.sync(() => store().getToolConfirmation(id)),
 		resolveToolConfirmation: (input) => Effect.sync(() => store().resolveToolConfirmation(input)),
 		callToolUrl,
+		answerToolCallback,
 		listPendingToolConfirmations: (turn) =>
 			Effect.sync(() => store().listPendingToolConfirmations(turn)),
 		putSessionOutputs: (input) => Effect.sync(() => store().putSessionOutputs(input)),
@@ -2027,6 +2086,7 @@ export const SessionDOLive = SessionDO.make(
 					putToolConfirmation: controller.putToolConfirmation,
 					getToolConfirmation: controller.getToolConfirmation,
 					callToolUrl: controller.callToolUrl,
+					answerToolCallback: controller.answerToolCallback,
 					resolveToolConfirmation: controller.resolveToolConfirmation,
 					listPendingToolConfirmations: controller.listPendingToolConfirmations,
 					putSessionOutputs: controller.putSessionOutputs,

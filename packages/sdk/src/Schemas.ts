@@ -369,7 +369,7 @@ export const CustomToolUrl = Schema.String.check(
 	}),
 ).annotate({
 	description:
-		"A public HTTPS address the platform calls for each call of this tool: a POST with the call as JSON, signed with a caller token, and with the credential from the session's vaults that covers this address. The answer becomes the tool's result. Without a url, your application returns the result with user.custom_tool_result.",
+		"A public HTTPS address the platform calls for each call of this tool: a POST with the call as JSON, signed with a caller token, and with the credential from the session's vaults that covers this address. A 2xx answer becomes the tool's result; a 202 leaves the call waiting until the url posts the result to /v1/sessions/{session_id}/tool_callbacks/{custom_tool_use_id} with the callback_token it was sent. Without a url, your application returns the result with user.custom_tool_result.",
 })
 
 export const CustomToolName = Schema.String.check(

@@ -81,9 +81,8 @@ import { readableMemoryStores } from "../SessionMemoryAccess.ts"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { isCatalogMcpServer } from "../Connection/CatalogMcpServers.ts"
 import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
-import type { ToolUrlCall } from "../Connection/ToolUrlCall.ts"
 import { toolUrlRequest } from "./ToolUrlRequest.ts"
-import type { ToolUrls } from "./ToolUrlRequest.ts"
+import type { ToolUrlRequest, ToolUrls } from "./ToolUrlRequest.ts"
 import { configuredApiCustomProviders, supportedProvidersDescription } from "../Pi/PiCatalog.ts"
 import type {
 	HarnessActionAnswer,
@@ -591,7 +590,7 @@ export const SessionHarnessLive = boundedHarness(
 			context: ToolUrls,
 			call: HarnessParkedCall,
 			url: string,
-		): Effect.Effect<ToolUrlCall | { readonly refused: string }> =>
+		): Effect.Effect<ToolUrlRequest | { readonly refused: string }> =>
 			Effect.gen(function* () {
 				const tenant = tenants.forTenant(context.workspace_id)
 				const held = yield* Effect.forEach(

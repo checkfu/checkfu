@@ -3723,6 +3723,38 @@ const CallerKeys = HttpApiGroup.make("caller_keys").add(
 		.annotate(OpenApi.Override, { "x-forge-skip": true }),
 )
 
+const ToolCallbacks = HttpApiGroup.make("tool_callbacks").add(
+	HttpApiEndpoint.post("answer", "/v1/sessions/:session_id/tool_callbacks/:custom_tool_use_id", {
+		params: {
+			...sessionParams,
+			custom_tool_use_id: ToolUseEventId.annotate({
+				description: "The agent.custom_tool_use event this result answers",
+			}),
+		},
+		headers: Schema.Struct({
+			authorization: Schema.String.annotate({
+				description: "Bearer and the callback_token sent with the call.",
+			}),
+		}),
+		payload: Schema.Struct({
+			content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }))
+				.check(Schema.isMinLength(1), Schema.isMaxLength(64))
+				.annotate({
+					description: `The result the model reads: text blocks of at most ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters in all.`,
+				}),
+			is_error: Schema.optionalKey(Schema.Boolean),
+		}),
+		success: Schema.Struct({ type: Schema.Literal("tool_callback_accepted") }),
+		error: [...BodyErrors, ERRORS[401]],
+	})
+		.annotate(OpenApi.Summary, "Answer a custom tool call later")
+		.annotate(
+			OpenApi.Description,
+			"A custom tool's url that answered 202 posts the call's result here once, with the callback_token it was sent. It is refused after the call was answered, after the agent's requires_action_timeout_seconds, or once the session moved on.",
+		)
+		.annotate(OpenApi.Override, { "x-forge-skip": true }),
+)
+
 const Auth = HttpApiGroup.make("auth")
 	.add(
 		HttpApiEndpoint.get("verify", "/v1/auth/verify", {
@@ -9781,6 +9813,7 @@ const Audit = HttpApiGroup.make("audit")
 type CheckfuApiGroup =
 	| typeof Health
 	| typeof CallerKeys
+	| typeof ToolCallbacks
 	| typeof Auth
 	| typeof Workspaces
 	| typeof ApiKeys
@@ -9815,6 +9848,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 	.add(
 		Health,
 		CallerKeys,
+		ToolCallbacks,
 		Auth,
 		Workspaces,
 		ApiKeys,
