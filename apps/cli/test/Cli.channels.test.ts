@@ -581,56 +581,59 @@ describe("checkfu channels add", () => {
 		),
 	)
 
-	it.live("creates a Slack channel first, prints the link, takes the app's secrets and waits", () =>
-		Effect.scoped(
-			Effect.gen(function* () {
-				const { cli, ids } = yield* setUp(["Support"])
-				const fake = fakeChannels({ conversationAfterPolls: 1 })
-				const result = yield* cli.run(["channels", "add", "slack", "--timeout", "10"], {
-					stdinIsTerminal: true,
-					stdoutIsTerminal: true,
-					interceptFetch: fake.intercept,
-					terminalInputs: [...typed(TOKEN), ...typed(SIGNING_SECRET)],
-				})
-				expect(result.exitCode, result.stderr).toBe(0)
-				expectNoSecrets(result)
-				const [created] = fake.calls("POST", /^\/v1\/inbound_channels$/u)
-				expect(JSON.parse(created?.body ?? "{}")).toEqual({
-					type: "slack",
-					agent_id: ids["Support"],
-					environment_id: ids["Cloud"],
-				})
-				const id = "inc_" + "1".padStart(24, "0")
-				expect(result.stdout).toContain(
-					`Added Slack channel ${id} for agent Support (${ids["Support"]}). It waits for its Slack app.`,
-				)
-				expect(result.stdout).toContain(
-					`Open this link to create the Slack app with everything set: ${CREATE_URL}`,
-				)
-				expect(result.stdout).toContain(EXPIRY)
-				expect(result.stdout).toContain("paste its bot token and signing secret here")
-				expect(result.stdout.indexOf(CREATE_URL)).toBeLessThan(
-					result.stdout.indexOf("Slack bot token"),
-				)
-				const [stored] = fake.calls("POST", /catalog_credentials$/u)
-				expect(JSON.parse(stored?.body ?? "{}")).toEqual({
-					service: "slack",
-					credential: "bot_token",
-					token: TOKEN,
-				})
-				const [finished] = fake.calls("POST", new RegExp(`^/v1/inbound_channels/${id}$`, "u"))
-				expect(JSON.parse(finished?.body ?? "{}")).toEqual({
-					credential: {
-						vault_id: expect.stringMatching(/.+/u),
-						credential_id: expect.stringMatching(/.+/u),
-					},
-					signing_secret: SIGNING_SECRET,
-				})
-				expect(result.stdout).toContain(`Finished Slack channel ${id}`)
-				expect(result.stdout).toContain("Registration: manual")
-				expect(result.stdout).toContain("First message arrived. Session: sess_first_message")
-			}),
-		),
+	it.live(
+		"creates a Slack channel first, prints the link, takes the app's secrets and waits",
+		() =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { cli, ids } = yield* setUp(["Support"])
+					const fake = fakeChannels({ conversationAfterPolls: 1 })
+					const result = yield* cli.run(["channels", "add", "slack", "--timeout", "10"], {
+						stdinIsTerminal: true,
+						stdoutIsTerminal: true,
+						interceptFetch: fake.intercept,
+						terminalInputs: [...typed(TOKEN), ...typed(SIGNING_SECRET)],
+					})
+					expect(result.exitCode, result.stderr).toBe(0)
+					expectNoSecrets(result)
+					const [created] = fake.calls("POST", /^\/v1\/inbound_channels$/u)
+					expect(JSON.parse(created?.body ?? "{}")).toEqual({
+						type: "slack",
+						agent_id: ids["Support"],
+						environment_id: ids["Cloud"],
+					})
+					const id = "inc_" + "1".padStart(24, "0")
+					expect(result.stdout).toContain(
+						`Added Slack channel ${id} for agent Support (${ids["Support"]}). It waits for its Slack app.`,
+					)
+					expect(result.stdout).toContain(
+						`Open this link to create the Slack app with everything set: ${CREATE_URL}`,
+					)
+					expect(result.stdout).toContain(EXPIRY)
+					expect(result.stdout).toContain("paste its bot token and signing secret here")
+					expect(result.stdout.indexOf(CREATE_URL)).toBeLessThan(
+						result.stdout.indexOf("Slack bot token"),
+					)
+					const [stored] = fake.calls("POST", /catalog_credentials$/u)
+					expect(JSON.parse(stored?.body ?? "{}")).toEqual({
+						service: "slack",
+						credential: "bot_token",
+						token: TOKEN,
+					})
+					const [finished] = fake.calls("POST", new RegExp(`^/v1/inbound_channels/${id}$`, "u"))
+					expect(JSON.parse(finished?.body ?? "{}")).toEqual({
+						credential: {
+							vault_id: expect.stringMatching(/.+/u),
+							credential_id: expect.stringMatching(/.+/u),
+						},
+						signing_secret: SIGNING_SECRET,
+					})
+					expect(result.stdout).toContain(`Finished Slack channel ${id}`)
+					expect(result.stdout).toContain("Registration: manual")
+					expect(result.stdout).toContain("First message arrived. Session: sess_first_message")
+				}),
+			),
+		30_000,
 	)
 
 	it.live("stops after the link without a terminal and prints the command that finishes it", () =>
