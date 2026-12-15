@@ -65,11 +65,14 @@ export const CatalogLive = HttpApiBuilder.group(CheckfuApi, "catalog_entries", (
 		)
 		.handle("get", ({ params }) =>
 			Effect.gen(function* () {
-				const { catalogEntry } = yield* loadCatalog
-				return (
+				const { catalogChannelRequirements, catalogEntry } = yield* loadCatalog
+				const entry =
 					catalogEntry(params.catalog_entry_id) ??
 					(yield* reject(404, `Catalog entry ${params.catalog_entry_id} not found.`))
-				)
+				const channel = entry.kinds.includes("channel")
+					? yield* Effect.promise(() => catalogChannelRequirements(entry.id))
+					: undefined
+				return channel === undefined ? entry : { ...entry, channel }
 			}).pipe(handled),
 		)
 		.handle("getOpenApiDocument", ({ params, query }) =>

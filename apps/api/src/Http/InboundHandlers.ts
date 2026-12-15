@@ -1,4 +1,4 @@
-import { interactionVerificationHeaders } from "@checkfu/integrations/channels"
+import { channelAppManifest, interactionVerificationHeaders } from "@checkfu/integrations/channels"
 import { manualWebhookSetup } from "@checkfu/integrations/webhook-setup"
 import { allWebhookHeaders, setupSteps, webhookPollEvent } from "@checkfu/integrations/webhooks"
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
@@ -7,6 +7,7 @@ import { InboundChannelId } from "@checkfu/sdk/Api"
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { submittedSessionEventId } from "@checkfu/domain/Session"
 import { SessionId } from "@checkfu/sdk/Schemas"
+import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
 import * as Clock from "effect/Clock"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -19,7 +20,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import { channelWebhookEvents, tokenChannel } from "../Incoming/CatalogChannels.ts"
+import { channelCreation, channelRegistration, tokenChannel } from "../Incoming/CatalogChannels.ts"
 import { catalogWebhookSetupOptions } from "../Incoming/CatalogWebhookPolicy.ts"
 import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
@@ -43,6 +44,7 @@ import {
 } from "./HttpHelpers.ts"
 import { newWebhookSecretSalt } from "../Webhooks/WebhookSigning.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
+import { TenantClient } from "../Tenant/TenantClient.ts"
 
 const service = Effect.gen(function* () {
 	const inbound = yield* Inbound
@@ -373,6 +375,22 @@ const presentChannel = (channel: InboundChannel, origin: string | undefined): In
 	}
 }
 
+/** The longest app name a vendor manifest takes, in code points. */
+const MAX_APP_NAME = 35
+
+/** An app manifest pointing at the channel's receiver URL, named for its agent. */
+const appManifest = (type: string, receiverUrl: string, agentName: string) => {
+	const name = Array.from(agentName.trim()).slice(0, MAX_APP_NAME).join("").trim()
+	if (name === "") {
+		return null
+	}
+	try {
+		return channelAppManifest(type, { name, eventsUrl: receiverUrl })
+	} catch {
+		return null
+	}
+}
+
 const identityResource = (channelId: string, identity: ChannelIdentity) => ({
 	type: "channel_identity" as const,
 	id: identity.id,
@@ -390,6 +408,42 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 			const random = yield* SecureRandom.SecureRandom
 			const sessions = yield* SessionClient
 			const runner = yield* SessionRunner
+			const tenants = yield* TenantClient
+			/** The channel as answered, with an app manifest in its setup when its vendor takes one. */
+			const present = Effect.fnUntraced(function* (
+				channel: InboundChannel,
+				origin: string | undefined,
+				workspace: WorkspaceId,
+			) {
+				const presented = presentChannel(channel, origin)
+				const receiverUrl = presented.receiver_url
+				if (
+					presented.setup === undefined ||
+					presented.setup.steps.length === 0 ||
+					receiverUrl === undefined ||
+					channelCreation(channel.type)?.manifest !== true
+				) {
+					return presented
+				}
+				const agent = yield* tenants.forTenant(workspace).getAgentV2(channel.agent_id)
+				const manifest =
+					agent === null || agent.workspace_id !== workspace
+						? null
+						: appManifest(channel.type, receiverUrl, agent.name)
+				return manifest === null
+					? presented
+					: {
+							...presented,
+							setup: {
+								...presented.setup,
+								manifest: {
+									format: manifest.format,
+									body: manifest.body,
+									...(manifest.createUrl === undefined ? {} : { create_url: manifest.createUrl }),
+								},
+							},
+						}
+			})
 			return handlers
 				.handle("create", ({ payload }) =>
 					Effect.gen(function* () {
@@ -399,11 +453,11 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const resource = input.resource_subscription !== undefined
 						const token = !resource && tokenChannel(input.type) !== undefined
 						// A Discord channel reads its public key from the application its bot token belongs to,
-						// and a channel whose webhook the server registers gets a secret made for it.
+						// and a channel whose webhook the server registers with a secret it makes gets one.
 						const readsSecret =
 							!resource &&
 							!token &&
-							(input.type === "discord" || channelWebhookEvents(input.type) !== null)
+							(input.type === "discord" || channelRegistration(input.type)?.secret === "generated")
 						if (
 							signing_secret === undefined ? !(resource || token || readsSecret) : resource || token
 						) {
@@ -520,7 +574,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						}
 						return created === null
 							? yield* reject(404, "Active agent or environment not found.")
-							: presentChannel(created, yield* receiverOrigin(channels.receiverOrigin))
+							: yield* present(created, yield* receiverOrigin(channels.receiverOrigin), workspace)
 					}),
 				)
 				.handle("list", ({ query }) =>
@@ -530,7 +584,9 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const page = yield* channels.list(workspace, query.page, query.limit ?? 50)
 						const origin = yield* receiverOrigin(channels.receiverOrigin)
 						return {
-							data: page.data.map((channel) => presentChannel(channel, origin)),
+							data: yield* Effect.forEach(page.data, (channel) =>
+								present(channel, origin, workspace),
+							),
 							next_page: page.next,
 						}
 					}),
@@ -542,7 +598,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const channel = yield* channels.get(params.channel_id, workspace)
 						return channel === null
 							? yield* reject(404, "Incoming channel not found.")
-							: presentChannel(channel, yield* receiverOrigin(channels.receiverOrigin))
+							: yield* present(channel, yield* receiverOrigin(channels.receiverOrigin), workspace)
 					}),
 				)
 				.handle("update", ({ params, payload }) =>
@@ -561,7 +617,7 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						}
 						return updated === null
 							? yield* reject(404, "Incoming channel not found.")
-							: presentChannel(updated, yield* receiverOrigin(channels.receiverOrigin))
+							: yield* present(updated, yield* receiverOrigin(channels.receiverOrigin), workspace)
 					}),
 				)
 				.handle("revoke", ({ params }) =>

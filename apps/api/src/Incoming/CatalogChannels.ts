@@ -1,3 +1,4 @@
+import { formMessageTransport } from "@checkfu/integrations/channel-messages"
 import type { ChannelDelivery, ChannelMessage } from "@checkfu/integrations/channel-messages"
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { channels } from "@checkfu/integrations/channels"
@@ -29,21 +30,31 @@ export function tokenChannel(source: string) {
 	return keys === null ? undefined : { keys }
 }
 
+const channelSurface = (source: string) =>
+	Object.hasOwn(channelsById, source) ? channelsById[source]?.surface : undefined
+
 /**
- * The message events a channel's webhook is registered for, when the library describes registering it
- * with the bot credential alone and a secret the caller makes. Null when the developer registers it.
+ * How the server points a channel's vendor at its receiver, when the library describes doing it with
+ * the channel's bot credential and no other input: with a secret the server makes (generated), or with
+ * the one the channel already verifies deliveries with (held). Null when the developer registers it.
  */
-export function channelWebhookEvents(source: string): ReadonlyArray<string> | null {
-	const surface = catalogChannel(source)?.surface
+export function channelRegistration(source: string): {
+	readonly events: ReadonlyArray<string>
+	readonly secret: "generated" | "held"
+	readonly removable: boolean
+} | null {
+	const surface = channelSurface(source)
 	const setup = surface === undefined ? null : subscriptionSetup(source)
 	if (
 		surface === undefined ||
 		setup === null ||
-		setup.secret !== "supplied" ||
+		setup.credential !== surface.reply.credential ||
+		(setup.secret !== "supplied" && setup.secret !== "held") ||
+		// A webhook made with a secret the server keeps must be removable with the channel.
+		(setup.secret === "supplied" && !setup.canRemove) ||
 		setup.inputs.length > 0 ||
 		setup.settings.length > 0 ||
 		setup.expires ||
-		!setup.canRemove ||
 		setup.accountInput !== undefined ||
 		setup.canActivate === true ||
 		setup.requiresProvisioningAcknowledgement === true
@@ -52,7 +63,82 @@ export function channelWebhookEvents(source: string): ReadonlyArray<string> | nu
 	}
 	const read = new Set(surface.messages.map(({ event }) => event))
 	const events = setup.events.filter((event) => read.has(event))
-	return events.length === 0 ? null : events
+	return events.length === 0
+		? null
+		: {
+				events,
+				secret: setup.secret === "supplied" ? "generated" : "held",
+				removable: setup.canRemove,
+			}
+}
+
+/** Whether a private conversation channel's bot check reads the installation, so none is named. */
+export function channelReadsIdentity(source: string): boolean {
+	const surface = catalogChannel(source)?.surface
+	return (
+		surface?.shared_conversation === undefined && surface?.private_conversation_check !== undefined
+	)
+}
+
+type ChannelInputName =
+	| "space"
+	| "settings"
+	| "application_id"
+	| "identity_id"
+	| "recipient"
+	| "signing_secret"
+	| "verification_token"
+
+/**
+ * What creating a catalog channel takes beyond its target and bot credential, read from the same
+ * rules the create path follows. Null for a channel no create path supports.
+ */
+export function channelCreation(source: string): {
+	readonly inputs: ReadonlyArray<ChannelInputName>
+	readonly credential: string
+	readonly registration: "automatic" | "manual"
+	readonly manifest: boolean
+	readonly actions: boolean
+	readonly typing: boolean
+} | null {
+	const surface = channelSurface(source)
+	if (surface === undefined || source === "custom") {
+		return null
+	}
+	const registration = channelRegistration(source)
+	const discord = channelsById[source]?.channel.protocol === "discord-interactions"
+	const named: ReadonlyArray<ChannelInputName> | null = discord
+		? []
+		: tokenChannel(source) !== undefined
+			? ["space"]
+			: surface.credential_check !== undefined
+				? ["application_id"]
+				: channelReadsIdentity(source)
+					? []
+					: surface.shared_conversation !== undefined
+						? ["identity_id", "space"]
+						: formMessageTransport(source) !== null
+							? ["identity_id", "recipient"]
+							: surface.signed_conversation !== undefined
+								? ["identity_id"]
+								: null
+	if (named === null) {
+		return null
+	}
+	const proof: ReadonlyArray<ChannelInputName> =
+		discord || tokenChannel(source) !== undefined || registration?.secret === "generated"
+			? []
+			: channelRequiresVerificationToken(source)
+				? ["signing_secret", "verification_token"]
+				: ["signing_secret"]
+	return {
+		inputs: [...named, ...proof],
+		credential: surface.reply.credential,
+		registration: registration === null ? "manual" : "automatic",
+		manifest: surface.manifest !== undefined,
+		actions: surface.actions !== undefined,
+		typing: surface.typing !== undefined,
+	}
 }
 
 export function signedDirectChannel(source: string): boolean {

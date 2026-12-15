@@ -3887,6 +3887,41 @@ const CatalogEntry = Schema.Struct({
 			settings: Schema.Array(CatalogSetting),
 		}),
 	),
+	channel: Schema.optionalKey(
+		Schema.Struct({
+			inputs: Schema.Array(
+				Schema.Literals([
+					"space",
+					"settings",
+					"application_id",
+					"identity_id",
+					"recipient",
+					"signing_secret",
+					"verification_token",
+				]),
+			).annotate({
+				description:
+					"Fields POST /v1/inbound_channels needs for this channel beside its type, agent, environment and credential. The rest are read from the vendor or made.",
+			}),
+			credential: Schema.String.annotate({
+				description: "The catalog credential the bot's token is stored as",
+			}),
+			registration: Schema.Literals(["automatic", "manual"]).annotate({
+				description:
+					"automatic when Checkfu points the vendor at the channel's receiver URL at create",
+			}),
+			manifest: Schema.Boolean.annotate({
+				description: "Whether a created channel's setup carries an app manifest",
+			}),
+			actions: Schema.Boolean.annotate({ description: "Whether the channel can post buttons" }),
+			typing: Schema.Boolean.annotate({
+				description: "Whether the channel can show that the agent is typing",
+			}),
+			steps: Schema.Array(Schema.String).annotate({
+				description: "The vendor's setup steps, with {events_url} for the channel's receiver URL",
+			}),
+		}),
+	),
 }).annotate({ identifier: "CatalogEntry" })
 
 const MAX_CATALOG_QUERY_LENGTH = 100
@@ -4527,10 +4562,17 @@ export const InboundChannel = Schema.Struct({
 		Schema.Struct({
 			steps: Schema.Array(Schema.String),
 			values: Schema.Record(Schema.String, Schema.String),
+			manifest: Schema.optionalKey(
+				Schema.Struct({
+					format: Schema.Literal("json"),
+					body: Schema.String,
+					create_url: Schema.optionalKey(Schema.String),
+				}),
+			),
 		}),
 	).annotate({
 		description:
-			"What is left to do in the vendor's settings: its steps with receiver_url filled in, and the values to paste. Empty when nothing is left.",
+			"What is left to do in the vendor's settings: its steps with receiver_url filled in, the values to paste, and for a vendor that configures apps from one, an app manifest with receiver_url in it. Empty when nothing is left.",
 	}),
 })
 /** Decoded API resource type for a bound inbound conversation channel. */

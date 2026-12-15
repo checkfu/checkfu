@@ -4432,7 +4432,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "a638a7c20d86b623bf7e17fd1b3ce08e416873e518c324d2db12ab9711f70f79"
+						"schemaHash": "7a9235cba231284ed06642e700c0f13d377552c00c28e5573ac1b8a782556a40"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4503,7 +4503,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "034bcdeff12b240a249bb5262a6853772777b6646caf4ef298652a406d2a3dd7"
+						"schemaHash": "1c3d05219ebb2c8916c166258d13d6fcef4043df8cc3b066552276f15a7863d3"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11512,7 +11512,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "034bcdeff12b240a249bb5262a6853772777b6646caf4ef298652a406d2a3dd7"
+						"schemaHash": "1c3d05219ebb2c8916c166258d13d6fcef4043df8cc3b066552276f15a7863d3"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11598,7 +11598,7 @@
 							"type"
 						],
 						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "034bcdeff12b240a249bb5262a6853772777b6646caf4ef298652a406d2a3dd7"
+						"schemaHash": "1c3d05219ebb2c8916c166258d13d6fcef4043df8cc3b066552276f15a7863d3"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16050,6 +16050,7 @@
 				"fields": [
 					"api",
 					"categories",
+					"channel",
 					"domain",
 					"id",
 					"kinds",
@@ -16060,7 +16061,7 @@
 					"type"
 				],
 				"required": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
-				"schemaHash": "86222cd09b4847d1c6789c41892032aabc213fe16dcb4fab91cd87ffc43e8090"
+				"schemaHash": "282a15e00cdffb47f04a47f131f4abfd3ddf03e00a7f028c252a51f4f165731c"
 			},
 			"CatalogOpenApiToolset": {
 				"fields": ["base_url", "document", "document_url", "include", "name", "type"],

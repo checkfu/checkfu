@@ -89,8 +89,9 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import { newWebhookSecretSalt, WEBHOOK_SECRET_PREFIX } from "../Webhooks/WebhookSigning.ts"
 import {
 	catalogChannel,
+	channelReadsIdentity,
+	channelRegistration,
 	channelRequiresVerificationToken,
-	channelWebhookEvents,
 	customChannel,
 	signedDirectChannel,
 	sharedChannelDelivery,
@@ -820,7 +821,9 @@ const channelObject = Effect.gen(function* () {
 
 	/** Best-effort and bounded: the channel is gone whatever the vendor answers. */
 	const unregisterWebhook = (owned: Binding) =>
-		subscription === null || owned.channel.registration?.status !== "registered"
+		subscription === null ||
+		owned.channel.registration?.status !== "registered" ||
+		channelRegistration(owned.channel.type)?.removable !== true
 			? Effect.void
 			: subscription.operations
 					.remove(
@@ -2911,16 +2914,40 @@ const channelObject = Effect.gen(function* () {
 					bot_user_id: application.botUser,
 					path: `/v1/incoming/${id}`,
 				}
-				return (yield* insert({
+				const owned: Binding = {
 					channel,
 					workspaceId,
 					credential: input.credential,
 					authorization: checked.authorization,
 					sealed: yield* secrets.seal(id, application.publicKey),
 					...channelSessions(input),
-				}))
-					? channel
-					: null
+				}
+				if (!(yield* insert(owned))) {
+					return null
+				}
+				const plan = channelRegistration(input.type)
+				if (plan === null || subscription === null) {
+					return channel
+				}
+				// Discord sends a signed PING to the address while it is being set, so the channel is
+				// bound with its public key before the vendor is pointed at it.
+				const registration = yield* registerWebhook(
+					id,
+					input.type,
+					{ workspaceId, credential: input.credential },
+					plan.events,
+					application.publicKey,
+				)
+				const registered = { ...channel, registration }
+				yield* storage.transaction(
+					Effect.gen(function* () {
+						const current = yield* binding
+						if (current?.channel.id === id) {
+							yield* storage.put(BINDING, { ...current, channel: registered })
+						}
+					}),
+				)
+				return registered
 			})
 
 			const create = Effect.fnUntraced(function* (
@@ -2970,14 +2997,18 @@ const channelObject = Effect.gen(function* () {
 						resourceNonce,
 					)
 				}
-				const registers =
-					input.generated_secret === true ? channelWebhookEvents(input.type) : undefined
-				if (registers === null) {
+				const plan = channelRegistration(input.type)
+				if (input.generated_secret === true && plan?.secret !== "generated") {
 					return "unsupported_channel" as const
 				}
-				if (registers !== undefined && subscription === null) {
+				if (input.generated_secret === true && subscription === null) {
 					return "registration_unavailable" as const
 				}
+				// A channel that verifies with the secret it was given is registered when the deployment can.
+				const registers =
+					plan !== null && (plan.secret === "generated" || subscription !== null)
+						? plan.events
+						: undefined
 				const { application_id, team_id, identity_id } = input
 				const surface = catalogChannel(input.type)?.surface
 				const shared = surface?.shared_conversation !== undefined
@@ -2988,8 +3019,7 @@ const channelObject = Effect.gen(function* () {
 					team_id === undefined &&
 					input.recipient === undefined &&
 					input.space === undefined &&
-					!shared &&
-					surface?.private_conversation_check !== undefined
+					channelReadsIdentity(input.type)
 				const named = identity_id !== undefined || readsIdentity
 				// The credential check reads the team; only the application ID is not in its answer.
 				if (

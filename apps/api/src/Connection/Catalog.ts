@@ -6,7 +6,10 @@ import { mcpSetup } from "@checkfu/integrations/mcp-setup"
 import type { McpSetup } from "@checkfu/integrations/mcp-setup"
 import { providers } from "@checkfu/integrations/providers"
 import type { ProviderDefinition } from "@checkfu/integrations/providers"
+import { setupSteps } from "@checkfu/integrations/webhooks"
 import { MAX_CREDENTIAL_DISPLAY_NAME_LENGTH } from "@checkfu/sdk/Schemas"
+import { channelCreation, tokenChannel } from "../Incoming/CatalogChannels.ts"
+import { tokenGrant } from "../Incoming/TokenChannels.ts"
 import { catalogCredentialCheckable, checkCatalogCredential } from "./CatalogCredential.ts"
 
 type Kind = "api" | "mcp" | "provider" | "channel"
@@ -166,6 +169,24 @@ export const catalogEntry = (id: string) => {
 						settings: (provider.settings ?? []).map(setting),
 					},
 				}),
+	}
+}
+
+/**
+ * What creating a channel of a catalog entry takes, with the vendor's steps holding `{events_url}`
+ * where the channel's receiver URL goes. Undefined when no channel can be created for the entry.
+ */
+export const catalogChannelRequirements = async (id: string) => {
+	const creation = channelCreation(id)
+	if (creation === null) {
+		return undefined
+	}
+	// A token channel whose grant cannot be planned without settings takes them at create.
+	const settings = tokenChannel(id) !== undefined && (await tokenGrant(id)) === null
+	return {
+		...creation,
+		inputs: settings ? [...creation.inputs, "settings" as const] : creation.inputs,
+		steps: setupSteps(id, { url: "{events_url}" }),
 	}
 }
 
