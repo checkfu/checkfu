@@ -39,7 +39,9 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { expect, it } from "vitest"
 import type { JsonObject } from "effect/Schema"
 import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
-import { WorkspaceId } from "@checkfu/sdk/Schemas"
+import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
+import { SessionId } from "@checkfu/domain/Session"
+import { SessionRunner } from "../src/Session/SessionRunner.ts"
 import * as Mac from "effect/crypto/Mac"
 import { makeVaultCatalogPoll } from "../src/Connection/VaultCatalogPoll.ts"
 import { CatalogCredentialNetwork } from "../src/Http/VaultsHandlers.ts"
@@ -4313,6 +4315,7 @@ const approvalFixture =
 			readonly session: (sender: number) => Effect.Effect<string>
 			readonly events: (session: string) => Effect.Effect<ReadonlyArray<SessionEventView>>
 			readonly confirm: (session: string, toolUseId: string) => Effect.Effect<number>
+			readonly expire: (session: string) => Effect.Effect<void>
 		}) => Effect.Effect<void>,
 	) =>
 	async () => {
@@ -4416,7 +4419,9 @@ const approvalFixture =
 						name: "Approval agent",
 						model: "gpt-4o-mini",
 						mcp_servers: [{ type: "url", name: "reports", url: "https://reports.mcp.example/mcp" }],
+						requires_action_timeout_seconds: 60,
 					})
+					const runner = yield* SessionRunner
 					const environment = yield* create("/v1/environments", { name: "Approval environment" })
 					const secret = "fixture-approval-callback-token"
 					const binding = yield* create("/v1/inbound_channels", {
@@ -4504,6 +4509,14 @@ const approvalFixture =
 									],
 								}),
 								(response) => response.status,
+							),
+						expire: (session) =>
+							Effect.flatMap(Clock.currentTimeMillis, (now) =>
+								runner.expireUnansweredActions(
+									SessionId.make(session),
+									DEFAULT_WORKSPACE_ID,
+									now + 61_000,
+								),
 							),
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
@@ -4605,6 +4618,27 @@ it(
 			expect(confirmations(yield* events(elsewhere))).toEqual(["allow"])
 			yield* until(() => replies.some(({ space }) => space === "654323"))
 			expect(replies.map(({ space }) => space).toSorted()).toEqual(["654322", "654323"])
+		}),
+	),
+)
+
+it(
+	"answers a press that comes after the approval expired as already answered",
+	{ timeout: 90_000 },
+	approvalFixture(({ prompts, updates, replies, send, press, until, session, events, expire }) =>
+		Effect.gen(function* () {
+			expect((yield* send(654_321, "Report this")).status).toBe(200)
+			yield* until(() => prompts.length === 1)
+			const [approve] = (prompts[0]?.actions ?? []).map(({ id }) => id)
+			const id = yield* session(654_321)
+			yield* expire(id)
+			yield* until(() => replies.some(({ text }) => text === "Reply to Report this"))
+			expect((yield* press(654_321, 654_321, "cbq-expired", approve ?? "")).status).toBe(200)
+			yield* until(() => updates.length === 1)
+			expect(updates).toEqual([
+				{ space: "654321", message: "77", text: "This request was already answered." },
+			])
+			expect(confirmations(yield* events(id))).toEqual([])
 		}),
 	),
 )

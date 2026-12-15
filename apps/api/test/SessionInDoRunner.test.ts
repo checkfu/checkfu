@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite"
-import { SessionId } from "@checkfu/domain/Session"
+import { SessionId, toolConfirmationId } from "@checkfu/domain/Session"
 import type { Harness, HarnessReply, HarnessTurnInput } from "@checkfu/domain/Session"
 import { emptyTokenCounts } from "@checkfu/pi/usage"
 import { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -638,6 +638,91 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 						yield* sub.close
 					} finally {
 						yield* Scope.close(scopeB, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	})
+
+	it("answers a confirmation nobody gave by its deadline from the object's alarm and finishes the turn", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_800_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const sessionId = SessionId.make("sesn_in_do_expiry_01")
+		const segments: Array<number> = []
+		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: {
+				...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+				runTurn: (args) =>
+					Effect.gen(function* () {
+						segments.push(args.segment)
+						if (args.segment > 1) {
+							return makeReply("went on")
+						}
+						yield* controller.putToolConfirmation({
+							id: toolConfirmationId(sessionId, "call_1"),
+							turn: args.turn,
+							tool_use_id: "call_1",
+							tool_name: "deploy",
+							input_json: "{}",
+							kind: "confirmation",
+							expires_at: clockMs + 60_000,
+						})
+						return yield* Effect.fail({
+							_tag: "TurnPaused" as const,
+							model_usage: { input_tokens: 0, output_tokens: 0 },
+						})
+					}),
+			},
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const rpc = makeSimulatedDoRpcClient(() => controller)
+					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+					try {
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* runner.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "deploy",
+						})
+						const paused = yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						expect(paused.snapshot?.status).toBe("idle")
+
+						clockMs += 30_000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						expect(segments).toEqual([1])
+
+						clockMs += 30_000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						const settled = yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						expect(settled.snapshot?.status).toBe("idle")
+						expect(segments).toEqual([1, 2])
+						expect(
+							(yield* controller.getToolConfirmation(toolConfirmationId(sessionId, "call_1")))
+								?.status,
+						).toBe("expired")
+						const late = yield* runner.answerToolConfirmation({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							tool_use_id: "call_1",
+							allow: true,
+						})
+						expect(late.status).toBe("not_pending")
+					} finally {
+						yield* Scope.close(scope, Exit.void)
 					}
 				}),
 			)

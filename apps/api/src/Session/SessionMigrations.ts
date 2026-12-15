@@ -77,4 +77,9 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "session_drop_children",
 		statements: ["DROP TABLE IF EXISTS children"],
 	},
+	{
+		version: 10,
+		name: "session_action_expiry",
+		statements: ["ALTER TABLE tool_confirmations ADD COLUMN expires_at INTEGER"],
+	},
 ]

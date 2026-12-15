@@ -108,6 +108,8 @@ export const DELETION_CLEANUP_JOB_KIND = "session_deletion_cleanup"
 export const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
 /** Stable `alarm_jobs.kind` for stopping an archived session's turn and discarding its workspace. */
 export const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
+const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
+const ACTION_EXPIRY_JOB_KIND = "session_action_expiry"
 /** Stable `alarm_jobs.job_id` for finishing or undoing a session that is not yet published. */
 export const CREATION_JOB_ID = "session:creation"
 /** Stable `alarm_jobs.kind` for finishing or undoing a session that is not yet published. */
@@ -670,6 +672,45 @@ export const makeSessionObjectController = (
 		recoveryAlarmArmed = true
 	}
 
+	const scheduleActionExpiry = async (dueAt: number) => {
+		const armed = alarms()
+			.list()
+			.find((job) => job.jobId === ACTION_EXPIRY_JOB_ID)
+		if (armed !== undefined && armed.dueAt <= dueAt) {
+			return
+		}
+		await alarms().schedule({
+			jobId: ACTION_EXPIRY_JOB_ID,
+			kind: ACTION_EXPIRY_JOB_KIND,
+			dueAt,
+			policy: "retry",
+		})
+	}
+
+	const expireUnansweredActions = async (nowMs: number) => {
+		const currentStore = store()
+		const meta = currentStore.getSnapshot()?.meta
+		if (meta === undefined || currentStore.getDeletionMarker() !== null || !canBuildInDoRunner()) {
+			return
+		}
+		localSessionId = meta.sessionId
+		await runEffect(
+			withInDoRunner((runner) =>
+				runner.expireUnansweredActions(
+					SessionId.make(meta.sessionId),
+					WorkspaceId.make(meta.tenantId),
+					nowMs,
+				),
+			),
+		)
+		const next = currentStore
+			.listPendingToolConfirmations()
+			.flatMap((call) => (call.expires_at === null ? [] : [call.expires_at]))
+		if (next.length > 0) {
+			await scheduleActionExpiry(Math.max(nowMs + 1, Math.min(...next)))
+		}
+	}
+
 	const cancelRecoveryAlarm = async () => {
 		recoveryAlarmArmed = false
 		await alarms().cancel(RECOVERY_JOB_ID)
@@ -1200,6 +1241,9 @@ export const makeSessionObjectController = (
 			[RECOVERY_JOB_KIND]: async () => {
 				await handleRecoveryTick(nowMs)
 			},
+			[ACTION_EXPIRY_JOB_KIND]: async () => {
+				await expireUnansweredActions(nowMs)
+			},
 			[OUTBOX_JOB_KIND]: async () => {
 				outboxAlarmArmed = false
 				const report = await drainTenantOutbox(nowMs)
@@ -1471,7 +1515,14 @@ export const makeSessionObjectController = (
 			),
 		getDetails: () => Effect.sync(() => store().getDetails()),
 		patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
-		putToolConfirmation: (input) => Effect.sync(() => store().putToolConfirmation(input)),
+		putToolConfirmation: (input) =>
+			Effect.promise(async () => {
+				const stored = store().putToolConfirmation(input)
+				if (stored.status === "pending" && stored.expires_at !== null) {
+					await scheduleActionExpiry(stored.expires_at)
+				}
+				return stored
+			}),
 		getToolConfirmation: (id) => Effect.sync(() => store().getToolConfirmation(id)),
 		resolveToolConfirmation: (input) => Effect.sync(() => store().resolveToolConfirmation(input)),
 		listPendingToolConfirmations: (turn) =>

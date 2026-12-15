@@ -291,11 +291,12 @@ export type SessionObjectShape = {
 		readonly server_name?: string | null
 		readonly input_json: string
 		readonly kind: "confirmation" | "custom_tool"
+		readonly expires_at?: number
 	}) => Effect.Effect<SessionToolConfirmationRecord>
 	readonly getToolConfirmation: (id: string) => Effect.Effect<SessionToolConfirmationRecord | null>
 	readonly resolveToolConfirmation: (input: {
 		readonly id: string
-		readonly status: "approved" | "denied" | "returned" | "cancelled"
+		readonly status: "approved" | "denied" | "returned" | "cancelled" | "expired"
 		readonly approved?: boolean | null
 		readonly result_json?: string | null
 	}) => Effect.Effect<SessionToolConfirmationRecord | null>

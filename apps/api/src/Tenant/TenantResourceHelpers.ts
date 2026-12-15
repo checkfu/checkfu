@@ -46,6 +46,9 @@ export const tenantAgentVersionToSnapshot = (
 	tools: decodeAgentTools(record.tools),
 	skills: decodeAgentSkills(record.skills),
 	subagents: decodeAgentSubagents(record.subagents),
+	...(record.requires_action_timeout_seconds === 0
+		? {}
+		: { requires_action_timeout_seconds: record.requires_action_timeout_seconds }),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.created_at),
 })
@@ -72,6 +75,9 @@ export const tenantAgentHeadToVersionSnapshot = (
 	tools: decodeAgentTools(record.tools),
 	skills: decodeAgentSkills(record.skills),
 	subagents: decodeAgentSubagents(record.subagents),
+	...(record.requires_action_timeout_seconds === 0
+		? {}
+		: { requires_action_timeout_seconds: record.requires_action_timeout_seconds }),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.updated_at),
 })

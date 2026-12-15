@@ -184,6 +184,7 @@ export const HarnessActionAnswer = Schema.Union([
 		type: Schema.Literal("confirmation"),
 		allow: Schema.Boolean,
 		deny_message: Schema.String,
+		unanswered: Schema.optionalKey(Schema.Literal(true)),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("result"),

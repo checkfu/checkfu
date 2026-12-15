@@ -169,6 +169,9 @@ import {
 	MAX_SESSION_RESOURCES,
 	AgentSkills,
 	AgentSubagents,
+	RequiresActionTimeoutSeconds,
+	MIN_REQUIRES_ACTION_TIMEOUT_SECONDS,
+	MAX_REQUIRES_ACTION_TIMEOUT_SECONDS,
 	MAX_AGENT_SKILLS,
 	MemoryStoreResource,
 	MemoryContent,
@@ -957,6 +960,8 @@ const RepliesOnlyInput = Schema.optionalKey(
 	}),
 )
 
+const REQUIRES_ACTION_TIMEOUT_DESCRIPTION = `How long a call may wait for a tool confirmation or a custom tool result, in seconds (${MIN_REQUIRES_ACTION_TIMEOUT_SECONDS} to ${MAX_REQUIRES_ACTION_TIMEOUT_SECONDS}). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to null (no limit).`
+
 /** Request body schema for creating a new agent. */
 export const CreateAgentBody = Schema.Struct({
 	name: AgentName.annotate({ description: "Human-readable agent name" }),
@@ -997,6 +1002,11 @@ export const CreateAgentBody = Schema.Struct({
 		Schema.NullOr(AgentSubagents).annotate({
 			description:
 				"Let the agent delegate tasks to subagents. Each subagent is a copy of this agent or one of the listed agents. Pi harness only. Defaults to null (off).",
+		}),
+	),
+	requires_action_timeout_seconds: Schema.optionalKey(
+		Schema.NullOr(RequiresActionTimeoutSeconds).annotate({
+			description: REQUIRES_ACTION_TIMEOUT_DESCRIPTION,
 		}),
 	),
 })
@@ -1047,6 +1057,11 @@ export const UpdateAgentBody = Schema.Struct({
 	subagents: Schema.optionalKey(
 		Schema.NullOr(AgentSubagents).annotate({
 			description: "Replacement subagent settings. null turns subagents off.",
+		}),
+	),
+	requires_action_timeout_seconds: Schema.optionalKey(
+		Schema.NullOr(RequiresActionTimeoutSeconds).annotate({
+			description: `${REQUIRES_ACTION_TIMEOUT_DESCRIPTION} null removes the limit.`,
 		}),
 	),
 })

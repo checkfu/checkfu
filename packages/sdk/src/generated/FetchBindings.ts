@@ -4861,6 +4861,7 @@ export type JsonCreateAgentBodyInput = {
 	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
 	readonly subagents?: JsonAgentSubagentsInput | null | undefined
+	readonly requires_action_timeout_seconds?: number | null | undefined
 }
 export type JsonResourceMetadataPatchInput = { readonly [key: string]: string | null }
 export type JsonUpdateAgentBodyInput = {
@@ -4885,6 +4886,7 @@ export type JsonUpdateAgentBodyInput = {
 	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
 	readonly subagents?: JsonAgentSubagentsInput | null | undefined
+	readonly requires_action_timeout_seconds?: number | null | undefined
 }
 export type JsonApiKeyStatus = "active" | "archived"
 export type JsonCreateApiKeyBodyInput = {
@@ -7595,6 +7597,7 @@ export interface PromiseOperationTypes {
 			readonly tools: ReadonlyArray<JsonAgentTool>
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
+			readonly requires_action_timeout_seconds?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7619,6 +7622,7 @@ export interface PromiseOperationTypes {
 			readonly tools: ReadonlyArray<JsonAgentTool>
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
+			readonly requires_action_timeout_seconds?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7650,6 +7654,7 @@ export interface PromiseOperationTypes {
 				readonly tools: ReadonlyArray<JsonAgentTool>
 				readonly skills: ReadonlyArray<JsonSkillMountParams>
 				readonly subagents: JsonAgentSubagents | null
+				readonly requires_action_timeout_seconds?: number
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string
@@ -7676,6 +7681,7 @@ export interface PromiseOperationTypes {
 			readonly tools: ReadonlyArray<JsonAgentTool>
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
+			readonly requires_action_timeout_seconds?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7700,6 +7706,7 @@ export interface PromiseOperationTypes {
 			readonly tools: ReadonlyArray<JsonAgentTool>
 			readonly skills: ReadonlyArray<JsonSkillMountParams>
 			readonly subagents: JsonAgentSubagents | null
+			readonly requires_action_timeout_seconds?: number
 			readonly metadata: JsonResourceMetadata
 			readonly created_at: string
 			readonly updated_at: string
@@ -7725,6 +7732,7 @@ export interface PromiseOperationTypes {
 				readonly tools: ReadonlyArray<JsonAgentTool>
 				readonly skills: ReadonlyArray<JsonSkillMountParams>
 				readonly subagents: JsonAgentSubagents | null
+				readonly requires_action_timeout_seconds?: number
 				readonly metadata: JsonResourceMetadata
 				readonly created_at: string
 				readonly updated_at: string

@@ -729,6 +729,16 @@ export const AgentSubagents = Schema.Struct({
 })
 export type AgentSubagents = typeof AgentSubagents.Type
 
+export const MIN_REQUIRES_ACTION_TIMEOUT_SECONDS = 60
+export const MAX_REQUIRES_ACTION_TIMEOUT_SECONDS = 2_592_000
+
+export const RequiresActionTimeoutSeconds = Schema.Int.check(
+	Schema.isBetween({
+		minimum: MIN_REQUIRES_ACTION_TIMEOUT_SECONDS,
+		maximum: MAX_REQUIRES_ACTION_TIMEOUT_SECONDS,
+	}),
+)
+
 export const AgentSnapshot = Schema.Struct({
 	id: AgentId,
 	type: Schema.Literal("agent"),
@@ -744,6 +754,7 @@ export const AgentSnapshot = Schema.Struct({
 	tools: AgentTools,
 	skills: AgentSkills,
 	subagents: Schema.NullOr(AgentSubagents),
+	requires_action_timeout_seconds: Schema.optionalKey(RequiresActionTimeoutSeconds),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
