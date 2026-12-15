@@ -6,6 +6,7 @@
 	"type": "module",
 	"sideEffects": false,
 	"exports": {
+		"./channel": "./src/Channel.ts",
 		"./document": "./src/Document.ts",
 		"./environment-setup": "./src/EnvironmentSetup.ts",
 		"./json-members": "./src/JsonMembers.ts",

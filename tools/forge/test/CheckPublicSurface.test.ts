@@ -48,6 +48,7 @@ describe("public surface freeze", () => {
 		expect(Object.keys(snapshot.yaml).sort()).toEqual([
 			"agent",
 			"automation",
+			"channel",
 			"environment",
 			"memory_store",
 			"vault",

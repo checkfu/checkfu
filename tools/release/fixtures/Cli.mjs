@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
@@ -1128,6 +1128,19 @@ const noChanges = await raw(["apply", ".", "--dry-run"])
 assert.match(noChanges.stdout, /unchanged/)
 
 const skillEnvironment = await run(["environments", "create", "--name", "Reading room"])
+const channelFile = join(authored, "channels", "assistant.yaml")
+await mkdir(join(authored, "channels"), { recursive: true })
+await writeFile(
+	channelFile,
+	`channel: telegram\nagent: ../agents/assistant.md\nenvironment: ${skillEnvironment.id}\ntoken_env: CHECKFU_RELEASE_UNSET_BOT_TOKEN\n`,
+)
+const channelPlan = (await run(["apply", channelFile, "--dry-run"])).find(
+	({ file }) => file === "./channels/assistant.yaml",
+)
+assert.equal(channelPlan.action, "blocked")
+assert.match(channelPlan.reason, /CHECKFU_RELEASE_UNSET_BOT_TOKEN \(token_env\) is not set/u)
+await fails(["apply", channelFile, "--yes"], 2, /CHECKFU_RELEASE_UNSET_BOT_TOKEN/u)
+await rm(join(authored, "channels"), { recursive: true })
 const skill = await run(["artifacts", "create"], {
 	name: "Reading instructions",
 	files: [

@@ -2,6 +2,7 @@ import type { PendingCreate, ProjectLockfile } from "@checkfu/authoring/lockfile
 import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type { CheckfuClient } from "../Client.ts"
+import { channelDependents, detailedChannelPlan, planChannels } from "./Channels.ts"
 import {
 	automationDependencyIds,
 	configurationChanges,
@@ -21,7 +22,15 @@ import type { AppliedReference, Definition, ProjectResource, loadProject } from 
 
 export interface PlanRow {
 	readonly file: string
-	readonly action: "create" | "update" | "unchanged" | "archive" | "forget" | "skipped" | "blocked"
+	readonly action:
+		| "create"
+		| "update"
+		| "unchanged"
+		| "archive"
+		| "revoke"
+		| "forget"
+		| "skipped"
+		| "blocked"
 	readonly id?: string
 	readonly fields?: ReadonlyArray<string>
 	readonly reason?: string
@@ -94,12 +103,13 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 }
 
 export const planProject = (
-	api: CheckfuClient["api"],
+	client: CheckfuClient,
 	project: Effect.Success<ReturnType<typeof loadProject>>,
 	state: ProjectLockfile,
-	options: { readonly force: boolean; readonly prune: boolean },
+	options: { readonly force: boolean; readonly prune: boolean; readonly rotateSecrets: boolean },
 ) =>
 	Effect.gen(function* () {
+		const { api } = client
 		const applied = new Map<string, AppliedReference>()
 		const pinAutomationAgent = yield* makeAutomationAgentPinResolver(api, project.resources.length)
 		const resources: Array<PlannedResource> = []
@@ -107,7 +117,10 @@ export const planProject = (
 			const { key: file, definition } = source
 			const entry = state.resources[file]
 			const pending = state.pending_creates?.[file]
-			const current = entry === undefined ? null : yield* readRemote(api, entry.kind, entry.id)
+			const current =
+				entry === undefined || entry.kind === "channel"
+					? null
+					: yield* readRemote(api, entry.kind, entry.id)
 			const replacing = current === null || current.archived_at !== null
 			const activeOverlap =
 				pending !== undefined && current !== null && current.archived_at === null
@@ -214,6 +227,9 @@ export const planProject = (
 		const removed: Array<{ readonly row: PlanRow; readonly remote: Resource | null }> = []
 		for (const file of project.missing) {
 			const entry = state.resources[file]
+			if (entry?.kind === "channel") {
+				continue
+			}
 			if (state.pending_creates?.[file] !== undefined) {
 				removed.push({
 					row: {
@@ -350,22 +366,50 @@ export const planProject = (
 				checkDependencies(file, automationDependencyIds(automation))
 			}
 		}
+		const channels = yield* planChannels(
+			client,
+			project.channels,
+			project.missing,
+			state,
+			(path) => applied.get(path)?.id,
+			options,
+		)
+		const channelUsers = yield* channelDependents(
+			api,
+			channels,
+			state,
+			new Map(
+				removed.flatMap(({ row, remote }) =>
+					row.action === "archive" && remote !== null ? [[remote.id, row.file] as const] : [],
+				),
+			),
+		)
 		const removals = removed.map((item) => {
 			const references = retainedBy.get(item.row.file)
-			if (references === undefined) {
+			const users = channelUsers.get(item.row.file)
+			if (references === undefined && users === undefined) {
 				return item
 			}
 			const row: PlanRow = {
 				...item.row,
 				action: "blocked",
-				reason: `Automation dependencies in ${Array.from(references).join(", ")} must be resolved before archiving.`,
+				reason:
+					references === undefined
+						? `Channels ${Array.from(users ?? []).join(", ")} use it. Point them elsewhere or revoke them before archiving.`
+						: `Automation dependencies in ${Array.from(references).join(", ")} must be resolved before archiving.`,
 			}
 			return { ...item, row }
 		})
 		return {
 			resources,
 			removed: removals,
-			rows: [...resources.map(({ row }) => row), ...removals.map(({ row }) => row)],
+			channels,
+			rows: [
+				...resources.map(({ row }) => row),
+				...channels.channels.map(({ row }) => row),
+				...removals.map(({ row }) => row),
+				...channels.removed.map(({ row }) => row),
+			],
 		}
 	})
 
@@ -482,5 +526,6 @@ export const detailedPlan = (plan: ProjectPlan) => [
 		}
 		return row
 	}),
+	...detailedChannelPlan(plan.channels),
 	...plan.removed.map(({ row }) => row),
 ]

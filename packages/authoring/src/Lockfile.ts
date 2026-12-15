@@ -1,5 +1,7 @@
-import { PositiveInt, ResourceId } from "@checkfu/sdk/Schemas"
+import { InboundChannelId } from "@checkfu/sdk/Api"
+import { CredentialId, PositiveInt, ResourceId, VaultId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import { ChannelDefinition } from "./Channel.ts"
 import { duplicateJsonMember } from "./JsonMembers.ts"
 import { resourceKinds } from "./Project.ts"
 
@@ -31,7 +33,7 @@ const ownerPrefix = {
 	vault: "vlt_",
 } as const
 
-const LockEntry = Schema.Struct({
+const ResourceEntry = Schema.Struct({
 	kind: Schema.Literals(resourceKinds),
 	id: resourceId,
 	hash: fingerprint,
@@ -42,6 +44,20 @@ const LockEntry = Schema.Struct({
 			`Expected a ${kind} resource ID, got ${JSON.stringify(id)}.`,
 	),
 )
+
+/** A channel, the vault credential its bot token was stored as, and the variables its secrets were read from. */
+const ChannelEntry = Schema.Struct({
+	kind: Schema.Literal("channel"),
+	id: InboundChannelId,
+	hash: fingerprint,
+	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+	token_env: ChannelDefinition.fields.token_env,
+	signing_secret_env: ChannelDefinition.fields.signing_secret_env,
+	verification_token_env: ChannelDefinition.fields.verification_token_env,
+})
+export type ChannelLockEntry = typeof ChannelEntry.Type
+
+const LockEntry = Schema.Union([ResourceEntry, ChannelEntry])
 export type LockEntry = typeof LockEntry.Type
 
 const resourceOwners = <Entry>(identityOf: (entry: Entry) => string) =>
@@ -127,11 +143,19 @@ export const ProjectLockfile = Schema.String.check(
 	Schema.decodeTo(
 		Schema.fromJsonString(
 			Schema.Struct({
-				version: Schema.Literal(1),
+				// Version 2 adds channel entries.
+				version: Schema.Literals([1, 2]),
 				base_url: Schema.String,
 				resources: settledResources,
 				pending_creates: Schema.optionalKey(pendingCreates),
-			}),
+			}).check(
+				Schema.makeFilter(
+					({ version, resources }) =>
+						version === 2 ||
+						!Object.values(resources).some(({ kind }) => kind === "channel") ||
+						"A version 1 project lock cannot record channels.",
+				),
+			),
 		),
 	),
 )
@@ -145,9 +169,10 @@ const sorted = <A>(entries: Readonly<Record<string, A>>) =>
 	)
 
 export const formatProjectLockfile = (state: ProjectLockfile): string => {
-	const { pending_creates, resources, ...header } = state
+	const { version: _version, pending_creates, resources, base_url } = state
 	const body = {
-		...header,
+		version: Object.values(resources).some(({ kind }) => kind === "channel") ? 2 : 1,
+		base_url,
 		resources: sorted(resources),
 		...(pending_creates === undefined || Object.keys(pending_creates).length === 0
 			? {}

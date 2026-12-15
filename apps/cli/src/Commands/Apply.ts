@@ -1,18 +1,25 @@
 import type { ProjectLockfile } from "@checkfu/authoring/lockfile"
+import type { ProjectKind } from "@checkfu/authoring/project"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Prompt from "effect/cli/Prompt"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Stdio from "effect/Stdio"
+import { channelStatusLines } from "../ChannelSetup.ts"
 import { usageError } from "../Errors.ts"
 import { executePlan } from "../Project/Execute.ts"
 import { locateLockfile, readLockfile, withProjectLock } from "../Project/Lockfile.ts"
 import { detailedPlan, planProject } from "../Project/Plan.ts"
 import { loadProject } from "../Project/Source.ts"
-import { getClient, renderOutput } from "../RootCommand.ts"
-import { writeStderrLine } from "../TerminalOutput.ts"
+import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
+import {
+	escapeTerminalControlCharacters,
+	writeStderrLine,
+	writeStdoutLine,
+} from "../TerminalOutput.ts"
 
 const flags = {
 	paths: Argument.String("path").pipe(
@@ -39,7 +46,13 @@ const flags = {
 	prune: Flag.Boolean("prune").pipe(
 		Flag.withDefault(false),
 		Flag.withDescription(
-			"Archive tracked Agents, Environments, and Automations whose files are gone",
+			"Archive tracked Agents, Environments, and Automations, and revoke tracked Channels, whose files are gone",
+		),
+	),
+	rotateSecrets: Flag.Boolean("rotate-secrets").pipe(
+		Flag.withDefault(false),
+		Flag.withDescription(
+			"Read each Channel's token and signing secret from its environment variables again, replacing the Channel",
 		),
 	),
 }
@@ -54,7 +67,7 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 				"Name the files or directories to apply, for example `checkfu apply .`.",
 			)
 		}
-		const tracked = new Map(
+		const tracked = new Map<string, ProjectKind>(
 			Object.entries(locked?.pending_creates ?? {}).map(
 				([key, pending]) => [key, pending.kind] as const,
 			),
@@ -63,7 +76,12 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			tracked.set(key, entry.kind)
 		}
 		const project = yield* loadProject(root, lockFile, options.paths, tracked, options.prune)
-		if (options.paths.length > 0 && project.resources.length === 0 && project.missing.size === 0) {
+		if (
+			options.paths.length > 0 &&
+			project.resources.length === 0 &&
+			project.channels.length === 0 &&
+			project.missing.size === 0
+		) {
 			return yield* usageError("No resource definitions found.")
 		}
 		const client = yield* getClient
@@ -73,7 +91,7 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 				`${lockFile} belongs to ${state.base_url}. Use that API URL or a different --lock-file.`,
 			)
 		}
-		const plan = yield* planProject(client.api, project, state, options)
+		const plan = yield* planProject(client, project, state, options)
 		if (options.dryRun) {
 			return yield* renderOutput(detailedPlan(plan))
 		}
@@ -122,7 +140,23 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 			}
 		}
 		const applied = yield* executePlan(client, lockFile, state, plan)
-		yield* renderOutput(applied)
+		yield* renderOutput(applied.rows)
+		const command = yield* RootCommand
+		const stdio = yield* Stdio.Stdio
+		const human =
+			Option.isNone(command.transform) &&
+			(command.format === "pretty" ||
+				(command.format === "auto" && (yield* stdio.stdoutIsTerminal)))
+		for (const { file, name, channel } of applied.setups) {
+			for (const line of [
+				`${file}: ${name} channel ${channel.id}`,
+				...channelStatusLines(name, channel),
+			]) {
+				yield* human
+					? writeStdoutLine(escapeTerminalControlCharacters(line))
+					: writeStderrLine(line)
+			}
+		}
 	})
 
 export const applyCommand = Command.make("apply", flags, (options) =>
@@ -134,6 +168,6 @@ export const applyCommand = Command.make("apply", flags, (options) =>
 	}),
 ).pipe(
 	Command.withDescription(
-		"Preview and apply Agent, Environment, Automation, Memory Store, and Vault definitions from YAML, JSON, or Markdown files. Start with checkfu apply . --dry-run.",
+		"Preview and apply Agent, Environment, Automation, Memory Store, Vault, and Channel definitions from YAML, JSON, or Markdown files. Start with checkfu apply . --dry-run.",
 	),
 )

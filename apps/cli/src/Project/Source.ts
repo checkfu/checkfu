@@ -5,10 +5,12 @@ import {
 	CreateMemoryStoreBody,
 	CreateVaultBody,
 } from "@checkfu/sdk/Api"
+import { parseChannelDefinition } from "@checkfu/authoring/channel"
+import type { ChannelDefinition } from "@checkfu/authoring/channel"
 import { fillProjectProse, parseProjectDocument } from "@checkfu/authoring/document"
 import { projectLockfileName } from "@checkfu/authoring/lockfile"
-import { maxProjectSourceBytes, resourceKinds } from "@checkfu/authoring/project"
-import type { ResourceKind } from "@checkfu/authoring/project"
+import { maxProjectSourceBytes, projectKinds } from "@checkfu/authoring/project"
+import type { ProjectKind, ResourceKind } from "@checkfu/authoring/project"
 import { VaultId } from "@checkfu/sdk/Schemas"
 import {
 	looksLikeProjectPath as looksLikePath,
@@ -23,18 +25,19 @@ import * as Schema from "effect/Schema"
 import { usageError } from "../Errors.ts"
 import { resolveTextOrFile } from "../Input.ts"
 
-const directories: Readonly<Record<ResourceKind, string>> = {
+const directories: Readonly<Record<ProjectKind, string>> = {
 	agent: "agents",
 	environment: "environments",
 	memory_store: "memory_stores",
 	vault: "vaults",
 	automation: "automations",
+	channel: "channels",
 }
 const markdownExtension = /\.(?:md|markdown)$/iu
 
 interface Source {
 	readonly key: string
-	readonly kind: ResourceKind
+	readonly kind: ProjectKind
 	readonly body: Schema.JsonObject
 }
 
@@ -92,7 +95,7 @@ export const readSource = (
 	file: string,
 	key: string,
 	selection: SourceSelection,
-	expected?: ResourceKind,
+	expected?: ProjectKind,
 ) =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -101,8 +104,8 @@ export const readSource = (
 		const filename = path.basename(file, path.extname(file)).toLowerCase()
 		const directory = path.basename(path.dirname(file))
 		const located =
-			resourceKinds.find((kind) => directories[kind] === directory) ??
-			resourceKinds.find(
+			projectKinds.find((kind) => directories[kind] === directory) ??
+			projectKinds.find(
 				(kind) => filename === kind || new RegExp(`^${kind}[-_.].+`, "u").test(filename),
 			)
 		if (!sourceExtension.test(file)) {
@@ -138,12 +141,10 @@ export const readSource = (
 		if (markdown && !hasFrontmatter && !named) {
 			return undefined
 		}
-		const declared = resourceKinds.find((kind) => kind === type)
+		const declared = projectKinds.find((kind) => kind === type)
 		if (declared === undefined && type !== undefined) {
 			if (named || located !== undefined) {
-				return yield* usageError(
-					`${key}: supported resource types are ${resourceKinds.join(", ")}.`,
-				)
+				return yield* usageError(`${key}: supported resource types are ${projectKinds.join(", ")}.`)
 			}
 			return undefined
 		}
@@ -163,8 +164,8 @@ export const readSource = (
 		}
 		const field =
 			kind === "agent" ? "system" : kind === "automation" ? "initial_events" : "description"
-		if (kind === "vault" && prose.trim().length > 0) {
-			return yield* usageError(`${key}: put the vault configuration in its frontmatter.`)
+		if ((kind === "vault" || kind === "channel") && prose.trim().length > 0) {
+			return yield* usageError(`${key}: put the ${kind} configuration in its frontmatter.`)
 		}
 		const filled = yield* withSourceError(key, () => fillProjectProse(body, prose, field))
 		return { key, kind, body: filled } satisfies Source
@@ -375,6 +376,17 @@ export interface ProjectResource {
 	readonly references: ReadonlyArray<Reference>
 }
 
+export interface ProjectChannel {
+	readonly key: string
+	readonly definition: ChannelDefinition
+	readonly document: Schema.JsonObject
+	/** Project files the channel names, by the field that names them. */
+	readonly references: ReadonlyArray<{
+		readonly field: "agent" | "environment"
+		readonly target: string
+	}>
+}
+
 export interface AppliedReference {
 	readonly id: string
 	readonly version?: number
@@ -457,13 +469,14 @@ export const loadProject = (
 	root: string,
 	lockFile: string,
 	paths: ReadonlyArray<string>,
-	tracked: ReadonlyMap<string, ResourceKind | undefined>,
+	tracked: ReadonlyMap<string, ProjectKind | undefined>,
 	prune: boolean,
 ) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const resources = new Map<string, ProjectResource>()
+		const channels = new Map<string, ProjectChannel>()
 		const missing = new Set<string>()
 		const rootPath = yield* fs
 			.realPath(root)
@@ -600,6 +613,12 @@ export const loadProject = (
 				)
 			}
 			const expected = recordedKind ?? referencedKind
+			if (channels.has(key)) {
+				if (expected !== undefined && expected !== "channel") {
+					return yield* usageError(`${key}: expected a ${expected} file, found channel.`)
+				}
+				return
+			}
 			const prior = resources.get(key)
 			if (prior !== undefined) {
 				if (expected !== undefined && prior.definition.kind !== expected) {
@@ -612,6 +631,27 @@ export const loadProject = (
 			yield* checkBoundary(file, false)
 			const source = yield* readSource(file, key, selection, expected)
 			if (source === undefined) {
+				return
+			}
+			if (source.kind === "channel") {
+				const definition = yield* withSourceError(key, () => parseChannelDefinition(source.body))
+				const references: Array<ProjectChannel["references"][number]> = []
+				for (const field of ["agent", "environment"] as const) {
+					const reference = definition[field]
+					if (reference === undefined || !looksLikePath(reference)) {
+						continue
+					}
+					const target = yield* checkPath(path.resolve(path.dirname(file), reference))
+					const targetKey = keyOf(target)
+					if (targetKey === undefined || (yield* fileType(target)) !== "File") {
+						return yield* usageError(
+							`${key}: ${field} must reference an existing ${field} file inside the project (${reference}).`,
+						)
+					}
+					yield* load(target, "explicit", field)
+					references.push({ field, target: targetKey })
+				}
+				channels.set(key, { key, definition, document: source.body, references })
 				return
 			}
 			const body = Object.fromEntries(Object.entries(source.body))
@@ -745,5 +785,44 @@ export const loadProject = (
 		for (const file of deferred) {
 			yield* load(file, "explicit")
 		}
-		return { resources: Array.from(resources.values()), missing }
+		// A channel without an environment runs in the project's only one.
+		for (const [key, channel] of channels) {
+			if (channel.definition.environment !== undefined) {
+				continue
+			}
+			const candidates = new Set(
+				Array.from(resources.values()).flatMap(({ key, definition }) =>
+					definition.kind === "environment" ? [key] : [],
+				),
+			)
+			for (const [trackedKey, kind] of tracked) {
+				if (kind === "environment" && !missing.has(trackedKey)) {
+					candidates.add(trackedKey)
+				}
+			}
+			const [only, ...others] = candidates
+			if (only === undefined || others.length > 0) {
+				return yield* usageError(
+					`${key}: set environment to an environment file or ID. The project has ${only === undefined ? "no environment" : `${candidates.size} environments`}, so the channel cannot use the only one.`,
+				)
+			}
+			if (!resources.has(only)) {
+				const file = path.resolve(root, only)
+				if ((yield* fileType(file)) !== "File") {
+					return yield* usageError(
+						`${key}: set environment to an environment file or ID. The project's environment ${only} is missing.`,
+					)
+				}
+				yield* load(file, "explicit", "environment")
+			}
+			channels.set(key, {
+				...channel,
+				references: [...channel.references, { field: "environment", target: only }],
+			})
+		}
+		return {
+			resources: Array.from(resources.values()),
+			channels: Array.from(channels.values()),
+			missing,
+		}
 	})
