@@ -107,19 +107,33 @@ const session = await client.sessions.create({
 
 ## 6. Bind a chat channel
 
-To let people reach the Agent from a chat app, bind the channel once for the whole installation. Each person who writes gets their own conversation and Session. This example binds a Slack app; `botVault` and `botCredential` hold the app's bot token, apart from your users' Vaults.
+To let people reach the Agent from a chat app, bind the channel once for the whole installation. Each person who writes gets their own conversation and Session. The quickest way is `checkfu channels add slack` or the Agent's **Channels** tab; see [Put an agent on a chat channel](/guides/add-a-channel).
+
+From your server, create the Slack channel first. Its `setup.manifest.create_url` makes the Slack app with the channel's address already in it:
 
 ```ts
-const channel = await client.inboundChannels.create({
+const pending = await client.inboundChannels.create({
 	type: "slack",
-	application_id: process.env.SLACK_APP_ID!,
-	team_id: process.env.SLACK_TEAM_ID!,
 	agent_id: agent.id,
 	environment_id: environment.id,
-	credential: { vault_id: botVault.id, credential_id: botCredential.id },
-	signing_secret: process.env.SLACK_SIGNING_SECRET!,
 })
-// Give the vendor your Checkfu API URL plus channel.path as the callback URL.
+// Open pending.setup.manifest.create_url, create the app and install it.
+```
+
+Store the app's bot token in a Vault of its own, apart from your users' Vaults, then finish the channel within 24 hours:
+
+```ts
+const botVault = await client.vaults.create({ display_name: "Slack bot" })
+const botCredential = await client.vaults.catalogCredentials.create(botVault.id, {
+	service: "slack",
+	credential: "bot_token",
+	token: secret(process.env.SLACK_BOT_TOKEN!),
+})
+
+const channel = await client.inboundChannels.update(pending.id, {
+	credential: { vault_id: botVault.id, credential_id: botCredential.id },
+	signing_secret: secret(process.env.SLACK_SIGNING_SECRET!),
+})
 ```
 
 Add `senders: { type: "listed", ids: [...] }` to admit only named people. See [Bind a chat channel to an agent](/guides/incoming-integrations#bind-a-chat-channel-to-an-agent).
@@ -137,17 +151,13 @@ From their next direct message, their Session opens with that Vault. See [Link a
 
 ## 7. Let people sign in from the chat
 
-A person can also connect their account inside the conversation, without visiting your application. Create the binding with two more fields:
+A person can also connect their account inside the conversation, without visiting your application. Create the channel with two more fields, then finish it as in step 6:
 
 ```ts
-const channel = await client.inboundChannels.create({
+const pending = await client.inboundChannels.create({
 	type: "slack",
-	application_id: process.env.SLACK_APP_ID!,
-	team_id: process.env.SLACK_TEAM_ID!,
 	agent_id: agent.id,
 	environment_id: environment.id,
-	credential: { vault_id: botVault.id, credential_id: botCredential.id },
-	signing_secret: process.env.SLACK_SIGNING_SECRET!,
 	sender_vaults: { type: "create" },
 	connection_requests: { type: "reply" },
 })
@@ -202,4 +212,3 @@ Signing in again replaces the tokens of the same Credential, so its ID and the u
 
 - **A shared conversation does not act as one person.** A group or channel runs with the binding's `vault_ids`, and the Agent cannot hand out a sign-in link there.
 - **End users cannot connect MCP servers.** A connect session saves a catalog API key or an OAuth sign-in for an HTTP API. To use an MCP server as a user, run its OAuth flow in your application and store the tokens as an [`mcp_oauth` Credential](/concepts/vaults#oauth-tokens-from-your-application).
-- **A binding's `senders` cannot be edited.** Create a new binding and revoke the old one.

@@ -114,20 +114,23 @@ Choose **Shared token** when your sender authenticates requests with a token in 
 
 ## Bind a chat channel to an agent
 
+To put an agent on Telegram, Slack, Discord, LINE or another chat app, start with [Put an agent on a chat channel](/guides/add-a-channel): `checkfu channels add`, the agent's **Channels** tab, or a `channels/` file in a project. This section covers what every channel shares once it exists.
+
 A channel binding connects one Checkfu agent to one installation of a chat channel: an app in a workspace, a bot, a page, a business number or a receiving number. Each person who writes to that installation gets a conversation of their own, with its own Session, queue and reply address, from their first verified message. One binding and one callback URL serve all of them.
 
 The catalog defines how each channel authenticates a delivery, identifies the conversation, and sends replies. What names the installation depends on the channel:
 
-| Channel                                                        | Names the binding                                 | `space`                  |
-| :------------------------------------------------------------- | :------------------------------------------------ | :----------------------- |
-| A chat app with a signed app and team, such as Slack           | `application_id` and `team_id`                    | Omit                     |
-| A bot, page or business number, such as Messenger and WhatsApp | `identity_id`                                     | Omit                     |
-| SMS with a credentialed message lookup                         | `identity_id` (the account) and `recipient`       | Omit                     |
-| A custom channel or bridge                                     | `identity_id` (the account your sender signs)     | Omit                     |
-| A channel proven by the vendor's signed token                  | `space`                                           | The tenant it admits     |
-| Discord                                                        | `space`                                           | The application ID       |
-| A shared comment thread, such as GitHub and Linear             | `identity_id` (the organization or repository)    | The one thread to follow |
-| A managed resource channel                                     | `resource_subscription` (its tenant and resource) | Omit                     |
+| Channel                                              | Names the binding                                   | `space`                  |
+| :--------------------------------------------------- | :-------------------------------------------------- | :----------------------- |
+| A chat app with a signed app and team, such as Slack | `application_id` (`team_id` is read from the token) | Omit                     |
+| A bot or page, such as Telegram, LINE and Messenger  | `identity_id`, read from the bot token when omitted | Omit                     |
+| A business number, such as WhatsApp                  | `identity_id`                                       | Omit                     |
+| SMS with a credentialed message lookup               | `identity_id` (the account) and `recipient`         | Omit                     |
+| A custom channel or bridge                           | `identity_id` (the account your sender signs)       | Omit                     |
+| A channel proven by the vendor's signed token        | `space`                                             | The tenant it admits     |
+| Discord                                              | `space`, read from the bot token when omitted       | The application ID       |
+| A shared comment thread, such as GitHub and Linear   | `identity_id` (the organization or repository)      | The one thread to follow |
+| A managed resource channel                           | `resource_subscription` (its tenant and resource)   | Omit                     |
 
 Give `space` only in the three rows that use it. Any other binding that sends `space` answers `400`.
 
@@ -152,7 +155,7 @@ Each ID is the vendor's ID for the person as its deliveries name them: a user ID
 }
 ```
 
-An open binding lets anyone who can message the installation start a Session, and each Session spends the workspace's model budget. Three things bound it: the vendor's own rules for who can reach the bot or number, the workspace's budgets, and the binding's queue, which holds up to 32 messages waiting for the agent, 8 for each conversation, and answers `429` to the next one. To restrict a binding, list its senders or admit only linked ones. `senders` is set when the binding is created, so to change the list, create a new binding and revoke the old one. With `linked`, you change who is admitted by creating and deleting identities.
+An open binding lets anyone who can message the installation start a Session, and each Session spends the workspace's model budget. Three things bound it: the vendor's own rules for who can reach the bot or number, the workspace's budgets, and the binding's queue, which holds up to 32 messages waiting for the agent, 8 for each conversation, and answers `429` to the next one. To restrict a binding, list its senders or admit only linked ones. Change the list with an [update](#change-a-channel). With `linked`, you change who is admitted by creating and deleting identities.
 
 Every conversation on a binding runs with the binding's `agent_id`, `environment_id` and `resources`. It also runs with the binding's `vault_ids`, unless the sender has an identity.
 
@@ -228,28 +231,17 @@ The two fields work apart as well. With `connection_requests` alone, only sender
 
 ### Bind a chat app
 
-The following example uses Slack. Add your Slack app's bot token to a Checkfu Vault as a Slack credential. The app needs the `im:history` bot scope to receive `message.im` events and `chat:write` to reply. The binding serves direct conversations with the installed bot in its own workspace.
+Slack is the chat app in the catalog. [Add a chat channel](/guides/add-a-channel#slack) makes its app from a manifest with the scopes and events it needs, and finishes the channel with the app's bot token and signing secret.
 
-Send an authenticated `POST /v1/inbound_channels` with the following JSON fields. The CLI accepts the same body on standard input with `checkfu inbound-channels create`.
+Checkfu checks each delivery's Slack signature with the signing secret. The binding serves direct conversations with the installed bot in its own workspace: a signed direct message from any member of the workspace starts a Session. Each person, and each thread in their conversation with the bot, has its own Session. Replies go to the original thread, and a retry of the same delivery joins the existing delivery record.
 
-| Field                                             | Value                                                   |
-| :------------------------------------------------ | :------------------------------------------------------ |
-| `type`                                            | `slack`                                                 |
-| `agent_id`, `environment_id`                      | The Checkfu agent and environment for each conversation |
-| `application_id`, `team_id`                       | The Slack app ID and workspace ID                       |
-| `credential.vault_id`, `credential.credential_id` | The Vault and Slack bot credential IDs                  |
-| `signing_secret`                                  | The signing secret in the Slack app settings            |
-| `senders`                                         | Optional. The Slack user IDs to admit                   |
-
-Append the returned `path` to your Checkfu API URL. Use that URL in the app's **Event Subscriptions** settings and subscribe to the `message.im` bot event. A signed direct message to the bot from any member of the workspace starts a Session. Each person, and each thread in their conversation with the bot, has its own Session. Replies go to the original thread, and a retry of the same delivery joins the existing delivery record.
-
-Give the bot the `files:read` scope to include images shared in a conversation. Checkfu can attach Slack-hosted PNG, JPEG, GIF and WebP files up to 256 KiB each. The message text can still reach the Session if an image is unavailable.
+Checkfu attaches images shared in a conversation when the app has the `files:read` scope: Slack-hosted PNG, JPEG, GIF and WebP files up to 256 KiB each. The message text still reaches the Session if an image is unavailable.
 
 Read or revoke a binding with `checkfu inbound-channels retrieve --channel-id <id>` or `checkfu inbound-channels revoke --channel-id <id>`. Revoking the binding or replacing its bot credential stops new messages and replies through that binding.
 
 ### Bind a bot's private conversations
 
-If the catalog defines a private conversation check, provide the bot's ID as `identity_id`. Omit `space` and the application and team fields. Checkfu reads the bot's identity with the selected Vault credential and refuses the binding unless it matches `identity_id`. Set the returned callback URL and the supplied secret using the channel's webhook setup instructions.
+If the catalog defines a private conversation check, omit `space` and the application and team fields. Checkfu reads the bot's identity with the selected Vault credential and fills in `identity_id`; when you give `identity_id`, the binding is refused unless it matches. Where the vendor's API allows it, Checkfu registers the webhook itself; otherwise paste `receiver_url` as the channel's `setup.steps` say. See [What is left at the vendor](/guides/add-a-channel#what-is-left-at-the-vendor).
 
 If the catalog calls for URL verification, supply a separate `verification_token` when creating the binding. Use 16–512 printable ASCII characters without spaces. Enter the same token in the provider’s callback setup. Checkfu answers the provider’s GET challenge on the returned path and verifies subsequent POST deliveries with `signing_secret`. Both credentials are write-only. When using the CLI, pass them through standard input.
 
@@ -265,20 +257,7 @@ Checkfu verifies the business number with the Vault credential when you create t
 
 ### Bind a Discord application
 
-Discord reaches an agent through interactions: slash commands and message components. Checkfu needs no Gateway connection.
-
-Add the application's bot token to a Vault as a static secret scoped to `https://discord.com/api/` and sent as the `Authorization` header with the value `Bot {token}`. Then send an authenticated `POST /v1/inbound_channels`:
-
-| Field                                             | Value                                                 |
-| :------------------------------------------------ | :---------------------------------------------------- |
-| `type`                                            | `discord`                                             |
-| `agent_id`, `environment_id`                      | The Checkfu agent and environment for the application |
-| `space`                                           | The application ID                                    |
-| `signing_secret`                                  | The application's public key, in hex                  |
-| `credential.vault_id`, `credential.credential_id` | The Vault and bot token credential IDs                |
-| `senders`                                         | Optional. The Discord user IDs to admit               |
-
-Checkfu reads the application with the bot token and refuses the binding unless its ID and public key match. Paste the returned `path`, appended to your Checkfu API URL, into the application's **Interactions Endpoint URL**. Register a command with one text option, such as `/ask`, and give it contexts `[0, 1]` to use it in servers and in direct messages with the bot. [Receiving and responding](https://docs.discord.com/developers/interactions/receiving-and-responding)
+Discord reaches an agent through interactions: slash commands and message components. Checkfu needs no Gateway connection. [Add a chat channel](/guides/add-a-channel) with the application's bot token: Checkfu reads the application ID and public key from it, and sets the application's **Interactions Endpoint URL** once the channel can answer Discord's PING. You still register a command with one text option, such as `/ask`, with contexts `[0, 1]` to use it in servers and in direct messages with the bot, and install the app. [Receiving and responding](https://docs.discord.com/developers/interactions/receiving-and-responding)
 
 Checkfu verifies each interaction's Ed25519 signature and refuses one whose timestamp is more than five minutes old. It answers Discord's PING itself. A command or component use gets a deferred response within Discord's three-second window. The command's first text option, or the component's custom ID or selected values, becomes the message. A press of an approval button Checkfu sent answers that approval and starts no turn. Each Discord channel or direct message is one conversation with its own Session.
 
@@ -405,7 +384,7 @@ Either way, the turn then carries on and its reply is sent to the conversation. 
 
 ## Change a channel
 
-`POST /v1/inbound_channels/{channel_id}` changes `agent_id`, `environment_id` or `senders`; the CLI form is `checkfu inbound-channels update --channel-id <id>`. Omitted fields keep their value. The agent and environment must be active, or the request answers `404`.
+`POST /v1/inbound_channels/{channel_id}` changes `agent_id`, `environment_id` or `senders`, and [finishes a pending channel](/guides/add-a-channel#finish-a-slack-channel); the CLI form is `checkfu inbound-channels update --channel-id <id>`. Omitted fields keep their value. The agent and environment must be active, or the request answers `404`.
 
 A conversation's Session belongs to the agent and environment it was opened with. After either changes, each conversation's next message opens a new Session with the new ones. Sessions already open are left as they are, and conversations and sender identities stay on the channel.
 
