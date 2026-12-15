@@ -156,7 +156,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Run fast-check SessionState fuzz and direct SQLite DO invariant suite
-        run: (cd apps/api && bun x vitest run test/SessionState.test.ts test/SessionStore.test.ts test/TenantStore.test.ts test/RepoLineage.test.ts test/RepoClient.test.ts test/RepoWorkspaceDisk.test.ts test/McpProxyLive.test.ts test/LeanWorkersBundle.test.ts)
+        run: (cd apps/api && bun x vitest run test/SessionState.test.ts test/SessionStore.test.ts test/TenantStore.test.ts test/RepoLineage.test.ts test/RepoClient.test.ts test/RepoWorkspaceDisk.test.ts test/LeanWorkersBundle.test.ts)
 
   domain-checkfu:
     if: github.event_name == 'push'

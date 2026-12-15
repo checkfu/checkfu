@@ -1,6 +1,6 @@
 import type { FixedRequestHeaders } from "./FixedRequestHeaders.ts"
 import { readBoundedBodyResult } from "@checkfu/sdk/Security"
-import { allowLoopbackMcp, makeMcpNetwork } from "./McpDestination.ts"
+import { allowLoopbackMcp } from "./McpDestination.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Context from "effect/Context"
@@ -61,19 +61,6 @@ import type {
 	WorkspaceId,
 } from "@checkfu/sdk/Schemas"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
-import {
-	eraseMcpProxyCredential,
-	isMcpProxyPath,
-	makeConnectionMcpProxy,
-	sealMcpProxyTables,
-} from "./ConnectionMcpProxy.ts"
-import type {
-	ApproveMcpProxyToolCallInput,
-	ProxyMcpRequestInput,
-	ProxyMcpRequestResult,
-	RegisteredMcpProxyUpstreamSummary,
-	RegisterMcpProxyUpstreamsInput,
-} from "./ConnectionMcpProxy.ts"
 
 const MAX_UPSTREAM_DISPATCH_BODY_BYTES = 512 * 1024
 
@@ -82,18 +69,11 @@ export const dispatchConnectionFetch = (
 	handlers: {
 		readonly isProviderRegistry: boolean
 		readonly providerDispatch: (request: Request) => Promise<Response>
-		readonly mcpProxyDispatch: (request: Request) => Promise<Response>
 		readonly machineDispatch: (request: Request) => Promise<Response>
 	},
 ): Promise<Response> => {
 	if (handlers.isProviderRegistry) {
 		return handlers.providerDispatch(request)
-	}
-	if (
-		request.headers.get(CREDENTIAL_HEADER) === null &&
-		isMcpProxyPath(new URL(request.url).pathname)
-	) {
-		return handlers.mcpProxyDispatch(request)
 	}
 	return handlers.machineDispatch(request)
 }
@@ -151,11 +131,9 @@ export const runAttemptExpiryAlarm = (
 		readonly getAlarm: () => Promise<number | null>
 		readonly setAlarm: (scheduledTime: number | Date) => Promise<void>
 	},
-	onTick?: () => void,
 ): Effect.Effect<void> =>
 	Effect.promise(async () => {
 		attempts.expire()
-		onTick?.()
 		const due = attempts.nextExpiry()
 		if (due === null) {
 			return
@@ -206,14 +184,6 @@ const makeConnection = connectionInit.pipe(
 				},
 				encryption(),
 			))
-		const hasMcpProxyTables = (): boolean => {
-			for (const _row of sql.exec(
-				"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mcp_proxy_schema_version' LIMIT 1",
-			)) {
-				return true
-			}
-			return false
-		}
 		const openCustody = (): ReturnType<typeof makeSecretCustody> =>
 			(made ??= makeSecretCustody(
 				sql,
@@ -225,20 +195,10 @@ const makeConnection = connectionInit.pipe(
 					erased: (credentialId) => {
 						openGrants().erased(credentialId)
 						openAttempts().erased(credentialId)
-						if (mcpProxyMade !== undefined) {
-							mcpProxyMade.erasedCredential(credentialId)
-						} else if (hasMcpProxyTables()) {
-							eraseMcpProxyCredential(sql, credentialId)
-						}
 					},
 					sealed: () => {
 						openGrants().sealed()
 						openAttempts().sealed()
-						if (mcpProxyMade !== undefined) {
-							mcpProxyMade.sealed()
-						} else if (hasMcpProxyTables()) {
-							sealMcpProxyTables(sql)
-						}
 					},
 				},
 				encryption(),
@@ -312,17 +272,6 @@ const makeConnection = connectionInit.pipe(
 		let mcpMade: ReturnType<typeof makeVaultMcp> | undefined
 		const mcp = () =>
 			(mcpMade ??= makeVaultMcp(custody(), network, credentials().resolve, allowLoopback))
-		let mcpProxyMade: ReturnType<typeof makeConnectionMcpProxy> | undefined
-		const mcpProxy = () =>
-			(mcpProxyMade ??= makeConnectionMcpProxy({
-				sql,
-				custody: custody(),
-				grants: grants(),
-				credentials: credentials(),
-				fetchUpstream: makeMcpNetwork(network, allowLoopback),
-				allowLoopback,
-				now: Date.now,
-			}))
 		let connectionMade: ReturnType<typeof makeVaultConnection> | undefined
 		const connection = () => (connectionMade ??= makeVaultConnection(custody(), mcp(), changed))
 		let machineMade: ReturnType<typeof makeMachineFetch> | undefined
@@ -400,11 +349,7 @@ const makeConnection = connectionInit.pipe(
 			return (signInsMade ??= makeConnectSignIns(sql, Date.now, encryption()))
 		}
 		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
-			runAttemptExpiryAlarm(attempts(), storage, () => {
-				if (mcpProxyMade !== undefined || hasMcpProxyTables()) {
-					mcpProxy().pruneExpired()
-				}
-			})
+			runAttemptExpiryAlarm(attempts(), storage)
 		return Effect.succeed({
 			signCallerToken: (claims: CallerClaims): Effect.Effect<string | null> =>
 				Effect.promise(() => callerSigning().sign(claims)),
@@ -578,7 +523,6 @@ const makeConnection = connectionInit.pipe(
 								? new Response("This request cannot use a provider credential.", { status: 403 })
 								: providers().dispatch(id, provider, incoming)
 						},
-						mcpProxyDispatch: (incoming) => mcpProxy().handleRequest(incoming),
 						machineDispatch: (incoming) => machine()(incoming),
 					}),
 				)
@@ -661,20 +605,6 @@ const makeConnection = connectionInit.pipe(
 					mcp().eventRpc(credentialId, url, request, callId, expectedAuthorization),
 				),
 			mcpCancel: (callId: string): Effect.Effect<void> => Effect.sync(() => mcp().cancel(callId)),
-			registerMcpProxyUpstreams: (
-				input: RegisterMcpProxyUpstreamsInput,
-			): Effect.Effect<ReadonlyArray<RegisteredMcpProxyUpstreamSummary>> =>
-				Effect.sync(() => mcpProxy().registerUpstreams(input)),
-			unregisterMcpProxyUpstreams: (sessionId: string): Effect.Effect<void> =>
-				Effect.sync(() => mcpProxy().unregisterUpstreams(sessionId)),
-			listMcpProxyUpstreams: (
-				sessionId: string,
-			): Effect.Effect<ReadonlyArray<RegisteredMcpProxyUpstreamSummary>> =>
-				Effect.sync(() => mcpProxy().listUpstreams(sessionId)),
-			approveMcpProxyToolCall: (input: ApproveMcpProxyToolCallInput): Effect.Effect<void> =>
-				Effect.sync(() => mcpProxy().approveToolCall(input)),
-			proxyMcpRequest: (input: ProxyMcpRequestInput): Effect.Effect<ProxyMcpRequestResult> =>
-				Effect.promise(() => mcpProxy().proxyRequest(input)),
 			apiCall: (
 				credentialId: string,
 				request: ApiRequest,

@@ -298,8 +298,6 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			eraseSecret: (vaultId, credentialId) =>
 				Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
 			sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),
-			unregisterMcpProxyUpstreams: (vaultId, sessionId) =>
-				Effect.orDie(connection(vaultId).unregisterMcpProxyUpstreams(sessionId)),
 			callerPublicKeys: () => Effect.orDie(connection(CALLER_SIGNING_KEYS).callerPublicKeys()),
 			callToolUrl: (call) =>
 				Effect.promise(() => import("../Connection/ToolUrlCall.ts")).pipe(

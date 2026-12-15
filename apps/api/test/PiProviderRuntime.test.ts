@@ -262,7 +262,6 @@ describe("PiProviderRuntime", () => {
 								mcpAuthorizationStatus: () => Effect.die(new Error("plan only")),
 								eraseSecret: () => Effect.void,
 								sealVault: () => Effect.void,
-								unregisterMcpProxyUpstreams: () => Effect.void,
 								rewrapVaultSecrets: () => Effect.succeed({ updated: 0, skipped: 0, locked: 0 }),
 								rewrapWorkspaceTokens: () => Effect.succeed({ updated: 0, skipped: 0, locked: 0 }),
 								callerPublicKeys: () => Effect.succeed([]),

@@ -3,6 +3,7 @@ import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import { dispatchConnectionFetch } from "../src/Connection/Connection.do.ts"
 import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
@@ -961,5 +962,30 @@ describe("an API request sent with an access token a client ID and secret earned
 		)
 		expect((await outside(asked("https://login.fixture.example.com/outside"))).status).toBe(403)
 		expect(sent).toHaveLength(1)
+	})
+})
+
+describe("a request the connection object receives", () => {
+	it("goes to the provider credentials in the provider registry and to machine fetch everywhere else", async () => {
+		const routes: Array<string> = []
+		const dispatch = (request: Request, isProviderRegistry = false) =>
+			dispatchConnectionFetch(request, {
+				isProviderRegistry,
+				providerDispatch: async () => {
+					routes.push("provider")
+					return new Response("provider")
+				},
+				machineDispatch: async () => {
+					routes.push("machine")
+					return new Response("machine")
+				},
+			})
+		await dispatch(new Request("http://connection.internal/ses_1/github"))
+		await dispatch(
+			new Request("https://api.example.test/v1", { headers: { [CREDENTIAL_HEADER]: "cred_1" } }),
+		)
+		await dispatch(new Request("https://api.github.com/repos/checkfu/checkfu"))
+		await dispatch(new Request("http://connection.internal/v1/messages"), true)
+		expect(routes).toEqual(["machine", "machine", "machine", "provider"])
 	})
 })

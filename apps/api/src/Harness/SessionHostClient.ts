@@ -157,10 +157,6 @@ export const ConnectionExecutorLive = Layer.effect(
 				connectionCall(Effect.suspend(() => harness.sealVault(vaultId))).pipe(
 					Effect.withSpan("Connection.seal"),
 				),
-			unregisterMcpProxyUpstreams: (vaultId, sessionId) =>
-				connectionCall(
-					Effect.suspend(() => harness.unregisterMcpProxyUpstreams(vaultId, sessionId)),
-				).pipe(Effect.withSpan("Connection.unregisterMcpProxyUpstreams")),
 			callToolUrl: (call) =>
 				connectionCall(Effect.suspend(() => harness.callToolUrl(call))).pipe(
 					Effect.withSpan("Connection.callToolUrl"),
