@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { CredentialId, VaultId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { parseChannelDefinition } from "../src/Channel.ts"
 import { parseProjectDocument } from "../src/Document.ts"
@@ -11,7 +12,10 @@ const channelEntry = {
 	kind: "channel",
 	id: `inc_${"a".repeat(24)}`,
 	hash: "0".repeat(64),
-	credential: { vault_id: "vlt_channels", credential_id: "vcrd_bot" },
+	credential: {
+		vault_id: VaultId.make("vlt_channels"),
+		credential_id: CredentialId.make("vcrd_bot"),
+	},
 	token_env: "TELEGRAM_BOT_TOKEN",
 } as const
 
