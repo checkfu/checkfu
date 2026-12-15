@@ -16,7 +16,7 @@ import { valueOf } from "./query-result.ts"
 const MAX_PAGES = 10
 
 const Registration = Schema.Struct({
-	status: Schema.Literals(["registered", "manual", "failed"]),
+	status: Schema.Literals(["registered", "manual", "pending", "failed"]),
 	detail: Schema.optionalKey(Schema.String),
 })
 

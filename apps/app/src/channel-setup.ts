@@ -241,13 +241,15 @@ export const fillSteps = (steps: ReadonlyArray<string>, url: string | undefined)
 	)
 
 export const registrationLabel = (
-	status: "registered" | "manual" | "failed" | undefined,
+	status: "registered" | "manual" | "pending" | "failed" | undefined,
 	vendor: string,
 ) =>
 	status === "registered"
 		? ({ label: `Registered with ${vendor}`, tone: "green" } as const)
-		: status === "failed"
-			? ({ label: "Registration failed", tone: "red" } as const)
-			: status === "manual"
-				? ({ label: `Finish setup at ${vendor}`, tone: "yellow" } as const)
-				: ({ label: "Ready", tone: "gray" } as const)
+		: status === "pending"
+			? ({ label: `Waiting for the ${vendor} app`, tone: "yellow" } as const)
+			: status === "failed"
+				? ({ label: "Registration failed", tone: "red" } as const)
+				: status === "manual"
+					? ({ label: `Finish setup at ${vendor}`, tone: "yellow" } as const)
+					: ({ label: "Ready", tone: "gray" } as const)
