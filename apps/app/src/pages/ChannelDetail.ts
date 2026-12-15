@@ -11,6 +11,7 @@ import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { apiRequest, errorMessage } from "../api.ts"
 import { fillSteps, registrationLabel } from "../channel-setup.ts"
+import type { AgentChannel } from "../effect-ui/ChannelData.ts"
 import {
 	GetAgentChannel,
 	GetChannelEntry,
@@ -21,6 +22,10 @@ import { routeLink } from "../effect-ui/Collection.ts"
 import { ConfirmAction } from "../effect-ui/ConfirmAction.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+
+const FinishChannel = Component.lazy("FinishChannel", () =>
+	import("./FinishChannel.ts").then(({ FinishChannel }) => FinishChannel),
+)
 
 /** How long the page waits for a first message before it stops checking. */
 const FIRST_MESSAGE_WAIT = "5 minutes"
@@ -39,6 +44,8 @@ const styles = stylex.create({
 	steps: { display: "grid", gap: space.sm, margin: 0, paddingInlineStart: space.xl },
 	code: { overflowWrap: "anywhere" },
 	manifest: { maxHeight: "20rem", overflow: "auto", margin: 0 },
+	stages: { display: "grid", gap: space.lg, margin: 0, paddingInlineStart: space.xl },
+	stage: { display: "grid", gap: space.sm },
 })
 
 const Message = UiSchema.TaggedEnum({
@@ -104,8 +111,13 @@ export const ChannelDetail = Html.component({
 		},
 		first: {
 			query: WatchFirstMessage,
-			args: ({ props, model }) =>
-				model.waiting ? { id: props.id, attempt: model.attempt } : undefined,
+			args: ({ props, model, queries }) => {
+				const channel = valueOf(queries.channel)
+				// A pending channel refuses every delivery, so there is no first message to wait for.
+				return model.waiting && channel !== undefined && channel.registration?.status !== "pending"
+					? { id: props.id, attempt: model.attempt }
+					: undefined
+			},
 		},
 	},
 })
@@ -149,6 +161,7 @@ export const ChannelDetail = Html.component({
 				([key]) => key !== "receiver_url",
 			)
 			const manifest = channel.setup?.manifest
+			const pending = channel.registration?.status === "pending"
 			return h.section.attrs(sx(styles.page)).children(
 				PageHeader(h, {
 					title: `${vendor} channel`,
@@ -180,7 +193,9 @@ export const ChannelDetail = Html.component({
 				channel.registration?.status === "failed" && channel.registration.detail !== undefined
 					? Callout(h, "error", [channel.registration.detail])
 					: null,
-				firstMessage(h, model, valueOf(h.queries.first), errorOf(h.queries.first)?.message),
+				pending
+					? pendingSetup(h, channel, vendor, valueOf(h.queries.entry)?.channel?.credential)
+					: firstMessage(h, model, valueOf(h.queries.first), errorOf(h.queries.first)?.message),
 				channel.receiver_url === undefined
 					? null
 					: h.div.attrs(sx(styles.panel)).children(
@@ -193,53 +208,55 @@ export const ChannelDetail = Html.component({
 								}),
 							),
 						),
-				steps.length === 0
-					? h.p
-							.attrs(sx(ui.hint))
-							.children(`Nothing is left to do at ${vendor}. Message the bot to try it.`)
-					: h.div.attrs({ "aria-labelledby": "channel-steps", ...sx(styles.panel) }).children(
-							h.h2
-								.attr("id", "channel-steps")
-								.attrs(sx(ui.label))
-								.children(`Still to do at ${vendor}`),
-							manifest === undefined
-								? null
-								: h.div.attrs(sx(styles.row)).children(
-										manifest.create_url === undefined
-											? null
-											: ButtonLink(h, manifest.create_url, { size: "sm" })
-													.attrs({ target: "_blank", rel: "noopener noreferrer" })
-													.children(`Open in ${vendor}`),
-										h.span.attrs(sx(ui.hint)).children("App manifest"),
-										CopyButton(h, {
-											key: "manifest",
-											props: { value: manifest.body, label: "Copy app manifest" },
-										}),
-									),
-							manifest === undefined
-								? null
-								: h.details.children(
-										h.summary.attrs(sx(ui.hint)).children("Show the app manifest"),
-										h.pre.attrs(sx(ui.codeSmall, styles.manifest)).children(manifest.body),
-									),
-							h.ol
-								.attrs(sx(styles.steps, ui.body))
-								.children(steps.map((step, index) => h.li.key(String(index)).children(step))),
-							values.length === 0
-								? null
-								: DescriptionList(
-										h,
-										values.flatMap(([key, value]) =>
-											Description(h, key, [
-												h.code.attrs(sx(ui.codeSmall, styles.code)).children(value),
-												CopyButton(h, {
-													key: `value-${key}`,
-													props: { value, label: `Copy ${key}` },
-												}),
-											]),
+				pending
+					? null
+					: steps.length === 0
+						? h.p
+								.attrs(sx(ui.hint))
+								.children(`Nothing is left to do at ${vendor}. Message the bot to try it.`)
+						: h.div.attrs({ "aria-labelledby": "channel-steps", ...sx(styles.panel) }).children(
+								h.h2
+									.attr("id", "channel-steps")
+									.attrs(sx(ui.label))
+									.children(`Still to do at ${vendor}`),
+								manifest === undefined
+									? null
+									: h.div.attrs(sx(styles.row)).children(
+											manifest.create_url === undefined
+												? null
+												: ButtonLink(h, manifest.create_url, { size: "sm" })
+														.attrs({ target: "_blank", rel: "noopener noreferrer" })
+														.children(`Open in ${vendor}`),
+											h.span.attrs(sx(ui.hint)).children("App manifest"),
+											CopyButton(h, {
+												key: "manifest",
+												props: { value: manifest.body, label: "Copy app manifest" },
+											}),
 										),
-									),
-						),
+								manifest === undefined
+									? null
+									: h.details.children(
+											h.summary.attrs(sx(ui.hint)).children("Show the app manifest"),
+											h.pre.attrs(sx(ui.codeSmall, styles.manifest)).children(manifest.body),
+										),
+								h.ol
+									.attrs(sx(styles.steps, ui.body))
+									.children(steps.map((step, index) => h.li.key(String(index)).children(step))),
+								values.length === 0
+									? null
+									: DescriptionList(
+											h,
+											values.flatMap(([key, value]) =>
+												Description(h, key, [
+													h.code.attrs(sx(ui.codeSmall, styles.code)).children(value),
+													CopyButton(h, {
+														key: `value-${key}`,
+														props: { value, label: `Copy ${key}` },
+													}),
+												]),
+											),
+										),
+							),
 			)
 		},
 	})
@@ -251,6 +268,84 @@ export const ChannelDetail = Html.component({
 			RevokeChannel.layer,
 		]),
 	)
+
+/** The three steps that make a pending channel's app and finish the channel with it. */
+function pendingSetup(
+	h: Html.H<typeof Message.Type>,
+	channel: AgentChannel,
+	vendor: string,
+	credential: string | undefined,
+) {
+	const manifest = channel.setup?.manifest
+	return h.div.attrs({ "aria-labelledby": "channel-pending", ...sx(styles.panel) }).children(
+		h.h2.attr("id", "channel-pending").attrs(sx(ui.label)).children(`Set up the ${vendor} app`),
+		channel.registration?.detail === undefined
+			? null
+			: h.p.attrs(sx(ui.hint)).children(channel.registration.detail),
+		h.ol.attrs(sx(styles.stages, ui.body)).children(
+			h.li
+				.key("create")
+				.attrs(sx(styles.stage))
+				.children(
+					h.h3.attrs(sx(ui.label)).children("Create the app"),
+					h.p
+						.attrs(sx(ui.hint))
+						.children(
+							`The app manifest has the app's name, permissions and this channel's address already filled in.`,
+						),
+					manifest === undefined
+						? null
+						: h.div.attrs(sx(styles.row)).children(
+								manifest.create_url === undefined
+									? null
+									: ButtonLink(h, manifest.create_url, { size: "sm" })
+											.attrs({ target: "_blank", rel: "noopener noreferrer" })
+											.children(`Create the app in ${vendor}`),
+								CopyButton(h, {
+									key: "pending-manifest",
+									props: { value: manifest.body, label: "Copy manifest" },
+								}),
+							),
+					manifest === undefined
+						? null
+						: h.details.children(
+								h.summary.attrs(sx(ui.hint)).children("Show the app manifest"),
+								h.pre.attrs(sx(ui.codeSmall, styles.manifest)).children(manifest.body),
+							),
+				),
+			h.li
+				.key("install")
+				.attrs(sx(styles.stage))
+				.children(
+					h.h3.attrs(sx(ui.label)).children("Install it to your workspace"),
+					h.p
+						.attrs(sx(ui.hint))
+						.children(
+							`In ${vendor}, install the app to your workspace, then copy its bot token and its signing secret.`,
+						),
+				),
+			h.li
+				.key("finish")
+				.attrs(sx(styles.stage))
+				.children(
+					h.h3.attrs(sx(ui.label)).children("Finish"),
+					credential === undefined
+						? h.p.attr("role", "status").children("Loading…")
+						: FinishChannel(h, {
+								key: channel.id,
+								props: {
+									id: channel.id,
+									agent: channel.agent_id,
+									source: channel.type,
+									vendor,
+									credential,
+								},
+								fallback: () => h.p.attr("role", "status").children("Loading…"),
+							}),
+				),
+		),
+	)
+}
 
 function firstMessage(
 	h: Html.H<typeof Message.Type>,

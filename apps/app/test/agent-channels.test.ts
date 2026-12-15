@@ -33,6 +33,7 @@ const telegram = {
 		credential: "bot_token",
 		registration: "automatic",
 		manifest: false,
+		create_without_credential: false,
 		actions: true,
 		typing: true,
 		steps: ["Call setWebhook with url set to {events_url}"],
@@ -53,6 +54,7 @@ const slack = {
 		credential: "bot_token",
 		registration: "manual",
 		manifest: true,
+		create_without_credential: true,
 		actions: true,
 		typing: true,
 		steps: ["On Basic Information, copy the Signing Secret.", "Request URL: {events_url}"],
@@ -70,6 +72,7 @@ const whatsapp = {
 		credential: "access_token",
 		registration: "manual",
 		manifest: false,
+		create_without_credential: false,
 		actions: true,
 		typing: true,
 		steps: [],
@@ -273,6 +276,7 @@ describe("adding a channel", () => {
 			backLabel: "Channels",
 		})
 		await view.findByRole("heading", { name: "Add Slack channel" }, wait)
+		await click(await view.findByRole("button", { name: "I already have an app" }, wait))
 		const vaults = view.getByRole<HTMLSelectElement>("combobox", { name: "Vault for the token" })
 		await waitFor(() => expect(vaults.value).toBe("vlt_channel"), wait)
 		await type(view.getByLabelText<HTMLInputElement>("Slack bot token"), token)
@@ -300,6 +304,46 @@ describe("adding a channel", () => {
 		expect(view.container.innerHTML).not.toContain(secret)
 		expect(view.location().url).toBe("/agents/agt_channel?view=channels&channel=new")
 		expect(button(view.container, "Connect").disabled).toBe(false)
+	})
+
+	it("creates a Slack channel before its app and opens the channel's page", async () => {
+		const sent = stubApi((request) => {
+			const path = pathOf(request)
+			if (path.startsWith("/v1/catalog_entries/")) {
+				return { body: entryOf(path.slice("/v1/catalog_entries/".length)) }
+			}
+			if (path === "/v1/environments") {
+				return { body: { data: [environment("env_newest", "Newest")], next_page: null } }
+			}
+			if (path === "/v1/inbound_channels") {
+				return { status: 201, body: { ...created("slack"), registration: { status: "pending" } } }
+			}
+			return { body: { data: [], next_page: null } }
+		})
+		const view = await mountAdd({
+			agent,
+			source: "slack",
+			back: "/agents/agt_channel?view=channels",
+			backLabel: "Channels",
+		})
+		await view.findByRole("heading", { name: "Add Slack channel" }, wait)
+		expect(view.queryByLabelText(/bot token|signing secret|app ID/u)).toBeNull()
+		await waitFor(
+			() =>
+				expect(view.getByRole<HTMLSelectElement>("combobox", { name: "Environment" }).value).toBe(
+					"env_newest",
+				),
+			wait,
+		)
+		await click(button(view.container, "Create Slack app"))
+		await waitFor(
+			() => expect(view.location().url).toBe(`/agents/${agent}?view=channels&channel=${channelId}`),
+			wait,
+		)
+		expect(posts(sent, "/v1/inbound_channels").map(({ body }) => body)).toEqual([
+			{ type: "slack", agent_id: agent, environment_id: "env_newest" },
+		])
+		expect(sent.filter(({ path }) => path.includes("/vaults"))).toEqual([])
 	})
 
 	it("lists channels that need nothing at the vendor first and says which cannot be added", async () => {
@@ -431,6 +475,152 @@ describe("a created channel", () => {
 		expect(sent.filter((request) => pathOf(request).endsWith("/conversations")).length).toBe(reads)
 		await click(button(view.container, "Check again"))
 		await vi.waitFor(() => view.getByText("Waiting for the first message…"), wait)
+	})
+})
+
+describe("a pending channel", () => {
+	const token = "xoxb-pending-fixture-token"
+	const secret = "pending-fixture-signing-secret"
+	const detail =
+		"Finish the channel with its credential and signing secret by 2026-12-15T00:00:00.000Z, or it is deleted."
+	const manifest = {
+		format: "json",
+		body: `{"settings":{"event_subscriptions":{"request_url":"${receiver}"}}}`,
+		create_url: "https://api.slack.com/apps?new_app=1&manifest_json=%7B%7D",
+	}
+	const pending = {
+		...created("slack"),
+		bot_user_id: undefined,
+		registration: { status: "pending", detail },
+		setup: {
+			steps: ["Create the app from setup.manifest."],
+			values: { receiver_url: receiver },
+			manifest,
+		},
+	}
+	const finished = {
+		...created("slack"),
+		registration: { status: "manual" },
+		setup: {
+			steps: ["Enter this address as the Request URL: " + receiver],
+			values: { receiver_url: receiver },
+			manifest,
+		},
+	}
+
+	const stubPending = (finish: () => { readonly status?: number; readonly body: unknown }) => {
+		let done = false
+		return stubApi((request) => {
+			const path = pathOf(request)
+			if (path === `/v1/inbound_channels/${channelId}`) {
+				if (request.method === "POST") {
+					const reply = finish()
+					done = reply.status === undefined
+					return reply
+				}
+				return { body: done ? finished : pending }
+			}
+			if (path === `/v1/inbound_channels/${channelId}/conversations`) {
+				return { body: { data: [], next_page: null } }
+			}
+			if (path === "/v1/vaults") {
+				return {
+					body: { data: [vault("vlt_channel", "Channel credentials")], next_page: null },
+				}
+			}
+			if (path === "/v1/vaults/vlt_channel/catalog_credentials") {
+				return { status: 201, body: { id: "vcr_slack" } }
+			}
+			if (request.method === "DELETE") {
+				return { status: 204, body: null }
+			}
+			return { body: slack }
+		})
+	}
+
+	const mountPending = () =>
+		mountView(`/agents/${agent}?view=channels&channel=${channelId}`, (container) =>
+			BrowserHost.mountEffect(
+				ChannelDetail,
+				Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+				container,
+			),
+		)
+
+	const fillFinish = async (view: Awaited<ReturnType<typeof mountPending>>) => {
+		await type(
+			await view.findByLabelText<HTMLInputElement>("Slack bot token", undefined, wait),
+			token,
+		)
+		await type(view.getByLabelText<HTMLInputElement>("Slack signing secret"), secret)
+		await submit(view.getByRole("form", { name: "Finish the channel" }))
+	}
+
+	it("shows the link, the manifest, the expiry and the finish form, and does not wait yet", async () => {
+		const sent = stubPending(() => ({ body: finished }))
+		const view = await mountPending()
+		await view.findByRole("heading", { name: "Set up the Slack app" }, wait)
+		expect(view.getByText("Waiting for the Slack app")).toBeDefined()
+		expect(
+			[...view.container.querySelectorAll("h3")].map((heading) => heading.textContent),
+		).toEqual(["Create the app", "Install it to your workspace", "Finish"])
+		const open = view.getByRole("link", { name: "Create the app in Slack" })
+		expect(open.getAttribute("href")).toBe(manifest.create_url)
+		expect(open.getAttribute("target")).toBe("_blank")
+		expect(view.getByRole("button", { name: "Copy manifest" })).toBeDefined()
+		expect(view.container.querySelector("pre")?.textContent).toBe(manifest.body)
+		expect(view.getByText(detail)).toBeDefined()
+		const fields = await view.findByRole("form", { name: "Finish the channel" }, wait)
+		expect([...fields.querySelectorAll("input")].map((input) => [input.name, input.type])).toEqual([
+			["token", "password"],
+			["signing_secret", "password"],
+		])
+		expect(view.queryByText("Waiting for the first message…")).toBeNull()
+		expect(view.queryByText(/Still to do at/u)).toBeNull()
+		expect(sent.filter((request) => pathOf(request).endsWith("/conversations"))).toEqual([])
+	})
+
+	it("stores the token, finishes the channel with it, then waits for the first message", async () => {
+		const sent = stubPending(() => ({ body: finished }))
+		const view = await mountPending()
+		await fillFinish(view)
+		await view.findByText("Waiting for the first message…", undefined, wait)
+		expect(view.queryByRole("heading", { name: "Set up the Slack app" })).toBeNull()
+		expect(view.getByText("Finish setup at Slack")).toBeDefined()
+		expect(
+			posts(sent, "/v1/vaults/vlt_channel/catalog_credentials").map(({ body }) => body),
+		).toEqual([{ service: "slack", credential: "bot_token", token }])
+		expect(posts(sent, `/v1/inbound_channels/${channelId}`).map(({ body }) => body)).toEqual([
+			{
+				credential: { vault_id: "vlt_channel", credential_id: "vcr_slack" },
+				signing_secret: secret,
+			},
+		])
+		expect(view.container.innerHTML).not.toContain(token)
+		expect(view.container.innerHTML).not.toContain(secret)
+	})
+
+	it("shows a refused finish next to its field and removes the stored token", async () => {
+		const sent = stubPending(() => ({
+			status: 400,
+			body: {
+				error: {
+					type: "invalid_request_error",
+					message: `The signing secret ${secret} does not match the Slack app.`,
+				},
+			},
+		}))
+		const view = await mountPending()
+		await fillFinish(view)
+		const refusal = await view.findByText(/does not match the Slack app/u, undefined, wait)
+		expect(refusal.id).toBe("finish-signing_secret-error")
+		expect(refusal.textContent).not.toContain(secret)
+		expect(
+			sent.filter(({ method }) => method === "DELETE").map((request) => pathOf(request)),
+		).toEqual(["/v1/vaults/vlt_channel/credentials/vcr_slack"])
+		expect(view.getByRole("heading", { name: "Set up the Slack app" })).toBeDefined()
+		expect(button(view.container, "Finish").disabled).toBe(false)
+		expect(view.container.innerHTML).not.toContain(token)
 	})
 })
 
