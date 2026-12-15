@@ -10,7 +10,7 @@ const ChannelInput = Schema.Literals([
 	"signing_secret",
 	"verification_token",
 ])
-export type ChannelInput = typeof ChannelInput.Type
+type ChannelInput = typeof ChannelInput.Type
 
 /** The parts of a catalog entry that setting up its channel reads. */
 export const ChannelEntry = Schema.Struct({

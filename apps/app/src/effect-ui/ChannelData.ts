@@ -15,7 +15,7 @@ import { valueOf } from "./query-result.ts"
 
 const MAX_PAGES = 10
 
-export const Registration = Schema.Struct({
+const Registration = Schema.Struct({
 	status: Schema.Literals(["registered", "manual", "failed"]),
 	detail: Schema.optionalKey(Schema.String),
 })
@@ -38,7 +38,7 @@ export const AgentChannel = Schema.Struct({
 })
 export type AgentChannel = typeof AgentChannel.Type
 
-export const agentChannel = ({
+const agentChannel = ({
 	id,
 	type,
 	agent_id,

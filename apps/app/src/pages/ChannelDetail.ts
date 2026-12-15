@@ -23,7 +23,7 @@ import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 
 /** How long the page waits for a first message before it stops checking. */
-export const FIRST_MESSAGE_WAIT = "5 minutes"
+const FIRST_MESSAGE_WAIT = "5 minutes"
 
 const styles = stylex.create({
 	page: { display: "grid", gap: space.lg, maxWidth: "48rem" },
