@@ -21622,6 +21622,12 @@
 					"type": "boolean"
 				},
 				{
+					"name": "rotate-secrets",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
+				},
+				{
 					"name": "yes",
 					"aliases": ["-y"],
 					"required": false,
@@ -27050,6 +27056,28 @@
 				"AutomationTransformNode"
 			],
 			"schemaHash": "4f9f20a1e4d925d364d47589504f645b0de5a54aa58bdf89a93fe64bef03d8f6"
+		},
+		"channel": {
+			"fields": [
+				"$schema",
+				"agent",
+				"application_id",
+				"channel",
+				"environment",
+				"identity_id",
+				"recipient",
+				"senders",
+				"settings",
+				"signing_secret_env",
+				"space",
+				"team_id",
+				"token_env",
+				"type",
+				"verification_token_env"
+			],
+			"required": ["agent", "channel", "token_env"],
+			"defs": [],
+			"schemaHash": "516ee6fc22a5edf6b0792b34c02aba127d35cf2b69ffd9faf9940390e3ae022a"
 		},
 		"environment": {
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
