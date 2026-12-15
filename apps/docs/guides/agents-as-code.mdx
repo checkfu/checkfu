@@ -66,7 +66,7 @@ Each file describes one resource. The schemas follow the create requests for Age
 
 In Markdown files, YAML frontmatter holds the structured fields. The Markdown body fills `system` for an Agent, `description` for an Environment, or a single `user.message` in `initial_events` for an Automation.
 
-`checkfu apply` identifies each file's kind from a `type` field, its parent directory (`agents/`, `environments/`, `automations/`, `memory_stores/`, or `vaults/`), or its kind prefix in the filename. Unclassified files such as `README.md` are skipped.
+`checkfu apply` identifies each file's kind from a `type` field, its parent directory (`agents/`, `environments/`, `automations/`, `memory_stores/`, `vaults/`, or `channels/`), or its kind prefix in the filename. Unclassified files such as `README.md` are skipped. A file in `channels/` puts an agent on a chat channel; see [Put an agent on a chat channel](/guides/add-a-channel#from-a-project-file).
 
 ## References
 
@@ -92,12 +92,13 @@ Editors with `yaml-language-server` can load the JSON Schema served by your depl
 
 ## Flags
 
-| Flag          | Effect                                                                                                         |
-| :------------ | :------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`   | Print the plan without writing anything.                                                                       |
-| `--yes`, `-y` | Skip the confirmation prompt. Required in non-interactive shells and CI.                                       |
-| `--force`     | Overwrite remote edits, or recreate a resource that was archived or deleted.                                   |
-| `--prune`     | Archive Agents, Environments, and Automations whose files were removed. Refused while an Automation uses them. |
+| Flag               | Effect                                                                                                                                      |
+| :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--dry-run`        | Print the plan without writing anything.                                                                                                    |
+| `--yes`, `-y`      | Skip the confirmation prompt. Required in non-interactive shells and CI.                                                                    |
+| `--force`          | Overwrite remote edits, or recreate a resource that was archived or deleted.                                                                |
+| `--prune`          | Archive Agents, Environments, and Automations whose files were removed, and revoke removed Channels. Refused while an Automation uses them. |
+| `--rotate-secrets` | Read each Channel's secrets from its environment variables again, replacing the Channel.                                                    |
 
 To archive a Memory Store or Vault, use its archive command. After it is archived, `apply --prune` removes the missing file's lock entry.
 

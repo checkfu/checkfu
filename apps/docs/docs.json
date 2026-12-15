@@ -84,6 +84,7 @@
 							"guides/work-on-a-github-repo",
 							"guides/publish-an-artifact",
 							"guides/receive-webhooks",
+							"guides/add-a-channel",
 							"guides/incoming-integrations",
 							"guides/gate-incoming-automation",
 							"guides/wake-agent-on-ci-change",
