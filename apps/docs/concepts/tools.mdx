@@ -335,4 +335,14 @@ await client.sessions.events.send(sessionId, {
 })
 ```
 
+### Stop waiting after a set time
+
+By default a paused call waits until someone answers it. Set `requires_action_timeout_seconds` on the Agent (60 to 2592000) to give each waiting call a deadline:
+
+```json
+{ "name": "Support agent", "model": "claude-sonnet-5-5", "requires_action_timeout_seconds": 3600 }
+```
+
+When the deadline passes, a call that needed approval does not run, a custom tool returns an error, and the model is told nobody answered, so the turn can finish. No `user.tool_confirmation` or `user.custom_tool_result` event is recorded. An answer that arrives later is refused with `409`, and an approval button pressed in a chat channel afterwards replies that the request was already answered. Updating the Agent with `"requires_action_timeout_seconds": null` removes the limit.
+
 See [Add an agent to your app](/guides/add-an-agent-to-your-app) for the full relay and tool-handling loop, and [Session events](/reference/events) or [Limits](/reference/limits#agents-and-environments) for exact fields and caps.
