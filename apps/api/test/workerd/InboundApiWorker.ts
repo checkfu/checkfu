@@ -9,6 +9,8 @@ import {
 	McpEventProfiles,
 } from "../../src/Incoming/McpEventProfile.ts"
 import { ChannelNetwork, INBOUND_REGISTRATION_ORIGIN_ENV } from "../../src/Incoming/Inbound.ts"
+import { PendingChannelWindow } from "../../src/Incoming/InboundChannels.ts"
+import * as Duration from "effect/Duration"
 
 const inboundFixtureOrigin = "https://inbound-registration.example.com"
 
@@ -141,6 +143,8 @@ export default ApiWorker.make(
 		}
 		const implementation = yield* apiWorkerImplementation.pipe(
 			Effect.provideService(ChannelNetwork, channelNetwork),
+			// A channel left pending expires while the journey watches.
+			Effect.provideService(PendingChannelWindow, Duration.seconds(30)),
 			Effect.provideService(McpEventProfiles, fixtureMcpEventProfiles),
 		)
 		return ApiWorker.of({

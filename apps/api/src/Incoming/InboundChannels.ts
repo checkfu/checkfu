@@ -275,6 +275,12 @@ interface Service {
 	) => Effect.Effect<string | null>
 }
 
+/** How long a channel created without its credential waits to be finished before it is deleted. */
+export const PendingChannelWindow = Context.Reference<Duration.Duration>(
+	"@checkfu/api/Incoming/PendingChannelWindow",
+	{ defaultValue: () => Duration.hours(24) },
+)
+
 export const InboundChannels = Context.Reference<Service | null>(
 	"@checkfu/api/Incoming/InboundChannels",
 	{
@@ -479,7 +485,6 @@ const KEYS_REFETCHED = "keys-refetched"
 const KEY_REFETCH_MS = 5 * 60 * 1000
 const REVOKED = "revoked"
 const SETUP = "setup"
-const PENDING_CHANNEL_MS = 24 * 60 * 60 * 1000
 const PENDING = "pending"
 const RESOURCE_PENDING = "resource-pending"
 const RESOURCE_RENEWAL = "resource-renewal"
@@ -830,6 +835,7 @@ const channelObject = Effect.gen(function* () {
 	const network = yield* ChannelNetwork
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 	const subscription = yield* InboundSubscription
+	const pendingWindow = yield* PendingChannelWindow
 
 	/** Points the vendor's deliveries at the channel with the secret the server made for it. */
 	const registerWebhook = Effect.fnUntraced(function* (
@@ -996,6 +1002,7 @@ const channelObject = Effect.gen(function* () {
 		subscription,
 		registerWebhook,
 		unregisterWebhook,
+		pendingWindow,
 	}
 }).pipe(
 	Effect.map((services) =>
@@ -1018,6 +1025,7 @@ const channelObject = Effect.gen(function* () {
 				subscription,
 				registerWebhook,
 				unregisterWebhook,
+				pendingWindow,
 			} = services
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
@@ -3981,7 +3989,7 @@ const channelObject = Effect.gen(function* () {
 				if ((yield* target(input, workspaceId)) === null) {
 					return null
 				}
-				const expiresAt = (yield* Clock.currentTimeMillis) + PENDING_CHANNEL_MS
+				const expiresAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(pendingWindow)
 				const channel: InboundChannel = {
 					id,
 					type: input.type,

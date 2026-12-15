@@ -2678,7 +2678,7 @@ describe("@checkfu/sdk", () => {
 		type CreatedAgent = EndpointJsonResult<"agents", "create">
 		expectTypeOf<CreatedAgent["id"]>().toEqualTypeOf<string>()
 		expectTypeOf<ChannelBody["agent_id"]>().toEqualTypeOf<string>()
-		expectTypeOf<ChannelBody["credential"]["vault_id"]>().toEqualTypeOf<string>()
+		expectTypeOf<NonNullable<ChannelBody["credential"]>["vault_id"]>().toEqualTypeOf<string>()
 	})
 
 	describe("safety & lifecycle regression coverage", () => {

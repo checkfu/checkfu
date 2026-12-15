@@ -39,6 +39,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { expect, it } from "vitest"
 import type { JsonObject } from "effect/Schema"
 import { MAX_CHANNEL_SENDER_VAULTS } from "@checkfu/sdk/Api"
+import type { InboundChannel } from "@checkfu/sdk/Api"
 import { DEFAULT_WORKSPACE_ID, WorkspaceId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session"
 import { SessionRunner } from "../src/Session/SessionRunner.ts"
@@ -4639,6 +4640,301 @@ it(
 				{ space: "654321", message: "77", text: "This request was already answered." },
 			])
 			expect(confirmations(yield* events(id))).toEqual([])
+		}),
+	),
+)
+
+/** A Slack channel created without its credential, in a channel object of its own. */
+const pendingSlackFixture =
+	(
+		run: (fixture: {
+			readonly api: (
+				method: string,
+				path: string,
+				body?: unknown,
+			) => Effect.Effect<Response, never, never>
+			readonly created: InboundChannel
+			readonly signed: (body: string) => Effect.Effect<Response>
+			readonly unsigned: (body: string) => Effect.Effect<Response>
+			readonly advance: (ms: number) => Effect.Effect<void>
+			readonly replies: ReadonlyArray<string>
+			readonly credentialChecks: () => number
+		}) => Effect.Effect<void>,
+	) =>
+	async () => {
+		let now = Date.parse("2026-01-05T12:00:00.000Z")
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
+			makeAssistantReply(model, null, `Reply to ${extractLastUserText(context)}`, 1, 1),
+		)
+		const replies: Array<string> = []
+		let credentialChecks = 0
+		const secret = "slack-pending-signing-secret"
+		const test = Effect.gen(function* () {
+			const host = yield* callbackHost
+			const context = yield* Layer.build(
+				InboundChannelsLive.pipe(
+					Layer.provide([
+						host.layer,
+						Layer.succeed(InboundSecrets, {
+							seal: (id, value) => Effect.succeed(`${id}/${value}`),
+							open: (id, sealed) => Effect.succeed(sealed.slice(id.length + 1)),
+						}),
+						Layer.succeed(InboundChannelVault, {
+							resource: {
+								identity: () => Effect.die("Unexpected resource identity check."),
+								setup: () => Effect.die("Unexpected resource setup check."),
+								subscription: () => Effect.die("Unexpected resource subscription operation."),
+								discover: () => Effect.die("Unexpected resource subscription discovery."),
+								read: () => Effect.die("Unexpected resource message read."),
+								reply: () => Effect.die("Unexpected resource message reply."),
+							},
+							checkShared: () => Effect.die("Unexpected shared conversation check."),
+							checkForm: () => Effect.die("Unexpected form channel check."),
+							readForm: () => Effect.die("Unexpected form message read."),
+							replyForm: () => Effect.die("Unexpected form message reply."),
+							check: () =>
+								Effect.sync(() => {
+									credentialChecks += 1
+									return {
+										authorization: "bound-vault",
+										installation: { team: "TLOCAL", botUser: "UBOT" },
+									}
+								}),
+							checkCustom: () => Effect.succeed(null),
+							tokenSigner: () => Effect.die("Unexpected token signer lookup."),
+							call: () => Effect.die("Unexpected credential call."),
+							post: () => Effect.die("Unexpected credential call."),
+							checkPrivate: () => Effect.succeed(null),
+							active: () => Effect.succeed("active" as const),
+							file: () => Effect.die(new Error("Unexpected attachment in text-only fixture.")),
+							typing: () => Effect.succeed(false),
+							update: () => Effect.die(new Error("Unexpected message update.")),
+							reply: (_scope, _source, _address, content) =>
+								Effect.sync(() => {
+									replies.push(typeof content === "string" ? content : content.text)
+									return { status: "sent" } as const
+								}),
+						}),
+					]),
+				),
+			)
+			const { fetch } = yield* makeApiHandler.pipe(
+				Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+			)
+			const api = (method: string, path: string, body?: unknown) =>
+				sendRequest(fetch, {
+					method,
+					path,
+					body,
+					headers: { authorization: `Bearer ${TEST_API_KEY}` },
+				})
+			const make = Effect.fnUntraced(function* (path: string, body: unknown) {
+				const response = yield* api("POST", path, body)
+				const resource = (yield* Effect.promise(() => response.json())) as InboundChannel
+				expect(response.status, JSON.stringify(resource)).toBe(201)
+				return resource
+			})
+			const agent = yield* make("/v1/agents", { name: "Pending Slack agent", model: "gpt-4o-mini" })
+			const environment = yield* make("/v1/environments", { name: "Pending Slack environment" })
+			const target = { agent_id: agent.id, environment_id: environment.id }
+			const refused = yield* api("POST", "/v1/inbound_channels", { ...target, type: "telegram" })
+			expect(refused.status).toBe(400)
+			expect(yield* Effect.promise(() => refused.text())).toContain("Provide credential")
+			const withSecret = yield* api("POST", "/v1/inbound_channels", {
+				...target,
+				type: "slack",
+				signing_secret: secret,
+			})
+			expect(withSecret.status).toBe(400)
+			expect(yield* Effect.promise(() => withSecret.text())).toContain(
+				"created without its credential takes only",
+			)
+			const created = yield* make("/v1/inbound_channels", { ...target, type: "slack" })
+			const signed = (raw: string) => {
+				const timestamp = String(Math.floor(now / 1000))
+				const digest = createHmac("sha256", secret)
+					.update(`v0:${timestamp}:`)
+					.update(raw)
+					.digest("hex")
+				return sendRequest(fetch, {
+					method: "POST",
+					path: created.path,
+					rawBody: raw,
+					headers: { "x-slack-signature": `v0=${digest}`, "x-slack-request-timestamp": timestamp },
+				})
+			}
+			const unsigned = (body: string) =>
+				sendRequest(fetch, { method: "POST", path: created.path, rawBody: body })
+			yield* run({
+				api,
+				created,
+				signed,
+				unsigned,
+				advance: (ms) =>
+					Effect.gen(function* () {
+						now += ms
+						yield* host.fire
+					}),
+				replies,
+				credentialChecks: () => credentialChecks,
+			})
+		})
+		try {
+			await Effect.runPromise(
+				Effect.clockWith((clock) =>
+					test.pipe(
+						Effect.provideService(Clock.Clock, {
+							currentTimeMillisUnsafe: () => now,
+							currentTimeMillis: Effect.sync(() => now),
+							currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+							currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+							monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+							monotonicTimeNanos: clock.monotonicTimeNanos,
+							sleep: (duration) => clock.sleep(duration),
+						}),
+					),
+				).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	}
+
+const pendingMessage = (id: string, text: string, app = "ALOCAL") =>
+	JSON.stringify({
+		type: "event_callback",
+		api_app_id: app,
+		team_id: "TLOCAL",
+		event_id: id,
+		is_ext_shared_channel: false,
+		authorizations: [
+			{ team_id: "TLOCAL", user_id: "UBOT", is_bot: true, is_enterprise_install: false },
+		],
+		event: { type: "message", channel_type: "im", channel: "DLOCAL", user: "UHUMAN", text, ts: id },
+	})
+
+it(
+	"creates a Slack channel pending, answers only Slack's URL check, and finishes it with its credential and secret",
+	{ timeout: 90_000 },
+	pendingSlackFixture(({ api, created, signed, unsigned, advance, replies, credentialChecks }) =>
+		Effect.gen(function* () {
+			expect(created).toMatchObject({
+				type: "slack",
+				registration: { status: "pending" },
+				setup: { values: { receiver_url: created.receiver_url } },
+			})
+			expect(created).not.toHaveProperty("bot_user_id")
+			expect(credentialChecks()).toBe(0)
+			const setup = created.setup ?? { steps: [] }
+			expect(setup.steps).toHaveLength(3)
+			// A manifest needs an HTTPS receiver; the workerd journey reads it.
+			expect(setup.steps[2]).toContain(`POST /v1/inbound_channels/${created.id} with credential`)
+			const listed = yield* api("GET", "/v1/inbound_channels")
+			expect(yield* Effect.promise(() => listed.json())).toMatchObject({
+				data: [{ id: created.id, registration: { status: "pending" } }],
+			})
+
+			// Slack checks the request URL while the app is made, before its signing secret exists.
+			const handshake = yield* unsigned(
+				JSON.stringify({ token: "legacy", challenge: "pending-check_1", type: "url_verification" }),
+			)
+			expect(handshake.status).toBe(200)
+			expect(yield* Effect.promise(() => handshake.text())).toBe("pending-check_1")
+			for (const body of [
+				JSON.stringify({ challenge: "<script>alert(1)</script>", type: "url_verification" }),
+				JSON.stringify({ challenge: "pending-check", type: "event_callback" }),
+				JSON.stringify({ challenge: "x".repeat(200), type: "url_verification" }),
+				"not json",
+			]) {
+				expect((yield* unsigned(body)).status).toBe(409)
+			}
+			expect((yield* signed(pendingMessage("1750000000.000001", "Too early"))).status).toBe(409)
+			// A button press is a delivery like any other: refused unread.
+			const action = yield* unsigned(
+				`payload=${encodeURIComponent(JSON.stringify({ type: "block_actions", actions: [{ action_id: "y:a_1" }] }))}`,
+			)
+			expect(action.status).toBe(409)
+			const tested = yield* api("POST", `/v1/inbound_channels/${created.id}/test`, { text: "hi" })
+			expect(tested.status).toBe(409)
+			expect(yield* Effect.promise(() => tested.text())).toContain("pending")
+			const events = yield* api("GET", `/v1/inbound_channels/${created.id}/events`)
+			expect(yield* Effect.promise(() => events.json())).toMatchObject({ data: [] })
+			const sessions = yield* api("GET", "/v1/sessions")
+			expect(yield* Effect.promise(() => sessions.json())).toMatchObject({ data: [] })
+
+			const update = (body: unknown) => api("POST", `/v1/inbound_channels/${created.id}`, body)
+			const credential = { vault_id: "vault-fixture", credential_id: "credential-fixture" }
+			expect((yield* update({ credential })).status).toBe(400)
+			expect((yield* update({ signing_secret: "slack-pending-signing-secret" })).status).toBe(400)
+			expect(credentialChecks()).toBe(0)
+			const finished = yield* update({ credential, signing_secret: "slack-pending-signing-secret" })
+			const channel = yield* Effect.promise(() => finished.json())
+			expect(finished.status, JSON.stringify(channel)).toBe(200)
+			expect(channel).toMatchObject({
+				id: created.id,
+				team_id: "TLOCAL",
+				bot_user_id: "UBOT",
+				registration: { status: "manual" },
+			})
+			expect(channel).not.toHaveProperty("application_id")
+			expect(credentialChecks()).toBe(1)
+			expect(
+				(yield* update({ credential, signing_secret: "slack-pending-signing-secret" })).status,
+			).toBe(409)
+
+			// The first signed delivery names the app the channel then keeps to.
+			const first = yield* signed(pendingMessage("1750000000.000002", "Hello"))
+			expect(yield* Effect.promise(() => first.json())).toEqual({ status: "accepted" })
+			yield* advance(3001).pipe(
+				Effect.repeat({
+					times: 30,
+					schedule: Schedule.spaced("75 millis"),
+					until: () => replies.length > 0,
+				}),
+			)
+			expect(replies).toEqual(["Reply to Hello"])
+			const bound = yield* api("GET", `/v1/inbound_channels/${created.id}`)
+			expect(yield* Effect.promise(() => bound.json())).toMatchObject({ application_id: "ALOCAL" })
+			const foreign = yield* signed(pendingMessage("1750000000.000003", "Other app", "AOTHER"))
+			expect(yield* Effect.promise(() => foreign.json())).toEqual({ status: "ignored" })
+		}),
+	),
+)
+
+it(
+	"deletes a Slack channel left pending for 24 hours",
+	{ timeout: 90_000 },
+	pendingSlackFixture(({ api, created, unsigned, advance }) =>
+		Effect.gen(function* () {
+			const check = JSON.stringify({ challenge: "pending-check", type: "url_verification" })
+			yield* advance(23 * 60 * 60 * 1000)
+			expect((yield* api("GET", `/v1/inbound_channels/${created.id}`)).status).toBe(200)
+			yield* advance(60 * 60 * 1000 + 1)
+			expect((yield* api("GET", `/v1/inbound_channels/${created.id}`)).status).toBe(404)
+			const listed = yield* api("GET", "/v1/inbound_channels")
+			expect(yield* Effect.promise(() => listed.json())).toMatchObject({ data: [] })
+			expect((yield* unsigned(check)).status).toBe(404)
+			const finished = yield* api("POST", `/v1/inbound_channels/${created.id}`, {
+				credential: { vault_id: "vault-fixture", credential_id: "credential-fixture" },
+				signing_secret: "slack-pending-signing-secret",
+			})
+			expect(finished.status).toBe(404)
+		}),
+	),
+)
+
+it(
+	"deletes a pending Slack channel on request and keeps it deleted when its expiry comes",
+	{ timeout: 90_000 },
+	pendingSlackFixture(({ api, created, unsigned, advance }) =>
+		Effect.gen(function* () {
+			expect((yield* api("DELETE", `/v1/inbound_channels/${created.id}`)).status).toBe(200)
+			expect((yield* api("GET", `/v1/inbound_channels/${created.id}`)).status).toBe(404)
+			yield* advance(24 * 60 * 60 * 1000 + 1)
+			expect((yield* api("GET", `/v1/inbound_channels/${created.id}`)).status).toBe(404)
+			expect(
+				(yield* unsigned(JSON.stringify({ challenge: "late", type: "url_verification" }))).status,
+			).toBe(404)
 		}),
 	),
 )
