@@ -325,7 +325,7 @@ In these Sessions, an `openapi_toolset` named for a connectable catalog service 
 
 ## Custom tools
 
-Declare custom tools on the Agent; your application handles running them.
+Declare custom tools on the Agent. Your application runs them, or Checkfu calls a `url` you give the tool.
 
 ```json
 {
@@ -343,6 +343,68 @@ Declare custom tools on the Agent; your application handles running them.
 	]
 }
 ```
+
+### Let Checkfu call your tool
+
+Give a custom tool a `url`, a public HTTPS address, and Checkfu calls it for you: no application has to watch the Session.
+
+```json
+{
+	"type": "custom",
+	"name": "lookup_order",
+	"description": "Look up an order by ID and return its status.",
+	"input_schema": {
+		"type": "object",
+		"properties": { "order_id": { "type": "string" } },
+		"required": ["order_id"]
+	},
+	"url": "https://orders.example.com/tools/lookup_order"
+}
+```
+
+Each call is sent once, as a `POST` with this JSON body:
+
+```json
+{
+	"type": "agent.custom_tool_use",
+	"id": "sevt_...",
+	"name": "lookup_order",
+	"input": { "order_id": "A-1001" },
+	"session_id": "sesn_...",
+	"agent_id": "agent_...",
+	"callback_token": "tcb_..."
+}
+```
+
+The request also carries:
+
+- `Idempotency-Key`: the same for this call and different for every other call, so you can ignore a duplicate.
+- `X-Checkfu-Caller`: a caller token naming the workspace, agent, session and call, with the tool's `url` as its audience. Verify it as described in [Tell a tool server who is calling](#tell-a-tool-server-who-is-calling).
+- The credential from the Session's vaults whose targets cover the `url`, sent the way that credential says. If more than one credential covers it, the call is not sent and the model gets an error.
+
+What you answer decides the result:
+
+| Answer                      | Result                                                       |
+| --------------------------- | ------------------------------------------------------------ |
+| `2xx` with a body           | The body is the tool's result, up to 16384 characters.       |
+| `202 Accepted`              | The call keeps waiting for your callback.                    |
+| Any other status            | An error result that names the status and includes the body. |
+| No answer within 60 seconds | An error result saying the call may have taken effect.       |
+
+Redirects are followed up to 5 times, and every address on the way must be a public HTTPS address. A call cut off before your server answered, for example by a restart, is answered with an error, never sent again.
+
+### Answer a call later
+
+Answer `202` when the work takes longer. When it is done, post the result once with the call's `callback_token` as a Bearer token. The route needs no API key:
+
+```bash
+curl -X POST "$CHECKFU_API/v1/sessions/$SESSION_ID/tool_callbacks/$CUSTOM_TOOL_USE_ID" \
+	-H "Authorization: Bearer $CALLBACK_TOKEN" \
+	-H "Content-Type: application/json" \
+	-d '{"content": [{"type": "text", "text": "Order A-1001 shipped."}]}'
+```
+
+`$CUSTOM_TOOL_USE_ID` is the `id` from the call. Add `"is_error": true` for a failure. The answer is `200` with `{ "type": "tool_callback_accepted" }`. A token that does not match gets `401`. A second answer, an answer after the Agent's `requires_action_timeout_seconds`, or one after the Session moved on gets `409`.
 
 ## Answer a paused turn
 
