@@ -7,6 +7,7 @@ import type { CustodyRewrapResult } from "../Connection/CustodyCipher.ts"
 import { CustodyRewrapper } from "../Connection/CustodyRewrapper.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import { CALLER_SIGNING_KEYS } from "../Connection/CallerSigning.ts"
+import { OAUTH_CLIENT_REGISTRY } from "../Connection/OAuthClientRegistry.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import { CheckfuApi } from "./Api.ts"
 import { rootOnly } from "./ApiKeyAuth.ts"
@@ -17,6 +18,7 @@ const PAGE = 25
 type Phase =
 	| { readonly kind: "providers" }
 	| { readonly kind: "signing_keys" }
+	| { readonly kind: "oauth_clients" }
 	| { readonly kind: "vault" | "session"; readonly after: string }
 
 const phaseOf = (cursor: string | undefined): Phase | null => {
@@ -25,6 +27,9 @@ const phaseOf = (cursor: string | undefined): Phase | null => {
 	}
 	if (cursor === "signing_keys:") {
 		return { kind: "signing_keys" }
+	}
+	if (cursor === "oauth_clients:") {
+		return { kind: "oauth_clients" }
 	}
 	const colon = cursor.indexOf(":")
 	const kind = cursor.slice(0, colon)
@@ -52,6 +57,9 @@ export const CustodyLive = HttpApiBuilder.group(CheckfuApi, "custody", (handlers
 						next = "signing_keys:"
 					} else if (phase.kind === "signing_keys") {
 						result = yield* rewrapper.vault(CALLER_SIGNING_KEYS, payload.direction)
+						next = "oauth_clients:"
+					} else if (phase.kind === "oauth_clients") {
+						result = yield* rewrapper.vault(OAUTH_CLIENT_REGISTRY, payload.direction)
 						next = "vault:"
 					} else {
 						const holders = yield* tenants.directory.listCustodyHolders({
