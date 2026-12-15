@@ -9,12 +9,57 @@ import type { ServiceDefinition } from "@checkfu/integrations/validate"
 import { webhookKeysUrl, webhooks } from "@checkfu/integrations/webhooks"
 import type { WebhookDefinition } from "@checkfu/integrations/webhooks"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 
 const channelsById: Readonly<Record<string, ChannelDefinition | undefined>> = channels
 const webhooksById: Readonly<Record<string, WebhookDefinition | undefined>> = webhooks
 
 export function channelRequiresVerificationToken(source: string): boolean {
 	return Object.hasOwn(webhooksById, source) && webhooksById[source]?.handshake?.kind === "query"
+}
+
+/** The longest challenge a pending channel echoes, from the characters vendors' challenges use. */
+const PENDING_CHALLENGE = /^[A-Za-z0-9_-]{1,128}$/u
+// The URL checks a pending channel answers carry string fields only.
+const decodeHandshake = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+)
+const BODY_FIELD = /^\{body\.([A-Za-z_]{1,64})\}$/u
+
+/**
+ * The answer to the vendor's URL check for a channel that holds no signing secret yet, so its app can
+ * be made from a manifest pointing at the channel. The library verifies the check's signature, which
+ * needs the secret, so this reads the vendor's handshake rule instead: it answers only a JSON body
+ * whose fields match the rule, and echoes nothing but a short challenge of letters, digits, `-` and
+ * `_`. Null for anything else.
+ */
+export function pendingHandshake(
+	source: string,
+	body: Uint8Array,
+): {
+	readonly status: number
+	readonly headers: Readonly<Record<string, string>>
+	readonly body: string
+} | null {
+	const plan = Object.hasOwn(webhooksById, source) ? webhooksById[source]?.handshake : undefined
+	if (plan?.kind !== "response" || plan.field === undefined || body.byteLength > 4096) {
+		return null
+	}
+	const decoded = decodeHandshake(new TextDecoder().decode(body))
+	if (Option.isNone(decoded)) {
+		return null
+	}
+	const fields = decoded.value
+	const read = (field: string) => (Object.hasOwn(fields, field) ? fields[field] : undefined)
+	const matches = Object.entries(plan.values).every(([template, expected]) => {
+		const field = BODY_FIELD.exec(template)?.[1]
+		return field !== undefined && read(field) === expected
+	})
+	const challenge = read(plan.field)
+	return matches && typeof challenge === "string" && PENDING_CHALLENGE.test(challenge)
+		? { status: plan.response.status, headers: plan.response.headers, body: challenge }
+		: null
 }
 
 export function catalogChannel(source: string) {
@@ -98,6 +143,7 @@ export function channelCreation(source: string): {
 	readonly credential: string
 	readonly registration: "automatic" | "manual"
 	readonly manifest: boolean
+	readonly create_without_credential: boolean
 	readonly actions: boolean
 	readonly typing: boolean
 } | null {
@@ -136,6 +182,8 @@ export function channelCreation(source: string): {
 		credential: surface.reply.credential,
 		registration: registration === null ? "manual" : "automatic",
 		manifest: surface.manifest !== undefined,
+		// The manifest carries the receiver URL, so the app can be made before its credential exists.
+		create_without_credential: surface.manifest !== undefined,
 		actions: surface.actions !== undefined,
 		typing: surface.typing !== undefined,
 	}

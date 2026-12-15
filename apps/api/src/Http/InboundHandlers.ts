@@ -4,7 +4,7 @@ import { allWebhookHeaders, setupSteps, webhookPollEvent } from "@checkfu/integr
 import { inboundWebhookEvents } from "@checkfu/sdk/InboundEventChoices"
 import { isEndpointWebhookSource } from "@checkfu/sdk/InboundSources"
 import { InboundChannelId } from "@checkfu/sdk/Api"
-import type { InboundChannel } from "@checkfu/sdk/Api"
+import type { CreateInboundChannel, InboundChannel } from "@checkfu/sdk/Api"
 import { submittedSessionEventId } from "@checkfu/domain/Session"
 import { SessionId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -26,7 +26,11 @@ import { customWebhook } from "../Incoming/CustomWebhook.ts"
 import { Inbound, MAX_INBOUND_BYTES } from "../Incoming/Inbound.ts"
 import type { InboundBindingRecord } from "../Incoming/Inbound.ts"
 import { conversationChannel, InboundChannels } from "../Incoming/InboundChannels.ts"
-import type { ChannelIdentity, ChannelReply } from "../Incoming/InboundChannels.ts"
+import type {
+	ChannelCreateRefusal,
+	ChannelIdentity,
+	ChannelReply,
+} from "../Incoming/InboundChannels.ts"
 import { McpEventIngress } from "../Incoming/McpEventIngress.ts"
 import { McpEventDiscovery } from "../Incoming/McpEventDiscovery.ts"
 import { McpEventProfiles } from "../Incoming/McpEventProfile.ts"
@@ -361,17 +365,29 @@ const presentChannel = (channel: InboundChannel, origin: string | undefined): In
 	const registration =
 		channel.registration ??
 		(channel.resource_state === undefined ? { status: "manual" as const } : undefined)
+	const steps = (status: NonNullable<InboundChannel["registration"]>["status"], url: string) => {
+		switch (status) {
+			case "manual":
+				return setupSteps(channel.type, { url })
+			case "pending":
+				return pendingSteps(channel, url)
+			case "registered":
+			case "failed":
+				return null
+		}
+	}
+	const remaining =
+		registration === undefined || receiverUrl === undefined
+			? null
+			: steps(registration.status, receiverUrl)
 	return {
 		...channel,
 		...(receiverUrl === undefined ? {} : { receiver_url: receiverUrl }),
 		...(registration === undefined ? {} : { registration }),
 		setup:
-			registration?.status === "manual" && receiverUrl !== undefined
-				? {
-						steps: setupSteps(channel.type, { url: receiverUrl }),
-						values: { receiver_url: receiverUrl },
-					}
-				: { steps: [], values: {} },
+			remaining === null || receiverUrl === undefined
+				? { steps: [], values: {} }
+				: { steps: remaining, values: { receiver_url: receiverUrl } },
 	}
 }
 
@@ -390,6 +406,58 @@ const appManifest = (type: string, receiverUrl: string, agentName: string) => {
 		return null
 	}
 }
+
+/** Why a channel could not be created or finished, as the caller is told. */
+const createRefusal = (
+	refusal: ChannelCreateRefusal,
+	input: Pick<CreateInboundChannel, "type" | "identity_id" | "resource_subscription">,
+): string => {
+	const resource = input.resource_subscription !== undefined
+	const token = !resource && tokenChannel(input.type) !== undefined
+	switch (refusal) {
+		case "invalid_credential":
+			return resource
+				? "Choose a Vault credential authorized for the resource subscription."
+				: token
+					? "Choose a Vault credential scoped to the channel's token address that the address accepts: the bot's app ID and password as Basic auth, or a jwt_bearer service account key."
+					: input.type === "discord"
+						? "Choose the Discord application's bot token, scoped to https://discord.com/api/ and sent as Bot {token}. When given, space must be its application ID and signing_secret its public key."
+						: input.type === "custom"
+							? "Choose a Vault credential scoped to the custom reply URL."
+							: input.identity_id === undefined
+								? "Choose a bot credential in this workspace that answers for the installation, and for team_id when it is given."
+								: "Choose a credential in this workspace that answers for the installation in identity_id."
+		case "registration_unavailable":
+			return "Automatic webhook setup requires the deployment's public API origin. Provide signing_secret and register the webhook yourself."
+		case "unsupported_channel":
+			return "This catalog channel does not support direct-message binding."
+		case "invalid_resource_coordinates":
+			return "Choose a catalog resource subscription and its exact coordinates. The server needs a public callback origin."
+		case "invalid_form_coordinates":
+			return "Choose a catalog channel with a message lookup, an account and a receiving number. The server also needs a public callback origin."
+		case "invalid_coordinates":
+			return input.type === "discord"
+				? "A Discord channel takes only its application ID as space, and reads it from the bot token when space is omitted."
+				: "Name the installation with an application, whose team the credential check reads when team_id is omitted, or with an identity, which a private conversation channel's bot check reads when it is omitted. Give space only for a channel proven by the vendor's signed token or one that follows a shared thread."
+		case "invalid_public_key":
+			return "Provide the Discord application's public key, 64 hex characters, as signing_secret."
+		case "invalid_custom_options":
+			return "Provide a signed direct-message definition for a custom channel."
+		case "invalid_reply_signing_secret":
+			return "Provide two distinct Standard Webhooks keys for a signed custom channel."
+		case "invalid_settings":
+			return "Settings apply only to a channel proven by the vendor's signed token. Provide each setting its sign-in address names, such as the tenant, and the ID its tokens are addressed to when the credential does not name it, such as project_number, which space must then repeat."
+		case "invalid_verification_token":
+			return "Provide a separate verification token for a channel that uses query verification."
+	}
+}
+
+/** The steps left for a pending channel, whose app is made from its manifest. */
+const pendingSteps = (channel: InboundChannel, receiverUrl: string) => [
+	`Create the app from setup.manifest: open create_url, or paste body into a new app's manifest. Its request URLs are already ${receiverUrl}.`,
+	"Install the app to your workspace. Save its bot token as a Vault credential and copy its signing secret.",
+	`Finish the channel: POST /v1/inbound_channels/${channel.id} with credential and signing_secret.${channel.registration?.detail === undefined ? "" : ` ${channel.registration.detail}`}`,
+]
 
 const identityResource = (channelId: string, identity: ChannelIdentity) => ({
 	type: "channel_identity" as const,
@@ -449,7 +517,59 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
-						const { signing_secret, reply_signing_secret, verification_token, ...input } = payload
+						const {
+							signing_secret,
+							reply_signing_secret,
+							verification_token,
+							credential,
+							...rest
+						} = payload
+						if (rest.sender_vaults !== undefined && rest.senders?.type === "linked") {
+							return yield* reject(
+								400,
+								"sender_vaults gives every new sender an identity, so senders.linked would admit everyone. Choose one of them.",
+							)
+						}
+						const request = yield* HttpServerRequest.HttpServerRequest
+						const origin = (
+							URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
+						)?.origin
+						if (credential === undefined) {
+							if (channelCreation(rest.type)?.create_without_credential !== true) {
+								return yield* reject(
+									400,
+									"Provide credential for this channel. Only a channel whose catalog entry offers channel.create_without_credential is created without it.",
+								)
+							}
+							if (
+								signing_secret !== undefined ||
+								reply_signing_secret !== undefined ||
+								verification_token !== undefined ||
+								rest.application_id !== undefined ||
+								rest.team_id !== undefined ||
+								rest.identity_id !== undefined ||
+								rest.space !== undefined ||
+								rest.recipient !== undefined ||
+								rest.settings !== undefined ||
+								rest.options !== undefined ||
+								rest.resource_subscription !== undefined
+							) {
+								return yield* reject(
+									400,
+									"A channel created without its credential takes only its type, agent, environment, senders and session inputs. Give credential, signing_secret and any installation IDs to update when you finish it.",
+								)
+							}
+							const pending = yield* channels.createPending(
+								yield* randomId(random, "inc"),
+								rest,
+								workspace,
+								origin,
+							)
+							return pending === null
+								? yield* reject(404, "Active agent or environment not found.")
+								: yield* present(pending, yield* receiverOrigin(channels.receiverOrigin), workspace)
+						}
+						const input = { ...rest, credential }
 						const resource = input.resource_subscription !== undefined
 						const token = !resource && tokenChannel(input.type) !== undefined
 						// A Discord channel reads its public key from the application its bot token belongs to,
@@ -470,16 +590,6 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 										: "Provide a signing secret for this channel.",
 							)
 						}
-						if (input.sender_vaults !== undefined && input.senders?.type === "linked") {
-							return yield* reject(
-								400,
-								"sender_vaults gives every new sender an identity, so senders.linked would admit everyone. Choose one of them.",
-							)
-						}
-						const request = yield* HttpServerRequest.HttpServerRequest
-						const origin = (
-							URL.parse(request.originalUrl) ?? Option.getOrNull(HttpServerRequest.toURL(request))
-						)?.origin
 						const created = yield* channels.create(
 							yield* randomId(random, "inc"),
 							signing_secret === undefined && readsSecret
@@ -494,83 +604,8 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 							reply_signing_secret === undefined ? undefined : Redacted.value(reply_signing_secret),
 							origin,
 						)
-						if (created === "invalid_credential") {
-							return yield* reject(
-								400,
-								resource
-									? "Choose a Vault credential authorized for the resource subscription."
-									: token
-										? "Choose a Vault credential scoped to the channel's token address that the address accepts: the bot's app ID and password as Basic auth, or a jwt_bearer service account key."
-										: input.type === "discord"
-											? "Choose the Discord application's bot token, scoped to https://discord.com/api/ and sent as Bot {token}. When given, space must be its application ID and signing_secret its public key."
-											: input.type === "custom"
-												? "Choose a Vault credential scoped to the custom reply URL."
-												: input.identity_id === undefined
-													? "Choose a bot credential in this workspace that answers for the installation, and for team_id when it is given."
-													: "Choose a credential in this workspace that answers for the installation in identity_id.",
-							)
-						}
-						if (created === "registration_unavailable") {
-							return yield* reject(
-								400,
-								"Automatic webhook setup requires the deployment's public API origin. Provide signing_secret and register the webhook yourself.",
-							)
-						}
-						if (created === "unsupported_channel") {
-							return yield* reject(
-								400,
-								"This catalog channel does not support direct-message binding.",
-							)
-						}
-						if (created === "invalid_resource_coordinates") {
-							return yield* reject(
-								400,
-								"Choose a catalog resource subscription and its exact coordinates. The server needs a public callback origin.",
-							)
-						}
-						if (created === "invalid_form_coordinates") {
-							return yield* reject(
-								400,
-								"Choose a catalog channel with a message lookup, an account and a receiving number. The server also needs a public callback origin.",
-							)
-						}
-						if (created === "invalid_coordinates") {
-							return yield* reject(
-								400,
-								input.type === "discord"
-									? "A Discord channel takes only its application ID as space, and reads it from the bot token when space is omitted."
-									: "Name the installation with an application, whose team the credential check reads when team_id is omitted, or with an identity, which a private conversation channel's bot check reads when it is omitted. Give space only for a channel proven by the vendor's signed token or one that follows a shared thread.",
-							)
-						}
-						if (created === "invalid_public_key") {
-							return yield* reject(
-								400,
-								"Provide the Discord application's public key, 64 hex characters, as signing_secret.",
-							)
-						}
-						if (created === "invalid_custom_options") {
-							return yield* reject(
-								400,
-								"Provide a signed direct-message definition for a custom channel.",
-							)
-						}
-						if (created === "invalid_reply_signing_secret") {
-							return yield* reject(
-								400,
-								"Provide two distinct Standard Webhooks keys for a signed custom channel.",
-							)
-						}
-						if (created === "invalid_settings") {
-							return yield* reject(
-								400,
-								"Settings apply only to a channel proven by the vendor's signed token. Provide each setting its sign-in address names, such as the tenant, and the ID its tokens are addressed to when the credential does not name it, such as project_number, which space must then repeat.",
-							)
-						}
-						if (created === "invalid_verification_token") {
-							return yield* reject(
-								400,
-								"Provide a separate verification token for a channel that uses query verification.",
-							)
+						if (typeof created === "string") {
+							return yield* reject(400, createRefusal(created, input))
 						}
 						return created === null
 							? yield* reject(404, "Active agent or environment not found.")
@@ -605,7 +640,29 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 					Effect.gen(function* () {
 						const workspace = yield* CurrentWorkspace
 						const channels = yield* channelService
-						const updated = yield* channels.update(params.channel_id, workspace, payload)
+						const { signing_secret, ...patch } = payload
+						const updated = yield* channels.update(
+							params.channel_id,
+							workspace,
+							signing_secret === undefined
+								? patch
+								: { ...patch, signing_secret: Redacted.value(signing_secret) },
+						)
+						if (updated === "invalid_finish") {
+							return yield* reject(
+								400,
+								"Give credential and signing_secret together to finish a pending channel.",
+							)
+						}
+						if (updated === "not_pending") {
+							return yield* reject(
+								409,
+								"Only a pending channel takes credential, signing_secret, application_id or team_id. Delete the channel and create it again to change them.",
+							)
+						}
+						if (updated !== null && typeof updated === "object" && "refused" in updated) {
+							return yield* reject(400, createRefusal(updated.refused, updated))
+						}
 						if (updated === "invalid_senders") {
 							return yield* reject(
 								400,
@@ -687,6 +744,12 @@ export const InboundChannelsHandlersLive = HttpApiBuilder.group(
 						const session = yield* channels.openTest(params.channel_id, workspace)
 						if (session === null) {
 							return yield* reject(404, "Incoming channel not found.")
+						}
+						if (session === "pending") {
+							return yield* reject(
+								409,
+								"The channel is pending. Finish it with its credential and signing secret before testing it.",
+							)
 						}
 						if (session === "unavailable") {
 							return yield* reject(
