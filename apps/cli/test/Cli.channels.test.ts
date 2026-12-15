@@ -3,13 +3,16 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import type * as Terminal from "effect/Terminal"
-import { ACTION_REQUIRED_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { ACTION_REQUIRED_EXIT_CODE, CONFLICT_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunOptions, CliRunResult } from "./helpers/CliHarness.ts"
 
 const TOKEN = "123456:telegram-fixture-token-do-not-print"
 const SIGNING_SECRET = "slack-signing-secret-do-not-print"
 const ORIGIN = "https://checkfu.example.com"
+const CREATE_URL = "https://api.slack.com/apps?new_app=1&manifest_json=%7B%7D"
+const EXPIRY =
+	"Finish the channel with its credential and signing secret by 2026-12-15T00:00:00.000Z, or it is deleted."
 
 interface Recorded {
 	readonly method: string
@@ -26,31 +29,43 @@ interface ChannelTarget {
 
 interface FakeChannel extends ChannelTarget {
 	readonly id: string
-	readonly bot_user_id: string
+	readonly bot_user_id?: string
 	readonly path: string
 	readonly receiver_url: string
-	readonly registration: { readonly status: string }
+	readonly registration: { readonly status: string; readonly detail?: string }
 	readonly setup: {
 		readonly steps: ReadonlyArray<string>
 		readonly values: Readonly<Record<string, string>>
+		readonly manifest?: {
+			readonly format: "json"
+			readonly body: string
+			readonly create_url?: string
+		}
 	}
 }
 
 interface FakeChannelsOptions {
 	readonly refuseToken?: string
 	readonly refuseCreate?: string
+	readonly refuseFinish?: string
+	readonly withoutCreateUrl?: boolean
 	readonly conversationAfterPolls?: number
 }
 
-const errorEnvelope = (message: string) =>
+const errorEnvelope = (message: string, status = 400) =>
 	Response.json(
 		{
 			type: "error",
-			error: { type: "invalid_request_error", message },
+			error: { type: status === 409 ? "conflict_error" : "invalid_request_error", message },
 			request_id: "req_channels_fixture",
 		},
-		{ status: 400 },
+		{ status },
 	)
+
+const manualSetup = (path: string) => ({
+	steps: ["Open the app's Event Subscriptions page.", `Paste ${ORIGIN}${path} as the Request URL.`],
+	values: { receiver_url: `${ORIGIN}${path}` },
+})
 
 // The inbound channel service and the vendor token check need the network, so these routes are
 // answered here; everything else goes to the in-memory API.
@@ -95,7 +110,7 @@ const fakeChannels = (options: FakeChannelsOptions = {}) => {
 			if (options.refuseCreate !== undefined) {
 				return errorEnvelope(options.refuseCreate)
 			}
-			const input = JSON.parse(body ?? "{}") as ChannelTarget
+			const input = JSON.parse(body ?? "{}") as ChannelTarget & { readonly credential?: object }
 			const target: ChannelTarget = {
 				type: input.type,
 				agent_id: input.agent_id,
@@ -105,6 +120,32 @@ const fakeChannels = (options: FakeChannelsOptions = {}) => {
 			const id = `inc_${String(channels.length + 1).padStart(24, "0")}`
 			const path = `/v1/incoming/${id}`
 			const manual = input.type !== "telegram"
+			if (input.credential === undefined) {
+				const pending: FakeChannel = {
+					...target,
+					id,
+					path,
+					receiver_url: `${ORIGIN}${path}`,
+					registration: { status: "pending", detail: EXPIRY },
+					setup: {
+						steps: [
+							"Create the app from setup.manifest.",
+							"Install the app.",
+							"Finish the channel.",
+						],
+						values: { receiver_url: `${ORIGIN}${path}` },
+						manifest: {
+							format: "json",
+							body: JSON.stringify({
+								settings: { event_subscriptions: { request_url: `${ORIGIN}${path}` } },
+							}),
+							...(options.withoutCreateUrl === true ? {} : { create_url: CREATE_URL }),
+						},
+					},
+				}
+				channels.push(pending)
+				return Response.json(pending, { status: 201 })
+			}
 			const channel: FakeChannel = {
 				...target,
 				id,
@@ -112,18 +153,40 @@ const fakeChannels = (options: FakeChannelsOptions = {}) => {
 				path,
 				receiver_url: `${ORIGIN}${path}`,
 				registration: { status: manual ? "manual" : "registered" },
-				setup: manual
-					? {
-							steps: [
-								"Open the app's Event Subscriptions page.",
-								`Paste ${ORIGIN}${path} as the Request URL.`,
-							],
-							values: { receiver_url: `${ORIGIN}${path}` },
-						}
-					: { steps: [], values: {} },
+				setup: manual ? manualSetup(path) : { steps: [], values: {} },
 			}
 			channels.push(channel)
 			return Response.json(channel, { status: 201 })
+		}
+		const single = /^\/v1\/inbound_channels\/(inc_[0-9a-f]{24})$/u.exec(url.pathname)
+		if (single !== null) {
+			const index = channels.findIndex(({ id }) => id === single[1])
+			const found = channels[index]
+			if (found === undefined) {
+				return errorEnvelope("Incoming channel not found.", 404)
+			}
+			if (request.method === "GET") {
+				return Response.json(found)
+			}
+			if (found.registration.status !== "pending") {
+				return errorEnvelope(
+					"Only a pending channel takes credential, signing_secret, application_id or team_id. Delete the channel and create it again to change them.",
+					409,
+				)
+			}
+			if (options.refuseFinish !== undefined) {
+				return errorEnvelope(options.refuseFinish)
+			}
+			const input = JSON.parse(body ?? "{}") as { readonly application_id?: string }
+			const finished: FakeChannel = {
+				...found,
+				...(input.application_id === undefined ? {} : { application_id: input.application_id }),
+				bot_user_id: "B0123",
+				registration: { status: "manual" },
+				setup: manualSetup(found.path),
+			}
+			channels[index] = finished
+			return Response.json(finished)
 		}
 		const conversations = /^\/v1\/inbound_channels\/([^/]+)\/conversations$/u.exec(url.pathname)
 		if (conversations !== null) {
@@ -329,11 +392,40 @@ describe("checkfu channels add", () => {
 				expect(token.stderr).toContain("Pass --token-env NAME")
 
 				const slack = yield* cli.run(
-					["channels", "add", "slack", "--agent", "Support", "--environment", "Cloud"],
-					options,
+					[
+						"channels",
+						"add",
+						"slack",
+						"--agent",
+						"Support",
+						"--environment",
+						"Cloud",
+						"--token-env",
+						"BOT_TOKEN",
+						"--signing-secret-env",
+						"SIGNING_SECRET",
+					],
+					{ ...options, env: env({ BOT_TOKEN: TOKEN, SIGNING_SECRET }) },
 				)
 				expect(slack.exitCode).toBe(USAGE_EXIT_CODE)
 				expect(slack.stderr).toContain("Pass --application-id")
+
+				const half = yield* cli.run(
+					[
+						"channels",
+						"add",
+						"slack",
+						"--agent",
+						"Support",
+						"--environment",
+						"Cloud",
+						"--token-env",
+						"BOT_TOKEN",
+					],
+					{ ...options, env: env({ BOT_TOKEN: TOKEN }) },
+				)
+				expect(half.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(half.stderr).toContain("Pass --token-env and --signing-secret-env together")
 
 				expect(fake.calls("POST", /./u)).toEqual([])
 			}),
@@ -364,17 +456,30 @@ describe("checkfu channels add", () => {
 		),
 	)
 
-	it.live("asks Slack's app ID and signing secret and prints the vendor steps left", () =>
+	it.live("connects a Slack app that exists, asking its app ID, and prints the steps left", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				const { cli } = yield* setUp(["Support"])
 				const fake = fakeChannels()
-				const result = yield* cli.run(["channels", "add", "slack", "--no-wait"], {
-					stdinIsTerminal: true,
-					stdoutIsTerminal: true,
-					interceptFetch: fake.intercept,
-					terminalInputs: [...typed("A0123456789"), ...typed(SIGNING_SECRET), ...typed(TOKEN)],
-				})
+				const result = yield* cli.run(
+					[
+						"channels",
+						"add",
+						"slack",
+						"--no-wait",
+						"--token-env",
+						"BOT_TOKEN",
+						"--signing-secret-env",
+						"SIGNING_SECRET",
+					],
+					{
+						env: env({ BOT_TOKEN: TOKEN, SIGNING_SECRET }),
+						stdinIsTerminal: true,
+						stdoutIsTerminal: true,
+						interceptFetch: fake.intercept,
+						terminalInputs: typed("A0123456789"),
+					},
+				)
 				expect(result.exitCode, result.stderr).toBe(0)
 				expectNoSecrets(result)
 				const [stored] = fake.calls("POST", /catalog_credentials$/u)
@@ -472,6 +577,220 @@ describe("checkfu channels add", () => {
 				expect(result.stderr).toContain("No message reached Telegram channel")
 				expect(result.stderr).toContain(`channels add telegram --agent ${ids["Support"]}`)
 				expect(fake.polls).toBeGreaterThanOrEqual(1)
+			}),
+		),
+	)
+
+	it.live("creates a Slack channel first, prints the link, takes the app's secrets and waits", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { cli, ids } = yield* setUp(["Support"])
+				const fake = fakeChannels({ conversationAfterPolls: 1 })
+				const result = yield* cli.run(["channels", "add", "slack", "--timeout", "10"], {
+					stdinIsTerminal: true,
+					stdoutIsTerminal: true,
+					interceptFetch: fake.intercept,
+					terminalInputs: [...typed(TOKEN), ...typed(SIGNING_SECRET)],
+				})
+				expect(result.exitCode, result.stderr).toBe(0)
+				expectNoSecrets(result)
+				const [created] = fake.calls("POST", /^\/v1\/inbound_channels$/u)
+				expect(JSON.parse(created?.body ?? "{}")).toEqual({
+					type: "slack",
+					agent_id: ids["Support"],
+					environment_id: ids["Cloud"],
+				})
+				const id = "inc_" + "1".padStart(24, "0")
+				expect(result.stdout).toContain(
+					`Added Slack channel ${id} for agent Support (${ids["Support"]}). It waits for its Slack app.`,
+				)
+				expect(result.stdout).toContain(
+					`Open this link to create the Slack app with everything set: ${CREATE_URL}`,
+				)
+				expect(result.stdout).toContain(EXPIRY)
+				expect(result.stdout).toContain("paste its bot token and signing secret here")
+				expect(result.stdout.indexOf(CREATE_URL)).toBeLessThan(
+					result.stdout.indexOf("Slack bot token"),
+				)
+				const [stored] = fake.calls("POST", /catalog_credentials$/u)
+				expect(JSON.parse(stored?.body ?? "{}")).toEqual({
+					service: "slack",
+					credential: "bot_token",
+					token: TOKEN,
+				})
+				const [finished] = fake.calls("POST", new RegExp(`^/v1/inbound_channels/${id}$`, "u"))
+				expect(JSON.parse(finished?.body ?? "{}")).toEqual({
+					credential: {
+						vault_id: expect.stringMatching(/.+/u),
+						credential_id: expect.stringMatching(/.+/u),
+					},
+					signing_secret: SIGNING_SECRET,
+				})
+				expect(result.stdout).toContain(`Finished Slack channel ${id}`)
+				expect(result.stdout).toContain("Registration: manual")
+				expect(result.stdout).toContain("First message arrived. Session: sess_first_message")
+			}),
+		),
+	)
+
+	it.live("stops after the link without a terminal and prints the command that finishes it", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { cli } = yield* setUp(["Support"])
+				const fake = fakeChannels()
+				const result = yield* cli.run(["channels", "add", "slack"], {
+					interceptFetch: fake.intercept,
+				})
+				expect(result.exitCode, result.stderr).toBe(0)
+				const id = "inc_" + "1".padStart(24, "0")
+				const command = `channels finish ${id} --token-env SLACK_BOT_TOKEN --signing-secret-env SLACK_SIGNING_SECRET`
+				const output = JSON.parse(result.stdout) as { finish_command: string }
+				expect(output).toMatchObject({
+					type: "channel_setup",
+					created: true,
+					channel: { id, registration: { status: "pending", detail: EXPIRY } },
+					conversation: null,
+				})
+				expect(output.finish_command).toMatch(new RegExp(`${command}$`, "u"))
+				expect(result.stderr).toContain(`create the Slack app with everything set: ${CREATE_URL}`)
+				expect(result.stderr).toContain(`set those two variables and run: `)
+				expect(result.stderr).toContain(command)
+				expect(fake.calls("POST", /catalog_credentials$/u)).toEqual([])
+				expect(fake.calls("POST", /^\/v1\/inbound_channels\/inc_/u)).toEqual([])
+				expect(fake.polls).toBe(0)
+			}),
+		),
+	)
+
+	it.live("resumes a pending channel on a re-run and writes the manifest when asked", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { cli } = yield* setUp(["Support"])
+				const fake = fakeChannels({ withoutCreateUrl: true })
+				const files: Record<string, string> = {}
+				const first = yield* cli.run(
+					["channels", "add", "slack", "--manifest-out", "slack-app.json"],
+					{ interceptFetch: fake.intercept, files },
+				)
+				expect(first.exitCode, first.stderr).toBe(0)
+				const id = "inc_" + "1".padStart(24, "0")
+				expect(JSON.parse(files["slack-app.json"] ?? "{}")).toEqual({
+					settings: {
+						event_subscriptions: { request_url: `${ORIGIN}/v1/incoming/${id}` },
+					},
+				})
+				expect(first.stderr).toContain("Wrote the Slack app manifest to slack-app.json.")
+
+				const again = yield* cli.run(["channels", "add", "slack", "--no-wait"], {
+					stdinIsTerminal: true,
+					stdoutIsTerminal: true,
+					interceptFetch: fake.intercept,
+					terminalInputs: [...typed(TOKEN), ...typed(SIGNING_SECRET)],
+				})
+				expect(again.exitCode, again.stderr).toBe(0)
+				expectNoSecrets(again)
+				expect(again.stdout).toContain(`Resuming Slack channel ${id}`)
+				expect(again.stdout).toContain("Create the Slack app from this manifest:")
+				expect(again.stdout).toContain(`"request_url":"${ORIGIN}/v1/incoming/${id}"`)
+				expect(again.stdout).toContain(`Finished Slack channel ${id}`)
+				expect(fake.calls("POST", /^\/v1\/inbound_channels$/u)).toHaveLength(1)
+				expect(fake.calls("POST", new RegExp(`^/v1/inbound_channels/${id}$`, "u"))).toHaveLength(1)
+			}),
+		),
+	)
+})
+
+describe("checkfu channels finish", () => {
+	const pendingChannel = (
+		cli: Effect.Success<ReturnType<typeof setUp>>["cli"],
+		fake: ReturnType<typeof fakeChannels>,
+	) =>
+		Effect.gen(function* () {
+			const created = yield* cli.run(["channels", "add", "slack"], {
+				interceptFetch: fake.intercept,
+			})
+			expect(created.exitCode, created.stderr).toBe(0)
+			return (JSON.parse(created.stdout) as { channel: { id: string } }).channel.id
+		})
+
+	it.live("finishes a pending channel from environment variables, and only once", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { cli } = yield* setUp(["Support"])
+				const fake = fakeChannels()
+				const id = yield* pendingChannel(cli, fake)
+				const options = {
+					env: env({ SLACK_BOT_TOKEN: TOKEN, SLACK_SIGNING_SECRET: SIGNING_SECRET }),
+					interceptFetch: fake.intercept,
+				}
+				const args = [
+					"channels",
+					"finish",
+					id,
+					"--token-env",
+					"SLACK_BOT_TOKEN",
+					"--signing-secret-env",
+					"SLACK_SIGNING_SECRET",
+				]
+				const result = yield* cli.run([...args, "--application-id", "A0123"], options)
+				expect(result.exitCode, result.stderr).toBe(0)
+				expectNoSecrets(result)
+				expect(JSON.parse(result.stdout)).toMatchObject({
+					id,
+					application_id: "A0123",
+					registration: { status: "manual" },
+				})
+				expect(result.stderr).toContain(`Finished Slack channel ${id}`)
+				expect(result.stderr).toContain(`channels add slack --agent `)
+				const [finished] = fake.calls("POST", new RegExp(`^/v1/inbound_channels/${id}$`, "u"))
+				expect(JSON.parse(finished?.body ?? "{}")).toMatchObject({
+					signing_secret: SIGNING_SECRET,
+					application_id: "A0123",
+				})
+
+				const twice = yield* cli.run(args, options)
+				expect(twice.exitCode).toBe(CONFLICT_EXIT_CODE)
+				expect(twice.stderr).toContain(`Channel ${id} is not pending (registration: manual).`)
+				expect(fake.calls("POST", /catalog_credentials$/u)).toHaveLength(1)
+			}),
+		),
+	)
+
+	it.live("names both flags without a terminal and keeps the channel pending on a refusal", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const { cli } = yield* setUp(["Support"])
+				const fake = fakeChannels({
+					refuseFinish:
+						"Choose a bot credential in this workspace that answers for the installation.",
+				})
+				const id = yield* pendingChannel(cli, fake)
+				const bare = yield* cli.run(["channels", "finish", id], {
+					interceptFetch: fake.intercept,
+				})
+				expect(bare.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(bare.stderr).toContain("Pass --token-env NAME and --signing-secret-env NAME")
+
+				const refused = yield* cli.run(
+					[
+						"channels",
+						"finish",
+						id,
+						"--token-env",
+						"SLACK_BOT_TOKEN",
+						"--signing-secret-env",
+						"SLACK_SIGNING_SECRET",
+					],
+					{
+						env: env({ SLACK_BOT_TOKEN: TOKEN, SLACK_SIGNING_SECRET: SIGNING_SECRET }),
+						interceptFetch: fake.intercept,
+					},
+				)
+				expect(refused.exitCode).toBe(1)
+				expectNoSecrets(refused)
+				expect(refused.stderr).toContain("answers for the installation")
+				expect(refused.stderr).toContain("The channel still waits for its Slack app.")
+				expect(fake.calls("DELETE", /\/credentials\/[^/]+$/u)).toHaveLength(1)
 			}),
 		),
 	)
