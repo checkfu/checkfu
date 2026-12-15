@@ -83,6 +83,13 @@ describe("custom tools that call a URL", () => {
 		}),
 	)
 
+	it.effect("takes 202 as the URL accepting the call to answer later", () =>
+		Effect.gen(function* () {
+			const { answer } = yield* run(CALL, () => new Response(null, { status: 202 }))
+			expect(answer).toEqual({ text: "", is_error: false, accepted: true })
+		}),
+	)
+
 	it.effect("answers a status outside 2xx as a tool error that names the status", () =>
 		Effect.gen(function* () {
 			const { answer } = yield* run(CALL, () => new Response("order not found", { status: 404 }))
@@ -220,7 +227,7 @@ describe("the request for a custom tool's URL", () => {
 			idempotency_key: "key-1",
 			caller: { audience: "https://tools.example.com/lookup", tool_use_id: "call_1" },
 		})
-		expect("body" in request ? JSON.parse(request.body) : null).toMatchObject({
+		expect("payload" in request ? request.payload : null).toMatchObject({
 			type: "agent.custom_tool_use",
 			name: "lookup_order",
 			input: { order: 7 },

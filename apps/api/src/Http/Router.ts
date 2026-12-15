@@ -77,6 +77,7 @@ export {
 	SseMaxConnectionDuration,
 } from "./SessionsHandlers.ts"
 
+import { ToolCallbacksLive } from "./ToolCallbacksHandlers.ts"
 const HealthLive = HttpApiBuilder.group(CheckfuApi, "health", (handlers) =>
 	handlers.handle("health", () => Effect.succeed({ status: "ok" as const })),
 )
@@ -124,6 +125,7 @@ const withCachePolicy = (path: string, response: HttpServerResponse.HttpServerRe
 export const ProjectHandlersLive = Layer.mergeAll(
 	HealthLive,
 	CallerKeysHandlersLive,
+	ToolCallbacksLive,
 	AuthLive,
 	AgentsLive,
 	ModelsLive,

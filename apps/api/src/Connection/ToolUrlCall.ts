@@ -27,6 +27,7 @@ export interface ToolUrlCall {
 export interface ToolUrlAnswer {
 	readonly text: string
 	readonly is_error: boolean
+	readonly accepted?: true
 }
 
 const TOOL_URL_RESPONSE_BYTES = MAX_CUSTOM_TOOL_RESULT_LENGTH * 4
@@ -39,6 +40,9 @@ const clipped = (text: string): string =>
 const toolUrlAnswerOf = (answer: ApiAnswer): ToolUrlAnswer => {
 	if (!answer.ok) {
 		return { text: clipped(answer.message), is_error: true }
+	}
+	if (answer.status === 202) {
+		return { text: "", is_error: false, accepted: true }
 	}
 	if (answer.status < 200 || answer.status > 299) {
 		return {

@@ -82,4 +82,9 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "session_action_expiry",
 		statements: ["ALTER TABLE tool_confirmations ADD COLUMN expires_at INTEGER"],
 	},
+	{
+		version: 11,
+		name: "session_tool_callbacks",
+		statements: ["ALTER TABLE tool_confirmations ADD COLUMN callback_hash TEXT"],
+	},
 ]

@@ -177,6 +177,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				putToolConfirmation: w1("putToolConfirmation", c.putToolConfirmation),
 				getToolConfirmation: w1("getToolConfirmation", c.getToolConfirmation),
 				callToolUrl: w1("callToolUrl", c.callToolUrl),
+				answerToolCallback: w1("answerToolCallback", c.answerToolCallback),
 				resolveToolConfirmation: w1("resolveToolConfirmation", c.resolveToolConfirmation),
 				listPendingToolConfirmations: w1(
 					"listPendingToolConfirmations",
@@ -740,7 +741,14 @@ describe("Custom tools that call a URL from the session object", () => {
 		url: "https://tools.example.com/lookup",
 		vault_id: null,
 		credential_id: null,
-		body: "{}",
+		payload: {
+			type: "agent.custom_tool_use" as const,
+			id: "sevt_call_1",
+			name: "lookup_order",
+			input: {},
+			session_id: "sesn_1",
+			agent_id: "agent_1",
+		},
 		idempotency_key: "key-1",
 		caller: {
 			audience: "https://tools.example.com/lookup",
@@ -752,7 +760,9 @@ describe("Custom tools that call a URL from the session object", () => {
 	}
 
 	const scenario = async (
-		answer: () => Promise<{ readonly text: string; readonly is_error: boolean }>,
+		answer: (
+			body: string,
+		) => Promise<{ readonly text: string; readonly is_error: boolean; readonly accepted?: true }>,
 		check: (context: {
 			readonly controller: ReturnType<typeof makeSessionObjectController>
 			readonly runner: SessionRunner["Service"]
@@ -761,6 +771,7 @@ describe("Custom tools that call a URL from the session object", () => {
 			readonly segments: ReadonlyArray<number>
 			readonly advance: (ms: number) => number
 		}) => Effect.Effect<void>,
+		expiresInMs?: number,
 	) => {
 		const db = new DatabaseSync(":memory:")
 		let clockMs = 1_700_900_000_000
@@ -781,10 +792,10 @@ describe("Custom tools that call a URL from the session object", () => {
 				oauthSummary: () => Effect.die("unused"),
 				erase: () => Effect.die("unused"),
 				seal: () => Effect.die("unused"),
-				callToolUrl: () =>
+				callToolUrl: (call) =>
 					Effect.promise(() => {
 						sent += 1
-						return answer()
+						return answer(call.body)
 					}),
 			},
 			harness: {
@@ -803,6 +814,7 @@ describe("Custom tools that call a URL from the session object", () => {
 							tool_name: "lookup_order",
 							input_json: "{}",
 							kind: "custom_tool",
+							...(expiresInMs === undefined ? {} : { expires_at: clockMs + expiresInMs }),
 						})
 						yield* controller.callToolUrl({ id, tool_use_id: "call_1", call: urlCall })
 						yield* controller.callToolUrl({ id, tool_use_id: "call_1", call: urlCall })
@@ -907,6 +919,80 @@ describe("Custom tools that call a URL from the session object", () => {
 					expect(confirmation?.result_json).toContain("cut off")
 					expect(sent()).toBe(1)
 				}),
+		)
+	})
+
+	it("takes a later answer once from the holder of the call's callback token", async () => {
+		let token = ""
+		await scenario(
+			async (body) => {
+				token = String(JSON.parse(body).callback_token)
+				return { text: "", is_error: false, accepted: true }
+			},
+			({ controller, runner, sessionId, segments, advance }) =>
+				Effect.gen(function* () {
+					const paused = yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+					expect(paused.snapshot?.status).toBe("idle")
+					yield* Effect.promise(async () => {
+						for (let attempt = 0; attempt < 200 && token === ""; attempt++) {
+							await new Promise((resolve) => {
+								setTimeout(resolve, 10)
+							})
+						}
+					})
+					expect(token.startsWith("tcb_")).toBe(true)
+					yield* Effect.promise(() => controller.fireAlarm(advance(121_000)))
+					expect(segments).toEqual([1])
+					const answer = { tool_use_id: "call_1", text: "shipped", is_error: false }
+					expect(yield* controller.answerToolCallback({ ...answer, token: "tcb_wrong" })).toBe(
+						"unknown",
+					)
+					expect(yield* controller.answerToolCallback({ ...answer, token })).toBe("accepted")
+					expect(yield* controller.answerToolCallback({ ...answer, token })).toBe("answered")
+					yield* Effect.promise(async () => {
+						for (let attempt = 0; attempt < 200 && segments.length < 2; attempt++) {
+							await new Promise((resolve) => {
+								setTimeout(resolve, 10)
+							})
+						}
+					})
+					expect(segments).toEqual([1, 2])
+					const confirmation = yield* controller.getToolConfirmation(
+						toolConfirmationId(sessionId, "call_1"),
+					)
+					expect(confirmation?.result_json).toContain("shipped")
+				}),
+		)
+	})
+
+	it("refuses a later answer after the call's deadline", async () => {
+		let token = ""
+		await scenario(
+			async (body) => {
+				token = String(JSON.parse(body).callback_token)
+				return { text: "", is_error: false, accepted: true }
+			},
+			({ controller, runner, sessionId, advance }) =>
+				Effect.gen(function* () {
+					yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+					yield* Effect.promise(async () => {
+						for (let attempt = 0; attempt < 200 && token === ""; attempt++) {
+							await new Promise((resolve) => {
+								setTimeout(resolve, 10)
+							})
+						}
+					})
+					advance(61_000)
+					expect(
+						yield* controller.answerToolCallback({
+							tool_use_id: "call_1",
+							token,
+							text: "late",
+							is_error: false,
+						}),
+					).toBe("expired")
+				}),
+			60_000,
 		)
 	})
 })

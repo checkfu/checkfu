@@ -44,6 +44,7 @@ export interface SessionToolConfirmationRecord {
 	readonly created_at: number
 	readonly resolved_at: number | null
 	readonly expires_at: number | null
+	readonly callback_hash: string | null
 }
 
 /** Saved and skipped session outputs recorded for a single turn. */
@@ -166,6 +167,7 @@ const decodeToolConfirmation = (row: SqlRow): SessionToolConfirmationRecord => {
 		created_at: rowNumber(row, "created_at"),
 		resolved_at: rowNullableNumber(row, "resolved_at"),
 		expires_at: rowNullableNumber(row, "expires_at"),
+		callback_hash: rowNullableString(row, "callback_hash"),
 	}
 }
 
@@ -313,6 +315,7 @@ export const makeSessionRuntimeStore = (
 				created_at: ts,
 				resolved_at: null,
 				expires_at: expiresAt,
+				callback_hash: null,
 			}
 		}
 		const row = sqlOne(sql, "SELECT * FROM tool_confirmations WHERE id = ?", input.id)
@@ -347,6 +350,14 @@ export const makeSessionRuntimeStore = (
 			return decodeToolConfirmation(updated)
 		}
 		return getToolConfirmation(input.id)
+	}
+
+	const setToolCallbackHash = (id: string, hash: string): void => {
+		sql.exec(
+			"UPDATE tool_confirmations SET callback_hash = ? WHERE id = ? AND status = 'pending'",
+			hash,
+			id,
+		)
 	}
 
 	const listPendingToolConfirmations = (
@@ -665,6 +676,7 @@ export const makeSessionRuntimeStore = (
 		putToolConfirmation,
 		getToolConfirmation,
 		resolveToolConfirmation,
+		setToolCallbackHash,
 		listPendingToolConfirmations,
 		putSessionOutputs,
 		getSessionOutputs,

@@ -3,6 +3,18 @@ import { toolUseEventId } from "@checkfu/domain/Session"
 import { matchesBinding } from "@checkfu/sdk/CredentialTarget"
 import type { ToolUrlCall } from "../Connection/ToolUrlCall.ts"
 
+/** A call of a custom tool with a url, before the session object adds its callback token. */
+export type ToolUrlRequest = Omit<ToolUrlCall, "body"> & {
+	readonly payload: {
+		readonly type: "agent.custom_tool_use"
+		readonly id: string
+		readonly name: string
+		readonly input: unknown
+		readonly session_id: string
+		readonly agent_id: string
+	}
+}
+
 /** The custom tools of a turn that have a url, and who calls them. */
 export interface ToolUrls {
 	readonly urls: ReadonlyMap<string, string>
@@ -23,7 +35,7 @@ export const toolUrlRequest = (input: {
 	readonly url: string
 	readonly vaults: ReadonlyArray<CredentialRequest["vaults"][number]>
 	readonly idempotency_key: string
-}): ToolUrlCall | { readonly refused: string } => {
+}): ToolUrlRequest | { readonly refused: string } => {
 	const { session_id, context, call, url } = input
 	const matches = input.vaults.flatMap((vault) =>
 		(vault.scoped ?? [])
@@ -40,14 +52,14 @@ export const toolUrlRequest = (input: {
 		url,
 		vault_id: match?.vault_id ?? null,
 		credential_id: match?.credential_id ?? null,
-		body: JSON.stringify({
+		payload: {
 			type: "agent.custom_tool_use",
 			id: toolUseEventId(session_id, call.tool_use_id),
 			name: call.name,
 			input: call.input,
 			session_id,
 			agent_id: context.agent_id,
-		}),
+		},
 		idempotency_key: input.idempotency_key,
 		caller: {
 			audience: url,

@@ -392,6 +392,15 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					})
 					expect(jwks.status).toBe(200)
 					expect(jwks.headers.get("cache-control")).toBeNull()
+					const callback = (authorization?: string) =>
+						sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/sessions/sesn_none/tool_callbacks/sevt_none",
+							headers: authorization === undefined ? {} : { authorization },
+							body: { content: [{ type: "text", text: "done" }] },
+						})
+					expect((yield* callback("Basic abc")).status).toBe(401)
+					expect((yield* callback("Bearer tcb_unknown")).status).toBe(401)
 					expect(yield* Effect.promise(() => jwks.json())).toEqual({ keys: [] })
 				}).pipe(Effect.scoped, Effect.provide(authedLayer)),
 			)
@@ -485,6 +494,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		const noApiKeyOperations = [
 			"GET /health",
 			"GET /.well-known/jwks.json",
+			"POST /v1/sessions/{session_id}/tool_callbacks/{custom_tool_use_id}",
 			"GET /connect/{token}",
 			"POST /connect/{token}",
 			"GET /connect/callback/{issuer}",
@@ -911,6 +921,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						"/v1/sessions/{session_id}/runs/{run_id}/diff",
 						"/v1/sessions/{session_id}/runtime",
 						"/v1/sessions/{session_id}/token",
+						"/v1/sessions/{session_id}/tool_callbacks/{custom_tool_use_id}",
 						"/v1/sessions/{session_id}/usage",
 						"/v1/sessions/{session_id}/usage/requests",
 						"/v1/sessions/{session_id}/workspace/commits",
