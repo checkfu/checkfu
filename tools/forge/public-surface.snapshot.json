@@ -7741,7 +7741,7 @@
 						"tools"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "673d71faf55ee6d87938980d54b6c07b89b20383957f369205418039ffdd6ed6"
+					"schemaHash": "4c12d6fef3dbb9fd8828f9f82dcb36d50e2ffc47ad247cdffff6dea827dfc6d8"
 				},
 				"responses": {
 					"201": {
@@ -26962,7 +26962,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": [],
-			"schemaHash": "3359a2823ed16d5557797dfc91df60f94244c5d438433ec90d71d574df2f91c0"
+			"schemaHash": "c40ddb25fe4a0ff516dd70bcbbbdb16aca60a02bf8af42a8eb1cfac24f543ed4"
 		},
 		"automation": {
 			"fields": [

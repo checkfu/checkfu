@@ -4861,7 +4861,7 @@ export type JsonCreateAgentBodyInput = {
 	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
 	readonly subagents?: JsonAgentSubagentsInput | null | undefined
-	readonly requires_action_timeout_seconds?: number | null | undefined
+	readonly requires_action_timeout_seconds?: number | undefined
 }
 export type JsonResourceMetadataPatchInput = { readonly [key: string]: string | null }
 export type JsonUpdateAgentBodyInput = {

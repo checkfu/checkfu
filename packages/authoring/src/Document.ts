@@ -113,9 +113,7 @@ export const agentDefinitionYaml = ({
 			...(tools?.length ? { tools } : {}),
 			...(skills?.length ? { skills } : {}),
 			...(subagents ? { subagents } : {}),
-			...(typeof requires_action_timeout_seconds === "number"
-				? { requires_action_timeout_seconds }
-				: {}),
+			...(requires_action_timeout_seconds === undefined ? {} : { requires_action_timeout_seconds }),
 		},
 		{ lineWidth: 0 },
 	)

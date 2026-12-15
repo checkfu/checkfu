@@ -241,7 +241,7 @@ const agentsCreateCommand = CommandMake(
 		requiresActionTimeoutSeconds: FlagInt("requires-action-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to null (no limit).",
+				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.",
 			),
 			FlagOptional,
 		),
@@ -584,7 +584,7 @@ const agentsUpdateCommand = CommandMake(
 		requiresActionTimeoutSeconds: FlagInt("requires-action-timeout-seconds").pipe(
 			FlagWithMetavar("INT"),
 			FlagWithDescription(
-				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to null (no limit). null removes the limit.",
+				"How long a call may wait for a tool confirmation or a custom tool result, in seconds (60 to 2592000). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit. null removes the limit.",
 			),
 			FlagOptional,
 		),

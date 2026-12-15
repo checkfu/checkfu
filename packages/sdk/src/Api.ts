@@ -960,7 +960,7 @@ const RepliesOnlyInput = Schema.optionalKey(
 	}),
 )
 
-const REQUIRES_ACTION_TIMEOUT_DESCRIPTION = `How long a call may wait for a tool confirmation or a custom tool result, in seconds (${MIN_REQUIRES_ACTION_TIMEOUT_SECONDS} to ${MAX_REQUIRES_ACTION_TIMEOUT_SECONDS}). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to null (no limit).`
+const REQUIRES_ACTION_TIMEOUT_DESCRIPTION = `How long a call may wait for a tool confirmation or a custom tool result, in seconds (${MIN_REQUIRES_ACTION_TIMEOUT_SECONDS} to ${MAX_REQUIRES_ACTION_TIMEOUT_SECONDS}). When it passes, the call does not run (a custom tool returns an error), the model is told nobody answered, and the turn goes on. A later answer is refused. Defaults to no limit.`
 
 /** Request body schema for creating a new agent. */
 export const CreateAgentBody = Schema.Struct({
@@ -1005,9 +1005,7 @@ export const CreateAgentBody = Schema.Struct({
 		}),
 	),
 	requires_action_timeout_seconds: Schema.optionalKey(
-		Schema.NullOr(RequiresActionTimeoutSeconds).annotate({
-			description: REQUIRES_ACTION_TIMEOUT_DESCRIPTION,
-		}),
+		RequiresActionTimeoutSeconds.annotate({ description: REQUIRES_ACTION_TIMEOUT_DESCRIPTION }),
 	),
 })
 /** Decoded request body type for creating a new agent. */
