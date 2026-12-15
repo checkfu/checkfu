@@ -162,6 +162,32 @@ Checkfu calls MCP servers from its own network, not from your application's. A d
 
 Checkfu speaks Streamable HTTP to MCP servers, with protocol version 2025-03-26 or later. Image content from an MCP tool reaches the model when the Session's model accepts images; a text-only model gets the path of the saved image file instead. When a server cannot be reached or refuses its credential, `tool_search` lists the connection as unavailable and says why, and the Session records a [`session.error`](/reference/events#session-error) naming the server. The turn goes on without that server's tools, and a later turn tries the server again.
 
+### Tell a tool server who is calling
+
+A credential tells a server which account to act for, but not which session, agent or call the request came from. Set `send_caller_token: true` on an entry in `mcp_servers`, or on an `openapi_toolset`, and every tool call to it carries an `X-Checkfu-Caller` header:
+
+```json
+{
+	"type": "url",
+	"name": "orders",
+	"url": "https://orders.example.com/mcp",
+	"send_caller_token": true
+}
+```
+
+The header holds a JWT signed with EdDSA (Ed25519) that is valid for two minutes. Its claims are:
+
+| Claim                        | Value                                           |
+| ---------------------------- | ----------------------------------------------- |
+| `iss`                        | `checkfu`                                       |
+| `sub`, `agent_id`            | The Agent making the call                       |
+| `aud`                        | The server's `url`, or the toolset's `base_url` |
+| `workspace_id`, `session_id` | Where the call comes from                       |
+| `tool_use_id`                | The call, as in the Session's events            |
+| `iat`, `exp`, `jti`          | Issue time, expiry and a unique token ID        |
+
+Verify it with the public keys at `GET /.well-known/jwks.json` on your Checkfu API, which needs no API key. Check the signature, `aud` against your own URL, and `exp`. A new signing key starts every 30 days, and each key stays published for 7 days after it is replaced, so pick the key by the token's `kid` and refresh your copy of the key set when you see a `kid` you do not know. Signing keys are sealed with the deployment's vault encryption key, so a deployment without one cannot send caller tokens and refuses such calls with a message saying so.
+
 ## OpenAPI toolsets
 
 An `openapi_toolset` exposes operations from a JSON or YAML document using Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1. The Agent can find its catalog operations through `tool_search`.
