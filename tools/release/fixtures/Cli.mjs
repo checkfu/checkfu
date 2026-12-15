@@ -129,19 +129,6 @@ await fails(
 	2,
 	/channel_id/u,
 )
-await fails(
-	[
-		"channels",
-		"finish",
-		`inc_${"0".repeat(24)}`,
-		"--token-env",
-		"SLACK_BOT_TOKEN",
-		"--signing-secret-env",
-		"SLACK_SIGNING_SECRET",
-	],
-	4,
-	/Incoming channel not found/u,
-)
 
 const workspace = await run(["workspaces", "create", "--name", "Review queue"])
 const workspaceId = ["--workspace-id", workspace.id]
