@@ -6041,7 +6041,9 @@ const inboundChannelsCreateCommand = CommandMake(
 		),
 		credential: FlagString("credential").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Body field credential (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"The bot credential replies are sent with. Omitted only for a channel whose catalog entry offers channel.create_without_credential, with no signing secret or installation IDs: the channel is created pending, its setup carries an app manifest with receiver_url in it, and update finishes it with credential and signing_secret within 24 hours or it is deleted. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		vaultIds: FlagString("vault-ids").pipe(
@@ -6453,6 +6455,30 @@ const inboundChannelsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "credential",
+			flagName: "credential",
+			wireName: "credential",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "applicationId",
+			flagName: "application-id",
+			wireName: "application_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "teamId",
+			flagName: "team-id",
+			wireName: "team_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -6480,11 +6506,32 @@ const inboundChannelsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		credential: FlagString("credential").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Finishes a pending channel, with signing_secret: the bot credential, checked with the vendor as create checks it. Refused for a channel that is not pending. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		applicationId: FlagString("application-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Optional when finishing a pending channel. Omitted, the application of the first signed delivery whose team and bot match is bound and every later delivery must name it.",
+			),
+			FlagOptional,
+		),
+		teamId: FlagString("team-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Optional when finishing a pending channel. When given, the credential must answer for this team.",
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(inboundChannelsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. (accepts flags and/or JSON/YAML on stdin)",
+		"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
 	),
 )
 
