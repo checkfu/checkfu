@@ -27,7 +27,6 @@ import {
 	cacheableTools,
 	mcpExtension,
 	mcpRegistry,
-	mcpToolDeclaration,
 	withinCatalog,
 } from "./PiMcp.ts"
 import type { McpDispatch, McpRegistry, McpResultWorkspace, McpServerEntry } from "./PiMcp.ts"
@@ -48,7 +47,6 @@ import {
 	mcpCallScope,
 	mcpTimedOut,
 	toolCallIdempotencyKey,
-	toolDisplay,
 	unconfirmedMcp,
 	withMcpDeadline,
 } from "./PiMcpTypes.ts"
@@ -67,13 +65,6 @@ import { truncateText } from "../Protocol/TextBounds.ts"
 
 const MCP_DISCOVERY_RETRY_MS = 300_000
 const MCP_SLOW_FAILURE_MS = 5000
-
-interface ConnectorDiscovery {
-	readonly name: string
-	readonly status: "listed" | "empty" | "unavailable"
-	readonly reason?: string
-	readonly error_type?: McpServerErrorType
-}
 
 /** Schema for the persisted turn-scoped MCP server list, networking rules, and admission timestamp. */
 export const McpTurnAdmission = Schema.Struct({
@@ -880,68 +871,7 @@ export const makeSessionMcp = (options: {
 		registry = catalog.registry
 		return catalog
 	}
-	const connectionsOf = (
-		kept: ReadonlyArray<McpServerEntry>,
-	): ReadonlyArray<ConnectorDiscovery> => {
-		const available = new Set(Array.from(registry.byName.values(), ({ binding }) => binding.name))
-		return kept.map(({ binding, tools }) =>
-			tools.status === "unavailable"
-				? {
-						name: binding.name,
-						status: "unavailable",
-						reason: tools.reason,
-						...(tools.error_type === undefined ? {} : { error_type: tools.error_type }),
-					}
-				: { name: binding.name, status: available.has(binding.name) ? "listed" : "empty" },
-		)
-	}
-	const managedCatalog = () => {
-		const { discovered, scriptSources } = refresh()
-		const httpServers = new Set(
-			discovered.filter(({ kind }) => kind === "HTTP API").map(({ binding }) => binding.name),
-		)
-		const tools = Array.from(
-			registry.byName,
-			([name, { binding, tool, names, permission, permissionSource, authorization }]) => {
-				const api = apiOf(binding)
-				const operationMethod = api?.operations.find((op) => op.name === tool.name)?.method
-				const readOnlyHint =
-					api !== undefined
-						? operationMethod === "get" || operationMethod === "head"
-						: tool.annotations?.readOnlyHint === true
-				return {
-					name,
-					server: binding.name,
-					publicName: names.public,
-					permission,
-					...(authorization === undefined ? {} : { authorization }),
-					...mcpToolDeclaration(tool),
-					permissionSource,
-					...toolDisplay(tool),
-					...(readOnlyHint ? { readOnlyHint: true as const } : {}),
-					...(scriptSources.has(binding.name) ? {} : { scriptDiscoverable: false as const }),
-					...(httpServers.has(binding.name) ? { structuredOutputOptional: true as const } : {}),
-					execute: (
-						args: Schema.JsonObject,
-						signal: AbortSignal,
-						approved?: ToolAuthorization | null,
-					) =>
-						dispatch(
-							binding,
-							tool,
-							args,
-							signal,
-							approved === undefined ? {} : { authorization: approved },
-						),
-				}
-			},
-		)
-		return { tools, connections: connectionsOf(discovered) }
-	}
-
 	return {
-		managedTools: () => managedCatalog().tools,
-		managedCatalog,
 		mcpErrors: turnErrors,
 		extensions: (workspace?: McpResultWorkspace): ReadonlyArray<Extension> => {
 			const { discovered, scriptSources } = refresh()
