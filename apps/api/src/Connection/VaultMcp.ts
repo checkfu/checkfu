@@ -140,10 +140,11 @@ export const makeVaultMcp = (
 		) => Promise<McpListOutcome | McpCallOutcome>,
 		expectedAuthorization?: string,
 		idempotencyKey?: string,
+		callerToken?: string,
 	): Promise<Schema.Json> =>
 		withCall(callId, async (signal) => {
 			const exit = exitOf(credentialId, expectedAuthorization)
-			const scope = mcpCallScope(0, limit, signal, idempotencyKey)
+			const scope = mcpCallScope(0, limit, signal, idempotencyKey, callerToken)
 			let outcome: McpListOutcome | McpCallOutcome
 			try {
 				const refusal = await exit(URL.canParse(url) ? new URL(url).href : url, scope)
@@ -245,6 +246,7 @@ export const makeVaultMcp = (
 			callId: string,
 			expectedAuthorization?: string,
 			idempotencyKey?: string,
+			callerToken?: string,
 		): Promise<Schema.Json> =>
 			answered(
 				credentialId,
@@ -255,6 +257,7 @@ export const makeVaultMcp = (
 				(client, key, peer, scope) => client.call(key, peer, scope, tool, args),
 				expectedAuthorization,
 				idempotencyKey,
+				callerToken,
 			),
 		cancel: (callId: string): void => {
 			const abort = running.get(callId)

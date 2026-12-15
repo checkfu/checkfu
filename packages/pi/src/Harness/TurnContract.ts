@@ -39,6 +39,9 @@ export const unpublishedTurns = (lastContextTurn: number, turn: number): Readonl
 export const McpTurn = Schema.Struct({
 	servers: Schema.Array(McpServerBinding),
 	networking: Schema.NullOr(EnvironmentNetworking),
+	caller: Schema.optionalKey(
+		Schema.Struct({ workspace_id: Schema.String, agent_id: Schema.String }),
+	),
 })
 export type McpTurn = typeof McpTurn.Type
 

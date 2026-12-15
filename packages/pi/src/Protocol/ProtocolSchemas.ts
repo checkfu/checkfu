@@ -421,6 +421,7 @@ const OpenApiToolset = Schema.Struct({
 	name: McpServerName,
 	base_url: OpenApiBaseUrl,
 	source: Schema.optionalKey(OpenApiSource),
+	send_caller_token: Schema.optionalKey(Schema.Boolean),
 	operations: Schema.Array(OpenApiOperation).check(
 		Schema.isMinLength(1),
 		Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),

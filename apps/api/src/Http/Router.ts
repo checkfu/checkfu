@@ -1,4 +1,5 @@
 import * as ByteSize from "effect/ByteSize"
+import { CallerKeys } from "../Connection/CallerSigning.ts"
 import * as Cause from "effect/Cause"
 import * as Config from "effect/Config"
 import * as Context from "effect/Context"
@@ -80,6 +81,15 @@ const HealthLive = HttpApiBuilder.group(CheckfuApi, "health", (handlers) =>
 	handlers.handle("health", () => Effect.succeed({ status: "ok" as const })),
 )
 
+const CallerKeysHandlersLive = HttpApiBuilder.group(CheckfuApi, "caller_keys", (handlers) =>
+	handlers.handle("jwks", () =>
+		Effect.gen(function* () {
+			const keys = yield* (yield* CallerKeys).publicKeys()
+			return { keys }
+		}),
+	),
+)
+
 const AuthLive = HttpApiBuilder.group(CheckfuApi, "auth", (handlers) =>
 	handlers.handle("verify", () => Effect.succeed({ type: "authentication_verified" as const })),
 )
@@ -93,7 +103,8 @@ export const ApiTracerDisabledWhen: Layer.Layer<never> = Layer.succeed(
 	},
 )
 
-const isPublicPath = (path: string): boolean => path === "/health" || path === "/openapi.json"
+const isPublicPath = (path: string): boolean =>
+	path === "/health" || path === "/openapi.json" || path === "/.well-known/jwks.json"
 
 const withCachePolicy = (path: string, response: HttpServerResponse.HttpServerResponse) => {
 	if (isPublicPath(path)) {
@@ -112,6 +123,7 @@ const withCachePolicy = (path: string, response: HttpServerResponse.HttpServerRe
 
 export const ProjectHandlersLive = Layer.mergeAll(
 	HealthLive,
+	CallerKeysHandlersLive,
 	AuthLive,
 	AgentsLive,
 	ModelsLive,

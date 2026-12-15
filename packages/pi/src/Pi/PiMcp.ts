@@ -275,7 +275,11 @@ export type McpDispatch = (
 	tool: McpToolDescriptor,
 	args: Schema.JsonObject,
 	signal: AbortSignal | undefined,
-	call: { readonly callId?: string; readonly authorization?: ToolAuthorization | null },
+	call: {
+		readonly callId?: string
+		readonly taskId?: number
+		readonly authorization?: ToolAuthorization | null
+	},
 ) => Promise<McpCallOutcome>
 
 /** Workspace callbacks allowing MCP tool execution to save spilled files and check model image support. */
@@ -328,6 +332,7 @@ export const mcpExtension = (
 						: undefined
 				const outcome = await dispatch(binding, tool, isJsonObject(args) ? args : {}, signal, {
 					callId: api.callId,
+					taskId: api.taskId,
 					...(approved === undefined ? {} : { authorization: approved }),
 				})
 				if (!outcome.ok) {

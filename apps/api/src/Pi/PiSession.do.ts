@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import type { durableSessionMcp } from "@checkfu/pi/mcp"
+import type { CallerClaims, durableSessionMcp } from "@checkfu/pi/mcp"
 import type { HarnessSession } from "@checkfu/pi"
 import type { PiDurableBackend, SqliteTurnFence } from "@checkfu/pi/pi"
 import { makePiHarnessBackend as makeBackend, makePiSession } from "@checkfu/pi/pi"
@@ -18,6 +18,7 @@ import { Connection } from "../Connection/Connection.do.ts"
 import { allowLoopbackMcp, makeMcpNetwork } from "../Connection/McpDestination.ts"
 import { makeProviderCredentialClient } from "../Connection/ProviderCredentialClient.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
+import { CALLER_SIGNING_KEYS } from "../Connection/CallerSigning.ts"
 import { placedStub, placement } from "../Placement.ts"
 import {
 	instrumentPiDurableObjectState,
@@ -128,6 +129,7 @@ const guardedSessionMcp =
 		authorize: McpOptions[2],
 		allowLoopback: boolean,
 		followUps: SessionAutomationMcp,
+		signCaller: (claims: CallerClaims) => Promise<string | null>,
 	): ReturnType<typeof durableSessionMcp> =>
 	async (session, admittedTurn, agentTools) => {
 		const { makeSessionMcp, vaultsOver } = await import("@checkfu/pi/mcp")
@@ -140,6 +142,7 @@ const guardedSessionMcp =
 			vaults: vaultsOver(vault, session, authorize),
 			admittedTurn,
 			agentTools,
+			signCaller,
 			fetch: sessionMcpNetwork(
 				makeMcpNetwork(fetch, allowLoopback),
 				session,
@@ -387,6 +390,7 @@ export const PiSessionLive = PiSession.make(
 						allowLoopback,
 						(session, turn, body, signal) =>
 							run(api.sessionAutomationMcp(session, turn, body), { signal }),
+						(claims) => run(connection(CALLER_SIGNING_KEYS).signCallerToken(claims)),
 					),
 				})
 				return session

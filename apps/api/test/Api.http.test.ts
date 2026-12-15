@@ -386,6 +386,13 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					const health = yield* sendRequest(apiFetch, { method: "GET", path: "/health" })
 					expect(health.status).toBe(200)
 					expect(health.headers.get("checkfu-release-revision")).toBe(release)
+					const jwks = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: "/.well-known/jwks.json",
+					})
+					expect(jwks.status).toBe(200)
+					expect(jwks.headers.get("cache-control")).toBeNull()
+					expect(yield* Effect.promise(() => jwks.json())).toEqual({ keys: [] })
 				}).pipe(Effect.scoped, Effect.provide(authedLayer)),
 			)
 
@@ -477,6 +484,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 	it("rejects missing and wrong credentials on every operation that uses the API key", async () => {
 		const noApiKeyOperations = [
 			"GET /health",
+			"GET /.well-known/jwks.json",
 			"GET /connect/{token}",
 			"POST /connect/{token}",
 			"GET /connect/callback/{issuer}",
@@ -782,6 +790,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						>
 					}>()
 					expect(Object.keys(spec.paths).toSorted()).toEqual([
+						"/.well-known/jwks.json",
 						"/connect/callback/{issuer}",
 						"/connect/{token}",
 						"/health",

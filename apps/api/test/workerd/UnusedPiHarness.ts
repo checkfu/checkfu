@@ -72,6 +72,7 @@ export const unusedPiHarnessRoutes = {
 	watchPreviews: () => Stream.die(unexpectedCall()),
 	rewrapVaultSecrets: unavailable,
 	rewrapWorkspaceTokens: unavailable,
+	callerPublicKeys: unavailable,
 }
 export default SessionHostWorker.make(
 	{ main: import.meta.url, compatibility: { date: COMPATIBILITY_DATE }, workersDev: false },

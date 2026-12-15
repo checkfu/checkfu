@@ -132,6 +132,161 @@
 				"x-forge-skip": true
 			}
 		},
+		"/.well-known/jwks.json": {
+			"get": {
+				"tags": ["caller_keys"],
+				"operationId": "caller_keys.jwks",
+				"parameters": [],
+				"security": [],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"keys": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"kty": {
+														"type": "string",
+														"enum": ["OKP"]
+													},
+													"crv": {
+														"type": "string",
+														"enum": ["Ed25519"]
+													},
+													"x": {
+														"type": "string"
+													},
+													"kid": {
+														"type": "string"
+													},
+													"alg": {
+														"type": "string",
+														"enum": ["EdDSA"]
+													},
+													"use": {
+														"type": "string",
+														"enum": ["sig"]
+													}
+												},
+												"required": ["kty", "crv", "x", "kid", "alg", "use"],
+												"additionalProperties": false
+											}
+										}
+									},
+									"required": ["keys"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "Public keys that verify the X-Checkfu-Caller token sent with tool calls that ask for one.",
+				"summary": "Caller token keys",
+				"x-forge-skip": true
+			}
+		},
 		"/v1/auth/verify": {
 			"get": {
 				"tags": ["auth"],
@@ -14824,6 +14979,10 @@
 														"type": "string",
 														"minLength": 1,
 														"maxLength": 2048
+													},
+													"send_caller_token": {
+														"type": "boolean",
+														"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 													}
 												},
 												"required": ["type", "name", "url"],
@@ -15332,6 +15491,10 @@
 																"required": ["base_url", "credentials"],
 																"additionalProperties": false,
 																"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															},
 															"operations": {
 																"type": "array",
@@ -16387,6 +16550,10 @@
 													"type": "string",
 													"maxLength": 2048,
 													"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+												},
+												"send_caller_token": {
+													"type": "boolean",
+													"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 												}
 											},
 											"required": ["type", "name", "url"],
@@ -16998,6 +17165,10 @@
 															"required": ["base_url", "credentials"],
 															"additionalProperties": false,
 															"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+														},
+														"send_caller_token": {
+															"type": "boolean",
+															"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 														},
 														"default_config": {
 															"type": "object",
@@ -17792,6 +17963,10 @@
 																	"type": "string",
 																	"minLength": 1,
 																	"maxLength": 2048
+																},
+																"send_caller_token": {
+																	"type": "boolean",
+																	"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																}
 															},
 															"required": ["type", "name", "url"],
@@ -18312,6 +18487,10 @@
 																			"required": ["base_url", "credentials"],
 																			"additionalProperties": false,
 																			"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																		},
+																		"send_caller_token": {
+																			"type": "boolean",
+																			"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																		},
 																		"operations": {
 																			"type": "array",
@@ -19343,6 +19522,10 @@
 														"type": "string",
 														"minLength": 1,
 														"maxLength": 2048
+													},
+													"send_caller_token": {
+														"type": "boolean",
+														"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 													}
 												},
 												"required": ["type", "name", "url"],
@@ -19851,6 +20034,10 @@
 																"required": ["base_url", "credentials"],
 																"additionalProperties": false,
 																"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															},
 															"operations": {
 																"type": "array",
@@ -20839,6 +21026,10 @@
 														"type": "string",
 														"minLength": 1,
 														"maxLength": 2048
+													},
+													"send_caller_token": {
+														"type": "boolean",
+														"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 													}
 												},
 												"required": ["type", "name", "url"],
@@ -21347,6 +21538,10 @@
 																"required": ["base_url", "credentials"],
 																"additionalProperties": false,
 																"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															},
 															"operations": {
 																"type": "array",
@@ -22422,6 +22617,10 @@
 													"type": "string",
 													"maxLength": 2048,
 													"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+												},
+												"send_caller_token": {
+													"type": "boolean",
+													"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 												}
 											},
 											"required": ["type", "name", "url"],
@@ -23033,6 +23232,10 @@
 															"required": ["base_url", "credentials"],
 															"additionalProperties": false,
 															"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+														},
+														"send_caller_token": {
+															"type": "boolean",
+															"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 														},
 														"default_config": {
 															"type": "object",
@@ -23804,6 +24007,10 @@
 																	"type": "string",
 																	"minLength": 1,
 																	"maxLength": 2048
+																},
+																"send_caller_token": {
+																	"type": "boolean",
+																	"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																}
 															},
 															"required": ["type", "name", "url"],
@@ -24324,6 +24531,10 @@
 																			"required": ["base_url", "credentials"],
 																			"additionalProperties": false,
 																			"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																		},
+																		"send_caller_token": {
+																			"type": "boolean",
+																			"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																		},
 																		"operations": {
 																			"type": "array",
@@ -25357,6 +25568,10 @@
 														"type": "string",
 														"minLength": 1,
 														"maxLength": 2048
+													},
+													"send_caller_token": {
+														"type": "boolean",
+														"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 													}
 												},
 												"required": ["type", "name", "url"],
@@ -25865,6 +26080,10 @@
 																"required": ["base_url", "credentials"],
 																"additionalProperties": false,
 																"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															},
 															"operations": {
 																"type": "array",
@@ -57866,6 +58085,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -58382,6 +58605,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -59025,6 +59252,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -59541,6 +59772,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -60838,6 +61073,10 @@
 																			"type": "string",
 																			"maxLength": 2048,
 																			"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+																		},
+																		"send_caller_token": {
+																			"type": "boolean",
+																			"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																		}
 																	},
 																	"required": ["type", "name", "url"],
@@ -61473,6 +61712,10 @@
 																					"required": ["base_url", "credentials"],
 																					"additionalProperties": false,
 																					"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																				},
+																				"send_caller_token": {
+																					"type": "boolean",
+																					"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																				},
 																				"default_config": {
 																					"type": "object",
@@ -62798,6 +63041,10 @@
 																			"type": "string",
 																			"minLength": 1,
 																			"maxLength": 2048
+																		},
+																		"send_caller_token": {
+																			"type": "boolean",
+																			"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																		}
 																	},
 																	"required": ["type", "name", "url"],
@@ -63318,6 +63565,10 @@
 																					"required": ["base_url", "credentials"],
 																					"additionalProperties": false,
 																					"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																				},
+																				"send_caller_token": {
+																					"type": "boolean",
+																					"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																				},
 																				"operations": {
 																					"type": "array",
@@ -63964,6 +64215,10 @@
 																			"type": "string",
 																			"minLength": 1,
 																			"maxLength": 2048
+																		},
+																		"send_caller_token": {
+																			"type": "boolean",
+																			"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																		}
 																	},
 																	"required": ["type", "name", "url"],
@@ -64484,6 +64739,10 @@
 																					"required": ["base_url", "credentials"],
 																					"additionalProperties": false,
 																					"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																				},
+																				"send_caller_token": {
+																					"type": "boolean",
+																					"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																				},
 																				"operations": {
 																					"type": "array",
@@ -65776,6 +66035,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -66292,6 +66555,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -66935,6 +67202,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -67451,6 +67722,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -68697,6 +68972,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -69213,6 +69492,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -69856,6 +70139,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -70372,6 +70659,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -71646,6 +71937,10 @@
 															"type": "string",
 															"maxLength": 2048,
 															"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+														},
+														"send_caller_token": {
+															"type": "boolean",
+															"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 														}
 													},
 													"required": ["type", "name", "url"],
@@ -72280,6 +72575,10 @@
 																	"required": ["base_url", "credentials"],
 																	"additionalProperties": false,
 																	"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																},
+																"send_caller_token": {
+																	"type": "boolean",
+																	"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																},
 																"default_config": {
 																	"type": "object",
@@ -73427,6 +73726,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -73943,6 +74246,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -74586,6 +74893,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -75102,6 +75413,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -81940,6 +82255,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -82456,6 +82775,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -83099,6 +83422,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -83615,6 +83942,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -84991,6 +85322,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -85507,6 +85842,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -86150,6 +86489,10 @@
 																"type": "string",
 																"minLength": 1,
 																"maxLength": 2048
+															},
+															"send_caller_token": {
+																"type": "boolean",
+																"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 															}
 														},
 														"required": ["type", "name", "url"],
@@ -86666,6 +87009,10 @@
 																		"required": ["base_url", "credentials"],
 																		"additionalProperties": false,
 																		"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+																	},
+																	"send_caller_token": {
+																		"type": "boolean",
+																		"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 																	},
 																	"operations": {
 																		"type": "array",
@@ -168241,6 +168588,9 @@
 	"tags": [
 		{
 			"name": "health"
+		},
+		{
+			"name": "caller_keys"
 		},
 		{
 			"name": "auth",

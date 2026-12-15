@@ -10,7 +10,13 @@ export {
 	mcpCallScope,
 	unconfirmedMcp,
 } from "../Pi/PiMcpTypes.ts"
-export type { McpCallScope, McpExit, McpRefusal, McpToolDescriptor } from "../Pi/PiMcpTypes.ts"
+export type {
+	CallerClaims,
+	McpCallScope,
+	McpExit,
+	McpRefusal,
+	McpToolDescriptor,
+} from "../Pi/PiMcpTypes.ts"
 export {
 	MCP_AUTHENTICATION_FAILED,
 	MCP_CONNECTION_FAILED,

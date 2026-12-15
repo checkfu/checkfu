@@ -33,6 +33,8 @@ import {
 import type { McpDispatch, McpRegistry, McpResultWorkspace, McpServerEntry } from "./PiMcp.ts"
 import type { McpCaller, McpPeer } from "./PiMcpCaller.ts"
 import {
+	CALLER_TOKEN_HEADER,
+	CALLER_TOKEN_UNAVAILABLE,
 	IDEMPOTENCY_KEY_HEADER,
 	MAX_MCP_RESPONSE_BYTES,
 	MCP_CALL_TIMEOUT_MS,
@@ -50,7 +52,8 @@ import {
 	unconfirmedMcp,
 	withMcpDeadline,
 } from "./PiMcpTypes.ts"
-import type { McpFailure, McpToolDescriptor } from "./PiMcpTypes.ts"
+import type { CallerClaims, McpFailure, McpToolDescriptor } from "./PiMcpTypes.ts"
+import { toolUseId } from "../Protocol/ToolEventBounds.ts"
 import { MCP_TURN_KEY } from "./Admission.ts"
 import {
 	MAX_MCP_ERROR_MESSAGE_LENGTH,
@@ -151,6 +154,7 @@ export interface SessionVaults {
 		signal: AbortSignal | undefined,
 		expectedAuthorization?: string,
 		idempotencyKey?: string,
+		callerToken?: string,
 	) => Promise<McpCallOutcome>
 	readonly api: (
 		vaultId: string,
@@ -184,6 +188,7 @@ export interface VaultMcpRemote {
 		callId: string,
 		expectedAuthorization?: string,
 		idempotencyKey?: string,
+		callerToken?: string,
 	) => Promise<Schema.Json>
 	readonly mcpCancel: (callId: string) => Promise<void>
 	readonly apiCall: (
@@ -323,7 +328,17 @@ export const vaultsOver = (
 					),
 				{ type: "list" },
 			),
-		call: (vaultId, credentialId, url, tool, args, signal, expectedAuthorization, idempotencyKey) =>
+		call: (
+			vaultId,
+			credentialId,
+			url,
+			tool,
+			args,
+			signal,
+			expectedAuthorization,
+			idempotencyKey,
+			callerToken,
+		) =>
 			asked(
 				vaultId,
 				credentialId,
@@ -339,6 +354,7 @@ export const vaultsOver = (
 						callId,
 						expectedAuthorization,
 						idempotencyKey,
+						callerToken,
 					),
 				{ type: "call" },
 			),
@@ -371,6 +387,7 @@ export const makeSessionMcp = (options: {
 	readonly fetch?: typeof fetch
 	readonly now?: () => number
 	readonly listTimeoutMs?: number
+	readonly signCaller?: (claims: CallerClaims) => Promise<string | null>
 }) => {
 	const { kv, now = Date.now } = options
 	const pending = new Map<
@@ -714,6 +731,7 @@ export const makeSessionMcp = (options: {
 		signal: AbortSignal | undefined,
 		generation: string | undefined,
 		idempotencyKey: string | undefined,
+		callerToken: string | undefined,
 	): Promise<McpCallOutcome> => {
 		const operation = toolset.operations.find((declared) => declared.name === tool.name)
 		if (operation === undefined) {
@@ -727,14 +745,21 @@ export const makeSessionMcp = (options: {
 		if (Result.isFailure(built)) {
 			return { ok: false, kind: "connection", message: built.failure.message }
 		}
-		const headers = built.success.headers.map(([name, value]) => [name, value] as const)
+		const builtHeaders = built.success.headers.map(([name, value]) => [name, value] as const)
+		const keyed =
+			idempotencyKey === undefined ||
+			builtHeaders.some(([name]) => name.toLowerCase() === IDEMPOTENCY_KEY_HEADER)
+				? builtHeaders
+				: [...builtHeaders, [IDEMPOTENCY_KEY_HEADER, idempotencyKey] as const]
 		const request: ApiRequest = {
 			...built.success,
 			headers:
-				idempotencyKey === undefined ||
-				headers.some(([name]) => name.toLowerCase() === IDEMPOTENCY_KEY_HEADER)
-					? headers
-					: [...headers, [IDEMPOTENCY_KEY_HEADER, idempotencyKey] as const],
+				callerToken === undefined
+					? keyed
+					: [
+							...keyed.filter(([name]) => name.toLowerCase() !== CALLER_TOKEN_HEADER),
+							[CALLER_TOKEN_HEADER, callerToken] as const,
+						],
 		}
 		const { vault_id, credential_id, connect } = binding
 		// The person's account is the only way in: nothing is sent to the API without it.
@@ -780,6 +805,27 @@ export const makeSessionMcp = (options: {
 				}
 	}
 
+	const signedCaller = async (
+		binding: McpServerBinding,
+		turn: number,
+		taskId: number | undefined,
+	): Promise<string | null | undefined> => {
+		if (binding.caller_token !== true) {
+			return undefined
+		}
+		const caller = current().caller
+		if (caller === undefined || options.signCaller === undefined || taskId === undefined) {
+			return null
+		}
+		return options.signCaller({
+			audience: binding.url,
+			workspace_id: caller.workspace_id,
+			agent_id: caller.agent_id,
+			session_id: options.session,
+			tool_use_id: toolUseId(turn, taskId),
+		})
+	}
+
 	const dispatch: McpDispatch = async (binding, tool, args, signal, call) => {
 		const { authorization } = call
 		const idempotencyKey =
@@ -801,12 +847,16 @@ export const makeSessionMcp = (options: {
 			return { ok: false, kind: "authentication", message: APPROVAL_AUTHORIZATION_CHANGED }
 		}
 		const generation = authorization?.generation
+		const callerToken = await signedCaller(binding, turn, call.taskId)
+		if (callerToken === null) {
+			return { ok: false, kind: "connection", message: CALLER_TOKEN_UNAVAILABLE }
+		}
 		const toolset = apiOf(binding)
 		if (toolset !== undefined) {
-			return callApi(toolset, binding, tool, args, signal, generation, idempotencyKey)
+			return callApi(toolset, binding, tool, args, signal, generation, idempotencyKey, callerToken)
 		}
 		if (binding.credential_id === null) {
-			const scope = mcpCallScope(turn, MAX_MCP_RESPONSE_BYTES, signal, idempotencyKey)
+			const scope = mcpCallScope(turn, MAX_MCP_RESPONSE_BYTES, signal, idempotencyKey, callerToken)
 			return (await loaded()).call(binding.name, peerOf(binding), scope, tool, args)
 		}
 		const { vault_id, credential_id, url } = binding
@@ -821,6 +871,7 @@ export const makeSessionMcp = (options: {
 					signal,
 					generation,
 					idempotencyKey,
+					callerToken,
 				)
 	}
 

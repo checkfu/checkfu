@@ -81,6 +81,7 @@ export const bindMcpServers = (
 			credential_id: pair?.credential_id ?? null,
 			vault_id: pair?.vault_id ?? null,
 			catalog: catalog(server),
+			...(server.send_caller_token === true ? { caller_token: true as const } : {}),
 		}
 	})
 
@@ -118,6 +119,7 @@ export const openApiServers = (tools: ReadonlyArray<AgentTool>): ReadonlyArray<M
 		type: "url",
 		name: toolset.name,
 		url: toolset.base_url,
+		...(toolset.send_caller_token === true ? { send_caller_token: true } : {}),
 	}))
 }
 

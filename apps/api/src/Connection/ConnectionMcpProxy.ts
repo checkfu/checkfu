@@ -16,7 +16,6 @@ import {
 } from "./McpProxy.ts"
 import type {
 	McpOAuthToken,
-	McpProxyPorts,
 	McpProxyUpstream,
 	McpToolApprovalRequest,
 	McpToolPolicy,
@@ -209,7 +208,6 @@ export interface ConnectionMcpProxyDeps {
 	readonly allowLoopback?: boolean
 	readonly now?: () => number
 	readonly expiryLeewayMs?: number
-	readonly signCallerJwt?: McpProxyPorts["signCallerJwt"]
 	readonly maxResponseBodyBytes?: number
 	readonly maxCachedProxies?: number
 	readonly approvalTtlMs?: number
@@ -784,7 +782,6 @@ export const makeConnectionMcpProxy = (deps: ConnectionMcpProxyDeps) => {
 				now,
 				expiryLeewayMs: leewayMs,
 				fetchUpstream: deps.fetchUpstream,
-				...(deps.signCallerJwt === undefined ? {} : { signCallerJwt: deps.signCallerJwt }),
 				authorizeToolCalls: (calls) => authorizeToolCalls(sessionId, calls),
 				getToken: async (serverName): Promise<McpOAuthToken | null> => {
 					const record = recordsByServer.get(serverName)

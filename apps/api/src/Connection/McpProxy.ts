@@ -156,12 +156,6 @@ export interface McpProxyPorts {
 	readonly authorizeToolCalls?: (
 		calls: ReadonlyArray<McpToolApprovalRequest>,
 	) => Promise<McpToolApprovalRequest | null>
-	readonly signCallerJwt?: (claims: {
-		readonly tenantId: string
-		readonly sessionId: string
-		readonly serverName: string
-		readonly iat: number
-	}) => Promise<string>
 	readonly fetchUpstream?: typeof globalThis.fetch
 	readonly now?: () => number
 	readonly expiryLeewayMs?: number
@@ -549,15 +543,6 @@ export const makeMcpProxy = (
 					headers.set("authorization", `Bearer ${token.accessToken}`)
 				}
 				headers.set("accept-encoding", "identity")
-			}
-			if (ports.signCallerJwt !== undefined) {
-				const jwt = await ports.signCallerJwt({
-					tenantId: config.tenantId,
-					sessionId: config.sessionId,
-					serverName,
-					iat: Math.floor(now() / 1000),
-				})
-				headers.set("x-checkfu-caller", jwt)
 			}
 			return fetchImpl(targetUrl, {
 				method: request.method,

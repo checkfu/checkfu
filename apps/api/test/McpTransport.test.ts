@@ -256,6 +256,47 @@ describe("A vault speaking MCP", () => {
 		).toBe(true)
 	})
 
+	it("sends a caller token with a tool call only", async () => {
+		const server = await scripted()
+		const sent: Array<{ readonly caller: string | null; readonly body: string }> = []
+		const recording = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(input, init)
+			sent.push({
+				caller: request.headers.get("x-checkfu-caller"),
+				body: await request.clone().text(),
+			})
+			return fetch(request)
+		}) as typeof fetch
+		const vault = makeVaultMcp(
+			custodyOf({ cred_1: { target: server.url, token: TOKEN } }),
+			recording,
+			undefined,
+			true,
+		)
+		const answer = await within(
+			vault.call(
+				"cred_1",
+				"s",
+				server.url,
+				echo,
+				{ text: "hi" },
+				callId(),
+				undefined,
+				"key-1",
+				"signed",
+			),
+		)
+		expect(asCall(answer).ok).toBe(true)
+		expect(
+			sent.flatMap(({ caller, body }) => (body.includes('"tools/call"') ? [caller] : [])),
+		).toEqual(["signed"])
+		expect(
+			sent
+				.filter(({ body }) => !body.includes('"tools/call"'))
+				.every(({ caller }) => caller === null),
+		).toBe(true)
+	})
+
 	it("removes every spelling of the token from a result, its structured content, its keys and an error", async () => {
 		for (const stream of [undefined, "held"] as const) {
 			const server = await scripted(stream === undefined ? {} : { stream })

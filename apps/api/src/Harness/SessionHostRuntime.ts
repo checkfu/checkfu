@@ -1,4 +1,5 @@
 import { sandboxSession } from "../Workspace/EnvironmentLayers.ts"
+import { CALLER_SIGNING_KEYS } from "../Connection/CallerSigning.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -298,6 +299,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),
 			unregisterMcpProxyUpstreams: (vaultId, sessionId) =>
 				Effect.orDie(connection(vaultId).unregisterMcpProxyUpstreams(sessionId)),
+			callerPublicKeys: () => Effect.orDie(connection(CALLER_SIGNING_KEYS).callerPublicKeys()),
 			rewrapVaultSecrets: (vaultId, direction) =>
 				Effect.orDie(connection(vaultId).rewrapSecrets(direction)),
 			rewrapWorkspaceTokens: (sessionId, direction) =>

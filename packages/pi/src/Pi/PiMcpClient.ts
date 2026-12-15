@@ -13,6 +13,7 @@ import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import {
+	CALLER_TOKEN_HEADER,
 	IDEMPOTENCY_KEY_HEADER,
 	IDEMPOTENCY_KEY_META,
 	MAX_MCP_RESPONSE_BYTES,
@@ -143,6 +144,9 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 				}
 				if (idempotencyKey !== undefined) {
 					headers.set(IDEMPOTENCY_KEY_HEADER, idempotencyKey)
+				}
+				if (toolCall && call.callerToken !== undefined) {
+					headers.set(CALLER_TOKEN_HEADER, call.callerToken)
 				}
 				for (const secret of pass.secrets) {
 					call.sent.add(secret)
