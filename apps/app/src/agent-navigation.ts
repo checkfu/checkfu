@@ -21,3 +21,14 @@ export const agentSessionsPath = (
 		include_archived,
 		from,
 	})
+
+export const agentChannelsPath = (
+	id: string,
+	search: { readonly channel?: string; readonly type?: string; readonly from?: string } = {},
+) =>
+	hrefWith(`/agents/${encodeURIComponent(id)}`, {
+		view: "channels",
+		channel: search.channel,
+		channel_type: search.type,
+		from: search.from,
+	})

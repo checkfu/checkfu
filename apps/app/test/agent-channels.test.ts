@@ -1,0 +1,590 @@
+// @vitest-environment happy-dom
+import type { JsonAgent } from "@checkfu/sdk/client"
+import { waitFor, within } from "@testing-library/dom"
+import { BrowserHost } from "effect/ui/html"
+import { Effect } from "effect"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { DASHBOARD_SCOPE_HEADER } from "../session-scope.ts"
+import { channelForm, orderChannels, refusalField } from "../src/channel-setup.ts"
+import type { ChannelEntry } from "../src/channel-setup.ts"
+import { AddChannel } from "../src/pages/AddChannel.ts"
+import { AgentChannels } from "../src/pages/AgentChannels.ts"
+import { ChannelDetail } from "../src/pages/ChannelDetail.ts"
+import { button, click, mountRoute, mountView, stubApi, submit, type } from "./native-dom.ts"
+import type { Request } from "./native-dom.ts"
+
+afterEach(() => {
+	vi.useRealTimers()
+	vi.unstubAllGlobals()
+})
+
+const wait = { timeout: 5000 }
+const at = "2026-12-14T00:00:00.000Z"
+const agent = "agt_channel"
+const channelId = "inc_" + "a".repeat(24)
+const receiver = `https://api.test/v1/incoming/${channelId}`
+
+const telegram = {
+	id: "telegram",
+	name: "Telegram",
+	api: { settings: [], credentials: [] },
+	channel: {
+		inputs: [],
+		credential: "bot_token",
+		registration: "automatic",
+		manifest: false,
+		actions: true,
+		typing: true,
+		steps: ["Call setWebhook with url set to {events_url}"],
+	},
+} as const
+const slack = {
+	id: "slack",
+	name: "Slack",
+	api: {
+		settings: [],
+		credentials: [
+			{ id: "token", label: "Bot or user token", checkable: true },
+			{ id: "bot_token", label: "Slack bot token", checkable: true },
+		],
+	},
+	channel: {
+		inputs: ["application_id", "signing_secret"],
+		credential: "bot_token",
+		registration: "manual",
+		manifest: true,
+		actions: true,
+		typing: true,
+		steps: ["On Basic Information, copy the Signing Secret.", "Request URL: {events_url}"],
+	},
+} as const
+const whatsapp = {
+	id: "whatsapp",
+	name: "WhatsApp",
+	api: {
+		settings: [{ id: "phone_number_id", label: "Phone number ID", placeholder: "106540352242922" }],
+		credentials: [{ id: "access_token", label: "System user access token", checkable: true }],
+	},
+	channel: {
+		inputs: ["identity_id", "signing_secret", "verification_token"],
+		credential: "access_token",
+		registration: "manual",
+		manifest: false,
+		actions: true,
+		typing: true,
+		steps: [],
+	},
+} as const
+const viber = { id: "viber", name: "Viber", api: { settings: [], credentials: [] } }
+const twilio = { id: "twilio", name: "Twilio", api: { settings: [], credentials: [] } }
+const entryOf = (id: string) =>
+	[telegram, slack, whatsapp, viber, twilio].find((entry) => entry.id === id)
+
+const environment = (id: string, name: string) => ({
+	id,
+	type: "environment",
+	name,
+	version: 1,
+	description: null,
+	metadata: {},
+	runner_key: null,
+	config: { type: "cloud", networking: { type: "unrestricted" } },
+	created_at: at,
+	updated_at: at,
+	archived_at: null,
+})
+const vault = (id: string, display_name: string) => ({
+	id,
+	type: "vault",
+	display_name,
+	metadata: {},
+	created_at: at,
+	updated_at: at,
+	archived_at: null,
+})
+const created = (type: string) => ({
+	id: channelId,
+	type,
+	agent_id: agent,
+	environment_id: "env_newest",
+	bot_user_id: "bot",
+	path: `/v1/incoming/${channelId}`,
+	receiver_url: receiver,
+})
+
+const pathOf = (request: Request) => request.path.split("?")[0] ?? request.path
+const posts = (sent: ReadonlyArray<Request>, path: string) =>
+	sent.filter((request) => request.method === "POST" && pathOf(request) === path)
+
+const mountAdd = (props: Parameters<typeof AddChannel>[1]["props"]) =>
+	mountView("/agents/agt_channel?view=channels&channel=new", (container) =>
+		BrowserHost.mountEffect(AddChannel, Effect.succeed(props), container),
+	)
+
+describe("channel form", () => {
+	it("asks for exactly the inputs a channel's catalog entry says create still needs", () => {
+		const fields = (entry: ChannelEntry) => {
+			const form = channelForm(entry)
+			return form._tag === "Form"
+				? [form.tokenLabel, ...form.fields.map(({ label }) => label)]
+				: form
+		}
+		expect(fields(telegram)).toEqual(["Telegram bot token"])
+		expect(fields(slack)).toEqual(["Slack bot token", "Slack app ID", "Slack signing secret"])
+		expect(fields(whatsapp)).toEqual([
+			"System user access token",
+			"WhatsApp account ID",
+			"WhatsApp signing secret",
+			"Verification token",
+			"Phone number ID",
+		])
+		expect(channelForm(viber)).toMatchObject({ _tag: "Missing" })
+		expect(
+			channelForm({
+				...slack,
+				channel: { ...slack.channel, inputs: ["space", "settings"] },
+			}),
+		).toMatchObject({ _tag: "Missing", reason: expect.stringContaining("settings") })
+	})
+
+	it("puts channels that need nothing at the vendor first", () => {
+		expect(orderChannels([slack, viber, whatsapp, telegram]).map(({ id }) => id)).toEqual([
+			"telegram",
+			"slack",
+			"whatsapp",
+			"viber",
+		])
+	})
+
+	it("ties a refusal to the field it names", () => {
+		const fields = ["token", "environment", "application_id", "signing_secret"]
+		expect(refusalField("The signing secret does not match.", fields)).toBe("signing_secret")
+		expect(refusalField("Active agent or environment not found.", fields)).toBe("environment")
+		expect(refusalField("Slack refused the request.", fields)).toBeNull()
+	})
+})
+
+describe("adding a channel", () => {
+	it("stores a Telegram token in a new channel vault and opens the created channel", async () => {
+		const token = "123456:telegram-fixture-token"
+		const sent = stubApi((request) => {
+			const path = pathOf(request)
+			if (path.startsWith("/v1/catalog_entries/")) {
+				return { body: entryOf(path.slice("/v1/catalog_entries/".length)) }
+			}
+			if (path === "/v1/environments") {
+				return {
+					body: {
+						data: [environment("env_newest", "Newest"), environment("env_older", "Older")],
+						next_page: null,
+					},
+				}
+			}
+			if (path === "/v1/vaults" && request.method === "POST") {
+				return { status: 201, body: vault("vlt_new", "Channel credentials") }
+			}
+			if (path === "/v1/vaults/vlt_new/catalog_credentials") {
+				return { status: 201, body: { id: "vcr_token" } }
+			}
+			if (path === "/v1/inbound_channels") {
+				return { status: 201, body: created("telegram") }
+			}
+			return { body: { data: [], next_page: null } }
+		})
+		const view = await mountAdd({
+			agent,
+			source: "telegram",
+			back: "/agents/agt_channel?view=channels",
+			backLabel: "Channels",
+		})
+		await view.findByRole("heading", { name: "Add Telegram channel" }, wait)
+		const environments = await view.findByRole<HTMLSelectElement>(
+			"combobox",
+			{ name: "Environment" },
+			wait,
+		)
+		await waitFor(() => expect(environments.value).toBe("env_newest"), wait)
+		expect(
+			view.getByRole<HTMLSelectElement>("combobox", { name: "Vault for the token" }).value,
+		).toBe("")
+		expect(view.queryByLabelText(/app ID|signing secret/u)).toBeNull()
+		await type(view.getByLabelText<HTMLInputElement>("Telegram bot token"), token)
+		await submit(view.container.querySelector("form"))
+		await waitFor(
+			() => expect(view.location().url).toBe(`/agents/${agent}?view=channels&channel=${channelId}`),
+			wait,
+		)
+		expect(posts(sent, "/v1/vaults").map(({ body }) => body)).toEqual([
+			{ display_name: "Channel credentials" },
+		])
+		expect(posts(sent, "/v1/vaults/vlt_new/catalog_credentials").map(({ body }) => body)).toEqual([
+			{ service: "telegram", credential: "bot_token", token },
+		])
+		expect(posts(sent, "/v1/inbound_channels").map(({ body }) => body)).toEqual([
+			{
+				type: "telegram",
+				agent_id: agent,
+				environment_id: "env_newest",
+				credential: { vault_id: "vlt_new", credential_id: "vcr_token" },
+			},
+		])
+		expect(view.container.innerHTML).not.toContain(token)
+	})
+
+	it("deletes the stored token and shows the refusal next to its field when create is refused", async () => {
+		const token = "xoxb-slack-fixture-token"
+		const secret = "slack-fixture-signing-secret"
+		const sent = stubApi((request) => {
+			const path = pathOf(request)
+			if (path.startsWith("/v1/catalog_entries/")) {
+				return { body: entryOf(path.slice("/v1/catalog_entries/".length)) }
+			}
+			if (path === "/v1/environments") {
+				return { body: { data: [environment("env_newest", "Newest")], next_page: null } }
+			}
+			if (path === "/v1/vaults") {
+				return {
+					body: {
+						data: [vault("vlt_other", "Team keys"), vault("vlt_channel", "Channel credentials")],
+						next_page: null,
+					},
+				}
+			}
+			if (path === "/v1/vaults/vlt_channel/catalog_credentials") {
+				return { status: 201, body: { id: "vcr_slack" } }
+			}
+			if (path === "/v1/inbound_channels") {
+				return {
+					status: 400,
+					body: {
+						error: {
+							type: "invalid_request_error",
+							message: `The signing secret ${secret} does not match the Slack app.`,
+						},
+					},
+				}
+			}
+			return { status: 204, body: null }
+		})
+		const view = await mountAdd({
+			agent,
+			source: "slack",
+			back: "/agents/agt_channel?view=channels",
+			backLabel: "Channels",
+		})
+		await view.findByRole("heading", { name: "Add Slack channel" }, wait)
+		const vaults = view.getByRole<HTMLSelectElement>("combobox", { name: "Vault for the token" })
+		await waitFor(() => expect(vaults.value).toBe("vlt_channel"), wait)
+		await type(view.getByLabelText<HTMLInputElement>("Slack bot token"), token)
+		await type(view.getByLabelText<HTMLInputElement>("Slack app ID"), " A0123 ")
+		await type(view.getByLabelText<HTMLInputElement>("Slack signing secret"), secret)
+		await submit(view.container.querySelector("form"))
+		const refusal = await view.findByText(/does not match the Slack app/u, undefined, wait)
+		expect(refusal.id).toBe("channel-signing_secret-error")
+		expect(refusal.textContent).not.toContain(secret)
+		expect(posts(sent, "/v1/vaults")).toEqual([])
+		expect(posts(sent, "/v1/inbound_channels").map(({ body }) => body)).toEqual([
+			{
+				type: "slack",
+				agent_id: agent,
+				environment_id: "env_newest",
+				credential: { vault_id: "vlt_channel", credential_id: "vcr_slack" },
+				application_id: "A0123",
+				signing_secret: secret,
+			},
+		])
+		expect(
+			sent.filter(({ method }) => method === "DELETE").map((request) => pathOf(request)),
+		).toEqual(["/v1/vaults/vlt_channel/credentials/vcr_slack"])
+		expect(view.container.innerHTML).not.toContain(token)
+		expect(view.container.innerHTML).not.toContain(secret)
+		expect(view.location().url).toBe("/agents/agt_channel?view=channels&channel=new")
+		expect(button(view.container, "Connect").disabled).toBe(false)
+	})
+
+	it("lists channels that need nothing at the vendor first and says which cannot be added", async () => {
+		stubApi((request) => {
+			const path = pathOf(request)
+			if (path === "/v1/catalog_entries") {
+				return {
+					body: {
+						data: [slack, twilio, viber, telegram].map(({ id, name }) => ({ id, name })),
+						next_page: null,
+					},
+				}
+			}
+			return { body: entryOf(path.slice("/v1/catalog_entries/".length)) }
+		})
+		const view = await mountAdd({
+			agent,
+			back: "/agents/agt_channel?view=channels",
+			backLabel: "Channels",
+		})
+		await view.findByRole("heading", { name: "Ready in one step" }, wait)
+		const groups = [...view.container.querySelectorAll("section[aria-label]")].map((section) => [
+			section.getAttribute("aria-label"),
+			[...section.querySelectorAll("li")].map((item) => item.textContent),
+		])
+		expect(groups).toEqual([
+			["Ready in one step", ["TelegramAdd"]],
+			["A few steps at the vendor", ["SlackAdd", "TwilioAdd"]],
+			["Not available yet", ["Viber"]],
+		])
+		expect(view.getByRole("link", { name: "Add Telegram channel" }).getAttribute("href")).toBe(
+			`/agents/${agent}?view=channels&channel=new&channel_type=telegram`,
+		)
+		expect(view.getByRole("link", { name: "Add Twilio channel" }).getAttribute("href")).toBe(
+			"/integrations?view=catalog&category=channel&channel=twilio",
+		)
+	})
+})
+
+describe("a created channel", () => {
+	const slackChannel = {
+		...created("slack"),
+		registration: { status: "manual" },
+		setup: {
+			steps: ["Enter this address as the Request URL: " + receiver, "Open App Home."],
+			values: { receiver_url: receiver },
+			manifest: {
+				format: "json",
+				body: '{"display_information":{"name":"Inbox"}}',
+				create_url: "https://api.slack.com/apps?new_app=1",
+			},
+		},
+	}
+
+	const stubChannel = (conversations: () => ReadonlyArray<object>) =>
+		stubApi((request) => {
+			const path = pathOf(request)
+			if (path === `/v1/inbound_channels/${channelId}`) {
+				return { body: slackChannel }
+			}
+			if (path === `/v1/inbound_channels/${channelId}/conversations`) {
+				return { body: { data: conversations(), next_page: null } }
+			}
+			return { body: slack }
+		})
+
+	const mountDetail = () =>
+		mountView(`/agents/${agent}?view=channels&channel=${channelId}`, (container) =>
+			BrowserHost.mountEffect(
+				ChannelDetail,
+				Effect.succeed({ agent, id: channelId, back: `/agents/${agent}?view=channels` }),
+				container,
+			),
+		)
+
+	it("shows what is left at the vendor with the receiver URL and the app manifest", async () => {
+		stubChannel(() => [])
+		const view = await mountDetail()
+		await view.findByRole("heading", { name: "Slack channel" }, wait)
+		expect(view.getByText("Finish setup at Slack")).toBeDefined()
+		expect([...view.container.querySelectorAll("ol li")].map((item) => item.textContent)).toEqual(
+			slackChannel.setup.steps,
+		)
+		const open = view.getByRole("link", { name: "Open in Slack" })
+		expect(open.getAttribute("href")).toBe(slackChannel.setup.manifest.create_url)
+		expect(open.getAttribute("target")).toBe("_blank")
+		expect(view.getByRole("button", { name: "Copy app manifest" })).toBeDefined()
+		expect(view.getByRole("button", { name: "Copy receiver URL" })).toBeDefined()
+		expect(view.container.querySelector("pre")?.textContent).toBe(slackChannel.setup.manifest.body)
+	})
+
+	it("waits for the first message, then links its session", async () => {
+		let conversations: ReadonlyArray<object> = []
+		const sent = stubChannel(() => conversations)
+		const view = await mountDetail()
+		await view.findByText("Waiting for the first message…", undefined, wait)
+		conversations = [
+			{
+				type: "channel_conversation",
+				id: "chc_" + "1".repeat(48),
+				channel_id: channelId,
+				kind: "direct",
+				session_id: "ses_first",
+				last_activity_at: at,
+			},
+		]
+		await click(button(view.container, "Check now"))
+		await view.findByText("Connected — first message received", undefined, wait)
+		expect(view.getByRole("link", { name: "Open session" }).getAttribute("href")).toBe(
+			"/sessions/ses_first",
+		)
+		const reads = sent.filter((request) => pathOf(request).endsWith("/conversations")).length
+		await new Promise((resolve) => {
+			setTimeout(resolve, 3500)
+		})
+		expect(sent.filter((request) => pathOf(request).endsWith("/conversations")).length).toBe(reads)
+	})
+
+	it("stops waiting after a few minutes and checks again on demand", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "Date"] })
+		const sent = stubChannel(() => [])
+		const view = await mountDetail()
+		await vi.waitFor(() => view.getByText("Waiting for the first message…"), wait)
+		await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 10)
+		await vi.waitFor(() => view.getByText("Stopped waiting for a first message."), wait)
+		const reads = sent.filter((request) => pathOf(request).endsWith("/conversations")).length
+		expect(reads).toBeGreaterThan(10)
+		await vi.advanceTimersByTimeAsync(30_000)
+		expect(sent.filter((request) => pathOf(request).endsWith("/conversations")).length).toBe(reads)
+		await click(button(view.container, "Check again"))
+		await vi.waitFor(() => view.getByText("Waiting for the first message…"), wait)
+	})
+})
+
+it("lists the agent's own channels with their status and last message", async () => {
+	const other = "inc_" + "b".repeat(24)
+	stubApi((request) => {
+		const path = pathOf(request)
+		if (path === "/v1/inbound_channels") {
+			return {
+				body: {
+					data: [
+						{ ...created("slack"), registration: { status: "manual" } },
+						{ ...created("telegram"), id: other, agent_id: "agt_other" },
+					],
+					next_page: null,
+				},
+			}
+		}
+		if (path === `/v1/inbound_channels/${channelId}/conversations`) {
+			return { body: { data: [], next_page: null } }
+		}
+		return { body: entryOf(path.slice("/v1/catalog_entries/".length)) }
+	})
+	const view = await mountView(`/agents/${agent}?view=channels`, (container) =>
+		BrowserHost.mountEffect(AgentChannels, Effect.succeed({ agent }), container),
+	)
+	const link = await view.findByRole("link", { name: "Slack" }, wait)
+	expect(link.getAttribute("href")).toBe(`/agents/${agent}?view=channels&channel=${channelId}`)
+	expect(view.getByText("Finish setup at the vendor")).toBeDefined()
+	expect(view.getByText("No messages yet")).toBeDefined()
+	expect(view.queryByText("Telegram")).toBeNull()
+	expect(view.getByRole("link", { name: "Add channel" }).getAttribute("href")).toBe(
+		`/agents/${agent}?view=channels&channel=new`,
+	)
+})
+
+it("adds a Telegram channel from the agent's page and waits for its first message", async () => {
+	const token = "123456:telegram-route-token"
+	const saved: JsonAgent = {
+		type: "agent",
+		metadata: {},
+		harness: "pi",
+		id: agent,
+		version: 1,
+		name: "Inbox",
+		model: { id: "claude-sonnet-5-5" },
+		system: null,
+		description: null,
+		mcp_servers: [],
+		skills: [],
+		subagents: null,
+		tools: [],
+		created_at: at,
+		updated_at: at,
+		archived_at: null,
+	}
+	let channels: ReadonlyArray<object> = []
+	vi.stubGlobal(
+		"EventSource",
+		class {
+			addEventListener(): void {}
+			close(): void {}
+		},
+	)
+	const sent = stubApi((request) => {
+		const path = pathOf(request)
+		switch (path) {
+			case "/auth/session":
+				return {
+					status: 204,
+					body: null,
+					headers: { [DASHBOARD_SCOPE_HEADER]: "fixture-dashboard-scope" },
+				}
+			case `/v1/agents/${agent}`:
+				return { body: saved }
+			case "/v1/catalog_entries":
+				return {
+					body: { data: [slack, telegram].map(({ id, name }) => ({ id, name })), next_page: null },
+				}
+			case "/v1/environments":
+				return { body: { data: [environment("env_newest", "Newest")], next_page: null } }
+			case "/v1/vaults":
+				return request.method === "POST"
+					? { status: 201, body: vault("vlt_new", "Channel credentials") }
+					: { body: { data: [], next_page: null } }
+			case "/v1/vaults/vlt_new/catalog_credentials":
+				return { status: 201, body: { id: "vcr_token" } }
+			case "/v1/inbound_channels":
+				if (request.method === "POST") {
+					channels = [{ ...created("telegram"), registration: { status: "registered" } }]
+					return { status: 201, body: channels[0] }
+				}
+				return { body: { data: channels, next_page: null } }
+			case `/v1/inbound_channels/${channelId}`:
+				return { body: channels[0] }
+			default:
+				if (path.startsWith("/v1/catalog_entries/")) {
+					return { body: entryOf(path.slice("/v1/catalog_entries/".length)) }
+				}
+				return { body: { data: [], next_page: null } }
+		}
+	})
+	const view = await mountRoute(`/agents/${agent}`)
+	const nav = await view.findByRole("navigation", { name: "Agent sections" }, wait)
+	await click(within(nav).getByRole("link", { name: "Channels" }))
+	await view.findByText("This agent is not on any channel yet.", undefined, wait)
+	await click(view.getByRole("link", { name: "Add channel" }))
+	await click(await view.findByRole("link", { name: "Add Telegram channel" }, wait))
+	await view.findByRole("heading", { name: "Add Telegram channel" }, wait)
+	await waitFor(
+		() =>
+			expect(view.getByRole<HTMLSelectElement>("combobox", { name: "Environment" }).value).toBe(
+				"env_newest",
+			),
+		wait,
+	)
+	await type(view.getByLabelText<HTMLInputElement>("Telegram bot token"), token)
+	await submit(view.container.querySelector("main form"))
+	await view.findByRole("heading", { name: "Telegram channel" }, wait)
+	expect(view.location().url).toBe(`/agents/${agent}?view=channels&channel=${channelId}`)
+	expect(view.getByText("Registered with Telegram")).toBeDefined()
+	expect(
+		view.getByText("Nothing is left to do at Telegram. Message the bot to try it."),
+	).toBeDefined()
+	await view.findByText("Waiting for the first message…", undefined, wait)
+	expect(posts(sent, "/v1/inbound_channels")).toHaveLength(1)
+	expect(document.body.innerHTML).not.toContain(token)
+})
+
+it("opens the channel flow with an agent picker from the Integration catalog", async () => {
+	stubApi((request) => {
+		const path = pathOf(request)
+		if (path === "/auth/session") {
+			return {
+				status: 204,
+				body: null,
+				headers: { [DASHBOARD_SCOPE_HEADER]: "fixture-dashboard-scope" },
+			}
+		}
+		if (path.startsWith("/v1/catalog_entries/")) {
+			return { body: entryOf(path.slice("/v1/catalog_entries/".length)) }
+		}
+		return { body: { data: [], next_page: null } }
+	})
+	const view = await mountRoute("/integrations?view=catalog&category=channel")
+	const setup = await view.findByRole("link", { name: "Set up Slack channel" }, wait)
+	expect(setup.getAttribute("href")).toBe(
+		"/integrations?view=catalog&category=channel&channel=slack",
+	)
+	expect(view.getByRole("link", { name: "Set up Telegram channel" })).toBeDefined()
+	await click(setup)
+	await view.findByRole("heading", { name: "Add Slack channel" }, wait)
+	expect(view.getByRole("combobox", { name: "Agent" })).toBeDefined()
+	expect(view.getByRole("link", { name: "Integration catalog" })).toBeDefined()
+	await view.navigate("/integrations?view=catalog&category=channel&channel=twilio")
+	await view.findByRole("heading", { name: "Twilio channel" }, wait)
+})
