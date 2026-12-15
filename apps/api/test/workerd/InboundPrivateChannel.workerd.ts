@@ -1,4 +1,5 @@
 import { serve } from "@emulators/core"
+import { setupSteps } from "@checkfu/integrations/webhooks"
 import { once } from "node:events"
 import { setTimeout as delay } from "node:timers/promises"
 import { expect, it } from "vitest"
@@ -382,7 +383,10 @@ it(
 				identity_id: String(bot),
 				receiver_url: `https://inbound-registration.example.com${binding.path}`,
 				registration: { status: "registered" },
-				setup: { steps: [], values: {} },
+				setup: {
+					steps: setupSteps("telegram", { url: binding.receiver_url, registered: true }),
+					values: {},
+				},
 			})
 			expect(hooks).toHaveLength(1)
 			const [hook] = hooks

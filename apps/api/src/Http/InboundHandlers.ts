@@ -365,13 +365,15 @@ const presentChannel = (channel: InboundChannel, origin: string | undefined): In
 	const registration =
 		channel.registration ??
 		(channel.resource_state === undefined ? { status: "manual" as const } : undefined)
+	// What is left at the vendor, and whether the receiver URL is among the values to paste.
 	const steps = (status: NonNullable<InboundChannel["registration"]>["status"], url: string) => {
 		switch (status) {
 			case "manual":
-				return setupSteps(channel.type, { url })
+				return { steps: setupSteps(channel.type, { url }), paste: true }
 			case "pending":
-				return pendingSteps(channel, url)
+				return { steps: pendingSteps(channel, url), paste: true }
 			case "registered":
+				return { steps: setupSteps(channel.type, { url, registered: true }), paste: false }
 			case "failed":
 				return null
 		}
@@ -387,7 +389,10 @@ const presentChannel = (channel: InboundChannel, origin: string | undefined): In
 		setup:
 			remaining === null || receiverUrl === undefined
 				? { steps: [], values: {} }
-				: { steps: remaining, values: { receiver_url: receiverUrl } },
+				: {
+						steps: remaining.steps,
+						values: remaining.paste ? { receiver_url: receiverUrl } : {},
+					},
 	}
 }
 

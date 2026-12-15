@@ -1,4 +1,5 @@
 import { serve } from "@emulators/core"
+import { setupSteps } from "@checkfu/integrations/webhooks"
 import { generateKeyPairSync, sign } from "node:crypto"
 import type { KeyObject } from "node:crypto"
 import { once } from "node:events"
@@ -188,7 +189,10 @@ it(
 			expect(read).toMatchObject({
 				space: appId,
 				registration: { status: "registered" },
-				setup: { steps: [], values: {} },
+				setup: {
+					steps: setupSteps("discord", { url: read.receiver_url, registered: true }),
+					values: {},
+				},
 			})
 			expect(endpoints).toEqual([
 				{ url: binding.receiver_url, answered: { type: 1 } },
