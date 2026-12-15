@@ -173,6 +173,7 @@ export interface McpCallScope {
 	readonly sent: Set<string>
 	readonly dispatch: { attempted: boolean }
 	readonly idempotencyKey?: string | undefined
+	readonly callerToken?: string | undefined
 }
 
 /** Initializes a fresh `McpCallScope` for a turn with the given byte budget and optional abort signal. */
@@ -181,6 +182,7 @@ export const mcpCallScope = (
 	limit: number,
 	signal?: AbortSignal,
 	idempotencyKey?: string,
+	callerToken?: string,
 ): McpCallScope => ({
 	turn,
 	signal,
@@ -188,7 +190,24 @@ export const mcpCallScope = (
 	sent: new Set(),
 	dispatch: { attempted: false },
 	...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+	...(callerToken === undefined ? {} : { callerToken }),
 })
+
+/** What a caller token names: the server it is for and who makes the call. */
+export interface CallerClaims {
+	readonly audience: string
+	readonly workspace_id: string
+	readonly agent_id: string
+	readonly session_id: string
+	readonly tool_use_id: string
+}
+
+/** HTTP header carrying the signed token that names who makes a tool call. */
+export const CALLER_TOKEN_HEADER = "x-checkfu-caller"
+
+/** What the model is told when a tool that asks for a caller token gets a call that cannot be signed. */
+export const CALLER_TOKEN_UNAVAILABLE =
+	"This tool asks for a signed caller token, and none could be signed: the deployment has no vault encryption key."
 
 /** HTTP header carrying a tool call's idempotency key. */
 export const IDEMPOTENCY_KEY_HEADER = "idempotency-key"

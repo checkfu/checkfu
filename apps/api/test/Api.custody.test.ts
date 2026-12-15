@@ -77,14 +77,21 @@ describe("Custody rewrap", () => {
 						cursor = decoded.next_cursor
 					} while (cursor !== null)
 
-					expect(pages.map((page) => page.next_cursor)).toEqual(["vault:", "session:", null])
+					expect(pages.map((page) => page.next_cursor)).toEqual([
+						"signing_keys:",
+						"vault:",
+						"session:",
+						null,
+					])
 					expect(pages.map(({ updated, skipped }) => ({ updated, skipped }))).toEqual([
+						{ updated: 1, skipped: 0 },
 						{ updated: 1, skipped: 0 },
 						{ updated: 2, skipped: 0 },
 						{ updated: 0, skipped: 1 },
 					])
 					expect(base.custodyRewraps).toEqual([
 						{ holder: "vault", id: "model-provider-credentials", direction: "rotate" },
+						{ holder: "vault", id: "caller-signing-keys", direction: "rotate" },
 						...vaults.toSorted().map((id) => ({ holder: "vault", id, direction: "rotate" })),
 						{ holder: "session", id: session.id, direction: "rotate" },
 					])

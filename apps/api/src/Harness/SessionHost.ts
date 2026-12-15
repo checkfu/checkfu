@@ -1,4 +1,5 @@
 import type { ApiRequest } from "@checkfu/pi/openapi"
+import type { CallerPublicKey } from "../Connection/CallerSigning.ts"
 import type { McpEventRpcRequest, McpEventRpcResult } from "../Connection/McpEventRpc.ts"
 import type { FixedRequestHeaders } from "../Connection/FixedRequestHeaders.ts"
 import type * as Schema from "effect/Schema"
@@ -71,6 +72,7 @@ export type SessionHostShape = {
 		) => Effect.Effect<VaultCatalogPollAnswer>
 		readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
 		readonly publicMcpList: (url: string) => Effect.Effect<McpListOutcome>
+		readonly callerPublicKeys: () => Effect.Effect<ReadonlyArray<CallerPublicKey>>
 		readonly rewrapVaultSecrets: (
 			vaultId: string,
 			direction: CustodyRewrapDirection,

@@ -116,6 +116,10 @@
 						"type": "string",
 						"maxLength": 2048,
 						"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+					},
+					"send_caller_token": {
+						"type": "boolean",
+						"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 					}
 				},
 				"required": ["type", "name", "url"],
@@ -719,6 +723,10 @@
 								"required": ["base_url", "credentials"],
 								"additionalProperties": false,
 								"description": "The sign-in the document's security schemes describe, read when the agent version was created. Each supported entry carries the static_secret credential to create for it."
+							},
+							"send_caller_token": {
+								"type": "boolean",
+								"description": "Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false."
 							},
 							"default_config": {
 								"type": "object",

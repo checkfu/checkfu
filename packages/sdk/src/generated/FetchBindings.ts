@@ -4384,7 +4384,12 @@ export type JsonAgentModelWithCredential = {
 	readonly effort?: JsonAgentEffort | null
 	readonly provider_credential_id?: string | null
 }
-export type JsonMcpServer = { readonly type: "url"; readonly name: string; readonly url: string }
+export type JsonMcpServer = {
+	readonly type: "url"
+	readonly name: string
+	readonly url: string
+	readonly send_caller_token?: boolean
+}
 export type JsonConnectorPermissionPolicy = "always_allow" | "always_ask" | "allow_read_only"
 export type JsonMcpToolset = {
 	readonly type: "mcp_toolset"
@@ -4484,6 +4489,7 @@ export type JsonOpenApiToolset = {
 		readonly base_url: string
 		readonly credentials: ReadonlyArray<JsonOpenApiSignInCredential>
 	}
+	readonly send_caller_token?: boolean
 	readonly operations: ReadonlyArray<JsonOpenApiOperation>
 	readonly default_config?: {
 		readonly enabled?: boolean
@@ -4710,6 +4716,7 @@ export type JsonAgentToolInputInput =
 						readonly credentials: ReadonlyArray<JsonOpenApiSignInCredentialInput>
 				  }
 				| undefined
+			readonly send_caller_token?: boolean | undefined
 			readonly default_config?:
 				| {
 						readonly enabled?: boolean | undefined
@@ -4856,7 +4863,12 @@ export type JsonCreateAgentBodyInput = {
 	readonly description?: string | null | undefined
 	readonly metadata?: { readonly [key: string]: string } | undefined
 	readonly mcp_servers?:
-		| ReadonlyArray<{ readonly type: "url"; readonly name: string; readonly url: string }>
+		| ReadonlyArray<{
+				readonly type: "url"
+				readonly name: string
+				readonly url: string
+				readonly send_caller_token?: boolean | undefined
+		  }>
 		| undefined
 	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
@@ -4881,7 +4893,12 @@ export type JsonUpdateAgentBodyInput = {
 	readonly description?: string | null | undefined
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 	readonly mcp_servers?:
-		| ReadonlyArray<{ readonly type: "url"; readonly name: string; readonly url: string }>
+		| ReadonlyArray<{
+				readonly type: "url"
+				readonly name: string
+				readonly url: string
+				readonly send_caller_token?: boolean | undefined
+		  }>
 		| undefined
 	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
 	readonly skills?: ReadonlyArray<JsonSkillMountParamsInput> | undefined
@@ -6880,6 +6897,7 @@ export type JsonCreateSessionBodyInput = {
 										readonly type: "url"
 										readonly name: string
 										readonly url: string
+										readonly send_caller_token?: boolean | undefined
 								  }>
 								| undefined
 							readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | undefined
@@ -6922,7 +6940,12 @@ export type JsonUpdateSessionBodyInput = {
 	readonly title?: string | null | undefined
 	readonly metadata?: JsonResourceMetadataPatchInput | null | undefined
 	readonly mcp_servers?:
-		| ReadonlyArray<{ readonly type: "url"; readonly name: string; readonly url: string }>
+		| ReadonlyArray<{
+				readonly type: "url"
+				readonly name: string
+				readonly url: string
+				readonly send_caller_token?: boolean | undefined
+		  }>
 		| null
 		| undefined
 	readonly tools?: ReadonlyArray<JsonAgentToolInputInput> | null | undefined

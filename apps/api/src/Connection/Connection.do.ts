@@ -12,13 +12,14 @@ import {
 import type { StoredProviderDefinition } from "./ProviderCredentialRegistry.ts"
 import { makeProviderCredentials } from "./ProviderCredentials.ts"
 import { OAUTH_CLIENT_REGISTRY } from "./OAuthClientRegistry.ts"
+import { CALLER_SIGNING_KEYS, makeCallerSigning } from "./CallerSigning.ts"
 import type { ConnectSignIn, OAuthClientChange, OAuthClientInput } from "./OAuthClientRegistry.ts"
 import { makeConnectSignIns, makeOAuthClients } from "./OAuthClients.ts"
 import type { ProviderCredentialChange } from "./ProviderCredentials.ts"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schema from "effect/Schema"
-import type { McpToolDescriptor } from "@checkfu/pi/mcp"
+import type { CallerClaims, McpToolDescriptor } from "@checkfu/pi/mcp"
 import type { ApiRequest } from "@checkfu/pi/openapi"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import type { CredentialAccess } from "../Api.ts"
@@ -378,13 +379,21 @@ const makeConnection = connectionInit.pipe(
 			}
 			return store
 		}
+		let callerSigningMade: ReturnType<typeof makeCallerSigning> | undefined
+		const callerSigning = () => {
+			if (state.raw.id.name !== CALLER_SIGNING_KEYS) {
+				throw new Error("Caller signing keys require their own connection object.")
+			}
+			return (callerSigningMade ??= makeCallerSigning(sql, Date.now, encryption()))
+		}
 		let signInsMade: ReturnType<typeof makeConnectSignIns> | undefined
 		const signIns = () => {
 			const name = state.raw.id.name
 			if (
 				name === undefined ||
 				name === OAUTH_CLIENT_REGISTRY ||
-				name === PROVIDER_CREDENTIAL_REGISTRY
+				name === PROVIDER_CREDENTIAL_REGISTRY ||
+				name === CALLER_SIGNING_KEYS
 			) {
 				throw new Error("Connect sign-ins belong to a vault's connection object.")
 			}
@@ -397,6 +406,9 @@ const makeConnection = connectionInit.pipe(
 				}
 			})
 		return Effect.succeed({
+			signCallerToken: (claims: CallerClaims): Effect.Effect<string | null> =>
+				Effect.promise(() => callerSigning().sign(claims)),
+			callerPublicKeys: () => Effect.sync(() => callerSigning().publicKeys()),
 			listProviderCredentials: (cursor: string | null, limit: number, workspaceId?: WorkspaceId) =>
 				Effect.sync(() => providers().list(cursor, limit, workspaceId)),
 			getProviderCredential: (id: ProviderCredentialId, workspaceId?: WorkspaceId) =>
@@ -532,6 +544,9 @@ const makeConnection = connectionInit.pipe(
 						}
 						return result
 					}
+					if (state.raw.id.name === CALLER_SIGNING_KEYS) {
+						return callerSigning().rewrap(direction)
+					}
 					if (state.raw.id.name === OAUTH_CLIENT_REGISTRY) {
 						const result = openOAuthClients().rewrap(direction)
 						if (direction !== "open") {
@@ -620,6 +635,7 @@ const makeConnection = connectionInit.pipe(
 				callId: string,
 				expectedAuthorization?: string,
 				idempotencyKey?: string,
+				callerToken?: string,
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() =>
 					mcp().call(
@@ -631,6 +647,7 @@ const makeConnection = connectionInit.pipe(
 						callId,
 						expectedAuthorization,
 						idempotencyKey,
+						callerToken,
 					),
 				),
 			mcpEventRpc: (

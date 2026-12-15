@@ -247,6 +247,12 @@ export const McpServer = Schema.Struct({
 	type: Schema.Literal("url"),
 	name: McpServerName,
 	url: McpServerUrl,
+	send_caller_token: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with this server's URL as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false.",
+		}),
+	),
 })
 export type McpServer = typeof McpServer.Type
 
@@ -561,6 +567,13 @@ export const OpenApiToolset = Schema.Struct({
 	base_url: OpenApiBaseUrl,
 	source: Schema.optionalKey(OpenApiSource),
 	sign_in: Schema.optionalKey(OpenApiSignIn),
+	send_caller_token: Schema.optionalKey(
+		Schema.Boolean.annotate({
+			description:
+				"Send each tool call with an X-Checkfu-Caller header: a signed token, valid for two minutes, naming the workspace, agent, session and tool call, with the API's base_url as its audience. Verify it with the keys at /.well-known/jwks.json. Defaults to false.",
+		}),
+	),
+
 	operations: Schema.Array(OpenApiOperation).check(
 		Schema.isMinLength(1),
 		Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),

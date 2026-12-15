@@ -1,3 +1,4 @@
+import { CallerKeys } from "./Connection/CallerSigning.ts"
 import {
 	CloudflareDecisionGatewayLive,
 	ConnectionExecutorLive,
@@ -129,6 +130,13 @@ const FileStoreLive = FileStoreR2.pipe(
 const ProviderCredentialRegistryLive = Layer.effect(
 	ProviderCredentialRegistry,
 	Cloudflare.Workers.bindWorker(SessionHostWorker),
+)
+
+const CallerKeysLive = Layer.effect(
+	CallerKeys,
+	Effect.map(Cloudflare.Workers.bindWorker(SessionHostWorker), (host) => ({
+		publicKeys: () => host.callerPublicKeys(),
+	})),
 )
 
 const OAuthClientRegistryLive = Layer.effect(
@@ -495,6 +503,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	OpenApiImporterLive,
 	ProviderCredentialRegistryLive,
 	OAuthClientRegistryLive,
+	CallerKeysLive,
 	CloudflareDecisionGatewayLive,
 	AutomationToolCatalogLive,
 	WorkflowCodeLive,

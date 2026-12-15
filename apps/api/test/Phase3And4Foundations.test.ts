@@ -59,7 +59,6 @@ describe("Phase 3 & 4 foundations (Native MCP Proxy, Versioned Memory, Zero-Copy
 					return currentToken
 				},
 				isToolApproved: async (_server, _tool, callKey) => callKey === approvedMergeKey,
-				signCallerJwt: async ({ sessionId }) => `signed:${sessionId}`,
 				fetchUpstream: async (_input, init) => {
 					const headers = new Headers(init?.headers)
 					seenUpstreamAuth.push(headers.get("authorization"))
@@ -96,7 +95,7 @@ describe("Phase 3 & 4 foundations (Native MCP Proxy, Versioned Memory, Zero-Copy
 		expect(responses.every((r) => r.status === 200)).toBe(true)
 		expect(refreshCalls).toBe(1)
 		expect(seenUpstreamAuth.every((h) => h === "Bearer fresh-tok-v2")).toBe(true)
-		expect(seenCallerHeaders.every((h) => h === "signed:sess_1")).toBe(true)
+		expect(seenCallerHeaders.every((h) => h === null)).toBe(true)
 
 		// Policy enforcement: `never` -> 403, unapproved `always_ask` -> 409, approved -> 200.
 		const denied = await proxy.forward(

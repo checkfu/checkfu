@@ -61,12 +61,6 @@ const createLiveConnectionFixture = (options?: {
 	readonly approvalTtlMs?: number
 	readonly upstreamTtlMs?: number
 	readonly pruneBatchSize?: number
-	readonly signCallerJwt?: (claims: {
-		readonly tenantId: string
-		readonly sessionId: string
-		readonly serverName: string
-		readonly iat: number
-	}) => Promise<string>
 }) => {
 	const db = makeCustodyDatabase()
 	databases.push(db)
@@ -131,7 +125,6 @@ const createLiveConnectionFixture = (options?: {
 			...(options?.approvalTtlMs === undefined ? {} : { approvalTtlMs: options.approvalTtlMs }),
 			...(options?.upstreamTtlMs === undefined ? {} : { upstreamTtlMs: options.upstreamTtlMs }),
 			...(options?.pruneBatchSize === undefined ? {} : { pruneBatchSize: options.pruneBatchSize }),
-			...(options?.signCallerJwt === undefined ? {} : { signCallerJwt: options.signCallerJwt }),
 		})
 
 	const proxy = makeProxy()
@@ -189,8 +182,6 @@ describe("Live ConnectionDO MCP Proxy (PR 3.1)", () => {
 
 		const f = createLiveConnectionFixture({
 			now: () => 2000,
-			signCallerJwt: async ({ tenantId, sessionId, serverName }) =>
-				`jwt:${tenantId}:${sessionId}:${serverName}`,
 			upstreamFetch: async (input, init) => {
 				const request = new Request(input, init)
 				seenUpstream.push({
@@ -382,7 +373,7 @@ describe("Live ConnectionDO MCP Proxy (PR 3.1)", () => {
 				method: "POST",
 				authorization: `Bearer ${rawOAuthToken}`,
 				apiKey: null,
-				callerJwt: "jwt:t_acme:ses_multi:github",
+				callerJwt: null,
 				credentialHeader: null,
 				sessionHeader: null,
 			},
@@ -391,7 +382,7 @@ describe("Live ConnectionDO MCP Proxy (PR 3.1)", () => {
 				method: "POST",
 				authorization: null,
 				apiKey: rawLinearApiKey,
-				callerJwt: "jwt:t_acme:ses_multi:linear",
+				callerJwt: null,
 				credentialHeader: null,
 				sessionHeader: null,
 			},
@@ -400,7 +391,7 @@ describe("Live ConnectionDO MCP Proxy (PR 3.1)", () => {
 				method: "POST",
 				authorization: null,
 				apiKey: null,
-				callerJwt: "jwt:t_acme:ses_multi:docs",
+				callerJwt: null,
 				credentialHeader: null,
 				sessionHeader: null,
 			},
@@ -409,7 +400,7 @@ describe("Live ConnectionDO MCP Proxy (PR 3.1)", () => {
 				method: "GET",
 				authorization: `Bearer ${rawOAuthToken}`,
 				apiKey: null,
-				callerJwt: "jwt:t_acme:ses_multi:github",
+				callerJwt: null,
 				credentialHeader: null,
 				sessionHeader: null,
 			},

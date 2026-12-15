@@ -3700,6 +3700,29 @@ const Health = HttpApiGroup.make("health").add(
 		.annotate(OpenApi.Override, { "x-forge-skip": true }),
 )
 
+const CallerKeys = HttpApiGroup.make("caller_keys").add(
+	HttpApiEndpoint.get("jwks", "/.well-known/jwks.json", {
+		success: Schema.Struct({
+			keys: Schema.Array(
+				Schema.Struct({
+					kty: Schema.Literal("OKP"),
+					crv: Schema.Literal("Ed25519"),
+					x: Schema.String,
+					kid: Schema.String,
+					alg: Schema.Literal("EdDSA"),
+					use: Schema.Literal("sig"),
+				}),
+			),
+		}),
+	})
+		.annotate(OpenApi.Summary, "Caller token keys")
+		.annotate(
+			OpenApi.Description,
+			"Public keys that verify the X-Checkfu-Caller token sent with tool calls that ask for one.",
+		)
+		.annotate(OpenApi.Override, { "x-forge-skip": true }),
+)
+
 const Auth = HttpApiGroup.make("auth")
 	.add(
 		HttpApiEndpoint.get("verify", "/v1/auth/verify", {
@@ -9731,6 +9754,7 @@ const Audit = HttpApiGroup.make("audit")
 
 type CheckfuApiGroup =
 	| typeof Health
+	| typeof CallerKeys
 	| typeof Auth
 	| typeof Workspaces
 	| typeof ApiKeys
@@ -9764,6 +9788,7 @@ export const CheckfuApi: HttpApi.HttpApi<
 > = HttpApi.make("checkfu")
 	.add(
 		Health,
+		CallerKeys,
 		Auth,
 		Workspaces,
 		ApiKeys,

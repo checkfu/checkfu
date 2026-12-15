@@ -20,6 +20,7 @@ import {
 	scriptOutputEnv,
 } from "@checkfu/pi/testing/pi"
 import { makeSessionMcp, vaultsOver } from "@checkfu/pi/mcp"
+import type { CallerClaims } from "@checkfu/pi/mcp"
 import { MAX_API_RESPONSE_BYTES } from "@checkfu/pi/openapi"
 import type { ApiRequest } from "@checkfu/pi/openapi"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
@@ -70,8 +71,10 @@ const session = (options: {
 	readonly send?: CredentialAuth["send"]
 	readonly connect?: string
 	readonly reconnect?: string
+	readonly callerToken?: boolean
 }) => {
 	const kv = new Map<string, string>()
+	const signed: Array<CallerClaims> = []
 	const fetched: Array<Request> = []
 	const vaulted: Array<ApiRequest> = []
 	const vaultApi = makeVaultApi(
@@ -126,6 +129,10 @@ const session = (options: {
 		kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
 		vaults,
 		admittedTurn: () => 1,
+		signCaller: async (claims) => {
+			signed.push(claims)
+			return `signed-${signed.length}`
+		},
 		agentTools: () =>
 			(options.tools ?? [toolset()]).map((tool) =>
 				options.credential !== undefined && tool.default_config === undefined
@@ -150,8 +157,10 @@ const session = (options: {
 				vault_id: options.credential?.vault_id ?? null,
 				catalog: false,
 				...(options.connect === undefined ? {} : { connect: options.connect }),
+				...(options.callerToken === true ? { caller_token: true as const } : {}),
 			},
 		],
+		caller: { workspace_id: "wksp_1", agent_id: "agent_1" },
 		networking:
 			options.hosts === undefined
 				? null
@@ -178,7 +187,7 @@ const session = (options: {
 		)
 		return result
 	}
-	return { mcp, call, registered, fetched, vaulted, kv }
+	return { mcp, call, registered, fetched, vaulted, kv, signed }
 }
 
 describe("an agent's OpenAPI toolset in a session", () => {
@@ -475,6 +484,43 @@ describe("an agent's OpenAPI toolset in a session", () => {
 				}),
 			]),
 		).toBe("unsafe")
+	})
+
+	it("sends a signed caller token only to an API that asks for one, directly and through a vault", async () => {
+		const sent = async (callerToken: boolean, credential?: typeof VAULT_CREDENTIAL) => {
+			const { registered, fetched, vaulted, signed } = session({
+				callerToken,
+				...(credential === undefined ? {} : { credential }),
+			})
+			await registered("mcp__billing__getInvoice").execute(
+				{ path: { id: "inv_1" } },
+				{ callId: "call_1", taskId: 7 } as never,
+				{} as never,
+			)
+			const header =
+				credential === undefined
+					? fetched.map((request) => request.headers.get("x-checkfu-caller"))
+					: vaulted.map(
+							(request) =>
+								request.headers.find(([name]) => name === "x-checkfu-caller")?.[1] ?? null,
+						)
+			return { header, signed }
+		}
+		for (const credential of [undefined, VAULT_CREDENTIAL]) {
+			expect(await sent(true, credential)).toEqual({
+				header: ["signed-1"],
+				signed: [
+					{
+						audience: BASE,
+						workspace_id: "wksp_1",
+						agent_id: "agent_1",
+						session_id: "ses_test",
+						tool_use_id: "tu_1_7",
+					},
+				],
+			})
+			expect(await sent(false, credential)).toEqual({ header: [null], signed: [] })
+		}
 	})
 
 	it("negotiates a text reply for a supplied operation without response metadata", async () => {

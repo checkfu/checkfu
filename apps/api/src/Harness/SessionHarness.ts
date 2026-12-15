@@ -1161,6 +1161,7 @@ export const SessionHarnessLive = boundedHarness(
 											: binding,
 									),
 									networking: environmentNetworking,
+									caller: { workspace_id: sessionView.workspace_id, agent_id: args.agent_id },
 								}
 
 					const declaredTools = harnessTools(configured.tools)

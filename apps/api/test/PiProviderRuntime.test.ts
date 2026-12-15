@@ -265,6 +265,7 @@ describe("PiProviderRuntime", () => {
 								unregisterMcpProxyUpstreams: () => Effect.void,
 								rewrapVaultSecrets: () => Effect.succeed({ updated: 0, skipped: 0, locked: 0 }),
 								rewrapWorkspaceTokens: () => Effect.succeed({ updated: 0, skipped: 0, locked: 0 }),
+								callerPublicKeys: () => Effect.succeed([]),
 								pauseUsage: () => Effect.die(new Error("plan only")),
 								answerCall: () => Effect.succeed("gone" as const),
 								customToolFaults: () => Effect.succeed([]),
