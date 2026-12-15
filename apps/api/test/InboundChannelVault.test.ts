@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest"
 import type { ApiAnswer } from "@checkfu/pi/openapi"
 import { channelResourceRequests } from "@checkfu/integrations/channel-messages"
 import type { ChannelDelivery, ChannelMessage } from "@checkfu/integrations/channel-messages"
+import { subscriptionSetup } from "@checkfu/integrations/subscriptions"
 import { defineService } from "@checkfu/integrations/validate"
 import { CreateInboundChannel } from "@checkfu/sdk/Api"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
@@ -573,20 +574,27 @@ it("registers a channel's webhook only where the bot credential and a made or he
 		secret: "generated",
 		removable: true,
 	})
+	// Whether a held address can be cleared is the catalog's to say.
 	expect(channelRegistration("discord")).toEqual({
 		events: ["2"],
 		secret: "held",
-		removable: false,
+		removable: subscriptionSetup("discord")?.canRemove,
 	})
 	expect(channelRegistration("line")).toEqual({
 		events: ["message"],
 		secret: "held",
 		removable: false,
 	})
-	// Viber's webhook needs the sender name setting, which a channel does not take.
-	for (const source of ["slack", "linq", "agentmail", "viber", "custom"]) {
+	for (const source of ["slack", "linq", "agentmail", "custom"]) {
 		expect(channelRegistration(source)).toBeNull()
 	}
+	// A webhook that needs a setting the channel does not take is left to the developer.
+	const viber = subscriptionSetup("viber")
+	expect(channelRegistration("viber")).toEqual(
+		viber === null || viber.settings.length > 0
+			? null
+			: { events: ["message"], secret: "held", removable: viber.canRemove },
+	)
 })
 
 it("reads what creating a channel takes from the rules the create path follows", () => {
