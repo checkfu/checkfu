@@ -352,6 +352,26 @@ export const McpToolset = Schema.Struct({
 })
 export type McpToolset = typeof McpToolset.Type
 
+export const CustomToolUrl = Schema.String.check(
+	Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
+	Schema.makeFilter((url: string) => {
+		const parsed = URL.canParse(url) ? new URL(url) : undefined
+		return (
+			(parsed !== undefined &&
+				parsed.protocol === "https:" &&
+				parsed.username === "" &&
+				parsed.password === "" &&
+				parsed.hash === "" &&
+				!isLocalOrPrivateHost(parsed.hostname) &&
+				!url.includes("#")) ||
+			"A custom tool's url is a public HTTPS address without a fragment."
+		)
+	}),
+).annotate({
+	description:
+		"A public HTTPS address the platform calls for each call of this tool: a POST with the call as JSON, signed with a caller token, and with the credential from the session's vaults that covers this address. The answer becomes the tool's result. Without a url, your application returns the result with user.custom_tool_result.",
+})
+
 export const CustomToolName = Schema.String.check(
 	Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u, {
 		expected: "1-64 letters, digits, underscores or hyphens",
@@ -363,6 +383,7 @@ export const CustomTool = Schema.Struct({
 	name: CustomToolName,
 	description: NonEmptyString.check(Schema.isMaxLength(MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH)),
 	input_schema: Schema.JsonObject,
+	url: Schema.optionalKey(CustomToolUrl),
 })
 export type CustomTool = typeof CustomTool.Type
 
