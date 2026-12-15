@@ -3949,6 +3949,10 @@ const CatalogEntry = Schema.Struct({
 			manifest: Schema.Boolean.annotate({
 				description: "Whether a created channel's setup carries an app manifest",
 			}),
+			create_without_credential: Schema.Boolean.annotate({
+				description:
+					"Whether POST /v1/inbound_channels takes only type, agent_id and environment_id, creating a pending channel whose manifest makes the vendor's app, and update finishes it with the credential and signing secret",
+			}),
 			actions: Schema.Boolean.annotate({ description: "Whether the channel can post buttons" }),
 			typing: Schema.Boolean.annotate({
 				description: "Whether the channel can show that the agent is typing",
@@ -4541,10 +4545,14 @@ const InboundCustomChannelOptions = Schema.Record(
 	Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
 	Schema.String.check(Schema.isMaxLength(2048)),
 ).check(Schema.makeFilter((options) => Object.keys(options).length <= 32))
+const InboundChannelCredential = Schema.Struct({ vault_id: VaultId, credential_id: CredentialId })
 /** Request body schema for binding an agent to an inbound channel installation. */
 export const CreateInboundChannel = Schema.Struct({
 	...inboundChannelTarget,
-	credential: Schema.Struct({ vault_id: VaultId, credential_id: CredentialId }),
+	credential: Schema.optionalKey(InboundChannelCredential).annotate({
+		description:
+			"The bot credential replies are sent with. Omitted only for a channel whose catalog entry offers channel.create_without_credential, with no signing secret or installation IDs: the channel is created pending, its setup carries an app manifest with receiver_url in it, and update finishes it with credential and signing_secret within 24 hours or it is deleted.",
+	}),
 	vault_ids: Schema.optionalKey(AutomationSessionInputs.fields.vault_ids),
 	mcp_server_credentials: Schema.optionalKey(AutomationSessionInputs.fields.mcp_server_credentials),
 	resources: Schema.optionalKey(AutomationSessionInputs.fields.resources).annotate({
@@ -4581,18 +4589,20 @@ export type CreateInboundChannel = typeof CreateInboundChannel.Type
 export const InboundChannel = Schema.Struct({
 	id: InboundChannelId,
 	...inboundChannelTarget,
-	bot_user_id: channelResource,
+	bot_user_id: Schema.optionalKey(channelResource).annotate({
+		description: "The bot the credential answers for. Absent while the channel is pending.",
+	}),
 	path: Schema.String,
 	receiver_url: Schema.optionalKey(Schema.String),
 	resource_state: Schema.optionalKey(Schema.Literals(["pending", "registered", "uncertain"])),
 	registration: Schema.optionalKey(
 		Schema.Struct({
-			status: Schema.Literals(["registered", "manual", "failed"]),
+			status: Schema.Literals(["registered", "manual", "failed", "pending"]),
 			detail: Schema.optionalKey(Schema.String),
 		}),
 	).annotate({
 		description:
-			"Whether Checkfu pointed the vendor at receiver_url (registered, or failed with a detail) or the developer does (manual).",
+			"Whether Checkfu pointed the vendor at receiver_url (registered, or failed with a detail) or the developer does (manual). pending: the channel was created without its credential; it answers only the vendor's URL check until update gives it credential and signing_secret, and is deleted when the time in detail passes first.",
 	}),
 	setup: Schema.optionalKey(
 		Schema.Struct({
@@ -4622,6 +4632,22 @@ export const UpdateInboundChannel = Schema.Struct({
 	agent_id: Schema.optionalKey(inboundChannelTarget.agent_id),
 	environment_id: Schema.optionalKey(inboundChannelTarget.environment_id),
 	senders: inboundChannelTarget.senders,
+	credential: Schema.optionalKey(InboundChannelCredential).annotate({
+		description:
+			"Finishes a pending channel, with signing_secret: the bot credential, checked with the vendor as create checks it. Refused for a channel that is not pending.",
+	}),
+	signing_secret: Schema.optionalKey(InboundSigningSecret).annotate({
+		description:
+			"Finishes a pending channel, with credential: the secret its vendor signs deliveries with.",
+	}),
+	application_id: inboundChannelTarget.application_id.annotate({
+		description:
+			"Optional when finishing a pending channel. Omitted, the application of the first signed delivery whose team and bot match is bound and every later delivery must name it.",
+	}),
+	team_id: inboundChannelTarget.team_id.annotate({
+		description:
+			"Optional when finishing a pending channel. When given, the credential must answer for this team.",
+	}),
 })
 /** Decoded request body type for updating an inbound channel. */
 export type UpdateInboundChannel = typeof UpdateInboundChannel.Type
@@ -4826,7 +4852,7 @@ const InboundChannels = HttpApiGroup.make("inbound_channels")
 			.annotate(OpenApi.Summary, "Update a bound incoming channel")
 			.annotate(
 				OpenApi.Description,
-				"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are.",
+				"Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "inboundChannels",

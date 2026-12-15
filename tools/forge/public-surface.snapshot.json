@@ -4453,7 +4453,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "7a9235cba231284ed06642e700c0f13d377552c00c28e5573ac1b8a782556a40"
+						"schemaHash": "73cb531e35781b87a43628040791c272d84f3089d28277f5c4e8b10f6ee5e08b"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -4523,8 +4523,8 @@
 							"team_id",
 							"type"
 						],
-						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "1c3d05219ebb2c8916c166258d13d6fcef4043df8cc3b066552276f15a7863d3"
+						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
+						"schemaHash": "e6545b321d14f2eca5db81dadf0c996f2cacabc50a3b33f28e5b6693ea9f9dd5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11510,8 +11510,8 @@
 						"vault_ids",
 						"verification_token"
 					],
-					"requiredFields": ["agent_id", "credential", "environment_id", "type"],
-					"schemaHash": "96b376bbde598cf81958659e856365d64f62ba4a4c9737bc39c516aa50fd07d2"
+					"requiredFields": ["agent_id", "environment_id", "type"],
+					"schemaHash": "6786e3860c80cb35326ea3b5b1f58fd7761ecf5311c2130150370cee7e01cf24"
 				},
 				"responses": {
 					"201": {
@@ -11537,8 +11537,8 @@
 							"team_id",
 							"type"
 						],
-						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "1c3d05219ebb2c8916c166258d13d6fcef4043df8cc3b066552276f15a7863d3"
+						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
+						"schemaHash": "e6545b321d14f2eca5db81dadf0c996f2cacabc50a3b33f28e5b6693ea9f9dd5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -11595,9 +11595,17 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["agent_id", "environment_id", "senders"],
+					"fields": [
+						"agent_id",
+						"application_id",
+						"credential",
+						"environment_id",
+						"senders",
+						"signing_secret",
+						"team_id"
+					],
 					"requiredFields": [],
-					"schemaHash": "c36fd0bc35b523503fa7691110fc95bac065efc552e25298baa74ab842963e9e"
+					"schemaHash": "2395a84a8fb83980479fba8127ed8f040bec0c2cd6adcb2b5010fa21c8e9828f"
 				},
 				"responses": {
 					"200": {
@@ -11623,8 +11631,8 @@
 							"team_id",
 							"type"
 						],
-						"requiredFields": ["agent_id", "bot_user_id", "environment_id", "id", "path", "type"],
-						"schemaHash": "1c3d05219ebb2c8916c166258d13d6fcef4043df8cc3b066552276f15a7863d3"
+						"requiredFields": ["agent_id", "environment_id", "id", "path", "type"],
+						"schemaHash": "e6545b321d14f2eca5db81dadf0c996f2cacabc50a3b33f28e5b6693ea9f9dd5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -16087,7 +16095,7 @@
 					"type"
 				],
 				"required": ["categories", "domain", "id", "kinds", "name", "tier", "type"],
-				"schemaHash": "282a15e00cdffb47f04a47f131f4abfd3ddf03e00a7f028c252a51f4f165731c"
+				"schemaHash": "6bb1b723d0885a1d985caa6c0f6503420299d689aa8ffc4d38057d632ea4c0c6"
 			},
 			"CatalogOpenApiToolset": {
 				"fields": ["base_url", "document", "document_url", "include", "name", "type"],
@@ -24291,10 +24299,22 @@
 					"type": "ID"
 				},
 				{
+					"name": "application-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
 					"name": "channel-id",
 					"aliases": [],
 					"required": true,
 					"type": "ID"
+				},
+				{
+					"name": "credential",
+					"aliases": [],
+					"required": false,
+					"type": "JSON|YAML|@FILE"
 				},
 				{
 					"name": "environment-id",
@@ -24307,6 +24327,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "team-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
 				}
 			]
 		},

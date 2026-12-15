@@ -2282,7 +2282,7 @@ export class InboundChannelsResource {
 		)
 	}
 
-	/** Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. */
+	/** Change the agent, the environment or who may start a conversation. Omitted fields keep their value. After the agent or environment changes, each conversation's next message opens a new session with them; sessions already open are left as they are. A pending channel is finished by giving credential and signing_secret together: they are checked as create checks them, and the channel becomes active. */
 	update(
 		channelId: PromiseOperationTypes["inboundChannels.update"]["path"]["channel_id"],
 		params: PromiseOperationTypes["inboundChannels.update"]["body"],
@@ -6699,12 +6699,12 @@ export type JsonInboundChannel = {
 	readonly connection_requests?: { readonly type: "reply" }
 	readonly recipient?: string
 	readonly settings?: { readonly [key: string]: string }
-	readonly bot_user_id: string
+	readonly bot_user_id?: string
 	readonly path: string
 	readonly receiver_url?: string
 	readonly resource_state?: "pending" | "registered" | "uncertain"
 	readonly registration?: {
-		readonly status: "registered" | "manual" | "failed"
+		readonly status: "registered" | "manual" | "failed" | "pending"
 		readonly detail?: string
 	}
 	readonly setup?: {
@@ -6762,15 +6762,6 @@ export type JsonSessionRunToolCall = {
 	readonly name: string
 	readonly mcp_server_name?: string
 	readonly is_error: boolean | null
-}
-export type JsonUpdateInboundChannelInput = {
-	readonly agent_id?: string | undefined
-	readonly environment_id?: string | undefined
-	readonly senders?:
-		| { readonly type: "any" }
-		| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
-		| { readonly type: "linked" }
-		| undefined
 }
 export type JsonCreateChannelIdentityInput = {
 	readonly sender: string
@@ -9580,6 +9571,7 @@ export interface PromiseOperationTypes {
 				readonly credential: string
 				readonly registration: "automatic" | "manual"
 				readonly manifest: boolean
+				readonly create_without_credential: boolean
 				readonly actions: boolean
 				readonly typing: boolean
 				readonly steps: ReadonlyArray<string>
@@ -10145,7 +10137,9 @@ export interface PromiseOperationTypes {
 			readonly connection_requests?: { readonly type: "reply" } | undefined
 			readonly recipient?: string | undefined
 			readonly settings?: { readonly [key: string]: string } | undefined
-			readonly credential: { readonly vault_id: string; readonly credential_id: string }
+			readonly credential?:
+				| { readonly vault_id: string; readonly credential_id: string }
+				| undefined
 			readonly vault_ids?: ReadonlyArray<string> | undefined
 			readonly mcp_server_credentials?:
 				| ReadonlyArray<{ readonly mcp_server_name: string; readonly credential_id: string }>
@@ -10176,12 +10170,12 @@ export interface PromiseOperationTypes {
 			readonly connection_requests?: { readonly type: "reply" }
 			readonly recipient?: string
 			readonly settings?: { readonly [key: string]: string }
-			readonly bot_user_id: string
+			readonly bot_user_id?: string
 			readonly path: string
 			readonly receiver_url?: string
 			readonly resource_state?: "pending" | "registered" | "uncertain"
 			readonly registration?: {
-				readonly status: "registered" | "manual" | "failed"
+				readonly status: "registered" | "manual" | "failed" | "pending"
 				readonly detail?: string
 			}
 			readonly setup?: {
@@ -10306,7 +10300,21 @@ export interface PromiseOperationTypes {
 	"inboundChannels.update": {
 		readonly path: { readonly channel_id: string }
 		readonly query: never
-		readonly body: JsonUpdateInboundChannelInput
+		readonly body: {
+			readonly agent_id?: string | undefined
+			readonly environment_id?: string | undefined
+			readonly senders?:
+				| { readonly type: "any" }
+				| { readonly type: "listed"; readonly ids: ReadonlyArray<string> }
+				| { readonly type: "linked" }
+				| undefined
+			readonly credential?:
+				| { readonly vault_id: string; readonly credential_id: string }
+				| undefined
+			readonly signing_secret?: JsonSecretInput | undefined
+			readonly application_id?: string | undefined
+			readonly team_id?: string | undefined
+		}
 		readonly result: JsonInboundChannel
 	}
 	"inboundChannels.identities.create": {

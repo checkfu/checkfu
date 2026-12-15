@@ -62,6 +62,7 @@ import {
 } from "@checkfu/sdk/Schemas"
 import type { AutomationSessionInputs, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Callback from "alchemy/Callback"
+import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
 import * as Config from "effect/Config"
@@ -93,6 +94,7 @@ import {
 	channelRegistration,
 	channelRequiresVerificationToken,
 	customChannel,
+	pendingHandshake,
 	signedDirectChannel,
 	sharedChannelDelivery,
 	tokenChannel,
@@ -130,16 +132,23 @@ import type { KeySet, TokenGrant } from "./TokenChannels.ts"
 import { readBearer } from "../Connection/TokenResponse.ts"
 import type { Bearer } from "../Connection/TokenResponse.ts"
 
-type ChannelInput = Omit<
+type PendingInput = Omit<
 	CreateInboundChannel,
-	"signing_secret" | "verification_token" | "reply_signing_secret"
+	"signing_secret" | "verification_token" | "reply_signing_secret" | "credential"
 > & {
 	readonly connect_origin?: string
+}
+type ChannelInput = PendingInput & {
+	readonly credential: NonNullable<CreateInboundChannel["credential"]>
 	/** The server made the signing secret, so the vendor must be told it or the channel reads it. */
 	readonly generated_secret?: true
+	/** A finished pending channel binds the application of its first verified delivery. */
+	readonly learns_application?: true
 }
-type CreateChannelResult =
-	| InboundChannel
+/** A bound channel always knows the bot its credential answers for. */
+type BoundChannel = InboundChannel & { readonly bot_user_id: string }
+/** Why creating or finishing a channel was refused. */
+export type ChannelCreateRefusal =
 	| "invalid_credential"
 	| "invalid_coordinates"
 	| "invalid_form_coordinates"
@@ -151,7 +160,11 @@ type CreateChannelResult =
 	| "invalid_public_key"
 	| "unsupported_channel"
 	| "registration_unavailable"
-	| null
+type CreateChannelResult = BoundChannel | ChannelCreateRefusal | null
+/** What finishing a pending channel takes from update, with its signing secret opened. */
+type ChannelPatch = Omit<UpdateInboundChannel, "signing_secret"> & {
+	readonly signing_secret?: string
+}
 export type ChannelReply =
 	| {
 			readonly status: number
@@ -176,6 +189,13 @@ interface Service {
 		replySigningSecret?: string,
 		connectOrigin?: string,
 	) => Effect.Effect<CreateChannelResult>
+	/** Creates a channel without its credential; it waits for update to finish it. */
+	readonly createPending: (
+		id: string,
+		input: PendingInput,
+		workspace: WorkspaceId,
+		connectOrigin?: string,
+	) => Effect.Effect<InboundChannel | null>
 	readonly receiveResource: (
 		id: string,
 		url: string,
@@ -185,7 +205,7 @@ interface Service {
 	readonly update: (
 		id: string,
 		workspace: WorkspaceId,
-		patch: UpdateInboundChannel,
+		patch: ChannelPatch,
 	) => Effect.Effect<ChannelUpdate>
 	readonly events: (
 		id: string,
@@ -197,7 +217,7 @@ interface Service {
 	readonly openTest: (
 		id: string,
 		workspace: WorkspaceId,
-	) => Effect.Effect<SessionId | "unavailable" | null>
+	) => Effect.Effect<SessionId | "unavailable" | "pending" | null>
 	readonly list: (
 		workspace: WorkspaceId,
 		after: string | undefined,
@@ -255,6 +275,12 @@ interface Service {
 	) => Effect.Effect<string | null>
 }
 
+/** How long a channel created without its credential waits to be finished before it is deleted. */
+export const PendingChannelWindow = Context.Reference<Duration.Duration>(
+	"@checkfu/api/Incoming/PendingChannelWindow",
+	{ defaultValue: () => Duration.hours(24) },
+)
+
 export const InboundChannels = Context.Reference<Service | null>(
 	"@checkfu/api/Incoming/InboundChannels",
 	{
@@ -282,7 +308,7 @@ interface ManagedResourceRegistration extends ResourceRegistrationAttempt {
 
 interface ResourceScope {
 	readonly binding: Pick<Binding, "workspaceId" | "credential" | "authorization" | "sealed">
-	readonly channel: Pick<InboundChannel, "id" | "type" | "bot_user_id">
+	readonly channel: Pick<BoundChannel, "id" | "type" | "bot_user_id">
 	readonly registration: ManagedResourceRegistration
 }
 
@@ -295,7 +321,7 @@ interface ResourceCreation extends ResourceScope {
 }
 
 interface Binding {
-	readonly channel: InboundChannel
+	readonly channel: BoundChannel
 	readonly workspaceId: WorkspaceId
 	readonly credential: ChannelInput["credential"]
 	readonly authorization: string
@@ -354,7 +380,22 @@ interface ChannelEventPage {
 	readonly next: string | null
 }
 
-type ChannelUpdate = InboundChannel | "invalid_target" | "invalid_senders" | null
+/** A channel created without its credential, until update finishes it or it expires. */
+interface PendingChannel {
+	readonly channel: InboundChannel
+	readonly workspaceId: WorkspaceId
+	readonly input: PendingInput
+	readonly expiresAt: number
+}
+
+type ChannelUpdate =
+	| InboundChannel
+	| "invalid_target"
+	| "invalid_senders"
+	| "invalid_finish"
+	| "not_pending"
+	| { readonly refused: ChannelCreateRefusal; readonly type: string }
+	| null
 
 interface ConversationPage {
 	readonly data: ReadonlyArray<{
@@ -443,6 +484,7 @@ const KEYS = "keys"
 const KEYS_REFETCHED = "keys-refetched"
 const KEY_REFETCH_MS = 5 * 60 * 1000
 const REVOKED = "revoked"
+const SETUP = "setup"
 const PENDING = "pending"
 const RESOURCE_PENDING = "resource-pending"
 const RESOURCE_RENEWAL = "resource-renewal"
@@ -592,6 +634,11 @@ const keysUnavailable: ChannelReply = {
 }
 const isBotUser = Schema.is(InboundChannelSchema.fields.bot_user_id)
 const isTeam = Schema.is(InboundChannelSchema.fields.team_id)
+const isApplication = Schema.is(InboundChannelSchema.fields.application_id)
+const pendingRefused: ChannelReply = {
+	status: 409,
+	body: { error: "The channel is pending. Finish it with its credential and signing secret." },
+}
 
 function formAddress(channel: Pick<InboundChannel, "identity_id" | "recipient">) {
 	return channel.identity_id === undefined || channel.recipient === undefined
@@ -641,7 +688,7 @@ const channelSenders = ({
 })
 
 function deliveryRoute(
-	channel: InboundChannel,
+	channel: BoundChannel,
 	source: CatalogChannelSource,
 	event: ChannelDelivery,
 	message: ChannelMessage,
@@ -719,8 +766,11 @@ function deliveryRoute(
 		}
 	}
 	const { admission } = event
+	// A finished pending channel takes the application of its first verified delivery.
 	return admission === undefined ||
-		admission.appId !== channel.application_id ||
+		(channel.application_id === undefined
+			? !isApplication(admission.appId)
+			: admission.appId !== channel.application_id) ||
 		admission.installation.team !== channel.team_id ||
 		admission.installation.botUser !== channel.bot_user_id
 		? null
@@ -785,6 +835,7 @@ const channelObject = Effect.gen(function* () {
 	const network = yield* ChannelNetwork
 	const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
 	const subscription = yield* InboundSubscription
+	const pendingWindow = yield* PendingChannelWindow
 
 	/** Points the vendor's deliveries at the channel with the secret the server made for it. */
 	const registerWebhook = Effect.fnUntraced(function* (
@@ -835,7 +886,10 @@ const channelObject = Effect.gen(function* () {
 					)
 					.pipe(Effect.timeoutOption("10 seconds"), Effect.ignore)
 
-	const target = Effect.fnUntraced(function* (input: ChannelInput, workspace: WorkspaceId) {
+	const target = Effect.fnUntraced(function* (
+		input: Pick<ChannelInput, "agent_id" | "environment_id">,
+		workspace: WorkspaceId,
+	) {
 		const tenant = tenants.forTenant(workspace)
 		const agent = yield* tenant.getAgentV2(input.agent_id)
 		if (agent === null || agent.workspace_id !== workspace || agent.status !== "active") {
@@ -948,6 +1002,7 @@ const channelObject = Effect.gen(function* () {
 		subscription,
 		registerWebhook,
 		unregisterWebhook,
+		pendingWindow,
 	}
 }).pipe(
 	Effect.map((services) =>
@@ -970,6 +1025,7 @@ const channelObject = Effect.gen(function* () {
 				subscription,
 				registerWebhook,
 				unregisterWebhook,
+				pendingWindow,
 			} = services
 			const { storage } = yield* ObjectState
 			const hold = Semaphore.makeUnsafe(1)
@@ -1307,10 +1363,7 @@ const channelObject = Effect.gen(function* () {
 						? session
 						: null
 				}
-				const version = yield* target(
-					{ ...owned.channel, credential: owned.credential },
-					owned.workspaceId,
-				)
+				const version = yield* target(owned.channel, owned.workspaceId)
 				if (version === null) {
 					return null
 				}
@@ -2197,6 +2250,8 @@ const channelObject = Effect.gen(function* () {
 						if ((yield* binding) !== undefined || (yield* storage.get(REVOKED)) !== undefined) {
 							return false
 						}
+						// A pending channel's setup gives way to the binding that finishes it.
+						yield* storage.delete(SETUP)
 						yield* storage.put(BINDING, owned)
 						return true
 					}),
@@ -2731,7 +2786,7 @@ const channelObject = Effect.gen(function* () {
 					callbacks,
 					config,
 				} as const
-				const channel: InboundChannel = {
+				const channel: BoundChannel = {
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
@@ -2823,7 +2878,7 @@ const channelObject = Effect.gen(function* () {
 				if (minted === null || read === null) {
 					return "invalid_credential"
 				}
-				const channel: InboundChannel = {
+				const channel: BoundChannel = {
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
@@ -2904,7 +2959,7 @@ const channelObject = Effect.gen(function* () {
 				if (!isDiscordId(application.id) || !isDiscordPublicKey(application.publicKey)) {
 					return "invalid_public_key"
 				}
-				const channel: InboundChannel = {
+				const channel: BoundChannel = {
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
@@ -3021,11 +3076,12 @@ const channelObject = Effect.gen(function* () {
 					input.space === undefined &&
 					channelReadsIdentity(input.type)
 				const named = identity_id !== undefined || readsIdentity
+				const learnsApplication = input.learns_application === true && application_id === undefined
 				// The credential check reads the team; only the application ID is not in its answer.
 				if (
 					identity_id === undefined
-						? application_id === undefined && !readsIdentity
-						: application_id !== undefined || team_id !== undefined
+						? application_id === undefined && !readsIdentity && !learnsApplication
+						: application_id !== undefined || team_id !== undefined || learnsApplication
 				) {
 					return "invalid_coordinates" as const
 				}
@@ -3101,13 +3157,16 @@ const channelObject = Effect.gen(function* () {
 								return receipt === null ||
 									team === undefined ||
 									!isTeam(team) ||
-									application_id === undefined ||
+									(application_id === undefined && !learnsApplication) ||
 									(team_id !== undefined && team_id !== team)
 									? null
 									: {
 											identity: receipt.installation.botUser,
 											authorization: receipt.authorization,
-											coordinates: { application_id, team_id: team },
+											coordinates: {
+												...(application_id === undefined ? {} : { application_id }),
+												team_id: team,
+											},
 										}
 							})
 					: Effect.map(
@@ -3146,7 +3205,7 @@ const channelObject = Effect.gen(function* () {
 					replySigningSecret === undefined
 						? undefined
 						: yield* secrets.seal(replySigningScope(id), replySigningSecret)
-				const channel: InboundChannel = {
+				const channel: BoundChannel = {
 					id,
 					type: input.type,
 					agent_id: input.agent_id,
@@ -3489,12 +3548,58 @@ const channelObject = Effect.gen(function* () {
 				return source === undefined ? [] : webhookHeaders(source.source)
 			})
 
+			// A pending channel holds no secret: it answers the vendor's URL check alone, so the app can be
+			// made from its manifest, and refuses every other delivery before reading it further.
+			const receivePending = Effect.fnUntraced(function* (encoded: string) {
+				const pending = yield* storage.get<PendingChannel>(SETUP)
+				if (pending === undefined) {
+					return missing
+				}
+				const decoded = Base64.decode(encoded)
+				if (Result.isFailure(decoded) || decoded.success.byteLength > MAX_INBOUND_BYTES) {
+					return { status: 413, body: { error: "Body is too large." } } satisfies ChannelReply
+				}
+				const answer = pendingHandshake(pending.channel.type, decoded.success)
+				return answer === null
+					? pendingRefused
+					: ({
+							status: answer.status,
+							text: answer.body,
+							headers: answer.headers,
+						} satisfies ChannelReply)
+			})
+
+			/** Binds the application of the first verified delivery to a channel finished without it. */
+			const bindApplication = Effect.fnUntraced(function* (owned: Binding, applicationId: string) {
+				const bound = yield* storage.transaction(
+					Effect.gen(function* () {
+						const current = yield* binding
+						if (current?.channel.id !== owned.channel.id) {
+							return undefined
+						}
+						if (current.channel.application_id !== undefined) {
+							return current
+						}
+						const next: Binding = {
+							...current,
+							channel: { ...current.channel, application_id: applicationId },
+						}
+						yield* storage.put(BINDING, next)
+						return next
+					}),
+				)
+				return bound ?? owned
+			})
+
 			const receive = Effect.fnUntraced(function* (
 				headers: Readonly<Record<string, string>>,
 				encoded: string,
 			) {
-				const owned = yield* binding
-				if (owned === undefined || owned.resource !== undefined) {
+				let owned = yield* binding
+				if (owned === undefined) {
+					return yield* receivePending(encoded)
+				}
+				if (owned.resource !== undefined) {
 					return missing
 				}
 				const source = channelSource(owned)
@@ -3672,7 +3777,18 @@ const channelObject = Effect.gen(function* () {
 							continue
 						}
 						const admits = yield* admitsSender(owned, message.sender)
-						const route = admits ? deliveryRoute(owned.channel, source, event, message) : null
+						let route = admits ? deliveryRoute(owned.channel, source, event, message) : null
+						if (
+							route !== null &&
+							owned.channel.application_id === undefined &&
+							event.admission !== undefined
+						) {
+							owned = yield* bindApplication(owned, event.admission.appId)
+							// Another delivery may have bound a different application first.
+							if (owned.channel.application_id !== event.admission.appId) {
+								route = null
+							}
+						}
 						if (route === null) {
 							yield* record(owned.channel.id, "ignored", undefined, {
 								...senderOf(message.sender),
@@ -3847,19 +3963,172 @@ const channelObject = Effect.gen(function* () {
 				)
 			})
 
+			const expirePending: Callback.Callback<string> = yield* Callback.makeCallback(
+				"expirePendingChannel",
+				(workspace: string) =>
+					Effect.orDie(
+						hold.withPermits(1)(
+							storage.transaction(
+								Effect.gen(function* () {
+									if ((yield* storage.get<PendingChannel>(SETUP))?.workspaceId !== workspace) {
+										return
+									}
+									yield* storage.delete(SETUP)
+									yield* storage.put(REVOKED, workspace)
+								}),
+							),
+						),
+					),
+			)
+
+			const createPending = Effect.fnUntraced(function* (
+				id: string,
+				input: PendingInput,
+				workspaceId: WorkspaceId,
+			) {
+				if ((yield* target(input, workspaceId)) === null) {
+					return null
+				}
+				const expiresAt = (yield* Clock.currentTimeMillis) + Duration.toMillis(pendingWindow)
+				const channel: InboundChannel = {
+					id,
+					type: input.type,
+					agent_id: input.agent_id,
+					environment_id: input.environment_id,
+					...channelSenders(input),
+					path: `/v1/incoming/${id}`,
+					registration: {
+						status: "pending",
+						detail: `Finish the channel with its credential and signing secret by ${DateTime.formatIso(DateTime.makeUnsafe(expiresAt))}, or it is deleted.`,
+					},
+				}
+				const stored = yield* storage.transaction(
+					Effect.gen(function* () {
+						if (
+							(yield* binding) !== undefined ||
+							(yield* storage.get(SETUP)) !== undefined ||
+							(yield* storage.get(REVOKED)) !== undefined
+						) {
+							return false
+						}
+						yield* storage.put(SETUP, {
+							channel,
+							workspaceId,
+							input,
+							expiresAt,
+						} satisfies PendingChannel)
+						return true
+					}),
+				)
+				if (!stored) {
+					return null
+				}
+				yield* expirePending.schedule(id, { at: expiresAt, payload: workspaceId })
+				return channel
+			})
+
+			/** Changes a pending channel, or finishes it through create when given its credential and secret. */
+			const updatePending = Effect.fnUntraced(function* (
+				workspace: WorkspaceId,
+				patch: ChannelPatch,
+			): Effect.fn.Return<ChannelUpdate, Callback.CallbackError, RuntimeContext> {
+				const pending = yield* storage.get<PendingChannel>(SETUP)
+				if (pending?.workspaceId !== workspace) {
+					return null
+				}
+				const { credential, signing_secret, application_id, team_id } = patch
+				const finishing =
+					credential !== undefined ||
+					signing_secret !== undefined ||
+					application_id !== undefined ||
+					team_id !== undefined
+				if (finishing && (credential === undefined || signing_secret === undefined)) {
+					return "invalid_finish"
+				}
+				const senders = patch.senders ?? pending.channel.senders
+				if (pending.channel.sender_vaults !== undefined && senders?.type === "linked") {
+					return "invalid_senders"
+				}
+				const input: PendingInput = {
+					...pending.input,
+					...(patch.agent_id === undefined ? {} : { agent_id: patch.agent_id }),
+					...(patch.environment_id === undefined ? {} : { environment_id: patch.environment_id }),
+					...(senders === undefined ? {} : { senders }),
+				}
+				if (credential === undefined || signing_secret === undefined) {
+					if ((yield* target(input, workspace)) === null) {
+						return "invalid_target"
+					}
+					const channel: InboundChannel = {
+						...pending.channel,
+						agent_id: input.agent_id,
+						environment_id: input.environment_id,
+						...(senders === undefined ? {} : { senders }),
+					}
+					return yield* storage.transaction(
+						Effect.gen(function* () {
+							const current = yield* storage.get<PendingChannel>(SETUP)
+							if (current?.workspaceId !== workspace) {
+								return null
+							}
+							yield* storage.put(SETUP, { ...current, channel, input } satisfies PendingChannel)
+							return channel
+						}),
+					)
+				}
+				const id = pending.channel.id
+				const created = yield* create(
+					id,
+					{
+						...input,
+						credential,
+						...(application_id === undefined
+							? { learns_application: true as const }
+							: { application_id }),
+						...(team_id === undefined ? {} : { team_id }),
+					},
+					signing_secret,
+					workspace,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+				)
+				if (typeof created === "string") {
+					return { refused: created, type: input.type }
+				}
+				if (created === null) {
+					// Gone when it expired or was deleted meanwhile; otherwise its agent or environment is.
+					return (yield* storage.get(SETUP)) === undefined ? null : "invalid_target"
+				}
+				yield* expirePending.cancel(id)
+				return created
+			})
+
 			const update = Effect.fnUntraced(function* (
 				workspace: WorkspaceId,
-				patch: UpdateInboundChannel,
-			): Effect.fn.Return<ChannelUpdate> {
+				patch: ChannelPatch,
+			): Effect.fn.Return<ChannelUpdate, Callback.CallbackError, RuntimeContext> {
 				const owned = yield* binding
-				if (owned?.workspaceId !== workspace) {
+				if (owned === undefined) {
+					return yield* updatePending(workspace, patch)
+				}
+				if (owned.workspaceId !== workspace) {
 					return null
+				}
+				if (
+					patch.credential !== undefined ||
+					patch.signing_secret !== undefined ||
+					patch.application_id !== undefined ||
+					patch.team_id !== undefined
+				) {
+					return "not_pending"
 				}
 				const senders = patch.senders ?? owned.channel.senders
 				if (owned.channel.sender_vaults !== undefined && senders?.type === "linked") {
 					return "invalid_senders"
 				}
-				const channel: InboundChannel = {
+				const channel: BoundChannel = {
 					...owned.channel,
 					...(patch.agent_id === undefined ? {} : { agent_id: patch.agent_id }),
 					...(patch.environment_id === undefined ? {} : { environment_id: patch.environment_id }),
@@ -3868,7 +4137,7 @@ const channelObject = Effect.gen(function* () {
 				if (
 					(channel.agent_id !== owned.channel.agent_id ||
 						channel.environment_id !== owned.channel.environment_id) &&
-					(yield* target({ ...channel, credential: owned.credential }, workspace)) === null
+					(yield* target(channel, workspace)) === null
 				) {
 					return "invalid_target"
 				}
@@ -3889,7 +4158,9 @@ const channelObject = Effect.gen(function* () {
 				before: string | undefined,
 				limit: number,
 			) {
-				if ((yield* binding)?.workspaceId !== workspace) {
+				const owner =
+					(yield* binding)?.workspaceId ?? (yield* storage.get<PendingChannel>(SETUP))?.workspaceId
+				if (owner !== workspace) {
 					return null
 				}
 				const cutoff = (yield* Clock.currentTimeMillis) - EVENT_RETENTION_MS
@@ -4015,7 +4286,11 @@ const channelObject = Effect.gen(function* () {
 						Effect.orDie(
 							Effect.gen(function* () {
 								const owned = yield* binding
-								if (owned?.workspaceId !== workspace) {
+								if (owned === undefined) {
+									const pending = yield* storage.get<PendingChannel>(SETUP)
+									return pending?.workspaceId === workspace ? pending.channel : null
+								}
+								if (owned.workspaceId !== workspace) {
 									return null
 								}
 								const resource = owned.resource
@@ -4041,6 +4316,12 @@ const channelObject = Effect.gen(function* () {
 										Effect.gen(function* () {
 											const owned = yield* binding
 											if (owned === undefined) {
+												const pending = yield* storage.get<PendingChannel>(SETUP)
+												if (pending?.workspaceId === workspace) {
+													yield* storage.delete(SETUP)
+													yield* storage.put(REVOKED, workspace)
+													return true
+												}
 												return (yield* storage.get(REVOKED)) === workspace
 											}
 											if (owned.workspaceId !== workspace) {
@@ -4079,7 +4360,11 @@ const channelObject = Effect.gen(function* () {
 						Effect.orDie(
 							Effect.gen(function* () {
 								const owned = yield* binding
-								if (owned?.workspaceId !== workspace) {
+								if (owned === undefined) {
+									const pending = yield* storage.get<PendingChannel>(SETUP)
+									return pending?.workspaceId === workspace ? ("pending" as const) : null
+								}
+								if (owned.workspaceId !== workspace) {
 									return null
 								}
 								const session = yield* sessionFor(owned, {
@@ -4089,7 +4374,9 @@ const channelObject = Effect.gen(function* () {
 							}),
 						),
 					),
-				update: (workspace: WorkspaceId, patch: UpdateInboundChannel) =>
+				createPending: (id: string, input: PendingInput, workspace: WorkspaceId) =>
+					reportDefects(Effect.orDie(createPending(id, input, workspace))),
+				update: (workspace: WorkspaceId, patch: ChannelPatch) =>
 					reportDefects(Effect.orDie(hold.withPermits(1)(update(workspace, patch)))),
 				challenge: (query: string) => reportDefects(Effect.orDie(challenge(query))),
 				customVerificationHeaders: () => reportDefects(Effect.orDie(customVerificationHeaders)),
@@ -4185,6 +4472,21 @@ export const InboundChannelsLive = Layer.effect(
 					return created
 				},
 			),
+			createPending: Effect.fnUntraced(function* (id, input, workspace, connectOrigin) {
+				yield* callPlacedObject<void>(objects, directoryOf(workspace), "enroll", id)
+				const created = yield* callPlacedObject<InboundChannel | null>(
+					objects,
+					id,
+					"createPending",
+					id,
+					connectOrigin === undefined ? input : { ...input, connect_origin: connectOrigin },
+					workspace,
+				)
+				if (created === null) {
+					yield* withdraw(id, workspace)
+				}
+				return created
+			}),
 			list: Effect.fnUntraced(function* (workspace, after, limit) {
 				const ids = yield* callPlacedObject<ReadonlyArray<string>>(
 					objects,
@@ -4214,7 +4516,12 @@ export const InboundChannelsLive = Layer.effect(
 				callPlacedObject<ChannelReply>(objects, id, "receiveResource", url, Base64.encode(bytes)),
 			get,
 			openTest: (id, workspace) =>
-				callPlacedObject<SessionId | "unavailable" | null>(objects, id, "openTest", workspace),
+				callPlacedObject<SessionId | "unavailable" | "pending" | null>(
+					objects,
+					id,
+					"openTest",
+					workspace,
+				),
 			update: (id, workspace, patch) =>
 				callPlacedObject<ChannelUpdate>(objects, id, "update", workspace, patch),
 			events: (id, workspace, before, limit) =>
