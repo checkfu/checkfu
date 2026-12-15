@@ -93,6 +93,10 @@ export const publishedIn = (details: unknown): typeof PublishedResult.Type | und
 const MCP_CHECK_OUTCOME =
 	"The tool may have changed provider state. Check the provider before retrying."
 
+/** Added to an unconfirmed result of a tool the agent's owner marked idempotent. */
+export const MCP_IDEMPOTENT_RETRY =
+	"The agent's owner marked this tool idempotent, so calling it again with the same input is safe."
+
 /** Formats an MCP failure message, prepending a side-effect warning when `unconfirmed` is set. */
 export const mcpFailureText = (failure: Pick<McpFailure, "message" | "unconfirmed">): string =>
 	failure.unconfirmed === true ? `${MCP_CHECK_OUTCOME} ${failure.message}` : failure.message

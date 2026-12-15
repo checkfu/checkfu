@@ -4392,11 +4392,13 @@ export type JsonMcpToolset = {
 	readonly default_config?: {
 		readonly enabled?: boolean
 		readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+		readonly idempotent?: boolean
 	}
 	readonly configs?: ReadonlyArray<{
 		readonly name: string
 		readonly enabled?: boolean
 		readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+		readonly idempotent?: boolean
 	}>
 }
 export type JsonCustomTool = {
@@ -4486,11 +4488,13 @@ export type JsonOpenApiToolset = {
 	readonly default_config?: {
 		readonly enabled?: boolean
 		readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+		readonly idempotent?: boolean
 	}
 	readonly configs?: ReadonlyArray<{
 		readonly name: string
 		readonly enabled?: boolean
 		readonly permission_policy?: { readonly type: JsonConnectorPermissionPolicy }
+		readonly idempotent?: boolean
 	}>
 }
 export type JsonPermissionPolicy = "always_allow" | "always_ask"
@@ -4633,6 +4637,7 @@ export type JsonAgentToolInputInput =
 						readonly permission_policy?:
 							| { readonly type: JsonConnectorPermissionPolicyInput }
 							| undefined
+						readonly idempotent?: boolean | undefined
 				  }
 				| undefined
 			readonly configs?:
@@ -4642,6 +4647,7 @@ export type JsonAgentToolInputInput =
 						readonly permission_policy?:
 							| { readonly type: JsonConnectorPermissionPolicyInput }
 							| undefined
+						readonly idempotent?: boolean | undefined
 				  }>
 				| undefined
 	  }
@@ -4710,6 +4716,7 @@ export type JsonAgentToolInputInput =
 						readonly permission_policy?:
 							| { readonly type: JsonConnectorPermissionPolicyInput }
 							| undefined
+						readonly idempotent?: boolean | undefined
 				  }
 				| undefined
 			readonly configs?:
@@ -4719,6 +4726,7 @@ export type JsonAgentToolInputInput =
 						readonly permission_policy?:
 							| { readonly type: JsonConnectorPermissionPolicyInput }
 							| undefined
+						readonly idempotent?: boolean | undefined
 				  }>
 				| undefined
 	  }
@@ -4742,6 +4750,7 @@ export type JsonAgentToolInputInput =
 						readonly permission_policy?:
 							| { readonly type: JsonConnectorPermissionPolicyInput }
 							| undefined
+						readonly idempotent?: boolean | undefined
 				  }
 				| undefined
 			readonly configs?:
@@ -4751,6 +4760,7 @@ export type JsonAgentToolInputInput =
 						readonly permission_policy?:
 							| { readonly type: JsonConnectorPermissionPolicyInput }
 							| undefined
+						readonly idempotent?: boolean | undefined
 				  }>
 				| undefined
 	  }
@@ -4774,6 +4784,7 @@ export type JsonAgentToolInputInput =
 						readonly permission_policy?:
 							| { readonly type: JsonConnectorPermissionPolicyInput }
 							| undefined
+						readonly idempotent?: boolean | undefined
 				  }
 				| undefined
 			readonly configs?:
@@ -4783,6 +4794,7 @@ export type JsonAgentToolInputInput =
 						readonly permission_policy?:
 							| { readonly type: JsonConnectorPermissionPolicyInput }
 							| undefined
+						readonly idempotent?: boolean | undefined
 				  }>
 				| undefined
 	  }

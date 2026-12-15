@@ -12,6 +12,7 @@ import {
 	MCP_PUBLISHED_KEY,
 	MCP_UNCONFIRMED_KEY,
 	McpToolDescriptors,
+	MCP_IDEMPOTENT_RETRY,
 	mcpFailureText,
 	toolDisplay,
 } from "./PiMcpTypes.ts"
@@ -23,7 +24,7 @@ import type {
 } from "./PiMcpTypes.ts"
 import { MCP_AUTHENTICATION_FAILED, MCP_CONNECTION_FAILED } from "../Harness/TurnContract.ts"
 import type { McpServerErrorType } from "../Harness/TurnContract.ts"
-import { ACTION_MEMO, actionAuthorization, mcpPermission } from "./PiActions.ts"
+import { ACTION_MEMO, actionAuthorization, mcpIdempotent, mcpPermission } from "./PiActions.ts"
 import type { Permission } from "./PiActions.ts"
 import type { PermissionSource } from "../Protocol/SessionFields.ts"
 import { assignToolNames } from "./PiToolNames.ts"
@@ -182,6 +183,7 @@ export interface McpRegistered {
 	readonly tool: McpToolDescriptor
 	readonly names: ToolNames
 	readonly permission: Permission
+	readonly idempotent: boolean
 	readonly authorization?: ToolAuthorization | null
 }
 
@@ -207,6 +209,7 @@ export const mcpRegistry = (
 							prefix,
 							permission: decision.permission,
 							permissionSource: decision.source,
+							idempotent: mcpIdempotent(agentTools, binding, tool.name),
 							authorization,
 						},
 					]
@@ -238,6 +241,7 @@ export const mcpRegistry = (
 				tool: entry.tool,
 				names,
 				permission: entry.permission,
+				idempotent: entry.idempotent,
 				...(entry.authorization === undefined ? {} : { authorization: entry.authorization }),
 			})
 		}
@@ -299,7 +303,7 @@ export const mcpExtension = (
 	const { host } = new URL(binding.url)
 	const registrations: Array<ToolRegistration> = []
 	const allowsText = kind === "HTTP API"
-	for (const [name, { binding: owner, tool, permission }] of registry.byName) {
+	for (const [name, { binding: owner, tool, permission, idempotent }] of registry.byName) {
 		if (owner.name !== binding.name) {
 			continue
 		}
@@ -312,6 +316,7 @@ export const mcpExtension = (
 				? {}
 				: { structuredOutputSchema: scriptOutputSchema(outputSchema, allowsText) }),
 			deferred: true,
+			replay: idempotent ? "safe" : "unsafe",
 			...(scriptDiscoverable && permission === "allow" ? {} : { callers: ["model" as const] }),
 			outputLimits: MODEL_TEXT_LIMITS,
 			execute: async (args, api, context) => {
@@ -327,7 +332,15 @@ export const mcpExtension = (
 				})
 				if (!outcome.ok) {
 					return {
-						output: [{ type: "text" as const, text: mcpFailureText(outcome) }],
+						output: [
+							{
+								type: "text" as const,
+								text:
+									idempotent && outcome.unconfirmed === true
+										? `${mcpFailureText(outcome)} ${MCP_IDEMPOTENT_RETRY}`
+										: mcpFailureText(outcome),
+							},
+						],
 						isError: true,
 						...(outcome.unconfirmed === true ? { details: { [MCP_UNCONFIRMED_KEY]: true } } : {}),
 					}
