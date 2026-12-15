@@ -13,6 +13,7 @@ import {
 	MAX_IMAGE_INPUT_BYTES,
 	UNANSWERED_RESULT,
 	conversationName,
+	toolCallIdempotencyKey,
 	turnOperationId,
 	unpublishedTurns,
 } from "@checkfu/pi/session-protocol"
@@ -80,6 +81,9 @@ import { readableMemoryStores } from "../SessionMemoryAccess.ts"
 import { providersForModel } from "../Connection/WorkspaceProviders.ts"
 import { isCatalogMcpServer } from "../Connection/CatalogMcpServers.ts"
 import { vaultCredentialClaims } from "../Connection/VaultCredentialClaims.ts"
+import type { ToolUrlCall } from "../Connection/ToolUrlCall.ts"
+import { toolUrlRequest } from "./ToolUrlRequest.ts"
+import type { ToolUrls } from "./ToolUrlRequest.ts"
 import { configuredApiCustomProviders, supportedProvidersDescription } from "../Pi/PiCatalog.ts"
 import type {
 	HarnessActionAnswer,
@@ -579,7 +583,33 @@ export const SessionHarnessLive = boundedHarness(
 			readonly turn: number
 			readonly segment: number
 			readonly actionTimeoutSeconds?: number
+			readonly toolUrls?: ToolUrls
 		}
+
+		const toolUrlCall = (
+			sessionId: SessionId,
+			context: ToolUrls,
+			call: HarnessParkedCall,
+			url: string,
+		): Effect.Effect<ToolUrlCall | { readonly refused: string }> =>
+			Effect.gen(function* () {
+				const tenant = tenants.forTenant(context.workspace_id)
+				const held = yield* Effect.forEach(
+					context.vault_ids,
+					(vaultId) => vaultCredentialClaims(tenant, context.workspace_id, vaultId, [], true),
+					{ concurrency: 4 },
+				)
+				return toolUrlRequest({
+					session_id: sessionId,
+					context,
+					call,
+					url,
+					vaults: held.flatMap((vault) => (vault === null ? [] : [vault])),
+					idempotency_key: yield* Effect.promise(() =>
+						toolCallIdempotencyKey(sessionId, call.tool_use_id),
+					),
+				})
+			})
 
 		const record = (
 			args: TurnArgs,
@@ -698,6 +728,18 @@ export const SessionHarnessLive = boundedHarness(
 						)
 						if (bus !== undefined) {
 							yield* bus.publish(args.session_id, row)
+						}
+						const url = kind === "custom_tool" ? args.toolUrls?.urls.get(call.name) : undefined
+						if (url !== undefined && args.toolUrls !== undefined) {
+							const urlCall = yield* toolUrlCall(args.session_id, args.toolUrls, call, url)
+							yield* retryRecording(
+								stub.callToolUrl({
+									id: confirmationId,
+									tool_use_id: call.tool_use_id,
+									call: urlCall,
+								}),
+								args.session_id,
+							)
 						}
 					}
 					const state = yield* retryRecording(
@@ -925,6 +967,18 @@ export const SessionHarnessLive = boundedHarness(
 					const repliesOnly =
 						Result.isSuccess(pinned) && pinned.success.version.replies_only === true
 					const repositories = repositoriesOf(args.resources)
+					const toolUrls = new Map(
+						Result.isSuccess(pinned) && sessionView !== null
+							? sessionToolConfiguration(
+									pinned.success.version,
+									decodeSessionOverrides(sessionView.overrides),
+								).tools.flatMap((tool) =>
+									tool.type === "custom" && tool.url !== undefined
+										? [[tool.name, tool.url] as const]
+										: [],
+								)
+							: [],
+					)
 					const turnArgs = {
 						session_id: args.session_id,
 						turn: args.turn,
@@ -938,6 +992,16 @@ export const SessionHarnessLive = boundedHarness(
 						pinned.success.version.requires_action_timeout_seconds !== undefined
 							? { actionTimeoutSeconds: pinned.success.version.requires_action_timeout_seconds }
 							: {}),
+						...(toolUrls.size === 0 || sessionView === null
+							? {}
+							: {
+									toolUrls: {
+										urls: toolUrls,
+										workspace_id: sessionView.workspace_id,
+										agent_id: args.agent_id,
+										vault_ids: sessionView.vault_ids,
+									},
+								}),
 					}
 
 					const recover = (route: TurnControlRoute | null) =>

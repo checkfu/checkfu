@@ -100,6 +100,7 @@ const makeSessionClientLayer = <E, R>(
 						call("putToolConfirmation", (s) => s.putToolConfirmation(input)),
 					getToolConfirmation: (id) =>
 						call("getToolConfirmation", (s) => s.getToolConfirmation(id)),
+					callToolUrl: (input) => call("callToolUrl", (s) => s.callToolUrl(input)),
 					resolveToolConfirmation: (input) =>
 						call("resolveToolConfirmation", (s) => s.resolveToolConfirmation(input)),
 					listPendingToolConfirmations: (turn) =>
@@ -213,6 +214,12 @@ export const makeSessionClientFromStores = (
 			patchDetails: (patch) => Effect.sync(() => s().patchDetails(patch)),
 			putToolConfirmation: (input) => Effect.sync(() => s().putToolConfirmation(input)),
 			getToolConfirmation: (id) => Effect.sync(() => s().getToolConfirmation(id)),
+			callToolUrl: () =>
+				Effect.die(
+					new Error(
+						"makeSessionClientFromStores does not call tool URLs; use makeSessionObjectController instead.",
+					),
+				),
 			resolveToolConfirmation: (input) => Effect.sync(() => s().resolveToolConfirmation(input)),
 			listPendingToolConfirmations: (turn) =>
 				Effect.sync(() => s().listPendingToolConfirmations(turn)),

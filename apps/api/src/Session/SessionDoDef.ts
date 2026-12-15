@@ -1,3 +1,4 @@
+import type { ToolUrlCall } from "../Connection/ToolUrlCall.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { MessageImage, SessionId, TextBlock, ToolResultContent } from "@checkfu/domain/Session"
 import type {
@@ -294,6 +295,12 @@ export type SessionObjectShape = {
 		readonly expires_at?: number
 	}) => Effect.Effect<SessionToolConfirmationRecord>
 	readonly getToolConfirmation: (id: string) => Effect.Effect<SessionToolConfirmationRecord | null>
+	/** Sends a pending custom tool call to the tool's url once and answers it with what the url returns. */
+	readonly callToolUrl: (input: {
+		readonly id: string
+		readonly tool_use_id: string
+		readonly call: ToolUrlCall | { readonly refused: string }
+	}) => Effect.Effect<void>
 	readonly resolveToolConfirmation: (input: {
 		readonly id: string
 		readonly status: "approved" | "denied" | "returned" | "cancelled" | "expired"

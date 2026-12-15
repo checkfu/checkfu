@@ -22,6 +22,7 @@ import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { BackgroundWaitUntil } from "../CloudflareWaitUntil.ts"
 import { ConnectionExecutor } from "../Connection/CredentialCustody.ts"
 import type { ConnectionExecutorService } from "../Connection/CredentialCustody.ts"
+import type { ToolUrlAnswer } from "../Connection/ToolUrlCall.ts"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { FileStore } from "../Files/FileStore.ts"
@@ -110,6 +111,12 @@ export const ARCHIVE_TEARDOWN_JOB_ID = "session:archive-teardown"
 export const ARCHIVE_TEARDOWN_JOB_KIND = "session_archive_teardown"
 const ACTION_EXPIRY_JOB_ID = "session:action-expiry"
 const ACTION_EXPIRY_JOB_KIND = "session_action_expiry"
+const TOOL_URL_JOB_KIND = "session_tool_url"
+const toolUrlJobId = (id: string) => `session:tool-url:${id}`
+const TOOL_URL_DEADLINE_MS = 120_000
+const TOOL_URL_CUT_OFF =
+	"The call to the tool's URL was cut off before it answered. It may have taken effect."
+const TOOL_URL_UNAVAILABLE = "This deployment cannot call a custom tool's URL."
 /** Stable `alarm_jobs.job_id` for finishing or undoing a session that is not yet published. */
 export const CREATION_JOB_ID = "session:creation"
 /** Stable `alarm_jobs.kind` for finishing or undoing a session that is not yet published. */
@@ -181,6 +188,9 @@ const decodeArchiveTeardownPayload = Schema.decodeUnknownSync(
 // A fork is undone until its events are in; a session past that point is published.
 const CreationPayload = Schema.Struct({ mode: Schema.Literals(["fork", "publish"]) })
 const decodeCreationPayload = Schema.decodeUnknownSync(Schema.fromJsonString(CreationPayload))
+const decodeToolUrlJob = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ id: Schema.String, tool_use_id: Schema.String })),
+)
 const DeletionRequestPayload = Schema.Struct({ workspace_id: Schema.String })
 const decodeDeletionRequestPayload = Schema.decodeUnknownOption(
 	Schema.fromJsonString(DeletionRequestPayload),
@@ -709,6 +719,69 @@ export const makeSessionObjectController = (
 		if (next.length > 0) {
 			await scheduleActionExpiry(Math.max(nowMs + 1, Math.min(...next)))
 		}
+	}
+
+	const answerToolUrlCall = async (toolUseId: string, answer: ToolUrlAnswer) => {
+		const meta = store().getSnapshot()?.meta
+		if (meta === undefined || !canBuildInDoRunner()) {
+			return
+		}
+		localSessionId = meta.sessionId
+		await runEffect(
+			withInDoRunner((runner) =>
+				runner.returnCustomToolResult({
+					session_id: SessionId.make(meta.sessionId),
+					workspace_id: WorkspaceId.make(meta.tenantId),
+					tool_use_id: toolUseId,
+					text: answer.text,
+					is_error: answer.is_error,
+				}),
+			),
+		)
+	}
+
+	const callToolUrl: SessionObjectShape["callToolUrl"] = (input) =>
+		Effect.flatMap(Clock.currentTimeMillis, (clockMs) =>
+			Effect.promise(() => startToolUrlCall(input, options.now?.() ?? clockMs)),
+		)
+
+	const startToolUrlCall = async (
+		input: Parameters<SessionObjectShape["callToolUrl"]>[0],
+		nowMs: number,
+	) => {
+		const jobId = toolUrlJobId(input.id)
+		if (
+			store().getToolConfirmation(input.id)?.status !== "pending" ||
+			alarms()
+				.list()
+				.some((job) => job.jobId === jobId)
+		) {
+			return
+		}
+		await alarms().schedule({
+			jobId,
+			kind: TOOL_URL_JOB_KIND,
+			dueAt: nowMs + TOOL_URL_DEADLINE_MS,
+			payload: { id: input.id, tool_use_id: input.tool_use_id },
+			policy: "retry",
+		})
+		const { call } = input
+		const send = options.connections?.callToolUrl
+		const sending = (async () => {
+			const answer: ToolUrlAnswer =
+				"refused" in call
+					? { text: call.refused, is_error: true }
+					: send === undefined
+						? { text: TOOL_URL_UNAVAILABLE, is_error: true }
+						: await runEffect(
+								send(call).pipe(
+									Effect.orElseSucceed(() => ({ text: TOOL_URL_CUT_OFF, is_error: true })),
+								),
+							)
+			await answerToolUrlCall(input.tool_use_id, answer)
+			await alarms().cancel(jobId)
+		})().catch(() => undefined)
+		options.waitUntil?.(sending)
 	}
 
 	const cancelRecoveryAlarm = async () => {
@@ -1244,6 +1317,15 @@ export const makeSessionObjectController = (
 			[ACTION_EXPIRY_JOB_KIND]: async () => {
 				await expireUnansweredActions(nowMs)
 			},
+			[TOOL_URL_JOB_KIND]: async (job) => {
+				const payload = Option.getOrUndefined(decodeToolUrlJob(job.payloadJson))
+				if (
+					payload !== undefined &&
+					currentStore.getToolConfirmation(payload.id)?.status === "pending"
+				) {
+					await answerToolUrlCall(payload.tool_use_id, { text: TOOL_URL_CUT_OFF, is_error: true })
+				}
+			},
 			[OUTBOX_JOB_KIND]: async () => {
 				outboxAlarmArmed = false
 				const report = await drainTenantOutbox(nowMs)
@@ -1525,6 +1607,7 @@ export const makeSessionObjectController = (
 			}),
 		getToolConfirmation: (id) => Effect.sync(() => store().getToolConfirmation(id)),
 		resolveToolConfirmation: (input) => Effect.sync(() => store().resolveToolConfirmation(input)),
+		callToolUrl,
 		listPendingToolConfirmations: (turn) =>
 			Effect.sync(() => store().listPendingToolConfirmations(turn)),
 		putSessionOutputs: (input) => Effect.sync(() => store().putSessionOutputs(input)),
@@ -1943,6 +2026,7 @@ export const SessionDOLive = SessionDO.make(
 					patchDetails: controller.patchDetails,
 					putToolConfirmation: controller.putToolConfirmation,
 					getToolConfirmation: controller.getToolConfirmation,
+					callToolUrl: controller.callToolUrl,
 					resolveToolConfirmation: controller.resolveToolConfirmation,
 					listPendingToolConfirmations: controller.listPendingToolConfirmations,
 					putSessionOutputs: controller.putSessionOutputs,

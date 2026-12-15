@@ -289,11 +289,29 @@ const CustomToolName = Schema.String.check(
 	}),
 )
 
+const CustomToolUrl = Schema.String.check(
+	Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
+	Schema.makeFilter((url) => {
+		const parsed = URL.canParse(url) ? new URL(url) : undefined
+		return (
+			(parsed !== undefined &&
+				parsed.protocol === "https:" &&
+				parsed.username === "" &&
+				parsed.password === "" &&
+				parsed.hash === "" &&
+				!isLocalOrPrivateHost(parsed.hostname) &&
+				!url.includes("#")) ||
+			"A custom tool's url is a public HTTPS address without a fragment."
+		)
+	}),
+)
+
 const CustomTool = Schema.Struct({
 	type: Schema.Literal("custom"),
 	name: CustomToolName,
 	description: NonEmptyString.check(Schema.isMaxLength(MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH)),
 	input_schema: Schema.JsonObject,
+	url: Schema.optionalKey(CustomToolUrl),
 })
 export type CustomTool = typeof CustomTool.Type
 

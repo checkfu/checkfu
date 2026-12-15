@@ -15,6 +15,7 @@ import type { CredentialAccess } from "../Api.ts"
 import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import type { SuppliedOAuthGrant, SuppliedOAuthSummary } from "./SuppliedOAuth.ts"
+import type { ToolUrlAnswer, ToolUrlCall } from "./ToolUrlCall.ts"
 
 export class ConnectionCallFailed extends Schema.TaggedError<
 	ConnectionCallFailed,
@@ -48,6 +49,7 @@ export interface ConnectionExecutorService {
 		vaultId: string,
 		sessionId: string,
 	) => Effect.Effect<void, ConnectionCallFailed>
+	readonly callToolUrl?: (call: ToolUrlCall) => Effect.Effect<ToolUrlAnswer, ConnectionCallFailed>
 }
 
 export class ConnectionExecutor extends Context.Service<

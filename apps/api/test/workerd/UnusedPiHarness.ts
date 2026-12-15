@@ -73,6 +73,7 @@ export const unusedPiHarnessRoutes = {
 	rewrapVaultSecrets: unavailable,
 	rewrapWorkspaceTokens: unavailable,
 	callerPublicKeys: unavailable,
+	callToolUrl: unavailable,
 }
 export default SessionHostWorker.make(
 	{ main: import.meta.url, compatibility: { date: COMPATIBILITY_DATE }, workersDev: false },

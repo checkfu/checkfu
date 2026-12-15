@@ -4,6 +4,7 @@ import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import {
 	WEBHOOK_LOCAL_RUNTIME_ENV,
 	WEBHOOK_LOCAL_RUNTIME_VALUE,
@@ -66,13 +67,26 @@ const replayable = (body: RequestInit["body"]): boolean =>
 	ArrayBuffer.isView(body) ||
 	REPLAYABLE_BODIES.has(Object.prototype.toString.call(body))
 
+export class DestinationRefused extends Error {
+	readonly _tag = "DestinationRefused"
+}
+
+export const isDestinationRefused = (error: unknown): error is DestinationRefused =>
+	Predicate.isTagged(error, "DestinationRefused")
+
 export const makeMcpNetwork =
-	(network: typeof fetch, allowLoopback: boolean, maxRedirects = MAX_MCP_REDIRECTS): typeof fetch =>
+	(
+		network: typeof fetch,
+		allowLoopback: boolean,
+		maxRedirects = MAX_MCP_REDIRECTS,
+		subject = "The MCP server",
+	): typeof fetch =>
 	async (input, init) => {
 		const request = typeof input === "object" && "url" in input ? input : null
 		const first = request?.url ?? String(input)
+		const addressRequired = `${subject} needs a public HTTPS address.`
 		if (!mcpAddressAllowed(first, allowLoopback)) {
-			throw new Error(MCP_ADDRESS_REQUIRED)
+			throw new DestinationRefused(addressRequired)
 		}
 		const origin = new URL(first).origin
 		const method = (init?.method ?? request?.method ?? "GET").toUpperCase()
@@ -86,13 +100,13 @@ export const makeMcpNetwork =
 			const location = response.headers.get("location")
 			const next = location === null ? null : URL.parse(location, address)
 			if (next === null) {
-				throw new Error("The MCP server redirected without a valid location.")
+				throw new DestinationRefused(`${subject} redirected without a valid location.`)
 			}
 			if (hop >= maxRedirects) {
-				throw new Error(
+				throw new DestinationRefused(
 					maxRedirects === 0
-						? "The MCP server redirected the request."
-						: `The MCP server redirected more than ${maxRedirects} times.`,
+						? `${subject} redirected the request.`
+						: `${subject} redirected more than ${maxRedirects} times.`,
 				)
 			}
 			if (
@@ -101,15 +115,17 @@ export const makeMcpNetwork =
 				response.status !== 307 &&
 				response.status !== 308
 			) {
-				throw new Error(
-					`The MCP server answered ${method} with ${response.status} to ${next.origin}${next.pathname}, which drops the request body. Set the server's URL to the new address.`,
+				throw new DestinationRefused(
+					`${subject} answered ${method} with ${response.status} to ${next.origin}${next.pathname}, which drops the request body. Set its URL to the new address.`,
 				)
 			}
 			if (!replayable(body)) {
-				throw new Error("The MCP server redirected a request whose body cannot be sent again.")
+				throw new DestinationRefused(
+					`${subject} redirected a request whose body cannot be sent again.`,
+				)
 			}
 			if (!mcpAddressAllowed(next.href, allowLoopback)) {
-				throw new Error(`The MCP server redirected to ${next.origin}. ${MCP_ADDRESS_REQUIRED}`)
+				throw new DestinationRefused(`${subject} redirected to ${next.origin}. ${addressRequired}`)
 			}
 			address = next.href
 			withheld =
@@ -126,8 +142,8 @@ export const makeMcpNetwork =
 		}
 		if (withheld.length > 0 && (response.status === 401 || response.status === 403)) {
 			void response.body?.cancel().catch(() => undefined)
-			throw new Error(
-				`The MCP server redirected to ${new URL(address).origin}, which answered ${response.status}. Its credentials are sent only to ${origin}; set the server's URL to the new address.`,
+			throw new DestinationRefused(
+				`${subject} redirected to ${new URL(address).origin}, which answered ${response.status}. Its credentials are sent only to ${origin}; set its URL to the new address.`,
 			)
 		}
 		return response

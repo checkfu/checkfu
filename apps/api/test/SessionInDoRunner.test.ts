@@ -176,6 +176,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				patchDetails: w1("patchDetails", c.patchDetails),
 				putToolConfirmation: w1("putToolConfirmation", c.putToolConfirmation),
 				getToolConfirmation: w1("getToolConfirmation", c.getToolConfirmation),
+				callToolUrl: w1("callToolUrl", c.callToolUrl),
 				resolveToolConfirmation: w1("resolveToolConfirmation", c.resolveToolConfirmation),
 				listPendingToolConfirmations: w1(
 					"listPendingToolConfirmations",
@@ -731,6 +732,182 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 			tenantMem.close()
 			repoMem.close()
 		}
+	})
+})
+
+describe("Custom tools that call a URL from the session object", () => {
+	const urlCall = {
+		url: "https://tools.example.com/lookup",
+		vault_id: null,
+		credential_id: null,
+		body: "{}",
+		idempotency_key: "key-1",
+		caller: {
+			audience: "https://tools.example.com/lookup",
+			workspace_id: "wrkspc_1",
+			agent_id: "agent_1",
+			session_id: "sesn_1",
+			tool_use_id: "call_1",
+		},
+	}
+
+	const scenario = async (
+		answer: () => Promise<{ readonly text: string; readonly is_error: boolean }>,
+		check: (context: {
+			readonly controller: ReturnType<typeof makeSessionObjectController>
+			readonly runner: SessionRunner["Service"]
+			readonly sessionId: SessionId
+			readonly sent: () => number
+			readonly segments: ReadonlyArray<number>
+			readonly advance: (ms: number) => number
+		}) => Effect.Effect<void>,
+	) => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_900_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const sessionId = SessionId.make("sesn_in_do_tool_url_01")
+		const segments: Array<number> = []
+		let sent = 0
+		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			connections: {
+				put: () => Effect.die("unused"),
+				putOAuth: () => Effect.die("unused"),
+				oauthSummary: () => Effect.die("unused"),
+				erase: () => Effect.die("unused"),
+				seal: () => Effect.die("unused"),
+				callToolUrl: () =>
+					Effect.promise(() => {
+						sent += 1
+						return answer()
+					}),
+			},
+			harness: {
+				...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+				runTurn: (args) =>
+					Effect.gen(function* () {
+						segments.push(args.segment)
+						if (args.segment > 1) {
+							return makeReply("went on")
+						}
+						const id = toolConfirmationId(sessionId, "call_1")
+						yield* controller.putToolConfirmation({
+							id,
+							turn: args.turn,
+							tool_use_id: "call_1",
+							tool_name: "lookup_order",
+							input_json: "{}",
+							kind: "custom_tool",
+						})
+						yield* controller.callToolUrl({ id, tool_use_id: "call_1", call: urlCall })
+						yield* controller.callToolUrl({ id, tool_use_id: "call_1", call: urlCall })
+						return yield* Effect.fail({
+							_tag: "TurnPaused" as const,
+							model_usage: { input_tokens: 0, output_tokens: 0 },
+						})
+					}),
+			},
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const rpc = makeSimulatedDoRpcClient(() => controller)
+					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+					try {
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						yield* runner.sendUserMessage({
+							session_id: sessionId,
+							workspace_id: WORKSPACE_ID,
+							text: "where is order 7?",
+						})
+						yield* check({
+							controller,
+							runner,
+							sessionId,
+							sent: () => sent,
+							segments,
+							advance: (ms) => {
+								clockMs += ms
+								return clockMs
+							},
+						})
+					} finally {
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
+		}
+	}
+
+	it("sends the call once and resumes the turn with what the URL answered", async () => {
+		const released = Promise.withResolvers<void>()
+		await scenario(
+			async () => {
+				await released.promise
+				return { text: '{"status":"shipped"}', is_error: false }
+			},
+			({ controller, runner, sessionId, sent, segments }) =>
+				Effect.gen(function* () {
+					const paused = yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+					expect(paused.snapshot?.status).toBe("idle")
+					expect(sent()).toBe(1)
+					released.resolve()
+					yield* Effect.promise(async () => {
+						for (let attempt = 0; attempt < 200 && segments.length < 2; attempt++) {
+							await new Promise((resolve) => {
+								setTimeout(resolve, 10)
+							})
+						}
+					})
+					const settled = yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+					expect(settled.snapshot?.status).toBe("idle")
+					expect(segments).toEqual([1, 2])
+					const confirmation = yield* controller.getToolConfirmation(
+						toolConfirmationId(sessionId, "call_1"),
+					)
+					expect(confirmation?.status).toBe("returned")
+					expect(confirmation?.result_json).toContain("shipped")
+					yield* controller.callToolUrl({
+						id: toolConfirmationId(sessionId, "call_1"),
+						tool_use_id: "call_1",
+						call: urlCall,
+					})
+					expect(sent()).toBe(1)
+				}),
+		)
+	})
+
+	it("answers a call cut off before its URL answered as an error, without sending it again", async () => {
+		await scenario(
+			() => new Promise(() => {}),
+			({ controller, runner, sessionId, sent, segments, advance }) =>
+				Effect.gen(function* () {
+					const paused = yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+					expect(paused.snapshot?.status).toBe("idle")
+					yield* Effect.promise(() => controller.fireAlarm(advance(119_000)))
+					expect(segments).toEqual([1])
+					yield* Effect.promise(() => controller.fireAlarm(advance(2000)))
+					const settled = yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+					expect(settled.snapshot?.status).toBe("idle")
+					expect(segments).toEqual([1, 2])
+					const confirmation = yield* controller.getToolConfirmation(
+						toolConfirmationId(sessionId, "call_1"),
+					)
+					expect(confirmation?.status).toBe("returned")
+					expect(confirmation?.result_json).toContain("cut off")
+					expect(sent()).toBe(1)
+				}),
+		)
 	})
 })
 

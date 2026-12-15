@@ -230,6 +230,10 @@
 							},
 							"input_schema": {
 								"type": "object"
+							},
+							"url": {
+								"type": "string",
+								"maxLength": 2048
 							}
 						},
 						"required": ["type", "name", "description", "input_schema"],

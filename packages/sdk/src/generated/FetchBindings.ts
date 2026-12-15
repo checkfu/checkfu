@@ -4411,6 +4411,7 @@ export type JsonCustomTool = {
 	readonly name: string
 	readonly description: string
 	readonly input_schema: { readonly [key: string]: JsonValue }
+	readonly url?: string
 }
 export type JsonOpenApiSignInCredential = {
 	readonly id: string
@@ -4662,6 +4663,7 @@ export type JsonAgentToolInputInput =
 			readonly name: string
 			readonly description: string
 			readonly input_schema: { readonly [key: string]: JsonValue }
+			readonly url?: string | undefined
 	  }
 	| {
 			readonly operations: ReadonlyArray<{

@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer"
 import { TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { Connection, ConnectionLive, ConnectionNetwork } from "../Connection/Connection.do.ts"
 import { CustodyCipherLive, vaultEncryptionEnv } from "../Connection/CustodyCipherLive.ts"
-import { mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
+import { allowLoopbackMcp, mcpLocalRuntimeEnv } from "../Connection/McpDestination.ts"
 import { OAUTH_CLIENT_REGISTRY } from "../Connection/OAuthClientRegistry.ts"
 import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
@@ -51,6 +51,7 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 		const connection = placedStub(yield* Connection, where)
 		const environmentWork = placedStub(yield* EnvironmentWork, where)
 		const network = yield* ConnectionNetwork
+		const allowLoopback = yield* allowLoopbackMcp
 		const decisionGateway = yield* makeCloudflareDecisionGateway(network)
 		const modelAcceptsImages = yield* makePiModelImageSupport
 		const providerCredentials = () => connection(PROVIDER_CREDENTIAL_REGISTRY)
@@ -300,6 +301,27 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 			unregisterMcpProxyUpstreams: (vaultId, sessionId) =>
 				Effect.orDie(connection(vaultId).unregisterMcpProxyUpstreams(sessionId)),
 			callerPublicKeys: () => Effect.orDie(connection(CALLER_SIGNING_KEYS).callerPublicKeys()),
+			callToolUrl: (call) =>
+				Effect.promise(() => import("../Connection/ToolUrlCall.ts")).pipe(
+					Effect.flatMap(({ callToolUrl }) =>
+						callToolUrl(call, {
+							network,
+							allowLoopback,
+							sign: (claims) =>
+								Effect.orDie(connection(CALLER_SIGNING_KEYS).signCallerToken(claims)),
+							vaultCall: (vaultId, credentialId, request, callId, responseLimit) =>
+								Effect.orDie(
+									connection(vaultId).apiCall(
+										credentialId,
+										request,
+										callId,
+										undefined,
+										responseLimit,
+									),
+								),
+						}),
+					),
+				),
 			rewrapVaultSecrets: (vaultId, direction) =>
 				Effect.orDie(connection(vaultId).rewrapSecrets(direction)),
 			rewrapWorkspaceTokens: (sessionId, direction) =>

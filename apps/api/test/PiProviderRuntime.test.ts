@@ -266,6 +266,7 @@ describe("PiProviderRuntime", () => {
 								rewrapVaultSecrets: () => Effect.succeed({ updated: 0, skipped: 0, locked: 0 }),
 								rewrapWorkspaceTokens: () => Effect.succeed({ updated: 0, skipped: 0, locked: 0 }),
 								callerPublicKeys: () => Effect.succeed([]),
+								callToolUrl: () => Effect.die("unused"),
 								pauseUsage: () => Effect.die(new Error("plan only")),
 								answerCall: () => Effect.succeed("gone" as const),
 								customToolFaults: () => Effect.succeed([]),

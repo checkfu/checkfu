@@ -115,3 +115,4 @@ export type {
 	TurnCalls,
 } from "../Protocol/ToolEventBounds.ts"
 export { ModelStopReason, TurnFailed, TurnInterrupted } from "../Protocol/TurnStops.ts"
+export { toolCallIdempotencyKey } from "../Pi/PiMcpTypes.ts"
