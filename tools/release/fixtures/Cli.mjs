@@ -117,6 +117,18 @@ assert.deepEqual(
 const catalogChannels = await run(["channels", "add"])
 assert.ok(catalogChannels.some(({ id }) => id === "telegram"))
 await fails(["channels", "add", "not-a-channel"], 2, /not-a-channel is not a catalog channel/u)
+await fails(
+	[
+		"channels",
+		"finish",
+		"--token-env",
+		"SLACK_BOT_TOKEN",
+		"--signing-secret-env",
+		"SLACK_SIGNING_SECRET",
+	],
+	2,
+	/channel_id/u,
+)
 
 const workspace = await run(["workspaces", "create", "--name", "Review queue"])
 const workspaceId = ["--workspace-id", workspace.id]

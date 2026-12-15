@@ -1,9 +1,7 @@
 import {
 	inboundChannelsCreate,
 	vaultsCatalogCredentialsCreate,
-	vaultsCreate,
 	vaultsCredentialsDelete,
-	vaultsList,
 } from "@checkfu/sdk/fetch"
 import { PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
@@ -16,6 +14,7 @@ import { Component, Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { agentChannelsPath } from "../agent-navigation.ts"
 import { apiRequest, errorMessage, newIdempotencyKey } from "../api.ts"
+import { findOrCreateChannelVault } from "../channel-vault.ts"
 import {
 	CHANNEL_VAULT_NAME,
 	channelForm,
@@ -65,6 +64,7 @@ const styles = stylex.create({
 		borderBottom: { default: `1px solid ${color.border}`, ":last-child": "none" },
 	},
 	steps: { display: "grid", gap: space.xs, margin: 0, paddingInlineStart: space.xl },
+	actions: { display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" },
 })
 
 const Chosen = Schema.Literals(["agent", "environment", "vault"])
@@ -79,6 +79,8 @@ const Message = UiSchema.TaggedEnum({
 	Chose: { field: Chosen, value: Schema.String },
 	More: { page: Page },
 	Submit: { token: Schema.Redacted(Schema.String), secrets: Secrets },
+	CreateApp: {},
+	Existing: { value: Schema.Boolean },
 	Created: { agent: Schema.String, id: Schema.String },
 	Failed: Refusal.fields,
 })
@@ -91,34 +93,6 @@ const open = (rows: ReadonlyArray<WorkspaceItem> = []) =>
 
 const channelVault = (rows: ReadonlyArray<WorkspaceItem> | undefined) =>
 	rows?.find(({ name, archived }) => !archived && name === CHANNEL_VAULT_NAME)?.id
-
-/** The vault named for channel credentials, made when the workspace has none. */
-const findOrCreateChannelVault = async (signal: AbortSignal) => {
-	let page: string | undefined
-	for (let round = 0; round < 10; round++) {
-		const listed = await apiRequest(vaultsList, {
-			query: { limit: 100, ...(page === undefined ? {} : { page }) },
-			signal,
-		})
-		const found = listed.data.find(
-			({ display_name, archived_at }) =>
-				archived_at === null && display_name === CHANNEL_VAULT_NAME,
-		)
-		if (found !== undefined) {
-			return found.id
-		}
-		if (listed.next_page === null) {
-			break
-		}
-		page = listed.next_page
-	}
-	const created = await apiRequest(vaultsCreate, {
-		body: { display_name: CHANNEL_VAULT_NAME },
-		idempotencyKey: newIdempotencyKey(),
-		signal,
-	})
-	return created.id
-}
 
 class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAgentChannel", {
 	args: {
@@ -206,6 +180,30 @@ class CreateChannel extends Command.Service<CreateChannel>()("dashboard/CreateAg
 	)
 }
 
+/** Creates a channel without its credential; its page then makes the vendor's app and finishes it. */
+class CreatePendingChannel extends Command.Service<CreatePendingChannel>()(
+	"dashboard/CreatePendingChannel",
+	{
+		args: { source: Schema.String, agent: Schema.String, environment: Schema.String },
+		success: Message,
+	},
+) {
+	static readonly layer = this.toLayer(({ source, agent, environment }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const channel = await apiRequest(inboundChannelsCreate, {
+					body: { type: source, agent_id: agent, environment_id: environment },
+					signal,
+				})
+				return Message.Created({ agent, id: channel.id })
+			} catch (error) {
+				const message = errorMessage(error)
+				return Message.Failed({ field: refusalField(message, [ENVIRONMENT_FIELD]), message })
+			}
+		}),
+	)
+}
+
 export const AddChannel = Html.component({
 	name: "AddChannel",
 	props: Schema.Struct({
@@ -219,6 +217,7 @@ export const AddChannel = Html.component({
 		agent: Schema.String,
 		environment: Schema.String,
 		vault: Schema.NullOr(Schema.String),
+		existing: Schema.Boolean,
 		busy: Schema.Boolean,
 		error: Schema.NullOr(Refusal),
 	}),
@@ -250,7 +249,14 @@ export const AddChannel = Html.component({
 		},
 		vaults: {
 			query: ListWorkspaceItems,
-			args: ({ props }) => (props.source === undefined ? undefined : { kind: "vaults" as const }),
+			args: ({ queries, model }) => {
+				const entry = valueOf(queries.entry)
+				// Creating the app first stores no token until the channel's page finishes it.
+				return entry === undefined ||
+					(entry.channel?.create_without_credential === true && !model.existing)
+					? undefined
+					: { kind: "vaults" as const }
+			},
 		},
 	},
 })
@@ -260,6 +266,7 @@ export const AddChannel = Html.component({
 			agent: "",
 			environment: "",
 			vault: null,
+			existing: false,
 			busy: false,
 			error: null,
 		}),
@@ -315,6 +322,19 @@ export const AddChannel = Html.component({
 					}),
 				)
 			},
+			CreateApp: ($) => {
+				const { model, props, queries } = $
+				const agent = props.agent ?? model.agent
+				const environment = model.environment || firstOpen(valueOf(queries.environments)?.items)
+				if (model.busy || props.source === undefined || agent === "" || environment === "") {
+					return model
+				}
+				return $.evolve({ busy: true, error: null }).run(
+					CreatePendingChannel.make({ source: props.source, agent, environment }),
+				)
+			},
+			Existing: ($, { value }) =>
+				$.model.busy ? $.model : $.evolve({ existing: value, error: null }),
 			Created: ($, { agent, id }) =>
 				$.run(Navigate.make({ href: agentChannelsPath(agent, { channel: id }) })),
 			Failed: ($, { field, message }) => $.evolve({ busy: false, error: { field, message } }),
@@ -427,6 +447,56 @@ export const AddChannel = Html.component({
 							.on("click", Message.More({ page }))
 							.children(`Load more ${page}`)
 			const noEnvironment = environments !== undefined && environment === ""
+			const runsAs = [
+				...(agent === undefined
+					? [
+							select("agent", "Agent", model.agent, [
+								["", "Choose an agent"],
+								...open(agents?.items),
+							]),
+							more("agents", agents),
+						]
+					: []),
+				noEnvironment
+					? Callout(h, "info", [
+							"Sessions on a channel run in an environment, and this workspace has none. ",
+							routeLink(h, "/environments/new", Message.Navigate({ href: "/environments/new" }))
+								.attrs(sx(ui.underlined))
+								.children("Create an environment"),
+						])
+					: select("environment", "Environment", environment, open(environments?.items)),
+				more("environments", environments),
+			]
+			const createFirst = entry.channel?.create_without_credential === true
+			const unready = model.busy || noEnvironment || (agent === undefined && model.agent === "")
+			if (createFirst && !model.existing) {
+				return h.section.attrs(sx(styles.page)).children(
+					PageHeader(h, {
+						title: `Add ${entry.name} channel`,
+						breadcrumb,
+						description: `Checkfu creates the channel, then a ${entry.name} app that already points at it. Install the app and paste its token to finish.`,
+					}),
+					h.form
+						.attrs({ ...sx(styles.page), autocomplete: "off" })
+						.on("submit", () => Message.CreateApp())
+						.children(
+							h.fieldset
+								.attrs(sx(styles.fields))
+								.disabled(model.busy)
+								.children(h.legend.attrs(sx(ui.label)).children("Runs as"), runsAs),
+							general === undefined ? null : Callout(h, "error", [general]),
+							h.div.attrs(sx(styles.actions)).children(
+								Button(h, { type: "submit" })
+									.disabled(unready)
+									.children(model.busy ? "Creating…" : `Create ${entry.name} app`),
+								Button(h, { type: "button", variant: "ghost" })
+									.disabled(model.busy)
+									.on("click", Message.Existing({ value: true }))
+									.children("I already have an app"),
+							),
+						),
+				)
+			}
 			const vendorSteps = form.automatic ? [] : fillSteps(entry.channel?.steps ?? [], undefined)
 			return h.section.attrs(sx(styles.page)).children(
 				header,
@@ -523,28 +593,7 @@ export const AddChannel = Html.component({
 							.disabled(model.busy)
 							.children(
 								h.legend.attrs(sx(ui.label)).children("Runs as"),
-								agent === undefined
-									? [
-											select("agent", "Agent", model.agent, [
-												["", "Choose an agent"],
-												...open(agents?.items),
-											]),
-											more("agents", agents),
-										]
-									: null,
-								noEnvironment
-									? Callout(h, "info", [
-											"Sessions on a channel run in an environment, and this workspace has none. ",
-											routeLink(
-												h,
-												"/environments/new",
-												Message.Navigate({ href: "/environments/new" }),
-											)
-												.attrs(sx(ui.underlined))
-												.children("Create an environment"),
-										])
-									: select("environment", "Environment", environment, open(environments?.items)),
-								more("environments", environments),
+								runsAs,
 								select(
 									"vault",
 									"Vault for the token",
@@ -562,12 +611,16 @@ export const AddChannel = Html.component({
 								more("vaults", vaults),
 							),
 						general === undefined ? null : Callout(h, "error", [general]),
-						h.div.children(
+						h.div.attrs(sx(styles.actions)).children(
 							Button(h, { type: "submit" })
-								.disabled(
-									model.busy || noEnvironment || (agent === undefined && model.agent === ""),
-								)
+								.disabled(unready)
 								.children(model.busy ? "Connecting…" : "Connect"),
+							createFirst
+								? Button(h, { type: "button", variant: "ghost" })
+										.disabled(model.busy)
+										.on("click", Message.Existing({ value: false }))
+										.children(`Create a new ${entry.name} app instead`)
+								: null,
 						),
 					),
 			)
@@ -579,6 +632,7 @@ export const AddChannel = Html.component({
 			GetChannelEntry.layer,
 			ListWorkspaceItems.layer,
 			CreateChannel.layer,
+			CreatePendingChannel.layer,
 		]),
 	)
 

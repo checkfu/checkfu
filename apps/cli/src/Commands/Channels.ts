@@ -1,3 +1,4 @@
+import { InboundChannelId } from "@checkfu/sdk/Api"
 import type { ChannelConversation, InboundChannel } from "@checkfu/sdk/Api"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
@@ -6,6 +7,7 @@ import * as Prompt from "effect/cli/Prompt"
 import * as Clock from "effect/Clock"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Stdio from "effect/Stdio"
@@ -13,15 +15,27 @@ import * as Stream from "effect/Stream"
 import {
 	CHANNEL_VAULT_NAME,
 	catalogChannels,
+	channelCredential,
 	channelStatusLines,
+	finishCommand,
+	finishPendingChannel,
+	forgetChannelToken,
 	listAll,
 	nextStep,
 	resolveVault,
 	secretFromEnv,
+	storeChannelToken,
 } from "../ChannelSetup.ts"
 import type { CheckfuClient } from "../Client.ts"
-import type { CliFailure } from "../Errors.ts"
-import { actionRequired, formatClientError, interrupted, usageError } from "../Errors.ts"
+import {
+	actionRequired,
+	CliFailure,
+	CONFLICT_EXIT_CODE,
+	formatClientError,
+	interrupted,
+	usageError,
+} from "../Errors.ts"
+import { decodePayload } from "../Input.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand, getClient, renderOutput } from "../RootCommand.ts"
 import {
@@ -36,6 +50,24 @@ const MAX_SECRET_BYTES = 8 * 1024
 
 /** The create fields this command asks for; a channel needing any other is created by hand. */
 const ASKED_INPUTS = new Set(["application_id", "signing_secret", "settings"])
+
+const tokenEnvFlag = Flag.String("token-env").pipe(
+	Flag.withMetavar("NAME"),
+	Flag.withDescription("Environment variable holding the bot token"),
+	Flag.optional,
+)
+const signingSecretEnvFlag = Flag.String("signing-secret-env").pipe(
+	Flag.withMetavar("NAME"),
+	Flag.withDescription("Environment variable holding the vendor's signing secret"),
+	Flag.optional,
+)
+const vaultFlag = Flag.String("vault").pipe(
+	Flag.withMetavar("ID"),
+	Flag.withDescription(
+		`Vault to store the bot token in (defaults to the "${CHANNEL_VAULT_NAME}" vault, created when missing)`,
+	),
+	Flag.optional,
+)
 
 const flags = {
 	type: Argument.String("type").pipe(
@@ -57,26 +89,29 @@ const flags = {
 	tokenEnv: Flag.String("token-env").pipe(
 		Flag.withMetavar("NAME"),
 		Flag.withDescription(
-			"Environment variable holding the bot token. Without a terminal and without this flag, the token is read from stdin.",
+			"Environment variable holding the bot token. Without a terminal and without this flag, the token is read from stdin. For a channel whose app is created first (Slack), give it with --signing-secret-env to connect an app that already exists.",
 		),
 		Flag.optional,
 	),
-	vault: Flag.String("vault").pipe(
-		Flag.withMetavar("ID"),
-		Flag.withDescription(
-			`Vault to store the bot token in (defaults to the "${CHANNEL_VAULT_NAME}" vault, created when missing)`,
-		),
-		Flag.optional,
-	),
+	vault: vaultFlag,
 	applicationId: Flag.String("application-id").pipe(
 		Flag.withMetavar("ID"),
-		Flag.withDescription("The vendor's application ID, for a channel that needs one (Slack)"),
+		Flag.withDescription(
+			"The vendor's application ID, for a channel that needs one (Slack, when its app already exists)",
+		),
 		Flag.optional,
 	),
 	signingSecretEnv: Flag.String("signing-secret-env").pipe(
 		Flag.withMetavar("NAME"),
 		Flag.withDescription(
-			"Environment variable holding the vendor's signing secret, for a channel that needs one (Slack)",
+			"Environment variable holding the vendor's signing secret, for a channel that needs one (Slack, when its app already exists)",
+		),
+		Flag.optional,
+	),
+	manifestOut: Flag.String("manifest-out").pipe(
+		Flag.withMetavar("FILE"),
+		Flag.withDescription(
+			"Write the app manifest of a channel whose app is created first to this file",
 		),
 		Flag.optional,
 	),
@@ -265,6 +300,44 @@ const describeChannel = (name: string, agent: Named, channel: InboundChannel, cr
 	...channelStatusLines(name, channel),
 ]
 
+const isPending = (channel: InboundChannel) => channel.registration?.status === "pending"
+
+const pendingRefusal = (channel: InboundChannel) =>
+	new CliFailure({
+		message: `Channel ${channel.id} is not pending (registration: ${channel.registration?.status ?? channel.resource_state ?? "unknown"}). Only a channel created before its app is finished; delete this one and add it again to change its app.`,
+		exitCode: CONFLICT_EXIT_CODE,
+	})
+
+/** Says how to make the vendor's app for a pending channel, writing its manifest when asked. */
+const pendingLines = (name: string, channel: InboundChannel, manifestOut: string | undefined) =>
+	Effect.gen(function* () {
+		const manifest = channel.setup?.manifest
+		const lines: Array<string> = []
+		if (manifest?.create_url !== undefined) {
+			lines.push(
+				`Open this link to create the ${name} app with everything set: ${manifest.create_url}`,
+			)
+		}
+		if (manifest !== undefined && manifestOut !== undefined) {
+			const fs = yield* FileSystem.FileSystem
+			yield* fs
+				.writeFileString(manifestOut, `${manifest.body}\n`)
+				.pipe(
+					Effect.mapError(() => usageError(`Could not write the app manifest to ${manifestOut}.`)),
+				)
+			lines.push(`Wrote the ${name} app manifest to ${manifestOut}.`)
+		} else if (manifest !== undefined && manifest.create_url === undefined) {
+			lines.push(`Create the ${name} app from this manifest:`, manifest.body)
+		} else if (manifest === undefined) {
+			lines.push(...channelStatusLines(name, channel).slice(1))
+		}
+		lines.push(`Then install the app to your workspace and copy its bot token and signing secret.`)
+		if (channel.registration?.detail !== undefined) {
+			lines.push(channel.registration.detail)
+		}
+		return lines
+	})
+
 export const channelsAddCommand = Command.make("add", flags, (input) =>
 	Effect.gen(function* () {
 		const root = yield* RootCommand
@@ -272,6 +345,8 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 		const human =
 			Option.isNone(root.transform) &&
 			(root.format === "pretty" || (root.format === "auto" && (yield* stdio.stdoutIsTerminal)))
+		const say = (line: string) =>
+			human ? writeStdoutLine(escapeTerminalControlCharacters(line)) : writeStderrLine(line)
 		const interactive = yield* isInteractive
 		const waitSeconds = input.wait
 			? Option.getOrElse(input.timeout, () => DEFAULT_WAIT_SECONDS)
@@ -279,6 +354,11 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 		if (waitSeconds !== undefined && waitSeconds <= 0) {
 			return yield* usageError("--timeout must be a positive number of seconds.")
 		}
+		const tokenEnv = yield* optionalTrimmed(input.tokenEnv, "--token-env")
+		const signingSecretEnv = yield* optionalTrimmed(input.signingSecretEnv, "--signing-secret-env")
+		const applicationId = yield* optionalTrimmed(input.applicationId, "--application-id")
+		const manifestOut = yield* optionalTrimmed(input.manifestOut, "--manifest-out")
+		const vaultRequested = yield* optionalTrimmed(input.vault, "--vault")
 		const client = yield* getClient
 
 		const available = yield* catalogChannels(client)
@@ -324,6 +404,15 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 			(existing) => existing.type === summary.id && existing.agent_id === agent.id,
 		)
 		const created = channel === undefined
+		const entry = yield* client.api.catalog_entries
+			.get({ params: { catalog_entry_id: summary.id } })
+			.pipe(Effect.mapError(formatClientError))
+		const credentialId = channelCredential(entry)
+		if (credentialId === undefined) {
+			return yield* usageError(
+				`${name} has no token this command can check. Create the channel with \`${COMMAND} inbound-channels create\`.`,
+			)
+		}
 		if (channel === undefined) {
 			const environments = yield* listAll((page) =>
 				client.api.environments
@@ -340,149 +429,182 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 				yield* optionalTrimmed(input.environment, "--environment"),
 			)
 
-			const entry = yield* client.api.catalog_entries
-				.get({ params: { catalog_entry_id: summary.id } })
-				.pipe(Effect.mapError(formatClientError))
 			const needs = entry.channel
-			const unasked = needs?.inputs.filter((field) => !ASKED_INPUTS.has(field)) ?? []
-			if (unasked.length > 0) {
-				return yield* usageError(
-					`${name} also needs ${unasked.join(", ")}. Create the channel with \`${COMMAND} inbound-channels create\`.`,
-				)
-			}
-			const checkable = (entry.api?.credentials ?? []).filter(({ checkable }) => checkable)
-			const credentialId =
-				needs?.credential ??
-				(
-					checkable.find(({ id }) => id === "bot_token") ??
-					(checkable.length === 1 ? checkable[0] : undefined)
-				)?.id
-			if (credentialId === undefined) {
-				return yield* usageError(
-					`${name} has no token this command can check. Create the channel with \`${COMMAND} inbound-channels create\`.`,
-				)
-			}
-
-			const given: Readonly<Record<string, string>> = Option.getOrElse(input.setting, () => ({}))
-			const settings: Record<string, string> = {}
-			for (const setting of entry.api?.settings ?? []) {
-				const value = Object.hasOwn(given, setting.id) ? given[setting.id] : undefined
-				if (value !== undefined && value.trim().length > 0) {
-					settings[setting.id] = value.trim()
-				} else if (interactive) {
-					settings[setting.id] = yield* ask(
-						`${setting.label}${setting.help === undefined ? "" : ` (${setting.help})`}`,
-						setting.default,
-					)
-				} else if (setting.default !== undefined) {
-					settings[setting.id] = setting.default
-				} else {
+			const appExists = tokenEnv !== undefined && signingSecretEnv !== undefined
+			if (needs?.create_without_credential === true && !appExists) {
+				if (tokenEnv !== undefined || signingSecretEnv !== undefined) {
 					return yield* usageError(
-						`${name} needs ${setting.label}. Pass --setting ${setting.id}=VALUE.`,
+						`Pass --token-env and --signing-secret-env together to connect a ${name} app that exists, or neither to create the app after the channel.`,
 					)
 				}
-			}
-
-			let applicationId = yield* optionalTrimmed(input.applicationId, "--application-id")
-			if (applicationId === undefined && needs?.inputs.includes("application_id") === true) {
-				if (!interactive) {
-					return yield* usageError(`${name} needs its app ID. Pass --application-id ID.`)
-				}
-				applicationId = yield* ask(`${name} app ID`)
-			}
-
-			const signingSecretEnv = yield* optionalTrimmed(
-				input.signingSecretEnv,
-				"--signing-secret-env",
-			)
-			let signingSecret =
-				signingSecretEnv === undefined ? undefined : yield* secretFromEnv(signingSecretEnv)
-			if (signingSecret === undefined && needs?.inputs.includes("signing_secret") === true) {
-				if (!interactive) {
-					return yield* usageError(
-						`${name} needs its signing secret. Pass --signing-secret-env NAME, naming an environment variable that holds it.`,
-					)
-				}
-				signingSecret = yield* askSecret(`${name} signing secret`)
-			}
-
-			const tokenEnv = yield* optionalTrimmed(input.tokenEnv, "--token-env")
-			let token: Redacted.Redacted<string>
-			if (tokenEnv !== undefined) {
-				token = yield* secretFromEnv(tokenEnv)
-			} else if (interactive) {
-				token = yield* askSecret(`${name} bot token`)
-			} else {
-				const piped = yield* readStdinSecret
-				if (Option.isNone(piped)) {
-					return yield* usageError(
-						`${name} needs its bot token. Pass --token-env NAME, naming an environment variable that holds it, or send the token on stdin.`,
-					)
-				}
-				token = piped.value
-			}
-
-			const vaultId = yield* resolveVault(client, yield* optionalTrimmed(input.vault, "--vault"))
-			const credential = yield* client.api.vaults
-				.createCatalogCredential({
-					params: { vault_id: vaultId },
-					headers: { "idempotency-key": yield* client.generateIdempotencyKey },
-					payload: {
-						service: summary.id,
-						credential: credentialId,
-						token,
-						...(Object.keys(settings).length === 0 ? {} : { settings }),
-					},
-				})
-				.pipe(
-					Effect.mapError((error) =>
-						nextStep(
-							formatClientError(error),
-							`The token was not stored. Copy it again from ${name} and run the command again.`,
-						),
-					),
-				)
-
-			channel = yield* client.api.inbound_channels
-				.create({
-					payload: {
-						type: summary.id,
-						agent_id: agent.id,
-						environment_id: environment.id,
-						credential: { vault_id: vaultId, credential_id: credential.id },
-						...(applicationId === undefined ? {} : { application_id: applicationId }),
-						...(signingSecret === undefined ? {} : { signing_secret: signingSecret }),
-					},
-				})
-				.pipe(
-					Effect.catch((error) =>
-						Effect.gen(function* () {
+				// The channel comes first, so its app is made from a manifest that already points at it.
+				channel = yield* client.api.inbound_channels
+					.create({
+						payload: { type: summary.id, agent_id: agent.id, environment_id: environment.id },
+					})
+					.pipe(
+						Effect.mapError((error) => {
 							const refusal = formatClientError(error)
-							// A token no channel uses should not stay behind in the vault.
-							yield* client.api.vaults
-								.deleteCredential({ params: { vault_id: vaultId, credential_id: credential.id } })
-								.pipe(Effect.ignore)
-							return yield* nextStep(refusal, createRefusalStep(refusal.message))
+							return nextStep(refusal, createRefusalStep(refusal.message))
 						}),
-					),
-				)
+					)
+			} else {
+				const unasked = needs?.inputs.filter((field) => !ASKED_INPUTS.has(field)) ?? []
+				if (unasked.length > 0) {
+					return yield* usageError(
+						`${name} also needs ${unasked.join(", ")}. Create the channel with \`${COMMAND} inbound-channels create\`.`,
+					)
+				}
+
+				const given: Readonly<Record<string, string>> = Option.getOrElse(input.setting, () => ({}))
+				const settings: Record<string, string> = {}
+				for (const setting of entry.api?.settings ?? []) {
+					const value = Object.hasOwn(given, setting.id) ? given[setting.id] : undefined
+					if (value !== undefined && value.trim().length > 0) {
+						settings[setting.id] = value.trim()
+					} else if (interactive) {
+						settings[setting.id] = yield* ask(
+							`${setting.label}${setting.help === undefined ? "" : ` (${setting.help})`}`,
+							setting.default,
+						)
+					} else if (setting.default !== undefined) {
+						settings[setting.id] = setting.default
+					} else {
+						return yield* usageError(
+							`${name} needs ${setting.label}. Pass --setting ${setting.id}=VALUE.`,
+						)
+					}
+				}
+
+				let appId = applicationId
+				if (appId === undefined && needs?.inputs.includes("application_id") === true) {
+					if (!interactive) {
+						return yield* usageError(`${name} needs its app ID. Pass --application-id ID.`)
+					}
+					appId = yield* ask(`${name} app ID`)
+				}
+
+				let signingSecret =
+					signingSecretEnv === undefined ? undefined : yield* secretFromEnv(signingSecretEnv)
+				if (signingSecret === undefined && needs?.inputs.includes("signing_secret") === true) {
+					if (!interactive) {
+						return yield* usageError(
+							`${name} needs its signing secret. Pass --signing-secret-env NAME, naming an environment variable that holds it.`,
+						)
+					}
+					signingSecret = yield* askSecret(`${name} signing secret`)
+				}
+
+				let token: Redacted.Redacted<string>
+				if (tokenEnv !== undefined) {
+					token = yield* secretFromEnv(tokenEnv)
+				} else if (interactive) {
+					token = yield* askSecret(`${name} bot token`)
+				} else {
+					const piped = yield* readStdinSecret
+					if (Option.isNone(piped)) {
+						return yield* usageError(
+							`${name} needs its bot token. Pass --token-env NAME, naming an environment variable that holds it, or send the token on stdin.`,
+						)
+					}
+					token = piped.value
+				}
+
+				const vaultId = yield* resolveVault(client, vaultRequested)
+				const stored = yield* storeChannelToken(client, {
+					name,
+					service: summary.id,
+					credential: credentialId,
+					vaultId,
+					token,
+					settings,
+				})
+
+				channel = yield* client.api.inbound_channels
+					.create({
+						payload: {
+							type: summary.id,
+							agent_id: agent.id,
+							environment_id: environment.id,
+							credential: { vault_id: vaultId, credential_id: stored },
+							...(appId === undefined ? {} : { application_id: appId }),
+							...(signingSecret === undefined ? {} : { signing_secret: signingSecret }),
+						},
+					})
+					.pipe(
+						Effect.catch((error) =>
+							Effect.gen(function* () {
+								const refusal = formatClientError(error)
+								// A token no channel uses should not stay behind in the vault.
+								yield* forgetChannelToken(client, vaultId, stored)
+								return yield* nextStep(refusal, createRefusalStep(refusal.message))
+							}),
+						),
+					)
+			}
 		}
 
-		const lines = describeChannel(name, agent, channel, created)
-		yield* Effect.forEach(
-			lines,
-			(line) =>
-				human ? writeStdoutLine(escapeTerminalControlCharacters(line)) : writeStderrLine(line),
-			{ discard: true },
-		)
+		if (isPending(channel)) {
+			yield* say(
+				`${created ? "Added" : "Resuming"} ${name} channel ${channel.id} for agent ${agent.name} (${agent.id}). It waits for its ${name} app.`,
+			)
+			yield* Effect.forEach(yield* pendingLines(name, channel, manifestOut), say, {
+				discard: true,
+			})
+			if (!interactive && (tokenEnv === undefined || signingSecretEnv === undefined)) {
+				const command = finishCommand(COMMAND, channel)
+				yield* say(`After installing the app, set those two variables and run: ${command}`)
+				if (!human) {
+					yield* renderOutput({
+						type: "channel_setup",
+						created,
+						channel,
+						conversation: null,
+						finish_command: command,
+					})
+				}
+				return
+			}
+			if (tokenEnv === undefined || signingSecretEnv === undefined) {
+				yield* say(`After installing the app, paste its bot token and signing secret here.`)
+			}
+			const token =
+				tokenEnv === undefined
+					? yield* askSecret(`${name} bot token`)
+					: yield* secretFromEnv(tokenEnv)
+			const signingSecret =
+				signingSecretEnv === undefined
+					? yield* askSecret(`${name} signing secret`)
+					: yield* secretFromEnv(signingSecretEnv)
+			channel = yield* finishPendingChannel(client, {
+				name,
+				channel,
+				credential: credentialId,
+				vaultId: yield* resolveVault(client, vaultRequested),
+				token,
+				signingSecret,
+				applicationId,
+				retry: `${COMMAND} channels add ${summary.id} --agent ${agent.id}`,
+			})
+			yield* Effect.forEach(
+				[`Finished ${name} channel ${channel.id}`, ...channelStatusLines(name, channel)],
+				say,
+				{ discard: true },
+			)
+		} else {
+			yield* Effect.forEach(describeChannel(name, agent, channel, created), say, {
+				discard: true,
+			})
+		}
 
 		const conversation =
 			waitSeconds === undefined
 				? Option.none<ChannelConversation>()
 				: yield* waitForConversation(client, channel, waitSeconds)
 		if (Option.isSome(conversation)) {
-			const line = `${created ? "First message arrived" : "The channel has a conversation"}. Session: ${conversation.value.session_id}`
-			yield* human ? writeStdoutLine(escapeTerminalControlCharacters(line)) : writeStderrLine(line)
+			yield* say(
+				`${created ? "First message arrived" : "The channel has a conversation"}. Session: ${conversation.value.session_id}`,
+			)
 		}
 		if (!human) {
 			yield* renderOutput({
@@ -503,7 +625,7 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 	}),
 ).pipe(
 	Command.withDescription(
-		"Put an agent on a chat channel: check and store the bot token, create the channel, and wait for its first message",
+		"Put an agent on a chat channel: check and store the bot token, create the channel, and wait for its first message. A channel whose app is made from a manifest (Slack) is created first, then finished with the app's token and signing secret.",
 	),
 	Command.withExamples([
 		{
@@ -515,13 +637,124 @@ export const channelsAddCommand = Command.make("add", flags, (input) =>
 			description: "Without prompts, as a script or agent would",
 		},
 		{
+			command: `${COMMAND} channels add slack`,
+			description:
+				"Create the channel, open the link it prints to make the Slack app, then paste the app's token and signing secret",
+		},
+		{
 			command: `${COMMAND} channels add slack --agent support --application-id A0123 --signing-secret-env SLACK_SIGNING_SECRET --token-env SLACK_BOT_TOKEN`,
-			description: "A Slack app, which also needs its app ID and signing secret",
+			description: "Connect a Slack app that already exists",
+		},
+	]),
+)
+
+const finishFlags = {
+	channelId: Argument.String("channel_id").pipe(
+		Argument.withDescription("The pending channel, as channels add printed it"),
+	),
+	tokenEnv: tokenEnvFlag,
+	signingSecretEnv: signingSecretEnvFlag,
+	applicationId: Flag.String("application-id").pipe(
+		Flag.withMetavar("ID"),
+		Flag.withDescription(
+			"The app's ID. Omitted, the app of the first signed delivery is bound to the channel.",
+		),
+		Flag.optional,
+	),
+	vault: vaultFlag,
+}
+
+export const channelsFinishCommand = Command.make("finish", finishFlags, (input) =>
+	Effect.gen(function* () {
+		const root = yield* RootCommand
+		const stdio = yield* Stdio.Stdio
+		const human =
+			Option.isNone(root.transform) &&
+			(root.format === "pretty" || (root.format === "auto" && (yield* stdio.stdoutIsTerminal)))
+		const say = (line: string) =>
+			human ? writeStdoutLine(escapeTerminalControlCharacters(line)) : writeStderrLine(line)
+		const interactive = yield* isInteractive
+		const channelId = yield* decodePayload(
+			InboundChannelId,
+			input.channelId.trim(),
+			"The channel ID",
+		)
+		const tokenEnv = yield* optionalTrimmed(input.tokenEnv, "--token-env")
+		const signingSecretEnv = yield* optionalTrimmed(input.signingSecretEnv, "--signing-secret-env")
+		const applicationId = yield* optionalTrimmed(input.applicationId, "--application-id")
+		const vaultRequested = yield* optionalTrimmed(input.vault, "--vault")
+		if (!interactive) {
+			const missing = [
+				tokenEnv === undefined ? "--token-env NAME" : undefined,
+				signingSecretEnv === undefined ? "--signing-secret-env NAME" : undefined,
+			].filter((flag) => flag !== undefined)
+			if (missing.length > 0) {
+				return yield* usageError(
+					`Pass ${missing.join(" and ")}, naming environment variables that hold the app's bot token and signing secret.`,
+				)
+			}
+		}
+		const client = yield* getClient
+		const channel = yield* client.api.inbound_channels
+			.get({ params: { channel_id: channelId } })
+			.pipe(Effect.mapError(formatClientError))
+		if (!isPending(channel)) {
+			return yield* pendingRefusal(channel)
+		}
+		const entry = yield* client.api.catalog_entries
+			.get({ params: { catalog_entry_id: channel.type } })
+			.pipe(Effect.mapError(formatClientError))
+		const name = entry.name
+		const credentialId = channelCredential(entry)
+		if (credentialId === undefined) {
+			return yield* usageError(
+				`${name} has no token this command can check. Finish the channel with \`${COMMAND} inbound-channels update\`.`,
+			)
+		}
+		const token =
+			tokenEnv === undefined
+				? yield* askSecret(`${name} bot token`)
+				: yield* secretFromEnv(tokenEnv)
+		const signingSecret =
+			signingSecretEnv === undefined
+				? yield* askSecret(`${name} signing secret`)
+				: yield* secretFromEnv(signingSecretEnv)
+		const finished = yield* finishPendingChannel(client, {
+			name,
+			channel,
+			credential: credentialId,
+			vaultId: yield* resolveVault(client, vaultRequested),
+			token,
+			signingSecret,
+			applicationId,
+			retry: finishCommand(COMMAND, channel),
+		})
+		yield* Effect.forEach(
+			[
+				`Finished ${name} channel ${finished.id}`,
+				...channelStatusLines(name, finished),
+				`Message the bot, then run \`${COMMAND} channels add ${finished.type} --agent ${finished.agent_id}\` to wait for the first message.`,
+			],
+			say,
+			{ discard: true },
+		)
+		if (!human) {
+			yield* renderOutput(finished)
+		}
+	}),
+).pipe(
+	Command.withDescription(
+		"Finish a channel created before its app: check and store the app's bot token, and give the channel it and the signing secret",
+	),
+	Command.withExamples([
+		{
+			command: `${COMMAND} channels finish inc_0123 --token-env SLACK_BOT_TOKEN --signing-secret-env SLACK_SIGNING_SECRET`,
+			description: "Finish a pending Slack channel after installing its app",
 		},
 	]),
 )
 
 export const channelsCommand = Command.make("channels").pipe(
 	Command.withDescription("Put agents on chat channels"),
-	Command.withSubcommands([channelsAddCommand]),
+	Command.withSubcommands([channelsAddCommand, channelsFinishCommand]),
 )

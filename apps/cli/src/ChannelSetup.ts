@@ -1,5 +1,6 @@
 import type { InboundChannel } from "@checkfu/sdk/Api"
 import { VaultId } from "@checkfu/sdk/Schemas"
+import type { CredentialId } from "@checkfu/sdk/Schemas"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -117,4 +118,123 @@ export const channelStatusLines = (name: string, channel: InboundChannel) => {
 		}
 	}
 	return lines
+}
+
+/** The parts of a catalog entry that storing a channel's token reads. */
+export interface ChannelCatalogEntry {
+	readonly channel?: { readonly credential: string } | undefined
+	readonly api?:
+		| {
+				readonly credentials: ReadonlyArray<{ readonly id: string; readonly checkable: boolean }>
+		  }
+		| undefined
+}
+
+/** The catalog credential a channel's bot token is checked and stored as, or none. */
+export const channelCredential = (entry: ChannelCatalogEntry) => {
+	const checkable = (entry.api?.credentials ?? []).filter(({ checkable }) => checkable)
+	return (
+		entry.channel?.credential ??
+		(
+			checkable.find(({ id }) => id === "bot_token") ??
+			(checkable.length === 1 ? checkable[0] : undefined)
+		)?.id
+	)
+}
+
+/** Checks the token with the vendor and stores it in the vault, answering the credential's ID. */
+export const storeChannelToken = (
+	client: CheckfuClient,
+	input: {
+		readonly name: string
+		readonly service: string
+		readonly credential: string
+		readonly vaultId: VaultId
+		readonly token: Redacted.Redacted<string>
+		readonly settings?: Readonly<Record<string, string>>
+	},
+) =>
+	Effect.gen(function* () {
+		const stored = yield* client.api.vaults
+			.createCatalogCredential({
+				params: { vault_id: input.vaultId },
+				headers: { "idempotency-key": yield* client.generateIdempotencyKey },
+				payload: {
+					service: input.service,
+					credential: input.credential,
+					token: input.token,
+					...(input.settings === undefined || Object.keys(input.settings).length === 0
+						? {}
+						: { settings: input.settings }),
+				},
+			})
+			.pipe(
+				Effect.mapError((error) =>
+					nextStep(
+						formatClientError(error),
+						`The token was not stored. Copy it again from ${input.name} and run the command again.`,
+					),
+				),
+			)
+		return stored.id
+	})
+
+/** Removes a stored token no channel uses. */
+export const forgetChannelToken = (
+	client: CheckfuClient,
+	vaultId: VaultId,
+	credentialId: CredentialId,
+) =>
+	client.api.vaults
+		.deleteCredential({ params: { vault_id: vaultId, credential_id: credentialId } })
+		.pipe(Effect.ignore)
+
+/** Stores the bot token and finishes a pending channel with it and the signing secret. */
+export const finishPendingChannel = (
+	client: CheckfuClient,
+	input: {
+		readonly name: string
+		readonly channel: InboundChannel
+		readonly credential: string
+		readonly vaultId: VaultId
+		readonly token: Redacted.Redacted<string>
+		readonly signingSecret: Redacted.Redacted<string>
+		readonly applicationId: string | undefined
+		readonly retry: string
+	},
+) =>
+	Effect.gen(function* () {
+		const credentialId = yield* storeChannelToken(client, {
+			name: input.name,
+			service: input.channel.type,
+			credential: input.credential,
+			vaultId: input.vaultId,
+			token: input.token,
+		})
+		return yield* client.api.inbound_channels
+			.update({
+				params: { channel_id: input.channel.id },
+				payload: {
+					credential: { vault_id: input.vaultId, credential_id: credentialId },
+					signing_secret: input.signingSecret,
+					...(input.applicationId === undefined ? {} : { application_id: input.applicationId }),
+				},
+			})
+			.pipe(
+				Effect.catch((error) =>
+					Effect.gen(function* () {
+						yield* forgetChannelToken(client, input.vaultId, credentialId)
+						return yield* nextStep(
+							formatClientError(error),
+							`The channel still waits for its ${input.name} app. Check the bot token and signing secret, then run \`${input.retry}\`.`,
+						)
+					}),
+				),
+			)
+	})
+
+/** The command that finishes a pending channel without prompts, naming the variables to set. */
+export const finishCommand = (command: string, channel: InboundChannel) => {
+	const prefix = channel.type.toUpperCase().replaceAll(/[^A-Z0-9]/gu, "_")
+	return `${command} channels finish ${channel.id} --token-env ${prefix}_BOT_TOKEN --signing-secret-env ${prefix}_SIGNING_SECRET`
 }

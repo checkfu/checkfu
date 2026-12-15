@@ -23355,6 +23355,12 @@
 					"type": "ID|NAME"
 				},
 				{
+					"name": "manifest-out",
+					"aliases": [],
+					"required": false,
+					"type": "FILE"
+				},
+				{
 					"name": "setting",
 					"aliases": [],
 					"required": false,
@@ -23389,6 +23395,42 @@
 					"aliases": [],
 					"required": false,
 					"type": "boolean"
+				}
+			]
+		},
+		"checkfu channels finish": {
+			"command": "checkfu channels finish",
+			"args": [
+				{
+					"name": "channel_id",
+					"required": true,
+					"variadic": false
+				}
+			],
+			"flags": [
+				{
+					"name": "application-id",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
+				},
+				{
+					"name": "signing-secret-env",
+					"aliases": [],
+					"required": false,
+					"type": "NAME"
+				},
+				{
+					"name": "token-env",
+					"aliases": [],
+					"required": false,
+					"type": "NAME"
+				},
+				{
+					"name": "vault",
+					"aliases": [],
+					"required": false,
+					"type": "ID"
 				}
 			]
 		},
