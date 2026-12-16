@@ -1,76 +1,73 @@
 ---
 title: "Models and providers"
-description: "Choose an Agent's model and set up the providers your deployment calls."
+description: "Select models, manage workspace provider keys, and connect built-in or custom inference endpoints."
 ---
 
-Each Agent names one model. To configure a provider key without redeploying, go to **Vaults** in the dashboard and add a model provider credential. Give each key a name, then choose it in **Model credential** when editing the Agent. You can save several keys for the same provider and select a different key on each Agent.
+Every Agent runs on Pi and selects a model by ID. Write `<provider>/<model-id>` (such as `anthropic/claude-sonnet-5-5`, `openai/gpt-5.4`, or `openrouter/anthropic/claude-sonnet-5.5`). Bare IDs work for models in the built-in Anthropic and OpenAI catalogs.
 
-When a deployment has no environment key for a model's provider and the workspace has exactly one active saved credential for that provider, creating an Agent (or switching its model to that provider) without `model.provider_credential_id` pins that saved credential automatically. If the workspace has multiple saved credentials for the provider, pass `model.provider_credential_id` to pick one (or `null` to use deployment defaults):
+One model request outputs at most 32,000 tokens (or the model's lower limit); truncated replies set `truncated: true`.
 
-```sh
-checkfu agents create --name Assistant \
-  --model '{"id":"claude-sonnet-5-5","provider_credential_id":"pcrd_..."}'
+## How credentials resolve
+
+```mermaid
+flowchart TD
+  Start["Agent model request"] --> Explicit{"model.provider_credential_id\nset?"}
+  Explicit -- Yes --> Saved["Use pinned workspace\nprovider credential"]
+  Explicit -- No --> Env{"Deployment env key\nconfigured?"}
+  Env -- Yes --> DeployKey["Use deployment env key"]
+  Env -- No --> Single{"Exactly one active\nworkspace key for provider?"}
+  Single -- Yes --> AutoPin["Auto-pin that credential\non Agent create/update"]
+  Single -- No --> Fail["400 on multiple keys,\nor turn fails if none"]
 ```
 
-You can also manage keys with `checkfu provider-credentials` or `/v1/provider_credentials`: create one with a provider, a name, and the key (read from stdin by the CLI), then pass the returned `id` as `model.provider_credential_id`. Updates can rename a credential, patch its metadata, or replace its key.
+You can supply model credentials in three ways:
 
-Changing the selection creates a new Agent version. Sessions use the choice saved on their Agent version. The key is write-only, and Checkfu sends it only to that provider's inference endpoint and, when the key is saved, to its model list. A key the model list refuses with `401` is not saved: the request answers `400`. Any other answer, or none within 5 seconds, saves the key unchecked. Revocation blocks further requests from every Agent version using the key. Servers can also supply default model credentials through environment variables.
+| Tier                    | Configured via                                                                                            | Scope            | Notes                                                                           |
+| :---------------------- | :-------------------------------------------------------------------------------------------------------- | :--------------- | :------------------------------------------------------------------------------ |
+| **Deployment built-in** | Env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, Cloudflare AI) | All Workspaces   | Default fallback when an Agent omits `provider_credential_id`.                  |
+| **Workspace saved key** | `POST /v1/provider_credentials` or Dashboard **Vaults**                                                   | Single Workspace | Curated, indexed, or custom-described providers; no redeploy required.          |
+| **Deployment custom**   | `CHECKFU_PROVIDERS` + `CHECKFU_PROVIDER_SECRET_*`                                                         | All Workspaces   | Any `openai-responses`, `openai-completions`, or `anthropic-messages` endpoint. |
 
-Before revoking a key, open **Revoke** in **Vaults** to see the credential ID, then select **Cancel** while you check the Agent versions you intend to keep using. Run `checkfu agents:versions list --agent-id AGENT_ID`, follow each `next_page` with `--page`, and look for the ID in `model.provider_credential_id`. Check the Agent version pinned by each relevant Session, including versions of archived Agents. Versions with no selected credential use the deployment defaults.
+## Saved provider credentials
 
-Model provider credentials belong to the workspace. A Session with a saved credential can switch between compatible models from the same provider. To use another provider, start a Session with an Agent version configured for that provider.
+Workspace credentials are write-only and sent only to the provider's inference endpoint (and model list on save: a `401` rejects the save with `400`; other responses or a 5-second timeout save unchecked). They work across Agents, listed subagents, image inputs, and Automation `model` steps.
 
-```sh
-checkfu agents create --name Researcher --model openrouter/anthropic/claude-sonnet-5.5
-```
+### 1. Curated providers
 
-## Model suggestions
+Any provider in the integrations catalog with a fixed inference host works out of the box (`source: "curated"`):
 
-`GET /v1/models` (`checkfu models list`) lists models this deployment can run with its configured provider keys and saved provider credentials. A provider whose key is not set on the deployment and has no saved credential drops out of the list. Saving a credential for it brings its models back. Agents can still name any supported model ID; the list only covers what will run now.
-
-Each model reports its `provider`, `context_window` and `max_output_tokens` (`null` when not known), and `pricing`: the token rates per million a request is priced at, or `type: "unknown"` with the reason no rate is known. The list is for the workspace of the request, since a provider credential saved in that workspace counts. Pass `include_unusable=true` to also list suggested models the workspace cannot run yet, each with `usable: false` and `unusable_reason: "provider_not_configured"`. `GET /v1/models/{model_id}` reads one model the same way.
-
-## Model IDs
-
-Write `<provider>/<model-id>`, such as `anthropic/claude-sonnet-5-5`. Bare IDs like `claude-sonnet-5-5` or `gpt-5.4` work for models in the built-in OpenAI and Anthropic catalogs.
-
-One model request writes at most 32,000 output tokens, or the model's own limit when it is lower. A reply that reaches the cap is marked `truncated: true`.
-
-If a built-in provider's key is missing, the Session's turn fails with an error naming the missing environment variables. Missing secrets referenced by custom providers fail earlier, at deploy time.
-
-## Providers that run with a saved key
-
-A workspace can save a key for any catalog provider whose inference address is fixed and takes the key in one header:
-
-| Provider            | Name              | Example model                            |
-| :------------------ | :---------------- | :--------------------------------------- |
-| `anthropic`         | Anthropic         | `claude-sonnet-5-5`                      |
-| `deepseek`          | DeepSeek          | `deepseek/<model-id>`                    |
-| `google-gemini`     | Google Gemini API | `google-gemini/<model-id>`               |
-| `groq`              | Groq              | `groq/<model-id>`                        |
-| `mistral`           | Mistral AI        | `mistral/<model-id>`                     |
-| `openai`            | OpenAI            | `gpt-5.4`                                |
-| `openrouter`        | OpenRouter        | `openrouter/anthropic/claude-sonnet-5.5` |
-| `together`          | Together AI       | `together/<model-id>`                    |
-| `vercel-ai-gateway` | Vercel AI Gateway | `vercel-ai-gateway/<model-id>`           |
-| `xai`               | xAI               | `xai/<model-id>`                         |
+| Provider            | Example model                            | Built-in pricing table |
+| :------------------ | :--------------------------------------- | :--------------------- |
+| `anthropic`         | `anthropic/claude-sonnet-5-5`            | Yes                    |
+| `deepseek`          | `deepseek/<model-id>`                    | Yes                    |
+| `google-gemini`     | `google-gemini/<model-id>`               | Yes                    |
+| `groq`              | `groq/<model-id>`                        | Yes                    |
+| `mistral`           | `mistral/<model-id>`                     | Yes                    |
+| `openai`            | `openai/gpt-5.4`                         | Yes                    |
+| `openrouter`        | `openrouter/anthropic/claude-sonnet-5.5` | Yes                    |
+| `together`          | `together/<model-id>`                    | Yes                    |
+| `vercel-ai-gateway` | `vercel-ai-gateway/<model-id>`           | Unpriced               |
+| `xai`               | `xai/<model-id>`                         | Yes                    |
 
 ```sh
 printf '{"key":"%s"}' "$GROQ_API_KEY" | checkfu provider-credentials create --provider groq --display-name "Team Groq"
 checkfu agents create --name Fast --model groq/<model-id>
 ```
 
-The list follows the integrations catalog, so a new catalog provider appears here without a Checkfu change. OpenAI, Anthropic, and OpenRouter also accept a deployment key, as described below. The other providers in this table run with a saved key only: write the full `<provider>/<model-id>`, and note that they add no entries to `GET /v1/models`. Each uses the provider's OpenAI-compatible chat completions address, or its Responses address when it offers no chat completions.
+Pin a specific credential when a workspace stores more than one for the same provider (or pass `null` to force deployment defaults):
 
-Checkfu takes each model's price, context window, output limit, reasoning levels and input kinds from the model tables of the Pi AI library it runs on. Those tables cover `deepseek`, `google-gemini`, `groq`, `mistral`, `together` and `xai` in this table. A model ID the provider's table does not list is still accepted, but it runs without a price, without reasoning and with text input only, and its requests count as unpriced under a spend limit. `vercel-ai-gateway` has no table, so all of its models run that way.
+```sh
+checkfu agents create --name Assistant \
+  --model '{"id":"anthropic/claude-sonnet-5-5","provider_credential_id":"pcrd_..."}'
+```
 
-## Three ways to save a provider key
+### 2. Indexed providers
 
-`POST /v1/provider_credentials` takes a provider ID, a name and the key. What the ID names decides where the key may go:
+Pass any active ID from the public provider index as `provider`. Checkfu snapshots its `base_url` and `format` at save time (`source: "indexed"`). Because the index is unreviewed, verify `base_url` in the response. Pricing and capability tables cover `baseten`, `fireworks-ai`, `huggingface`, `meta`, `minimax`, `moonshotai`, `moonshotai-cn`, `nvidia`, and `xiaomi` when their saved host matches.
 
-1. **A provider in the table above.** Checkfu defines its address. The credential reports `source: "curated"`.
-2. **An active provider in the provider index.** Pass its ID as `provider`. Checkfu copies the indexed address and format into the credential when you save it, and the credential reports `source: "indexed"` with that `base_url` and `format`. The index is imported from a public registry and is not reviewed, so read the `base_url` in the response before you rely on it.
-3. **A provider you describe.** Pass an ID of your own with a `definition`. The credential reports `source: "custom"`.
+### 3. Custom-described providers
+
+Pass your own unused `provider` ID and a `definition` (`source: "custom"`):
 
 ```json
 {
@@ -86,56 +83,51 @@ Checkfu takes each model's price, context window, output limit, reasoning levels
 }
 ```
 
-`format` is `openai-completions`, `openai-responses` or `anthropic-messages`. `auth` is `{ "type": "bearer" }` (the default) or `{ "type": "header", "name": "..." }`, which sends the bare key in the header you name. The ID in a `definition` must not be one Checkfu, the deployment or the index already defines, and the base URL must be a public HTTPS address. Other requests answer `400`.
+`format` is `openai-completions`, `openai-responses`, or `anthropic-messages`. `auth` is `{ "type": "bearer" }` (default) or `{ "type": "header", "name": "..." }`. `base_url` must be a public HTTPS URL and is immutable once saved.
 
-For an indexed or described provider the address is saved with the key. The key is sent only to that address plus the format's request path or model list path, and the address cannot be changed: save a new credential to use another one. An agent selects the provider as `<provider>/<model-id>` with the credential in `model.provider_credential_id`. Any model ID is accepted and the provider answers for unknown ones. These providers cannot be used by listed subagents yet.
+<Note>
+	**Unlisted models:** Any model ID not found in Pi AI's tables (including `vercel-ai-gateway`,
+	unlisted indexed providers, and custom-described providers) still runs, but without built-in
+	pricing or reasoning metadata — its requests count as unpriced under an active spend limit.
+</Note>
 
-An indexed provider takes its models' prices and limits from the same model tables when the table names both its ID and the host of its saved address: `baseten`, `fireworks-ai`, `huggingface`, `meta`, `minimax`, `moonshotai`, `moonshotai-cn`, `nvidia` and `xiaomi`. Every other indexed provider, every described provider, and any model a table does not list has no price: its requests count as unpriced under a spend limit, and it accepts text input only, without reasoning.
+Revoking a credential immediately blocks further requests from every Agent version pinned to it. A Session with a saved credential can switch models within the same provider using [`selectRuntime`](/concepts/sessions#switch-models-mid-session).
 
-`GET /v1/models` lists these providers' models as `<provider>/<model-id>`, from the model list Checkfu read when the key was saved: up to 500 IDs, read again when you replace the key. If that list could not be read, the key is still saved and the provider adds no entries.
+## Model discovery
 
-## Built-in providers
+`GET /v1/models` (`checkfu models list`) returns models runnable in the current workspace, along with `provider`, `context_window`, `max_output_tokens`, and `pricing`. For indexed and custom-described credentials, Checkfu discovers up to 500 model IDs from the provider's model list on save or key replacement. Pass `include_unusable=true` to also list catalog models whose provider is not yet configured. `GET /v1/models/{model_id}` inspects one model.
 
-| Provider                | Variables                                                                                 | Example model                                                    |
-| :---------------------- | :---------------------------------------------------------------------------------------- | :--------------------------------------------------------------- |
-| `openai`                | `OPENAI_API_KEY`                                                                          | `gpt-5.4`                                                        |
-| `anthropic`             | `ANTHROPIC_API_KEY`                                                                       | `claude-sonnet-5-5`                                              |
-| `openrouter`            | `OPENROUTER_API_KEY`                                                                      | `openrouter/anthropic/claude-sonnet-5.5`                         |
-| `cloudflare-ai-gateway` | `CLOUDFLARE_GATEWAY_ID` (plus `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` for HTTPS) | `cloudflare-ai-gateway/claude-sonnet-5-5`                        |
-| `cloudflare-workers-ai` | `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`                                          | `cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017` |
+## Built-in deployment keys
 
-For Cloudflare AI Gateway, set only `CLOUDFLARE_GATEWAY_ID` and `checkfu deploy` attaches the Workers `AI` binding, letting requests reach your gateway without an API token.
+| Provider                | Environment variables                                                                  | Example model                                                    |
+| :---------------------- | :------------------------------------------------------------------------------------- | :--------------------------------------------------------------- |
+| `anthropic`             | `ANTHROPIC_API_KEY`                                                                    | `anthropic/claude-sonnet-5-5`                                    |
+| `openai`                | `OPENAI_API_KEY`                                                                       | `openai/gpt-5.4`                                                 |
+| `openrouter`            | `OPENROUTER_API_KEY`                                                                   | `openrouter/anthropic/claude-sonnet-5.5`                         |
+| `deepseek`              | `DEEPSEEK_API_KEY`                                                                     | `deepseek/deepseek-chat`                                         |
+| `cloudflare-ai-gateway` | `CLOUDFLARE_GATEWAY_ID` (+ `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` for HTTPS) | `cloudflare-ai-gateway/claude-sonnet-5-5`                        |
+| `cloudflare-workers-ai` | `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`                                       | `cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017` |
 
-For HTTPS, `CLOUDFLARE_AI_API_KEY` needs **Workers AI > Read** on that Cloudflare account. [Cloudflare REST API authentication](https://developers.cloudflare.com/ai-gateway/usage/rest-api/#authentication)
+When only `CLOUDFLARE_GATEWAY_ID` is set, `checkfu deploy` binds Workers AI directly without an API token. For HTTPS access, `CLOUDFLARE_AI_API_KEY` requires **Workers AI > Read** ([Cloudflare AI Gateway auth](https://developers.cloudflare.com/ai-gateway/usage/rest-api/#authentication)).
 
-## Custom providers
+## Custom deployment providers
 
-Add any endpoint that speaks `openai-responses`, `openai-completions`, or `anthropic-messages` by exporting `CHECKFU_PROVIDERS` and its secret variables before deploying:
+Register deployment-wide OpenAI- or Anthropic-compatible endpoints with `CHECKFU_PROVIDERS` and `CHECKFU_PROVIDER_SECRET_*` variables before running `checkfu deploy`:
 
 ```sh
-export CHECKFU_PROVIDERS='{"xai":{"name":"xAI","format":"openai-responses","base_url":"https://api.x.ai/v1","api_key_env":"CHECKFU_PROVIDER_SECRET_XAI_API_KEY","default_model":"grok-4"}}'
-export CHECKFU_PROVIDER_SECRET_XAI_API_KEY=xai-...
+export CHECKFU_PROVIDERS='{"acme":{"name":"Acme","format":"openai-responses","base_url":"https://llm.acme.example/v1","api_key_env":"CHECKFU_PROVIDER_SECRET_ACME_KEY","default_model":"acme-1"}}'
+export CHECKFU_PROVIDER_SECRET_ACME_KEY=sk-...
 checkfu deploy
 ```
 
-Agents can then use `"model": "xai/grok-4"`. A custom provider with the ID of a saved-key provider that is not built in, such as `xai`, replaces it for the deployment. Keep secrets out of the manifest: `api_key_env`, `auth.env`, and `secret_headers` may reference only variables starting with `CHECKFU_PROVIDER_SECRET_`.
+| Field                                                          | Notes                                                                                                                                                       |
+| :------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `format`                                                       | Required: `openai-responses`, `openai-completions`, or `anthropic-messages`.                                                                                |
+| `base_url`                                                     | Required: public `https://` URL (no credentials, query, or fragment).                                                                                       |
+| `api_key_env`                                                  | References a `CHECKFU_PROVIDER_SECRET_*` var (sent as Bearer, or `x-api-key` for `anthropic-messages`).                                                     |
+| `auth`                                                         | Alternative to `api_key_env`: `{ "type": "none" }`, `{ "type": "bearer", "env": "..." }`, or `{ "type": "api_key_header", "header": "...", "env": "..." }`. |
+| `name`, `default_model`                                        | Optional display name and default model ID.                                                                                                                 |
+| `headers`, `secret_headers`                                    | Static headers and `CHECKFU_PROVIDER_SECRET_*`-backed secret headers.                                                                                       |
+| `context_window`, `max_tokens`, `reasoning`, `input`, `models` | Optional provider defaults and per-model overrides.                                                                                                         |
 
-| Field                                                          | Notes                                                                                                                                                                      |
-| :------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `format`                                                       | Required. One of `openai-responses`, `openai-completions`, or `anthropic-messages`.                                                                                        |
-| `base_url`                                                     | Required. Public `https://` URL with no credentials, query, or fragment.                                                                                                   |
-| `api_key_env`                                                  | Provide either `api_key_env` or `auth`. Sends the referenced secret as a bearer token (or `x-api-key` for `anthropic-messages`).                                           |
-| `auth`                                                         | Alternative to `api_key_env`. A JSON object: `{ "type": "none" }`, `{ "type": "bearer", "env": "..." }`, or `{ "type": "api_key_header", "header": "...", "env": "..." }`. |
-| `name`, `default_model`                                        | Optional display name and default model ID for the provider.                                                                                                               |
-| `headers`, `secret_headers`                                    | Static non-secret headers, and header-to-env-var mappings for secret headers.                                                                                              |
-| `context_window`, `max_tokens`, `reasoning`, `input`, `models` | Optional provider-wide model defaults and per-model overrides under `models`.                                                                                              |
-
-See [Configuration](/self-hosting/configuration) for all deployment variables.
-
-To route through Vercel AI Gateway, configure a custom provider with `openai-completions`, `openai-responses`, or `anthropic-messages` and your `CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY`:
-
-```sh
-export CHECKFU_PROVIDERS='{"vercel":{"name":"Vercel AI Gateway","format":"openai-completions","base_url":"https://ai-gateway.vercel.sh/v1","api_key_env":"CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY","default_model":"anthropic/claude-sonnet-5.5"}}'
-export CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY=...
-checkfu deploy
-```
+Missing secrets referenced by `CHECKFU_PROVIDERS` fail at deploy time. See [Configuration](/self-hosting/configuration).

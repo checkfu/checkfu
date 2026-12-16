@@ -1,15 +1,22 @@
 ---
 title: "API keys"
-description: "Give each app its own key, and rotate or revoke it without touching the others."
+description: "Issue named and workspace-scoped API keys, rotate them without downtime, and understand Checkfu's credential types."
 ---
 
-Every deployment has one root key, `CHECKFU_API_KEY`. Named API keys are extra keys you create for each app, script or CI job that calls Checkfu. A named key can call every route the root key can, except the `/v1/api_keys` routes, changes to a workspace's `limits` or `admission`, and `/v1/custody/rewrap`: only the root key can call them. A named key that does gets `403 permission_error`. A named key can also be [pinned to one workspace](#pin-a-key-to-a-workspace).
+Every deployment has one root key (`CHECKFU_API_KEY`). Create named API keys (`cfk_...`) for each app, service, or CI job so you can rotate or revoke one caller without disrupting others.
 
-Send a named key the same way as the root key, as `Authorization: Bearer <key>` or `x-api-key: <key>`.
+## Auth credentials at a glance
+
+| Credential        | Prefix / Source                                | Scope                                                                                                                                                 |
+| :---------------- | :--------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Root key**      | `CHECKFU_API_KEY`                              | Full access to every Workspace, `/v1/api_keys`, Workspace `limits`/`admission`, and `/v1/custody/rewrap`.                                             |
+| **Named API key** | `cfk_...` (`/v1/api_keys`)                     | All Workspaces or one pinned Workspace; cannot call `/v1/api_keys`, Workspace `limits`/`admission`, or `/v1/custody/rewrap` (`403 permission_error`). |
+| **Session token** | `ses_tok_...` (`/v1/sessions/{id}/token`)      | One Session only, bounded by `events:read`, `events:write`, and `actions:respond` scopes; short TTL.                                                  |
+| **Runner key**    | `ckr_...` (`/v1/environments/{id}/runner_key`) | One `self_hosted` Environment's Docker runner long-poll routes only.                                                                                  |
+
+Send API keys and Session tokens as `Authorization: Bearer <key>` or `x-api-key: <key>`.
 
 ## Create a key
-
-In the Dashboard, open **API keys**, enter a name such as `billing-service`, and choose **Create key**. Copy the key when it appears: Checkfu stores only a hash of it and never shows it again.
 
 <CodeGroup>
 
@@ -35,11 +42,11 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys" \
 
 </CodeGroup>
 
-The response holds the key in `secret`. Later reads of the key (`GET /v1/api_keys/{api_key_id}` and `GET /v1/api_keys`) return its `name`, `status`, `created_at` and a short `hint`, the key's first characters, so you can tell keys apart without exposing them.
+Checkfu stores only a hash of `secret` and shows it once on creation. Later reads return `name`, `status`, `created_at`, `workspace_id`, and a short `hint`.
 
 ## Pin a key to a workspace
 
-Pass `workspace_id` when you create a key to limit it to one [workspace](/concepts/workspaces). Its requests run in that workspace without an `X-Checkfu-Workspace` header. A request that names another workspace, in the header or in a `/v1/workspaces/{workspace_id}` path, gets `403`, and so does creating a workspace. Without `workspace_id`, a named key can reach every workspace.
+Pass `workspace_id` to confine a named key to one [Workspace](/concepts/workspaces). Its requests automatically run in that Workspace without `X-Checkfu-Workspace`; targeting another Workspace or creating one returns `403`.
 
 ```sh
 curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys" \
@@ -48,11 +55,11 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys" \
   -d '{"name": "acme-backend", "workspace_id": "ws_123"}'
 ```
 
-The key reports its `workspace_id`, `null` for a key that is not pinned. `GET /v1/api_keys?workspace_id=ws_123` lists the keys pinned to one workspace.
+Filter keys by Workspace with `GET /v1/api_keys?workspace_id=ws_123`.
 
-## Archive a key
+## Archive and rotate
 
-Archiving a key stops it from authenticating on the next request. Archiving is permanent: an archived key cannot be restored. Create a new key instead.
+Archiving stops a key on the next request and is permanent (archived keys are hidden from `GET /v1/api_keys` unless `include_archived=true`):
 
 <CodeGroup>
 
@@ -64,23 +71,8 @@ await client.apiKeys.archive(key.id)
 checkfu api-keys archive --api-key-id "$API_KEY_ID"
 ```
 
-```sh curl
-curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/api_keys/$API_KEY_ID/archive" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY"
-```
-
 </CodeGroup>
 
-Archived keys are left out of `GET /v1/api_keys` unless you pass `include_archived=true`.
+To rotate with zero downtime: create a replacement key, deploy it, verify traffic succeeds, then archive the old key. To rotate the root key itself, see [Rotate the API key](/self-hosting/configuration#rotate-the-api-key).
 
-## Rotate a key
-
-Rotate a named key without downtime by running both keys side by side:
-
-1. Create a new named key for the same app.
-2. Deploy the app with the new key and confirm its requests succeed.
-3. Archive the old key.
-
-To rotate the root key itself, see [Rotate the API key](/self-hosting/configuration#rotate-the-api-key).
-
-MCP has no tools for API keys. Manage them with the Dashboard, CLI, SDK or HTTP API.
+API key management is intentionally excluded from MCP tools; use the Dashboard, CLI, SDK, or HTTP API.

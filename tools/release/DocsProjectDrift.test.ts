@@ -55,7 +55,15 @@ it("enforces the documented CI policy through one read-only preview", () => {
 			return child
 		}
 		expect(run(JSON.stringify([unchanged])).status).toBe(0)
-		for (const action of ["create", "update", "blocked", "skipped", "archive", "forget"]) {
+		for (const action of [
+			"create",
+			"update",
+			"blocked",
+			"skipped",
+			"archive",
+			"revoke",
+			"forget",
+		]) {
 			const response = run(
 				JSON.stringify([
 					unchanged,

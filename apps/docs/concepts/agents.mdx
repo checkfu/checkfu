@@ -1,9 +1,9 @@
 ---
 title: "Agents"
-description: "An Agent is a model, a system prompt, skills, subagents, and tools. Every change saves a new version."
+description: "Versioned configuration bundling model, system prompt, tools, skills, and subagents."
 ---
 
-An Agent bundles a model, a system prompt, skills, subagents, and the tools it can use. All Agents run on **Pi Durable** inside Cloudflare Durable Objects, giving every Session durable turn execution, compaction, Code Mode scripting, and an on-demand Linux workspace.
+An Agent defines a model, system prompt, tools, skills, and subagents. Every Agent runs on **Pi** inside Cloudflare Durable Objects, and every edit saves a new immutable version.
 
 <CodeGroup>
 
@@ -14,7 +14,7 @@ const client = new Checkfu()
 
 const agent = await client.agents.create({
 	name: "Support",
-	model: "claude-sonnet-5-5",
+	model: "anthropic/claude-sonnet-5-5",
 	system: "Answer support questions and cite your source.",
 })
 ```
@@ -25,71 +25,93 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
   -H "Content-Type: application/json" \
   -d '{
     "name": "Support",
-    "model": "claude-sonnet-5-5",
+    "model": "anthropic/claude-sonnet-5-5",
     "system": "Answer support questions and cite your source."
   }'
 ```
 
 ```sh CLI
-checkfu agents create --name Support --model claude-sonnet-5-5 --system @system.md
+checkfu agents create --name Support --model anthropic/claude-sonnet-5-5 --system @system.md
 ```
 
 </CodeGroup>
 
-Only `name` and `model` are required. See the [Create an agent](/api-reference/agents/create-an-agent) endpoint for optional fields.
+Only `name` and `model` are required. See [Create an agent](/api-reference/agents/create-an-agent) for every field.
 
-## Runtime
+```mermaid
+flowchart LR
+  V1["Agent v1"] --> S1["Session A (pinned v1)"]
+  V2["Agent v2"] --> S2["Session B (pinned v2)"]
+  S2 --> Sub1["Subagent 1\n(isolated context)"]
+  S2 --> Sub2["Subagent 2\n(isolated context)"]
+  Sub1 --> WS["Shared /workspace"]
+  Sub2 --> WS
+```
 
-Checkfu runs every Agent on **Pi** (`harness: "pi"`, default). Pi runs the turn loop inside a dedicated `PiSession` Durable Object with:
+## Tools, timeouts, and reply-only mode
 
-- Built-in file, search, and on-demand Linux shell tools (`SessionWorkspace` DO + `SandboxMachine` container)
-- QuickJS **Code Mode** scripting for chaining tool calls cleanly without bloating context
-- Real-file mounts for Memory Stores (`/mnt/memory`), Artifacts (`/mnt/artifacts`), uploads (`/mnt/session/uploads`), and Skills (`/mnt/skills`)
-- Isolated Vault credentials and OAuth refresh inside `Connection` Durable Objects
-- Zero-compute approval and custom-tool pauses (`requires_action`)
-- Exact per-request spend metering and hard budget guards across every supported model provider ([Models and providers](/concepts/models-and-providers))
+Configure built-in tools, MCP servers, OpenAPI toolsets, and custom tools on the Agent. See [Tools](/concepts/tools) for tool types, approval rules, and callbacks.
+
+- **`requires_action_timeout_seconds`** (`60` to `2,592,000`): How long a turn waits for a tool confirmation or app-handled custom tool result before failing that call and letting the turn continue. Omit to wait indefinitely at $0 compute.
+- **`replies_only`** (`boolean`): Restricts the Agent to text replies without tool execution. Reply-only Agents cannot be referenced as listed subagents.
 
 ## Reasoning effort
 
-Set `model.effort` to `low`, `medium`, `high`, `xhigh`, or `max` to control how much reasoning a supported model does. Higher effort can take longer and cost more. Leave it unset to use the model's default.
+Set `model.effort` to `low`, `medium`, `high`, `xhigh`, or `max` on models that support reasoning controls. Omit it for the model's default.
 
 ```ts
-await client.agents.create({ name: "Support", model: { id: "gpt-5.4", effort: "high" } })
+await client.agents.create({
+	name: "Support",
+	model: { id: "openai/gpt-5.4", effort: "high" },
+})
 ```
 
-An update that sends `model` without `effort` keeps the current effort, and `effort: null` clears it. Changing the effort saves a new version.
+Updating `model` without `effort` preserves the current value; `effort: null` clears it.
 
 ## Skills
 
-`skills` lists [Skills](/concepts/sessions#resources) to mount in every Session of the Agent: `[{ "type": "skill", "artifact_id": "art_..." }]`. Each entry must be an Artifact with a `SKILL.md` at its root. Add `version` to pin an Artifact version; without it, the Agent version pins the Artifact's current version when it is saved, and the response lists that version. A Session that lists its own `skill` resource for the same Artifact uses that entry instead, and the merged list counts toward the Session's limit of 16 skills. Skills are part of the Agent version, so every Session, including one an Automation opens, mounts the skills of the Agent version it pins.
+`skills` mounts [Artifacts](/concepts/artifacts) containing a root `SKILL.md` into `/mnt/skills/<name>` on every Session of the Agent:
+
+```ts
+await client.agents.update(agent.id, {
+	skills: [{ type: "skill", artifact_id: "art_..." }],
+})
+```
+
+Include `version` to pin a specific Artifact version; without it, Checkfu pins the Artifact's current version when the Agent version is saved. A Session that attaches its own `skill` entry for the same Artifact overrides the Agent's entry, and the combined list counts toward the limit of 16 skills per Session.
 
 ## Subagents
 
-`subagents` lets an Agent hand self-contained tasks to subagents. The model gets a `subagent` tool that takes a `task` and, optionally, the name of a listed agent. Each subagent shares the Session's workspace, works on its own context, and returns its final answer as the tool result. Calls in one response run in parallel, up to `max_concurrent` (1 to 8).
+`subagents` exposes a `subagent` tool so the Agent can delegate self-contained tasks in parallel (up to `max_concurrent`, from `1` to `8`). Each subagent shares the Session's `/workspace`, runs with its own context window, and returns its final answer as the tool result.
 
 ```ts
 await client.agents.update(agent.id, {
-	subagents: { max_concurrent: 4, agents: [{ agent_id: researcher.id }] },
+	subagents: {
+		max_concurrent: 4,
+		agents: [{ agent_id: researcher.id }],
+	},
 })
 ```
 
-Without `agents`, each subagent is a copy of the Agent with the same prompt, model, effort, and tools. `agents` lists up to 8 other Agents the model can delegate to by name; each runs with its own system prompt, model, effort, and built-in tool settings. A listed Agent must not be `replies_only`, must have a name of at most 64 characters that no other listed Agent uses, and must not declare MCP servers, OpenAPI toolsets, or custom tools: listed Agents can use only built-in tools. Without `version`, the Agent version pins the listed Agent's current version when it is saved. All Agents of one provider must use the same provider credential, or none. A listed Agent's own `subagents` setting is ignored, so subagents cannot start subagents.
-
-Subagent tool calls appear in the Session's events with `subagent_id` set, and calls that need a confirmation pause the turn as usual. Interrupting or archiving the Session stops its subagents. Their model requests are recorded and priced one by one, with each request's own model, and count toward the Session's spend limit. `null` turns subagents off.
+- Without `agents`, subagents clone the parent Agent's prompt, model, effort, and tools.
+- With `agents`, you can list up to 8 other Agents (unique names up to 64 characters, not `replies_only`, built-in tools only — no MCP servers, OpenAPI toolsets, or custom tools). Each listed Agent uses its own prompt, model, effort, and built-in tool settings, including workspace-saved [provider credentials](/concepts/models-and-providers).
+- Subagents cannot spawn nested subagents.
+- Subagent events carry `subagent_id`, pause the parent turn when confirmation is required, stop when the Session is interrupted or archived, and count toward the Session's spend limit. Pass `subagents: null` to disable.
 
 ## Versions
 
-A change to the Agent definition saves a new version. An update with unchanged values keeps the current version. Each Session keeps its pinned version for its whole life.
+Every change to an Agent saves a new version; a no-op update keeps the current version. Sessions pin one version at creation and keep it for their entire lifetime.
 
-Send only the fields you want to change (optionally include `version` to reject concurrent edits with `409`):
+Send only changed fields on update, and pass `version` for optimistic concurrency (`409` on mismatch):
 
 ```ts
 await client.agents.update(agent.id, {
-	system: "Answer support questions. Link to the page you used.",
+	version: agent.version,
+	system: "Answer support questions and link the doc page you used.",
 })
 ```
 
-New Sessions use the latest version by default. To pin an older version, pass it explicitly:
+New Sessions default to the latest version. Pin an earlier version explicitly when needed:
 
 ```ts
 await client.sessions.create({
@@ -98,15 +120,9 @@ await client.sessions.create({
 })
 ```
 
-### Compare the Agent used by a Session
-
-Open the Session and select **Agent vN** to see the definition pinned to that Session. Open **View current agent** in a second tab, then note the version shown there. To keep both tabs on exact versions while the Agent changes, append `?version=N` to the current Agent URL, replacing `N` with the version you noted.
-
-Choose **YAML** on each revision and compare the two definitions. The model, system prompt, and tool configuration all appear there. Use **Copy agent YAML** to compare the definitions in your editor.
-
 ## Archive
 
-Agents are archived rather than deleted. An archived Agent stays readable and existing Sessions keep their history, but it cannot start new Sessions.
+Agents are archived, never deleted. Existing Sessions keep their history, and archived Agents stay readable but cannot start new Sessions.
 
 ```sh
 checkfu agents archive --agent-id "$AGENT_ID"

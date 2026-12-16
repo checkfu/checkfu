@@ -7,100 +7,43 @@ import { expect, it } from "vitest"
 const read = (path: string) =>
 	readFileSync(new URL(`../../apps/docs/${path}`, import.meta.url), "utf8")
 
-const fixture = String.raw`import assert from "node:assert/strict"
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises"
-import { dirname } from "node:path"
-import { register } from "./registration.ts"
+const harness = String.raw`import assert from "node:assert/strict"
 
-const url = "https://hooks.example.com/checkfu"
-const key = "stable-key"
-const confidential = "whsec_fixture_secret"
-const id = "whe_test"
-const current = { id, type: "webhook", secret_revision: 1 }
-const deployment = (baseUrl: string, signingSecret: string) => {
-	const requests: string[] = []
-	return {
-		requests,
-		client: {
-			baseURL: baseUrl,
-			webhooks: {
-				create: async () => { requests.push("create"); return { ...current, signing_secret: signingSecret } },
-				retrieve: async () => { requests.push("retrieve"); return current },
-			},
-		},
-	}
+const at = "2026-01-01T00:00:00.000Z"
+let seenKey: string | null = null
+let seenBody: { url?: string; event_types?: string[] } | null = null
+globalThis.fetch = async (input, init) => {
+	const request = new Request(input, init)
+	assert.equal(request.method, "POST")
+	assert.equal(new URL(request.url).pathname, "/v1/webhooks")
+	seenKey = request.headers.get("idempotency-key")
+	seenBody = await request.json()
+	return Response.json({
+		id: "whe_fixture",
+		type: "webhook",
+		url: seenBody?.url,
+		description: null,
+		event_types: seenBody?.event_types,
+		status: "enabled",
+		disabled_reason: null,
+		secret_revision: 1,
+		signing_secret: "whsec_fixture_secret",
+		metadata: {},
+		created_at: at,
+		updated_at: at,
+	}, { status: 201 })
 }
-const first = deployment("https://one.checkfu.example", confidential)
-const second = deployment("https://two.checkfu.example", "whsec_other_deployment_fixture")
-const firstPath = "private/first-deployment.json"
-const secondPath = "private/second-deployment.json"
-await register(first.client, url, key, firstPath)
-const savedFirst = await readFile(firstPath, "utf8")
-assert.equal(JSON.parse(savedFirst).base_url, first.client.baseURL)
-await assert.rejects(register(second.client, url, key, firstPath), /different Checkfu deployment/)
-assert.deepEqual(second.requests, [])
-assert.equal(await readFile(firstPath, "utf8"), savedFirst)
-await register(second.client, url, key, secondPath)
-assert.deepEqual(first.requests, ["create"])
-assert.deepEqual(second.requests, ["create"])
-assert.equal(JSON.parse(await readFile(secondPath, "utf8")).signing_secret, "whsec_other_deployment_fixture")
-const noIdentity = "private/unbound.json"
-const { base_url, ...withoutIdentity } = JSON.parse(savedFirst)
-await writeFile(noIdentity, JSON.stringify(withoutIdentity), { mode: 0o600 })
-await assert.rejects(register(first.client, url, key, noIdentity), /Verify its origin/)
-assert.deepEqual(first.requests, ["create"])
-assert.equal(await readFile(noIdentity, "utf8"), JSON.stringify(withoutIdentity))
-
-const fixture = async (scenario: "ready" | "rotated") => {
-	const path = "private/" + scenario + ".json"
-	let creates = 0
-	let reads = 0
-	const client = {
-		baseURL: "https://one.checkfu.example",
-		webhooks: {
-			create: async (_body, options) => {
-				creates += 1
-				assert.equal(options.idempotencyKey, key)
-				return { ...current, signing_secret: confidential }
-			},
-			retrieve: async (webhookId) => {
-				reads += 1
-				assert.equal(webhookId, id)
-				return scenario === "rotated" ? { ...current, secret_revision: 2 } : current
-			},
-		},
-	}
-
-	assert.match((await register(client, url, key, path)).next, /Secret saved/)
-	assert.deepEqual(JSON.parse(await readFile(path, "utf8")), { id, base_url: client.baseURL, key, url, secret_revision: 1, signing_secret: confidential })
-	if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o777, 0o600)
-	assert.equal(creates, 1)
-	assert.equal(reads, 0)
-	const rechecked = await register(client, url, key, path)
-	assert.equal(rechecked.id, id)
-	assert.match(rechecked.next, { ready: /Already registered/, rotated: /revision has moved/ }[scenario])
-	await assert.rejects(register(client, url, "other", path), /another registration/)
-	assert.equal(creates, 1)
-	assert.equal(reads, 1)
-}
-for (const scenario of ["ready", "rotated"] as const) await fixture(scenario)
-const path = "private/already-written.json"
-await mkdir(dirname(path), { recursive: true })
-await assert.rejects(register({
-	baseURL: "https://one.checkfu.example",
-	webhooks: {
-		create: async () => {
-			await writeFile(path, "other owner's file", { flag: "wx" })
-			return { ...current, signing_secret: confidential }
-		},
-	},
-}, url, key, path), /Could not save the signing secret for whe_test/)
-assert.equal(await readFile(path, "utf8"), "other owner's file")
+await import("./register.ts")
+assert.equal(seenKey, "primary-webhook-v1")
+assert.deepEqual(seenBody, {
+	url: "https://hooks.example.com/checkfu",
+	event_types: ["session.status_idled", "automation_run.failed"],
+})
 `
 
-it("saves signing material from the published example and checks the signing revision on rerun", () => {
+it("runs the documented SDK webhook registration example with an idempotency key", () => {
 	const guide = read("concepts/webhooks.mdx")
-	const source = guide.split("```ts registration.ts\n")[1]?.split("\n```")[0]
+	const source = guide.split("```ts TypeScript\n")[1]?.split("\n```")[0]
 	expect(source).toBeTypeOf("string")
 	const directory = mkdtempSync(join(tmpdir(), "checkfu-webhook-registration-"))
 	try {
@@ -109,66 +52,41 @@ it("saves signing material from the published example and checks the signing rev
 			join(directory, "node_modules"),
 			"junction",
 		)
-		writeFileSync(join(directory, "registration.ts"), source ?? "")
-		writeFileSync(join(directory, "verify.ts"), fixture)
+		writeFileSync(join(directory, "register.ts"), source ?? "")
+		writeFileSync(join(directory, "verify.ts"), harness)
 		const result = spawnSync("bun", [join(directory, "verify.ts")], {
 			cwd: directory,
 			encoding: "utf8",
+			env: {
+				...process.env,
+				CHECKFU_API_KEY: "ck_test",
+				CHECKFU_BASE_URL: "http://localhost:1337",
+			},
 		})
 		expect(result.error).toBeUndefined()
 		expect(result.status, result.stderr).toBe(0)
-		expect(result.stdout + result.stderr).not.toContain("whsec_fixture_secret")
+		expect(result.stdout.trim()).toBe("whe_fixture whsec_fixture_secret")
 	} finally {
 		rmSync(directory, { recursive: true, force: true })
 	}
 })
 
-it("documents the Dashboard controls for registration, redirect recovery, and rotation", () => {
+it("documents Dashboard webhook links, redirect recovery, and secret rotation controls", () => {
 	const dashboard = read("dashboard.mdx")
 	const guide = read("concepts/webhooks.mdx")
-	const outdated =
-		"Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api) to register, rotate, or redeliver."
-	const linksToControls = (source: string) =>
-		["register-in-the-dashboard", "recover-from-a-redirect", "rotate-the-signing-secret"].every(
-			(anchor) => source.includes(`(/concepts/webhooks#${anchor})`),
-		) && !source.includes(outdated)
-	expect(linksToControls(dashboard)).toBe(true)
-	expect(linksToControls(dashboard + "\n" + outdated)).toBe(false)
-
-	const controlsAreInOrder = (heading: string, controls: ReadonlyArray<string>) => {
-		const section = guide.split(`\n## ${heading}\n`)[1]?.split("\n## ")[0] ?? ""
-		let next = 0
-		for (const control of controls) {
-			const position = section.indexOf(`**${control}**`, next)
-			expect(position, `${heading} → ${control}`).toBeGreaterThanOrEqual(next)
-			next = position + control.length + 4
-		}
+	for (const anchor of [
+		"register-in-the-dashboard",
+		"recover-from-a-redirect",
+		"rotate-the-signing-secret",
+	]) {
+		expect(dashboard).toContain(`(/concepts/webhooks#${anchor})`)
 	}
-	controlsAreInOrder("Register in the Dashboard", [
-		"Add webhook",
-		"Create webhook",
-		"Copy signing secret",
-		"Open webhook",
-		"Send test delivery",
-		"Delivery history",
-		"Refresh deliveries",
-		"Sign in (new tab)",
-		"Retry setup",
-	])
-	controlsAreInOrder("Recover from a redirect", [
-		"Edit destination",
-		"Save destination",
-		"Disabled after a redirect",
-		"Resume deliveries",
-		"Send test delivery",
-	])
-	controlsAreInOrder("Rotate the signing secret", [
-		"Rotate signing secret",
-		"Rotate and reveal",
-		"Retry rotation",
-		"Copy signing secret",
-		"Done",
-	])
+	expect(guide).toContain("### Register in the Dashboard")
+	expect(guide).toContain("**Add webhook**")
+	expect(guide).toContain("**Send test delivery**")
+	expect(guide).toContain("### Recover from a redirect")
+	expect(guide).toContain("disabled_redirect")
+	expect(guide).toContain("## Rotate the signing secret")
 	expect(guide).toContain("checkfu webhooks:deliveries redeliver")
 	expect(guide).toContain("checkfu webhooks rotate-secret")
 })

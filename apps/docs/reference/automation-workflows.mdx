@@ -1,0 +1,117 @@
+---
+title: "Automation workflows"
+description: "Reference for workflow node types, template expressions, retries, guards, step preview, and decision calibration."
+---
+
+Every [Automation](/concepts/automations) workflow defines a `start` node ID, a `nodes` map, and optional `connections` (up to 16 named public HTTPS server URLs).
+
+## Expressions and JSON Pointer syntax
+
+| Expression                                            | Resolves to                                                                                       |
+| :---------------------------------------------------- | :------------------------------------------------------------------------------------------------ |
+| `{{trigger.body.path}}`                               | Field from the trigger delivery or `run_with_input` payload.                                      |
+| `{{trigger.item}}`, `{{trigger.index}}`               | Current item and zero-based index inside `transform` or `each`.                                   |
+| `{{nodes.<id>.output}}`                               | Result from an earlier node guaranteed to run on every path to this step.                         |
+| `{{nodes.<id>.answer}}`, `{{nodes.<id>.probability}}` | Decision answer and confidence from a `decide` node.                                              |
+| `{{trigger#/body/@odata.nextLink}}`                   | RFC 6901 JSON Pointer for keys containing dots, slashes (`~1`), tildes (`~0`), or spaces (`%20`). |
+
+A value whose entire string is a single reference keeps its JSON type (number, boolean, array, object). Missing references render as empty text. Outputs over 2 KiB spill to separate storage readable via `GET /v1/automation_runs/{id}/steps/{position}/output` (pass `branch_id` for inline `parallel` branches).
+
+## Control-flow nodes
+
+| Node        | Key fields                                                                                                        | Exits & behavior                                                                                                                                                                                                                                            |
+| :---------- | :---------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `if`        | `cases: [{ when, then }]`, `else`, optional `repeat`                                                              | Evaluates exact comparisons (`all`/`any`) in order; falls back to `else` (`null` skips).                                                                                                                                                                    |
+| `decide`    | `input`, `question`, `kind` (`yes_no` \| `choose` \| `score`), `sure_at?`, `provider_credential_id?`, `criteria?` | Sends a typed judgment to a `typesafe` or `openrouter` credential (or `TYPESAFE_API_KEY`). Defaults: `yes_no` ≥0.7 / ≤0.3 (`yes`, `no`, `unsure`); `choose` ≥0.67 (option names, `unsure`); `score` ≥0.7 (`pass`, `fail`, `unsure`). Optional `error` exit. |
+| `wait`      | `for` (seconds) or `until: { signal, timeout }`                                                                   | Pauses until elapsed or resumed via `GET .../signal_token` + `POST .../resume` (`out`, `timed_out`).                                                                                                                                                        |
+| `approve`   | `message`, `timeout?` (default 24h)                                                                               | Pauses for `POST /v1/automation_runs/{id}/approval` (`approved`, `declined`, `timed_out`).                                                                                                                                                                  |
+| `transform` | `items`, `map` (≤16 fields) or `filter`                                                                           | Maps or filters a list of ≤50 items (`out`, `error`). Result capped at 256 KiB (16 KiB in preview).                                                                                                                                                         |
+| `each`      | `items`, `do`, `max_items?`, `concurrency?`                                                                       | Runs an HTTP, tool, script, resource action, or child run per item (`out`, `error`). Session reads and child runs require `concurrency: 1`.                                                                                                                 |
+| `parallel`  | 2–8 `inline` (`{ type: "inline", start }`) or `child` (`{ automation_id, input?, timeout? }`) branches            | Fans out and joins results by branch name (`{{nodes.<id>.output.<branch>.result}}`). Any branch failure/timeout takes `error` after siblings settle.                                                                                                        |
+| `run`       | `automation_id`, `input?`, `timeout?` (default 24h)                                                               | Runs a child Automation (`parent_run_id`), returning `{ result, run_id }` on `out` or taking `error` (and cancelling the child on timeout).                                                                                                                 |
+| `end`       | `result?`                                                                                                         | Finishes the run as `succeeded` with optional `result`.                                                                                                                                                                                                     |
+
+**Loops (`repeat`)**: On `if` or `decide`, wire an exit back to an ancestor node and set `repeat: { exit, max_attempts, exhausted }` to bound retries.
+
+## Execution nodes
+
+### `agent`
+
+Opens a Session using workflow defaults or per-node overrides (`agent`, `environment_id`, `prompt`, `resources`, `vault_ids`, `mcp_server_credentials`, `machine_credentials`, `custom_tools`, `approvals`). Without `then`, the node is terminal (`started`). With `then` (`done`, `needs_action`, `error`), the workflow waits for turn 1 and exposes up to 16,384 characters at `{{nodes.<id>.output.text}}`.
+
+Add `criteria.checks` (and optional `criteria.source` for an Artifact file) to grade replies and loop revision prompts into the same Session up to `max_attempts` (default `3`), taking `not_met` if exhausted:
+
+```yaml
+criteria:
+  checks:
+    - name: next_action
+      ask: Does the draft explain the reader's next action?
+  source:
+    type: artifact
+    artifact_id: art_report
+    path: draft.md
+    revision_prompt: Update draft.md in the report Artifact to address the checks below.
+```
+
+### `model`
+
+Runs a single tool-free prompt against any workspace-saved provider serving Chat Completions (`openai-completions`, curated, indexed, or custom-described) using `<provider>/<model>` and `provider_credential_id`:
+
+```yaml
+summarize:
+  type: model
+  model: openai/gpt-4o-mini
+  provider_credential_id: pcrd_00000000000000000000000000000000
+  prompt: "Summarize this report in one sentence: {{trigger.body.report}}"
+  output_schema:
+    type: object
+    additionalProperties: false
+    required: [summary]
+    properties:
+      summary: { type: string }
+  then: { out: done, error: null }
+```
+
+Supports strict `output_schema` JSON validation. At-most-once execution: an interrupted reply fails with `workflow_model_outcome_unconfirmed`. Requests count toward workspace [Budgets](/concepts/budgets).
+
+### `http`
+
+Calls a public HTTPS URL with optional Vault credential, bounded to 256 KiB response size (`http_result_too_large` otherwise). `GET` and `HEAD` support `retry: { max_attempts: 3, backoff_seconds: 5 }` on transport errors and `408`/`429`/`502`/`503`/`504`.
+
+### `tool`
+
+Calls an MCP tool (`{ type: "mcp", url, name }`) or OpenAPI operation (`{ type: "openapi", url, operation }`) with a Vault credential and templated `arguments` (no model in between). Supports `idempotent: true` + `retry`. Use `connection:<name>` for `url` to reuse a server declared in top-level `connections`.
+
+### `code`
+
+Runs JavaScript in an isolated QuickJS sandbox (no `fetch` or filesystem) reading `trigger` and `nodes`.
+
+- **Tools**: Declare MCP or OpenAPI tools under `tools` and invoke `await tools.<name>(args)` (default 8 calls, `max_calls` up to 16; default 5s timeout, up to 30s without tools or 300s with tools). Non-idempotent calls interrupted mid-flight report `tool_outcome_unconfirmed`.
+- **Persistent state**: `load(key)` and `store(key, value)` (`undefined` deletes; keys ≤128 chars, `$checkfu:` reserved) persist JSON state across runs of the Automation, committing atomically on `out` (`code_state_conflict` on concurrent write; inspect/clear with `checkfu automations retrieve-state` / `reset-state`).
+
+### Action guards (`guard`)
+
+Add `guard: { ask: "..." }` and `then.refused` to `http`, `tool`, or `code` to evaluate the rendered action before execution: `run` proceeds, `review`/`unsure` pauses for approval, and `refuse`/decline/timeout takes `refused`.
+
+## Workspace resource steps
+
+Every resource step also has an `error` exit. In YAML projects, `memory_store_id` and `agent_id` accept relative file paths.
+
+| Step                  | Key inputs                                                                          | Output & non-error exits                                                               |
+| :-------------------- | :---------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------- |
+| Read Memory           | `memory_store_id`, absolute `path`                                                  | `{ content, sha256 }` on `out`, or `missing`.                                          |
+| Write Memory          | `memory_store_id`, `path`, `content`, `precondition` (`absent` or `content_sha256`) | `{ path, sha256 }` on `out`, or `conflict`.                                            |
+| Delete Memory         | `memory_store_id`, `path`, `expected_content_sha256`                                | `out`, or `conflict`.                                                                  |
+| Read File             | `file_id` (UTF-8 text)                                                              | `{ name, content, sha256 }` on `out`.                                                  |
+| Write File            | `name`, `mime_type` (text), `content`                                               | `{ file_id }` on `out`.                                                                |
+| Read Artifact / Skill | `artifact_id`, relative `path`, `version?`                                          | `{ content, version }` on `out`, or `missing`.                                         |
+| Save Artifact / Skill | `artifact_id`, `expected_version`, `files` (full file list)                         | `{ version }` on `out`, or `conflict`.                                                 |
+| Read Sessions         | `agent_id`, `limit` (≤50), `status?`                                                | `{ sessions, count }` on `out`, or `none`. Advances a per-node cursor on settled runs. |
+| Message Session       | `session_id`, `text`                                                                | `{ session_id }` on `out`.                                                             |
+
+## Testing, step preview, and calibration
+
+- **Check MCP tools**: Run `checkfu automations test-tools` or `client.automations.testTools(graph)` to verify every MCP catalog tool and credential without invoking them.
+- **Preview a step**: Pass `step: { node, samples, item? }` to the preview endpoint to validate rendered prompts, HTTP/OpenAPI requests, tool arguments, or workspace resource metadata without side effects.
+- **Pin a sample delivery**: `PUT /v1/automations/{id}/sample` pins one retained run delivery for repeated previews.
+- **Calibrate `decide` thresholds**: Label expected outcomes with `POST /v1/automation_runs/{run_id}/steps/{node}/feedback` (up to 500 labels, clear via `DELETE .../feedback`), then query `GET /v1/automations/{id}/nodes/{node}/calibration` to compare accuracy and abstention across thresholds.

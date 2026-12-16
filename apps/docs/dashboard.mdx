@@ -1,31 +1,33 @@
 ---
 title: "Dashboard"
-description: "Browse and edit resources, watch Sessions live, and export agents as code."
+description: "Inspect live Sessions, configure resources, approve tool calls, and manage channels in the browser."
 ---
 
-Open the `Dashboard` URL that `checkfu deploy` prints and sign in with the deployment's `CHECKFU_API_KEY`. Anyone who signs in has full access. Your browser session expires in seven days. To sign every browser out sooner, [rotate the API key](/self-hosting/configuration#rotate-the-api-key).
+Open the `Dashboard` URL printed by `checkfu deploy` and sign in with the deployment's root `CHECKFU_API_KEY` or a named API key (`cfk_...`). Browser sessions last seven days; [rotate the API key](/self-hosting/configuration#rotate-the-api-key) to sign every browser out immediately.
 
-| Section      | What you can do                                                                                             |
-| :----------- | :---------------------------------------------------------------------------------------------------------- |
-| Sessions     | Watch live, send messages, interrupt, answer tool calls, and download saved Files.                          |
-| Agents       | Create, edit, archive, and **Export as code**.                                                              |
-| Environments | Edit networking policy and allowed hosts.                                                                   |
-| Automations  | Create, run now, pause, resume, and see scheduled or on-demand Automation runs.                             |
-| Artifacts    | Browse versions and files, create viewing links, publish, and delete.                                       |
-| Memory       | Create stores and edit memories.                                                                            |
-| Vaults       | Add model provider credentials, connect MCP servers (OAuth or secret), and manage vaults.                   |
-| Integrations | Browse the integration catalog and connect GitHub, Linear, Notion, or signed webhooks to start Automations. |
+Your permissions match the key you sign in with. A root key accesses every Workspace and manages API keys; a named key cannot manage API keys, and a workspace-pinned key sees only its pinned Workspace. Use the **Workspace switcher** in the sidebar to move between Workspaces.
 
-On **New session**, enter a **Task** to give the Agent its first message with the selected resources and settings. The message starts a turn when the Session is created. Leave **Task** empty to set up the Session before sending an instruction.
+## Sections
 
-Upload Files directly from the New Session or Automation form. Files are mounted read-only under `/mnt/session/uploads`. Leave **File mount path** empty to use the saved filename. If two paths match or one sits inside the other, change one path to continue. The uploaded Files stay attached while you edit their paths.
+| Group       | Section          | What you can do                                                                                                             |
+| :---------- | :--------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| Work        | **Sessions**     | Start Sessions with an optional initial task, watch turns stream live, interrupt, approve tool calls, and download outputs. |
+| Work        | **Agents**       | Create, edit, inspect prior versions, connect chat platforms on the **Channels** tab, and **Export as code**.               |
+| Work        | **Automations**  | Build workflows, run on demand, pause or resume, inspect **Workflow runs**, and resolve **Approvals**.                      |
+| Resources   | **Environments** | Configure packages, container size, and network egress rules.                                                               |
+| Resources   | **Memory**       | Create Memory Stores and edit versioned text entries.                                                                       |
+| Resources   | **Files**        | Upload Files, inspect origins and sizes, and attach saved Files to Sessions or Automations.                                 |
+| Resources   | **Artifacts**    | Browse Artifact versions and files, create Skills (`SKILL.md`), and delete Artifacts.                                       |
+| Connections | **Vaults**       | Add model provider keys, connect MCP servers (OAuth or secret), and manage scoped Vault credentials.                        |
+| Connections | **Integrations** | Browse the catalog to bind incoming webhooks and chat channels.                                                             |
+| Connections | **Webhooks**     | Register webhook destinations, send test deliveries, inspect history, recover from redirects, and rotate secrets.           |
+| Connections | **API keys**     | Create and archive named API keys (root key only). See [API keys](/concepts/api-keys).                                      |
 
-Open **Choose a saved File** to attach an earlier upload or Session output. The list shows the File ID, size, and origin so you can tell same-name Files apart.
+## Export as code
 
-Open **API keys** to create a named key for a script, service or agent, and to archive keys you no longer use. The key is shown once, when you create it, so copy it then. Archiving is permanent and the key stops working at once. Only the deployment's root key can manage API keys; a dashboard signed in with a named key shows a notice instead. See [API keys](/concepts/api-keys).
+**Export as code** on an Agent downloads `agents/<name>.md` and a `checkfu-lock.json` tracking that Agent. Unzip into a directory, connect the CLI to the deployment, and run `checkfu apply . --dry-run`. See [Agents as code](/guides/agents-as-code).
 
-Open **Webhooks** to register endpoints, send test deliveries, inspect delivery attempts, and rotate signing secrets. See [Register in the Dashboard](/concepts/webhooks#register-in-the-dashboard), [Recover from a redirect](/concepts/webhooks#recover-from-a-redirect), and [Rotate the signing secret](/concepts/webhooks#rotate-the-signing-secret). Use the CLI or HTTP API to [redeliver a historical event](/concepts/webhooks#delivery).
+## Related guides
 
-**Export as code** downloads `agents/<name>.md` and a `checkfu-lock.json`. Unzip it into a new directory. The included lock tracks only the exported Agent. Connect the CLI to the deployment in the lock and run `checkfu apply . --dry-run` from that directory. See [Agents as code](/guides/agents-as-code).
-
-In an Agent's **Version** row, choose **View revision** to open the previous saved configuration. The revision is read-only and has its own URL. Choose **View current agent** to return to the latest configuration.
+- [Add a channel](/guides/add-a-channel) — connect an Agent to Slack, Discord, Telegram, or another chat platform from its **Channels** tab.
+- [Webhooks](/concepts/webhooks) — [register in the Dashboard](/concepts/webhooks#register-in-the-dashboard), [recover from a redirect](/concepts/webhooks#recover-from-a-redirect), and [rotate the signing secret](/concepts/webhooks#rotate-the-signing-secret).

@@ -1658,18 +1658,15 @@ it(
 					throw new Error("Missing the TypeScript Quickstart example.")
 				}
 				const script = join(consumer, "quickstart.mts")
-				const connection = join(scratch, "selected connection.json")
 				await writeFile(script, example)
-				await writeFile(connection, JSON.stringify({ url, api_key: TEST_API_KEY }), { mode: 0o600 })
 				const quickstart = await execute(
 					consumerNode,
 					[fileURLToPath(import.meta.resolve("tsx/cli")), script],
 					{
 						cwd: consumer,
 						env: env({
-							CHECKFU_CONNECTION_FILE: connection,
-							CHECKFU_BASE_URL: "http://127.0.0.1:1",
-							CHECKFU_API_KEY: "unused-fixture",
+							CHECKFU_BASE_URL: url,
+							CHECKFU_API_KEY: TEST_API_KEY,
 							CHECKFU_MODEL_ID: model.id,
 						}),
 						timeout: 20_000,
@@ -1687,7 +1684,7 @@ it(
 	"drives installed CLI login and CRUD, and installed Promise/Effect SDK retry, history, errors and event streams against the domain backend",
 	{ timeout: 270_000, tags: ["acceptance"] },
 	async ({ task }) => {
-		const guide = await readFile(join(repoRoot, "apps/docs/guides/publish-an-artifact.mdx"), "utf8")
+		const guide = await readFile(join(repoRoot, "apps/docs/concepts/artifacts.mdx"), "utf8")
 		expect(guide).toContain(
 			'checkfu artifacts:versions retrieve --artifact-id "$ARTIFACT_ID" --at-version 2',
 		)

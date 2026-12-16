@@ -1,9 +1,9 @@
 ---
 title: "Budgets and usage"
-description: "Cap or watch model spend and tokens for a workspace, an Agent or a Session, and read what was used."
+description: "Cap or alert on model spend and tokens per Workspace, Agent, or Session, and query usage rollups."
 ---
 
-Every model request a Session or an Automation run makes is recorded in its workspace's usage, with its tokens and cost. A budget adds up that usage over a window and either alerts or blocks when it reaches its limit.
+Every model request made by a Session or Automation run is metered in its Workspace's usage. A Budget sums that usage over a window and either alerts or blocks new requests when spend reaches `hard_limit`.
 
 ## Create a budget
 
@@ -19,7 +19,7 @@ const budget = await client.budgets.create({
 	scope_kind: "agent",
 	scope_resource_id: "agent_123",
 	window_kind: "monthly",
-	hard_limit: 50_000_000,
+	hard_limit: 50_000_000, // $50.00 (micro-USD)
 	action: "block",
 })
 ```
@@ -38,34 +38,37 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/budgets" \
 
 </CodeGroup>
 
-| Field         | Values                                                                                                |
-| :------------ | :---------------------------------------------------------------------------------------------------- |
-| `scope_kind`  | `workspace` (default), `agent` or `session`. `scope_resource_id` names the Agent or Session.          |
-| `metric`      | `total_spend_micro_usd` (default; one micro-USD is a millionth of a dollar) or `total_tokens`.        |
-| `window_kind` | `daily` or `monthly` (default), each starting at midnight UTC, or `lifetime`.                         |
-| `hard_limit`  | The limit, in the metric's units.                                                                     |
-| `soft_limit`  | A warning threshold, 80% of `hard_limit` unless set.                                                  |
-| `action`      | `alert` (default) only reports the limit. `block` also refuses new model requests once it is reached. |
+| Field         | Values                                                                                             |
+| :------------ | :------------------------------------------------------------------------------------------------- |
+| `scope_kind`  | `workspace` (default), `agent`, or `session` (`scope_resource_id` required for `agent`/`session`). |
+| `metric`      | `total_spend_micro_usd` (default; 1 micro-USD = $0.000001) or `total_tokens`.                      |
+| `window_kind` | `daily` or `monthly` (default, UTC boundaries), or `lifetime`.                                     |
+| `hard_limit`  | Limit in the metric's units.                                                                       |
+| `soft_limit`  | Alert threshold (defaults to 80% of `hard_limit`).                                                 |
+| `action`      | `alert` (default, notifies only) or `block` (also stops new model requests at `hard_limit`).       |
 
-A budget reports `spent_units` for its current window (`period_key`, such as `2026-12` for a monthly budget), and `soft_threshold_reached` and `hard_threshold_reached`. Reaching either threshold sends a `budget.threshold_reached` or `budget.exceeded` [webhook event](/concepts/webhooks), once per window.
+Reaching `soft_limit` or `hard_limit` emits `budget.threshold_reached` or `budget.exceeded` [webhooks](/concepts/webhooks) once per window (`period_key`, e.g. `2026-12`).
 
-## What a blocking budget does
+## How blocking budgets work
 
-Before each model request, Checkfu checks the active `block` budgets that cover the request's workspace, Agent and Session.
+Checkfu enforces actual settled spend with three hard guards and no artificial turn ceiling:
 
-- When a budget's spend for the window has reached `hard_limit`, the request is not sent, and the turn ends with the stop reason `budget_reached`.
-- Requests already sent finish and are counted, so spend can pass the limit. When a request takes a budget's spend to twice its limit, the turn that made it is stopped.
-- A request whose cost the provider did not report cannot be counted, so while a blocking budget applies, later requests are refused with `budget_unavailable`.
+1. **Admit until `1×`:** Parallel requests are never blocked simply because an earlier call is still settling. Once settled spend reaches `hard_limit`, new model requests are refused (`budget_reached`).
+2. **Unpriced safety:** If a request under an active blocking budget has no reported or catalog price, subsequent requests stop with `budget_unavailable` until you raise, pause, or clear the budget.
+3. **Runaway abort at `2×`:** If in-flight requests push settled spend to twice `hard_limit`, Checkfu aborts the running turn or Automation run (`budget_exceeded`).
 
-Automation runs follow the same rules; see [Automations](/concepts/automations). To cap one Session without a budget, set its [model spend limit](/concepts/sessions#set-a-model-spend-limit).
+### Budgets vs. Session spend cap
 
-## Change a budget
+| Mechanism                                 | Scope                                                         | Best for                                                                                    |
+| :---------------------------------------- | :------------------------------------------------------------ | :------------------------------------------------------------------------------------------ |
+| **Budget** (`/v1/budgets`)                | Workspace, Agent, or Session (`daily`, `monthly`, `lifetime`) | Team/tenant caps, Automations, alerting webhooks, token or USD limits.                      |
+| **Session `model_spend_limit_micro_usd`** | Single Session (lifetime USD)                                 | Per-conversation guard set directly on `POST /v1/sessions` or updated live (`null` clears). |
 
-`POST /v1/budgets/{budget_id}` changes `name`, `soft_limit`, `hard_limit` and `action`. `/pause` stops a budget from counting and enforcing, `/resume` starts it again, and `/archive` retires it for good. Spend made while a budget is paused is not added to it.
+Update a budget with `POST /v1/budgets/{id}`; pause/resume with `/pause` and `/resume` (spend while paused is not counted); retire permanently with `/archive`.
 
 ## Read usage
 
-`GET /v1/usage` lists the workspace's usage entries, newest first, with `totals` for the range. Filter with `from`, `to`, `agent_id`, `session_id` and `automation_id`. Add `group_by` with `agent`, `model` or `session` to also get totals for each.
+`GET /v1/usage` lists metered requests newest first with `totals`. Filter by `from`, `to`, `agent_id`, `session_id`, and `automation_id`, and pass `group_by` (`agent`, `model`, or `session`) for grouped subtotals.
 
 <CodeGroup>
 
@@ -81,6 +84,4 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/usage?group_by=model&from=2026-12
 
 </CodeGroup>
 
-`GET /v1/usage/series` returns the same totals in `hour` or `day` (default) buckets.
-
-Entries are kept for 35 days. Totals, groups and daily buckets come from daily rollups kept for 400 days, so they cover older ranges at whole-day resolution: a range that starts or ends inside a day older than 35 days counts that whole day. Hourly buckets cover the last 35 days. To read one Session's requests, see [Session usage](/concepts/sessions#usage).
+`GET /v1/usage/series` returns `hour` (last 35 days) or `day` (default, 400 days) buckets. Raw request rows are retained for 35 days; daily rollups are retained for 400 days (ranges touching days older than 35 days include whole-day rollup totals). For one Session's receipts, call `GET /v1/sessions/{session_id}/usage/requests`.
