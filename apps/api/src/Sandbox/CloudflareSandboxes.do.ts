@@ -74,16 +74,38 @@ export const TRUST_EGRESS_SCRIPT = [
 
 /** Where the workspace agent's binary sits in the sandbox image. */
 export const WORKSPACE_AGENT_BINARY = "/usr/local/bin/checkfu-workspace-agent"
+/** The agent's 0700 control directory, owned by its own UID. */
+export const WORKSPACE_AGENT_DIRECTORY = "/run/checkfu-workspace-agent"
 /** The per-boot token the workspace agent presents to host-served internal origins. */
-export const MACHINE_TOKEN_PATH = "/run/checkfu-workspace-agent/storage-token"
+export const MACHINE_TOKEN_PATH = `${WORKSPACE_AGENT_DIRECTORY}/storage-token`
 
 /**
- * The machine's entrypoint: keeps the workspace agent running as its own UID, restarting it when it
- * exits, and stays up itself. An image without the agent only sleeps.
+ * Run as root: makes the agent's control directory, owned by its UID and closed to everyone else.
+ * The runtime mounts its own tmpfs over /run when a machine starts, so a directory the image made
+ * there is gone and nothing else makes it. The agent runs as its own UID and cannot make it in
+ * root's /run: it would exit at once, every second, forever. Making the directory is safe to repeat.
+ * The paths can be set by environment for tests.
+ */
+export const MACHINE_AGENT_DIRECTORY_SCRIPT = [
+	`agent="\${CHECKFU_AGENT_BIN:-${WORKSPACE_AGENT_BINARY}}"`,
+	`dir="\${CHECKFU_AGENT_DIR:-${WORKSPACE_AGENT_DIRECTORY}}"`,
+	'owner="${CHECKFU_AGENT_OWNER:-workspace-agent:workspace-agent}"',
+	"make_agent_dir() {",
+	'	mkdir -p "$dir" && chown "$owner" "$dir" && chmod 0700 "$dir" ||',
+	'		{ echo "the workspace agent has no control directory: could not make $dir" >&2; return 1; }',
+	"}",
+].join("\n")
+
+/**
+ * The machine's entrypoint: makes the agent's directory, keeps the workspace agent running as its
+ * own UID, restarting it when it exits, and stays up itself. An image without the agent only
+ * sleeps. A directory that could not be made is said on stderr, and the machine's setup, which
+ * makes it again, fails.
  */
 export const MACHINE_ENTRYPOINT_SCRIPT = [
-	`agent=${WORKSPACE_AGENT_BINARY}`,
+	MACHINE_AGENT_DIRECTORY_SCRIPT,
 	'if [ -x "$agent" ]; then',
+	"	make_agent_dir || true",
 	"	(",
 	"		while :; do",
 	'			setpriv --reuid=workspace-agent --regid=workspace-agent --init-groups --no-new-privs -- "$agent"',
@@ -96,16 +118,19 @@ export const MACHINE_ENTRYPOINT_SCRIPT = [
 
 /**
  * Run as root with the token on stdin: stores it where only root and the workspace agent's UID can
- * read it. `mktemp` and `mv` never follow a link planted in the agent's directory.
+ * read it. `mktemp` and `mv` never follow a link planted in the agent's directory. An image without
+ * the agent has nowhere to keep it, and the token is dropped; an image with the agent whose
+ * directory cannot be made fails, so a machine that cannot save never looks set up.
  */
 export const MACHINE_TOKEN_SCRIPT = [
 	"set -eu",
-	`token=${MACHINE_TOKEN_PATH}`,
-	'dir=$(dirname "$token")',
-	'[ -d "$dir" ] || { cat >/dev/null; exit 0; }',
+	MACHINE_AGENT_DIRECTORY_SCRIPT,
+	'token="$dir/storage-token"',
+	'[ -x "$agent" ] || { cat >/dev/null; exit 0; }',
+	"make_agent_dir",
 	'staged=$(mktemp "$dir/.storage-token.XXXXXX")',
 	'cat > "$staged"',
-	'chown workspace-agent:workspace-agent "$staged"',
+	'chown "$owner" "$staged"',
 	'chmod 0400 "$staged"',
 	'mv -f "$staged" "$token"',
 ].join("\n")
