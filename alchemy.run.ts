@@ -4,6 +4,7 @@ import { ApiWorker } from "./apps/api/src/Api.ts"
 import ApiWorkerLive from "./apps/api/src/ApiWorker.ts"
 import { COMPATIBILITY_DATE } from "./apps/api/src/Compatibility.ts"
 import { customDomains } from "./apps/api/src/CustomDomain.ts"
+import RewindWorkerLive, { RewindWorker } from "./apps/api/src/Recovery/RewindWorker.ts"
 import RepoWorkerLive, { RepoWorker } from "./apps/api/src/Repo/RepoWorker.ts"
 import TenantWorkerLive, { TenantWorker } from "./apps/api/src/Tenant/TenantWorker.ts"
 import { SessionHostWorker } from "./apps/api/src/Harness/SessionHost.ts"
@@ -45,6 +46,7 @@ export const checkfuApiWorkers = [
 	ApiWorkerLive,
 	TenantWorkerLive,
 	RepoWorkerLive,
+	RewindWorkerLive,
 ] as const
 
 export const checkfuStack = (baseline: Effect.Effect<void> = Effect.void) =>
@@ -65,6 +67,7 @@ export const checkfuStack = (baseline: Effect.Effect<void> = Effect.void) =>
 		Effect.gen(function* () {
 			yield* TenantWorker
 			yield* RepoWorker
+			yield* RewindWorker
 			yield* SessionHostWorker
 			const api = yield* ApiWorker
 			const mcp = yield* Cloudflare.Worker("McpWorker", {
