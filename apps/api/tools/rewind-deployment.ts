@@ -14,11 +14,14 @@
  *     --leave A,B                classes left as they are, named (counted and said)
  *     --leave-unexplained        leave (and say) objects of the named classes that no session explains
  *     --leave-newer              leave (and say) objects made after the moment: they cannot be taken back to it
+ *     --hold-while "<command>"   (back only) after the objects are set back, keep every one awake with read-only calls
+ *                                until the command ends: an object that sleeps is restarted by the code now live,
+ *                                which migrates it again. Use it for the command that deploys the older code.
  *     --restart                  end each object after it is set back (not before deploying older code)
  *
  * The key is read from the environment and never printed.
  */
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -260,6 +263,42 @@ const result = await Effect.runPromiseExit(program)
 if (result._tag === "Success") {
 	console.log(JSON.stringify(result.value))
 	const failed = (result.value as { failed?: ReadonlyArray<unknown> }).failed
+	const holdWhile = flag("hold-while")
+	if (
+		command === "back" &&
+		holdWhile !== undefined &&
+		(failed === undefined || failed.length === 0)
+	) {
+		// the same objects, asked where they stand: reads only, every few seconds, until the command ends
+		const targets = JSON.parse(
+			cf(["r2", "objects", "get", `rewind/${run}/undo.json`, "--bucket-name", bucket, "--text"]),
+		) as {
+			objects: ReadonlyArray<{ class: string; id: string; name?: string }>
+		}
+		const child = spawn("bash", ["-c", holdWhile], { stdio: "inherit" })
+		let over = false
+		const ended = new Promise<number>((resolve) =>
+			child.on("exit", (code) => ((over = true), resolve(code ?? 1))),
+		)
+		const ping = async () => {
+			for (let i = 0; i < targets.objects.length; i += 50) {
+				await Effect.runPromise(
+					ports.ask({
+						phase: "marks",
+						at: Date.now() - 2000,
+						targets: targets.objects.slice(i, i + 50).map((one) => ({ ...one })),
+					}),
+				).catch(() => undefined)
+			}
+		}
+		while (!over) {
+			await ping()
+			await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 3000))])
+		}
+		const code = await ended
+		console.log(JSON.stringify({ held: true, command_exit: code }))
+		process.exit(code)
+	}
 	process.exit(failed !== undefined && failed.length > 0 ? 1 : 0)
 }
 console.log(JSON.stringify({ stopped: String(result.cause) }).slice(0, 600))
