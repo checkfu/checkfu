@@ -13,6 +13,7 @@
  *   forward --run <name>         takes the objects of that run forward again
  *     --leave A,B                classes left as they are, named (counted and said)
  *     --leave-unexplained        leave (and say) objects of the named classes that no session explains
+ *     --leave-newer              leave (and say) objects made after the moment: they cannot be taken back to it
  *     --restart                  end each object after it is set back (not before deploying older code)
  *
  * The key is read from the environment and never printed.
@@ -237,14 +238,15 @@ const leave =
 		.filter((one) => one !== "") ?? []
 const restart = args.includes("--restart")
 const leaveUnexplained = args.includes("--leave-unexplained")
+const leaveNewer = args.includes("--leave-newer")
 const run = flag("run")
 const at = Number(flag("at"))
 
 const program: Effect.Effect<object, unknown> =
 	command === "check"
-		? rewindCheck(at, ports, { leave, leaveUnexplained })
+		? rewindCheck(at, ports, { leave, leaveUnexplained, leaveNewer })
 		: command === "back"
-			? rewindBack(run ?? "", at, ports, { leave, restart, leaveUnexplained })
+			? rewindBack(run ?? "", at, ports, { leave, restart, leaveUnexplained, leaveNewer })
 			: rewindForward(run ?? "", ports, { restart })
 
 if (

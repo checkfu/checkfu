@@ -80,6 +80,8 @@ export interface RewindOptions {
 	readonly leave?: ReadonlyArray<string>
 	/** End each object after it is set back so that it starts again at once. */
 	readonly restart?: boolean
+	/** Leave an object made after the moment, saying so: it did not exist then, so it cannot be taken back to it. */
+	readonly leaveNewer?: boolean
 	/** Leave an object of a named class that no session explains, saying its id, instead of stopping. */
 	readonly leaveUnexplained?: boolean
 }
@@ -178,7 +180,15 @@ const sorted = <E>(
 		})
 	})
 
-const marksOf = <E>(at: number, targets: ReadonlyArray<RewindTarget>, ports: RewindPorts<E>) =>
+/** Cloudflare's own words for a database that was made after the moment asked for. */
+const MADE_AFTER = /before this database existed/i
+
+const marksOf = <E>(
+	at: number,
+	targets: ReadonlyArray<RewindTarget>,
+	ports: RewindPorts<E>,
+	options: RewindOptions = {},
+) =>
 	Effect.gen(function* () {
 		const names = new Map(
 			targets.flatMap((one) =>
@@ -192,11 +202,19 @@ const marksOf = <E>(at: number, targets: ReadonlyArray<RewindTarget>, ports: Rew
 		const answers = yield* Effect.forEach(batches(targets), (batch) =>
 			ports.ask({ phase: "marks", at, targets: batch }),
 		)
-		const all = answers.flat()
+		const every = answers.flat()
+		const newer = every.filter((answer) => !answer.ok && MADE_AFTER.test(answer.message ?? ""))
+		if (newer.length > 0 && options.leaveNewer === true) {
+			yield* Effect.forEach(newer, (answer) =>
+				ports.say(`left as it is, made after the moment: ${answer.class} ${answer.id}`),
+			)
+		}
+		const all =
+			options.leaveNewer === true ? every.filter((answer) => !newer.includes(answer)) : every
 		const bad = all.filter(
 			(answer) => !answer.ok || answer.before === undefined || answer.to === undefined,
 		)
-		if (bad.length > 0 || all.length !== targets.length) {
+		if (bad.length > 0 || every.length !== targets.length) {
 			const why =
 				bad.length > 0
 					? bad
@@ -273,7 +291,7 @@ const setBack = <E>(
 export const rewindCheck = <E>(at: number, ports: RewindPorts<E>, options: RewindOptions = {}) =>
 	Effect.gen(function* () {
 		const targets = yield* sorted(yield* ports.list(), options, ports)
-		const marks = yield* marksOf(at, targets, ports)
+		const marks = yield* marksOf(at, targets, ports, options)
 		yield* ports.say(
 			`can be set back: ${[...counts(targets)].map(([name, count]) => `${name} ${count}`).join(", ")}`,
 		)
@@ -289,7 +307,7 @@ export const rewindBack = <E>(
 ): Effect.Effect<RewindReport, RewindNotDone | E> =>
 	Effect.gen(function* () {
 		const targets = yield* sorted(yield* ports.list(), options, ports)
-		const marks = yield* marksOf(at, targets, ports)
+		const marks = yield* marksOf(at, targets, ports, options)
 		yield* ports.note(key(run, "before"), JSON.stringify({ at, objects: marks }))
 		return yield* setBack(
 			run,

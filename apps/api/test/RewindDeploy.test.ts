@@ -25,6 +25,8 @@ const made = (
 		readonly marksRefuse?: (id: string) => boolean
 		readonly toRefuse?: (id: string) => boolean
 		readonly noteFails?: (key: string) => boolean
+		/** objects made after the moment */
+		readonly newer?: (id: string) => boolean
 		/** the session ids the API lists */
 		readonly names?: ReadonlyArray<string>
 	} = {},
@@ -51,9 +53,16 @@ const made = (
 				return request.targets.map((target): RewindAnswer => {
 					if (request.phase === "marks") {
 						calls.push(`marks ${target.name ?? target.id}`)
-						return over.marksRefuse?.(target.id) === true
-							? { ...target, ok: false, message: "no bookmark" }
-							: { ...target, ok: true, before: `before-${target.id}`, to: `to-${target.id}` }
+						return over.newer?.(target.id) === true
+							? {
+									...target,
+									ok: false,
+									message:
+										"That moment has no bookmark: Requested time is before this database existed.",
+								}
+							: over.marksRefuse?.(target.id) === true
+								? { ...target, ok: false, message: "no bookmark" }
+								: { ...target, ok: true, before: `before-${target.id}`, to: `to-${target.id}` }
 					}
 					calls.push(`${request.restart === true ? "restart " : ""}to ${target.name ?? target.id}`)
 					return over.toRefuse?.(target.id) === true
@@ -265,6 +274,32 @@ describe("the deployer's rewind step", () => {
 				world.said.some((line) => line.includes("hex-orphan") && line.includes("no session")),
 			)
 			assert.isFalse(world.calls.some((call) => call.includes("orphan")))
+		}),
+	)
+
+	it.effect("stops when an object did not exist at the moment, and changes nothing", () =>
+		Effect.gen(function* () {
+			const world = made(covered, { newer: (id) => id === "SessionDO-1" })
+			const exit = yield* Effect.exit(rewindBack("r1", AT, world.ports))
+			assert.isTrue(Exit.isFailure(exit))
+			assert.include(String(exit), "existed")
+			assert.isFalse(world.calls.some((call) => call.startsWith("to ") || call.startsWith("note ")))
+		}),
+	)
+
+	it.effect("leaves an object made after the moment, saying so, when asked to", () =>
+		Effect.gen(function* () {
+			const world = made(covered, { newer: (id) => id === "SessionDO-1" })
+			const report = yield* rewindBack("r1", AT, world.ports, { leaveNewer: true })
+			assert.strictEqual(report.done, 3)
+			assert.isTrue(
+				world.said.some(
+					(line) => line.includes("SessionDO-1") && line.includes("after the moment"),
+				),
+			)
+			assert.isFalse(world.calls.includes("to SessionDO-1"))
+			const before = JSON.parse(world.bucket.get("rewind/r1/before.json") ?? "{}")
+			assert.strictEqual(before.objects.length, 3)
 		}),
 	)
 
