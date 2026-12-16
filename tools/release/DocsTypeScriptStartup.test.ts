@@ -15,7 +15,7 @@ const readExample = (file: string, name: string) => {
 	return { guide, name: match[2], source: match[3] }
 }
 
-const guide = "../../apps/docs/guides/publish-an-artifact.mdx"
+const guide = "../../apps/docs/concepts/artifacts.mdx"
 const tsx = fileURLToPath(import.meta.resolve("tsx/cli"))
 
 it.each([

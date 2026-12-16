@@ -1,7 +1,9 @@
 ---
 title: "Errors"
-description: "The error envelope, status codes, error codes, and SDK error classes."
+description: "Error response format, HTTP status codes, machine-readable error codes, retry rules, and SDK error classes."
 ---
+
+Every Checkfu management endpoint returns the same JSON error envelope. Branch on HTTP status, `error.type`, and `error.code`:
 
 ```json
 {
@@ -15,76 +17,90 @@ description: "The error envelope, status codes, error codes, and SDK error class
 }
 ```
 
-Checkfu management endpoints use this shape. Branch on the HTTP status, `error.type`, and `error.code`. Batch event sends can add `accepted`, `failed_index`, and `unconfirmed_index`. See [Session events](/reference/events#send-events).
+Batch event sends (`POST /v1/sessions/{session_id}/events`) may also include `accepted`, `failed_index`, and `unconfirmed_index`.
 
-For provider deliveries at `POST /v1/incoming/{binding_id}`, the endpoint returns `{ "error": "Invalid or expired signature." }` with `401` when signature verification fails. Use the HTTP status to handle delivery errors.
+Provider webhook and channel ingress routes (`POST /v1/incoming/{binding_id}` and `POST /v1/incoming/channels/{channel_id}`) return `{ "error": "Invalid or expired signature." }` with `401` on signature failure; branch on HTTP status for delivery responses.
 
 ## Status codes
 
-| Status | `error.type`             | Meaning                                                                               | Retry                |
-| :----- | :----------------------- | :------------------------------------------------------------------------------------ | :------------------- |
-| `400`  | `invalid_request_error`  | Invalid input or invalid JSON                                                         | No                   |
-| `401`  | `authentication_error`   | Missing or wrong API key                                                              | No                   |
-| `403`  | `permission_error`       | A [named API key](/concepts/api-keys) called an API key route                         | No                   |
-| `404`  | `not_found_error`        | No such resource or route                                                             | No                   |
-| `409`  | `conflict_error`         | Stale `version`, archived resource, reused key, storage cap, or waiting on tool calls | No. Read and decide. |
-| `413`  | `payload_too_large`      | Body over the [limit](/reference/limits#request-bodies)                               | No                   |
-| `415`  | `unsupported_media_type` | JSON endpoint without `Content-Type: application/json`                                | No                   |
-| `429`  | `rate_limit_error`       | A [capacity or rate limit](/reference/limits#rate-limits)                             | Yes, after a delay   |
-| `500`  | `internal_error`         | Unexpected failure                                                                    | Yes                  |
-| `503`  | `service_unavailable`    | Timed out, dependency not ready, or no `CHECKFU_API_KEY`                              | Yes                  |
+| Status | `error.type`             | Meaning                                                                                                     | Retry                |
+| :----- | :----------------------- | :---------------------------------------------------------------------------------------------------------- | :------------------- |
+| `400`  | `invalid_request_error`  | Invalid parameters, schema violation, or malformed JSON                                                     | No                   |
+| `401`  | `authentication_error`   | Missing, malformed, or revoked API key / Session token                                                      | No                   |
+| `403`  | `permission_error`       | Named API key or Session token lacks permission (for example API keys, workspace limits, or custody rewrap) | No                   |
+| `404`  | `not_found_error`        | Resource or route does not exist                                                                            | No                   |
+| `409`  | `conflict_error`         | Stale `version`/`revision`, archived/paused resource, reused key, storage cap, or waiting turn              | No — read and decide |
+| `413`  | `payload_too_large`      | Request body exceeds [body limit](/reference/limits#request-bodies)                                         | No                   |
+| `415`  | `unsupported_media_type` | Missing `Content-Type: application/json` on a JSON endpoint                                                 | No                   |
+| `429`  | `rate_limit_error`       | Workspace rate/concurrency cap or Automation capacity reached                                               | Yes, after delay     |
+| `500`  | `internal_error`         | Unexpected server failure                                                                                   | Yes                  |
+| `503`  | `service_unavailable`    | Timeout, unready dependency, or missing `CHECKFU_API_KEY`                                                   | Yes                  |
 
-A `503` with the header `x-should-retry: true` means the write was saved but the server could not read it back. Retry the same request, with the same `Idempotency-Key` if it had one, to get the resource. The SDK does this for you.
+## Retry decision flow
+
+```mermaid
+flowchart TD
+    Err["HTTP error or network failure"] --> CheckHdr{"x-should-retry header?"}
+    CheckHdr -->|false| Stop["Do not retry"]
+    CheckHdr -->|true| SafeCheck{"Read, idempotent, or has Idempotency-Key?"}
+    CheckHdr -->|absent| Status{"Status code?"}
+    Status -->|"400 / 401 / 403 / 404 / 409 / 413 / 415 / 416"| Stop
+    Status -->|"429"| Backoff["Wait Retry-After / backoff & retry"]
+    Status -->|"408 / 500 / 503 / network"| SafeCheck
+    SafeCheck -->|yes| Backoff
+    SafeCheck -->|no| Reconcile["Read resource before re-sending"]
+```
+
+A `503` carrying `x-should-retry: true` means a write committed but the read-back failed—retry with the same `Idempotency-Key` and body to receive the saved resource. The TypeScript SDK handles this automatically.
 
 ## Error codes
 
-| `code`                             | Status       | When                                                                                                                                                      |
-| :--------------------------------- | :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `idempotency_key_reused`           | `409`        | The key was used with a different body (or retried for a deleted File).                                                                                   |
-| `session_awaiting_action`          | `409`        | The turn is waiting on tool calls. Answer them before sending new messages.                                                                               |
-| `agent_model_unavailable`          | `400`        | A keyed Agent create names a model this deployment does not support.                                                                                      |
-| `automation_reference_unavailable` | `404`, `409` | An Automation create refers to an unavailable Agent, Agent version, or Environment.                                                                       |
-| `automation_memory_store_archived` | `409`        | An Automation create refers to an archived Memory Store.                                                                                                  |
-| `automation_schedule_unusable`     | `400`        | Use an IANA time zone and at most one firing per minute. A workflow that starts with an `agent` node can fire once per clock hour.                        |
-| `automation_graph_unusable`        | `400`        | The workflow graph or a reference in the starting message is invalid. The response identifies the affected nodes.                                         |
-| `decision_model_unavailable`       | `400`        | A decision step needs a valid TypeSafe provider credential or a deployment key in `TYPESAFE_API_KEY`.                                                     |
-| `automation_capacity_reached`      | `429`        | 100 live Automations. Archive one; waiting does not help.                                                                                                 |
-| `automation_dependency_in_use`     | `409`        | An Automation blocks a guarded Agent or Environment archive. See `error.automation_id` for its ID.                                                        |
-| `credential_url_taken`             | `409`        | The Vault already has an active Credential for this MCP server URL.                                                                                       |
-| `mcp_server_blocked`               | `400`        | The Environment's network rules block the Agent's MCP server.                                                                                             |
-| `mcp_server_credential_invalid`    | `400`        | The chosen Credential cannot be used for that MCP server.                                                                                                 |
-| `mcp_server_credentials_ambiguous` | `400`        | Several Credentials match. Pick one with `mcp_server_credentials`.                                                                                        |
-| `machine_credential_invalid`       | `400`        | The selected machine Credential cannot be used for the Session or automated Session configuration. Update the selection and retry.                        |
-| `workspace_paused`                 | `409`        | The operator [paused new work](/self-hosting/configuration#pause-a-workspace) in this workspace. Retry after it resumes.                                  |
-| `workspace_rate_limited`           | `429`        | The workspace made more API requests this minute than its [request rate](/self-hosting/configuration#workspace-limits) allows. Retry after `Retry-After`. |
-| `workspace_concurrency_limited`    | `429`        | The workspace already runs its [limit of sessions at once](/self-hosting/configuration#workspace-limits). Retry when a running Session goes idle.         |
-
-## Retries
-
-Retry `429`, `500`, `503`, and network errors with backoff. Retry a write only with the same `Idempotency-Key` and body, and honor `Retry-After` or `Retry-After-Ms` when present.
+| `code`                             | Status       | When                                                                                                                                         |
+| :--------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| `idempotency_key_reused`           | `409`        | The `Idempotency-Key` was previously used with a different request body (or retried after a File was deleted).                               |
+| `session_awaiting_action`          | `409`        | Turn is paused on `requires_action`; answer waiting tool calls before sending new messages.                                                  |
+| `agent_model_unavailable`          | `400`        | Agent creation references a model ID unsupported by this deployment.                                                                         |
+| `automation_reference_unavailable` | `404`, `409` | Automation references a missing or archived Agent, Agent version, or Environment.                                                            |
+| `automation_memory_store_archived` | `409`        | Automation references an archived Memory Store.                                                                                              |
+| `automation_schedule_unusable`     | `400`        | Invalid IANA timezone or schedule exceeds cadence limit (1/min normally, 1/clock-hour if starting with an `agent` node).                     |
+| `automation_graph_unusable`        | `400`        | Workflow graph or template expression is invalid (response names affected nodes).                                                            |
+| `decision_model_unavailable`       | `400`        | `decide` or `criteria` step lacks a usable decision provider (TypeSafe/OpenRouter credential, `TYPESAFE_API_KEY`, or Cloudflare AI Gateway). |
+| `automation_capacity_reached`      | `429`        | Workspace already has 100 live Automations. Archive one before creating another.                                                             |
+| `automation_dependency_in_use`     | `409`        | An active Automation guards this Agent or Environment against archival (`error.automation_id` identifies it).                                |
+| `credential_url_taken`             | `409`        | Vault already contains an active Credential for this MCP server URL.                                                                         |
+| `mcp_server_blocked`               | `400`        | Environment networking policy blocks the Agent's MCP server host.                                                                            |
+| `mcp_server_credential_invalid`    | `400`        | Selected Credential cannot authenticate the target MCP server.                                                                               |
+| `mcp_server_credentials_ambiguous` | `400`        | Multiple Vault Credentials match the same server; disambiguate via `mcp_server_credentials`.                                                 |
+| `machine_credential_invalid`       | `400`        | Selected machine Credential is invalid or conflicts with another machine Credential on the same host.                                        |
+| `workspace_paused`                 | `409`        | Operator [paused new work](/self-hosting/configuration#pause-or-stop-a-workspace) in this workspace.                                         |
+| `workspace_rate_limited`           | `429`        | Workspace exceeded its per-minute [request limit](/self-hosting/configuration#workspace-rate-and-concurrency-limits). Wait `Retry-After`.    |
+| `workspace_concurrency_limited`    | `429`        | Workspace reached `max_running_sessions`. Retry once a running Session goes idle.                                                            |
 
 ## SDK error classes
 
-| Class                        | Cause                                                                 | `retryable`           |
-| :--------------------------- | :-------------------------------------------------------------------- | :-------------------- |
-| `BadRequestError`            | `400`, or client-side parameter / schema encoding validation failure  | No                    |
-| `AuthenticationError`        | `401`                                                                 | No                    |
-| `PermissionDeniedError`      | `403`                                                                 | No                    |
-| `NotFoundError`              | `404`                                                                 | No                    |
-| `ConflictError`              | `409`                                                                 | No                    |
-| `PayloadTooLargeError`       | `413`                                                                 | No                    |
-| `UnsupportedMediaTypeError`  | `415`                                                                 | No                    |
-| `UnprocessableEntityError`   | `422` (not returned by `/v1`)                                         | No                    |
-| `RateLimitError`             | `429`                                                                 | Yes                   |
-| `InternalServerError`        | `500` and other `5xx`                                                 | Yes                   |
-| `ServiceUnavailableError`    | `503`                                                                 | Yes                   |
-| `UnexpectedStatusError`      | Any other status                                                      | Only `408`            |
-| `APIConnectionError`         | Network failure, or a response that failed to decode                  | Network failures only |
-| `APIConnectionTimeoutError`  | Request or stream timed out                                           | Yes                   |
-| `APIUserAbortError`          | You aborted                                                           | No                    |
-| `PaginationCursorCycleError` | Automatic pagination tried to follow a cursor it already used         | No                    |
-| `CheckfuConfigError`         | Bad client options, such as a missing API key or invalid option usage | No                    |
+Every SDK error extends `CheckfuError` and carries a `_tag` for Effect `catchTag`. HTTP status errors, `APIConnectionError`, `APIConnectionTimeoutError`, and `APIUserAbortError` extend `APIError`. Use `isAPIStatusError(error)` to narrow to HTTP responses.
 
-Every class is an instance of `CheckfuError`. The HTTP status classes and `APIConnectionError`, `APIConnectionTimeoutError` and `APIUserAbortError` are instances of `APIError`, and `APIConnectionTimeoutError` is an instance of `APIConnectionError`. HTTP errors carry `status`, `errorType`, `message`, `requestId`, `headers` (a Fetch `Headers`, so `error.headers.get("request-id")` works), and `body`; the connection, timeout and abort errors have no response, so their `status`, `requestId` and `headers` are `undefined`. `isAPIStatusError(error)` narrows to the HTTP errors.
+| Class                        | Cause                                                                | `retryable`           |
+| :--------------------------- | :------------------------------------------------------------------- | :-------------------- |
+| `BadRequestError`            | `400` or client-side validation failure                              | No                    |
+| `AuthenticationError`        | `401`                                                                | No                    |
+| `PermissionDeniedError`      | `403`                                                                | No                    |
+| `NotFoundError`              | `404`                                                                | No                    |
+| `ConflictError`              | `409`                                                                | No                    |
+| `PayloadTooLargeError`       | `413`                                                                | No                    |
+| `UnsupportedMediaTypeError`  | `415`                                                                | No                    |
+| `UnprocessableEntityError`   | `422` (not emitted by `/v1`)                                         | No                    |
+| `RateLimitError`             | `429`                                                                | Yes                   |
+| `InternalServerError`        | `500` and other `5xx`                                                | Yes                   |
+| `ServiceUnavailableError`    | `503`                                                                | Yes                   |
+| `UnexpectedStatusError`      | Any other HTTP status                                                | Only `408`            |
+| `APIConnectionError`         | Network failure or undecodable response                              | Network failures only |
+| `APIConnectionTimeoutError`  | Request or stream timed out (subclass of `APIConnectionError`)       | Yes                   |
+| `APIUserAbortError`          | Caller aborted via `AbortSignal`                                     | No                    |
+| `PaginationCursorCycleError` | Pagination repeated a previously visited cursor                      | No                    |
+| `CheckfuConfigError`         | Invalid client configuration (missing key, unsupported option, etc.) | No                    |
+| `WebhookVerificationError`   | Invalid signature, expired timestamp, or malformed webhook payload   | No                    |
 
-A failed [MCP](/reference/mcp#tools) tool call returns `isError: true` with the error envelope as text. The CLI maps failures to its [exit codes](/reference/cli#exit-codes).
+- **HTTP status error properties:** `status`, `errorType`, `message`, `requestId` (alias `requestID`), `headers`, `body` (alias `error`), plus `accepted`, `failedIndex`, and `unconfirmedIndex` on partial event batches.
+- **`@checkfu/sdk/fetch`:** Throws `CheckfuFetchError` with `status`, `type`, `code`, `requestId`, `automationId`, `accepted`, `failedIndex`, and `unconfirmedIndex`.
+- **MCP & CLI:** Failed [MCP](/reference/mcp) calls return `isError: true` containing the error envelope; the [CLI](/reference/cli#exit-codes) maps status classes to structured exit codes.

@@ -1,0 +1,128 @@
+---
+title: "Channels"
+description: "Connect an Agent to Slack, Discord, Telegram, WhatsApp, Messenger, LINE, GitHub, Linear, SMS, or a custom bridge."
+---
+
+An Inbound Channel (`/v1/inbound_channels`) connects one Agent to one installation of a chat platform — a Slack app, Telegram or Discord bot, Messenger page, WhatsApp business number, SMS number, comment thread, or custom bridge. One binding and one callback URL serve every admitted user, giving each conversation its own Session and message queue.
+
+For step-by-step setup via CLI, Dashboard, or YAML, see [Add a channel](/guides/add-a-channel).
+
+```mermaid
+sequenceDiagram
+  participant User as Chat User
+  participant Platform as Chat Platform (Slack / Discord / ...)
+  participant Checkfu as InboundChannels DO + Session
+  participant Vault as Sender / Channel Vault
+
+  User->>Platform: Send message
+  Platform->>Checkfu: Signed webhook / interaction
+  Checkfu->>Checkfu: Verify signature + sender policy + dedupe
+  Checkfu-->>Platform: Typing indicator (every ~4s)
+  Checkfu->>Vault: Bind sender Vault (or channel Vault)
+  opt Tool needs approval
+    Checkfu-->>Platform: Approve / Deny buttons (or text notice)
+    User->>Platform: Click Approve
+    Platform->>Checkfu: Confirmation callback
+  end
+  Checkfu-->>Platform: Reply in same thread / DM
+```
+
+## Binding identifiers by channel type
+
+| Channel kind                                                    | Identifier fields                                                                                             | `space`                  |
+| :-------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ | :----------------------- |
+| Slack (`slack`)                                                 | `application_id` (`team_id` auto-read from token; Slack also supports pending creation before the app exists) | Omit                     |
+| Bot or page (`telegram`, `line`, `facebook-messenger`, `viber`) | `identity_id` auto-read from the bot/page token when omitted                                                  | Omit                     |
+| Business number (`whatsapp`)                                    | `identity_id` (phone number ID) + `signing_secret` + `verification_token`                                     | Omit                     |
+| Checked SMS                                                     | `identity_id` (account) + `recipient` (E.164 number)                                                          | Omit                     |
+| Discord (`discord`)                                             | Auto-reads `space` (application ID) and public key from bot token                                             | Optional override        |
+| Shared comment thread (`github`, `linear`)                      | `identity_id` (repo/org ID)                                                                                   | Issue/PR node ID or UUID |
+| Signed-token tenant channel                                     | Omit `identity_id`                                                                                            | Tenant ID                |
+| Managed resource channel                                        | `resource_subscription: { tenant, inputs }`                                                                   | Omit                     |
+| Custom channel or bridge (`custom`)                             | `identity_id` (adapter account)                                                                               | Omit                     |
+
+`linq` binds one chat per channel (`identity_id` = chat ID). Passing `space` on a channel type that does not use it returns `400`.
+
+## Sender access control (`senders`)
+
+- `{ "type": "any" }` (default): Admits everyone who can message the installation (bounded by platform rules, workspace budgets, and the channel queue: 32 pending messages total, 8 per conversation, `429` beyond).
+- `{ "type": "listed", "ids": ["..."] }`: Admits 1–256 vendor user IDs (or E.164 phone numbers for SMS); all others are ignored.
+- `{ "type": "linked" }`: Admits only senders with a [channel identity](#sender-identities).
+
+## Sender identities
+
+Map a specific sender to their own Vaults so direct conversations use their personal credentials instead of the channel's shared `vault_ids`:
+
+<CodeGroup>
+
+```ts TypeScript
+const identity = await client.inboundChannels.identities.create(channel.id, {
+	sender: "U0123456789",
+	vault_ids: [vault.id],
+})
+```
+
+```sh CLI
+checkfu inbound-channels:identities create \
+  --channel-id "$CHANNEL_ID" --sender U0123456789 --vault-ids "$VAULT_ID"
+```
+
+</CodeGroup>
+
+- One identity per sender per channel (`409` on duplicate; delete and recreate to change Vaults).
+- Creating or deleting an identity opens a fresh Session on the sender's next message so prior context never leaks.
+- Identities apply to direct conversations only; shared rooms always use the channel's `vault_ids`.
+
+## Per-sender Vaults and connect links
+
+Two binding options let users connect their own accounts straight from chat with no intermediate app:
+
+```json
+{
+	"type": "slack",
+	"sender_vaults": { "type": "create" },
+	"connection_requests": { "type": "reply" }
+}
+```
+
+- **`sender_vaults: { "type": "create" }`**: On an admitted sender's first direct message without an identity, creates a dedicated Vault (`metadata: { channel_id, channel_sender }`, up to 10,000 per channel) and links it. Cannot combine with `senders: { "type": "linked" }`.
+- **`connection_requests: { "type": "reply" }`**: Grants the Agent the `request_connection` tool in direct conversations whose sender has exactly one Vault. Calling `{ "service": "github" }` returns a 15-minute signed [connect link](/concepts/vaults#end-user-connect-links-and-oauth-clients); once the user connects, their next message uses the credential in the same Session. Never offered in shared conversations.
+
+## Conversations, proactive sends, typing, and approvals
+
+- **Typing & refusals**: Supported channels refresh a typing indicator roughly every 4 seconds while a turn runs. Model refusals reply with a short notice so the user is not left waiting.
+- **In-chat approvals**: When a turn pauses on `requires_action`, channels that support interactive buttons post **Approve** and **Deny** buttons (honoring `senders` rules; Discord buttons work within the 15-minute interaction token window). Other channels post a text notice answerable via `user.tool_confirmation` on the Session.
+- **Stored conversations**: Every verified delivery records a conversation (`chc_...`, `kind`, `session_id`, `sender`, `space`). List with `GET /v1/inbound_channels/{id}/conversations` (`?sender=...`) and post proactively with `POST /v1/inbound_channels/{id}/conversations/{conversation_id}/messages` (5 messages/minute per conversation; `429` above). Agents can do the same via the `send_channel_message` [built-in tool](/concepts/tools#built-in-tools) (`always_ask` by default).
+
+## Platform notes
+
+- **Slack**: Verifies Slack signatures, isolates Sessions per user and thread, replies in-thread, and attaches PNG/JPEG/GIF/WebP images up to 256 KiB when `files:read` is granted.
+- **Discord**: Uses HTTP Interactions (no Gateway required), verifies Ed25519 signatures (5-minute window), answers `PING`, defers within 3 seconds, edits via the 15-minute interaction token (falling back to bot token), and caps replies at 2,000 characters.
+- **WhatsApp / Messenger**: Require `signing_secret` (Meta app secret) and a separate `verification_token` (16–512 printable ASCII chars) for webhook challenge verification.
+- **GitHub / Linear comment threads**: Subscribe to issue comment webhooks; comments authored by the bot's own credential are ignored to prevent loops.
+
+## Update, test, and inspect events
+
+- **Update** (`POST /v1/inbound_channels/{id}` / `checkfu inbound-channels update`): Changes `agent_id`, `environment_id`, or `senders`, or finishes a pending Slack channel. Changing the Agent or Environment starts a fresh Session on each conversation's next message while preserving conversations and identities.
+- **Dry-run test** (`POST /v1/inbound_channels/{id}/test` / `checkfu inbound-channels test`): Runs `{ "text": "..." }` through a fresh Session configured like the channel without posting to the chat platform, waiting up to `timeout_ms` (default 30s, max 120s).
+- **Event log** (`GET /v1/inbound_channels/{id}/events` / `checkfu inbound-channels list-events`): Records delivery outcomes (`received`, `deduplicated`, `ignored`, `replied`, `failed`) and reasons without storing message text. Retained 14 days (latest 1,000 events per channel). Failed deliveries also emit the `inbound_channel.delivery_failed` [webhook](/concepts/webhooks#events).
+
+## Custom channels and signed bridges
+
+Use `type: "custom"` when integrating your own chat backend:
+
+- **Direct webhook mapping**: Configure `options` with `verifier` (`"standard_webhooks"` or `"hmac_header"`), incoming field paths (`event_path`, `message_event`, `message_id`, `account`, `space`, `sender`, `text`), and reply mapping (`reply_url`, `reply_space`, `reply_text`) paired with a Vault credential scoped to `reply_url`. Point your sender at `receiver_url`.
+- **Signed channel bridge**: For adapters relaying from platforms without signed webhooks, pass `options` from `channelBridgeOptions(replyUrl)` with separate `signing_secret` and `reply_signing_secret` Standard Webhooks keys:
+
+```ts
+import { readChannelBridgeReply, signChannelBridgeMessage } from "@checkfu/sdk/ChannelBridge"
+
+const delivery = await signChannelBridgeMessage(
+	{ id, account, space, sender, text },
+	{ secret: incomingKey },
+)
+await fetch(binding.receiver_url, { method: "POST", ...delivery })
+
+// In your adapter's HTTPS reply handler (after verifying the Vault bearer credential):
+const reply = await readChannelBridgeReply(request, { secret: replyKey, space })
+```

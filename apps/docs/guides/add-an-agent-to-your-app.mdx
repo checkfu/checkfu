@@ -3,11 +3,36 @@ title: "Add an agent to your app"
 description: "Run Sessions from your server, stream their events to the browser, and answer tool calls."
 ---
 
-Your server keeps the API key, creates a Session per conversation, and relays its events to the browser. When the agent calls a tool your app owns, the turn pauses until your server sends back the result.
+Your server holds the Checkfu API key, creates a Session per conversation, and relays its events to the browser. When the agent calls a tool your app owns, Checkfu either POSTs directly to a URL you supply or pauses the turn until your server sends back the result.
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant Server as Your Server
+    participant API as Checkfu API
+
+    Browser->>Server: POST /sessions/:id/messages
+    Server->>API: send user.message
+    API-->>Server: SSE agent.custom_tool_use + requires_action
+    Server-->>Browser: SSE relay (id = seq)
+    Server->>Server: run lookup_order (durable store)
+    Server->>API: send user.custom_tool_result
+    API-->>Server: SSE agent.message + end_turn
+    Server-->>Browser: SSE relay
+```
+
+<Tip>
+	**Webhook-backed custom tools need no stream processor.** If your backend exposes a public HTTPS
+	endpoint, set `url` on the custom tool definition and Checkfu will POST calls directly—accepting a
+	synchronous `2xx` result or an asynchronous `202` followed by `POST /v1/sessions/{session_id}
+	/tool_callbacks/{tool_use_id}`. See [Custom tools](/concepts/tools#custom-tools). Use the
+	stream-driven `resumeToolCalls` pattern below when your server runs behind a firewall or prefers
+	pulling calls over SSE.
+</Tip>
 
 ## Create the Agent
 
-Give the Agent a custom tool that your server will run:
+Give the Agent a custom tool that your server runs:
 
 ```sh
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
@@ -26,6 +51,8 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
 ```
 
 ## The server
+
+Keep the SSE relay (`tools.ts`) separate from Session tool ownership (`server.mts`) so closing a browser tab never interrupts an in-flight tool call.
 
 ```ts tools.ts
 import { once } from "node:events"
@@ -96,38 +123,41 @@ import type {
 import { relaySession } from "./tools.ts"
 
 const client = new Checkfu()
-const resultDirectory = ".checkfu-tool-results"
-await mkdir(resultDirectory, { recursive: true, mode: 0o700 })
-const fileError = (error: unknown, code: string) => (error as NodeJS.ErrnoException).code === code
+const resultDir = ".checkfu-tool-results"
+await mkdir(resultDir, { recursive: true, mode: 0o700 })
+
+const isCode = (error: unknown, code: string) => (error as NodeJS.ErrnoException).code === code
+
+// Replace with a shared database table when multiple processes own Sessions.
 const results: ApplicationToolStore = {
 	async read(key) {
 		try {
 			const outcome = JSON.parse(
-				await readFile(join(resultDirectory, key + ".json"), "utf8"),
+				await readFile(join(resultDir, `${key}.json`), "utf8"),
 			) as ApplicationToolOutcome
 			return { state: "recorded", outcome }
 		} catch (error) {
-			if (!fileError(error, "ENOENT")) throw error
+			if (!isCode(error, "ENOENT")) throw error
 		}
 		try {
-			await access(join(resultDirectory, key + ".claim"))
+			await access(join(resultDir, `${key}.claim`))
 			return { state: "claimed" }
 		} catch (error) {
-			if (!fileError(error, "ENOENT")) throw error
+			if (!isCode(error, "ENOENT")) throw error
 		}
 	},
 	async claim(key) {
 		try {
-			await writeFile(join(resultDirectory, key + ".claim"), "", { flag: "wx", mode: 0o600 })
+			await writeFile(join(resultDir, `${key}.claim`), "", { flag: "wx", mode: 0o600 })
 			return true
 		} catch (error) {
-			if (fileError(error, "EEXIST")) return false
+			if (isCode(error, "EEXIST")) return false
 			throw error
 		}
 	},
 	async save(key, outcome) {
-		const final = join(resultDirectory, key + ".json")
-		const staged = final + "." + crypto.randomUUID()
+		const final = join(resultDir, `${key}.json`)
+		const staged = `${final}.${crypto.randomUUID()}`
 		try {
 			await writeFile(staged, JSON.stringify(outcome), { flag: "wx", mode: 0o600 })
 			await rename(staged, final)
@@ -150,7 +180,7 @@ async function recover(sessionId: string, expectedPause?: ApplicationToolPause) 
 	})
 	for (const call of calls) {
 		if (call.status === "needs_recovery") {
-			console.error("Reconcile the application tool invocation", call.invocationId)
+			console.error("Reconcile tool invocation with downstream service:", call.invocationId)
 		}
 		if (call.status === "submission_pending") {
 			throw call.submissionError ?? new Error("Checkfu has not confirmed the saved result.")
@@ -158,10 +188,10 @@ async function recover(sessionId: string, expectedPause?: ApplicationToolPause) 
 	}
 }
 
-const processing = new Set<string>()
+const owned = new Set<string>()
 function ownSession(sessionId: string) {
-	if (processing.has(sessionId)) return
-	processing.add(sessionId)
+	if (owned.has(sessionId)) return
+	owned.add(sessionId)
 	const follow = async () => {
 		let after: number | undefined
 		for (;;) {
@@ -185,25 +215,23 @@ function ownSession(sessionId: string) {
 					error instanceof Checkfu.BadRequestError ||
 					error instanceof Checkfu.PayloadTooLargeError
 				) {
-					console.error("Checkfu rejected the tool processor request", sessionId, error.requestID)
+					console.error("Tool processor request rejected:", sessionId, error.requestID)
 					return
 				}
-				console.error("Session tool processor will retry", sessionId)
+				console.error("Retrying tool processor:", sessionId)
 			}
 			await delay(1_000)
 		}
 	}
 	void follow()
-		.catch(() => console.error("Session tool processor stopped", sessionId))
-		.finally(() => {
-			processing.delete(sessionId)
-		})
+		.catch(() => console.error("Tool processor stopped:", sessionId))
+		.finally(() => owned.delete(sessionId))
 }
 
-// Supply the still-active Session IDs restored by your application on restart.
+// Re-attach still-active Sessions restored from your database on startup.
 for (const id of (process.env.ACTIVE_SESSION_IDS ?? "").split(",").filter(Boolean)) ownSession(id)
 
-const json = async (req: IncomingMessage) => JSON.parse((await readText(req)) || "{}")
+const readJson = async (req: IncomingMessage) => JSON.parse((await readText(req)) || "{}")
 
 createServer(async (req, res) => {
 	const [, resource, sessionId, action] = new URL(
@@ -221,15 +249,16 @@ createServer(async (req, res) => {
 			ownSession(session.id)
 			res.end(JSON.stringify({ id: session.id }))
 		} else if (req.method === "GET" && sessionId && action === "events") {
-			await relaySession(client, req, res, sessionId) // In a real app, check that the user owns this Session.
+			// In production, authorize that the signed-in user owns sessionId.
+			await relaySession(client, req, res, sessionId)
 		} else if (req.method === "POST" && sessionId && action === "messages") {
-			const { text } = await json(req)
+			const { text } = await readJson(req)
 			await client.sessions.events.send(sessionId, {
 				events: [{ type: "user.message", content: [{ type: "text", text }] }],
 			})
 			res.end()
 		} else if (req.method === "POST" && sessionId && action === "confirmations") {
-			const { tool_use_id, result } = await json(req)
+			const { tool_use_id, result } = await readJson(req)
 			await client.sessions.events.send(sessionId, {
 				events: [{ type: "user.tool_confirmation", tool_use_id, result }],
 			})
@@ -244,16 +273,14 @@ createServer(async (req, res) => {
 }).listen(3000, "127.0.0.1", () => console.log("Listening on http://127.0.0.1:3000"))
 ```
 
-This local demo listens on loopback. For an application, authorize each session read, message, and confirmation against the signed-in user.
-
-Install the SDK, then start the server with `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` exported.
+Install the SDK, export `CHECKFU_BASE_URL` and `CHECKFU_API_KEY`, and run the server:
 
 ```sh
 npm install @checkfu/sdk
 AGENT_ID=... ENVIRONMENT_ID=... npx tsx server.mts
 ```
 
-Then drive it from a second terminal:
+Drive it from a second terminal:
 
 ```sh
 SESSION_ID=$(curl -s -X POST http://localhost:3000/sessions | jq -r .id)
@@ -263,11 +290,11 @@ curl -X POST "http://localhost:3000/sessions/$SESSION_ID/messages" \
   -d '{"text":"Where is order 1042?"}'
 ```
 
-You should see the tool call, the `requires_action` pause, your server's tool result, and the agent's final reply stream past.
+You will see the tool call, the `requires_action` pause, your server's tool result, and the agent's final reply stream past.
 
 ## Stream events to the browser
 
-The relay writes each event's `seq` as the SSE `id` so `EventSource` resumes from that cursor after reconnecting. If the upstream opens with `204` for an archived Session with no events left at that cursor, the relay returns `204` too. A browser that receives the archive event closes its stream immediately.
+`relaySession` sets each SSE frame's `id` to `event.seq`, so `EventSource` sends `Last-Event-ID` on reconnect and resumes with no gaps. When an archived Session has no events left after that cursor, the relay returns `204` too. Close `EventSource` on `session.archived`:
 
 ```js
 const source = new EventSource(`/sessions/${sessionId}/events`)
@@ -279,15 +306,17 @@ source.addEventListener("agent.mcp_tool_use", (e) => {
 })
 ```
 
-## Handle tool calls
+## Handle tool calls reliably
 
-A pause arrives as `session.status_idle` with stop reason `requires_action`. Answer every ID in `stop_reason.event_ids`; the turn resumes once the last answer arrives.
+A pause arrives as `session.status_idle` with `stop_reason.type === "requires_action"`. While paused, the Session makes no model requests and consumes zero compute. Answer every ID in `stop_reason.event_ids` to resume the turn:
 
-- Answer `agent.custom_tool_use` with `user.custom_tool_result`.
-- Answer `agent.mcp_tool_use` that has `evaluated_permission: "ask"` with `user.tool_confirmation` (`result: "allow"` or `"deny"`).
+- Answer `agent.custom_tool_use` with `user.custom_tool_result` (max 16,384 UTF-16 code units; return bounded summaries for large outputs).
+- Answer `agent.mcp_tool_use` where `evaluated_permission === "ask"` with `user.tool_confirmation` (`result: "allow"` or `"deny"`).
 
-Tool result text can contain up to 16,384 UTF-16 code units. Have tools return a bounded summary when their output can be large. The helper sends a short message with the same success or failure status when a result exceeds the limit.
+`resumeToolCalls` rechecks the Session's live pause state before invoking a handler and before submitting its result:
 
-`resumeToolCalls` checks the Session’s committed pause and rechecks a call before invoking its handler and before submitting its result. For stream-driven recovery, pass the observed Session ID and sequence as `expectedPause`. After a process restart, supply the active Session IDs and reuse your durable store. A pending submission reuses the saved outcome and result ID.
+- Pass `{ sessionId, seq: event.seq }` as `expectedPause` during stream-driven recovery, and omit it when recovering active Sessions on restart.
+- Pass the handler's `invocationId` to downstream services as an idempotency key for mutating operations.
+- If a process crashes between claiming a call and saving its outcome, `resumeToolCalls` reports `needs_recovery` so you can reconcile with the downstream service, save the outcome, and call `resumeToolCalls` again.
 
-For side effects, pass the handler’s `invocationId` to the downstream service as its idempotency key. Use a shared store with atomic claims when several processes own Sessions. The local example uses a private results directory and a simulated order lookup. An outstanding claim or an unknown outcome is reported as `needs_recovery`. Reconcile that ID with the downstream service, save a known outcome, and call `resumeToolCalls` again. While the turn waits for the application’s result, the Session makes no model requests. [Tools](/concepts/tools) · [Resume a stream](/guides/resume-a-stream)
+For quick local scripts where crash recovery is not needed, use [`runWithLocalTools`](/reference/typescript-sdk#local-tools). See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).

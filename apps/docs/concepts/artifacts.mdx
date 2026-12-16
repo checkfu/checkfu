@@ -1,11 +1,13 @@
 ---
 title: "Artifacts"
-description: "Versioned sets of files you can mount in a Session or download over the API."
+description: "Versioned file bundles and Skills you can mount in Sessions or download over the API."
 ---
 
-An Artifact is a named set of files, such as a web page or report. Every update creates a new immutable version.
+An Artifact is a named, versioned set of files such as a report, static bundle, or Skill. Every update creates a new immutable version.
 
-```ts
+<CodeGroup>
+
+```ts publish.mts
 import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
@@ -17,46 +19,52 @@ const artifact = await client.artifacts.create({
 		{ path: "style.css", content: "h1 { font-family: sans-serif; }" },
 	],
 })
-```
 
-On create, supply each file inline with `content` or point to an uploaded [File](/concepts/files) with `file_id`.
-
-## Versions
-
-When adding a new version, pass the current `version` you expect to replace. You can carry forward unchanged files from the previous version by referencing their `sha256` instead of resending their contents:
-
-```ts
 const style = artifact.files.find((file) => file.path === "style.css")!
-await client.artifacts.versions.create(artifact.id, {
+const updated = await client.artifacts.versions.create(artifact.id, {
 	version: artifact.version,
 	files: [
 		{ path: "index.html", content: '<link rel="stylesheet" href="style.css"><h1>Degraded</h1>' },
 		{ path: "style.css", sha256: style.sha256 },
 	],
 })
+
+console.log(updated.id, "v" + updated.version)
 ```
 
-List an Artifact's versions, newest first, with `client.artifacts.versions.list(artifact.id)` (`GET /v1/artifacts/{artifact_id}/versions`). Each entry gives the version number, `created_at`, `made_from`, `file_count` and `total_bytes`, not the files; retrieve a version for those. Pass `limit` and follow `next_page` with `page` for more.
+```sh CLI
+checkfu artifacts:versions retrieve --artifact-id "$ARTIFACT_ID" --at-version 2
+checkfu artifacts download --artifact-id "$ARTIFACT_ID" --file index.html --at-version 2 -o ./index.html
+```
 
-## Use one in a Session
+</CodeGroup>
 
-Agents have a `save_artifact` tool. Saving again under the same name in the same Session adds a new version.
+Run the TypeScript example with `npx tsx publish.mts`. Supply files inline via `content`, reference uploaded [Files](/concepts/files) via `file_id`, or carry forward unchanged files on new versions via `sha256`.
 
-To give an agent an existing Artifact, mount it when you create the Session. It appears read-only at `/mnt/artifacts/<name>` (`Status page` becomes `status-page`):
+## Versions and downloads
+
+- **List versions**: `client.artifacts.versions.list(artifact.id)` (`GET /v1/artifacts/{artifact_id}/versions`) returns versions newest first with `file_count`, `total_bytes`, and `made_from`.
+- **Download files**: Fetch one file as JSON (UTF-8 text or base64) with `GET /v1/artifacts/{artifact_id}/versions/{version}/file?file=<path>`, stream its raw bytes with `GET /v1/artifacts/{artifact_id}/versions/{version}/content?file=<path>`, or save it locally with `checkfu artifacts download --artifact-id <id> --file <path>`.
+
+## Mount in a Session and save from an Agent
+
+Agents have a built-in `save_artifact` tool; saving again under the same name in the same Session adds a new version.
+
+Mount an existing Artifact read-only at `/mnt/artifacts/<slug>` (`Status page` → `/mnt/artifacts/status-page`) on Session create:
 
 ```json
 { "type": "artifact", "artifact_id": "art_...", "version": 2 }
 ```
 
+## Skills
+
+A Skill is an Artifact with a `SKILL.md` file at its root (plus any supporting files). Inspect a Skill's parsed metadata via `GET /v1/artifacts/{artifact_id}/skill`. Attach Skills to an [Agent](/concepts/agents#skills) or [Session](/concepts/sessions#resources) to mount them read-only at `/mnt/skills/<name>`.
+
 ## Start from a template type
 
-A "type" is just another Artifact whose files act as a base layer so child Artifacts only need to provide content. The repository ships starter types in [`packages/domain/src/Artifact/types`](https://github.com/checkfu/checkfu/tree/main/packages/domain/src/Artifact/types). Upload a type once from its directory, then create Artifacts from it with `made_from`:
+Any Artifact can serve as a base layer via `made_from` so child Artifacts supply only content files. Starter types live in [`packages/domain/src/Artifact/types`](https://github.com/checkfu/checkfu/tree/main/packages/domain/src/Artifact/types) (`dashboard`, `document`, `slides`):
 
 ```ts
-import Checkfu from "@checkfu/sdk"
-
-const client = new Checkfu()
-
 await client.artifacts.create({
 	name: "Release notes",
 	made_from: { artifact_id: documentType.id, version: documentType.version },
@@ -64,4 +72,4 @@ await client.artifacts.create({
 })
 ```
 
-See [Version an Artifact](/guides/publish-an-artifact) for a full runnable example, [Limits](/reference/limits#artifacts) for file and version caps, or [Create an artifact](/api-reference/artifacts/create-an-artifact) for all options.
+See [Limits](/reference/limits#artifacts) for file, byte, and version caps.

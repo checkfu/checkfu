@@ -1,17 +1,34 @@
 ---
-title: Run an agent only for events worth its time
-description: Test and save an automation that checks a signed webhook delivery before opening a session.
+title: "Run an agent only for events worth its time"
+sidebarTitle: "Gate incoming automations"
+description: "Filter and score a signed webhook delivery with if and decide steps before spending tokens on an Agent Session."
 ---
 
-Create an on-demand automation and connect a [signed webhook](/guides/incoming-integrations#signed-webhook). To use a typed question, add a TypeSafe key under **Vaults → Provider credentials** or set `TYPESAFE_API_KEY` on your deployment.
+Put a deterministic `if` check and a calibrated `decide` gate in front of an `agent` step so routine webhooks end cheaply as `skipped` without ever opening a Session.
 
-Open the automation and select **Edit workflow**. Add a condition that compares `{{trigger.body.action}}` to `opened`, continues on a match, and stops otherwise. Add a question that asks whether a maintainer needs to act. Use `{{trigger.body.issue.title}}` as the question input. Continue on `yes`, stop on `no`, and choose how to handle `unsure`.
+```mermaid
+flowchart LR
+    Hook["Signed webhook"] --> Opened{"if: action == opened?"}
+    Opened -->|no| Skip1["End (skipped)"]
+    Opened -->|yes| Worth{"decide: needs maintainer?"}
+    Worth -->|no| Skip2["End (skipped)"]
+    Worth -->|"yes / unsure"| Agent["Open Agent Session"]
+```
 
-Include the event in the agent's starting message. For example, `Review {{trigger.body.issue.html_url}}. The gate answered {{nodes.decide_1.answer}}.`
+## Prerequisites
 
-In **Try it**, paste a sample or choose a past run under **Load an incoming delivery**. A preview shows the path, model probabilities, and the rendered message when the graph reaches the agent. A preview uses decision tokens and creates no Session.
+1. Create an on-demand Automation and connect a [signed webhook or catalog trigger](/guides/incoming-integrations#signed-standard-webhooks-and-custom-webhooks).
+2. Configure a decision provider: add a TypeSafe or OpenRouter credential under **Vaults → Provider credentials**, set `TYPESAFE_API_KEY` on your deployment, or bind Cloudflare AI Gateway.
 
-Use the same graph in an automation YAML file. The following goes under the top-level `start` and `nodes` fields. When using the CLI examples below, save only the mapping inside `nodes` to `nodes.yaml`.
+## Build the workflow
+
+In the Dashboard, open the Automation and select **Edit workflow**:
+
+1. Add an **`if`** node (`opened`) that checks `{{trigger.body.action}}` equals `opened`, routes matches to `worth`, and stops otherwise.
+2. Add a **`decide`** node (`worth`) with input `{{trigger.body.issue.title}}` asking whether a maintainer needs to act. Route `yes` (and optionally `unsure`) to `agent`, and `no` to `null`.
+3. Reference the decision output in the Agent's starting message—for example: `Review {{trigger.body.issue.html_url}}. Gate answered: {{nodes.worth.answer}}.`
+
+The same graph as Automation YAML (save only the map under `nodes:` to `nodes.yaml` for the CLI commands below):
 
 ```yaml
 start: opened
@@ -33,6 +50,12 @@ nodes:
     type: agent
 ```
 
+## Preview and save
+
+In the Dashboard, open **Try it**, paste a sample payload (or pick a past delivery), and run a preview. Preview evaluates `if` and `decide`—showing the branch taken, calibrated probabilities, and rendered prompt—without creating a Session.
+
+From the CLI, preview first and then create the Automation:
+
 ```sh
 checkfu automations test --start opened --nodes @nodes.yaml \
   --text 'Review {{trigger.body.issue.html_url}}.' \
@@ -43,4 +66,10 @@ checkfu automations create --name "Issue triage" --agent "$AGENT_ID" \
   --initial-event '{"type":"user.message","content":[{"type":"text","text":"Review {{trigger.body.issue.html_url}}."}]}'
 ```
 
-After sending a signed delivery, use **Runs** to see whether it started, skipped, or failed. Expand **Show path** to review its decisions. You can also use `checkfu automation-runs list --automation-id "$AUTOMATION_ID" --status skipped` to inspect skipped runs.
+## Inspect decisions
+
+After deliveries arrive, open **Runs** and expand **Show path** to inspect each gate's result, or list skipped runs from the CLI:
+
+```sh
+checkfu automation-runs list --automation-id "$AUTOMATION_ID" --status skipped
+```

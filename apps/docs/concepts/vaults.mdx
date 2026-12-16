@@ -1,11 +1,17 @@
 ---
 title: "Vaults"
-description: "Store tokens for MCP servers and let Sessions use them without seeing them."
+description: "Store encrypted API tokens, OAuth grants, and machine secrets outside the agent sandbox."
 ---
 
-A Vault holds Credentials for your Agents' MCP servers. Checkfu attaches the token to outbound MCP requests, so the Agent, model, transcript, and API responses never see it.
+A Vault holds encrypted Credentials for MCP servers, OpenAPI toolsets, custom tool URLs, Automations, and sandbox commands. Checkfu injects credentials inside an isolated `Connection` Durable Object and redacts echoed tokens from responses — the model, transcript, and Linux container never see raw secrets.
 
-In the dashboard, open a Vault and select **Connect an MCP server**. Choose a connector such as Linear, then sign in. The Linear preset requests read access. If the Agent needs to make changes, set the scopes to `read write` in **Advanced OAuth settings**. When you add an MCP server to an Agent, choose the same connector. Include the Vault when you start a Session so Checkfu can match the credential to the connector's URL.
+```mermaid
+flowchart LR
+  App["Your app / Connect link"] -- "write-only secret" --> Conn["Connection DO\n(AES-256-GCM at rest)"]
+  Agent["PiSession / Sandbox\n(placeholders only)"] -- "outbound request" --> Conn
+  Conn -- "scope check + inject auth" --> Vendor["External API / MCP server"]
+  Vendor -- "scrub secrets -> [redacted]" --> Agent
+```
 
 <CodeGroup>
 
@@ -40,38 +46,48 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/credentials
 
 </CodeGroup>
 
-An `environment_variable`, `mcp_oauth` or `api_oauth` credential is returned with its own type, without its secrets. Every other credential is returned as `static_secret` with its `scope` and `send` rule. Create, update, retrieve, list and archive all use this rule.
+Secrets are write-only. Rotate a secret by updating the Credential with `{ token: ... }` (or new OAuth tokens); `scope` and `send` stay fixed.
 
-The token is write-only. To rotate it, update the Credential with `{ token: ... }`. The scope and send rule stay fixed.
+## Credential types and send rules
 
-An exact scope matches one MCP server URL. Checkfu reaches that URL from its own network, so a deployed Checkfu instance needs a public HTTPS address; see [MCP tools](/concepts/tools#mcp-tools) for local servers and tunnels. Use a prefix scope for one or more HTTPS URL prefixes and select the Credential explicitly for the named MCP server. The send rule can put the token in a request header, into HTTP Basic authentication, in a path prefix, or in a query parameter. Use `{token}` once in a header, Basic or path prefix rule. A query rule names only the parameter, `{ "type": "query", "name": "api_key" }`: Checkfu sets it on the outgoing address after the request matches the scope and replaces any value the caller sent under that name. The address your agent built, which is what Session events record, never holds the token, and a response that echoes it is redacted. An MCP server connection cannot use a path prefix or query rule.
+| `auth.type`            | Used for                                                                 | Scope                                                  |
+| :--------------------- | :----------------------------------------------------------------------- | :----------------------------------------------------- |
+| `static_secret`        | API keys, bearer tokens, service accounts, OAuth client-credentials      | `exact` (one MCP URL) or `prefix` (HTTPS URL prefixes) |
+| `mcp_oauth`            | OAuth 2.0 access/refresh tokens for one MCP server URL                   | Exact `mcp_server_url`                                 |
+| `api_oauth`            | OAuth 2.0 access/refresh tokens for HTTP APIs & OpenAPI toolsets         | `prefix` HTTPS URL prefixes                            |
+| `environment_variable` | Env var placeholder injected into sandbox commands (e.g. `GITHUB_TOKEN`) | `allowed_hosts`                                        |
 
-### Service account keys
+For `static_secret` (and optionally `api_oauth`, which defaults to `Authorization: Bearer {token}`), `send` controls how Checkfu attaches auth:
 
-For a service that issues a service account key file instead of a token, use a `jwt_bearer` send rule. The Credential's `token` is the key file, base64 encoded, with its `client_email` and `private_key`. Checkfu signs with the key and never sends it.
-
-With `token_url`, the scope names the API's addresses. Checkfu signs an assertion with the key, exchanges it at `token_url` for an access token requested with `scopes`, and sends each request under the scope with `Authorization: Bearer` and that access token. It keeps the access token until shortly before it expires.
+| `send.type`          | Format                                                                        | Notes                                                                                                                                                                                    |
+| :------------------- | :---------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `header`             | `{ type: "header", name, value: "Bearer {token}" }`                           | `{token}` interpolated once.                                                                                                                                                             |
+| `basic`              | `{ type: "basic", username, password: "{token}" }`                            | HTTP Basic auth.                                                                                                                                                                         |
+| `path_prefix`        | `{ type: "path_prefix", value: "/bot{token}" }`                               | Not allowed for MCP servers.                                                                                                                                                             |
+| `query`              | `{ type: "query", name: "api_key" }`                                          | Added after scope match; not allowed for MCP servers.                                                                                                                                    |
+| `jwt_bearer`         | `{ type: "jwt_bearer", token_url?, scopes? }`                                 | Base64 service-account JSON key (`client_email`, `private_key`). `token_url` must be a public HTTPS URL; up to 32 `scopes`. Not allowed for MCP servers.                                 |
+| `client_credentials` | `{ type: "client_credentials", token_url, scopes?, audience?, client_auth? }` | `token` is `client_id:client_secret`; `client_auth` is `"basic"` (default) or `"body"`. Exchanges at public HTTPS `token_url` and caches until near expiry. Not allowed for MCP servers. |
 
 ```ts
+// Example: OAuth 2.0 client credentials
 await client.vaults.credentials.create(vault.id, {
 	auth: {
 		type: "static_secret",
-		scope: { match: "prefix", targets: ["https://sheets.googleapis.com/v4"] },
+		scope: { match: "prefix", targets: ["https://api.example.com/v1"] },
 		send: {
-			type: "jwt_bearer",
-			token_url: "https://oauth2.googleapis.com/token",
-			scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
+			type: "client_credentials",
+			token_url: "https://auth.example.com/oauth/token",
+			scopes: ["orders:read"],
+			client_auth: "basic",
 		},
-		token: secret(process.env.SERVICE_ACCOUNT_KEY_BASE64!),
+		token: secret(`${process.env.CLIENT_ID}:${process.env.CLIENT_SECRET}`),
 	},
 })
 ```
 
-`token_url` is an HTTPS URL with no query or fragment, and `scopes` takes up to 32 OAuth scopes. Without `token_url`, the scope names the token address itself: each request to it is a token request (RFC 7523) whose assertion the key signs, with the request's address as the audience. `scopes` is accepted only with `token_url`.
-
 ## Credentials from the catalog
 
-The catalog lists the services Checkfu knows how to connect. List or search it, read one entry for the settings and credentials its API accepts, then save a key by the entry's ID. Checkfu checks the key with the service and stores it with the service's address as a prefix scope and the service's send rule, so your application needs no vendor details.
+Save keys for curated catalog services by service ID — Checkfu verifies the key against the vendor and populates its `scope` and `send` rule automatically (`400` if rejected):
 
 <CodeGroup>
 
@@ -88,12 +104,6 @@ await client.vaults.catalogCredentials.create(vault.id, {
 ```
 
 ```sh curl
-curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/catalog_entries?query=stripe&kind=api" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY"
-
-curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/catalog_entries/stripe" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY"
-
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/catalog_credentials" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
@@ -102,28 +112,11 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/catalog_cre
 
 </CodeGroup>
 
-`GET /v1/catalog_entries` filters by `query` (text in the ID, name or domain), `kind` (`api`, `mcp`, `provider` or `channel`) and `tier`. Curated entries come first; `indexed` entries are public MCP servers from a registry, and their IDs contain a slash that must be percent-encoded in `GET /v1/catalog_entries/{catalog_entry_id}`. An entry's `api.settings` are the values to send as `settings`, such as a hostname for a self-hosted service. Only a credential with `checkable: true` can be saved this way.
-
-`POST /v1/vaults/{vault_id}/catalog_credentials` also takes `display_name` and `metadata`. A key the service rejects returns `400` with the service's message and stores nothing. A saved credential is an ordinary `static_secret` Credential: it reads back with its `scope` and `send` rule, and its `display_name` defaults to the service's name with the checked account in parentheses.
+Filter `GET /v1/catalog_entries` by `query`, `kind` (`api`, `mcp`, `provider`, `channel`), and `tier` (`indexed` entries have slashes in their ID — percent-encode them in path segments).
 
 ## Credentials from an OpenAPI document
 
-An `openapi_toolset` read from a document carries `sign_in`: the toolset's `base_url` and one entry for each security scheme the document declares. Each entry has an `id`, a `label` and `supported`. A supported entry also carries `credential`: the `static_secret` auth to create for it, with the toolset's `base_url` as a prefix scope and the send rule the scheme describes. A scheme a Vault credential cannot send, such as an OAuth flow, OpenID Connect, mutual TLS or a cookie, is listed with `supported: false` and a `reason`.
-
-```json
-{
-	"id": "api_key",
-	"label": "API key",
-	"credential": {
-		"type": "static_secret",
-		"scope": { "match": "prefix", "targets": ["https://catalog.example.com/v1"] },
-		"send": { "type": "query", "name": "api_key" }
-	},
-	"supported": true
-}
-```
-
-To save a key, create a Credential whose `auth` is the entry's `credential` with your `token` added. Your application needs no header or parameter names.
+An Agent's compiled `openapi_toolset` includes `sign_in.credentials` listing each security scheme declared in the document. For any entry with `supported: true`, spread `entry.credential` and add `token`:
 
 ```ts
 const agent = await client.agents.retrieve(agentId)
@@ -136,40 +129,11 @@ await client.vaults.credentials.create(vault.id, {
 })
 ```
 
-For an entry sent with HTTP Basic, `send.username` is empty: set it to the account's user name before creating the Credential; the token is the password. Checkfu does not check the token with the service, because a document names no request to check it with. [Bind the Credential](#use-a-vault-in-a-session) to the toolset when creating the Session.
+For HTTP Basic entries, fill `send.username` before saving.
 
-## OAuth tokens from your application
+## OAuth tokens (`mcp_oauth` and `api_oauth`)
 
-If your application already ran OAuth for an MCP server, store its tokens as an `mcp_oauth` Credential. Checkfu sends the access token as a bearer token to that one URL. With `refresh` settings it gets a new access token about a minute before `expires_at`, or after the MCP server rejects the current one, and keeps the tokens the token endpoint returns. Credentials connected in the dashboard with OAuth read back as `mcp_oauth` too.
-
-```json
-{
-	"auth": {
-		"type": "mcp_oauth",
-		"mcp_server_url": "https://mcp.example.com/mcp",
-		"access_token": "...",
-		"expires_at": "2027-01-01T00:00:00Z",
-		"refresh": {
-			"refresh_token": "...",
-			"token_endpoint": "https://auth.example.com/oauth/token",
-			"client_id": "my-app",
-			"client_secret": "...",
-			"token_endpoint_auth": "client_secret_basic",
-			"scope": "read write"
-		}
-	}
-}
-```
-
-`token_endpoint_auth` is `none`, `client_secret_basic` or `client_secret_post`; send `client_secret` exactly when it is not `none`. The token endpoint and the optional `resource` must be HTTPS URLs on public hosts. When `scope` is set, a refresh that grants any other scope is refused.
-
-The access token, refresh token and client secret are write-only. Reads return `expires_at` for the current access token and the `refresh` settings without secrets. The MCP server URL and refresh settings stay fixed. To replace the tokens, update the Credential with `{ "auth": { "type": "mcp_oauth", "access_token": ..., "expires_at": ..., "refresh_token": ..., "client_secret": ... } }`; send `refresh_token` when the Credential has refresh settings and `client_secret` when its `token_endpoint_auth` is not `none`.
-
-If the token endpoint is unreachable or answers with a server error, the tokens are kept and the next request tries again. If it refuses the refresh token, or an access token without `refresh` expires, requests are refused until you update the Credential with new tokens.
-
-### OAuth tokens for an HTTP API
-
-For an HTTP API such as Google, GitHub or Notion, store the tokens as an `api_oauth` Credential. It takes the same `access_token`, `expires_at` and `refresh` settings as `mcp_oauth`, and a prefix `scope` and optional `send` rule like a `static_secret` Credential. The send rule defaults to `Authorization: Bearer {token}`; `{token}` is the current access token.
+Store existing OAuth tokens with optional `refresh` settings (`refresh_token`, public HTTPS `token_endpoint`, `client_id`, `token_endpoint_auth`: `none` | `client_secret_basic` | `client_secret_post`, plus `client_secret` when not `none`, and optional `scope`):
 
 ```json
 {
@@ -189,117 +153,78 @@ For an HTTP API such as Google, GitHub or Notion, store the tokens as an `api_oa
 }
 ```
 
-Checkfu adds the access token to the agent's HTTP and OpenAPI tool calls under the scope's prefixes, and to workspace commands' requests when the Credential is bound with `machine_credentials`, the same way as a `static_secret` token, and redacts it from what the API returns. It refreshes the token about a minute before `expires_at` and after the API answers `401`. Reads return `scope`, `send`, `expires_at` and the `refresh` settings without secrets. To replace the tokens, update the Credential with `{ "auth": { "type": "api_oauth", "access_token": ..., ... } }`, with the same fields as for `mcp_oauth`. The scope, send rule and refresh settings stay fixed. A scope can only be a prefix: an exact scope names one MCP server URL, which is what `mcp_oauth` is for.
-
-## Sign in to a catalog service
-
-In the dashboard, a catalog service with OAuth sign-in offers it next to its API key form. Sign-in uses your own OAuth app with the vendor:
-
-1. Choose the Vault and select **Show callback URL**.
-2. Register an OAuth app with the vendor, following the steps shown, and give it that callback URL.
-3. Enter the app's client ID and secret and select **Start sign-in**. Approve the access at the vendor.
-
-Checkfu runs the authorization code flow with PKCE, binds it to your dashboard session and to its callback URL, and saves an `api_oauth` Credential scoped to the service's API address with the service's send rule. The client secret is stored with the Credential and used only to refresh its token. When the vendor ends the grant, the Credential needs a new sign-in; see [When a sign-in ends](#when-a-sign-in-ends).
+Use `mcp_oauth` with `mcp_server_url` for single-URL MCP servers, and `api_oauth` with a prefix `scope` for HTTP/OpenAPI/machine calls. Checkfu proactively refreshes access tokens ~60 seconds before `expires_at` and on `401` responses. Update tokens anytime with `{ auth: { type, access_token, expires_at, ... } }`.
 
 ## Use a Vault in a Session
 
+Pass `vault_ids` when creating a Session:
+
 ```ts
-import Checkfu from "@checkfu/sdk"
-
-const client = new Checkfu()
-
 const session = await client.sessions.create({
 	agent: agentId,
-	environment_id: environmentId,
 	vault_ids: [vault.id],
 })
 ```
 
-For each of the Agent's MCP servers, Checkfu looks for an active Credential with an exact scope matching the server URL in the Vaults listed in `vault_ids`. With no match, requests are unauthenticated. If multiple Vaults have matches, Session creation returns `mcp_server_credentials_ambiguous`.
+- **Auto-matching**: Exact-scope credentials match MCP servers; prefix-scope credentials match OpenAPI toolsets and custom tool URLs. If multiple credentials match, Session creation returns `mcp_server_credentials_ambiguous` — pass `mcp_server_credentials` to pick one explicitly (also required for prefix-scoped MCP credentials).
+- **Live re-matching**: Unbound toolsets re-check the Session's Vaults on every turn, so a credential added mid-Session takes effect on the next message.
+- **Per-user isolation**: Create one Vault per end user (`metadata: { external_user_id }`), pass it in `vault_ids`, and list their Sessions with `client.sessions.list({ vault_id: vault.id })`.
 
-Use `mcp_server_credentials` to select a Credential by ID for a named MCP server. This resolves an ambiguous match and is required for selecting a Credential with a prefix scope. See [Create a session](/api-reference/sessions/create-a-session).
+## End-user Connect links and OAuth clients
 
-An [OpenAPI toolset](/concepts/tools#openapi-toolsets) is matched the same way. When exactly one active prefix-scoped Credential in the Session's Vaults covers the toolset's `base_url`, a key or an OAuth sign-in, Checkfu binds it to the toolset, so `vault_ids` alone is enough. The created Session lists the binding in `mcp_server_credentials` under the toolset's name.
+Let end users paste API keys or complete PKCE OAuth sign-in directly into their Vault without exposing your Checkfu API key:
 
-- A Credential you name wins: use the toolset's name as `mcp_server_name` in `mcp_server_credentials` to choose one yourself.
-- When two or more Credentials match, Session creation returns `mcp_server_credentials_ambiguous` until you name one.
-- An `environment_variable` Credential is never bound to a toolset. It reaches only the Session's machine.
-- With no match, the toolset's requests are unauthenticated.
+```mermaid
+sequenceDiagram
+  participant App as Your Server
+  participant User as End User Browser
+  participant CF as Checkfu Connect Page
+  participant Vendor as Third-Party Service
 
-## One vault per user of your application
-
-When your application serves many users of its own, create a Vault for each of them and record your own identifier in its `metadata`. Keep the Vault's ID with the user, and pass it in `vault_ids` when you start a Session for that user.
-
-```ts
-const vault = await client.vaults.create({
-	display_name: "Ada Lovelace",
-	metadata: { external_user_id: "user_8231" },
-})
-
-const session = await client.sessions.create({
-	agent: agentId,
-	environment_id: environmentId,
-	vault_ids: [vault.id],
-})
-
-const theirs = await client.sessions.list({ vault_id: VaultId.make(vault.id) })
+  App->>CF: POST /v1/vaults/{id}/connect_sessions
+  CF-->>App: Signed connect.url (expires 60–3600s)
+  App-->>User: Redirect to connect.url
+  User->>CF: Submit API key OR Sign in with OAuth
+  CF->>Vendor: Verify key / PKCE OAuth exchange
+  Vendor-->>CF: Verified credential / OAuth tokens
+  CF-->>User: Redirect to return_url?status=connected&credential_id=...
 ```
 
-`GET /v1/sessions?vault_id=` lists the Sessions created with that Vault in `vault_ids`, including their forks.
+<CodeGroup>
 
-## Let a user connect a service
-
-Your API key stays on your server. To let a user add their own key, create a connect session for their Vault there and send their browser to its `url`:
-
-```ts
+```ts Connect session
 const connect = await client.vaults.connectSessions.create(vault.id, {
-	services: ["stripe"],
+	services: ["github"],
 	return_url: "https://app.example.com/settings/connections",
 })
 // Redirect the user's browser to connect.url
 ```
 
-`POST /v1/vaults/{vault_id}/connect_sessions` returns `{ "type": "vault_connect_session", "url": "...", "expires_at": "..." }`. `services` lists the [catalog](#credentials-from-the-catalog) entries the user may connect. Each needs a key Checkfu can check or, for a service that takes no key, an [OAuth client](#let-a-user-sign-in-with-oauth) registered in the workspace; a request naming any other entry answers `400`. Leave it out to offer every entry that has one or the other. The link works for `expires_in_seconds`: 60 to 3600, and 900 when left out. An archived Vault takes no new connect sessions.
-
-The page at `url` is served by Checkfu and runs no scripts. It lists the allowed services, or shows the form at once when there is only one: a field for each of the service's settings and one for the key. Checkfu checks the key with the service and saves it into that Vault, the same way as `POST /v1/vaults/{vault_id}/catalog_credentials`. The browser is then sent to `return_url`, a public HTTPS URL, with `status=connected`, `service=<id>`, `vault_id=<id>` and `credential_id=<id>` added to its query, so your application learns which Credential was saved without listing the Vault. Without a `return_url` the page confirms the connection. When the service refuses the key, the form is shown again with the service's message and nothing is saved.
-
-The signed token in the `url` is the only authorization the page needs. It names one Vault and can only add a Credential there: it reads nothing and reaches no other Vault. Anyone holding the link can use it until it expires, so send it only to the user it is for.
-
-### Let a user sign in with OAuth
-
-To let users sign in to a catalog service instead of pasting a key, register your application's own OAuth client for that service once, from your server:
-
-```ts
+```ts Register OAuth client
 const oauthClient = await client.oauthClients.create({
 	service: "github",
 	client_id: "Iv1.8a61f9b3a7aba766",
 	client_secret: secret(process.env.GITHUB_CLIENT_SECRET!),
 	scopes: ["repo", "read:user"],
 })
-// Register oauthClient.redirect_uri as the callback URL of your app with the vendor
+// Register oauthClient.redirect_uri with the vendor
 ```
 
-`POST /v1/oauth_clients` takes the catalog entry's ID as `service`, the `client_id` and `client_secret` the vendor issued, and optional `settings` (the entry's settings, such as a region), `scopes`, `display_name` and `metadata`. Leave out `scopes` to request the entry's defaults. Some services take a public client: leave out `client_secret` there, and Checkfu refuses one. A workspace has one OAuth client per service. Creating a second answers `409`: update the existing client with `POST /v1/oauth_clients/{oauth_client_id}`, which also rotates its secret, or delete it first. Reads return `redirect_uri`, the callback URL to register with the vendor, and never return the secret. List clients with `GET /v1/oauth_clients`, optionally filtered by `service`.
+</CodeGroup>
 
-A connect page then shows **Sign in with GitHub** above the key form for each of the link's services that has an OAuth client. A service that takes no key, such as a mail or calendar service, shows only its sign-in, and is offered only while the workspace has an OAuth client for it. Without one, a connect session that names the service in `services` answers `400`, a session that leaves `services` out does not list it, and a link opened after the client was deleted shows that the service is not available. The user approves the access at the vendor and comes back to Checkfu, which saves an `api_oauth` Credential in the link's Vault, scoped to the service's API address with the service's send rule, and sends the browser to `return_url` as for a key. A Credential that came with a refresh token keeps a copy of the client secret so it can refresh. Rotating the client's secret later does not change Credentials already saved.
+See [Build on your users' accounts](/guides/build-on-your-users-accounts) for the full multi-user walkthrough.
 
-Checkfu runs the authorization code flow with PKCE. The `state` it sends is signed and names the link, the Vault, the service and a single-use attempt that expires after ten minutes, or when the link does. A callback that reuses or alters it, comes after the link expired, or carries the vendor's `error` saves nothing. The page stays script-free; its form may post only to the page itself and to the vendor's authorization address.
+### Let a user sign in with OAuth
 
-A service takes an OAuth client only when Checkfu can run its sign-in and refresh its tokens without the callback URL. For any other service, creating one answers `400` with the reason.
+Register one workspace OAuth client per service (`POST /v1/oauth_clients`); Checkfu runs script-free PKCE sign-in and stores an `api_oauth` Credential in the link's Vault.
 
 ### When a sign-in ends
 
-A sign-in ends when the vendor refuses the Credential's refresh token, for example after the user revokes access. Requests with that Credential are then refused, and Checkfu sends the `vault_credential.reconnect_required` [webhook event](/concepts/webhooks#events) with the Credential's ID and its `vault_id`. An Automation run's `http` step that uses the Credential fails with the error type `http_credential_reconnect_required` and a message naming the Credential.
+If a vendor revokes a refresh token, Checkfu refuses requests with that Credential, emits a `vault_credential.reconnect_required` [webhook](/concepts/webhooks#events), and fails Automation `http` steps with `http_credential_reconnect_required`. Send the user a fresh connect session for the same Vault and service — re-authorizing replaces the existing Credential's tokens in place while keeping its ID.
 
-To repair it, create a new connect session for the same Vault and service and send the user to it. When they sign in again, Checkfu replaces the tokens of the Vault's existing Credential for that sign-in, the one with the same scope, send rule and refresh settings, instead of adding a second one. The Credential keeps its ID, so Sessions and Automations that name it need no change, and the return redirect carries the same `credential_id`. You can also replace the tokens yourself by [updating the Credential](#oauth-tokens-for-an-http-api).
+## Workspace command credentials
 
-## Use Credentials with workspace commands
-
-Bind a prefix-scoped Credential in a Session's `machine_credentials` and include its Vault in `vault_ids`. The workspace attaches the Credential to requests to matching HTTPS URLs that its Environment permits. An optional `env` field gives a command a placeholder to use where it expects a token. A Credential for `https://github.com/<owner>/<repository>` that sends Basic authentication with the username `x-access-token` lets a Session or Automation clone and push a mounted repository that has no `authorization_token`; see [Automations and vault credentials](/guides/work-on-a-github-repo#automations-and-vault-credentials).
-
-### Environment variable credentials
-
-Command line tools such as `gh` read their token from an environment variable. Create an `environment_variable` Credential to give every Session that lists its Vault in `vault_ids` that variable, with no `machine_credentials` entry:
+- **`environment_variable` credentials**: Automatically expose a random per-start placeholder env var inside every Session listing the Vault, replacing it with the real secret only on outbound HTTPS requests to `allowed_hosts` (max 16 machine credentials per Session; `machine_credentials` overrides Vault env vars).
 
 ```ts
 await client.vaults.credentials.create(vault.id, {
@@ -312,22 +237,14 @@ await client.vaults.credentials.create(vault.id, {
 })
 ```
 
-The variable holds a placeholder, never the token. When the workspace sends an HTTPS request to one of `allowed_hosts`, on any path, the token is added outside the machine with the `send` rule, which defaults to `Authorization: Bearer {token}`. Requests to other hosts carry only the placeholder. The Credential is returned with `name`, `allowed_hosts` and `send`; the token is write-only and rotates with `{ token: ... }` like any other.
+- **`machine_credentials`**: Explicitly bind a prefix-scoped Credential (such as a GitHub Basic auth token) to a Session's sandbox egress proxy. See [Work on a GitHub repository](/guides/work-on-a-github-repo).
 
-A variable named in `machine_credentials` takes precedence over the same name from a Vault, and the first Vault in `vault_ids` wins between Vaults. A Credential is left out when the Environment's networking allows none of its hosts. Archived Credentials are never added. A Session's machine takes at most 16 machine Credentials in all.
+## Encryption, archive, and delete
 
-Choose trusted services for Credential targets. A service receives the credential and controls its responses. Checkfu keeps the stored token outside the workspace and filters known token values from proxied responses.
+Vault secrets, OAuth grants, model provider keys, repository tokens, and caller signing keys are encrypted at rest with AES-256-GCM using the deployment's vault key ([Vault encryption keys](/self-hosting/configuration#vault-encryption-keys)).
 
-## How secrets are isolated
-
-The API hands each token straight to the Vault's `Connection` Durable Object, which has no public address. That object checks the Credential's scope for each outbound request and scrubs the token to `[redacted]` in responses. The Session's Linux machine never holds the token. See [Architecture](/self-hosting/architecture).
-
-Vault secrets, OAuth grants, model provider credentials, and workspace repository tokens are encrypted at rest with AES-256-GCM using the stage's `VaultEncryptionSecret` (generated and persisted automatically by `checkfu deploy`). Checkfu refuses to store credentials if no encryption key is configured, and automatically rewraps legacy plaintext rows from earlier deployments on first access. You can also manage or rotate keys explicitly with `CHECKFU_VAULT_ENCRYPTION_KEYS` (comma-separated, newest key first); see [Vault encryption keys](/self-hosting/configuration#vault-encryption-keys). Losing the stage's encryption key locks stored credentials until the key is restored.
-
-## Archive or delete
-
-Archiving or deleting a Credential immediately blocks new MCP requests from using its secret and starts erasing it from storage (archiving or deleting a Vault does this for all of its Credentials). Erasure finishes in the background. Archiving a Credential returns it with `custody: "erasing"` until storage confirms, then `"erased"`. Archiving a Vault returns it with `custody` counts of Credentials still storing, held or erasing. Read it again to follow erasure. Deleting a Vault returns `{ "id": "...", "type": "vault_deleted" }`, and deleting a Credential returns `{ "id": "...", "type": "vault_credential_deleted" }`.
+Archiving or deleting a Vault or Credential immediately blocks new requests and erases secrets in the background (`custody: "erasing"` → `"erased"`).
 
 ```ts
-const deleted = await client.vaults.delete(vault.id)
+await client.vaults.delete(vault.id)
 ```

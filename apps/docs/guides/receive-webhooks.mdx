@@ -1,11 +1,24 @@
 ---
 title: "Receive webhooks"
-description: "A complete Node.js receiver that verifies signatures, skips duplicates, and answers fast."
+description: "Verify Standard Webhooks signatures, skip duplicate deliveries, and acknowledge events reliably in Node.js."
 ---
 
-This receiver verifies each request's signature, skips duplicate event IDs, answers before Checkfu's 10-second timeout, and finishes its bounded processing before acknowledging the event.
+Checkfu signs every [Webhook](/concepts/webhooks) delivery with HMAC-SHA256 using [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md). Call `client.webhooks.unwrap()` on the **raw request bytes** to verify both the signature and the five-minute replay window in one step:
 
-## The receiver
+```ts
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu() // reads CHECKFU_WEBHOOK_SECRET, or pass { webhookSecret }
+const event = await client.webhooks.unwrap(rawBody, request.headers)
+```
+
+- `client.webhooks.verifySignature(rawBody, headers)` checks the signature without parsing JSON.
+- `unwrapWebhookEvent(rawBody, headers, { secret })` verifies and parses without constructing a client.
+- Unknown event types added after your SDK version are returned with their raw `data` intact—acknowledge verified events you do not handle with `204`.
+
+## Complete Node.js receiver
+
+This receiver caps request bodies at 64 KiB, verifies signatures via `unwrapWebhookEvent`, deduplicates by `webhook-id`, bounds processing under Checkfu's 10-second timeout, and returns `204` on success or `503` on failure so Checkfu retries.
 
 ```sh
 mkdir checkfu-receiver && cd checkfu-receiver
@@ -13,11 +26,13 @@ npm init -y && npm install @checkfu/sdk && npm install --save-dev tsx
 ```
 
 ```ts receiver.ts
-import { createHmac, timingSafeEqual } from "node:crypto"
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http"
-import type { JsonSessionEvent } from "@checkfu/sdk"
-
-export type Notification = { data: { type: string; id: string } }
+import {
+	type JsonSessionEvent,
+	type WebhookEvent,
+	WebhookVerificationError,
+	unwrapWebhookEvent,
+} from "@checkfu/sdk"
 
 export function normallyCompletedTurn(event: JsonSessionEvent): number | undefined {
 	if (event.type === "session.status_idle" && event.stop_reason.type === "end_turn") {
@@ -25,151 +40,86 @@ export function normallyCompletedTurn(event: JsonSessionEvent): number | undefin
 	}
 }
 
-export function decodeSigningKey(secret: string): Buffer {
-	const encoded = secret.startsWith("whsec_") ? secret.slice("whsec_".length) : ""
-	const key = Buffer.from(encoded, "base64")
-	if (key.length !== 32 || key.toString("base64") !== encoded) {
-		throw new Error("Set CHECKFU_WEBHOOK_SECRET to the complete signing secret.")
-	}
-	return key
-}
-
 export function createReceiver(
-	key: Buffer,
-	handle: (event: Notification, signal: AbortSignal) => Promise<void>,
+	secret: string,
+	handle: (event: WebhookEvent, signal: AbortSignal) => Promise<void>,
 	{ now = Date.now, timeout = 7_000 } = {},
 ) {
 	const completed = new Map<string, number>()
 	const pending = new Map<string, Promise<number>>()
-	const retention = 14 * 24 * 60 * 60 * 1000
+	const retentionMs = 14 * 24 * 60 * 60 * 1000
 	const maxCompleted = 2_048
-	const header = (headers: IncomingHttpHeaders, name: string) => [headers[name]].flat()[0]
-
-	const verify = (body: Buffer, headers: IncomingHttpHeaders) => {
-		const id = header(headers, "webhook-id")
-		const timestamp = header(headers, "webhook-timestamp")?.trim()
-		const signatures = header(headers, "webhook-signature")
-		if (!id || !timestamp || !signatures || !/^\d+$/.test(timestamp)) return null
-		if (Math.abs(now() / 1000 - Number(timestamp)) > 300) return null
-
-		const expected = createHmac("sha256", key)
-			.update(id + "." + timestamp + ".")
-			.update(body)
-			.digest()
-		const valid = signatures
-			.trim()
-			.split(/\s+/)
-			.filter((entry) => entry.startsWith("v1,"))
-			.map((entry) => Buffer.from(entry.slice(3), "base64"))
-			.some(
-				(candidate) => candidate.length === expected.length && timingSafeEqual(candidate, expected),
-			)
-		return valid ? id : null
-	}
 
 	return async (body: Buffer, headers: IncomingHttpHeaders): Promise<number> => {
-		const id = verify(body, headers)
-		if (id === null) return 401
+		let event: WebhookEvent
+		try {
+			event = await unwrapWebhookEvent(body, headers, {
+				secret,
+				nowSeconds: Math.floor(now() / 1000),
+			})
+		} catch (error) {
+			if (error instanceof WebhookVerificationError && error.message.startsWith("Malformed")) {
+				return 400
+			}
+			return 401
+		}
+
+		const id = [headers["webhook-id"]].flat()[0] ?? ""
 		for (const [done, expires] of completed) {
 			if (expires > now()) break
 			completed.delete(done)
 		}
 		if (completed.has(id)) return 204
-		const existing = pending.get(id)
-		if (existing !== undefined) return existing
-
-		let event: Notification
-		try {
-			event = JSON.parse(body.toString("utf8"))
-			if (typeof event?.data?.type !== "string" || typeof event.data.id !== "string") return 400
-		} catch {
-			return 400
-		}
+		const inFlight = pending.get(id)
+		if (inFlight !== undefined) return inFlight
 
 		const signal = AbortSignal.timeout(timeout)
 		const deadline = new Promise<never>((_, reject) => {
 			signal.addEventListener("abort", () => reject(signal.reason), { once: true })
 		})
-		const work = Promise.resolve().then(() => handle(event, signal))
-		const result = Promise.race([work, deadline])
+		const result = Promise.race([Promise.resolve().then(() => handle(event, signal)), deadline])
 			.then(
 				() => {
-					completed.set(id, now() + retention)
-					for (const oldest of completed.keys()) {
-						if (completed.size <= maxCompleted) break
-						completed.delete(oldest)
-					}
+					completed.set(id, now() + retentionMs)
+					while (completed.size > maxCompleted) completed.delete(completed.keys().next().value!)
 					return 204
 				},
 				() => {
-					console.error("Could not process webhook", id)
+					console.error("Webhook handler failed:", id)
 					return 503
 				},
 			)
-			.finally(() => {
-				pending.delete(id)
-			})
+			.finally(() => pending.delete(id))
 		pending.set(id, result)
 		return result
 	}
 }
 
-function readBody(request: IncomingMessage, maxBytes: number, timeout: number) {
-	return new Promise<Buffer | 400 | 408 | 413>((resolve) => {
-		const chunks: Buffer[] = []
-		let size = 0
-		let settled = false
-		const finish = (result: Buffer | 400 | 408 | 413) => {
-			if (settled) return
-			settled = true
-			clearTimeout(deadline)
-			request.off("data", onData).off("end", onEnd).pause()
-			resolve(result)
-		}
-		const onData = (chunk: Buffer) => {
-			size += chunk.length
-			if (size > maxBytes) finish(413)
-			else chunks.push(chunk)
-		}
-		const onEnd = () => finish(request.complete ? Buffer.concat(chunks, size) : 400)
-		const onError = () => finish(400)
-		const onClose = () => {
-			request.off("error", onError)
-			finish(400)
-		}
-		const deadline = setTimeout(() => finish(408), timeout)
-		request.once("close", onClose).on("error", onError).once("end", onEnd).on("data", onData)
-	})
+async function readBody(request: IncomingMessage, maxBytes: number): Promise<Buffer | 413> {
+	const chunks: Buffer[] = []
+	let size = 0
+	for await (const chunk of request) {
+		const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+		size += buf.length
+		if (size > maxBytes) return 413
+		chunks.push(buf)
+	}
+	return Buffer.concat(chunks, size)
 }
 
 export function webhookHandler(
 	receive: ReturnType<typeof createReceiver>,
-	{ maxBytes = 64 * 1024, readTimeout = 2_000 } = {},
+	{ maxBytes = 64 * 1024 } = {},
 ) {
 	return async (request: IncomingMessage, response: ServerResponse) => {
-		if (request.url !== "/checkfu") {
-			response.writeHead(404, { connection: "close" }).end()
-			return
-		}
-		if (request.method !== "POST") {
-			response.writeHead(405, { allow: "POST", connection: "close" }).end()
-			return
-		}
+		if (request.url !== "/checkfu") return void response.writeHead(404).end()
+		if (request.method !== "POST") return void response.writeHead(405, { allow: "POST" }).end()
 		if (Number(request.headers["content-length"]) > maxBytes) {
-			response.writeHead(413, { connection: "close" }).end()
-			return
+			return void response.writeHead(413).end()
 		}
-		const body = await readBody(request, maxBytes, readTimeout)
-		if (response.destroyed) return
-		if (typeof body === "number") {
-			response.writeHead(body, { connection: "close" }).end()
-			return
-		}
-		try {
-			response.writeHead(await receive(body, request.headers)).end()
-		} catch {
-			response.writeHead(503).end()
-		}
+		const body = await readBody(request, maxBytes)
+		if (body === 413) return void response.writeHead(413).end()
+		response.writeHead(await receive(body, request.headers)).end()
 	}
 }
 ```
@@ -177,86 +127,67 @@ export function webhookHandler(
 ```ts server.ts
 import { createServer } from "node:http"
 import Checkfu from "@checkfu/sdk"
-import { createReceiver, decodeSigningKey, normallyCompletedTurn, webhookHandler } from "./receiver"
+import { createReceiver, normallyCompletedTurn, webhookHandler } from "./receiver"
 
-const key = decodeSigningKey(process.env.CHECKFU_WEBHOOK_SECRET ?? "")
+const secret = process.env.CHECKFU_WEBHOOK_SECRET ?? ""
+if (!secret.startsWith("whsec_")) throw new Error("Set CHECKFU_WEBHOOK_SECRET.")
+
 const client = new Checkfu()
-const receive = createReceiver(key, async (event, signal) => {
+const receive = createReceiver(secret, async (event, signal) => {
 	const options = { signal, timeout: 6_000, maxRetries: 0 }
 	if (event.data.type === "session.status_idled") {
 		const history = await client.sessions.events.list(
 			event.data.id,
-			{
-				types: ["session.status_idle"],
-				order: "desc",
-				limit: 1,
-			},
+			{ types: ["session.status_idle"], order: "desc", limit: 1 },
 			options,
 		)
 		const latest = history.data[0]
 		if (latest?.type === "session.status_idle") {
-			const completed = normallyCompletedTurn(latest)
-			if (completed !== undefined) {
-				console.log("Latest completed turn", event.data.id, completed)
-			} else {
-				console.log("Latest idle stop", event.data.id, latest.turn, latest.stop_reason.type)
-			}
+			const turn = normallyCompletedTurn(latest)
+			console.log(
+				turn !== undefined
+					? `Completed turn ${turn} on ${event.data.id}`
+					: `Idle stop (${latest.stop_reason.type}) on ${event.data.id}`,
+			)
 		}
 	} else if (event.data.type === "automation_run.failed") {
 		const run = await client.automationRuns.retrieve(event.data.id, options)
-		console.log("Automation run failed", run.id)
+		console.log("Automation run failed:", run.id)
 	}
 })
+
 createServer(webhookHandler(receive)).listen(3000, "127.0.0.1", () =>
 	console.log("Listening on http://127.0.0.1:3000/checkfu"),
 )
 ```
 
-The example logs the latest recorded idle event. A delayed notification can arrive after the Session has moved to another turn. For completion work, track the relevant turn in the Session history and use the Session ID and turn to deduplicate it.
-
-Use the [private registration example](/concepts/webhooks), then load its private file before starting the receiver. Use an API key for the deployment saved in that file.
+Start the receiver with your signing secret and API credentials:
 
 ```sh
-export CHECKFU_WEBHOOK_FILE=".checkfu/webhook.json"
-export CHECKFU_WEBHOOK_SECRET="$(jq -er .signing_secret "$CHECKFU_WEBHOOK_FILE")"
-export CHECKFU_BASE_URL="$(jq -er .base_url "$CHECKFU_WEBHOOK_FILE")"
-export CHECKFU_API_KEY="<key>"
+export CHECKFU_WEBHOOK_SECRET="whsec_..."
+export CHECKFU_BASE_URL="https://<your-api>.workers.dev"
+export CHECKFU_API_KEY="ck_..."
 npx tsx server.ts
 ```
 
-## How the signature works
-
-Checkfu computes HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<raw body>`, keyed with the base64-decoded bytes after `whsec_`. Always verify the exact raw bytes you received; parsing and re-serializing JSON changes them.
-
-If you do not need the receiver above, call `client.webhooks.unwrap` on the raw body. It reads the signing secret from the client's `webhookSecret` option or `CHECKFU_WEBHOOK_SECRET`, verifies the signature and timestamp, and returns the event. An event type added after your SDK version is returned with its `data` as sent, so acknowledge a verified event you do not handle with `204`. Return the normal error response when verification, parsing, or processing fails.
-
-```ts
-import Checkfu from "@checkfu/sdk"
-
-const client = new Checkfu()
-const event = await client.webhooks.unwrap(body, request.headers)
-```
-
-`client.webhooks.verifySignature(body, headers)` checks the signature without parsing. `unwrapWebhookEvent(body, headers, { secret })` does the same as `unwrap` without a client.
-
 ## Rules for a reliable receiver
 
-- **Answer within 10 seconds.** This example accepts at most 64 KiB on `POST /checkfu` and allows two seconds to read the request. It returns `413` for a larger body and `408` when the read deadline expires. Concurrent deliveries share one processing result. A success, completed duplicate, or ignored event returns `204`. A processing failure or timeout returns `503` so delivery can retry.
-- **Never redirect.** A `3xx` disables the Webhook immediately.
-- **Expect each event more than once.** Retries and manual redeliveries reuse the same `webhook-id`.
-- **Do not rely on order.** Fetch the resource from the API to read its current state.
-- **Commit long-running work before acknowledging it.** Insert the verified event into a durable inbox keyed by its event ID, acknowledge once the insert commits, and retry work from the inbox. The example only makes idempotent reads. Its in-memory cache holds up to 2,048 completed IDs for 14 days and is empty after a restart.
+- **Answer within 10 seconds.** Return `204` once handled (or durably enqueued); return `503` on transient failures so Checkfu retries with exponential backoff.
+- **Never redirect.** Any `3xx` response disables the Webhook immediately.
+- **Deduplicate deliveries.** Retries and manual redeliveries reuse the same `webhook-id`. In production, persist processed IDs in a database inbox rather than an in-memory map.
+- **Fetch current state.** Notifications can arrive out of order or after a Session moves to another turn—always read the resource from the API and deduplicate completion work by `(session_id, turn)`.
 
-## Test it
+## Test locally
 
-Checkfu delivers only to public HTTPS URLs and skips outbound delivery under `bun run dev`. Use a deployed stage and a tunnel such as `cloudflared tunnel --url http://127.0.0.1:3000`. Set `CHECKFU_WEBHOOK_URL` to the public HTTPS tunnel URL with `/checkfu` appended when you register the webhook.
-
-Once the receiver is running with its signing secret, test the webhook ID from the same file:
+Checkfu delivers only to public HTTPS URLs (and skips outbound delivery under `bun run dev`). Expose your local server with a tunnel such as `cloudflared tunnel --url http://127.0.0.1:3000`, register `<tunnel-url>/checkfu`, and send a synthetic test event:
 
 ```sh
-WEBHOOK_ID="$(jq -er .id "$CHECKFU_WEBHOOK_FILE")"
 checkfu webhooks test --webhook-id "$WEBHOOK_ID"
 checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID"
 ```
 
-If every request fails verification, you are likely verifying parsed JSON instead of the raw body, using the wrong secret, or running with a server clock more than 5 minutes off. Intermittent failures usually mean your clock is drifting near the 5-minute replay window or a delivery was delayed in transit. See [Create a webhook](/api-reference/webhooks/create-a-webhook) for webhook options.
+If every request fails verification, confirm you are hashing the raw request bytes (not re-serialized JSON), using the current signing secret, and keeping your server clock within five minutes of UTC.
+
+<Accordion title="Verifying signatures manually (without the SDK)">
+  Compute HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<raw body bytes>`, keyed with the base64-decoded 32 bytes after the `whsec_` prefix. Reject timestamps older than 300 seconds, split `webhook-signature` on whitespace, and compare each `v1,<base64>` candidate with a constant-time equality check (`timingSafeEqual`).
+</Accordion>

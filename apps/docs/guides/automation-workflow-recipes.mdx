@@ -1,21 +1,20 @@
 ---
 title: "Automation workflow recipes"
-description: "Start from complete workflows for CI, incoming issues, drafts, lessons, and Session follow-ups."
+description: "Complete, apply-ready workflow recipes for CI monitoring, webhook triage, rubric drafting, nightly memory curation, and idle follow-ups."
 ---
 
-In the Dashboard, open **New automation** and choose **Start with a recipe**. Choose the requested workspace resources and Vault credentials, enter the destinations, and review the settings before creating the Automation. You can also enter resource IDs directly. For YAML apply, copy a complete document and replace each example ID and URL. The API, SDK, CLI, and MCP server use the same workflow fields.
+Each recipe below is valid for [`checkfu apply`](/guides/agents-as-code) once you replace the placeholder IDs and URLs, and is also available in the Dashboard under **Automations → New automation → Start with a recipe**.
 
-The recipes mark which steps can spend model tokens. For recipes that use judgments or criteria, select a workspace decision credential during setup or use the deployment's [TypeSafe key](/self-hosting/configuration).
-
-All automation recipes run on the unified Pi Durable runtime and share Checkfu's step journal, approval pauses, and spend guards.
+Recipes that use `decide` or `criteria` need a [decision provider](/reference/automation-workflows#typed-decisions-and-criteria) (`TYPESAFE_API_KEY`, a saved TypeSafe/OpenRouter credential, or Cloudflare AI Gateway). Every recipe runs on the same durable step journal, approval pauses, and spend guards—see the [Workflows reference](/reference/automation-workflows).
 
 ## Check CI and wake an Agent
 
 **Model use:** Agent only on a new failure.
 
-The script calls a read-only MCP tool and remembers the last failing workflow run. Healthy checks and repeat observations end before an Agent step. The [CI walkthrough](/guides/wake-agent-on-ci-change) explains how to connect the tool and confirm the behavior.
+Runs a five-minute cron script calling a read-only MCP tool (`list_workflow_runs`) and stores the last seen failure ID in workflow state. Healthy runs and repeat observations finish as **Skipped** with zero model spend. Because state commits before the `agent` step, two concurrent runs seeing the same failure wake at most one Agent; clear saved state if you need to re-investigate the same run.
 
-```yaml
+```yaml automations/ci-watch.yaml
+type: automation
 name: Check CI and wake an Agent
 agent: agent_recipe
 environment_id: env_recipe
@@ -37,6 +36,7 @@ nodes:
           url: https://tools.example.com/mcp
           name: list_workflow_runs
         idempotent: true
+        retry: { max_attempts: 2, backoff_seconds: 1 }
     script: |-
       const last = load("last_failed_run")
       const { workflow_runs } = await tools.runs({ repo: "recipe-owner/repo", branch: "main" })
@@ -64,11 +64,12 @@ nodes:
 
 ## Sync a changelog without AI
 
-**Model use:** No model calls.
+**Model use:** None.
 
-The polling endpoint returns `{ items, cursor }` with a title and summary for each item. Give the MCP tool a Vault credential scoped to the tracker and run [the synchronization workflow](/guides/sync-changelog-without-ai).
+Polls an HTTPS endpoint returning `{ items, cursor }` (sending `cursor` back as `?after=`), then fans out up to 4 concurrent `create_issue` MCP calls—requiring no Agent, Environment, or model. Test with a manual delivery containing `items` before relying on polling, and check the `each` step's per-item outcomes before retrying any `unconfirmed` write.
 
-```yaml
+```yaml automations/changelog-sync.yaml
+type: automation
 name: Sync a changelog without AI
 polling:
   url: https://changes.example.com/items
@@ -101,11 +102,12 @@ nodes:
 
 ## Screen incoming issues
 
-**Model use:** One judgment, then an Agent when useful.
+**Model use:** One `decide` judgment, then an Agent only on `yes`.
 
-The judgment screens problem reports before a Session starts. Follow the [incoming issue walkthrough](/guides/screen-incoming-issues) to connect a source that supplies a title and description.
+Connect a [signed webhook or catalog trigger](/guides/incoming-integrations) supplying `title` and `description` (adjust expressions if your payload nests them). Preview with a sample delivery before saving—only a confident `yes` (≥ 0.85) opens a Session. See [Gate an incoming automation](/guides/gate-incoming-automation) for a full walkthrough.
 
-```yaml
+```yaml automations/screen-issues.yaml
+type: automation
 name: Screen incoming issues
 agent: agent_recipe
 environment_id: env_recipe
@@ -137,11 +139,12 @@ nodes:
 
 ## Draft until it passes
 
-**Model use:** Agent turns and judgments.
+**Model use:** Agent turns + rubric judgments.
 
-The Agent drafts and revises in one Session. The run records both checks for each attempt. See [how to read the draft and its checks](/guides/draft-against-a-rubric).
+The Agent drafts and revises inside one Session for up to three attempts. Each failed check sends a revision prompt to the same Session; the run trace records scores for every attempt. Trigger manually with `{ "summary": "Explain how to reset an account password." }` to test.
 
-```yaml
+```yaml automations/draft-rubric.yaml
+type: automation
 name: Draft until it passes
 agent: agent_recipe
 environment_id: env_recipe
@@ -172,11 +175,12 @@ nodes:
 
 ## Write nightly lessons
 
-**Model use:** Agent and judgment when Sessions are found.
+**Model use:** Curator Agent + judgment when new idle Sessions exist.
 
-The Sessions step reads from the source Agent. A curator writes the updated document after a judgment approves it. Use a separate curator Agent, then [mount the finished lessons](/guides/write-nightly-lessons) for the Agent whose Sessions you read.
+Runs nightly at `03:00 UTC`. Reads recent idle Sessions for a source Agent, loads `/lessons.md` from a [Memory Store](/concepts/memory-stores), asks a separate curator Agent to synthesize updates, gates the output with a `decide` check, and writes back with a `content_sha256` (or `absent`) optimistic-concurrency precondition. Mount the Memory Store read-only on future Sessions of your source Agent.
 
-```yaml
+```yaml automations/nightly-lessons.yaml
+type: automation
 name: Write nightly lessons
 agent: agent_recipe
 environment_id: env_recipe
@@ -273,11 +277,12 @@ nodes:
 
 ## Follow up on an idle Session
 
-**Model use:** The message can start a Session model turn.
+**Model use:** The `message` step can start one follow-up turn in the target Session.
 
-The trigger coalesces idle events by Session ID. The `message` step sends a follow-up to that Session and may start another model turn there. Learn how to [verify one follow-up](/guides/follow-up-on-an-idle-session).
+Listens for `session.status_idled` and deduplicates by Session ID (`dedupe: "{{trigger.body.resource.id}}"`), guaranteeing at most one automatic follow-up per Session even after it idles again. Test on demand via manual run input `{ "resource": { "id": "sess_..." } }`.
 
-```yaml
+```yaml automations/idle-follow-up.yaml
+type: automation
 name: Follow up on an idle Session
 platform_triggers:
   - event: session.status_idled
@@ -315,9 +320,12 @@ nodes:
 
 ## Select and map records
 
-Send a manual run with an `entries` list. This workflow keeps entries whose `ready` field is `true`, then maps their IDs and labels. The result contains those fields in their original order. Both steps run without a model.
+**Model use:** None.
 
-```yaml
+Filters an `entries` array for `ready === true` and projects `id` and `labels` in original order.
+
+```yaml automations/select-and-map.yaml
+type: automation
 name: Select and map ready entries
 start: select
 nodes:
@@ -348,9 +356,12 @@ nodes:
 
 ## Combine results from parallel paths
 
-Run this workflow with a delivery that includes `stock_status` and `shipping_status`. The two paths compute their results independently and the join combines them in one model-free run.
+**Model use:** None.
 
-```yaml
+Evaluates two inline branches concurrently and joins their results into one output.
+
+```yaml automations/parallel-checks.yaml
+type: automation
 name: Combine inventory and shipping checks
 start: checks
 nodes:
@@ -373,11 +384,12 @@ nodes:
 
 ## React to a signed MCP event
 
-**Model use:** No model calls.
+**Model use:** None.
 
-Save this workflow, then attach a managed MCP event subscription in the Dashboard under **Workflow triggers -> Managed MCP events**, or through the HTTP API, SDK, CLI, or MCP tools using a workspace Vault credential scoped to an approved MCP server URL. Signing material stays in Vault custody and is never returned.
+Save this workflow, then attach a managed MCP event subscription in the Dashboard (**Workflow triggers → Managed MCP events**) or via the API/CLI using a Vault credential scoped to an approved MCP server URL. Signing keys stay inside Vault custody.
 
-```yaml
+```yaml automations/mcp-event.yaml
+type: automation
 name: React to a signed MCP event
 start: valid
 nodes:
