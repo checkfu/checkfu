@@ -52,17 +52,27 @@ describe("an object that can be taken back", () => {
 	)
 
 	it.effect(
-		"sets itself back to a bookmark, answers how to undo it, and ends itself after its answer",
+		"sets itself back to a bookmark and answers how to undo it, without ending itself",
 		() =>
 			Effect.gen(function* () {
 				const one = made()
 				const answer = yield* rewindable(one.state).rewindTo("mark-1")
 				assert.deepStrictEqual(answer, { undo: "undoes" })
-				assert.deepStrictEqual(one.did, ["to mark-1"])
 				yield* TestClock.adjust("2 seconds")
-				yield* Effect.forEach(one.pending, (promise) => Effect.promise(() => promise))
-				assert.deepStrictEqual(one.did, ["to mark-1", "abort"])
+				assert.deepStrictEqual(one.pending, [])
+				assert.deepStrictEqual(one.did, ["to mark-1"])
 			}),
+	)
+
+	it.effect("ends itself after its answer when asked to restart", () =>
+		Effect.gen(function* () {
+			const one = made()
+			yield* rewindable(one.state).rewindTo("mark-1", true)
+			assert.deepStrictEqual(one.did, ["to mark-1"])
+			yield* TestClock.adjust("2 seconds")
+			yield* Effect.forEach(one.pending, (promise) => Effect.promise(() => promise))
+			assert.deepStrictEqual(one.did, ["to mark-1", "abort"])
+		}),
 	)
 
 	it.effect("is not ended when it could not be set back", () =>

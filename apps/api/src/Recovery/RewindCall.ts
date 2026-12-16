@@ -21,6 +21,8 @@ export const RewindRequest = Schema.Union([
 	}),
 	Schema.Struct({
 		phase: Schema.Literal("to"),
+		/** ended after its answer, to start again at the bookmark: not when older code is to be deployed next */
+		restart: Schema.optional(Schema.Boolean),
 		targets: Schema.Array(
 			Schema.Struct({ ...Target.fields, to: Schema.String.check(Schema.isMinLength(1)) }),
 		).check(Schema.isMaxLength(200)),
@@ -72,7 +74,7 @@ export const answerRewind =
 							})),
 							Effect.catch((refused: RewindRefused) => Effect.succeed(fail(refused))),
 						)
-					: object.rewindTo((target as { readonly to: string }).to).pipe(
+					: object.rewindTo((target as { readonly to: string }).to, request.restart ?? false).pipe(
 							Effect.map(({ undo }): RewindAnswer => ({
 								class: target.class,
 								id: target.id,
