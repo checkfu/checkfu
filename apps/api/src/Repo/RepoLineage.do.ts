@@ -20,6 +20,8 @@ import type {
 	RepoStore,
 	TreeEntry,
 } from "./RepoStore.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
+import { withRewind } from "../Recovery/Rewindable.ts"
 
 /** Stable `alarm_jobs.job_id` for the `RepoLineageDO` R2 outbox flush alarm. */
 export const OUTBOX_FLUSH_JOB_ID = "repo:r2-outbox-flush"
@@ -101,9 +103,10 @@ export type RepoLineageShape = {
 }
 
 /** Lean Durable Object owning content-addressed trees, commits, refs, and blob indexes per lineage. */
-export class RepoLineageDO extends Cloudflare.DurableObject<RepoLineageDO, RepoLineageShape>()(
-	"RepoLineageDO",
-) {}
+export class RepoLineageDO extends Cloudflare.DurableObject<
+	RepoLineageDO,
+	RepoLineageShape & Rewindable
+>()("RepoLineageDO") {}
 
 /** Constructs the in-process `RepoLineageDO` handler + alarm controller for live DOs and tests. */
 export const makeRepoLineageController = (options: {
@@ -292,50 +295,52 @@ export const makeRepoLineageController = (options: {
 
 /** Live Alchemy Durable Object implementation for `RepoLineageDO`. */
 export const RepoLineageDOLive = RepoLineageDO.make(
-	Effect.map(
-		Effect.gen(function* () {
-			const state = yield* Cloudflare.DurableObjectState
-			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
-			return { state, bucket }
-		}),
-		({ state, bucket }) =>
+	withRewind(
+		Effect.map(
 			Effect.gen(function* () {
-				const runtime = yield* RuntimeContext
-				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
-				const { storage } = state.raw
-				const sql = wrapDurableObjectSql(storage)
-				const r2Port: RepoR2Port = {
-					put: (key, bytes) =>
-						runWith(
-							bucket
-								.put(key, bytes)
-								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
-						),
-					get: (key) =>
-						runWith(
-							Effect.gen(function* () {
-								const obj = yield* bucket.get(key)
-								return obj === null ? null : yield* obj.bytes()
-							}).pipe(Effect.provideService(RuntimeContext, runtime)),
-						),
-					deleteMany: (keys) =>
-						keys.length === 0
-							? Promise.resolve()
-							: runWith(
-									bucket.delete([...keys]).pipe(Effect.provideService(RuntimeContext, runtime)),
-								),
-				}
-
-				const { resume, ...controller } = makeRepoLineageController({
-					sql,
-					r2: r2Port,
-					alarmPlatform: {
-						setAlarm: (at) => storage.setAlarm(at),
-						deleteAlarm: () => storage.deleteAlarm(),
-					},
-				})
-				yield* resume()
-				return controller satisfies RepoLineageShape & Cloudflare.DurableObjectShape
+				const state = yield* Cloudflare.DurableObjectState
+				const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
+				return { state, bucket }
 			}),
+			({ state, bucket }) =>
+				Effect.gen(function* () {
+					const runtime = yield* RuntimeContext
+					const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
+					const { storage } = state.raw
+					const sql = wrapDurableObjectSql(storage)
+					const r2Port: RepoR2Port = {
+						put: (key, bytes) =>
+							runWith(
+								bucket
+									.put(key, bytes)
+									.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
+							),
+						get: (key) =>
+							runWith(
+								Effect.gen(function* () {
+									const obj = yield* bucket.get(key)
+									return obj === null ? null : yield* obj.bytes()
+								}).pipe(Effect.provideService(RuntimeContext, runtime)),
+							),
+						deleteMany: (keys) =>
+							keys.length === 0
+								? Promise.resolve()
+								: runWith(
+										bucket.delete([...keys]).pipe(Effect.provideService(RuntimeContext, runtime)),
+									),
+					}
+
+					const { resume, ...controller } = makeRepoLineageController({
+						sql,
+						r2: r2Port,
+						alarmPlatform: {
+							setAlarm: (at) => storage.setAlarm(at),
+							deleteAlarm: () => storage.deleteAlarm(),
+						},
+					})
+					yield* resume()
+					return controller satisfies RepoLineageShape & Cloudflare.DurableObjectShape
+				}),
+		),
 	),
 )

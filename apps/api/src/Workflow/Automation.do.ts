@@ -22,6 +22,8 @@ import type {
 } from "./AutomationStore.ts"
 import type { PollRearm, PollTickInput } from "./AutomationPolling.ts"
 import type { ScheduleRearm, ScheduleTickInput } from "./AutomationScheduleFiring.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
+import { withRewind } from "../Recovery/Rewindable.ts"
 
 const SCHEDULE_TICK_JOB_ID = "automation:schedule-tick"
 const SCHEDULE_TICK_JOB_KIND = "automation_schedule_tick"
@@ -165,9 +167,10 @@ export type AutomationObjectShape = {
 	readonly erase: () => Effect.Effect<void>
 }
 
-export class AutomationDO extends Cloudflare.DurableObject<AutomationDO, AutomationObjectShape>()(
-	"AutomationDO",
-) {}
+export class AutomationDO extends Cloudflare.DurableObject<
+	AutomationDO,
+	AutomationObjectShape & Rewindable
+>()("AutomationDO") {}
 
 const automationObjectInit = Effect.gen(function* () {
 	const state = yield* Cloudflare.DurableObjectState
@@ -195,231 +198,239 @@ const exhaustSchedule = (current: AutomationStore) => {
 }
 
 export const AutomationDOLive = AutomationDO.make(
-	Effect.map(automationObjectInit, ({ state, driver, mcpEvents, poller, telemetry }) => {
-		const { storage } = state.raw
-		const sql = wrapDurableObjectSql(
-			instrumentDurableObjectSql("AutomationDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
-		)
-		let storeInstance: AutomationStore | undefined
-		let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
-
-		const store = () => (storeInstance ??= makeAutomationStore(sql))
-		const alarms = () =>
-			(alarmsInstance ??= makeAlarmJobs(sql, {
-				setAlarm: (at) => storage.setAlarm(at),
-				deleteAlarm: () => storage.deleteAlarm(),
-			}))
-
-		const armSchedule = (dueAt: number, scheduledAt: number) =>
-			alarms().schedule({
-				jobId: SCHEDULE_TICK_JOB_ID,
-				kind: SCHEDULE_TICK_JOB_KIND,
-				dueAt,
-				payload: { scheduledAt },
-				policy: "retry",
-			})
-
-		const fireSchedule = async (
-			job: AlarmJobRecord,
-			run: (effect: Effect.Effect<ScheduleRearm>) => Promise<ScheduleRearm>,
-		): Promise<void> => {
-			const current = store()
-			const config = current.getConfig()
-			if (driver === undefined || config === null) {
-				return
-			}
-			const scheduledAt = Option.match(decodeScheduleTickPayload(job.payloadJson), {
-				onNone: () => job.dueAt,
-				onSome: (payload) => payload.scheduledAt,
-			})
-			const scheduleJson = current.getDetails().schedule_json
-			const rearm = await run(
-				driver
-					.fire({
-						automationId: config.automationId,
-						workspaceId: config.tenantId,
-						status: config.status,
-						scheduleJson,
-						scheduledAt,
-					})
-					.pipe(
-						Effect.provideService(BackgroundWaitUntil, (promise) => state.raw.waitUntil(promise)),
-					),
+	withRewind(
+		Effect.map(automationObjectInit, ({ state, driver, mcpEvents, poller, telemetry }) => {
+			const { storage } = state.raw
+			const sql = wrapDurableObjectSql(
+				instrumentDurableObjectSql("AutomationDO", storage, telemetry, (p) =>
+					state.raw.waitUntil(p),
+				),
 			)
-			// A pause, archive or schedule change while the run started has settled the alarm itself.
-			const latest = alarms()
-				.list()
-				.find((other) => other.jobId === job.jobId)
-			if (
-				current.getConfig()?.status !== "active" ||
-				current.getDetails().schedule_json !== scheduleJson ||
-				(latest !== undefined &&
-					(latest.dueAt !== job.dueAt || latest.payloadJson !== job.payloadJson))
-			) {
-				return
-			}
-			if (rearm.type === "retry") {
-				throw new Error("The scheduled run did not start.")
-			}
-			const retrying = rearm.type === "arm" && rearm.dueAt !== rearm.scheduledAt
-			current.patchDetails({ schedule_retry_at: retrying ? rearm.dueAt : null })
-			if (rearm.type === "arm") {
-				await armSchedule(rearm.dueAt, rearm.scheduledAt)
-			}
-			if (rearm.type === "exhausted") {
-				exhaustSchedule(current)
-			}
-		}
+			let storeInstance: AutomationStore | undefined
+			let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
 
-		const recoverMcpEvent = async (
-			job: AlarmJobRecord,
-			run: (effect: Effect.Effect<void>) => Promise<void>,
-		): Promise<void> => {
-			const payload = Option.getOrUndefined(decodeMcpEventRecoveryPayload(job.payloadJson))
-			if (mcpEvents === undefined || payload === undefined) {
-				return
-			}
-			await run(
-				mcpEvents
-					.recover(payload.workspaceId, payload.subscriptionId)
-					.pipe(
-						Effect.provideService(BackgroundWaitUntil, (promise) => state.raw.waitUntil(promise)),
-					),
-			)
-		}
+			const store = () => (storeInstance ??= makeAutomationStore(sql))
+			const alarms = () =>
+				(alarmsInstance ??= makeAlarmJobs(sql, {
+					setAlarm: (at) => storage.setAlarm(at),
+					deleteAlarm: () => storage.deleteAlarm(),
+				}))
 
-		const armPoll = (dueAt: number) =>
-			alarms().schedule({
-				jobId: POLL_TICK_JOB_ID,
-				kind: POLL_TICK_JOB_KIND,
-				dueAt,
-				policy: "retry",
-			})
+			const armSchedule = (dueAt: number, scheduledAt: number) =>
+				alarms().schedule({
+					jobId: SCHEDULE_TICK_JOB_ID,
+					kind: SCHEDULE_TICK_JOB_KIND,
+					dueAt,
+					payload: { scheduledAt },
+					policy: "retry",
+				})
 
-		const firePoll = async (
-			job: AlarmJobRecord,
-			run: (effect: Effect.Effect<PollRearm>) => Promise<PollRearm>,
-		): Promise<void> => {
-			const current = store()
-			const config = current.getConfig()
-			if (poller === undefined || config === null) {
-				return
+			const fireSchedule = async (
+				job: AlarmJobRecord,
+				run: (effect: Effect.Effect<ScheduleRearm>) => Promise<ScheduleRearm>,
+			): Promise<void> => {
+				const current = store()
+				const config = current.getConfig()
+				if (driver === undefined || config === null) {
+					return
+				}
+				const scheduledAt = Option.match(decodeScheduleTickPayload(job.payloadJson), {
+					onNone: () => job.dueAt,
+					onSome: (payload) => payload.scheduledAt,
+				})
+				const scheduleJson = current.getDetails().schedule_json
+				const rearm = await run(
+					driver
+						.fire({
+							automationId: config.automationId,
+							workspaceId: config.tenantId,
+							status: config.status,
+							scheduleJson,
+							scheduledAt,
+						})
+						.pipe(
+							Effect.provideService(BackgroundWaitUntil, (promise) => state.raw.waitUntil(promise)),
+						),
+				)
+				// A pause, archive or schedule change while the run started has settled the alarm itself.
+				const latest = alarms()
+					.list()
+					.find((other) => other.jobId === job.jobId)
+				if (
+					current.getConfig()?.status !== "active" ||
+					current.getDetails().schedule_json !== scheduleJson ||
+					(latest !== undefined &&
+						(latest.dueAt !== job.dueAt || latest.payloadJson !== job.payloadJson))
+				) {
+					return
+				}
+				if (rearm.type === "retry") {
+					throw new Error("The scheduled run did not start.")
+				}
+				const retrying = rearm.type === "arm" && rearm.dueAt !== rearm.scheduledAt
+				current.patchDetails({ schedule_retry_at: retrying ? rearm.dueAt : null })
+				if (rearm.type === "arm") {
+					await armSchedule(rearm.dueAt, rearm.scheduledAt)
+				}
+				if (rearm.type === "exhausted") {
+					exhaustSchedule(current)
+				}
 			}
-			const pollingJson = current.getDetails().polling_json
-			const rearm = await run(
-				poller
-					.poll({
-						automationId: config.automationId,
-						workspaceId: config.tenantId,
-						status: config.status,
-						pollingJson,
-						scheduledAt: job.dueAt,
-					})
-					.pipe(
-						Effect.provideService(BackgroundWaitUntil, (promise) => state.raw.waitUntil(promise)),
-					),
-			)
-			// A pause, archive or polling change while the poll ran has settled the alarm itself.
-			const latest = alarms()
-				.list()
-				.find((other) => other.jobId === job.jobId)
-			if (
-				rearm.type === "stop" ||
-				current.getConfig()?.status !== "active" ||
-				current.getDetails().polling_json !== pollingJson ||
-				(latest !== undefined && latest.dueAt !== job.dueAt)
-			) {
-				return
-			}
-			await armPoll(rearm.dueAt)
-		}
 
-		const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
-			Effect.flatMap(
-				Effect.all([Clock.currentTimeMillis, Effect.context<never>()]),
-				([nowMs, context]) =>
+			const recoverMcpEvent = async (
+				job: AlarmJobRecord,
+				run: (effect: Effect.Effect<void>) => Promise<void>,
+			): Promise<void> => {
+				const payload = Option.getOrUndefined(decodeMcpEventRecoveryPayload(job.payloadJson))
+				if (mcpEvents === undefined || payload === undefined) {
+					return
+				}
+				await run(
+					mcpEvents
+						.recover(payload.workspaceId, payload.subscriptionId)
+						.pipe(
+							Effect.provideService(BackgroundWaitUntil, (promise) => state.raw.waitUntil(promise)),
+						),
+				)
+			}
+
+			const armPoll = (dueAt: number) =>
+				alarms().schedule({
+					jobId: POLL_TICK_JOB_ID,
+					kind: POLL_TICK_JOB_KIND,
+					dueAt,
+					policy: "retry",
+				})
+
+			const firePoll = async (
+				job: AlarmJobRecord,
+				run: (effect: Effect.Effect<PollRearm>) => Promise<PollRearm>,
+			): Promise<void> => {
+				const current = store()
+				const config = current.getConfig()
+				if (poller === undefined || config === null) {
+					return
+				}
+				const pollingJson = current.getDetails().polling_json
+				const rearm = await run(
+					poller
+						.poll({
+							automationId: config.automationId,
+							workspaceId: config.tenantId,
+							status: config.status,
+							pollingJson,
+							scheduledAt: job.dueAt,
+						})
+						.pipe(
+							Effect.provideService(BackgroundWaitUntil, (promise) => state.raw.waitUntil(promise)),
+						),
+				)
+				// A pause, archive or polling change while the poll ran has settled the alarm itself.
+				const latest = alarms()
+					.list()
+					.find((other) => other.jobId === job.jobId)
+				if (
+					rearm.type === "stop" ||
+					current.getConfig()?.status !== "active" ||
+					current.getDetails().polling_json !== pollingJson ||
+					(latest !== undefined && latest.dueAt !== job.dueAt)
+				) {
+					return
+				}
+				await armPoll(rearm.dueAt)
+			}
+
+			const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
+				Effect.flatMap(
+					Effect.all([Clock.currentTimeMillis, Effect.context<never>()]),
+					([nowMs, context]) =>
+						Effect.promise(async () => {
+							store()
+							await alarms().runDue(nowMs, {
+								[SCHEDULE_TICK_JOB_KIND]: (job) =>
+									fireSchedule(job, Effect.runPromiseWith(context)),
+								[MCP_EVENT_RECOVERY_JOB_KIND]: (job) =>
+									recoverMcpEvent(job, Effect.runPromiseWith(context)),
+								[POLL_TICK_JOB_KIND]: (job) => firePoll(job, Effect.runPromiseWith(context)),
+							})
+						}),
+				)
+
+			return Effect.succeed<AutomationObjectShape & Cloudflare.DurableObjectShape>({
+				alarm,
+				upsertConfig: (input) => Effect.sync(() => store().upsertConfig(input)),
+				getConfig: () => Effect.sync(() => store().getConfig()),
+				armNextSchedule: (nextDueAtMs) =>
 					Effect.promise(async () => {
 						store()
-						await alarms().runDue(nowMs, {
-							[SCHEDULE_TICK_JOB_KIND]: (job) => fireSchedule(job, Effect.runPromiseWith(context)),
-							[MCP_EVENT_RECOVERY_JOB_KIND]: (job) =>
-								recoverMcpEvent(job, Effect.runPromiseWith(context)),
-							[POLL_TICK_JOB_KIND]: (job) => firePoll(job, Effect.runPromiseWith(context)),
+						await armSchedule(nextDueAtMs, nextDueAtMs)
+					}),
+				armMcpEventRecovery: (input) =>
+					Effect.promise(async () => {
+						store()
+						await alarms().schedule({
+							jobId: mcpEventRecoveryJobId(input.subscriptionId),
+							kind: MCP_EVENT_RECOVERY_JOB_KIND,
+							dueAt: input.dueAtMs,
+							payload: { workspaceId: input.workspaceId, subscriptionId: input.subscriptionId },
+							policy: "retry",
 						})
 					}),
-			)
-
-		return Effect.succeed<AutomationObjectShape & Cloudflare.DurableObjectShape>({
-			alarm,
-			upsertConfig: (input) => Effect.sync(() => store().upsertConfig(input)),
-			getConfig: () => Effect.sync(() => store().getConfig()),
-			armNextSchedule: (nextDueAtMs) =>
-				Effect.promise(async () => {
-					store()
-					await armSchedule(nextDueAtMs, nextDueAtMs)
-				}),
-			armMcpEventRecovery: (input) =>
-				Effect.promise(async () => {
-					store()
-					await alarms().schedule({
-						jobId: mcpEventRecoveryJobId(input.subscriptionId),
-						kind: MCP_EVENT_RECOVERY_JOB_KIND,
-						dueAt: input.dueAtMs,
-						payload: { workspaceId: input.workspaceId, subscriptionId: input.subscriptionId },
-						policy: "retry",
-					})
-				}),
-			armPolling: (dueAtMs) =>
-				Effect.promise(async () => {
-					store()
-					if (
-						!alarms()
-							.list()
-							.some((job) => job.jobId === POLL_TICK_JOB_ID)
-					) {
-						await armPoll(dueAtMs)
-					}
-				}),
-			claimScheduledSlot: (input) => Effect.sync(() => store().claimScheduledSlot(input)),
-			getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),
-			setPollingCursor: (cursorKey, cursorValue) =>
-				Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),
-			admitRun: (input) => Effect.sync(() => store().admitRun(input)),
-			releaseRun: (runId, status) => Effect.sync(() => store().releaseRun(runId, status)),
-			resolveOrBindReusableSession: (reuseKey, candidateSessionId) =>
-				Effect.sync(() => store().resolveOrBindReusableSession(reuseKey, () => candidateSessionId)),
-			getDetails: () => Effect.sync(() => store().getDetails()),
-			patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
-			recordVersion: (input) => Effect.sync(() => store().recordVersion(input)),
-			getVersion: (version) => Effect.sync(() => store().getVersion(version)),
-			listVersions: (limit) => Effect.sync(() => store().listVersions(limit)),
-			getDraft: () => Effect.sync(() => store().getDraft()),
-			saveDraft: (baseVersion, definitionJson) =>
-				Effect.sync(() => store().saveDraft(baseVersion, definitionJson)),
-			discardDraft: () => Effect.sync(() => store().discardDraft()),
-			getStateValues: () => Effect.sync(() => store().getStateValues()),
-			setStateValue: (key, valueJson) => Effect.sync(() => store().setStateValue(key, valueJson)),
-			resetStateValues: () => Effect.sync(() => store().resetStateValues()),
-			getSamplePin: () => Effect.sync(() => store().getSamplePin()),
-			setSamplePin: (sampleJson) => Effect.sync(() => store().setSamplePin(sampleJson)),
-			getDecisionFeedback: (decisionKey) =>
-				Effect.sync(() => store().getDecisionFeedback(decisionKey)),
-			setDecisionFeedback: (decisionKey, labelsJson) =>
-				Effect.sync(() => store().setDecisionFeedback(decisionKey, labelsJson)),
-			eraseDecisionFeedback: () => Effect.sync(() => store().eraseDecisionFeedback()),
-			getSessionCursor: (cursorKey) => Effect.sync(() => store().getSessionCursor(cursorKey)),
-			setSessionCursor: (cursorKey, cursorJson) =>
-				Effect.sync(() => store().setSessionCursor(cursorKey, cursorJson)),
-			recordMcpEventFiring: (input) => Effect.sync(() => store().recordMcpEventFiring(input)),
-			redactMcpEventFiring: (firingId) => Effect.sync(() => store().redactMcpEventFiring(firingId)),
-			eraseMcpEventFiring: (firingId) => Effect.sync(() => store().eraseMcpEventFiring(firingId)),
-			listMcpEventFirings: (subscriptionId, limit) =>
-				Effect.sync(() => store().listMcpEventFirings(subscriptionId, limit)),
-			erase: () =>
-				Effect.promise(async () => {
-					store().eraseAll()
-					await storage.deleteAlarm()
-				}),
-		})
-	}),
+				armPolling: (dueAtMs) =>
+					Effect.promise(async () => {
+						store()
+						if (
+							!alarms()
+								.list()
+								.some((job) => job.jobId === POLL_TICK_JOB_ID)
+						) {
+							await armPoll(dueAtMs)
+						}
+					}),
+				claimScheduledSlot: (input) => Effect.sync(() => store().claimScheduledSlot(input)),
+				getPollingCursor: (cursorKey) => Effect.sync(() => store().getPollingCursor(cursorKey)),
+				setPollingCursor: (cursorKey, cursorValue) =>
+					Effect.sync(() => store().setPollingCursor(cursorKey, cursorValue)),
+				admitRun: (input) => Effect.sync(() => store().admitRun(input)),
+				releaseRun: (runId, status) => Effect.sync(() => store().releaseRun(runId, status)),
+				resolveOrBindReusableSession: (reuseKey, candidateSessionId) =>
+					Effect.sync(() =>
+						store().resolveOrBindReusableSession(reuseKey, () => candidateSessionId),
+					),
+				getDetails: () => Effect.sync(() => store().getDetails()),
+				patchDetails: (patch) => Effect.sync(() => store().patchDetails(patch)),
+				recordVersion: (input) => Effect.sync(() => store().recordVersion(input)),
+				getVersion: (version) => Effect.sync(() => store().getVersion(version)),
+				listVersions: (limit) => Effect.sync(() => store().listVersions(limit)),
+				getDraft: () => Effect.sync(() => store().getDraft()),
+				saveDraft: (baseVersion, definitionJson) =>
+					Effect.sync(() => store().saveDraft(baseVersion, definitionJson)),
+				discardDraft: () => Effect.sync(() => store().discardDraft()),
+				getStateValues: () => Effect.sync(() => store().getStateValues()),
+				setStateValue: (key, valueJson) => Effect.sync(() => store().setStateValue(key, valueJson)),
+				resetStateValues: () => Effect.sync(() => store().resetStateValues()),
+				getSamplePin: () => Effect.sync(() => store().getSamplePin()),
+				setSamplePin: (sampleJson) => Effect.sync(() => store().setSamplePin(sampleJson)),
+				getDecisionFeedback: (decisionKey) =>
+					Effect.sync(() => store().getDecisionFeedback(decisionKey)),
+				setDecisionFeedback: (decisionKey, labelsJson) =>
+					Effect.sync(() => store().setDecisionFeedback(decisionKey, labelsJson)),
+				eraseDecisionFeedback: () => Effect.sync(() => store().eraseDecisionFeedback()),
+				getSessionCursor: (cursorKey) => Effect.sync(() => store().getSessionCursor(cursorKey)),
+				setSessionCursor: (cursorKey, cursorJson) =>
+					Effect.sync(() => store().setSessionCursor(cursorKey, cursorJson)),
+				recordMcpEventFiring: (input) => Effect.sync(() => store().recordMcpEventFiring(input)),
+				redactMcpEventFiring: (firingId) =>
+					Effect.sync(() => store().redactMcpEventFiring(firingId)),
+				eraseMcpEventFiring: (firingId) => Effect.sync(() => store().eraseMcpEventFiring(firingId)),
+				listMcpEventFirings: (subscriptionId, limit) =>
+					Effect.sync(() => store().listMcpEventFirings(subscriptionId, limit)),
+				erase: () =>
+					Effect.promise(async () => {
+						store().eraseAll()
+						await storage.deleteAlarm()
+					}),
+			})
+		}),
+	),
 )

@@ -123,6 +123,8 @@ import {
 	throwIfCallStopped,
 	withCallSignal,
 } from "./CallSignal.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
+import { withRewind } from "../Recovery/Rewindable.ts"
 
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
@@ -366,7 +368,7 @@ export interface SessionWorkspaceShape {
 
 export class SessionWorkspace extends Cloudflare.DurableObject<
 	SessionWorkspace,
-	SessionWorkspaceShape
+	SessionWorkspaceShape & Rewindable
 >()("SessionWorkspace") {}
 
 const bodyCall = <A>(run: () => Promise<A>) =>
@@ -376,25 +378,43 @@ const bodyCall = <A>(run: () => Promise<A>) =>
 	})
 
 export const SessionWorkspaceLive = SessionWorkspace.make(
-	Effect.map(
-		Effect.gen(function* () {
-			const state = yield* Cloudflare.DurableObjectState
-			const cloud = yield* Sandboxes
-			const selfHosted = yield* Effect.serviceOption(SelfHostedSandboxes)
-			const idleAfter = yield* Effect.orDie(machineIdle)
-			const agentSaves = yield* Effect.orDie(workspaceAgentSaves)
-			const baseUrl = yield* githubBaseUrl
-			const apiBaseUrl = yield* githubApiBaseUrl
-			const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
-			const repoLineages = yield* RepoLineageDO.from(Cloudflare.Worker.ref(RepoWorker))
-			const artifactBucket = yield* Cloudflare.R2.ReadWriteBucket(
-				yield* Effect.orDie(ArtifactBucket),
-			)
-			const connections = yield* Connection
-			const cipher = yield* CustodyCipher
-			const where = yield* Effect.orDie(placement)
-			const services = yield* Effect.context<never>()
-			return {
+	withRewind(
+		Effect.map(
+			Effect.gen(function* () {
+				const state = yield* Cloudflare.DurableObjectState
+				const cloud = yield* Sandboxes
+				const selfHosted = yield* Effect.serviceOption(SelfHostedSandboxes)
+				const idleAfter = yield* Effect.orDie(machineIdle)
+				const agentSaves = yield* Effect.orDie(workspaceAgentSaves)
+				const baseUrl = yield* githubBaseUrl
+				const apiBaseUrl = yield* githubApiBaseUrl
+				const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
+				const repoLineages = yield* RepoLineageDO.from(Cloudflare.Worker.ref(RepoWorker))
+				const artifactBucket = yield* Cloudflare.R2.ReadWriteBucket(
+					yield* Effect.orDie(ArtifactBucket),
+				)
+				const connections = yield* Connection
+				const cipher = yield* CustodyCipher
+				const where = yield* Effect.orDie(placement)
+				const services = yield* Effect.context<never>()
+				return {
+					state,
+					cloud,
+					selfHosted,
+					idleAfter,
+					agentSaves,
+					baseUrl,
+					apiBaseUrl,
+					api,
+					repoLineages,
+					artifactBucket,
+					connections,
+					cipher,
+					where,
+					services,
+				}
+			}),
+			({
 				state,
 				cloud,
 				selfHosted,
@@ -409,768 +429,757 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				cipher,
 				where,
 				services,
-			}
-		}),
-		({
-			state,
-			cloud,
-			selfHosted,
-			idleAfter,
-			agentSaves,
-			baseUrl,
-			apiBaseUrl,
-			api,
-			repoLineages,
-			artifactBucket,
-			connections,
-			cipher,
-			where,
-			services,
-		}) =>
-			Effect.gen(function* () {
-				const { storage } = state.raw
-				const tokens = yield* repositoryTokenGate(
-					(id) => storage.kv.get(tokenKey(id)) !== undefined,
-				)
-				const context = yield* Effect.context<never>()
-				const fork = Effect.runForkWith(context)
-				const runPromise = Effect.runPromiseWith(context)
-				const sessionId = state.raw.id.name
-				if (sessionId === undefined) {
-					return yield* Effect.die(
-						new Error("SessionWorkspace must be addressed by its session id."),
+			}) =>
+				Effect.gen(function* () {
+					const { storage } = state.raw
+					const tokens = yield* repositoryTokenGate(
+						(id) => storage.kv.get(tokenKey(id)) !== undefined,
 					)
-				}
-				const call = Effect.runPromiseWith(services)
-				const memory = makeSessionMemory(
-					{
-						mounts: () => call(api.memoryMounts(sessionId)),
-						list: (name, after) => call(api.memoryList(sessionId, name, after)),
-						stat: (name, path) => call(api.memoryStat(sessionId, name, path)),
-						read: (name, path) => call(api.memoryRead(sessionId, name, path)),
-						readRange: (name, path, range) =>
-							call(api.memoryReadRange(sessionId, name, path, range)),
-						write: (name, path, content, exclusive) =>
-							call(api.memoryWrite(sessionId, name, path, content, exclusive)),
-						replace: (name, path, content, expected) =>
-							call(api.memoryReplace(sessionId, name, path, content, expected)),
-						remove: (name, path, expected) =>
-							call(api.memoryRemove(sessionId, name, path, expected)),
-					},
-					{
-						get: () => storage.kv.get<PendingReceipts>(MEMORY_RECEIPTS),
-						put: (pending) => storage.kv.put(MEMORY_RECEIPTS, pending),
-					},
-				)
-				const artifacts: SessionArtifacts = {
-					mounts: () => call(api.artifactMounts(sessionId), { signal: callSignal() }),
-					files: (mountPath, path) =>
-						call(api.artifactFiles(sessionId, mountPath, path), { signal: callSignal() }),
-					read: (mountPath, path, offset, length) =>
-						call(api.artifactRead(sessionId, mountPath, path, offset, length), {
-							signal: callSignal(),
-						}),
-				}
-				const preparedEnvironment = () => storage.kv.get<WorkspaceEnvironment>(ENVIRONMENT_CONFIG)
-				const environmentConfig = () => preparedEnvironment()?.config ?? null
-				const machines = Effect.suspend(() => {
-					const pinned = preparedEnvironment()
-					if (pinned?.config?.type !== "self_hosted") {
-						return Effect.succeed(cloud)
-					}
-					if (pinned.environment_id === undefined || Option.isNone(selfHosted)) {
-						return Effect.fail(
-							new SandboxError({ message: "This host cannot run the self-hosted environment." }),
+					const context = yield* Effect.context<never>()
+					const fork = Effect.runForkWith(context)
+					const runPromise = Effect.runPromiseWith(context)
+					const sessionId = state.raw.id.name
+					if (sessionId === undefined) {
+						return yield* Effect.die(
+							new Error("SessionWorkspace must be addressed by its session id."),
 						)
 					}
-					return selfHosted.value(pinned.environment_id, {
-						store: (bytes) => bodyCall(() => call(api.storeWorkBody(bytes, pinned.environment_id))),
-						take: (fileId) => bodyCall(() => call(api.takeWorkBody(fileId))),
-						drop: (fileId) => bodyCall(() => call(api.dropWorkBody(fileId))),
-					})
-				})
-				const sandboxes: Sandboxes["Service"] = {
-					open: (key) => Effect.flatMap(machines, (chosen) => chosen.open(key)),
-					remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
-				}
-				const allowedHosts = (): ReadonlyArray<string> | null =>
-					pinnedAllowedHosts(preparedEnvironment())
-				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
-					storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
-				const refreshMachineCredentials = async (
-					signal: AbortSignal,
-				): Promise<ReadonlyArray<MachineCredentialBinding> | null> => {
-					const bound = await call(api.machineCredentials(sessionId), { signal }).catch(
-						(error: unknown) => {
-							void runPromise(Effect.logWarning("Machine credentials not read", sessionId, error))
-							return undefined
+					const call = Effect.runPromiseWith(services)
+					const memory = makeSessionMemory(
+						{
+							mounts: () => call(api.memoryMounts(sessionId)),
+							list: (name, after) => call(api.memoryList(sessionId, name, after)),
+							stat: (name, path) => call(api.memoryStat(sessionId, name, path)),
+							read: (name, path) => call(api.memoryRead(sessionId, name, path)),
+							readRange: (name, path, range) =>
+								call(api.memoryReadRange(sessionId, name, path, range)),
+							write: (name, path, content, exclusive) =>
+								call(api.memoryWrite(sessionId, name, path, content, exclusive)),
+							replace: (name, path, content, expected) =>
+								call(api.memoryReplace(sessionId, name, path, content, expected)),
+							remove: (name, path, expected) =>
+								call(api.memoryRemove(sessionId, name, path, expected)),
+						},
+						{
+							get: () => storage.kv.get<PendingReceipts>(MEMORY_RECEIPTS),
+							put: (pending) => storage.kv.put(MEMORY_RECEIPTS, pending),
 						},
 					)
-					if (bound === undefined || signal.aborted) {
-						return null
+					const artifacts: SessionArtifacts = {
+						mounts: () => call(api.artifactMounts(sessionId), { signal: callSignal() }),
+						files: (mountPath, path) =>
+							call(api.artifactFiles(sessionId, mountPath, path), { signal: callSignal() }),
+						read: (mountPath, path, offset, length) =>
+							call(api.artifactRead(sessionId, mountPath, path, offset, length), {
+								signal: callSignal(),
+							}),
 					}
-					storage.kv.put(MACHINE_CREDENTIALS, bound)
-					return bound
-				}
-				const vaultConnection = placedStub(connections, where)
-				let cachedLocalWrites: boolean | undefined
-				const hasVfsTable = (): boolean =>
-					storage.sql
-						.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vfs_nodes' LIMIT 1")
-						.toArray().length > 0
-				const hasLocalWrites = (): boolean => {
-					if (cachedLocalWrites !== undefined) {
-						return cachedLocalWrites
-					}
-					const persisted = storage.kv.get<boolean>(LOCAL_WRITES)
-					if (persisted !== undefined) {
-						cachedLocalWrites = persisted
-						return persisted
-					}
-					const legacy = hasVfsTable()
-					cachedLocalWrites = legacy
-					return legacy
-				}
-				const open = async () => {
-					const persistedLocalWrites = storage.kv.get<boolean>(LOCAL_WRITES)
-					if (persistedLocalWrites === undefined) {
-						const legacy = hasVfsTable()
-						storage.kv.put(LOCAL_WRITES, legacy)
-						cachedLocalWrites = legacy
-					} else {
-						cachedLocalWrites = persistedLocalWrites
-					}
-					const [{ Workspace, PASSTHROUGH_WALK_LIMIT }, { createPiTools }, { makeMemoryMount }] =
-						await Promise.all([
-							import("@cloudflare/computer"),
-							import("@cloudflare/computer/tools/pi-ai"),
-							import("./MemoryMount.ts"),
-						])
-					const mounts = (walkLimit: number) => ({
-						[MEMORY_ROOT]: makeMemoryMount(memory, walkLimit),
-						[SKILL_MOUNT_ROOT]: makeArtifactMount(SKILL_MOUNT_ROOT, artifacts, walkLimit),
-						[ARTIFACT_MOUNT_ROOT]: makeArtifactMount(ARTIFACT_MOUNT_ROOT, artifacts, walkLimit),
-						[FILE_MOUNT_ROOT]: makeFilesMount(FILE_MOUNT_ROOT, artifacts, walkLimit),
-					})
-					const local = new Workspace({ storage, mounts: mounts(PASSTHROUGH_WALK_LIMIT) })
-					const { fs } = local
-					let overMachine: Files | undefined
-					const makeSharedFiles = (): Files => {
-						const over = new Workspace({
-							storage,
-							mounts: {
-								...mounts(PASSTHROUGH_WALK_LIMIT),
-								[WORKING_DIRECTORY]: makeSandboxMount(WORKING_DIRECTORY, machine.inMachine),
-								[SESSION_OUTPUTS_PATH]: makeSandboxMount(SESSION_OUTPUTS_PATH, machine.inMachine),
-							},
+					const preparedEnvironment = () => storage.kv.get<WorkspaceEnvironment>(ENVIRONMENT_CONFIG)
+					const environmentConfig = () => preparedEnvironment()?.config ?? null
+					const machines = Effect.suspend(() => {
+						const pinned = preparedEnvironment()
+						if (pinned?.config?.type !== "self_hosted") {
+							return Effect.succeed(cloud)
+						}
+						if (pinned.environment_id === undefined || Option.isNone(selfHosted)) {
+							return Effect.fail(
+								new SandboxError({ message: "This host cannot run the self-hosted environment." }),
+							)
+						}
+						return selfHosted.value(pinned.environment_id, {
+							store: (bytes) =>
+								bodyCall(() => call(api.storeWorkBody(bytes, pinned.environment_id))),
+							take: (fileId) => bodyCall(() => call(api.takeWorkBody(fileId))),
+							drop: (fileId) => bodyCall(() => call(api.dropWorkBody(fileId))),
 						})
-						return {
-							capture: (root, signal) =>
-								makeSandboxOutputFiles(root, (operation) => machine.inMachine(operation, signal)),
-							fs: over.fs,
-							tools: createPiTools({ ...WORKSPACE_TOOL_OPTIONS, workspace: { fs: over.fs } }),
-							outputs: makeSessionOutputs(
-								makeSandboxOutputFiles(SESSION_OUTPUTS_PATH, (call) =>
-									machine.inMachine(call, undefined, { internal: true }),
+					})
+					const sandboxes: Sandboxes["Service"] = {
+						open: (key) => Effect.flatMap(machines, (chosen) => chosen.open(key)),
+						remove: (key) => Effect.flatMap(machines, (chosen) => chosen.remove(key)),
+					}
+					const allowedHosts = (): ReadonlyArray<string> | null =>
+						pinnedAllowedHosts(preparedEnvironment())
+					const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
+						storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
+					const refreshMachineCredentials = async (
+						signal: AbortSignal,
+					): Promise<ReadonlyArray<MachineCredentialBinding> | null> => {
+						const bound = await call(api.machineCredentials(sessionId), { signal }).catch(
+							(error: unknown) => {
+								void runPromise(Effect.logWarning("Machine credentials not read", sessionId, error))
+								return undefined
+							},
+						)
+						if (bound === undefined || signal.aborted) {
+							return null
+						}
+						storage.kv.put(MACHINE_CREDENTIALS, bound)
+						return bound
+					}
+					const vaultConnection = placedStub(connections, where)
+					let cachedLocalWrites: boolean | undefined
+					const hasVfsTable = (): boolean =>
+						storage.sql
+							.exec(
+								"SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vfs_nodes' LIMIT 1",
+							)
+							.toArray().length > 0
+					const hasLocalWrites = (): boolean => {
+						if (cachedLocalWrites !== undefined) {
+							return cachedLocalWrites
+						}
+						const persisted = storage.kv.get<boolean>(LOCAL_WRITES)
+						if (persisted !== undefined) {
+							cachedLocalWrites = persisted
+							return persisted
+						}
+						const legacy = hasVfsTable()
+						cachedLocalWrites = legacy
+						return legacy
+					}
+					const open = async () => {
+						const persistedLocalWrites = storage.kv.get<boolean>(LOCAL_WRITES)
+						if (persistedLocalWrites === undefined) {
+							const legacy = hasVfsTable()
+							storage.kv.put(LOCAL_WRITES, legacy)
+							cachedLocalWrites = legacy
+						} else {
+							cachedLocalWrites = persistedLocalWrites
+						}
+						const [{ Workspace, PASSTHROUGH_WALK_LIMIT }, { createPiTools }, { makeMemoryMount }] =
+							await Promise.all([
+								import("@cloudflare/computer"),
+								import("@cloudflare/computer/tools/pi-ai"),
+								import("./MemoryMount.ts"),
+							])
+						const mounts = (walkLimit: number) => ({
+							[MEMORY_ROOT]: makeMemoryMount(memory, walkLimit),
+							[SKILL_MOUNT_ROOT]: makeArtifactMount(SKILL_MOUNT_ROOT, artifacts, walkLimit),
+							[ARTIFACT_MOUNT_ROOT]: makeArtifactMount(ARTIFACT_MOUNT_ROOT, artifacts, walkLimit),
+							[FILE_MOUNT_ROOT]: makeFilesMount(FILE_MOUNT_ROOT, artifacts, walkLimit),
+						})
+						const local = new Workspace({ storage, mounts: mounts(PASSTHROUGH_WALK_LIMIT) })
+						const { fs } = local
+						let overMachine: Files | undefined
+						const makeSharedFiles = (): Files => {
+							const over = new Workspace({
+								storage,
+								mounts: {
+									...mounts(PASSTHROUGH_WALK_LIMIT),
+									[WORKING_DIRECTORY]: makeSandboxMount(WORKING_DIRECTORY, machine.inMachine),
+									[SESSION_OUTPUTS_PATH]: makeSandboxMount(SESSION_OUTPUTS_PATH, machine.inMachine),
+								},
+							})
+							return {
+								capture: (root, signal) =>
+									makeSandboxOutputFiles(root, (operation) => machine.inMachine(operation, signal)),
+								fs: over.fs,
+								tools: createPiTools({ ...WORKSPACE_TOOL_OPTIONS, workspace: { fs: over.fs } }),
+								outputs: makeSessionOutputs(
+									makeSandboxOutputFiles(SESSION_OUTPUTS_PATH, (call) =>
+										machine.inMachine(call, undefined, { internal: true }),
+									),
 								),
-							),
+							}
+						}
+						return {
+							fs,
+							local: {
+								fs,
+								tools: createPiTools({ ...WORKSPACE_TOOL_OPTIONS, workspace: { fs } }),
+								outputs: makeSessionOutputs(makeStoredOutputFiles(local)),
+								capture: (root: string) => makeStoredOutputFiles(local, root),
+							},
+							shared: (): Files => (overMachine ??= makeSharedFiles()),
 						}
 					}
-					return {
-						fs,
-						local: {
-							fs,
-							tools: createPiTools({ ...WORKSPACE_TOOL_OPTIONS, workspace: { fs } }),
-							outputs: makeSessionOutputs(makeStoredOutputFiles(local)),
-							capture: (root: string) => makeStoredOutputFiles(local, root),
-						},
-						shared: (): Files => (overMachine ??= makeSharedFiles()),
+					let opened: ReturnType<typeof open> | undefined
+					const workspace = (): ReturnType<typeof open> => {
+						opened ??= open().catch((error: unknown) => {
+							opened = undefined
+							throw error
+						})
+						return opened
 					}
-				}
-				let opened: ReturnType<typeof open> | undefined
-				const workspace = (): ReturnType<typeof open> => {
-					opened ??= open().catch((error: unknown) => {
-						opened = undefined
-						throw error
-					})
-					return opened
-				}
-				let savedDisk: WorkspaceCheckpointStore | undefined
-				const disk = (): WorkspaceCheckpointStore =>
-					(savedDisk ??= makeRepoWorkspaceDisk(wrapDurableObjectSql(storage), {
-						lineageId: sessionId,
-					}))
-				const stored = new Set<Promise<unknown>>()
-				const onStored = async <A>(work: () => Promise<A>): Promise<A> => {
-					const done = work()
-					stored.add(done)
-					try {
-						return await done
-					} finally {
-						stored.delete(done)
-					}
-				}
-				const mounted = (): ReadonlyArray<RepositoryMount> =>
-					storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
-				let tokensRewrapped = false
-				const ensureTokensRewrapped = (): void => {
-					if (tokensRewrapped || !canSealCustody(cipher)) {
-						return
-					}
-					storage.transactionSync(() => {
-						rewrapPlaintextRepositoryTokens(storage.kv, sessionId, cipher)
-					})
-					tokensRewrapped = true
-				}
-				const hasRepoToken = (id: string): boolean => {
-					ensureTokensRewrapped()
-					return storage.kv.get(tokenKey(id)) !== undefined
-				}
-				const layers = layerStoreOf({
-					read: (key) =>
-						runObject(
-							Effect.flatMap(artifactBucket.get(key), (object) =>
-								object === null ? Effect.succeed(null) : object.bytes(),
-							),
-						),
-					write: (key, bytes) => runObject(Effect.asVoid(artifactBucket.put(key, bytes))),
-					remove: (key) => runObject(artifactBucket.delete(key)),
-				})
-				const buildLayerFor =
-					(
-						environmentId: string,
-						env: Readonly<Record<string, string>>,
-						signal: AbortSignal | undefined,
-					) =>
-					async (plan: MachineSetupPlan) => {
-						const key = layerBuildKey(sessionId)
-						const builder = await runObject(cloud.open(key))
+					let savedDisk: WorkspaceCheckpointStore | undefined
+					const disk = (): WorkspaceCheckpointStore =>
+						(savedDisk ??= makeRepoWorkspaceDisk(wrapDurableObjectSql(storage), {
+							lineageId: sessionId,
+						}))
+					const stored = new Set<Promise<unknown>>()
+					const onStored = async <A>(work: () => Promise<A>): Promise<A> => {
+						const done = work()
+						stored.add(done)
 						try {
-							const built = await buildLayer(builder, plan, {
-								environmentId,
-								store: layers,
-								now: Date.now,
-								env,
-								...(signal === undefined ? {} : { signal }),
-							})
-							if (built?.ok === true) {
+							return await done
+						} finally {
+							stored.delete(done)
+						}
+					}
+					const mounted = (): ReadonlyArray<RepositoryMount> =>
+						storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
+					let tokensRewrapped = false
+					const ensureTokensRewrapped = (): void => {
+						if (tokensRewrapped || !canSealCustody(cipher)) {
+							return
+						}
+						storage.transactionSync(() => {
+							rewrapPlaintextRepositoryTokens(storage.kv, sessionId, cipher)
+						})
+						tokensRewrapped = true
+					}
+					const hasRepoToken = (id: string): boolean => {
+						ensureTokensRewrapped()
+						return storage.kv.get(tokenKey(id)) !== undefined
+					}
+					const layers = layerStoreOf({
+						read: (key) =>
+							runObject(
+								Effect.flatMap(artifactBucket.get(key), (object) =>
+									object === null ? Effect.succeed(null) : object.bytes(),
+								),
+							),
+						write: (key, bytes) => runObject(Effect.asVoid(artifactBucket.put(key, bytes))),
+						remove: (key) => runObject(artifactBucket.delete(key)),
+					})
+					const buildLayerFor =
+						(
+							environmentId: string,
+							env: Readonly<Record<string, string>>,
+							signal: AbortSignal | undefined,
+						) =>
+						async (plan: MachineSetupPlan) => {
+							const key = layerBuildKey(sessionId)
+							const builder = await runObject(cloud.open(key))
+							try {
+								const built = await buildLayer(builder, plan, {
+									environmentId,
+									store: layers,
+									now: Date.now,
+									env,
+									...(signal === undefined ? {} : { signal }),
+								})
+								if (built?.ok === true) {
+									fork(
+										Effect.logInfo("Environment layer built").pipe(
+											Effect.annotateLogs({
+												session_id: sessionId,
+												environment_id: environmentId,
+												...built.manifest,
+											}),
+										),
+									)
+								}
+								return built
+							} finally {
+								await runObject(cloud.remove(key)).catch((error: unknown) => {
+									void runPromise(
+										Effect.logWarning("Layer build machine not removed", sessionId, error),
+									)
+								})
+							}
+						}
+					const provisionMachine = async (
+						sandbox: Sandbox,
+						plan: MachineSetupPlan,
+						{
+							env,
+							signal,
+						}: { readonly env: Readonly<Record<string, string>>; readonly signal?: AbortSignal },
+					): Promise<SetupOutcome | undefined> => {
+						const pinned = preparedEnvironment()
+						if (pinned?.config?.type !== "cloud") {
+							return runPromise(
+								runSetup(sandbox, plan, {
+									now: Date.now,
+									env,
+									...(signal === undefined ? {} : { signal }),
+								}),
+							)
+						}
+						try {
+							const outcome = await provisionFromLayer(
+								sandbox,
+								plan,
+								{
+									environmentId: pinned.environment_id,
+									store: layers,
+									build: buildLayerFor(pinned.environment_id, env, signal),
+									now: Date.now,
+								},
+								signal,
+							)
+							if (outcome?.ok === true) {
 								fork(
-									Effect.logInfo("Environment layer built").pipe(
-										Effect.annotateLogs({
-											session_id: sessionId,
-											environment_id: environmentId,
-											...built.manifest,
-										}),
+									Effect.logInfo("Machine set up from environment layer").pipe(
+										Effect.annotateLogs({ session_id: sessionId, seconds: outcome.seconds }),
 									),
 								)
 							}
-							return built
-						} finally {
-							await runObject(cloud.remove(key)).catch((error: unknown) => {
-								void runPromise(
-									Effect.logWarning("Layer build machine not removed", sessionId, error),
-								)
-							})
+							return outcome
+						} catch (error) {
+							if (signal?.aborted === true) {
+								return undefined
+							}
+							return { ok: false, step: "start", tail: messageOf(error) }
 						}
 					}
-				const provisionMachine = async (
-					sandbox: Sandbox,
-					plan: MachineSetupPlan,
-					{
-						env,
-						signal,
-					}: { readonly env: Readonly<Record<string, string>>; readonly signal?: AbortSignal },
-				): Promise<SetupOutcome | undefined> => {
-					const pinned = preparedEnvironment()
-					if (pinned?.config?.type !== "cloud") {
-						return runPromise(
-							runSetup(sandbox, plan, {
-								now: Date.now,
-								env,
-								...(signal === undefined ? {} : { signal }),
-							}),
-						)
-					}
-					try {
-						const outcome = await provisionFromLayer(
-							sandbox,
-							plan,
-							{
-								environmentId: pinned.environment_id,
-								store: layers,
-								build: buildLayerFor(pinned.environment_id, env, signal),
-								now: Date.now,
-							},
-							signal,
-						)
-						if (outcome?.ok === true) {
-							fork(
-								Effect.logInfo("Machine set up from environment layer").pipe(
-									Effect.annotateLogs({ session_id: sessionId, seconds: outcome.seconds }),
-								),
-							)
-						}
-						return outcome
-					} catch (error) {
-						if (signal?.aborted === true) {
-							return undefined
-						}
-						return { ok: false, step: "start", tail: messageOf(error) }
-					}
-				}
-				const sandboxEnvironment = (): Readonly<Record<string, string>> =>
-					repositoryEnvironment(mounted(), hasRepoToken, machineEnvironment(machineCredentials()))
-				const machine = makeWorkspaceMachine({
-					sandboxes,
-					key: sessionId,
-					// A self-hosted machine has no route to the storage proxy; it keeps saving archives.
-					workspaceAgent: () => {
-						const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
-						return scope === null || environmentConfig()?.type === "self_hosted"
-							? undefined
-							: {
-									client: (sandbox) => makeWorkspaceAgentClient(sandboxAgentTransport(sandbox)),
-									refName: scope.refName,
-									depCache: {},
-								}
-					},
-					store: {
-						get: (key) => storage.kv.get(key),
-						put: (key, value) => storage.kv.put(key, value),
-						delete: (key) => {
-							storage.kv.delete(key)
-						},
-					},
-					disk: {
-						read: () => disk().read(),
-						replace: (archive) => disk().replace(archive),
-					},
-					directory: WORKING_DIRECTORY,
-					extraDirectories: [SESSION_OUTPUTS_PATH],
-					stored: {
-						readdir: async (path) => (await workspace()).fs.readdir(path),
-						lstat: async (path) => (await workspace()).fs.lstat(path),
-						readlink: async (path) => (await workspace()).fs.readlink(path),
-						readFile: async (path) => (await workspace()).fs.readFile(path),
-					},
-					settled: async () => {
-						await Promise.allSettled(stored)
-					},
-					touched: () => {
-						fork(stayAwake)
-					},
-					setup: () => machineSetupOf(environmentConfig()),
-					provision: provisionMachine,
-					ran: noteMachineTime,
-					startPaused: () => call(api.newWorkPaused(sessionId)),
-					environment: sandboxEnvironment,
-					onEvent: ({ level, event, fields }) => {
-						const log =
-							level === "error"
-								? Effect.logError
-								: level === "warning"
-									? Effect.logWarning
-									: Effect.logInfo
-						fork(log(event).pipe(Effect.annotateLogs(fields)))
-					},
-				})
-				const egress = createMachineEgress({
-					allowedHosts,
-					fetch: enforceRepositoryAccess({
-						repositories: mounted,
-						hasToken: hasRepoToken,
-						fetch: withMachineCredentials({
-							bindings: machineCredentials,
-							reserved: ownTokenRepository(mounted, hasRepoToken),
-							viaVault: async (binding, request) => {
-								const access = await call(
-									api.credentialAccess(binding.vault_id, binding.credential_id),
-								).catch(() => "unknown" as const)
-								if (access !== "held") {
-									return new Response(
-										`The credential ${binding.credential_id} can't be used right now: ${access === "ended" ? "it or its vault was archived or deleted" : access === "empty" ? "it holds no token" : "its state could not be read"}.`,
-										{ status: 403 },
-									)
-								}
-								return runPromise(
-									vaultConnection(binding.vault_id)
-										.fetch(HttpServerRequest.fromWeb(request))
-										.pipe(
-											Effect.map((response) => HttpServerResponse.toWeb(response)),
-											Effect.orDie,
-										),
-								)
-							},
-							fetch: withRepositoryCredentials({
-								repositories: mounted,
-								token: (resourceId) => {
-									ensureTokensRewrapped()
-									const stored = storage.kv.get<string>(tokenKey(resourceId))
-									if (stored === undefined) {
-										return undefined
+					const sandboxEnvironment = (): Readonly<Record<string, string>> =>
+						repositoryEnvironment(mounted(), hasRepoToken, machineEnvironment(machineCredentials()))
+					const machine = makeWorkspaceMachine({
+						sandboxes,
+						key: sessionId,
+						// A self-hosted machine has no route to the storage proxy; it keeps saving archives.
+						workspaceAgent: () => {
+							const scope = resolveWorkspaceStorageScope(storage.kv, sessionId)
+							return scope === null || environmentConfig()?.type === "self_hosted"
+								? undefined
+								: {
+										client: (sandbox) => makeWorkspaceAgentClient(sandboxAgentTransport(sandbox)),
+										refName: scope.refName,
+										depCache: {},
 									}
-									const opened = cipher.open(stored, repoTokenAad(sessionId, resourceId))
-									return opened.ok ? opened.value : { locked: true }
+						},
+						store: {
+							get: (key) => storage.kv.get(key),
+							put: (key, value) => storage.kv.put(key, value),
+							delete: (key) => {
+								storage.kv.delete(key)
+							},
+						},
+						disk: {
+							read: () => disk().read(),
+							replace: (archive) => disk().replace(archive),
+						},
+						directory: WORKING_DIRECTORY,
+						extraDirectories: [SESSION_OUTPUTS_PATH],
+						stored: {
+							readdir: async (path) => (await workspace()).fs.readdir(path),
+							lstat: async (path) => (await workspace()).fs.lstat(path),
+							readlink: async (path) => (await workspace()).fs.readlink(path),
+							readFile: async (path) => (await workspace()).fs.readFile(path),
+						},
+						settled: async () => {
+							await Promise.allSettled(stored)
+						},
+						touched: () => {
+							fork(stayAwake)
+						},
+						setup: () => machineSetupOf(environmentConfig()),
+						provision: provisionMachine,
+						ran: noteMachineTime,
+						startPaused: () => call(api.newWorkPaused(sessionId)),
+						environment: sandboxEnvironment,
+						onEvent: ({ level, event, fields }) => {
+							const log =
+								level === "error"
+									? Effect.logError
+									: level === "warning"
+										? Effect.logWarning
+										: Effect.logInfo
+							fork(log(event).pipe(Effect.annotateLogs(fields)))
+						},
+					})
+					const egress = createMachineEgress({
+						allowedHosts,
+						fetch: enforceRepositoryAccess({
+							repositories: mounted,
+							hasToken: hasRepoToken,
+							fetch: withMachineCredentials({
+								bindings: machineCredentials,
+								reserved: ownTokenRepository(mounted, hasRepoToken),
+								viaVault: async (binding, request) => {
+									const access = await call(
+										api.credentialAccess(binding.vault_id, binding.credential_id),
+									).catch(() => "unknown" as const)
+									if (access !== "held") {
+										return new Response(
+											`The credential ${binding.credential_id} can't be used right now: ${access === "ended" ? "it or its vault was archived or deleted" : access === "empty" ? "it holds no token" : "its state could not be read"}.`,
+											{ status: 403 },
+										)
+									}
+									return runPromise(
+										vaultConnection(binding.vault_id)
+											.fetch(HttpServerRequest.fromWeb(request))
+											.pipe(
+												Effect.map((response) => HttpServerResponse.toWeb(response)),
+												Effect.orDie,
+											),
+									)
 								},
-								baseUrl,
-								apiBaseUrl,
-								fetch: (request) => fetch(request),
+								fetch: withRepositoryCredentials({
+									repositories: mounted,
+									token: (resourceId) => {
+										ensureTokensRewrapped()
+										const stored = storage.kv.get<string>(tokenKey(resourceId))
+										if (stored === undefined) {
+											return undefined
+										}
+										const opened = cipher.open(stored, repoTokenAad(sessionId, resourceId))
+										return opened.ok ? opened.value : { locked: true }
+									},
+									baseUrl,
+									apiBaseUrl,
+									fetch: (request) => fetch(request),
+								}),
 							}),
 						}),
-					}),
-				})
-				const runtime = yield* RuntimeContext
-				const repoStubs = placedStub(repoLineages, where)
-				const runObject = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Promise<A> =>
-					runPromise(effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie))
-				const resolveStorageRepo = (lineageId: string): WorkspaceStorageRepoPort => {
-					const stub = repoStubs(lineageId)
-					return {
-						getRef: (refName) => runObject(stub.getRef(refName)),
-						getCommit: (commitId) => runObject(stub.getCommit(commitId)),
-						getTree: (treeId) => runObject(stub.getTree(treeId)),
-						entriesOfRef: (refName) => runObject(stub.entriesOfRef(refName)),
-						hasBlobs: (shas) => runObject(stub.hasBlobs(shas)),
-						getBlob: (sha256) => runObject(stub.getBlob(sha256)),
-						putBlob: (bytes, expectedSha256) => runObject(stub.putBlob(bytes, expectedSha256)),
-						createTree: (entries) => runObject(stub.createTree(entries)),
-						commitRef: (input) => runObject(stub.commitRef(input)),
-					}
-				}
-				const storageProxy = makeWorkspaceStorageProxy({
-					resolveScope: () => resolveWorkspaceStorageScope(storage.kv, sessionId),
-					resolveRepo: resolveStorageRepo,
-					uploadedBlobs: makeKvUploadedBlobStore(storage.kv),
-					depCache: {
-						get: (key) =>
-							runObject(
-								Effect.map(artifactBucket.get(key), (obj) =>
-									obj === null ? null : (obj.readable ?? Stream.toReadableStream(obj.body)),
-								),
-							),
-						putSession: (key, bytes) =>
-							runObject(artifactBucket.put(key, bytes).pipe(Effect.asVoid)),
-					},
-				})
-				// With saving through the workspace agent turned off, the workspace saves archives.
-				const bindStorage = (): Promise<boolean> =>
-					agentSaves
-						? bindWorkspaceStorage({
-								kv: storage.kv,
-								target: () => call(api.workspaceStorage(sessionId)),
-								initLineage: (tenantId, lineageId) =>
-									runObject(Effect.asVoid(repoStubs(lineageId).init(tenantId, lineageId))),
-							})
-						: Promise.resolve(false)
-				// The commit that saved the workspace by a turn's end is the session's state at that turn.
-				const recordCommit = async (turn: number, signal: AbortSignal): Promise<void> => {
-					const commitId = storage.kv.get<string>(AGENT_COMMIT)
-					if (commitId === undefined || storage.kv.get<string>(RECORDED_COMMIT) === commitId) {
-						return
-					}
-					await call(api.recordWorkspaceCommit(sessionId, turn, commitId), { signal })
-					storage.kv.put(RECORDED_COMMIT, commitId)
-				}
-				const workspaceFetch = createWorkspaceFetch({
-					sessionId,
-					egress,
-					storageProxy,
-				})
-				const fence = makeTurnFence<WorkspaceFenceResult>({
-					get: () => storage.kv.get<FencedTurn>(NEWEST_TURN),
-					put: (fenced) => storage.kv.put(NEWEST_TURN, fenced),
-				})
-
-				const prepare = async (
-					repositories: ReadonlyArray<RepositoryMount>,
-					config: EnvironmentConfig | null,
-					signal: AbortSignal,
-				): Promise<WorkspacePreparation> => {
-					const binding = await refreshMachineCredentials(signal)
-					if (binding === null) {
-						return signal.aborted ? INTERRUPTED : { ok: false, credentials_unavailable: true }
-					}
-					if (signal.aborted) {
-						return INTERRUPTED
-					}
-					await bindStorage().catch((error: unknown) => {
-						fork(
-							Effect.logWarning("Workspace storage could not be bound").pipe(
-								Effect.annotateLogs({ sessionId, error: String(error) }),
-							),
-						)
 					})
-					storage.kv.put(REPOSITORIES, repositories)
-					for (const repository of repositories) {
+					const runtime = yield* RuntimeContext
+					const repoStubs = placedStub(repoLineages, where)
+					const runObject = <A, E>(effect: Effect.Effect<A, E, RuntimeContext>): Promise<A> =>
+						runPromise(effect.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie))
+					const resolveStorageRepo = (lineageId: string): WorkspaceStorageRepoPort => {
+						const stub = repoStubs(lineageId)
+						return {
+							getRef: (refName) => runObject(stub.getRef(refName)),
+							getCommit: (commitId) => runObject(stub.getCommit(commitId)),
+							getTree: (treeId) => runObject(stub.getTree(treeId)),
+							entriesOfRef: (refName) => runObject(stub.entriesOfRef(refName)),
+							hasBlobs: (shas) => runObject(stub.hasBlobs(shas)),
+							getBlob: (sha256) => runObject(stub.getBlob(sha256)),
+							putBlob: (bytes, expectedSha256) => runObject(stub.putBlob(bytes, expectedSha256)),
+							createTree: (entries) => runObject(stub.createTree(entries)),
+							commitRef: (input) => runObject(stub.commitRef(input)),
+						}
+					}
+					const storageProxy = makeWorkspaceStorageProxy({
+						resolveScope: () => resolveWorkspaceStorageScope(storage.kv, sessionId),
+						resolveRepo: resolveStorageRepo,
+						uploadedBlobs: makeKvUploadedBlobStore(storage.kv),
+						depCache: {
+							get: (key) =>
+								runObject(
+									Effect.map(artifactBucket.get(key), (obj) =>
+										obj === null ? null : (obj.readable ?? Stream.toReadableStream(obj.body)),
+									),
+								),
+							putSession: (key, bytes) =>
+								runObject(artifactBucket.put(key, bytes).pipe(Effect.asVoid)),
+						},
+					})
+					// With saving through the workspace agent turned off, the workspace saves archives.
+					const bindStorage = (): Promise<boolean> =>
+						agentSaves
+							? bindWorkspaceStorage({
+									kv: storage.kv,
+									target: () => call(api.workspaceStorage(sessionId)),
+									initLineage: (tenantId, lineageId) =>
+										runObject(Effect.asVoid(repoStubs(lineageId).init(tenantId, lineageId))),
+								})
+							: Promise.resolve(false)
+					// The commit that saved the workspace by a turn's end is the session's state at that turn.
+					const recordCommit = async (turn: number, signal: AbortSignal): Promise<void> => {
+						const commitId = storage.kv.get<string>(AGENT_COMMIT)
+						if (commitId === undefined || storage.kv.get<string>(RECORDED_COMMIT) === commitId) {
+							return
+						}
+						await call(api.recordWorkspaceCommit(sessionId, turn, commitId), { signal })
+						storage.kv.put(RECORDED_COMMIT, commitId)
+					}
+					const workspaceFetch = createWorkspaceFetch({
+						sessionId,
+						egress,
+						storageProxy,
+					})
+					const fence = makeTurnFence<WorkspaceFenceResult>({
+						get: () => storage.kv.get<FencedTurn>(NEWEST_TURN),
+						put: (fenced) => storage.kv.put(NEWEST_TURN, fenced),
+					})
+
+					const prepare = async (
+						repositories: ReadonlyArray<RepositoryMount>,
+						config: EnvironmentConfig | null,
+						signal: AbortSignal,
+					): Promise<WorkspacePreparation> => {
+						const binding = await refreshMachineCredentials(signal)
+						if (binding === null) {
+							return signal.aborted ? INTERRUPTED : { ok: false, credentials_unavailable: true }
+						}
 						if (signal.aborted) {
 							return INTERRUPTED
 						}
-						if (repository.requires_token && isAllowedHost(allowedHosts(), GITHUB_HOST)) {
-							const ready = await runPromise(tokens.awaitToken(repository.id), {
-								signal,
-							}).catch((error: unknown) => {
-								if (signal.aborted) {
-									return false
-								}
-								throw error
-							})
-							if (!ready) {
-								return signal.aborted
-									? INTERRUPTED
-									: {
-											ok: false,
-											resource_id: repository.id,
-											message: "Repository token was not stored.",
-										}
+						await bindStorage().catch((error: unknown) => {
+							fork(
+								Effect.logWarning("Workspace storage could not be bound").pipe(
+									Effect.annotateLogs({ sessionId, error: String(error) }),
+								),
+							)
+						})
+						storage.kv.put(REPOSITORIES, repositories)
+						for (const repository of repositories) {
+							if (signal.aborted) {
+								return INTERRUPTED
 							}
-						}
-						await initializeWorkspace((await workspace()).fs)
-						// Let the caller retry a sandbox failure before a clone result is available.
-						const cloned = await cloneRepository(machine, repository, signal).catch(
-							(error: unknown) => {
-								if (signal.aborted) {
-									return null
-								}
-								throw error
-							},
-						)
-						if (cloned === null || signal.aborted) {
-							return INTERRUPTED
-						}
-						if (cloned.isError) {
-							return {
-								ok: false,
-								resource_id: repository.id,
-								message: isAllowedHost(allowedHosts(), GITHUB_HOST)
-									? cloned.content.map((part) => (part.type === "text" ? part.text : "")).join("")
-									: notAllowed(GITHUB_HOST),
-							}
-						}
-					}
-					if (repositories.length > 0) {
-						await machine.setUp(signal)
-					}
-					return signal.aborted
-						? INTERRUPTED
-						: {
-								ok: true,
-								machine_credentials: binding,
-								environment_config: config,
-							}
-				}
-				let preparing: Promise<unknown> = Promise.resolve()
-				const prepareMachineMounts = async (
-					signal?: AbortSignal,
-				): Promise<SandboxMountSnapshot | undefined> => {
-					const plan = await runPromise(
-						loadSessionMountPlan(artifacts, memory),
-						signal === undefined ? undefined : { signal },
-					)
-					const hasAny = hasMaterializedMounts(plan)
-					const currentState = readPersistedMountState(storage.kv)
-					if (!hasAny && !currentState.materialized) {
-						return undefined
-					}
-					await machine.setUp(signal)
-					if (signal?.aborted === true) {
-						return undefined
-					}
-					const snapshot = await machine.inMachine(
-						(sandbox) =>
-							materializeSandboxMounts(sandbox, {
-								...plan,
-								...(currentState.materialized ? { cleanMissing: true } : {}),
-							}),
-						signal,
-						{ internal: true },
-					)
-					writePersistedMountState(storage.kv, hasAny, snapshot)
-					return snapshot
-				}
-				const syncActiveMemoryMounts = async (
-					snapshot: SandboxMountSnapshot | undefined,
-					signal?: AbortSignal,
-				): Promise<void> => {
-					if (snapshot === undefined || !hasWritableMemory(snapshot) || !machine.engaged()) {
-						return
-					}
-					const report = await machine.inMachine(
-						(sandbox) =>
-							syncMemoryMountsBack(sandbox, snapshot, makeSessionMemoryWriteBack(memory)),
-						signal,
-						{ internal: true },
-					)
-					const currentState = readPersistedMountState(storage.kv)
-					writePersistedMountState(storage.kv, currentState.materialized, report.nextSnapshot)
-				}
-
-				const runBash = async (
-					input: unknown,
-					signal: AbortSignal,
-				): Promise<WorkspaceToolResult> => {
-					const decoded = decodeBashToolArguments(input)
-					if (Option.isNone(decoded)) {
-						return failed(
-							"bash takes `command`, and optionally `cwd`, a path, and `timeout`, whole seconds up to 600.",
-						)
-					}
-					let snapshot: SandboxMountSnapshot | undefined
-					try {
-						snapshot = await prepareMachineMounts(signal)
-						const result = await machine.command(
-							["bash", "-c", decoded.value.command],
-							{
-								cwd: decoded.value.cwd ?? WORKING_DIRECTORY,
-								seconds: decoded.value.timeout ?? BASH_SECONDS,
-							},
-							signal,
-						)
-						await syncActiveMemoryMounts(snapshot, signal)
-						return result
-					} catch (error) {
-						if (snapshot !== undefined && !signal.aborted) {
-							await syncActiveMemoryMounts(snapshot).catch(() => undefined)
-						}
-						return failed(messageOf(error))
-					}
-				}
-
-				let wasInMachine = false
-				const onActive = async <A>(work: (on: Files) => Promise<A>): Promise<A> => {
-					const inMachine = machine.engaged()
-					if (wasInMachine && !inMachine) {
-						opened = undefined
-					}
-					wasInMachine = inMachine
-					const files = await workspace()
-					if (!inMachine) {
-						return onStored(() => work(files.local))
-					}
-					return work(files.shared())
-				}
-
-				const saveFiles = (
-					token: TurnToken,
-					taskId: WorkspaceTaskId,
-					write: (fs: WritableFiles) => Promise<void>,
-				) =>
-					Effect.promise(async (interrupted) => {
-						const ended = "This turn has ended; the workspace no longer accepts its calls."
-						if (storage.kv.get(DISCARDED) === true) {
-							return "The session has ended and its workspace was discarded."
-						}
-						const written = await fence.runTask(
-							token,
-							taskId,
-							interrupted,
-							async (signal, turn) => {
-								try {
-									await withCallSignal(signal, () => onActive((on) => write(on.fs)), turn)
-									return { kind: "tool", value: { content: [], isError: false } }
-								} catch (error) {
+							if (repository.requires_token && isAllowedHost(allowedHosts(), GITHUB_HOST)) {
+								const ready = await runPromise(tokens.awaitToken(repository.id), {
+									signal,
+								}).catch((error: unknown) => {
 									if (signal.aborted) {
-										return { kind: "tool", value: failed(ended) }
+										return false
 									}
 									throw error
+								})
+								if (!ready) {
+									return signal.aborted
+										? INTERRUPTED
+										: {
+												ok: false,
+												resource_id: repository.id,
+												message: "Repository token was not stored.",
+											}
 								}
-							},
-						)
-						return written?.kind === "tool" && written.value.isError === false ? undefined : ended
-					})
-
-				const askApi = call
-
-				const answer = async (
-					call: WorkspaceToolCall,
-					signal: AbortSignal,
-					turn: number,
-					taskId: number,
-				): Promise<WorkspaceToolResult> => {
-					if (call.name === BASH_TOOL.name) {
-						return runBash(call.arguments, signal)
-					}
-					if (call.name === COPY_FILE_TOOL.name) {
-						const copy = decodeCopyFileArguments(call.arguments)
-						if (Option.isNone(copy)) {
-							return failed("Provide source and destination paths for copy_file.")
-						}
-						try {
-							await onActive((on) => copyMountedFile(on.fs, copy.value, signal))
-							return {
-								content: [{ type: "text", text: `Copied to ${copy.value.path}.` }],
-								isError: false,
 							}
-						} catch (error) {
-							return failed(messageOf(error))
+							await initializeWorkspace((await workspace()).fs)
+							// Let the caller retry a sandbox failure before a clone result is available.
+							const cloned = await cloneRepository(machine, repository, signal).catch(
+								(error: unknown) => {
+									if (signal.aborted) {
+										return null
+									}
+									throw error
+								},
+							)
+							if (cloned === null || signal.aborted) {
+								return INTERRUPTED
+							}
+							if (cloned.isError) {
+								return {
+									ok: false,
+									resource_id: repository.id,
+									message: isAllowedHost(allowedHosts(), GITHUB_HOST)
+										? cloned.content.map((part) => (part.type === "text" ? part.text : "")).join("")
+										: notAllowed(GITHUB_HOST),
+								}
+							}
 						}
+						if (repositories.length > 0) {
+							await machine.setUp(signal)
+						}
+						return signal.aborted
+							? INTERRUPTED
+							: {
+									ok: true,
+									machine_credentials: binding,
+									environment_config: config,
+								}
 					}
-					if (call.name === CHANNEL_MESSAGE_TOOL.name) {
-						const { sendChannelMessage } = await import("./ChannelMessageTool.ts")
-						return sendChannelMessage(call.arguments, (conversationId, text) =>
-							askApi(api.sessionChannelMessage(sessionId, turn, conversationId, text), { signal }),
-						).catch((error: unknown) =>
-							failed(
-								signal.aborted
-									? "The turn was interrupted while sending the message. It may have been sent."
-									: messageOf(error),
-							),
+					let preparing: Promise<unknown> = Promise.resolve()
+					const prepareMachineMounts = async (
+						signal?: AbortSignal,
+					): Promise<SandboxMountSnapshot | undefined> => {
+						const plan = await runPromise(
+							loadSessionMountPlan(artifacts, memory),
+							signal === undefined ? undefined : { signal },
 						)
+						const hasAny = hasMaterializedMounts(plan)
+						const currentState = readPersistedMountState(storage.kv)
+						if (!hasAny && !currentState.materialized) {
+							return undefined
+						}
+						await machine.setUp(signal)
+						if (signal?.aborted === true) {
+							return undefined
+						}
+						const snapshot = await machine.inMachine(
+							(sandbox) =>
+								materializeSandboxMounts(sandbox, {
+									...plan,
+									...(currentState.materialized ? { cleanMissing: true } : {}),
+								}),
+							signal,
+							{ internal: true },
+						)
+						writePersistedMountState(storage.kv, hasAny, snapshot)
+						return snapshot
 					}
-					if (call.name === ARTIFACT_TOOL.name) {
-						const { saveArtifact } = await import("./ArtifactTool.ts")
-						return onActive((on) =>
-							saveArtifact(
-								call.arguments,
+					const syncActiveMemoryMounts = async (
+						snapshot: SandboxMountSnapshot | undefined,
+						signal?: AbortSignal,
+					): Promise<void> => {
+						if (snapshot === undefined || !hasWritableMemory(snapshot) || !machine.engaged()) {
+							return
+						}
+						const report = await machine.inMachine(
+							(sandbox) =>
+								syncMemoryMountsBack(sandbox, snapshot, makeSessionMemoryWriteBack(memory)),
+							signal,
+							{ internal: true },
+						)
+						const currentState = readPersistedMountState(storage.kv)
+						writePersistedMountState(storage.kv, currentState.materialized, report.nextSnapshot)
+					}
+
+					const runBash = async (
+						input: unknown,
+						signal: AbortSignal,
+					): Promise<WorkspaceToolResult> => {
+						const decoded = decodeBashToolArguments(input)
+						if (Option.isNone(decoded)) {
+							return failed(
+								"bash takes `command`, and optionally `cwd`, a path, and `timeout`, whole seconds up to 600.",
+							)
+						}
+						let snapshot: SandboxMountSnapshot | undefined
+						try {
+							snapshot = await prepareMachineMounts(signal)
+							const result = await machine.command(
+								["bash", "-c", decoded.value.command],
 								{
-									capture: (directory) => on.capture(directory, signal),
-									checkSource: (madeFrom, paths) =>
-										askApi(api.sessionArtifactSourceCheck(sessionId, turn, madeFrom, paths), {
-											signal,
-										}),
-									saveFile: (capturePath, bytes) =>
-										askApi(api.sessionFileSave(sessionId, turn, capturePath, bytes), { signal }),
-									saveArtifact: (name, entries, madeFrom) =>
-										askApi(api.sessionArtifactSave(sessionId, turn, name, entries, madeFrom), {
-											signal,
-										}),
+									cwd: decoded.value.cwd ?? WORKING_DIRECTORY,
+									seconds: decoded.value.timeout ?? BASH_SECONDS,
 								},
 								signal,
-							),
-						).catch((error: unknown) => {
-							if (signal.aborted) {
-								return failed(
-									"The turn was interrupted while saving the artifact. Save it again to check the result.",
-								)
+							)
+							await syncActiveMemoryMounts(snapshot, signal)
+							return result
+						} catch (error) {
+							if (snapshot !== undefined && !signal.aborted) {
+								await syncActiveMemoryMounts(snapshot).catch(() => undefined)
 							}
 							return failed(messageOf(error))
-						})
+						}
 					}
-					if (!REPLAY_SAFE_WORKSPACE_TOOLS.has(call.name) && cachedLocalWrites !== true) {
-						storage.kv.put(LOCAL_WRITES, true)
-						cachedLocalWrites = true
-					}
-					return withCallSignal(signal, () =>
-						onActive((on) => on.tools.execute(asLiteral(call), { abortSignal: signal })),
-					)
-				}
 
-				const sleepAfter = (after: Duration.Duration): Effect.Effect<void> =>
-					Effect.suspend(() =>
-						idle
-							.schedule(SLEEP, { after, payload: null })
-							.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
+					let wasInMachine = false
+					const onActive = async <A>(work: (on: Files) => Promise<A>): Promise<A> => {
+						const inMachine = machine.engaged()
+						if (wasInMachine && !inMachine) {
+							opened = undefined
+						}
+						wasInMachine = inMachine
+						const files = await workspace()
+						if (!inMachine) {
+							return onStored(() => work(files.local))
+						}
+						return work(files.shared())
+					}
+
+					const saveFiles = (
+						token: TurnToken,
+						taskId: WorkspaceTaskId,
+						write: (fs: WritableFiles) => Promise<void>,
+					) =>
+						Effect.promise(async (interrupted) => {
+							const ended = "This turn has ended; the workspace no longer accepts its calls."
+							if (storage.kv.get(DISCARDED) === true) {
+								return "The session has ended and its workspace was discarded."
+							}
+							const written = await fence.runTask(
+								token,
+								taskId,
+								interrupted,
+								async (signal, turn) => {
+									try {
+										await withCallSignal(signal, () => onActive((on) => write(on.fs)), turn)
+										return { kind: "tool", value: { content: [], isError: false } }
+									} catch (error) {
+										if (signal.aborted) {
+											return { kind: "tool", value: failed(ended) }
+										}
+										throw error
+									}
+								},
+							)
+							return written?.kind === "tool" && written.value.isError === false ? undefined : ended
+						})
+
+					const askApi = call
+
+					const answer = async (
+						call: WorkspaceToolCall,
+						signal: AbortSignal,
+						turn: number,
+						taskId: number,
+					): Promise<WorkspaceToolResult> => {
+						if (call.name === BASH_TOOL.name) {
+							return runBash(call.arguments, signal)
+						}
+						if (call.name === COPY_FILE_TOOL.name) {
+							const copy = decodeCopyFileArguments(call.arguments)
+							if (Option.isNone(copy)) {
+								return failed("Provide source and destination paths for copy_file.")
+							}
+							try {
+								await onActive((on) => copyMountedFile(on.fs, copy.value, signal))
+								return {
+									content: [{ type: "text", text: `Copied to ${copy.value.path}.` }],
+									isError: false,
+								}
+							} catch (error) {
+								return failed(messageOf(error))
+							}
+						}
+						if (call.name === CHANNEL_MESSAGE_TOOL.name) {
+							const { sendChannelMessage } = await import("./ChannelMessageTool.ts")
+							return sendChannelMessage(call.arguments, (conversationId, text) =>
+								askApi(api.sessionChannelMessage(sessionId, turn, conversationId, text), {
+									signal,
+								}),
+							).catch((error: unknown) =>
+								failed(
+									signal.aborted
+										? "The turn was interrupted while sending the message. It may have been sent."
+										: messageOf(error),
+								),
+							)
+						}
+						if (call.name === ARTIFACT_TOOL.name) {
+							const { saveArtifact } = await import("./ArtifactTool.ts")
+							return onActive((on) =>
+								saveArtifact(
+									call.arguments,
+									{
+										capture: (directory) => on.capture(directory, signal),
+										checkSource: (madeFrom, paths) =>
+											askApi(api.sessionArtifactSourceCheck(sessionId, turn, madeFrom, paths), {
+												signal,
+											}),
+										saveFile: (capturePath, bytes) =>
+											askApi(api.sessionFileSave(sessionId, turn, capturePath, bytes), { signal }),
+										saveArtifact: (name, entries, madeFrom) =>
+											askApi(api.sessionArtifactSave(sessionId, turn, name, entries, madeFrom), {
+												signal,
+											}),
+									},
+									signal,
+								),
+							).catch((error: unknown) => {
+								if (signal.aborted) {
+									return failed(
+										"The turn was interrupted while saving the artifact. Save it again to check the result.",
+									)
+								}
+								return failed(messageOf(error))
+							})
+						}
+						if (!REPLAY_SAFE_WORKSPACE_TOOLS.has(call.name) && cachedLocalWrites !== true) {
+							storage.kv.put(LOCAL_WRITES, true)
+							cachedLocalWrites = true
+						}
+						return withCallSignal(signal, () =>
+							onActive((on) => on.tools.execute(asLiteral(call), { abortSignal: signal })),
+						)
+					}
+
+					const sleepAfter = (after: Duration.Duration): Effect.Effect<void> =>
+						Effect.suspend(() =>
+							idle
+								.schedule(SLEEP, { after, payload: null })
+								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
+						)
+					const stayAwake = sleepAfter(idleAfter)
+					const retrySleep = Effect.suspend(() =>
+						sleepAfter(Duration.millis(machine.sleepRetryMs(Duration.toMillis(idleAfter)))),
 					)
-				const stayAwake = sleepAfter(idleAfter)
-				const retrySleep = Effect.suspend(() =>
-					sleepAfter(Duration.millis(machine.sleepRetryMs(Duration.toMillis(idleAfter)))),
-				)
-				const idle = yield* makeCallback(SLEEP, (_: null) =>
-					Effect.suspend(() =>
-						machine.busy()
-							? stayAwake
-							: Effect.promise(async () => {
-									await syncActiveMemoryMounts(readPersistedMountState(storage.kv).snapshot).catch(
-										(error: unknown) => {
+					const idle = yield* makeCallback(SLEEP, (_: null) =>
+						Effect.suspend(() =>
+							machine.busy()
+								? stayAwake
+								: Effect.promise(async () => {
+										await syncActiveMemoryMounts(
+											readPersistedMountState(storage.kv).snapshot,
+										).catch((error: unknown) => {
 											void runPromise(
 												Effect.logWarning(
 													"Memory mount sync failed before sleep",
@@ -1178,260 +1187,266 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 													error,
 												),
 											)
-										},
-									)
-									const slept = await machine.sleep()
-									if (slept) {
-										clearPersistedMountState(storage.kv)
-									}
-									return slept
-								}).pipe(
-									Effect.flatMap((slept) =>
-										slept ? Effect.logInfo("Machine asleep", sessionId) : Effect.void,
-									),
-									Effect.catchCause((cause) =>
-										Effect.andThen(
-											Effect.logError("Machine not put to sleep", sessionId, cause),
-											retrySleep,
+										})
+										const slept = await machine.sleep()
+										if (slept) {
+											clearPersistedMountState(storage.kv)
+										}
+										return slept
+									}).pipe(
+										Effect.flatMap((slept) =>
+											slept ? Effect.logInfo("Machine asleep", sessionId) : Effect.void,
+										),
+										Effect.catchCause((cause) =>
+											Effect.andThen(
+												Effect.logError("Machine not put to sleep", sessionId, cause),
+												retrySleep,
+											),
 										),
 									),
-								),
-					),
-				)
-
-				return {
-					fetch: Effect.gen(function* () {
-						const request = yield* HttpServerRequest.toWeb(
-							yield* HttpServerRequest.HttpServerRequest,
-						)
-						if (storage.kv.get(DISCARDED) === true) {
-							return HttpServerResponse.text(
-								"The session has ended and its workspace was discarded.",
-								{
-									status: 403,
-								},
-							)
-						}
-						return HttpServerResponse.fromWeb(yield* Effect.promise(() => workspaceFetch(request)))
-					}).pipe(Effect.orDie),
-					enter: (token: TurnToken): Effect.Effect<boolean> =>
-						Effect.promise(
-							async () =>
-								storage.kv.get(DISCARDED) !== true &&
-								(await fence.enter(token)) &&
-								storage.kv.get(DISCARDED) !== true,
 						),
-					interrupt: (token: TurnToken): Effect.Effect<void> =>
-						Effect.sync(() => {
-							fence.interrupt(token)
-						}),
-					checkpoint: (token: TurnToken) =>
-						Effect.promise(async () => {
-							if (storage.kv.get(DISCARDED) !== true) {
-								await fence.run(token, async (signal) => {
-									await machine.settledSetup()
-									if (!signal.aborted) {
-										const bounded = new AbortController()
-										const onAbort = () => bounded.abort(signal.reason)
-										signal.addEventListener("abort", onAbort, { once: true })
-										const timer = setTimeout(
-											() => bounded.abort(new Error("Workspace checkpoint timed out.")),
-											5000,
-										)
-										try {
-											await syncActiveMemoryMounts(
-												readPersistedMountState(storage.kv).snapshot,
-												bounded.signal,
-											).catch((error: unknown) => {
+					)
+
+					return {
+						fetch: Effect.gen(function* () {
+							const request = yield* HttpServerRequest.toWeb(
+								yield* HttpServerRequest.HttpServerRequest,
+							)
+							if (storage.kv.get(DISCARDED) === true) {
+								return HttpServerResponse.text(
+									"The session has ended and its workspace was discarded.",
+									{
+										status: 403,
+									},
+								)
+							}
+							return HttpServerResponse.fromWeb(
+								yield* Effect.promise(() => workspaceFetch(request)),
+							)
+						}).pipe(Effect.orDie),
+						enter: (token: TurnToken): Effect.Effect<boolean> =>
+							Effect.promise(
+								async () =>
+									storage.kv.get(DISCARDED) !== true &&
+									(await fence.enter(token)) &&
+									storage.kv.get(DISCARDED) !== true,
+							),
+						interrupt: (token: TurnToken): Effect.Effect<void> =>
+							Effect.sync(() => {
+								fence.interrupt(token)
+							}),
+						checkpoint: (token: TurnToken) =>
+							Effect.promise(async () => {
+								if (storage.kv.get(DISCARDED) !== true) {
+									await fence.run(token, async (signal) => {
+										await machine.settledSetup()
+										if (!signal.aborted) {
+											const bounded = new AbortController()
+											const onAbort = () => bounded.abort(signal.reason)
+											signal.addEventListener("abort", onAbort, { once: true })
+											const timer = setTimeout(
+												() => bounded.abort(new Error("Workspace checkpoint timed out.")),
+												5000,
+											)
+											try {
+												await syncActiveMemoryMounts(
+													readPersistedMountState(storage.kv).snapshot,
+													bounded.signal,
+												).catch((error: unknown) => {
+													if (!bounded.signal.aborted) {
+														void runPromise(
+															Effect.logWarning(
+																"Memory mount sync failed at checkpoint",
+																sessionId,
+																error,
+															),
+														)
+													}
+												})
+												await machine.checkpoint(bounded.signal)
+												await recordCommit(token.turn, bounded.signal)
+											} catch (error: unknown) {
 												if (!bounded.signal.aborted) {
-													void runPromise(
-														Effect.logWarning(
-															"Memory mount sync failed at checkpoint",
-															sessionId,
-															error,
-														),
-													)
+													throw error
 												}
-											})
-											await machine.checkpoint(bounded.signal)
-											await recordCommit(token.turn, bounded.signal)
-										} catch (error: unknown) {
-											if (!bounded.signal.aborted) {
-												throw error
+											} finally {
+												clearTimeout(timer)
+												signal.removeEventListener("abort", onAbort)
 											}
-										} finally {
-											clearTimeout(timer)
-											signal.removeEventListener("abort", onAbort)
+										}
+									})
+								}
+							}),
+						runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>
+							Effect.promise(async (interrupted) => {
+								if (storage.kv.get(DISCARDED) === true) {
+									return failed("The session has ended and its workspace was discarded.")
+								}
+								const ended = await fence.runTask(token, taskId, interrupted, (signal, turn) =>
+									withCallSignal(
+										signal,
+										async () => {
+											await initializeWorkspace((await workspace()).fs)
+											const { content, isError } = await answer(call, signal, token.turn, taskId)
+											const value = boundWorkspaceResult(call.name, { content, isError })
+											const machine = machineTime()
+											return {
+												kind: "tool",
+												value: machine === undefined ? value : { ...value, machine },
+											}
+										},
+										turn,
+									),
+								)
+								return ended?.kind === "tool"
+									? ended.value
+									: failed("This turn has ended; the workspace no longer accepts its calls.")
+							}),
+						writeScriptOutput: (
+							path: string,
+							content: string | Uint8Array,
+							token: TurnToken,
+							taskId: WorkspaceTaskId,
+						): Effect.Effect<string | undefined> =>
+							isScriptOutputPath(path)
+								? saveFiles(token, taskId, (fs) => writeFileIn(fs, path, content))
+								: Effect.succeed(`Scripts can only save files under ${SCRIPT_OUTPUT.directory}.`),
+						saveToolResultFiles: (
+							files: ReadonlyArray<ToolResultFile>,
+							token: TurnToken,
+							taskId: number,
+						) =>
+							saveFiles(token, `tool-result:${taskId}`, async (fs) => {
+								for (const { name, content } of files) {
+									if (!isToolResultFileName(name)) {
+										throw new Error("Invalid tool result file name.")
+									}
+									await writeFileIn(fs, toolResultFilePath(token.turn, taskId, name), content)
+								}
+							}).pipe(Effect.map((error) => error === undefined)),
+						listOutputs: (turn: number): Effect.Effect<OutputsListing | null> =>
+							Effect.promise(async () =>
+								storage.kv.get(DISCARDED) === true
+									? { ok: true, files: [], skipped: [] }
+									: ((await fence.run({ turn }, (signal) =>
+											!machine.engaged() && !hasLocalWrites()
+												? Promise.resolve<OutputsListing>({ ok: true, files: [], skipped: [] })
+												: withCallSignal(signal, () => onActive((on) => on.outputs.list()), signal),
+										)) ?? null),
+							),
+						readOutputs: (
+							turn: number,
+							files: ReadonlyArray<OutputRead>,
+						): Effect.Effect<ReadonlyArray<OutputBytes> | null> =>
+							Effect.promise(async () =>
+								storage.kv.get(DISCARDED) === true
+									? []
+									: ((await fence.run({ turn }, (signal) =>
+											withCallSignal(
+												signal,
+												() => onActive((on) => on.outputs.read(files)),
+												signal,
+											),
+										)) ?? null),
+							),
+						stopTask: (token: TurnToken, taskId: WorkspaceTaskId) =>
+							Effect.promise(() => fence.stopTask(token, taskId)),
+						prepare: (
+							token: TurnToken,
+							repositories: ReadonlyArray<RepositoryMount>,
+							config: EnvironmentConfig | null,
+							environmentId: string,
+						): Effect.Effect<WorkspacePreparation> =>
+							Effect.promise(async () => {
+								if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
+									return INTERRUPTED
+								}
+								const next = fence.run(token, (signal) =>
+									preparing.then(async () => {
+										await machine.settledSetup()
+										if (signal.aborted) {
+											return INTERRUPTED
+										}
+										const previous = preparedEnvironment()
+										const pinned = pinWorkspaceEnvironment(previous, token, config, environmentId)
+										if (previous !== pinned) {
+											storage.kv.put(ENVIRONMENT_CONFIG, pinned)
+										}
+										return prepare(repositories, pinned.config, signal)
+									}),
+								)
+								preparing = next.catch(() => undefined)
+								return (await next) ?? INTERRUPTED
+							}),
+						storeRepositoryToken: (
+							resourceId: string,
+							token: string,
+							replace: boolean,
+						): Effect.Effect<void> =>
+							Effect.gen(function* () {
+								ensureTokensRewrapped()
+								const stored = storage.kv.get<string>(tokenKey(resourceId)) !== undefined
+								if (storage.kv.get(DISCARDED) !== true && (replace || !stored)) {
+									storage.kv.put(
+										tokenKey(resourceId),
+										cipher.seal(token, repoTokenAad(sessionId, resourceId)),
+									)
+									yield* tokens.stored(resourceId)
+								}
+							}),
+						configureStorage: (scope: WorkspaceStorageConfig): Effect.Effect<void> =>
+							Effect.sync(() => {
+								if (storage.kv.get(DISCARDED) !== true) {
+									storage.kv.put(STORAGE_SCOPE, scope)
+								}
+							}),
+						rewrapRepositoryTokens: (
+							direction: CustodyRewrapDirection,
+						): Effect.Effect<CustodyRewrapResult> =>
+							Effect.sync(() =>
+								storage.transactionSync(() => {
+									const result = rewrapWorkspaceRepositoryTokens(
+										storage.kv,
+										sessionId,
+										cipher,
+										direction,
+									)
+									if (direction !== "open") {
+										tokensRewrapped = true
+									}
+									return result
+								}),
+							),
+						discard: (discarded: string) =>
+							Effect.gen(function* () {
+								if (discarded !== sessionId) {
+									return yield* Effect.die(
+										new Error(`The workspace of ${sessionId} was asked to discard ${discarded}.`),
+									)
+								}
+								storage.kv.put(DISCARDED, true)
+								clearPersistedMountState(storage.kv)
+								fence.stop()
+								yield* idle
+									.cancel(SLEEP)
+									.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+								yield* Effect.promise(() => fence.drain())
+								yield* Effect.promise(() => machine.settledSetup())
+								if (yield* Effect.promise(() => machine.remove())) {
+									yield* Effect.logInfo("Machine removed", sessionId)
+								}
+								storage.transactionSync(() => {
+									purgeTables({ exec: (query) => storage.sql.exec(query) })
+									for (const [key] of storage.kv.list()) {
+										if (key !== DISCARDED) {
+											storage.kv.delete(key)
 										}
 									}
 								})
-							}
-						}),
-					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>
-						Effect.promise(async (interrupted) => {
-							if (storage.kv.get(DISCARDED) === true) {
-								return failed("The session has ended and its workspace was discarded.")
-							}
-							const ended = await fence.runTask(token, taskId, interrupted, (signal, turn) =>
-								withCallSignal(
-									signal,
-									async () => {
-										await initializeWorkspace((await workspace()).fs)
-										const { content, isError } = await answer(call, signal, token.turn, taskId)
-										const value = boundWorkspaceResult(call.name, { content, isError })
-										const machine = machineTime()
-										return {
-											kind: "tool",
-											value: machine === undefined ? value : { ...value, machine },
-										}
-									},
-									turn,
-								),
-							)
-							return ended?.kind === "tool"
-								? ended.value
-								: failed("This turn has ended; the workspace no longer accepts its calls.")
-						}),
-					writeScriptOutput: (
-						path: string,
-						content: string | Uint8Array,
-						token: TurnToken,
-						taskId: WorkspaceTaskId,
-					): Effect.Effect<string | undefined> =>
-						isScriptOutputPath(path)
-							? saveFiles(token, taskId, (fs) => writeFileIn(fs, path, content))
-							: Effect.succeed(`Scripts can only save files under ${SCRIPT_OUTPUT.directory}.`),
-					saveToolResultFiles: (
-						files: ReadonlyArray<ToolResultFile>,
-						token: TurnToken,
-						taskId: number,
-					) =>
-						saveFiles(token, `tool-result:${taskId}`, async (fs) => {
-							for (const { name, content } of files) {
-								if (!isToolResultFileName(name)) {
-									throw new Error("Invalid tool result file name.")
-								}
-								await writeFileIn(fs, toolResultFilePath(token.turn, taskId, name), content)
-							}
-						}).pipe(Effect.map((error) => error === undefined)),
-					listOutputs: (turn: number): Effect.Effect<OutputsListing | null> =>
-						Effect.promise(async () =>
-							storage.kv.get(DISCARDED) === true
-								? { ok: true, files: [], skipped: [] }
-								: ((await fence.run({ turn }, (signal) =>
-										!machine.engaged() && !hasLocalWrites()
-											? Promise.resolve<OutputsListing>({ ok: true, files: [], skipped: [] })
-											: withCallSignal(signal, () => onActive((on) => on.outputs.list()), signal),
-									)) ?? null),
-						),
-					readOutputs: (
-						turn: number,
-						files: ReadonlyArray<OutputRead>,
-					): Effect.Effect<ReadonlyArray<OutputBytes> | null> =>
-						Effect.promise(async () =>
-							storage.kv.get(DISCARDED) === true
-								? []
-								: ((await fence.run({ turn }, (signal) =>
-										withCallSignal(signal, () => onActive((on) => on.outputs.read(files)), signal),
-									)) ?? null),
-						),
-					stopTask: (token: TurnToken, taskId: WorkspaceTaskId) =>
-						Effect.promise(() => fence.stopTask(token, taskId)),
-					prepare: (
-						token: TurnToken,
-						repositories: ReadonlyArray<RepositoryMount>,
-						config: EnvironmentConfig | null,
-						environmentId: string,
-					): Effect.Effect<WorkspacePreparation> =>
-						Effect.promise(async () => {
-							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
-								return INTERRUPTED
-							}
-							const next = fence.run(token, (signal) =>
-								preparing.then(async () => {
-									await machine.settledSetup()
-									if (signal.aborted) {
-										return INTERRUPTED
-									}
-									const previous = preparedEnvironment()
-									const pinned = pinWorkspaceEnvironment(previous, token, config, environmentId)
-									if (previous !== pinned) {
-										storage.kv.put(ENVIRONMENT_CONFIG, pinned)
-									}
-									return prepare(repositories, pinned.config, signal)
-								}),
-							)
-							preparing = next.catch(() => undefined)
-							return (await next) ?? INTERRUPTED
-						}),
-					storeRepositoryToken: (
-						resourceId: string,
-						token: string,
-						replace: boolean,
-					): Effect.Effect<void> =>
-						Effect.gen(function* () {
-							ensureTokensRewrapped()
-							const stored = storage.kv.get<string>(tokenKey(resourceId)) !== undefined
-							if (storage.kv.get(DISCARDED) !== true && (replace || !stored)) {
-								storage.kv.put(
-									tokenKey(resourceId),
-									cipher.seal(token, repoTokenAad(sessionId, resourceId)),
-								)
-								yield* tokens.stored(resourceId)
-							}
-						}),
-					configureStorage: (scope: WorkspaceStorageConfig): Effect.Effect<void> =>
-						Effect.sync(() => {
-							if (storage.kv.get(DISCARDED) !== true) {
-								storage.kv.put(STORAGE_SCOPE, scope)
-							}
-						}),
-					rewrapRepositoryTokens: (
-						direction: CustodyRewrapDirection,
-					): Effect.Effect<CustodyRewrapResult> =>
-						Effect.sync(() =>
-							storage.transactionSync(() => {
-								const result = rewrapWorkspaceRepositoryTokens(
-									storage.kv,
-									sessionId,
-									cipher,
-									direction,
-								)
-								if (direction !== "open") {
-									tokensRewrapped = true
-								}
-								return result
+								cachedLocalWrites = undefined
 							}),
-						),
-					discard: (discarded: string) =>
-						Effect.gen(function* () {
-							if (discarded !== sessionId) {
-								return yield* Effect.die(
-									new Error(`The workspace of ${sessionId} was asked to discard ${discarded}.`),
-								)
-							}
-							storage.kv.put(DISCARDED, true)
-							clearPersistedMountState(storage.kv)
-							fence.stop()
-							yield* idle
-								.cancel(SLEEP)
-								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
-							yield* Effect.promise(() => fence.drain())
-							yield* Effect.promise(() => machine.settledSetup())
-							if (yield* Effect.promise(() => machine.remove())) {
-								yield* Effect.logInfo("Machine removed", sessionId)
-							}
-							storage.transactionSync(() => {
-								purgeTables({ exec: (query) => storage.sql.exec(query) })
-								for (const [key] of storage.kv.list()) {
-									if (key !== DISCARDED) {
-										storage.kv.delete(key)
-									}
-								}
-							})
-							cachedLocalWrites = undefined
-						}),
-				}
-			}).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks)),
+					}
+				}).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks)),
+		),
 	),
 ).pipe(Layer.provide(Cloudflare.R2.ReadWriteBucketBinding))

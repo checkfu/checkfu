@@ -37,6 +37,7 @@ import type {
 	SubmitUserInputRequest,
 	SubmitUserInputResult,
 } from "./SessionStore.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
 
 /** Wire-safe input payload for `SessionDO.runnerSendInitialMessages`. */
 export interface RunnerSendInitialMessagesInput {
@@ -409,6 +410,7 @@ export type SessionObjectShape = {
 }
 
 /** Durable Object binding for authoritative per-session state, events, and step journals. */
-export class SessionDO extends Cloudflare.DurableObject<SessionDO, SessionObjectShape>()(
-	"SessionDO",
-) {}
+export class SessionDO extends Cloudflare.DurableObject<
+	SessionDO,
+	SessionObjectShape & Rewindable
+>()("SessionDO") {}

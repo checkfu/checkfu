@@ -43,6 +43,8 @@ import { codemodeSandboxes } from "./PiCodemode.ts"
 import { toProviderRuntimeConfig } from "./PiModels.ts"
 import type { ProviderApiKeysInput } from "./PiModels.ts"
 import { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
+import { withRewind } from "../Recovery/Rewindable.ts"
 
 export { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime.ts"
 export type { PiProviderRuntimeService, PiSessionProviders } from "./PiProviderRuntime.ts"
@@ -170,204 +172,207 @@ export const makePiHarnessBackend = (
 }
 
 /** Durable Object hosting a Pi Durable session runtime and its SQLite journal. */
-export class PiSession extends Cloudflare.DurableObject<PiSession, ErasableHarnessSession>()(
-	"PiSession",
-) {}
+export class PiSession extends Cloudflare.DurableObject<
+	PiSession,
+	ErasableHarnessSession & Rewindable
+>()("PiSession") {}
 
 /** Live Durable Object handler wiring `PiSession` to workspace, MCP, codemode, and usage RPCs. */
 export const PiSessionLive = PiSession.make(
-	Effect.gen(function* () {
-		const { raw } = yield* Cloudflare.DurableObjectState
-		const telemetry = yield* readTurnTelemetryReporter
-		const injectedRuntime = yield* Effect.serviceOption(PiProviderRuntime)
-		const providers = Option.isSome(injectedRuntime)
-			? injectedRuntime.value
-			: yield* loadEnvPiProviderRuntime
-		const workspaces = yield* SessionWorkspace
-		const connections = yield* Connection
-		const sessions = yield* SessionDO.from(Cloudflare.Worker.ref(ApiWorker))
-		const rawApi = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
-		const api: typeof rawApi =
-			telemetry === undefined
-				? rawApi
-				: {
-						...rawApi,
-						credentialAccess: (...args) =>
-							traceRpcEffect(
-								telemetry,
-								"PiSession",
-								"ApiWorker",
-								"credentialAccess",
-								rawApi.credentialAccess(...args),
-							),
-						sessionAutomationMcp: (...args) =>
-							traceRpcEffect(
-								telemetry,
-								"PiSession",
-								"ApiWorker",
-								"sessionAutomationMcp",
-								rawApi.sessionAutomationMcp(...args),
-							),
-					}
-		const sandboxes = yield* codemodeSandboxes
-		const browser = yield* readBrowserBindings
-		const web = yield* readWebBindings
-		const where = yield* Effect.orDie(placement)
-		const allowLoopback = yield* allowLoopbackMcp
-		const workspace = placedStub(workspaces, where)
-		const connection = placedStub(connections, where)
-		const sandbox = placedStub(sandboxes, where)
-		const sessionObject = placedStub(sessions, where)
-
-		return yield* Effect.succeed(
-			Effect.gen(function* () {
-				const run = Effect.runPromiseWith(yield* Effect.context<never>())
-				const instrumentedState = instrumentPiDurableObjectState("PiSession", raw, telemetry)
-				const session = yield* makePiSession({
-					state: instrumentedState,
-					providers,
-					...(browser === undefined ? {} : { browser }),
-					...(web === undefined ? {} : { web }),
-					scriptOutput: SCRIPT_OUTPUT,
-					modelCredentials: makeProviderCredentialClient(() =>
-						connection(PROVIDER_CREDENTIAL_REGISTRY),
-					),
-					codeMode: (session) => ({
-						execute: (request, exchange) =>
-							run(
+	withRewind(
+		Effect.gen(function* () {
+			const { raw } = yield* Cloudflare.DurableObjectState
+			const telemetry = yield* readTurnTelemetryReporter
+			const injectedRuntime = yield* Effect.serviceOption(PiProviderRuntime)
+			const providers = Option.isSome(injectedRuntime)
+				? injectedRuntime.value
+				: yield* loadEnvPiProviderRuntime
+			const workspaces = yield* SessionWorkspace
+			const connections = yield* Connection
+			const sessions = yield* SessionDO.from(Cloudflare.Worker.ref(ApiWorker))
+			const rawApi = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
+			const api: typeof rawApi =
+				telemetry === undefined
+					? rawApi
+					: {
+							...rawApi,
+							credentialAccess: (...args) =>
 								traceRpcEffect(
 									telemetry,
 									"PiSession",
-									"CodemodeSandbox",
-									"execute",
-									sandbox(session).execute(request, exchange),
+									"ApiWorker",
+									"credentialAccess",
+									rawApi.credentialAccess(...args),
 								),
-							),
-					}),
-					workspace: (session) => {
-						const owner = workspace(session)
-						return {
-							declarations: workspaceToolDeclarations,
-							enter: (turn) =>
-								run(
-									traceRpcEffect(
-										telemetry,
-										"PiSession",
-										"SessionWorkspace",
-										"enter",
-										owner.enter({ turn }),
-									),
-								),
-							call: (turn, call, taskId, signal) =>
-								run(
-									traceRpcEffect(
-										telemetry,
-										"PiSession",
-										"SessionWorkspace",
-										"runTool",
-										owner
-											.runTool(call, { turn }, taskId)
-											.pipe(
-												Effect.onInterrupt(() => Effect.ignore(owner.stopTask({ turn }, taskId))),
-											),
-									),
-									{ signal },
-								),
-							saveToolResultFiles: (turn, files, taskId, signal) =>
-								run(
-									traceRpcEffect(
-										telemetry,
-										"PiSession",
-										"SessionWorkspace",
-										"saveToolResultFiles",
-										owner.saveToolResultFiles(files, { turn }, taskId),
-									),
-									{ signal },
-								),
-							writeScriptOutput: (turn, path, content, taskId, signal) =>
-								run(
-									traceRpcEffect(
-										telemetry,
-										"PiSession",
-										"SessionWorkspace",
-										"writeScriptOutput",
-										owner
-											.writeScriptOutput(path, content, { turn }, taskId)
-											.pipe(
-												Effect.onInterrupt(() => Effect.ignore(owner.stopTask({ turn }, taskId))),
-											),
-									),
-									{ signal },
+							sessionAutomationMcp: (...args) =>
+								traceRpcEffect(
+									telemetry,
+									"PiSession",
+									"ApiWorker",
+									"sessionAutomationMcp",
+									rawApi.sessionAutomationMcp(...args),
 								),
 						}
-					},
-					usage: recordHarnessUsage(sessionObject, telemetry, run),
-					createMcp: guardedSessionMcp(
-						raw.storage,
-						(vaultId) => {
-							const vault = connection(vaultId)
+			const sandboxes = yield* codemodeSandboxes
+			const browser = yield* readBrowserBindings
+			const web = yield* readWebBindings
+			const where = yield* Effect.orDie(placement)
+			const allowLoopback = yield* allowLoopbackMcp
+			const workspace = placedStub(workspaces, where)
+			const connection = placedStub(connections, where)
+			const sandbox = placedStub(sandboxes, where)
+			const sessionObject = placedStub(sessions, where)
+
+			return yield* Effect.succeed(
+				Effect.gen(function* () {
+					const run = Effect.runPromiseWith(yield* Effect.context<never>())
+					const instrumentedState = instrumentPiDurableObjectState("PiSession", raw, telemetry)
+					const session = yield* makePiSession({
+						state: instrumentedState,
+						providers,
+						...(browser === undefined ? {} : { browser }),
+						...(web === undefined ? {} : { web }),
+						scriptOutput: SCRIPT_OUTPUT,
+						modelCredentials: makeProviderCredentialClient(() =>
+							connection(PROVIDER_CREDENTIAL_REGISTRY),
+						),
+						codeMode: (session) => ({
+							execute: (request, exchange) =>
+								run(
+									traceRpcEffect(
+										telemetry,
+										"PiSession",
+										"CodemodeSandbox",
+										"execute",
+										sandbox(session).execute(request, exchange),
+									),
+								),
+						}),
+						workspace: (session) => {
+							const owner = workspace(session)
 							return {
-								toolAuthorization: (credential) =>
+								declarations: workspaceToolDeclarations,
+								enter: (turn) =>
 									run(
 										traceRpcEffect(
 											telemetry,
 											"PiSession",
-											"Connection",
-											"toolAuthorization",
-											vault.toolAuthorization(credential),
+											"SessionWorkspace",
+											"enter",
+											owner.enter({ turn }),
 										),
 									),
-								mcpList: (...args) =>
+								call: (turn, call, taskId, signal) =>
 									run(
 										traceRpcEffect(
 											telemetry,
 											"PiSession",
-											"Connection",
-											"mcpList",
-											vault.mcpList(...args),
+											"SessionWorkspace",
+											"runTool",
+											owner
+												.runTool(call, { turn }, taskId)
+												.pipe(
+													Effect.onInterrupt(() => Effect.ignore(owner.stopTask({ turn }, taskId))),
+												),
 										),
+										{ signal },
 									),
-								mcpCall: (...args) =>
+								saveToolResultFiles: (turn, files, taskId, signal) =>
 									run(
 										traceRpcEffect(
 											telemetry,
 											"PiSession",
-											"Connection",
-											"mcpCall",
-											vault.mcpCall(...args),
+											"SessionWorkspace",
+											"saveToolResultFiles",
+											owner.saveToolResultFiles(files, { turn }, taskId),
 										),
+										{ signal },
 									),
-								mcpCancel: (id) =>
+								writeScriptOutput: (turn, path, content, taskId, signal) =>
 									run(
 										traceRpcEffect(
 											telemetry,
 											"PiSession",
-											"Connection",
-											"mcpCancel",
-											vault.mcpCancel(id),
+											"SessionWorkspace",
+											"writeScriptOutput",
+											owner
+												.writeScriptOutput(path, content, { turn }, taskId)
+												.pipe(
+													Effect.onInterrupt(() => Effect.ignore(owner.stopTask({ turn }, taskId))),
+												),
 										),
-									),
-								apiCall: (...args) =>
-									run(
-										traceRpcEffect(
-											telemetry,
-											"PiSession",
-											"Connection",
-											"apiCall",
-											vault.apiCall(...args),
-										),
+										{ signal },
 									),
 							}
 						},
-						(vaultId, credentialId, signal) =>
-							run(api.credentialAccess(vaultId, credentialId), { signal }),
-						allowLoopback,
-						(session, turn, body, signal) =>
-							run(api.sessionAutomationMcp(session, turn, body), { signal }),
-					),
-				})
-				return session
-			}),
-		)
-	}),
+						usage: recordHarnessUsage(sessionObject, telemetry, run),
+						createMcp: guardedSessionMcp(
+							raw.storage,
+							(vaultId) => {
+								const vault = connection(vaultId)
+								return {
+									toolAuthorization: (credential) =>
+										run(
+											traceRpcEffect(
+												telemetry,
+												"PiSession",
+												"Connection",
+												"toolAuthorization",
+												vault.toolAuthorization(credential),
+											),
+										),
+									mcpList: (...args) =>
+										run(
+											traceRpcEffect(
+												telemetry,
+												"PiSession",
+												"Connection",
+												"mcpList",
+												vault.mcpList(...args),
+											),
+										),
+									mcpCall: (...args) =>
+										run(
+											traceRpcEffect(
+												telemetry,
+												"PiSession",
+												"Connection",
+												"mcpCall",
+												vault.mcpCall(...args),
+											),
+										),
+									mcpCancel: (id) =>
+										run(
+											traceRpcEffect(
+												telemetry,
+												"PiSession",
+												"Connection",
+												"mcpCancel",
+												vault.mcpCancel(id),
+											),
+										),
+									apiCall: (...args) =>
+										run(
+											traceRpcEffect(
+												telemetry,
+												"PiSession",
+												"Connection",
+												"apiCall",
+												vault.apiCall(...args),
+											),
+										),
+								}
+							},
+							(vaultId, credentialId, signal) =>
+								run(api.credentialAccess(vaultId, credentialId), { signal }),
+							allowLoopback,
+							(session, turn, body, signal) =>
+								run(api.sessionAutomationMcp(session, turn, body), { signal }),
+						),
+					})
+					return session
+				}),
+			)
+		}),
+	),
 )

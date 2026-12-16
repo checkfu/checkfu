@@ -91,6 +91,7 @@ import type {
 	SessionStore,
 	SessionTerminatedEvent,
 } from "./SessionStore.ts"
+import { withRewind } from "../Recovery/Rewindable.ts"
 
 export { SessionDO } from "./SessionDoDef.ts"
 export type { SessionObjectShape } from "./SessionDoDef.ts"
@@ -1700,25 +1701,45 @@ const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(Mode
 
 /** Live `SessionDO` Durable Object implementation backed by SQLite, R2 spillover, in-DO runner, and tenant outbox delivery. */
 export const SessionDOLive = SessionDO.make(
-	Effect.map(
-		Effect.gen(function* () {
-			const state = yield* Cloudflare.DurableObjectState
-			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
-			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
-			const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
-			const fileStore = Option.getOrUndefined(yield* Effect.serviceOption(FileStore))
-			const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
-			const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
-			const turnExecutor = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
-			const workspaces = Option.getOrUndefined(yield* Effect.serviceOption(SessionWorkspaces))
-			const connections = Option.getOrUndefined(yield* Effect.serviceOption(ConnectionExecutor))
-			const providerCredentialRegistry = yield* ProviderCredentialRegistry
-			const metrics = yield* Metrics
-			const digest = Option.getOrUndefined(yield* Effect.serviceOption(Digest.Digest))
-			const random = Option.getOrUndefined(yield* Effect.serviceOption(SecureRandom.SecureRandom))
-			const eventBus = Option.getOrUndefined(yield* Effect.serviceOption(SessionEventBus))
-			const recoveryTickMs = yield* SessionRecoveryTickMs
-			return {
+	withRewind(
+		Effect.map(
+			Effect.gen(function* () {
+				const state = yield* Cloudflare.DurableObjectState
+				const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
+				const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+				const repos = Option.getOrUndefined(yield* Effect.serviceOption(RepoClient))
+				const fileStore = Option.getOrUndefined(yield* Effect.serviceOption(FileStore))
+				const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+				const automations = Option.getOrUndefined(yield* Effect.serviceOption(AutomationClient))
+				const turnExecutor = Option.getOrUndefined(yield* Effect.serviceOption(TurnExecutor))
+				const workspaces = Option.getOrUndefined(yield* Effect.serviceOption(SessionWorkspaces))
+				const connections = Option.getOrUndefined(yield* Effect.serviceOption(ConnectionExecutor))
+				const providerCredentialRegistry = yield* ProviderCredentialRegistry
+				const metrics = yield* Metrics
+				const digest = Option.getOrUndefined(yield* Effect.serviceOption(Digest.Digest))
+				const random = Option.getOrUndefined(yield* Effect.serviceOption(SecureRandom.SecureRandom))
+				const eventBus = Option.getOrUndefined(yield* Effect.serviceOption(SessionEventBus))
+				const recoveryTickMs = yield* SessionRecoveryTickMs
+				return {
+					state,
+					bucket,
+					tenants,
+					repos,
+					fileStore,
+					webhookEvents,
+					automations,
+					turnExecutor,
+					workspaces,
+					connections,
+					providerCredentialRegistry,
+					metrics,
+					digest,
+					random,
+					eventBus,
+					recoveryTickMs,
+				}
+			}),
+			({
 				state,
 				bucket,
 				tenants,
@@ -1735,184 +1756,166 @@ export const SessionDOLive = SessionDO.make(
 				random,
 				eventBus,
 				recoveryTickMs,
-			}
-		}),
-		({
-			state,
-			bucket,
-			tenants,
-			repos,
-			fileStore,
-			webhookEvents,
-			automations,
-			turnExecutor,
-			workspaces,
-			connections,
-			providerCredentialRegistry,
-			metrics,
-			digest,
-			random,
-			eventBus,
-			recoveryTickMs,
-		}) =>
-			Effect.gen(function* () {
-				const runtime = yield* RuntimeContext
-				const baseContext = Context.add(
-					yield* Effect.context<never>(),
-					TurnTelemetryCaller,
-					"SessionDO",
-				)
-				const runWith = Effect.runPromiseWith(baseContext)
-				const telemetry = yield* readTurnTelemetryReporter
-				const { storage } = state.raw
-				const sql = wrapDurableObjectSql(
-					instrumentDurableObjectSql("SessionDO", storage, telemetry, (p) =>
-						state.raw.waitUntil(p),
-					),
-				)
-
-				const controller = makeSessionObjectController({
-					sql,
-					alarmPlatform: {
-						setAlarm: (at) => storage.setAlarm(at),
-						deleteAlarm: () => storage.deleteAlarm(),
-					},
-					spillover: {
-						put: (key, bytes) =>
-							runWith(
-								bucket
-									.put(key, bytes)
-									.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
-							),
-						get: (key) =>
-							runWith(
-								Effect.gen(function* () {
-									const obj = yield* bucket.get(key)
-									return obj === null ? null : yield* obj.bytes()
-								}).pipe(Effect.provideService(RuntimeContext, runtime)),
-							),
-						delete: (key) =>
-							runWith(bucket.delete(key).pipe(Effect.provideService(RuntimeContext, runtime))),
-						list: ({ prefix, cursor, limit }) =>
-							runWith(
-								bucket
-									.list({
-										prefix,
-										...(cursor === undefined ? {} : { cursor }),
-										...(limit === undefined ? {} : { limit }),
-									})
-									.pipe(
-										Effect.map((page) =>
-											page.truncated
-												? {
-														keys: page.objects.map((object) => object.key),
-														truncated: true as const,
-														cursor: page.cursor,
-													}
-												: {
-														keys: page.objects.map((object) => object.key),
-														truncated: false as const,
-													},
-										),
-										Effect.provideService(RuntimeContext, runtime),
-									),
-							),
-						deleteMany: (keys) =>
-							keys.length === 0
-								? Promise.resolve()
-								: runWith(
-										bucket.delete([...keys]).pipe(Effect.provideService(RuntimeContext, runtime)),
-									),
-					},
-					...(tenants === undefined ? {} : { tenants }),
-					...(repos === undefined ? {} : { repos }),
-					...(fileStore === undefined ? {} : { fileStore }),
-					...(webhookEvents === undefined ? {} : { webhookEvents }),
-					...(automations === undefined ? {} : { automations }),
-					...(turnExecutor === undefined ? {} : { turnExecutor }),
-					...(workspaces === undefined ? {} : { workspaces }),
-					...(connections === undefined ? {} : { connections }),
-					providerCredentialRegistry,
-					metrics,
-					...(digest === undefined ? {} : { digest }),
-					...(random === undefined ? {} : { random }),
-					...(eventBus === undefined ? {} : { eventBus }),
-					recoveryTickMs,
-					waitUntil: (p) => state.raw.waitUntil(p),
-					runEffect: runWith,
-				})
-
-				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
-					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-						Effect.promise(() => controller.fireAlarm(nowMs)),
+			}) =>
+				Effect.gen(function* () {
+					const runtime = yield* RuntimeContext
+					const baseContext = Context.add(
+						yield* Effect.context<never>(),
+						TurnTelemetryCaller,
+						"SessionDO",
+					)
+					const runWith = Effect.runPromiseWith(baseContext)
+					const telemetry = yield* readTurnTelemetryReporter
+					const { storage } = state.raw
+					const sql = wrapDurableObjectSql(
+						instrumentDurableObjectSql("SessionDO", storage, telemetry, (p) =>
+							state.raw.waitUntil(p),
+						),
 					)
 
-				return {
-					alarm,
-					init: controller.init,
-					getMeta: controller.getMeta,
-					getState: controller.getState,
-					getSnapshot: controller.getSnapshot,
-					applyAction: controller.applyAction,
-					submitUserInput: controller.submitUserInput,
-					listPendingInputs: controller.listPendingInputs,
-					countPendingInputs: controller.countPendingInputs,
-					drainPendingInputs: controller.drainPendingInputs,
-					heartbeatRun: controller.heartbeatRun,
-					appendEvent: controller.appendEvent,
-					listEvents: controller.listEvents,
-					getLatestSeq: controller.getLatestSeq,
-					subscribeEvents: controller.subscribeEvents,
-					recordStep: controller.recordStep,
-					rebuildSeedForContainer: controller.rebuildSeedForContainer,
-					exportForkSnapshot: controller.exportForkSnapshot,
-					importForkEvents: controller.importForkEvents,
-					registerChild: controller.registerChild,
-					settleChild: controller.settleChild,
-					listChildren: controller.listChildren,
-					receiveTenantBudgetStop: controller.receiveTenantBudgetStop,
-					getDetails: controller.getDetails,
-					patchDetails: controller.patchDetails,
-					putToolConfirmation: controller.putToolConfirmation,
-					getToolConfirmation: controller.getToolConfirmation,
-					resolveToolConfirmation: controller.resolveToolConfirmation,
-					listPendingToolConfirmations: controller.listPendingToolConfirmations,
-					putSessionOutputs: controller.putSessionOutputs,
-					getSessionOutputs: controller.getSessionOutputs,
-					listSessionOutputs: controller.listSessionOutputs,
-					admitModelRequest: controller.admitModelRequest,
-					settleModelRequest: controller.settleModelRequest,
-					getModelRequest: controller.getModelRequest,
-					listModelRequests: controller.listModelRequests,
-					getUsageSummary: controller.getUsageSummary,
-					claimIdempotency: controller.claimIdempotency,
-					flushTenantOutbox: controller.flushTenantOutbox,
-					expediteTurnEndSync: controller.expediteTurnEndSync,
-					pendingOutboxCount: controller.pendingOutboxCount,
-					requestDeletion: controller.requestDeletion,
-					beginDeletion: controller.beginDeletion,
-					driveDeletionCleanup: controller.driveDeletionCleanup,
-					beginPublish: controller.beginPublish,
-					finishPublish: controller.finishPublish,
-					abandonFork: controller.abandonFork,
-					settleArchiveWebhook: controller.settleArchiveWebhook,
-					driveArchiveTeardown: controller.driveArchiveTeardown,
-					erase: controller.erase,
-					runnerOpenSession: controller.runnerOpenSession,
-					runnerSendInitialMessages: controller.runnerSendInitialMessages,
-					runnerSendUserMessage: controller.runnerSendUserMessage,
-					runnerSendSystemMessage: controller.runnerSendSystemMessage,
-					runnerSendUserInterrupt: controller.runnerSendUserInterrupt,
-					runnerAnswerToolConfirmation: controller.runnerAnswerToolConfirmation,
-					runnerReturnCustomToolResult: controller.runnerReturnCustomToolResult,
-					runnerArchiveSession: controller.runnerArchiveSession,
-					runnerDeleteSession: controller.runnerDeleteSession,
-					runnerWaitForTurnSettlement: controller.runnerWaitForTurnSettlement,
-					runnerBeginModelUsage: controller.runnerBeginModelUsage,
-					runnerSettleModelUsage: controller.runnerSettleModelUsage,
-					beginModelUsage: controller.beginModelUsage,
-					settleModelUsage: controller.settleModelUsage,
-				} satisfies SessionObjectShape & Cloudflare.DurableObjectShape
-			}),
+					const controller = makeSessionObjectController({
+						sql,
+						alarmPlatform: {
+							setAlarm: (at) => storage.setAlarm(at),
+							deleteAlarm: () => storage.deleteAlarm(),
+						},
+						spillover: {
+							put: (key, bytes) =>
+								runWith(
+									bucket
+										.put(key, bytes)
+										.pipe(Effect.provideService(RuntimeContext, runtime), Effect.asVoid),
+								),
+							get: (key) =>
+								runWith(
+									Effect.gen(function* () {
+										const obj = yield* bucket.get(key)
+										return obj === null ? null : yield* obj.bytes()
+									}).pipe(Effect.provideService(RuntimeContext, runtime)),
+								),
+							delete: (key) =>
+								runWith(bucket.delete(key).pipe(Effect.provideService(RuntimeContext, runtime))),
+							list: ({ prefix, cursor, limit }) =>
+								runWith(
+									bucket
+										.list({
+											prefix,
+											...(cursor === undefined ? {} : { cursor }),
+											...(limit === undefined ? {} : { limit }),
+										})
+										.pipe(
+											Effect.map((page) =>
+												page.truncated
+													? {
+															keys: page.objects.map((object) => object.key),
+															truncated: true as const,
+															cursor: page.cursor,
+														}
+													: {
+															keys: page.objects.map((object) => object.key),
+															truncated: false as const,
+														},
+											),
+											Effect.provideService(RuntimeContext, runtime),
+										),
+								),
+							deleteMany: (keys) =>
+								keys.length === 0
+									? Promise.resolve()
+									: runWith(
+											bucket.delete([...keys]).pipe(Effect.provideService(RuntimeContext, runtime)),
+										),
+						},
+						...(tenants === undefined ? {} : { tenants }),
+						...(repos === undefined ? {} : { repos }),
+						...(fileStore === undefined ? {} : { fileStore }),
+						...(webhookEvents === undefined ? {} : { webhookEvents }),
+						...(automations === undefined ? {} : { automations }),
+						...(turnExecutor === undefined ? {} : { turnExecutor }),
+						...(workspaces === undefined ? {} : { workspaces }),
+						...(connections === undefined ? {} : { connections }),
+						providerCredentialRegistry,
+						metrics,
+						...(digest === undefined ? {} : { digest }),
+						...(random === undefined ? {} : { random }),
+						...(eventBus === undefined ? {} : { eventBus }),
+						recoveryTickMs,
+						waitUntil: (p) => state.raw.waitUntil(p),
+						runEffect: runWith,
+					})
+
+					const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							Effect.promise(() => controller.fireAlarm(nowMs)),
+						)
+
+					return {
+						alarm,
+						init: controller.init,
+						getMeta: controller.getMeta,
+						getState: controller.getState,
+						getSnapshot: controller.getSnapshot,
+						applyAction: controller.applyAction,
+						submitUserInput: controller.submitUserInput,
+						listPendingInputs: controller.listPendingInputs,
+						countPendingInputs: controller.countPendingInputs,
+						drainPendingInputs: controller.drainPendingInputs,
+						heartbeatRun: controller.heartbeatRun,
+						appendEvent: controller.appendEvent,
+						listEvents: controller.listEvents,
+						getLatestSeq: controller.getLatestSeq,
+						subscribeEvents: controller.subscribeEvents,
+						recordStep: controller.recordStep,
+						rebuildSeedForContainer: controller.rebuildSeedForContainer,
+						exportForkSnapshot: controller.exportForkSnapshot,
+						importForkEvents: controller.importForkEvents,
+						registerChild: controller.registerChild,
+						settleChild: controller.settleChild,
+						listChildren: controller.listChildren,
+						receiveTenantBudgetStop: controller.receiveTenantBudgetStop,
+						getDetails: controller.getDetails,
+						patchDetails: controller.patchDetails,
+						putToolConfirmation: controller.putToolConfirmation,
+						getToolConfirmation: controller.getToolConfirmation,
+						resolveToolConfirmation: controller.resolveToolConfirmation,
+						listPendingToolConfirmations: controller.listPendingToolConfirmations,
+						putSessionOutputs: controller.putSessionOutputs,
+						getSessionOutputs: controller.getSessionOutputs,
+						listSessionOutputs: controller.listSessionOutputs,
+						admitModelRequest: controller.admitModelRequest,
+						settleModelRequest: controller.settleModelRequest,
+						getModelRequest: controller.getModelRequest,
+						listModelRequests: controller.listModelRequests,
+						getUsageSummary: controller.getUsageSummary,
+						claimIdempotency: controller.claimIdempotency,
+						flushTenantOutbox: controller.flushTenantOutbox,
+						expediteTurnEndSync: controller.expediteTurnEndSync,
+						pendingOutboxCount: controller.pendingOutboxCount,
+						requestDeletion: controller.requestDeletion,
+						beginDeletion: controller.beginDeletion,
+						driveDeletionCleanup: controller.driveDeletionCleanup,
+						beginPublish: controller.beginPublish,
+						finishPublish: controller.finishPublish,
+						abandonFork: controller.abandonFork,
+						settleArchiveWebhook: controller.settleArchiveWebhook,
+						driveArchiveTeardown: controller.driveArchiveTeardown,
+						erase: controller.erase,
+						runnerOpenSession: controller.runnerOpenSession,
+						runnerSendInitialMessages: controller.runnerSendInitialMessages,
+						runnerSendUserMessage: controller.runnerSendUserMessage,
+						runnerSendSystemMessage: controller.runnerSendSystemMessage,
+						runnerSendUserInterrupt: controller.runnerSendUserInterrupt,
+						runnerAnswerToolConfirmation: controller.runnerAnswerToolConfirmation,
+						runnerReturnCustomToolResult: controller.runnerReturnCustomToolResult,
+						runnerArchiveSession: controller.runnerArchiveSession,
+						runnerDeleteSession: controller.runnerDeleteSession,
+						runnerWaitForTurnSettlement: controller.runnerWaitForTurnSettlement,
+						runnerBeginModelUsage: controller.runnerBeginModelUsage,
+						runnerSettleModelUsage: controller.runnerSettleModelUsage,
+						beginModelUsage: controller.beginModelUsage,
+						settleModelUsage: controller.settleModelUsage,
+					} satisfies SessionObjectShape & Cloudflare.DurableObjectShape
+				}),
+		),
 	),
 )

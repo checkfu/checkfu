@@ -73,6 +73,8 @@ import type {
 	RegisteredMcpProxyUpstreamSummary,
 	RegisterMcpProxyUpstreamsInput,
 } from "./ConnectionMcpProxy.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
+import { withRewind } from "../Recovery/Rewindable.ts"
 
 const MAX_UPSTREAM_DISPATCH_BODY_BYTES = 512 * 1024
 
@@ -704,7 +706,8 @@ const makeConnection = connectionInit.pipe(
 )
 
 type ConnectionShape = Effect.Success<Effect.Success<typeof makeConnection>>
-export class Connection extends Cloudflare.DurableObject<Connection, ConnectionShape>()(
-	"Connection",
-) {}
-export const ConnectionLive = Connection.make(makeConnection)
+export class Connection extends Cloudflare.DurableObject<
+	Connection,
+	ConnectionShape & Rewindable
+>()("Connection") {}
+export const ConnectionLive = Connection.make(withRewind(makeConnection))
