@@ -18,6 +18,8 @@ import {
 	artifactReads,
 	isChecksumMismatch,
 } from "./ArtifactStore.ts"
+import { withRewind } from "../Recovery/Rewindable.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
 
 const LIST_PAGE_SIZE = 1000
 
@@ -119,55 +121,57 @@ interface ArtifactObjectsShape {
 
 export class ArtifactObjects extends Cloudflare.DurableObject<
 	ArtifactObjects,
-	ArtifactObjectsShape
+	ArtifactObjectsShape & Rewindable
 >()("ArtifactObjects") {}
 
 export const ArtifactObjectsLive = ArtifactObjects.make(
-	Effect.map(
-		Effect.gen(function* () {
-			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
-			const state = yield* Cloudflare.DurableObjectState
-			const scope = yield* Effect.orDie(storageScope)
-			return { bucket, state, scope }
-		}),
-		({ state, bucket, scope }) =>
-			Effect.sync((): ArtifactObjectsShape => {
-				const owner = makeArtifactOwner({
-					scope,
-					bucket: makeWriter(bucket),
-					marks: state.storage.get<OwnerMarks>(MARKS_KEY).pipe(
-						Effect.mapBoth({
-							onSuccess: (marks) => marks ?? initialOwnerMarks,
-							onFailure: storeError,
-						}),
-					),
-					saveMarks: (marks) =>
-						state.storage.put(MARKS_KEY, marks).pipe(Effect.mapError(storeError)),
-				})
-				return {
-					stage: (artifactId, built, reservation) =>
-						overWire(
-							owner.stage(artifactId, built, reservation).pipe(
-								Effect.as("staged" as const),
-								Effect.catchTags({
-									ArtifactPurged: () => Effect.succeed("purged" as const),
-									ArtifactReservationStale: () => Effect.succeed("stale" as const),
-								}),
-							),
-						),
-					putBlob: (artifactId, sha256, body, size, reservation) =>
-						overWire(
-							owner.putBlob(artifactId, sha256, body, size, reservation).pipe(
-								Effect.catchTags({
-									ArtifactPurged: () => Effect.succeed("purged" as const),
-									ArtifactReservationStale: () => Effect.succeed("stale" as const),
-								}),
-							),
-						),
-					release: (artifactId, reservation) => overWire(owner.release(artifactId, reservation)),
-					purge: (artifactId) => overWire(owner.purge(artifactId)),
-				}
+	withRewind(
+		Effect.map(
+			Effect.gen(function* () {
+				const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
+				const state = yield* Cloudflare.DurableObjectState
+				const scope = yield* Effect.orDie(storageScope)
+				return { bucket, state, scope }
 			}),
+			({ state, bucket, scope }) =>
+				Effect.sync((): ArtifactObjectsShape => {
+					const owner = makeArtifactOwner({
+						scope,
+						bucket: makeWriter(bucket),
+						marks: state.storage.get<OwnerMarks>(MARKS_KEY).pipe(
+							Effect.mapBoth({
+								onSuccess: (marks) => marks ?? initialOwnerMarks,
+								onFailure: storeError,
+							}),
+						),
+						saveMarks: (marks) =>
+							state.storage.put(MARKS_KEY, marks).pipe(Effect.mapError(storeError)),
+					})
+					return {
+						stage: (artifactId, built, reservation) =>
+							overWire(
+								owner.stage(artifactId, built, reservation).pipe(
+									Effect.as("staged" as const),
+									Effect.catchTags({
+										ArtifactPurged: () => Effect.succeed("purged" as const),
+										ArtifactReservationStale: () => Effect.succeed("stale" as const),
+									}),
+								),
+							),
+						putBlob: (artifactId, sha256, body, size, reservation) =>
+							overWire(
+								owner.putBlob(artifactId, sha256, body, size, reservation).pipe(
+									Effect.catchTags({
+										ArtifactPurged: () => Effect.succeed("purged" as const),
+										ArtifactReservationStale: () => Effect.succeed("stale" as const),
+									}),
+								),
+							),
+						release: (artifactId, reservation) => overWire(owner.release(artifactId, reservation)),
+						purge: (artifactId) => overWire(owner.purge(artifactId)),
+					}
+				}),
+		),
 	),
 )
 

@@ -10,6 +10,8 @@ import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import { ArtifactBucket, deleteUntilEmpty } from "../Artifacts/ArtifactStore.ts"
 import { placedStub, placement, storageScope } from "../Placement.ts"
+import { withRewind } from "../Recovery/Rewindable.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
 
 const refusal = (error_type: string, message: string) =>
 	WorkflowOutputRefused.make({ error_type, message, unrecoverable: false })
@@ -78,157 +80,159 @@ interface WorkflowOutputObjectsShape {
 
 export class WorkflowOutputObjects extends Cloudflare.DurableObject<
 	WorkflowOutputObjects,
-	WorkflowOutputObjectsShape
+	WorkflowOutputObjectsShape & Rewindable
 >()("WorkflowOutputObjects") {}
 
 export const WorkflowOutputObjectsLive = WorkflowOutputObjects.make(
-	Effect.map(
-		Effect.gen(function* () {
-			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
-			const { storage } = yield* Cloudflare.DurableObjectState
-			const scope = yield* Effect.orDie(storageScope)
-			const random = yield* SecureRandom.SecureRandom
-			return { bucket, storage, scope, random }
-		}),
-		({ bucket, storage, scope, random }) =>
-			Effect.sync(() => {
-				const mutex = Semaphore.makeUnsafe(1)
-				const guarded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-					mutex.withPermits(1)(
-						effect.pipe(
-							Effect.mapError((error) =>
-								Schema.is(WorkflowOutputRefused)(error) ? error : unavailable,
-							),
-						),
-					)
-				const automationSealed = storage
-					.get<boolean>("sealed")
-					.pipe(Effect.map((sealed) => sealed === true))
-				const runState = (run: string) =>
-					storage.get<RunOutputs>(run).pipe(Effect.map((value) => value ?? emptyRun))
-				const isErased = (run: string) =>
-					Effect.gen(function* () {
-						return (yield* automationSealed) || (yield* runState(run)).sealed
-					})
-				return {
-					put: (owner, run, step, output) =>
-						guarded(
-							Effect.gen(function* () {
-								const state = yield* runState(run)
-								if (state.sealed || (yield* automationSealed)) {
-									return yield* Effect.fail(erased)
-								}
-								const json = JSON.stringify(output)
-								const bytes = serialize.encode(json)
-								const digest = yield* Effect.tryPromise({
-									try: () => crypto.subtle.digest("SHA-256", bytes),
-									catch: () => unavailable,
-								})
-								const sha256 = Hex.encode(new Uint8Array(digest))
-								const existing = Object.hasOwn(state.steps, step) ? state.steps[step] : undefined
-								const reference = existing ?? { size_bytes: bytes.byteLength, sha256 }
-								const key = objectKey(scope, owner, run, reference.sha256)
-								const previous = yield* bucket.head(key)
-								if (existing !== undefined && previous?.customMetadata?.ready === "true") {
-									return existing
-								}
-								if (reference.sha256 !== sha256) {
-									return yield* Effect.fail(unconfirmed)
-								}
-								if (existing === undefined) {
-									const total = state.bytes + bytes.byteLength
-									if (total > MAX_AUTOMATION_RUN_STORED_BYTES) {
-										return yield* Effect.fail(budgetExceeded)
-									}
-									// Persist the step's content address before an R2 write can outlive the activity.
-									yield* storage.put(run, {
-										...state,
-										bytes: total,
-										steps: { ...state.steps, [step]: reference },
-									} satisfies RunOutputs)
-								}
-								if (previous?.customMetadata?.ready === "true") {
-									return reference
-								}
-								// After erasure, an interrupted R2 write must have no key version it can replace.
-								// An unacknowledged reservation can contain only a unique nonce.
-								const reserved =
-									previous ??
-									(yield* bucket.put(key, yield* random.uuidV4(), {
-										onlyIf: { etagDoesNotMatch: "*" },
-									}))
-								if (reserved === null) {
-									return yield* Effect.fail(unconfirmed)
-								}
-								const written = yield* bucket.put(key, bytes, {
-									onlyIf: { etagMatches: reserved.etag },
-									sha256,
-									customMetadata: { ready: "true", preview: json.slice(0, 256) },
-								})
-								return written === null ? yield* Effect.fail(unconfirmed) : reference
-							}).pipe(Effect.uninterruptible),
-						),
-					find: (owner, run, step) =>
-						guarded(
-							Effect.gen(function* () {
-								const state = yield* runState(run)
-								if (state.sealed || (yield* automationSealed)) {
-									return yield* Effect.fail(erased)
-								}
-								const reference = Object.hasOwn(state.steps, step) ? state.steps[step] : undefined
-								if (
-									reference === undefined ||
-									(yield* bucket.head(objectKey(scope, owner, run, reference.sha256)))
-										?.customMetadata?.ready !== "true"
-								) {
-									return null
-								}
-								return reference
-							}),
-						),
-
-					get: (owner, run, ref) =>
-						guarded(
-							Effect.gen(function* () {
-								if (yield* isErased(run)) {
-									return null
-								}
-								const object = yield* bucket.get(objectKey(scope, owner, run, ref.sha256))
-								return object === null || object.customMetadata?.ready !== "true"
-									? null
-									: { output: yield* decodeOutput(yield* object.text()) }
-							}),
-						),
-					preview: (owner, run, ref) =>
-						guarded(
-							Effect.gen(function* () {
-								if (yield* isErased(run)) {
-									return undefined
-								}
-								const object = yield* bucket.head(objectKey(scope, owner, run, ref.sha256))
-								return object?.customMetadata?.preview
-							}),
-						),
-					erase: (owner, run) =>
-						guarded(
-							Effect.gen(function* () {
-								if (run === null) {
-									yield* storage.put("sealed", true)
-								} else {
-									yield* storage.put(run, { ...emptyRun, sealed: true } satisfies RunOutputs)
-								}
-								const prefix =
-									run === null ? ownerPrefix(scope, owner) : runPrefix(scope, owner, run)
-								yield* deleteUntilEmpty(
-									bucket
-										.list({ prefix, limit: 1000 })
-										.pipe(Effect.map((page) => page.objects.map((object) => object.key))),
-									(keys) => bucket.delete(keys),
-								)
-							}).pipe(Effect.uninterruptible),
-						),
-				} satisfies WorkflowOutputObjectsShape
+	withRewind(
+		Effect.map(
+			Effect.gen(function* () {
+				const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
+				const { storage } = yield* Cloudflare.DurableObjectState
+				const scope = yield* Effect.orDie(storageScope)
+				const random = yield* SecureRandom.SecureRandom
+				return { bucket, storage, scope, random }
 			}),
+			({ bucket, storage, scope, random }) =>
+				Effect.sync(() => {
+					const mutex = Semaphore.makeUnsafe(1)
+					const guarded = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+						mutex.withPermits(1)(
+							effect.pipe(
+								Effect.mapError((error) =>
+									Schema.is(WorkflowOutputRefused)(error) ? error : unavailable,
+								),
+							),
+						)
+					const automationSealed = storage
+						.get<boolean>("sealed")
+						.pipe(Effect.map((sealed) => sealed === true))
+					const runState = (run: string) =>
+						storage.get<RunOutputs>(run).pipe(Effect.map((value) => value ?? emptyRun))
+					const isErased = (run: string) =>
+						Effect.gen(function* () {
+							return (yield* automationSealed) || (yield* runState(run)).sealed
+						})
+					return {
+						put: (owner, run, step, output) =>
+							guarded(
+								Effect.gen(function* () {
+									const state = yield* runState(run)
+									if (state.sealed || (yield* automationSealed)) {
+										return yield* Effect.fail(erased)
+									}
+									const json = JSON.stringify(output)
+									const bytes = serialize.encode(json)
+									const digest = yield* Effect.tryPromise({
+										try: () => crypto.subtle.digest("SHA-256", bytes),
+										catch: () => unavailable,
+									})
+									const sha256 = Hex.encode(new Uint8Array(digest))
+									const existing = Object.hasOwn(state.steps, step) ? state.steps[step] : undefined
+									const reference = existing ?? { size_bytes: bytes.byteLength, sha256 }
+									const key = objectKey(scope, owner, run, reference.sha256)
+									const previous = yield* bucket.head(key)
+									if (existing !== undefined && previous?.customMetadata?.ready === "true") {
+										return existing
+									}
+									if (reference.sha256 !== sha256) {
+										return yield* Effect.fail(unconfirmed)
+									}
+									if (existing === undefined) {
+										const total = state.bytes + bytes.byteLength
+										if (total > MAX_AUTOMATION_RUN_STORED_BYTES) {
+											return yield* Effect.fail(budgetExceeded)
+										}
+										// Persist the step's content address before an R2 write can outlive the activity.
+										yield* storage.put(run, {
+											...state,
+											bytes: total,
+											steps: { ...state.steps, [step]: reference },
+										} satisfies RunOutputs)
+									}
+									if (previous?.customMetadata?.ready === "true") {
+										return reference
+									}
+									// After erasure, an interrupted R2 write must have no key version it can replace.
+									// An unacknowledged reservation can contain only a unique nonce.
+									const reserved =
+										previous ??
+										(yield* bucket.put(key, yield* random.uuidV4(), {
+											onlyIf: { etagDoesNotMatch: "*" },
+										}))
+									if (reserved === null) {
+										return yield* Effect.fail(unconfirmed)
+									}
+									const written = yield* bucket.put(key, bytes, {
+										onlyIf: { etagMatches: reserved.etag },
+										sha256,
+										customMetadata: { ready: "true", preview: json.slice(0, 256) },
+									})
+									return written === null ? yield* Effect.fail(unconfirmed) : reference
+								}).pipe(Effect.uninterruptible),
+							),
+						find: (owner, run, step) =>
+							guarded(
+								Effect.gen(function* () {
+									const state = yield* runState(run)
+									if (state.sealed || (yield* automationSealed)) {
+										return yield* Effect.fail(erased)
+									}
+									const reference = Object.hasOwn(state.steps, step) ? state.steps[step] : undefined
+									if (
+										reference === undefined ||
+										(yield* bucket.head(objectKey(scope, owner, run, reference.sha256)))
+											?.customMetadata?.ready !== "true"
+									) {
+										return null
+									}
+									return reference
+								}),
+							),
+
+						get: (owner, run, ref) =>
+							guarded(
+								Effect.gen(function* () {
+									if (yield* isErased(run)) {
+										return null
+									}
+									const object = yield* bucket.get(objectKey(scope, owner, run, ref.sha256))
+									return object === null || object.customMetadata?.ready !== "true"
+										? null
+										: { output: yield* decodeOutput(yield* object.text()) }
+								}),
+							),
+						preview: (owner, run, ref) =>
+							guarded(
+								Effect.gen(function* () {
+									if (yield* isErased(run)) {
+										return undefined
+									}
+									const object = yield* bucket.head(objectKey(scope, owner, run, ref.sha256))
+									return object?.customMetadata?.preview
+								}),
+							),
+						erase: (owner, run) =>
+							guarded(
+								Effect.gen(function* () {
+									if (run === null) {
+										yield* storage.put("sealed", true)
+									} else {
+										yield* storage.put(run, { ...emptyRun, sealed: true } satisfies RunOutputs)
+									}
+									const prefix =
+										run === null ? ownerPrefix(scope, owner) : runPrefix(scope, owner, run)
+									yield* deleteUntilEmpty(
+										bucket
+											.list({ prefix, limit: 1000 })
+											.pipe(Effect.map((page) => page.objects.map((object) => object.key))),
+										(keys) => bucket.delete(keys),
+									)
+								}).pipe(Effect.uninterruptible),
+							),
+					} satisfies WorkflowOutputObjectsShape
+				}),
+		),
 	),
 )
 

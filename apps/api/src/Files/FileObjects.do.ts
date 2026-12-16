@@ -20,6 +20,8 @@ import {
 	filePrefix,
 } from "./FileStore.ts"
 import type { StoredBytes } from "./FileStore.ts"
+import { withRewind } from "../Recovery/Rewindable.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
 
 const LIST_PAGE_SIZE = 1000
 
@@ -88,99 +90,102 @@ interface FileObjectsShape {
 	readonly purge: (fileId: string) => Effect.Effect<void, FileStoreError, RuntimeContext>
 }
 
-export class FileObjects extends Cloudflare.DurableObject<FileObjects, FileObjectsShape>()(
-	"FileObjects",
-) {}
+export class FileObjects extends Cloudflare.DurableObject<
+	FileObjects,
+	FileObjectsShape & Rewindable
+>()("FileObjects") {}
 
 const overWire = <A, R>(effect: Effect.Effect<A, FileStoreError, R>) =>
 	Effect.mapError(effect, (error) => storeError(String(error.cause)))
 
 export const FileObjectsLive = FileObjects.make(
-	Effect.map(
-		Effect.gen(function* () {
-			const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
-			const state = yield* Cloudflare.DurableObjectState
-			const scope = yield* Effect.orDie(storageScope)
-			return { bucket, state, scope }
-		}),
-		({ state, bucket, scope }) => {
-			const ownerOf = (fileId: string) =>
-				makeByteOwner({
-					marks: state.storage.get<OwnerMarks>(MARKS_KEY).pipe(
-						Effect.mapBoth({
-							onSuccess: (marks) => marks ?? initialOwnerMarks,
-							onFailure: storeError,
-						}),
-					),
-					saveMarks: (marks) =>
-						state.storage.put(MARKS_KEY, marks).pipe(Effect.mapError(storeError)),
-					removeAll: deleteUntilEmpty(
-						bucket.list({ prefix: filePrefix(scope, fileId), limit: LIST_PAGE_SIZE }).pipe(
+	withRewind(
+		Effect.map(
+			Effect.gen(function* () {
+				const bucket = yield* Cloudflare.R2.ReadWriteBucket(yield* Effect.orDie(ArtifactBucket))
+				const state = yield* Cloudflare.DurableObjectState
+				const scope = yield* Effect.orDie(storageScope)
+				return { bucket, state, scope }
+			}),
+			({ state, bucket, scope }) => {
+				const ownerOf = (fileId: string) =>
+					makeByteOwner({
+						marks: state.storage.get<OwnerMarks>(MARKS_KEY).pipe(
 							Effect.mapBoth({
-								onSuccess: (page) => page.objects.map((object) => object.key),
+								onSuccess: (marks) => marks ?? initialOwnerMarks,
 								onFailure: storeError,
 							}),
 						),
-						(keys) => bucket.delete(keys).pipe(Effect.mapError(storeError)),
-					),
-				})
-			const store = (key: string, body: ReadableStream<Uint8Array>, size: number) =>
-				Effect.gen(function* () {
-					if (size === 0) {
-						const empty = yield* measure(body)
-						if (empty.size !== 0) {
-							return { received: empty.size }
-						}
-						yield* bucket.put(key, new Uint8Array(0)).pipe(Effect.mapError(storeError))
-						return empty
-					}
-					const measured = measuring()
-					const written = yield* Effect.exit(
-						bucket.put(
-							key,
-							Stream.fromReadableStream({
-								evaluate: () => body.pipeThrough(measured.through),
-								onError: storeError,
-							}),
-							{ contentLength: size },
-						),
-					)
-					const received = measured.received()
-					if (received > size || (measured.ended() && received < size)) {
-						yield* bucket.delete(key).pipe(Effect.mapError(storeError))
-						return { received }
-					}
-					if (written._tag === "Failure") {
-						return yield* storeError(Cause.squash(written.cause))
-					}
-					return yield* Effect.tryPromise({ try: measured.stored, catch: storeError })
-				})
-			return Effect.sync((): FileObjectsShape => {
-				let owner: ReturnType<typeof ownerOf> | undefined
-				const owning = (fileId: string) => (owner ??= ownerOf(fileId))
-
-				return {
-					put: (fileId, reservation, body, size) => {
-						const key = fileContentKey(scope, fileId)
-						const written: Effect.Effect<
-							PutOutcome,
-							FileStoreError | BytesPurged | ReservationStale,
-							RuntimeContext
-						> = owning(fileId).writeAlone(reservation, store(key, body, size))
-						return overWire(
-							written.pipe(
-								Effect.catchTags({
-									BytesPurged: () => Effect.succeed("purged" as const),
-									ReservationStale: () => Effect.succeed("stale" as const),
+						saveMarks: (marks) =>
+							state.storage.put(MARKS_KEY, marks).pipe(Effect.mapError(storeError)),
+						removeAll: deleteUntilEmpty(
+							bucket.list({ prefix: filePrefix(scope, fileId), limit: LIST_PAGE_SIZE }).pipe(
+								Effect.mapBoth({
+									onSuccess: (page) => page.objects.map((object) => object.key),
+									onFailure: storeError,
 								}),
 							),
+							(keys) => bucket.delete(keys).pipe(Effect.mapError(storeError)),
+						),
+					})
+				const store = (key: string, body: ReadableStream<Uint8Array>, size: number) =>
+					Effect.gen(function* () {
+						if (size === 0) {
+							const empty = yield* measure(body)
+							if (empty.size !== 0) {
+								return { received: empty.size }
+							}
+							yield* bucket.put(key, new Uint8Array(0)).pipe(Effect.mapError(storeError))
+							return empty
+						}
+						const measured = measuring()
+						const written = yield* Effect.exit(
+							bucket.put(
+								key,
+								Stream.fromReadableStream({
+									evaluate: () => body.pipeThrough(measured.through),
+									onError: storeError,
+								}),
+								{ contentLength: size },
+							),
 						)
-					},
-					release: (fileId, reservation) => overWire(owning(fileId).release(reservation)),
-					purge: (fileId) => overWire(owning(fileId).purge),
-				}
-			})
-		},
+						const received = measured.received()
+						if (received > size || (measured.ended() && received < size)) {
+							yield* bucket.delete(key).pipe(Effect.mapError(storeError))
+							return { received }
+						}
+						if (written._tag === "Failure") {
+							return yield* storeError(Cause.squash(written.cause))
+						}
+						return yield* Effect.tryPromise({ try: measured.stored, catch: storeError })
+					})
+				return Effect.sync((): FileObjectsShape => {
+					let owner: ReturnType<typeof ownerOf> | undefined
+					const owning = (fileId: string) => (owner ??= ownerOf(fileId))
+
+					return {
+						put: (fileId, reservation, body, size) => {
+							const key = fileContentKey(scope, fileId)
+							const written: Effect.Effect<
+								PutOutcome,
+								FileStoreError | BytesPurged | ReservationStale,
+								RuntimeContext
+							> = owning(fileId).writeAlone(reservation, store(key, body, size))
+							return overWire(
+								written.pipe(
+									Effect.catchTags({
+										BytesPurged: () => Effect.succeed("purged" as const),
+										ReservationStale: () => Effect.succeed("stale" as const),
+									}),
+								),
+							)
+						},
+						release: (fileId, reservation) => overWire(owning(fileId).release(reservation)),
+						purge: (fileId) => overWire(owning(fileId).purge),
+					}
+				})
+			},
+		),
 	),
 )
 

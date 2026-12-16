@@ -3,6 +3,8 @@ import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { withRewind } from "../Recovery/Rewindable.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
 import { makeAlarmJobs } from "../Sqlite/AlarmJobs.ts"
 import { wrapDurableObjectSql } from "../Sqlite/SqlStorage.ts"
 import { instrumentDurableObjectSql, readTurnTelemetryReporter } from "../Sqlite/TurnTelemetry.ts"
@@ -914,573 +916,581 @@ export type TenantObjectShape = {
 }
 
 /** Durable Object binding for tenant metadata, resources, vaults, budgets, API keys, and audit trails. */
-export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape>()("TenantDO") {}
+export class TenantDO extends Cloudflare.DurableObject<TenantDO, TenantObjectShape & Rewindable>()(
+	"TenantDO",
+) {}
 
 /** Live `TenantDO` Durable Object implementation backed by SQLite storage and scheduled alarms. */
 export const TenantDOLive = TenantDO.make(
-	Effect.map(
-		Effect.all({
-			state: Cloudflare.DurableObjectState,
-			telemetry: readTurnTelemetryReporter,
-		}),
-		({ state, telemetry }) => {
-			const { storage } = state.raw
-			const sql = wrapDurableObjectSql(
-				instrumentDurableObjectSql("TenantDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
-			)
-			let storeInstance: TenantStore | undefined
-			let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
-			let retentionAlarmArmed = false
+	withRewind(
+		Effect.map(
+			Effect.all({
+				state: Cloudflare.DurableObjectState,
+				telemetry: readTurnTelemetryReporter,
+			}),
+			({ state, telemetry }) => {
+				const { storage } = state.raw
+				const sql = wrapDurableObjectSql(
+					instrumentDurableObjectSql("TenantDO", storage, telemetry, (p) => state.raw.waitUntil(p)),
+				)
+				let storeInstance: TenantStore | undefined
+				let alarmsInstance: ReturnType<typeof makeAlarmJobs> | undefined
+				let retentionAlarmArmed = false
 
-			const store = () => (storeInstance ??= makeTenantStore(sql))
-			const alarms = () =>
-				(alarmsInstance ??= makeAlarmJobs(sql, {
-					setAlarm: (at) => storage.setAlarm(at),
-					deleteAlarm: () => storage.deleteAlarm(),
-				}))
+				const store = () => (storeInstance ??= makeTenantStore(sql))
+				const alarms = () =>
+					(alarmsInstance ??= makeAlarmJobs(sql, {
+						setAlarm: (at) => storage.setAlarm(at),
+						deleteAlarm: () => storage.deleteAlarm(),
+					}))
 
-			const ensureRetentionAlarmArmed = async (nowMs: number): Promise<void> => {
-				if (retentionAlarmArmed) {
-					return
+				const ensureRetentionAlarmArmed = async (nowMs: number): Promise<void> => {
+					if (retentionAlarmArmed) {
+						return
+					}
+					store()
+					await armTenantRetentionAlarm(sql, alarms(), nowMs)
+					retentionAlarmArmed = true
 				}
-				store()
-				await armTenantRetentionAlarm(sql, alarms(), nowMs)
-				retentionAlarmArmed = true
-			}
 
-			const withRetentionAlarm = <A>(
-				run: (nowMs: number) => A,
-				shouldArm: (result: A) => boolean,
-			): Effect.Effect<A> =>
-				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-					Effect.promise(async () => {
-						const result = run(nowMs)
-						if (shouldArm(result)) {
-							await ensureRetentionAlarmArmed(nowMs)
-						}
-						return result
-					}),
-				)
-
-			const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
-				Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-					Effect.promise(async () => {
-						const currentStore = store()
-						const currentAlarms = alarms()
-						await runTenantAlarmJobs(currentStore, currentAlarms, nowMs, {
-							onRetentionArmedChange: (armed) => {
-								retentionAlarmArmed = armed
-							},
-						})
-					}),
-				)
-
-			return Effect.succeed<TenantObjectShape & Cloudflare.DurableObjectShape>({
-				alarm,
-				verifyApiKey: (rawKey) =>
-					Effect.promise(async () => store().verifyApiKeyHash(await sha256Hex(rawKey))),
-				createApiKey: (input) =>
-					Effect.promise(async () => {
-						const keyHash = await sha256Hex(input.rawKey)
-						return store().createApiKey({
-							id: input.id,
-							prefix: input.prefix,
-							keyHash,
-							name: input.name,
-							...(input.scopesJson === undefined ? {} : { scopesJson: input.scopesJson }),
-							...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
-						})
-					}),
-				revokeApiKey: (id) => Effect.sync(() => store().revokeApiKey(id)),
-				recordListingRows: (rows, links) =>
-					withRetentionAlarm(
-						() => store().recordListingRows(rows, links),
-						() => rows.some((row) => row.status === 2),
-					),
-				pageListingRows: (filter, after, limit) =>
-					Effect.sync(() => store().pageListingRows(filter, after, limit)),
-				getListingRow: (kind, id, workspaceId) =>
-					Effect.sync(() => store().getListingRow(kind, id, workspaceId)),
-				insertAuditChainRow: (row) =>
-					withRetentionAlarm(
-						() => store().insertAuditChainRow(row),
-						() => true,
-					),
-				listAuditChainRows: (workspaceId, options) =>
-					Effect.sync(() => store().listAuditChainRows(workspaceId, options)),
-				listAuditChainRowsChronological: (workspaceId, options) =>
-					Effect.sync(() => store().listAuditChainRowsChronological(workspaceId, options)),
-				deleteAuditChainRowsByWorkspace: (workspaceId) =>
-					Effect.sync(() => store().deleteAuditChainRowsByWorkspace(workspaceId)),
-				recordUsageSettlement: (entry) =>
-					Effect.promise(async () => {
-						const settled = store().recordUsageSettlement(entry)
-						await ensureRetentionAlarmArmed(entry.occurred_at_ms)
-						return settled.alerts
-					}),
-				listUsageLedgerRows: (filter, options) =>
-					Effect.sync(() => store().listUsageLedgerRows(filter, options)),
-				aggregateUsageLedgerSeries: (filter, granularity) =>
-					Effect.sync(() => store().aggregateUsageLedgerSeries(filter, granularity)),
-				deleteUsageLedgerRowsByWorkspace: (workspaceId) =>
-					Effect.sync(() => store().deleteUsageLedgerRowsByWorkspace(workspaceId)),
-
-				// Control Plane
-				getWorkspace: (id) => Effect.sync(() => store().getWorkspace(id)),
-				ensureDefaultWorkspace: () =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().ensureDefaultWorkspace(nowMs)),
-				createWorkspace: (input) =>
-					withRetentionAlarm(
-						(nowMs) => store().createWorkspace({ ...input, now_ms: nowMs }),
-						(result) => result.ok && result.created && input.idempotency_key_hash !== undefined,
-					),
-				updateWorkspace: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().updateWorkspace({ ...input, now_ms: nowMs }),
-					),
-				archiveWorkspace: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().archiveWorkspace(id, nowMs)),
-				restoreWorkspace: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().restoreWorkspace(id, nowMs)),
-				beginWorkspaceStop: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().beginWorkspaceStop(id, nowMs)),
-				completeWorkspaceStop: (id, requestedAt) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().completeWorkspaceStop(id, requestedAt, nowMs),
-					),
-				beginWorkspaceErasure: (id, allowDefault) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().beginWorkspaceErasure(id, allowDefault, nowMs),
-					),
-				completeWorkspaceErasure: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().completeWorkspaceErasure(id, nowMs),
-					),
-				listWorkspaces: (options) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().listWorkspaces({ ...options, now_ms: nowMs }),
-					),
-
-				createNamedApiKey: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createNamedApiKey({ ...input, now_ms: nowMs }),
-					),
-				getNamedApiKey: (id) => Effect.sync(() => store().getNamedApiKey(id)),
-				getNamedApiKeyByHash: (secretHash) =>
-					Effect.sync(() => store().getNamedApiKeyByHash(secretHash)),
-				archiveNamedApiKey: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().archiveNamedApiKey(id, nowMs)),
-				listNamedApiKeys: (options) => Effect.sync(() => store().listNamedApiKeys(options)),
-
-				getAuditChainHead: (workspaceId) =>
-					Effect.sync(() => store().getAuditChainHead(workspaceId)),
-				appendAuditChainRecord: (input) =>
-					withRetentionAlarm(
-						() => store().appendAuditChainRecord(input),
-						(result) => result.ok,
-					),
-
-				getWorkspaceBudget: (id) => Effect.sync(() => store().getWorkspaceBudget(id)),
-				createWorkspaceBudget: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createWorkspaceBudget({ ...input, now_ms: nowMs }),
-					),
-				updateWorkspaceBudget: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().updateWorkspaceBudget({ ...input, now_ms: nowMs }),
-					),
-				pauseWorkspaceBudget: (id, workspaceId) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().pauseWorkspaceBudget(id, workspaceId, nowMs),
-					),
-				resumeWorkspaceBudget: (id, workspaceId) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().resumeWorkspaceBudget(id, workspaceId, nowMs),
-					),
-				archiveWorkspaceBudget: (id, workspaceId) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().archiveWorkspaceBudget(id, workspaceId, nowMs),
-					),
-				listWorkspaceBudgets: (options) => Effect.sync(() => store().listWorkspaceBudgets(options)),
-				workspaceBudgetAdmission: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().workspaceBudgetAdmission({
-							...input,
-							now_ms: input.now_ms ?? nowMs,
-						}),
-					),
-				isRunawayOverWorkspaceBudget: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().isRunawayOverWorkspaceBudget({
-							...input,
-							now_ms: input.now_ms ?? nowMs,
-						}),
-					),
-				settleWorkspaceBudgets: (input) =>
-					Effect.promise(async () => {
-						const result = store().settleWorkspaceBudgets(input)
-						if (result.recorded_budget_ids.length > 0) {
-							await ensureRetentionAlarmArmed(input.now_ms)
-						}
-						return result
-					}),
-				readTurnContext: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().readTurnContext({
-							...input,
-							now_ms: input.now_ms ?? nowMs,
-						}),
-					),
-
-				releaseRunningClaim: (input) => Effect.sync(() => store().releaseRunningClaim(input)),
-
-				registerWebhookDirectory: (webhookId, workspaceId) =>
-					Effect.sync(() => store().registerWebhookDirectory(webhookId, workspaceId)),
-				lookupWebhookWorkspace: (webhookId) =>
-					Effect.sync(() => store().lookupWebhookWorkspace(webhookId)),
-				getWebhookEndpoint: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().getWebhookEndpoint(id, nowMs)),
-				createWebhookEndpoint: (input) =>
-					withRetentionAlarm(
-						(nowMs) => store().createWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
-						(result) => result.ok && result.created && input.idempotency_key_hash !== undefined,
-					),
-				updateWebhookEndpoint: (input) =>
-					withRetentionAlarm(
-						(nowMs) => store().updateWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
-						(result) => result.ok,
-					),
-				pauseWebhookEndpoint: (id, workspaceId, nowMs) =>
-					withRetentionAlarm(
-						(clockNow) => store().pauseWebhookEndpoint(id, workspaceId, nowMs ?? clockNow),
-						(result) => result.ok,
-					),
-				resumeWebhookEndpoint: (id, workspaceId, nowMs) =>
-					withRetentionAlarm(
-						(clockNow) => store().resumeWebhookEndpoint(id, workspaceId, nowMs ?? clockNow),
-						(result) => result.ok,
-					),
-				rotateWebhookSecret: (input) =>
-					Effect.promise(async () => {
-						const result = store().rotateWebhookSecret(input)
-						if (result.ok) {
-							await alarms().schedule({
-								jobId: webhookExpireSecretJobId(input.id),
-								kind: TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND,
-								dueAt: result.rotated_previous_expires_at,
-								policy: "retry",
-								payload: {
-									webhookId: input.id,
-									forRevision: result.rotated_revision,
-								},
-							})
-							if (input.idempotency_key_hash !== undefined) {
-								await ensureRetentionAlarmArmed(input.rotated_at)
-							}
-						}
-						return result
-					}),
-				expirePreviousWebhookSecret: (id, forRevision) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().expirePreviousWebhookSecret(id, forRevision, nowMs),
-					),
-				recordWebhookOutcome: (input) =>
-					withRetentionAlarm(
-						(nowMs) => store().recordWebhookOutcome({ ...input, now_ms: nowMs }),
-						(result) => result !== null,
-					),
-				deleteWebhookEndpoint: (id, workspaceId) =>
+				const withRetentionAlarm = <A>(
+					run: (nowMs: number) => A,
+					shouldArm: (result: A) => boolean,
+				): Effect.Effect<A> =>
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Effect.promise(async () => {
-							const result = store().deleteWebhookEndpoint(id, workspaceId, nowMs)
-							if (result.ok) {
-								await alarms().cancel(webhookExpireSecretJobId(id))
+							const result = run(nowMs)
+							if (shouldArm(result)) {
 								await ensureRetentionAlarmArmed(nowMs)
 							}
 							return result
 						}),
-					),
-				listWebhookEndpoints: (options) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().listWebhookEndpoints({ ...options, now_ms: nowMs }),
-					),
-				getWebhookSubscriptionAt: (webhookId, occurredAt) =>
-					Effect.sync(() => store().getWebhookSubscriptionAt(webhookId, occurredAt)),
-				listWebhookSubscriptionHistory: (webhookId) =>
-					Effect.sync(() => store().listWebhookSubscriptionHistory(webhookId)),
+					)
 
-				registerVaultDirectory: (vaultId, workspaceId) =>
-					Effect.sync(() => store().registerVaultDirectory(vaultId, workspaceId)),
-				lookupVaultWorkspace: (vaultId) => Effect.sync(() => store().lookupVaultWorkspace(vaultId)),
-				registerMcpEventSubscriptionDirectory: (subscriptionId, workspaceId) =>
-					Effect.sync(() =>
-						store().registerMcpEventSubscriptionDirectory(subscriptionId, workspaceId),
-					),
-				lookupMcpEventSubscriptionWorkspace: (subscriptionId) =>
-					Effect.sync(() => store().lookupMcpEventSubscriptionWorkspace(subscriptionId)),
-				deleteMcpEventSubscriptionDirectory: (subscriptionId) =>
-					Effect.sync(() => store().deleteMcpEventSubscriptionDirectory(subscriptionId)),
-				getVault: (id) => Effect.sync(() => store().getVault(id)),
-				createVault: (input) =>
-					withRetentionAlarm(
-						(nowMs) => store().createVault({ ...input, now_ms: nowMs }),
-						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
-					),
-				updateVault: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().updateVault({ ...input, now_ms: nowMs }),
-					),
-				archiveVault: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().archiveVault({ ...input, now_ms: nowMs }),
-					),
-				deleteVault: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().deleteVault({ ...input, now_ms: nowMs }),
-					),
-				confirmVaultSealed: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().confirmVaultSealed(id, nowMs)),
-				listVaults: (options) => Effect.sync(() => store().listVaults(options)),
-				listPendingVaultSeals: () => Effect.sync(() => store().listPendingVaultSeals()),
-				getCredential: (id) => Effect.sync(() => store().getCredential(id)),
-				getActiveCredentialByUrlClaim: (urlClaim) =>
-					Effect.sync(() => store().getActiveCredentialByUrlClaim(urlClaim)),
-				listActiveCredentialsInVault: (vaultId) =>
-					Effect.sync(() => store().listActiveCredentialsInVault(vaultId)),
-				createCredential: (input) =>
-					withRetentionAlarm(
-						(nowMs) => store().createCredential({ ...input, now_ms: nowMs }),
-						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
-					),
-				confirmCredentialStored: (input) =>
-					Effect.sync(() => store().confirmCredentialStored(input)),
-				rotateCredential: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().rotateCredential({ ...input, now_ms: nowMs }),
-					),
-				updateCredential: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().updateCredential({ ...input, now_ms: nowMs }),
-					),
-				archiveCredential: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().archiveCredential({ ...input, now_ms: nowMs }),
-					),
-				deleteCredential: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().deleteCredential({ ...input, now_ms: nowMs }),
-					),
-				confirmCredentialErased: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().confirmCredentialErased({ ...input, now_ms: nowMs }),
-					),
-				listCredentials: (options) => Effect.sync(() => store().listCredentials(options)),
-				listPendingCredentialErasures: () =>
-					Effect.sync(() => store().listPendingCredentialErasures()),
-				getMcpEventSubscription: (id) => Effect.sync(() => store().getMcpEventSubscription(id)),
-				configureMcpEventSubscription: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().configureMcpEventSubscription({ ...input, now_ms: nowMs }),
-					),
-				listMcpEventSubscriptions: (options) =>
-					Effect.sync(() => store().listMcpEventSubscriptions(options)),
-				claimMcpEventLease: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().claimMcpEventLease({ ...input, now_ms: nowMs }),
-					),
-				settleMcpEventLease: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().settleMcpEventLease({ ...input, now_ms: nowMs }),
-					),
-				expireMcpEventLease: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().expireMcpEventLease({ ...input, now_ms: nowMs }),
-					),
-				revokeMcpEventSubscription: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().revokeMcpEventSubscription({ id, now_ms: nowMs }),
-					),
-				claimMcpEventCleanup: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().claimMcpEventCleanup({ ...input, now_ms: nowMs }),
-					),
-				settleMcpEventCleanup: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().settleMcpEventCleanup({ ...input, now_ms: nowMs }),
-					),
-				expireMcpEventCleanup: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().expireMcpEventCleanup({ ...input, now_ms: nowMs }),
-					),
-				authorizeMcpEventDelivery: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().authorizeMcpEventDelivery({ ...input, now_ms: nowMs }),
-					),
-				eraseMcpEventSubscription: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().eraseMcpEventSubscription(id, nowMs),
-					),
-				registerFileDirectory: (fileId, workspaceId) =>
-					Effect.sync(() => store().registerFileDirectory(fileId, workspaceId)),
-				lookupFileWorkspace: (fileId) => Effect.sync(() => store().lookupFileWorkspace(fileId)),
-				deleteFileDirectory: (fileId) => Effect.sync(() => store().deleteFileDirectory(fileId)),
-				registerEnvironmentDirectory: (environmentId, workspaceId) =>
-					Effect.sync(() => store().registerEnvironmentDirectory(environmentId, workspaceId)),
-				lookupEnvironmentWorkspace: (environmentId) =>
-					Effect.sync(() => store().lookupEnvironmentWorkspace(environmentId)),
-				deleteEnvironmentDirectory: (environmentId) =>
-					Effect.sync(() => store().deleteEnvironmentDirectory(environmentId)),
-				registerAgentDirectory: (agentId, workspaceId) =>
-					Effect.sync(() => store().registerAgentDirectory(agentId, workspaceId)),
-				lookupAgentWorkspace: (agentId) => Effect.sync(() => store().lookupAgentWorkspace(agentId)),
-				deleteAgentDirectory: (agentId) => Effect.sync(() => store().deleteAgentDirectory(agentId)),
-				registerArtifactDirectory: (artifactId, workspaceId) =>
-					Effect.sync(() => store().registerArtifactDirectory(artifactId, workspaceId)),
-				lookupArtifactWorkspace: (artifactId) =>
-					Effect.sync(() => store().lookupArtifactWorkspace(artifactId)),
-				deleteArtifactDirectory: (artifactId) =>
-					Effect.sync(() => store().deleteArtifactDirectory(artifactId)),
-				registerMemoryStoreDirectory: (storeId, workspaceId) =>
-					Effect.sync(() => store().registerMemoryStoreDirectory(storeId, workspaceId)),
-				lookupMemoryStoreWorkspace: (storeId) =>
-					Effect.sync(() => store().lookupMemoryStoreWorkspace(storeId)),
-				deleteMemoryStoreDirectory: (storeId) =>
-					Effect.sync(() => store().deleteMemoryStoreDirectory(storeId)),
-				registerSessionDirectory: (input) =>
-					Effect.sync(() => store().registerSessionDirectory(input)),
-				listCustodyHolders: (input) => Effect.sync(() => store().listCustodyHolders(input)),
-				lookupSessionDirectory: (sessionId) =>
-					Effect.sync(() => store().lookupSessionDirectory(sessionId)),
-				deleteSessionDirectory: (sessionId) =>
-					Effect.sync(() => store().deleteSessionDirectory(sessionId)),
-				registerAutomationDirectory: (automationId, workspaceId) =>
-					Effect.sync(() => store().registerAutomationDirectory(automationId, workspaceId)),
-				lookupAutomationWorkspace: (automationId) =>
-					Effect.sync(() => store().lookupAutomationWorkspace(automationId)),
-				deleteAutomationDirectory: (automationId) =>
-					Effect.sync(() => store().deleteAutomationDirectory(automationId)),
-				getFile: (id) => Effect.sync(() => store().getFile(id)),
-				reserveFile: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().reserveFile({ ...input, now_ms: nowMs }),
-					),
-				expireFileReservation: (id, reservation) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().expireFileReservation(id, reservation, nowMs),
-					),
-				createFile: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createFile({ ...input, now_ms: nowMs }),
-					),
-				deleteFile: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteFile(id, nowMs)),
-				listFiles: (options) => Effect.sync(() => store().listFiles(options)),
-				listExpiredFiles: (limit) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().listExpiredFiles(nowMs, limit)),
-				getEnvironmentV2: (id) => Effect.sync(() => store().getEnvironmentV2(id)),
-				createEnvironmentV2: (input) =>
-					withRetentionAlarm(
-						(nowMs) => store().createEnvironmentV2({ ...input, now_ms: nowMs }),
-						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
-					),
-				updateEnvironmentV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().updateEnvironmentV2({ ...input, now_ms: nowMs }),
-					),
-				setEnvironmentRunnerKey: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().setEnvironmentRunnerKey({ ...input, now_ms: nowMs }),
-					),
-				archiveEnvironmentV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().archiveEnvironmentV2({ ...input, now_ms: nowMs }),
-					),
-				deleteEnvironmentV2: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteEnvironmentV2(id, nowMs)),
-				listEnvironmentsV2: (options) => Effect.sync(() => store().listEnvironmentsV2(options)),
-				getAgentV2: (id) => Effect.sync(() => store().getAgentV2(id)),
-				getAgentVersionV2: (agentId, version) =>
-					Effect.sync(() => store().getAgentVersionV2(agentId, version)),
-				createAgentV2: (input) =>
-					withRetentionAlarm(
-						(nowMs) => store().createAgentV2({ ...input, now_ms: nowMs }),
-						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
-					),
-				updateAgentV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().updateAgentV2({ ...input, now_ms: nowMs }),
-					),
-				archiveAgentV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().archiveAgentV2({ ...input, now_ms: nowMs }),
-					),
-				listAgentsV2: (options) => Effect.sync(() => store().listAgentsV2(options)),
-				listAgentVersionsV2: (options) => Effect.sync(() => store().listAgentVersionsV2(options)),
-				getArtifactV2: (id) => Effect.sync(() => store().getArtifactV2(id)),
-				getArtifactVersionV2: (artifactId, version) =>
-					Effect.sync(() => store().getArtifactVersionV2(artifactId, version)),
-				reserveArtifactV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().reserveArtifactV2({ ...input, now_ms: nowMs }),
-					),
-				expireArtifactReservationV2: (id, reservation) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().expireArtifactReservationV2(id, reservation, nowMs),
-					),
-				createArtifactV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().createArtifactV2({ ...input, now_ms: nowMs }),
-					),
-				addArtifactVersionV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().addArtifactVersionV2({ ...input, now_ms: nowMs }),
-					),
-				publishArtifactV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().publishArtifactV2({ ...input, now_ms: nowMs }),
-					),
-				unpublishArtifactV2: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().unpublishArtifactV2(id, nowMs)),
-				deleteArtifactV2: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteArtifactV2(id, nowMs)),
-				listArtifactsV2: (options) => Effect.sync(() => store().listArtifactsV2(options)),
-				listArtifactVersionsV2: (options) =>
-					Effect.sync(() => store().listArtifactVersionsV2(options)),
-				getMemoryStoreV2: (id) => Effect.sync(() => store().getMemoryStoreV2(id)),
-				createMemoryStoreV2: (input) =>
-					withRetentionAlarm(
-						(nowMs) => store().createMemoryStoreV2({ ...input, now_ms: nowMs }),
-						(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
-					),
-				updateMemoryStoreV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().updateMemoryStoreV2({ ...input, now_ms: nowMs }),
-					),
-				archiveMemoryStoreV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().archiveMemoryStoreV2({ ...input, now_ms: nowMs }),
-					),
-				deleteMemoryStoreV2: (id) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteMemoryStoreV2(id, nowMs)),
-				listMemoryStoresV2: (options) => Effect.sync(() => store().listMemoryStoresV2(options)),
-				getMemoryV2: (storeId, memoryId) =>
-					Effect.sync(() => store().getMemoryV2(storeId, memoryId)),
-				getMemoryByPathV2: (storeId, path) =>
-					Effect.sync(() => store().getMemoryByPathV2(storeId, path)),
-				writeMemoryV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().writeMemoryV2({ ...input, now_ms: nowMs }),
-					),
-				deleteMemoryV2: (input) =>
-					Effect.map(Clock.currentTimeMillis, (nowMs) =>
-						store().deleteMemoryV2({ ...input, now_ms: nowMs }),
-					),
-				listMemoriesV2: (options) => Effect.sync(() => store().listMemoriesV2(options)),
-				claimAutomationResourceRefs: (input) =>
-					Effect.sync(() => store().claimAutomationResourceRefs(input)),
-				clearAutomationResourceRefs: (automationId) =>
-					Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
-			})
-		},
+				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
+					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+						Effect.promise(async () => {
+							const currentStore = store()
+							const currentAlarms = alarms()
+							await runTenantAlarmJobs(currentStore, currentAlarms, nowMs, {
+								onRetentionArmedChange: (armed) => {
+									retentionAlarmArmed = armed
+								},
+							})
+						}),
+					)
+
+				return Effect.succeed<TenantObjectShape & Cloudflare.DurableObjectShape>({
+					alarm,
+					verifyApiKey: (rawKey) =>
+						Effect.promise(async () => store().verifyApiKeyHash(await sha256Hex(rawKey))),
+					createApiKey: (input) =>
+						Effect.promise(async () => {
+							const keyHash = await sha256Hex(input.rawKey)
+							return store().createApiKey({
+								id: input.id,
+								prefix: input.prefix,
+								keyHash,
+								name: input.name,
+								...(input.scopesJson === undefined ? {} : { scopesJson: input.scopesJson }),
+								...(input.expiresAt === undefined ? {} : { expiresAt: input.expiresAt }),
+							})
+						}),
+					revokeApiKey: (id) => Effect.sync(() => store().revokeApiKey(id)),
+					recordListingRows: (rows, links) =>
+						withRetentionAlarm(
+							() => store().recordListingRows(rows, links),
+							() => rows.some((row) => row.status === 2),
+						),
+					pageListingRows: (filter, after, limit) =>
+						Effect.sync(() => store().pageListingRows(filter, after, limit)),
+					getListingRow: (kind, id, workspaceId) =>
+						Effect.sync(() => store().getListingRow(kind, id, workspaceId)),
+					insertAuditChainRow: (row) =>
+						withRetentionAlarm(
+							() => store().insertAuditChainRow(row),
+							() => true,
+						),
+					listAuditChainRows: (workspaceId, options) =>
+						Effect.sync(() => store().listAuditChainRows(workspaceId, options)),
+					listAuditChainRowsChronological: (workspaceId, options) =>
+						Effect.sync(() => store().listAuditChainRowsChronological(workspaceId, options)),
+					deleteAuditChainRowsByWorkspace: (workspaceId) =>
+						Effect.sync(() => store().deleteAuditChainRowsByWorkspace(workspaceId)),
+					recordUsageSettlement: (entry) =>
+						Effect.promise(async () => {
+							const settled = store().recordUsageSettlement(entry)
+							await ensureRetentionAlarmArmed(entry.occurred_at_ms)
+							return settled.alerts
+						}),
+					listUsageLedgerRows: (filter, options) =>
+						Effect.sync(() => store().listUsageLedgerRows(filter, options)),
+					aggregateUsageLedgerSeries: (filter, granularity) =>
+						Effect.sync(() => store().aggregateUsageLedgerSeries(filter, granularity)),
+					deleteUsageLedgerRowsByWorkspace: (workspaceId) =>
+						Effect.sync(() => store().deleteUsageLedgerRowsByWorkspace(workspaceId)),
+
+					// Control Plane
+					getWorkspace: (id) => Effect.sync(() => store().getWorkspace(id)),
+					ensureDefaultWorkspace: () =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().ensureDefaultWorkspace(nowMs)),
+					createWorkspace: (input) =>
+						withRetentionAlarm(
+							(nowMs) => store().createWorkspace({ ...input, now_ms: nowMs }),
+							(result) => result.ok && result.created && input.idempotency_key_hash !== undefined,
+						),
+					updateWorkspace: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().updateWorkspace({ ...input, now_ms: nowMs }),
+						),
+					archiveWorkspace: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().archiveWorkspace(id, nowMs)),
+					restoreWorkspace: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().restoreWorkspace(id, nowMs)),
+					beginWorkspaceStop: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().beginWorkspaceStop(id, nowMs)),
+					completeWorkspaceStop: (id, requestedAt) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().completeWorkspaceStop(id, requestedAt, nowMs),
+						),
+					beginWorkspaceErasure: (id, allowDefault) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().beginWorkspaceErasure(id, allowDefault, nowMs),
+						),
+					completeWorkspaceErasure: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().completeWorkspaceErasure(id, nowMs),
+						),
+					listWorkspaces: (options) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().listWorkspaces({ ...options, now_ms: nowMs }),
+						),
+
+					createNamedApiKey: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().createNamedApiKey({ ...input, now_ms: nowMs }),
+						),
+					getNamedApiKey: (id) => Effect.sync(() => store().getNamedApiKey(id)),
+					getNamedApiKeyByHash: (secretHash) =>
+						Effect.sync(() => store().getNamedApiKeyByHash(secretHash)),
+					archiveNamedApiKey: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().archiveNamedApiKey(id, nowMs)),
+					listNamedApiKeys: (options) => Effect.sync(() => store().listNamedApiKeys(options)),
+
+					getAuditChainHead: (workspaceId) =>
+						Effect.sync(() => store().getAuditChainHead(workspaceId)),
+					appendAuditChainRecord: (input) =>
+						withRetentionAlarm(
+							() => store().appendAuditChainRecord(input),
+							(result) => result.ok,
+						),
+
+					getWorkspaceBudget: (id) => Effect.sync(() => store().getWorkspaceBudget(id)),
+					createWorkspaceBudget: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().createWorkspaceBudget({ ...input, now_ms: nowMs }),
+						),
+					updateWorkspaceBudget: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().updateWorkspaceBudget({ ...input, now_ms: nowMs }),
+						),
+					pauseWorkspaceBudget: (id, workspaceId) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().pauseWorkspaceBudget(id, workspaceId, nowMs),
+						),
+					resumeWorkspaceBudget: (id, workspaceId) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().resumeWorkspaceBudget(id, workspaceId, nowMs),
+						),
+					archiveWorkspaceBudget: (id, workspaceId) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().archiveWorkspaceBudget(id, workspaceId, nowMs),
+						),
+					listWorkspaceBudgets: (options) =>
+						Effect.sync(() => store().listWorkspaceBudgets(options)),
+					workspaceBudgetAdmission: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().workspaceBudgetAdmission({
+								...input,
+								now_ms: input.now_ms ?? nowMs,
+							}),
+						),
+					isRunawayOverWorkspaceBudget: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().isRunawayOverWorkspaceBudget({
+								...input,
+								now_ms: input.now_ms ?? nowMs,
+							}),
+						),
+					settleWorkspaceBudgets: (input) =>
+						Effect.promise(async () => {
+							const result = store().settleWorkspaceBudgets(input)
+							if (result.recorded_budget_ids.length > 0) {
+								await ensureRetentionAlarmArmed(input.now_ms)
+							}
+							return result
+						}),
+					readTurnContext: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().readTurnContext({
+								...input,
+								now_ms: input.now_ms ?? nowMs,
+							}),
+						),
+
+					releaseRunningClaim: (input) => Effect.sync(() => store().releaseRunningClaim(input)),
+
+					registerWebhookDirectory: (webhookId, workspaceId) =>
+						Effect.sync(() => store().registerWebhookDirectory(webhookId, workspaceId)),
+					lookupWebhookWorkspace: (webhookId) =>
+						Effect.sync(() => store().lookupWebhookWorkspace(webhookId)),
+					getWebhookEndpoint: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().getWebhookEndpoint(id, nowMs)),
+					createWebhookEndpoint: (input) =>
+						withRetentionAlarm(
+							(nowMs) => store().createWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
+							(result) => result.ok && result.created && input.idempotency_key_hash !== undefined,
+						),
+					updateWebhookEndpoint: (input) =>
+						withRetentionAlarm(
+							(nowMs) => store().updateWebhookEndpoint({ ...input, now_ms: input.now_ms ?? nowMs }),
+							(result) => result.ok,
+						),
+					pauseWebhookEndpoint: (id, workspaceId, nowMs) =>
+						withRetentionAlarm(
+							(clockNow) => store().pauseWebhookEndpoint(id, workspaceId, nowMs ?? clockNow),
+							(result) => result.ok,
+						),
+					resumeWebhookEndpoint: (id, workspaceId, nowMs) =>
+						withRetentionAlarm(
+							(clockNow) => store().resumeWebhookEndpoint(id, workspaceId, nowMs ?? clockNow),
+							(result) => result.ok,
+						),
+					rotateWebhookSecret: (input) =>
+						Effect.promise(async () => {
+							const result = store().rotateWebhookSecret(input)
+							if (result.ok) {
+								await alarms().schedule({
+									jobId: webhookExpireSecretJobId(input.id),
+									kind: TENANT_WEBHOOK_EXPIRE_SECRET_JOB_KIND,
+									dueAt: result.rotated_previous_expires_at,
+									policy: "retry",
+									payload: {
+										webhookId: input.id,
+										forRevision: result.rotated_revision,
+									},
+								})
+								if (input.idempotency_key_hash !== undefined) {
+									await ensureRetentionAlarmArmed(input.rotated_at)
+								}
+							}
+							return result
+						}),
+					expirePreviousWebhookSecret: (id, forRevision) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().expirePreviousWebhookSecret(id, forRevision, nowMs),
+						),
+					recordWebhookOutcome: (input) =>
+						withRetentionAlarm(
+							(nowMs) => store().recordWebhookOutcome({ ...input, now_ms: nowMs }),
+							(result) => result !== null,
+						),
+					deleteWebhookEndpoint: (id, workspaceId) =>
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							Effect.promise(async () => {
+								const result = store().deleteWebhookEndpoint(id, workspaceId, nowMs)
+								if (result.ok) {
+									await alarms().cancel(webhookExpireSecretJobId(id))
+									await ensureRetentionAlarmArmed(nowMs)
+								}
+								return result
+							}),
+						),
+					listWebhookEndpoints: (options) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().listWebhookEndpoints({ ...options, now_ms: nowMs }),
+						),
+					getWebhookSubscriptionAt: (webhookId, occurredAt) =>
+						Effect.sync(() => store().getWebhookSubscriptionAt(webhookId, occurredAt)),
+					listWebhookSubscriptionHistory: (webhookId) =>
+						Effect.sync(() => store().listWebhookSubscriptionHistory(webhookId)),
+
+					registerVaultDirectory: (vaultId, workspaceId) =>
+						Effect.sync(() => store().registerVaultDirectory(vaultId, workspaceId)),
+					lookupVaultWorkspace: (vaultId) =>
+						Effect.sync(() => store().lookupVaultWorkspace(vaultId)),
+					registerMcpEventSubscriptionDirectory: (subscriptionId, workspaceId) =>
+						Effect.sync(() =>
+							store().registerMcpEventSubscriptionDirectory(subscriptionId, workspaceId),
+						),
+					lookupMcpEventSubscriptionWorkspace: (subscriptionId) =>
+						Effect.sync(() => store().lookupMcpEventSubscriptionWorkspace(subscriptionId)),
+					deleteMcpEventSubscriptionDirectory: (subscriptionId) =>
+						Effect.sync(() => store().deleteMcpEventSubscriptionDirectory(subscriptionId)),
+					getVault: (id) => Effect.sync(() => store().getVault(id)),
+					createVault: (input) =>
+						withRetentionAlarm(
+							(nowMs) => store().createVault({ ...input, now_ms: nowMs }),
+							(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
+						),
+					updateVault: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().updateVault({ ...input, now_ms: nowMs }),
+						),
+					archiveVault: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().archiveVault({ ...input, now_ms: nowMs }),
+						),
+					deleteVault: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().deleteVault({ ...input, now_ms: nowMs }),
+						),
+					confirmVaultSealed: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().confirmVaultSealed(id, nowMs)),
+					listVaults: (options) => Effect.sync(() => store().listVaults(options)),
+					listPendingVaultSeals: () => Effect.sync(() => store().listPendingVaultSeals()),
+					getCredential: (id) => Effect.sync(() => store().getCredential(id)),
+					getActiveCredentialByUrlClaim: (urlClaim) =>
+						Effect.sync(() => store().getActiveCredentialByUrlClaim(urlClaim)),
+					listActiveCredentialsInVault: (vaultId) =>
+						Effect.sync(() => store().listActiveCredentialsInVault(vaultId)),
+					createCredential: (input) =>
+						withRetentionAlarm(
+							(nowMs) => store().createCredential({ ...input, now_ms: nowMs }),
+							(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
+						),
+					confirmCredentialStored: (input) =>
+						Effect.sync(() => store().confirmCredentialStored(input)),
+					rotateCredential: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().rotateCredential({ ...input, now_ms: nowMs }),
+						),
+					updateCredential: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().updateCredential({ ...input, now_ms: nowMs }),
+						),
+					archiveCredential: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().archiveCredential({ ...input, now_ms: nowMs }),
+						),
+					deleteCredential: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().deleteCredential({ ...input, now_ms: nowMs }),
+						),
+					confirmCredentialErased: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().confirmCredentialErased({ ...input, now_ms: nowMs }),
+						),
+					listCredentials: (options) => Effect.sync(() => store().listCredentials(options)),
+					listPendingCredentialErasures: () =>
+						Effect.sync(() => store().listPendingCredentialErasures()),
+					getMcpEventSubscription: (id) => Effect.sync(() => store().getMcpEventSubscription(id)),
+					configureMcpEventSubscription: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().configureMcpEventSubscription({ ...input, now_ms: nowMs }),
+						),
+					listMcpEventSubscriptions: (options) =>
+						Effect.sync(() => store().listMcpEventSubscriptions(options)),
+					claimMcpEventLease: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().claimMcpEventLease({ ...input, now_ms: nowMs }),
+						),
+					settleMcpEventLease: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().settleMcpEventLease({ ...input, now_ms: nowMs }),
+						),
+					expireMcpEventLease: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().expireMcpEventLease({ ...input, now_ms: nowMs }),
+						),
+					revokeMcpEventSubscription: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().revokeMcpEventSubscription({ id, now_ms: nowMs }),
+						),
+					claimMcpEventCleanup: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().claimMcpEventCleanup({ ...input, now_ms: nowMs }),
+						),
+					settleMcpEventCleanup: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().settleMcpEventCleanup({ ...input, now_ms: nowMs }),
+						),
+					expireMcpEventCleanup: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().expireMcpEventCleanup({ ...input, now_ms: nowMs }),
+						),
+					authorizeMcpEventDelivery: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().authorizeMcpEventDelivery({ ...input, now_ms: nowMs }),
+						),
+					eraseMcpEventSubscription: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().eraseMcpEventSubscription(id, nowMs),
+						),
+					registerFileDirectory: (fileId, workspaceId) =>
+						Effect.sync(() => store().registerFileDirectory(fileId, workspaceId)),
+					lookupFileWorkspace: (fileId) => Effect.sync(() => store().lookupFileWorkspace(fileId)),
+					deleteFileDirectory: (fileId) => Effect.sync(() => store().deleteFileDirectory(fileId)),
+					registerEnvironmentDirectory: (environmentId, workspaceId) =>
+						Effect.sync(() => store().registerEnvironmentDirectory(environmentId, workspaceId)),
+					lookupEnvironmentWorkspace: (environmentId) =>
+						Effect.sync(() => store().lookupEnvironmentWorkspace(environmentId)),
+					deleteEnvironmentDirectory: (environmentId) =>
+						Effect.sync(() => store().deleteEnvironmentDirectory(environmentId)),
+					registerAgentDirectory: (agentId, workspaceId) =>
+						Effect.sync(() => store().registerAgentDirectory(agentId, workspaceId)),
+					lookupAgentWorkspace: (agentId) =>
+						Effect.sync(() => store().lookupAgentWorkspace(agentId)),
+					deleteAgentDirectory: (agentId) =>
+						Effect.sync(() => store().deleteAgentDirectory(agentId)),
+					registerArtifactDirectory: (artifactId, workspaceId) =>
+						Effect.sync(() => store().registerArtifactDirectory(artifactId, workspaceId)),
+					lookupArtifactWorkspace: (artifactId) =>
+						Effect.sync(() => store().lookupArtifactWorkspace(artifactId)),
+					deleteArtifactDirectory: (artifactId) =>
+						Effect.sync(() => store().deleteArtifactDirectory(artifactId)),
+					registerMemoryStoreDirectory: (storeId, workspaceId) =>
+						Effect.sync(() => store().registerMemoryStoreDirectory(storeId, workspaceId)),
+					lookupMemoryStoreWorkspace: (storeId) =>
+						Effect.sync(() => store().lookupMemoryStoreWorkspace(storeId)),
+					deleteMemoryStoreDirectory: (storeId) =>
+						Effect.sync(() => store().deleteMemoryStoreDirectory(storeId)),
+					registerSessionDirectory: (input) =>
+						Effect.sync(() => store().registerSessionDirectory(input)),
+					listCustodyHolders: (input) => Effect.sync(() => store().listCustodyHolders(input)),
+					lookupSessionDirectory: (sessionId) =>
+						Effect.sync(() => store().lookupSessionDirectory(sessionId)),
+					deleteSessionDirectory: (sessionId) =>
+						Effect.sync(() => store().deleteSessionDirectory(sessionId)),
+					registerAutomationDirectory: (automationId, workspaceId) =>
+						Effect.sync(() => store().registerAutomationDirectory(automationId, workspaceId)),
+					lookupAutomationWorkspace: (automationId) =>
+						Effect.sync(() => store().lookupAutomationWorkspace(automationId)),
+					deleteAutomationDirectory: (automationId) =>
+						Effect.sync(() => store().deleteAutomationDirectory(automationId)),
+					getFile: (id) => Effect.sync(() => store().getFile(id)),
+					reserveFile: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().reserveFile({ ...input, now_ms: nowMs }),
+						),
+					expireFileReservation: (id, reservation) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().expireFileReservation(id, reservation, nowMs),
+						),
+					createFile: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().createFile({ ...input, now_ms: nowMs }),
+						),
+					deleteFile: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteFile(id, nowMs)),
+					listFiles: (options) => Effect.sync(() => store().listFiles(options)),
+					listExpiredFiles: (limit) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().listExpiredFiles(nowMs, limit)),
+					getEnvironmentV2: (id) => Effect.sync(() => store().getEnvironmentV2(id)),
+					createEnvironmentV2: (input) =>
+						withRetentionAlarm(
+							(nowMs) => store().createEnvironmentV2({ ...input, now_ms: nowMs }),
+							(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
+						),
+					updateEnvironmentV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().updateEnvironmentV2({ ...input, now_ms: nowMs }),
+						),
+					setEnvironmentRunnerKey: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().setEnvironmentRunnerKey({ ...input, now_ms: nowMs }),
+						),
+					archiveEnvironmentV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().archiveEnvironmentV2({ ...input, now_ms: nowMs }),
+						),
+					deleteEnvironmentV2: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteEnvironmentV2(id, nowMs)),
+					listEnvironmentsV2: (options) => Effect.sync(() => store().listEnvironmentsV2(options)),
+					getAgentV2: (id) => Effect.sync(() => store().getAgentV2(id)),
+					getAgentVersionV2: (agentId, version) =>
+						Effect.sync(() => store().getAgentVersionV2(agentId, version)),
+					createAgentV2: (input) =>
+						withRetentionAlarm(
+							(nowMs) => store().createAgentV2({ ...input, now_ms: nowMs }),
+							(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
+						),
+					updateAgentV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().updateAgentV2({ ...input, now_ms: nowMs }),
+						),
+					archiveAgentV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().archiveAgentV2({ ...input, now_ms: nowMs }),
+						),
+					listAgentsV2: (options) => Effect.sync(() => store().listAgentsV2(options)),
+					listAgentVersionsV2: (options) => Effect.sync(() => store().listAgentVersionsV2(options)),
+					getArtifactV2: (id) => Effect.sync(() => store().getArtifactV2(id)),
+					getArtifactVersionV2: (artifactId, version) =>
+						Effect.sync(() => store().getArtifactVersionV2(artifactId, version)),
+					reserveArtifactV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().reserveArtifactV2({ ...input, now_ms: nowMs }),
+						),
+					expireArtifactReservationV2: (id, reservation) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().expireArtifactReservationV2(id, reservation, nowMs),
+						),
+					createArtifactV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().createArtifactV2({ ...input, now_ms: nowMs }),
+						),
+					addArtifactVersionV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().addArtifactVersionV2({ ...input, now_ms: nowMs }),
+						),
+					publishArtifactV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().publishArtifactV2({ ...input, now_ms: nowMs }),
+						),
+					unpublishArtifactV2: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().unpublishArtifactV2(id, nowMs)),
+					deleteArtifactV2: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteArtifactV2(id, nowMs)),
+					listArtifactsV2: (options) => Effect.sync(() => store().listArtifactsV2(options)),
+					listArtifactVersionsV2: (options) =>
+						Effect.sync(() => store().listArtifactVersionsV2(options)),
+					getMemoryStoreV2: (id) => Effect.sync(() => store().getMemoryStoreV2(id)),
+					createMemoryStoreV2: (input) =>
+						withRetentionAlarm(
+							(nowMs) => store().createMemoryStoreV2({ ...input, now_ms: nowMs }),
+							(result) => result.status === "created" && input.idempotency_key_hash !== undefined,
+						),
+					updateMemoryStoreV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().updateMemoryStoreV2({ ...input, now_ms: nowMs }),
+						),
+					archiveMemoryStoreV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().archiveMemoryStoreV2({ ...input, now_ms: nowMs }),
+						),
+					deleteMemoryStoreV2: (id) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) => store().deleteMemoryStoreV2(id, nowMs)),
+					listMemoryStoresV2: (options) => Effect.sync(() => store().listMemoryStoresV2(options)),
+					getMemoryV2: (storeId, memoryId) =>
+						Effect.sync(() => store().getMemoryV2(storeId, memoryId)),
+					getMemoryByPathV2: (storeId, path) =>
+						Effect.sync(() => store().getMemoryByPathV2(storeId, path)),
+					writeMemoryV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().writeMemoryV2({ ...input, now_ms: nowMs }),
+						),
+					deleteMemoryV2: (input) =>
+						Effect.map(Clock.currentTimeMillis, (nowMs) =>
+							store().deleteMemoryV2({ ...input, now_ms: nowMs }),
+						),
+					listMemoriesV2: (options) => Effect.sync(() => store().listMemoriesV2(options)),
+					claimAutomationResourceRefs: (input) =>
+						Effect.sync(() => store().claimAutomationResourceRefs(input)),
+					clearAutomationResourceRefs: (automationId) =>
+						Effect.sync(() => store().clearAutomationResourceRefs(automationId)),
+				})
+			},
+		),
 	),
 )

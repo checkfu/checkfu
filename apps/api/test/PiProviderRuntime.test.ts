@@ -42,6 +42,8 @@ const planOnly = () => Effect.die(new Error("plan only"))
 const PlannedWorkspace = SessionWorkspace.make(
 	Effect.succeed(
 		Effect.succeed({
+			rewindMarks: planOnly,
+			rewindTo: planOnly,
 			fetch: planOnly(),
 			enter: planOnly,
 			interrupt: planOnly,

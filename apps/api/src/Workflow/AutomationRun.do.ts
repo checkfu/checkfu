@@ -28,6 +28,8 @@ import type {
 	RunStepRecord,
 	RunWaitRecord,
 } from "./AutomationStore.ts"
+import { withRewind } from "../Recovery/Rewindable.ts"
+import type { Rewindable } from "../Recovery/Rewindable.ts"
 
 /** Stable `alarm_jobs.job_id` for an automation run's recovery tick alarm. */
 export const RUN_RECOVERY_JOB_ID = "automation-run:recovery"
@@ -562,90 +564,95 @@ export const makeAutomationRunObjectController = (
 /** Durable Object binding for authoritative per-run automation state, waits, branches, and alarms. */
 export class AutomationRunDO extends Cloudflare.DurableObject<
 	AutomationRunDO,
-	AutomationRunObjectShape
+	AutomationRunObjectShape & Rewindable
 >()("AutomationRunDO") {}
 
 /** Live `AutomationRunDO` Durable Object implementation with alarm-driven wait re-drive. */
 export const AutomationRunDOLive = AutomationRunDO.make(
-	Effect.map(
-		Effect.gen(function* () {
-			const state = yield* Cloudflare.DurableObjectState
-			const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationRunDriver))
-			const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
-			const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
-			const metrics = yield* Metrics
-			const telemetry = yield* readTurnTelemetryReporter
-			return { state, driver, tenants, webhookEvents, metrics, telemetry }
-		}),
-		({ state, driver, tenants, webhookEvents, metrics, telemetry }) =>
+	withRewind(
+		Effect.map(
 			Effect.gen(function* () {
-				const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
-				const { storage } = state.raw
-				const sql = wrapDurableObjectSql(
-					instrumentDurableObjectSql("AutomationRunDO", storage, telemetry, (p) =>
-						state.raw.waitUntil(p),
-					),
-				)
-
-				const controller = makeAutomationRunObjectController({
-					sql,
-					alarmPlatform: {
-						setAlarm: (at) => storage.setAlarm(at),
-						deleteAlarm: () => storage.deleteAlarm(),
-					},
-					...(driver === undefined ? {} : { driver }),
-					...(tenants === undefined
-						? {}
-						: {
-								deliverUsage: (usage: RunModelUsage) => {
-									const workspaceId = WorkspaceId.make(usage.workspace_id)
-									return tenants
-										.forTenant(workspaceId)
-										.recordUsageSettlement(usage)
-										.pipe(
-											Effect.flatMap((alerts) =>
-												publishBudgetAlerts(webhookEvents, workspaceId, alerts),
-											),
-										)
-								},
-							}),
-					onUsageStuck: () => {
-						void runWith(
-							metrics.outboxDeliveryStuck({ object: "AutomationRunDO", item: "usage_settlement" }),
-						)
-					},
-					waitUntil: (p) => state.raw.waitUntil(p),
-					runEffect: runWith,
-				})
-
-				const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
-					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-						Effect.promise(() => controller.fireAlarm(nowMs)),
+				const state = yield* Cloudflare.DurableObjectState
+				const driver = Option.getOrUndefined(yield* Effect.serviceOption(AutomationRunDriver))
+				const tenants = Option.getOrUndefined(yield* Effect.serviceOption(TenantClient))
+				const webhookEvents = Option.getOrUndefined(yield* Effect.serviceOption(WebhookEvents))
+				const metrics = yield* Metrics
+				const telemetry = yield* readTurnTelemetryReporter
+				return { state, driver, tenants, webhookEvents, metrics, telemetry }
+			}),
+			({ state, driver, tenants, webhookEvents, metrics, telemetry }) =>
+				Effect.gen(function* () {
+					const runWith = Effect.runPromiseWith(yield* Effect.context<never>())
+					const { storage } = state.raw
+					const sql = wrapDurableObjectSql(
+						instrumentDurableObjectSql("AutomationRunDO", storage, telemetry, (p) =>
+							state.raw.waitUntil(p),
+						),
 					)
 
-				return {
-					alarm,
-					initRun: controller.initRun,
-					getRun: controller.getRun,
-					keepRunAlive: controller.keepRunAlive,
-					armDrive: controller.armDrive,
-					recordStep: controller.recordStep,
-					listSteps: controller.listSteps,
-					getWait: controller.getWait,
-					openWait: controller.openWait,
-					resolveWait: controller.resolveWait,
-					openForkBranch: controller.openForkBranch,
-					settleForkBranch: controller.settleForkBranch,
-					listForkBranches: controller.listForkBranches,
-					claimDispatch: controller.claimDispatch,
-					isDispatchClaimed: controller.isDispatchClaimed,
-					recordModelUsage: controller.recordModelUsage,
-					getModelSpend: controller.getModelSpend,
-					finishRun: controller.finishRun,
-					getDetails: controller.getDetails,
-					patchDetails: controller.patchDetails,
-					erase: controller.erase,
-				} satisfies AutomationRunObjectShape & Cloudflare.DurableObjectShape
-			}),
+					const controller = makeAutomationRunObjectController({
+						sql,
+						alarmPlatform: {
+							setAlarm: (at) => storage.setAlarm(at),
+							deleteAlarm: () => storage.deleteAlarm(),
+						},
+						...(driver === undefined ? {} : { driver }),
+						...(tenants === undefined
+							? {}
+							: {
+									deliverUsage: (usage: RunModelUsage) => {
+										const workspaceId = WorkspaceId.make(usage.workspace_id)
+										return tenants
+											.forTenant(workspaceId)
+											.recordUsageSettlement(usage)
+											.pipe(
+												Effect.flatMap((alerts) =>
+													publishBudgetAlerts(webhookEvents, workspaceId, alerts),
+												),
+											)
+									},
+								}),
+						onUsageStuck: () => {
+							void runWith(
+								metrics.outboxDeliveryStuck({
+									object: "AutomationRunDO",
+									item: "usage_settlement",
+								}),
+							)
+						},
+						waitUntil: (p) => state.raw.waitUntil(p),
+						runEffect: runWith,
+					})
+
+					const alarm: NonNullable<Cloudflare.DurableObjectShape["alarm"]> = () =>
+						Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+							Effect.promise(() => controller.fireAlarm(nowMs)),
+						)
+
+					return {
+						alarm,
+						initRun: controller.initRun,
+						getRun: controller.getRun,
+						keepRunAlive: controller.keepRunAlive,
+						armDrive: controller.armDrive,
+						recordStep: controller.recordStep,
+						listSteps: controller.listSteps,
+						getWait: controller.getWait,
+						openWait: controller.openWait,
+						resolveWait: controller.resolveWait,
+						openForkBranch: controller.openForkBranch,
+						settleForkBranch: controller.settleForkBranch,
+						listForkBranches: controller.listForkBranches,
+						claimDispatch: controller.claimDispatch,
+						isDispatchClaimed: controller.isDispatchClaimed,
+						recordModelUsage: controller.recordModelUsage,
+						getModelSpend: controller.getModelSpend,
+						finishRun: controller.finishRun,
+						getDetails: controller.getDetails,
+						patchDetails: controller.patchDetails,
+						erase: controller.erase,
+					} satisfies AutomationRunObjectShape & Cloudflare.DurableObjectShape
+				}),
+		),
 	),
 )
