@@ -12,6 +12,7 @@
  *   back --at <ms> --run <name>  sets every object back; the way back is written to the bucket first
  *   forward --run <name>         takes the objects of that run forward again
  *     --leave A,B                classes left as they are, named (counted and said)
+ *     --leave-unexplained        leave (and say) objects of the named classes that no session explains
  *     --restart                  end each object after it is set back (not before deploying older code)
  *
  * The key is read from the environment and never printed.
@@ -171,7 +172,25 @@ const listAll = (): ReadonlyArray<RewindTarget> => {
 	})
 }
 
+const sessionNames = async () => {
+	const base = need("API_URL")
+	const names: Array<string> = []
+	let page: string | null = null
+	do {
+		const got: Response = await fetch(
+			`${base}/v1/sessions?limit=100&include_archived=true${page === null ? "" : `&page=${page}`}`,
+			{ headers: { authorization: `Bearer ${key}`, "user-agent": "rewind-deployment/1" } },
+		)
+		if (!got.ok) throw new Error(`/v1/sessions answered ${got.status}.`)
+		const body = (await got.json()) as { data: Array<{ id: string }>; next_page?: string | null }
+		names.push(...body.data.map((one) => one.id))
+		page = body.next_page ?? null
+	} while (page !== null)
+	return names
+}
+
 const ports: RewindPorts<Error> = {
+	names: () => Effect.tryPromise({ try: sessionNames, catch: (e) => e as Error }),
 	list: () => Effect.try({ try: listAll, catch: (e) => e as Error }),
 	ask: (request) =>
 		Effect.tryPromise({
@@ -217,14 +236,15 @@ const leave =
 		?.split(",")
 		.filter((one) => one !== "") ?? []
 const restart = args.includes("--restart")
+const leaveUnexplained = args.includes("--leave-unexplained")
 const run = flag("run")
 const at = Number(flag("at"))
 
 const program: Effect.Effect<object, unknown> =
 	command === "check"
-		? rewindCheck(at, ports, { leave })
+		? rewindCheck(at, ports, { leave, leaveUnexplained })
 		: command === "back"
-			? rewindBack(run ?? "", at, ports, { leave, restart })
+			? rewindBack(run ?? "", at, ports, { leave, restart, leaveUnexplained })
 			: rewindForward(run ?? "", ports, { restart })
 
 if (

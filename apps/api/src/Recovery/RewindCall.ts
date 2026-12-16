@@ -11,9 +11,19 @@ import type { Rewindable } from "./Rewindable.ts"
 const Target = Schema.Struct({
 	class: Schema.String,
 	id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+	/** the name the object is addressed by, for a class that reads it from its id: Cloudflare lists only the hex id */
+	name: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
 })
 
 export const RewindRequest = Schema.Union([
+	/** The ids of named objects of one class, for the names given: matched against Cloudflare's listing. */
+	Schema.Struct({
+		phase: Schema.Literal("resolve"),
+		class: Schema.String,
+		names: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))).check(
+			Schema.isMaxLength(200),
+		),
+	}),
 	Schema.Struct({
 		phase: Schema.Literal("marks"),
 		at: Schema.Int,
@@ -37,20 +47,41 @@ export type RewindAnswer = {
 	readonly to?: string
 	readonly undo?: string
 	readonly message?: string
+	readonly name?: string | undefined
 }
 
-type Stubs = Readonly<Record<string, (id: string) => Rewindable>>
+type Target = { readonly id: string; readonly name?: string | undefined }
+type Stubs = Readonly<Record<string, (target: Target) => Rewindable>>
+/** The id of a named object of a class, as Cloudflare lists it. */
+type Named = Readonly<Record<string, (name: string) => string>>
 
 const unknownClass = (target: { readonly class: string; readonly id: string }): RewindAnswer => ({
-	...target,
+	class: target.class,
+	id: target.id,
 	ok: false,
 	message: `No rewind for ${target.class}.`,
 })
 
 export const answerRewind =
-	(stubs: Stubs) =>
-	(request: typeof RewindRequest.Type): Effect.Effect<ReadonlyArray<RewindAnswer>> =>
-		Effect.forEach(
+	(stubs: Stubs, named: Named = {}) =>
+	(request: typeof RewindRequest.Type): Effect.Effect<ReadonlyArray<RewindAnswer>> => {
+		if (request.phase === "resolve") {
+			const idOf = Object.hasOwn(named, request.class) ? named[request.class] : undefined
+			return Effect.succeed(
+				request.names.map((name): RewindAnswer =>
+					idOf === undefined
+						? {
+								class: request.class,
+								id: "",
+								name,
+								ok: false,
+								message: `${request.class} is not named.`,
+							}
+						: { class: request.class, id: idOf(name), name, ok: true },
+				),
+			)
+		}
+		return Effect.forEach(
 			request.targets,
 			(target): Effect.Effect<RewindAnswer> => {
 				const stub = Object.hasOwn(stubs, target.class) ? stubs[target.class] : undefined
@@ -63,7 +94,7 @@ export const answerRewind =
 					ok: false,
 					message: refused.message,
 				})
-				const object = stub(target.id)
+				const object = stub({ id: target.id, name: target.name })
 				return request.phase === "marks"
 					? object.rewindMarks(request.at).pipe(
 							Effect.map((marks): RewindAnswer => ({
@@ -86,3 +117,4 @@ export const answerRewind =
 			},
 			{ concurrency: 8 },
 		)
+	}

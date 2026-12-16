@@ -49,12 +49,19 @@ export const NOT_REWOUND: Readonly<Record<string, string>> = {
 export interface RewindTarget {
 	readonly class: string
 	readonly id: string
+	/** the name it is addressed by, for a class that reads it from its id */
+	readonly name?: string
 }
+
+/** Classes that read their name (the session's id) from their id: Cloudflare lists them by hex id alone. */
+export const NAMED = ["PiSession", "SessionWorkspace"] as const
 
 export interface RewindPorts<E> {
 	/** Every object of the deployment, by class and id. */
 	readonly list: () => Effect.Effect<ReadonlyArray<RewindTarget>, E>
 	/** One call to the rewind worker. */
+	/** The names of every session, archived ones too: what the named classes' objects are named by. */
+	readonly names: () => Effect.Effect<ReadonlyArray<string>, E>
 	readonly ask: (
 		request: typeof RewindRequest.Type,
 	) => Effect.Effect<ReadonlyArray<RewindAnswer>, E>
@@ -73,6 +80,8 @@ export interface RewindOptions {
 	readonly leave?: ReadonlyArray<string>
 	/** End each object after it is set back so that it starts again at once. */
 	readonly restart?: boolean
+	/** Leave an object of a named class that no session explains, saying its id, instead of stopping. */
+	readonly leaveUnexplained?: boolean
 }
 
 export interface RewindReport {
@@ -100,14 +109,15 @@ const counts = (targets: ReadonlyArray<RewindTarget>) => {
 	return by
 }
 
-const sorted = (
+const sorted = <E>(
 	targets: ReadonlyArray<RewindTarget>,
-	leave: ReadonlyArray<string>,
-	say: (line: string) => Effect.Effect<void>,
+	options: RewindOptions,
+	ports: RewindPorts<E>,
 ) =>
 	Effect.gen(function* () {
+		const leave = options.leave ?? []
 		yield* Effect.forEach(Object.entries(NOT_REWOUND), ([name, why]) =>
-			say(`not set back: ${name} (${counts(targets).get(name) ?? 0} objects): ${why}`),
+			ports.say(`not set back: ${name} (${counts(targets).get(name) ?? 0} objects): ${why}`),
 		)
 		const named = new Set([...Object.keys(NOT_REWOUND), ...leave])
 		const covered = new Set<string>(COVERED)
@@ -118,13 +128,67 @@ const sorted = (
 			})
 		}
 		yield* Effect.forEach(leave, (name) =>
-			say(`left as it is, as asked: ${name} (${counts(targets).get(name) ?? 0} objects)`),
+			ports.say(`left as it is, as asked: ${name} (${counts(targets).get(name) ?? 0} objects)`),
 		)
-		return targets.filter((target) => covered.has(target.class) && !leave.includes(target.class))
+		const wanted = targets.filter(
+			(target) => covered.has(target.class) && !leave.includes(target.class),
+		)
+		// the classes that read their name from their id are reached by the session's name
+		const needing = wanted.filter((target) =>
+			(NAMED as ReadonlyArray<string>).includes(target.class),
+		)
+		if (needing.length === 0) {
+			return wanted
+		}
+		const sessions = yield* ports.names()
+		const byId = new Map<string, string>()
+		for (const cls of NAMED) {
+			if (!needing.some((target) => target.class === cls)) continue
+			const answers = yield* Effect.forEach(
+				Array.from({ length: Math.ceil(sessions.length / 200) }, (_, i) =>
+					sessions.slice(i * 200, (i + 1) * 200),
+				),
+				(names) => ports.ask({ phase: "resolve", class: cls, names }),
+			)
+			for (const answer of answers.flat()) {
+				if (answer.ok && answer.name !== undefined) {
+					byId.set(`${cls}/${answer.id}`, answer.name)
+				}
+			}
+		}
+		const unexplained = needing.filter((target) => !byId.has(`${target.class}/${target.id}`))
+		if (unexplained.length > 0 && options.leaveUnexplained !== true) {
+			return yield* new RewindNotDone({
+				message: `No session explains ${[...counts(unexplained)].map(([name, count]) => `${name} (${count})`).join(", ")}: ${unexplained
+					.slice(0, 5)
+					.map((target) => `${target.class} ${target.id}`)
+					.join("; ")}. Nothing was changed.`,
+			})
+		}
+		yield* Effect.forEach(unexplained, (target) =>
+			ports.say(`left as it is, no session explains it: ${target.class} ${target.id}`),
+		)
+		return wanted.flatMap((target) => {
+			const name = byId.get(`${target.class}/${target.id}`)
+			return unexplained.includes(target)
+				? []
+				: name === undefined
+					? [target]
+					: [{ ...target, name }]
+		})
 	})
 
 const marksOf = <E>(at: number, targets: ReadonlyArray<RewindTarget>, ports: RewindPorts<E>) =>
 	Effect.gen(function* () {
+		const names = new Map(
+			targets.flatMap((one) =>
+				one.name === undefined ? [] : [[`${one.class}/${one.id}`, one.name] as const],
+			),
+		)
+		const nameOf = (answer: { readonly class: string; readonly id: string }) => {
+			const name = names.get(`${answer.class}/${answer.id}`)
+			return name === undefined ? {} : { name }
+		}
 		const answers = yield* Effect.forEach(batches(targets), (batch) =>
 			ports.ask({ phase: "marks", at, targets: batch }),
 		)
@@ -145,13 +209,26 @@ const marksOf = <E>(at: number, targets: ReadonlyArray<RewindTarget>, ports: Rew
 		return all.flatMap((answer) =>
 			answer.before === undefined || answer.to === undefined
 				? []
-				: [{ class: answer.class, id: answer.id, before: answer.before, to: answer.to }],
+				: [
+						{
+							class: answer.class,
+							id: answer.id,
+							...nameOf(answer),
+							before: answer.before,
+							to: answer.to,
+						},
+					],
 		)
 	})
 
 const setBack = <E>(
 	run: string,
-	to: ReadonlyArray<{ readonly class: string; readonly id: string; readonly to: string }>,
+	to: ReadonlyArray<{
+		readonly class: string
+		readonly id: string
+		readonly name?: string
+		readonly to: string
+	}>,
 	restart: boolean,
 	ports: RewindPorts<E>,
 ) =>
@@ -160,11 +237,24 @@ const setBack = <E>(
 			ports.ask({ phase: "to", restart, targets: batch }),
 		)
 		const all = answers.flat()
-		const undone = all.flatMap((answer) =>
-			answer.ok && answer.undo !== undefined
-				? [{ class: answer.class, id: answer.id, undo: answer.undo }]
-				: [],
+		const names = new Map(
+			to.flatMap((one) =>
+				one.name === undefined ? [] : [[`${one.class}/${one.id}`, one.name] as const],
+			),
 		)
+		const undone = all.flatMap((answer) => {
+			const name = names.get(`${answer.class}/${answer.id}`)
+			return answer.ok && answer.undo !== undefined
+				? [
+						{
+							class: answer.class,
+							id: answer.id,
+							...(name === undefined ? {} : { name }),
+							undo: answer.undo,
+						},
+					]
+				: []
+		})
 		// written even when some failed: those that went can be taken forward again
 		yield* ports.note(key(run, "undo"), JSON.stringify({ objects: undone }))
 		const report: RewindReport = {
@@ -182,7 +272,7 @@ const setBack = <E>(
 /** Reads only: where every object stands, and whether each can be set back to the moment. */
 export const rewindCheck = <E>(at: number, ports: RewindPorts<E>, options: RewindOptions = {}) =>
 	Effect.gen(function* () {
-		const targets = yield* sorted(yield* ports.list(), options.leave ?? [], ports.say)
+		const targets = yield* sorted(yield* ports.list(), options, ports)
 		const marks = yield* marksOf(at, targets, ports)
 		yield* ports.say(
 			`can be set back: ${[...counts(targets)].map(([name, count]) => `${name} ${count}`).join(", ")}`,
@@ -198,12 +288,12 @@ export const rewindBack = <E>(
 	options: RewindOptions = {},
 ): Effect.Effect<RewindReport, RewindNotDone | E> =>
 	Effect.gen(function* () {
-		const targets = yield* sorted(yield* ports.list(), options.leave ?? [], ports.say)
+		const targets = yield* sorted(yield* ports.list(), options, ports)
 		const marks = yield* marksOf(at, targets, ports)
 		yield* ports.note(key(run, "before"), JSON.stringify({ at, objects: marks }))
 		return yield* setBack(
 			run,
-			marks.map(({ class: name, id, to }) => ({ class: name, id, to })),
+			marks.map(({ to, ...rest }) => ({ ...rest, to })),
 			options.restart ?? false,
 			ports,
 		)
@@ -221,12 +311,13 @@ export const rewindForward = <E>(
 			readonly objects: ReadonlyArray<{
 				readonly class: string
 				readonly id: string
+				readonly name?: string
 				readonly undo: string
 			}>
 		}
 		return yield* setBack(
 			`${run}-forward`,
-			written.objects.map(({ class: name, id, undo }) => ({ class: name, id, to: undo })),
+			written.objects.map(({ undo, ...rest }) => ({ ...rest, to: undo })),
 			options.restart ?? false,
 			ports,
 		)

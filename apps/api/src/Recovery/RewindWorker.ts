@@ -12,7 +12,7 @@ import { Connection } from "../Connection/Connection.do.ts"
 import { FileObjects } from "../Files/FileObjects.do.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import { PiSession } from "../Pi/PiSession.do.ts"
-import { placedStubById, placement } from "../Placement.ts"
+import { placedIdOfName, placedStubByIdOrName, placement } from "../Placement.ts"
 import { RepoLineageDO } from "../Repo/RepoLineage.do.ts"
 import { RepoWorker } from "../Repo/RepoWorkerDef.ts"
 import { optionalSecret } from "../Secrets.ts"
@@ -47,21 +47,34 @@ export const rewindWorkerImplementation = Effect.gen(function* () {
 	const where = yield* placement
 	const apiWorker = Cloudflare.Worker.ref(ApiWorker)
 	const hostWorker = Cloudflare.Worker.ref(SessionHostWorker)
+	const piSessions = yield* PiSession.from(hostWorker)
+	const workspaces = yield* SessionWorkspace.from(hostWorker)
 	const objects = {
-		TenantDO: placedStubById(yield* TenantDO.from(Cloudflare.Worker.ref(TenantWorker)), where),
-		RepoLineageDO: placedStubById(
+		TenantDO: placedStubByIdOrName(
+			yield* TenantDO.from(Cloudflare.Worker.ref(TenantWorker)),
+			where,
+		),
+		RepoLineageDO: placedStubByIdOrName(
 			yield* RepoLineageDO.from(Cloudflare.Worker.ref(RepoWorker)),
 			where,
 		),
-		SessionDO: placedStubById(yield* SessionDO.from(apiWorker), where),
-		ArtifactObjects: placedStubById(yield* ArtifactObjects.from(apiWorker), where),
-		FileObjects: placedStubById(yield* FileObjects.from(apiWorker), where),
-		WorkflowOutputObjects: placedStubById(yield* WorkflowOutputObjects.from(apiWorker), where),
-		AutomationDO: placedStubById(yield* AutomationDO.from(apiWorker), where),
-		AutomationRunDO: placedStubById(yield* AutomationRunDO.from(apiWorker), where),
-		PiSession: placedStubById(yield* PiSession.from(hostWorker), where),
-		SessionWorkspace: placedStubById(yield* SessionWorkspace.from(hostWorker), where),
-		Connection: placedStubById(yield* Connection.from(hostWorker), where),
+		SessionDO: placedStubByIdOrName(yield* SessionDO.from(apiWorker), where),
+		ArtifactObjects: placedStubByIdOrName(yield* ArtifactObjects.from(apiWorker), where),
+		FileObjects: placedStubByIdOrName(yield* FileObjects.from(apiWorker), where),
+		WorkflowOutputObjects: placedStubByIdOrName(
+			yield* WorkflowOutputObjects.from(apiWorker),
+			where,
+		),
+		AutomationDO: placedStubByIdOrName(yield* AutomationDO.from(apiWorker), where),
+		AutomationRunDO: placedStubByIdOrName(yield* AutomationRunDO.from(apiWorker), where),
+		PiSession: placedStubByIdOrName(piSessions, where),
+		SessionWorkspace: placedStubByIdOrName(workspaces, where),
+		Connection: placedStubByIdOrName(yield* Connection.from(hostWorker), where),
+	}
+	// the classes that read their name from their id: the deployer gives their names
+	const named = {
+		PiSession: placedIdOfName(piSessions, where),
+		SessionWorkspace: placedIdOfName(workspaces, where),
 	}
 	const mac = yield* Mac.Mac
 	const secret = yield* optionalSecret("CHECKFU_API_KEY").pipe(Effect.orDie)
@@ -86,7 +99,7 @@ export const rewindWorkerImplementation = Effect.gen(function* () {
 			if (ask._tag === "None") {
 				return text(400, "That is not a rewind request.")
 			}
-			return yield* HttpServerResponse.json(yield* answerRewind(objects)(ask.value))
+			return yield* HttpServerResponse.json(yield* answerRewind(objects, named)(ask.value))
 		}).pipe(Effect.orDie),
 	}
 }).pipe(Effect.orDie, Effect.provide(Mac.layerWebCrypto))

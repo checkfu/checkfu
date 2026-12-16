@@ -25,6 +25,8 @@ const made = (
 		readonly marksRefuse?: (id: string) => boolean
 		readonly toRefuse?: (id: string) => boolean
 		readonly noteFails?: (key: string) => boolean
+		/** the session ids the API lists */
+		readonly names?: ReadonlyArray<string>
 	} = {},
 ) => {
 	const calls: Array<string> = []
@@ -33,17 +35,27 @@ const made = (
 	const bucket = new Map<string, string>()
 	const ports: RewindPorts<string> = {
 		list: () => Effect.succeed(targets),
+		names: () => Effect.succeed(over.names ?? []),
 		ask: (request) =>
 			Effect.sync(() => {
 				asked.push(request)
+				if (request.phase === "resolve") {
+					calls.push(`resolve ${request.class}`)
+					return request.names.map((name): RewindAnswer => ({
+						class: request.class,
+						id: `hex-${name}`,
+						name,
+						ok: true,
+					}))
+				}
 				return request.targets.map((target): RewindAnswer => {
 					if (request.phase === "marks") {
-						calls.push(`marks ${target.id}`)
+						calls.push(`marks ${target.name ?? target.id}`)
 						return over.marksRefuse?.(target.id) === true
 							? { ...target, ok: false, message: "no bookmark" }
 							: { ...target, ok: true, before: `before-${target.id}`, to: `to-${target.id}` }
 					}
-					calls.push(`${request.restart === true ? "restart " : ""}to ${target.id}`)
+					calls.push(`${request.restart === true ? "restart " : ""}to ${target.name ?? target.id}`)
 					return over.toRefuse?.(target.id) === true
 						? { ...target, ok: false, message: "could not" }
 						: { ...target, ok: true, undo: `undo-${target.id}` }
@@ -144,7 +156,11 @@ describe("the deployer's rewind step", () => {
 		Effect.gen(function* () {
 			const world = made(some("SessionDO", REWIND_BATCH * 2 + 1))
 			yield* rewindBack("r1", AT, world.ports)
-			assert.isTrue(world.asked.every((request) => request.targets.length <= REWIND_BATCH))
+			assert.isTrue(
+				world.asked.every(
+					(request) => request.phase === "resolve" || request.targets.length <= REWIND_BATCH,
+				),
+			)
 			assert.strictEqual(world.asked.filter((request) => request.phase === "marks").length, 3)
 		}),
 	)
@@ -192,8 +208,9 @@ describe("the deployer's rewind step", () => {
 			assert.strictEqual(report.done, 4)
 			const forward = world.asked.at(-1)
 			assert.strictEqual(forward?.phase, "to")
+			if (forward?.phase !== "to") return
 			assert.isTrue(
-				forward?.targets.every((target) =>
+				forward.targets.every((target) =>
 					String((target as { to?: string }).to).startsWith("undo-"),
 				),
 			)
@@ -206,6 +223,56 @@ describe("the deployer's rewind step", () => {
 			const exit = yield* Effect.exit(rewindForward("nope", world.ports))
 			assert.isTrue(Exit.isFailure(exit))
 			assert.deepStrictEqual(world.calls, [])
+		}),
+	)
+
+	const sessions = [
+		{ class: "PiSession", id: "hex-sess_1" },
+		{ class: "SessionWorkspace", id: "hex-sess_1" },
+	]
+
+	it.effect("reaches the classes that read their name from their id by the session's name", () =>
+		Effect.gen(function* () {
+			const world = made([...covered, ...sessions], { names: ["sess_1", "sess_2"] })
+			const report = yield* rewindBack("r1", AT, world.ports)
+			assert.strictEqual(report.done, 6)
+			assert.isTrue(world.calls.includes("marks sess_1"))
+			assert.isTrue(world.calls.includes("to sess_1"))
+			assert.isTrue(world.calls.some((call) => call === "resolve PiSession"))
+		}),
+	)
+
+	it.effect("stops, changing nothing, when an object of those classes belongs to no session", () =>
+		Effect.gen(function* () {
+			const world = made([...covered, ...sessions, { class: "PiSession", id: "hex-orphan" }], {
+				names: ["sess_1"],
+			})
+			const exit = yield* Effect.exit(rewindBack("r1", AT, world.ports))
+			assert.isTrue(Exit.isFailure(exit))
+			assert.include(String(exit), "PiSession")
+			assert.isFalse(world.calls.some((call) => call.startsWith("to ") || call.startsWith("note ")))
+		}),
+	)
+
+	it.effect("leaves an object that no session explains, with its id said, when asked to", () =>
+		Effect.gen(function* () {
+			const world = made([...covered, ...sessions, { class: "PiSession", id: "hex-orphan" }], {
+				names: ["sess_1"],
+			})
+			const report = yield* rewindBack("r1", AT, world.ports, { leaveUnexplained: true })
+			assert.strictEqual(report.done, 6)
+			assert.isTrue(
+				world.said.some((line) => line.includes("hex-orphan") && line.includes("no session")),
+			)
+			assert.isFalse(world.calls.some((call) => call.includes("orphan")))
+		}),
+	)
+
+	it.effect("asks for no names when no object of those classes is listed", () =>
+		Effect.gen(function* () {
+			const world = made(covered)
+			yield* rewindBack("r1", AT, world.ports)
+			assert.isFalse(world.calls.some((call) => call.startsWith("resolve")))
 		}),
 	)
 

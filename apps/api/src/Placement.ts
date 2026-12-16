@@ -77,6 +77,25 @@ export const placedStubById =
 			? namespace.get(namespace.idFromString(id))
 			: namespace.get(namespace.idFromString(id), { locationHint })
 
+/** The object a recovery call names: by its name where one is given, else by the id Cloudflare lists. */
+export const placedStubByIdOrName =
+	<Shape>(namespace: Cloudflare.DurableObject<Shape>, where: Placement) =>
+	(target: {
+		readonly id: string
+		readonly name?: string | undefined
+	}): Cloudflare.DurableObjectStub<Shape> =>
+		target.name === undefined
+			? placedStubById(namespace, where)(target.id)
+			: placedStub(namespace, where)(target.name)
+
+/** The id Cloudflare lists an object of this name under. */
+export const placedIdOfName =
+	<Shape>(namespace: Cloudflare.DurableObject<Shape>, { jurisdiction }: Placement) =>
+	(name: string): string =>
+		(jurisdiction === undefined ? namespace : namespace.jurisdiction(jurisdiction))
+			.idFromName(name)
+			.toString()
+
 export const callPlacedObject = <A>(
 	objects: Namespace,
 	name: string,
