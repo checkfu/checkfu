@@ -1465,6 +1465,47 @@ describe("PR 12C replies_only, Turn 1 checkpoint, and fresh_dispatch fast paths"
 		)
 	})
 
+	it("checkpoints a turn that ended in failure or at its limit after tools ran, by the same rule as one that finished", async () => {
+		const ws = DEFAULT_WORKSPACE_ID
+		const wsCounts: WorkspaceCounts = { prepare: 0, checkpoint: 0, listOutputs: 0 }
+		const stopped = (tools: boolean): HarnessTurnOutcome => ({
+			ok: false,
+			error: {
+				_tag: "TurnFailed",
+				error_type: "budget_reached",
+				message: "The spending limit was reached.",
+				terminal: true,
+			},
+			...(tools
+				? { tool_events: [{ type: "tool_use", tool_use_id: "tu_s", name: "write", input: {} }] }
+				: {}),
+		})
+		let nextOutcome: HarnessTurnOutcome = stopped(true)
+		await runDoFixture(
+			() => 1_760_300_000_000,
+			() => true,
+			({ seed, makeCtrl, open }) =>
+				Effect.gen(function* () {
+					seed(ws, "agnt_stop", "env_stop")
+					const settle = (name: string, outcome: HarnessTurnOutcome) =>
+						Effect.gen(function* () {
+							nextOutcome = outcome
+							const c = makeCtrl({ onTurn: () => Effect.sync(() => nextOutcome), wsCounts })
+							const sid = SessionId.make(`sesn_stop_${name}`)
+							yield* open(c, sid, ws, "agnt_stop", "env_stop")
+							wsCounts.checkpoint = 0
+							yield* c.runnerSendUserMessage({ session_id: sid, workspace_id: ws, text: name })
+							expect((yield* c.runnerWaitForTurnSettlement(sid, 1, 5000)).settled).toBe(true)
+							return wsCounts.checkpoint
+						})
+					// tools ran before the turn stopped: what they wrote is saved, as at the end of a turn that finished
+					expect(yield* settle("tools", stopped(true))).toBe(1)
+					// nothing ran and it is the first turn: nothing to save, the same skip as a turn that finished
+					expect(yield* settle("bare", stopped(false))).toBe(0)
+				}),
+		)
+	})
+
 	it("skips initial recoverTurn on fresh dispatches while preserving it on crash recovery, resumes, segment>1, and attempts=0", async () => {
 		let clockMs = 1_760_200_000_000
 		const ws = DEFAULT_WORKSPACE_ID
