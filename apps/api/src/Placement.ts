@@ -69,6 +69,14 @@ export const placedStub =
 			: inside.getByName(name, { locationHint })
 	}
 
+/** An object named by the id Cloudflare lists it under, as the deployer's recovery calls reach it. */
+export const placedStubById =
+	<Shape>(namespace: Cloudflare.DurableObject<Shape>, { locationHint }: Placement) =>
+	(id: string): Cloudflare.DurableObjectStub<Shape> =>
+		locationHint === undefined
+			? namespace.get(namespace.idFromString(id))
+			: namespace.get(namespace.idFromString(id), { locationHint })
+
 export const callPlacedObject = <A>(
 	objects: Namespace,
 	name: string,
