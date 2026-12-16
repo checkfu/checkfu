@@ -1,24 +1,10 @@
 ---
 title: "Session events"
 sidebarTitle: "Events"
-description: "Event schemas, turn stop reasons, error types, sending batches, pagination, SSE streaming, and live previews."
+description: "Session event types, stop reasons, send limits, and the list and stream endpoints."
 ---
 
-Every stored Session event carries `id`, `seq`, `type`, `created_at`, and `processed_at`. `seq` increases monotonically and acts as your stream cursor. Text content uses block arrays: `[{ "type": "text", "text": "..." }]`.
-
-```mermaid
-stateDiagram-v2
-    [*] --> idle: Session created
-    idle --> running: user.message / runs
-    running --> idle: end_turn / interrupted / retries_exhausted / refusal / budget_*
-    running --> paused: requires_action
-    paused --> running: All event_ids answered (or timeout expires)
-    running --> terminated: terminal session.error
-    idle --> archived: POST /archive
-    paused --> archived: POST /archive
-    terminated --> archived: POST /archive
-    archived --> [*]
-```
+Every stored event carries `id`, `seq`, `type`, `created_at`, and `processed_at`. `seq` increases monotonically with each event; use it as your stream cursor. Text content is an array of text blocks: `[{ "type": "text", "text": "..." }]`.
 
 ```json
 {
@@ -31,7 +17,6 @@ stateDiagram-v2
 		"type": "requires_action",
 		"event_ids": ["sevt_sess_..._tool_..."]
 	},
-	"stop_details": null,
 	"turn": 2,
 	"usage": { "input_tokens": 1840, "output_tokens": 212 }
 }
@@ -39,146 +24,237 @@ stateDiagram-v2
 
 ## Input events
 
-Submitted via `POST /v1/sessions/{session_id}/events` and recorded in the Session's history:
+You send these events, and they also appear in the Session's event history.
 
-| Type                      | Fields                                      | Meaning                                                                                                                                              |
-| :------------------------ | :------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `user.message`            | `content`, `while_running`                  | Starts a turn. While a turn is running, defaults to `"queue"`; pass `"steer"` to inject before the next model call.                                  |
-| `user.interrupt`          | —                                           | Stops the running turn cleanly.                                                                                                                      |
-| `user.tool_confirmation`  | `tool_use_id`, `result`, `deny_message`     | Allows or denies a paused `agent.mcp_tool_use` (`deny_message` only with `result: "deny"`).                                                          |
-| `user.custom_tool_result` | `custom_tool_use_id`, `content`, `is_error` | Answers a paused `agent.custom_tool_use` (URL-backed async tools can also answer via `POST /v1/sessions/{session_id}/tool_callbacks/{tool_use_id}`). |
-| `system.message`          | `content`                                   | Adds system context to turns that start after it (send before `user.message` in the same batch to apply to that turn).                               |
+| Type                      | Fields                                      | Meaning                                                                                              |
+| :------------------------ | :------------------------------------------ | :--------------------------------------------------------------------------------------------------- |
+| `user.message`            | `content`, `while_running`                  | Starts a turn. Sent while a turn runs, it waits for the next turn unless `while_running` is `steer`. |
+| `user.interrupt`          |                                             | Stops the running turn.                                                                              |
+| `user.tool_confirmation`  | `tool_use_id`, `result`, `deny_message`     | Allows or denies a waiting `agent.mcp_tool_use`. `deny_message` only with `deny`.                    |
+| `user.custom_tool_result` | `custom_tool_use_id`, `content`, `is_error` | Answers an `agent.custom_tool_use`.                                                                  |
+| `system.message`          | `content`                                   | Adds context to later turns.                                                                         |
 
-Receipts preserve exact text-block boundaries; the model reads blocks joined with `\n`.
+Receipts and history preserve the submitted text blocks for user messages and custom tool results. The model reads the blocks joined with newlines.
 
-- **Mid-turn messages:** `while_running: "queue"` (default) batches messages for the next turn (`receipt.turn` is the next turn). `while_running: "steer"` injects before the next model call in the active turn (`receipt.turn` is the running turn; steered messages with images or arriving too late fall back to queuing). Both return `queued: true`.
-- **Images:** `user.message`, `initial_events`, and `user.custom_tool_result` accept up to 8 `image` blocks (`image/png`, `image/jpeg`, `image/gif`, `image/webp`) referencing a `file_id` or inline `base64` (stored as Files on receipt). Vision-unsupported models return `400` before storage. If a provider rejects a stored image at runtime, Checkfu degrades it automatically with a placeholder note so the turn can still proceed. See [Limits](/reference/limits#sessions) for exact size caps.
+### Messages sent while a turn runs
+
+A `user.message` sent while a turn runs is queued by default (`while_running: "queue"`). The next turn reads it, together with every other message queued in the meantime. With `while_running: "steer"`, the running turn reads it before its next model call, and the agent can change course without waiting for the turn to end. A steered message with images, or one the running turn can no longer read, is queued instead.
+
+The receipt's `queued` is `true` in both cases, since the message did not start a turn. Its `turn` is the running turn for a steered message and the next turn for a queued one.
+
+### Images
+
+`user.message`, `initial_events` and `user.custom_tool_result` accept image blocks next to text blocks. Pass a File you uploaded, or base64 bytes:
+
+```json
+{
+	"type": "user.message",
+	"content": [
+		{ "type": "text", "text": "What does this chart show?" },
+		{ "type": "image", "source": { "type": "file", "file_id": "file_..." } },
+		{
+			"type": "image",
+			"source": {
+				"type": "base64",
+				"media_type": "image/png",
+				"data": "iVBORw0..."
+			}
+		}
+	]
+}
+```
+
+Base64 images are saved as Files when Checkfu receives them. Event history and receipts show each image as `{ "type": "image", "file_id": "file_...", "media_type": "image/png" }`, after the text blocks. The model reads the text first, then the images.
+
+- Media types: `image/png`, `image/jpeg`, `image/gif`, `image/webp`. A File source must have one of them as its content type.
+- At most 8 images per message or tool result. A message can be only images.
+- **Size limit: one message or tool result, its text and its images in base64 together, takes at most 1,500,000 bytes of JSON.** An image of about 1.1 MB is the largest that fits alone. A larger request returns `400`; Checkfu never shrinks or drops an image. The initial events of a Session count as one message. Messages queued behind a running turn are read together by the next turn, so a message that would take the queue past the limit returns `400`; wait for the turn to finish and send it then.
+- Base64 images also count against the request body limit (784 KiB for a batch of events). Upload larger images with `POST /v1/files` and send their `file_id`.
+- Checkfu accepts images in user messages and custom tool results whenever the Session's model supports vision input. Unsupported input returns `400` before Checkfu stores it.
+
+A `system.message` affects turns that start after it in the event history. Each turn keeps its starting context through tool pauses and continuations. In a batch that starts a turn, send the system message before the user message to include its context in that turn.
 
 ## Agent events
 
-| Type                    | Fields                                                                                                                                                       | Meaning                                                                                                                                          |
-| :---------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent.message`         | `content`, `truncated`                                                                                                                                       | The agent's reply in text blocks.                                                                                                                |
-| `agent.thinking`        | —                                                                                                                                                            | Marks a model thinking step.                                                                                                                     |
-| `agent.tool_use`        | `tool_use_id`, `name`, `tool_kind`, `input`, `subagent_id`, `truncated`                                                                                      | Built-in tool call (`tool_kind`: `read`, `search`, `write`, `execute`, `web`, `checkfu`, or `other`).                                            |
-| `agent.tool_result`     | `tool_use_id`, `content`, `is_error`, `rejected`, `unconfirmed`, `subagent_id`, `truncated`                                                                  | Built-in tool result.                                                                                                                            |
-| `agent.mcp_tool_use`    | `tool_use_id`, `mcp_server_name`, `name`, `input`, `evaluated_permission`, `permission_source`, `tool_title`, `tool_annotations`, `subagent_id`, `truncated` | MCP or OpenAPI tool call. `evaluated_permission: "ask"` pauses for confirmation. `tool_title`/`tool_annotations` are unverified server metadata. |
-| `agent.mcp_tool_result` | `mcp_tool_use_id`, `content`, `is_error`, `rejected`, `unconfirmed`, `subagent_id`, `truncated`                                                              | MCP or OpenAPI tool result (`tool_use_id` is also mirrored for older clients).                                                                   |
-| `agent.custom_tool_use` | `tool_use_id`, `name`, `input`, `subagent_id`                                                                                                                | Custom tool call for your application to answer.                                                                                                 |
+| Type                    | Fields                                                                                                                                        | Meaning                                                                                                                                                          |
+| :---------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.message`         | `content`, `truncated`                                                                                                                        | The agent's reply in text blocks.                                                                                                                                |
+| `agent.thinking`        |                                                                                                                                               | Marks the start of a thinking step.                                                                                                                              |
+| `agent.tool_use`        | `tool_use_id`, `name`, `tool_kind`, `input`, `truncated`                                                                                      | A built-in or native harness tool call. `tool_kind`, when present, categorizes the call (`read`, `search`, `write`, `execute`, `web`, `checkfu`, or `other`).    |
+| `agent.tool_result`     | `tool_use_id`, `content`, `is_error`, `rejected`, `truncated`                                                                                 | Its result.                                                                                                                                                      |
+| `agent.mcp_tool_use`    | `tool_use_id`, `mcp_server_name`, `name`, `input`, `evaluated_permission`, `permission_source`, `tool_title`, `tool_annotations`, `truncated` | An MCP tool call. `ask` means it pauses for confirmation. `permission_source` says why; the title and annotations come from the MCP server and are not verified. |
+| `agent.mcp_tool_result` | `mcp_tool_use_id`, `content`, `is_error`, `rejected`, `truncated`                                                                             | Its result.                                                                                                                                                      |
+| `agent.custom_tool_use` | `tool_use_id`, `name`, `input`                                                                                                                | A custom tool call for your application to run.                                                                                                                  |
 
-- On tool-use events, `id` equals `tool_use_id`.
-- `rejected` is `"unavailable"`, `"invalid_arguments"`, or `"blocked"`. `unconfirmed: true` indicates Checkfu could not confirm whether a remote side effect completed. `truncated: true` marks truncated text or inputs.
-- Tool calls made by a [subagent](/concepts/agents#subagents) carry `subagent_id` (the parent `subagent` call's `tool_use_id`). Subagents do not emit `agent.message` or `agent.thinking` events.
+On tool use events, `id` equals `tool_use_id`. `rejected` is `unavailable`, `invalid_arguments`, or `blocked`. `truncated: true` marks shortened text or tool inputs.
+
+An `agent.mcp_tool_result` from an MCP server carries the server's own text content, up to 100,000 characters per result and 1,048,576 per turn across a turn's tool events. `truncated: true` marks a result whose content is shorter than what the server sent. The model reads its own, shorter view of the result; see [limits](/reference/limits#sessions).
+
+Tool events that a [subagent](/concepts/agents#subagents) made carry `subagent_id`: the `tool_use_id` of the `subagent` call that started it. The `subagent` call itself is an ordinary `agent.tool_use`, and its `agent.tool_result` holds the subagent's answer. Subagents publish no `agent.message` or `agent.thinking` events.
+
+MCP results use `mcp_tool_use_id` to refer to the tool-use event. The result still carries `tool_use_id` with the same value for existing clients. When reading sessions from an older server, use `tool_use_id` if `mcp_tool_use_id` is absent.
 
 ## Session and span events
 
-| Type                        | Fields                                                                | Meaning                                                          |
-| :-------------------------- | :-------------------------------------------------------------------- | :--------------------------------------------------------------- |
-| `session.status_running`    | `turn`                                                                | A turn started or resumed.                                       |
-| `session.status_idle`       | `stop_reason`, `stop_details`, `turn`, `usage`, `cancelled_event_ids` | A turn stopped or paused, carrying cumulative turn usage.        |
-| `session.error`             | `error`                                                               | A turn failed, terminated, or skipped an unreachable MCP server. |
-| `session.status_terminated` | `cancelled_event_ids`                                                 | The Session closed permanently.                                  |
-| `session.archived`          | —                                                                     | The Session was archived (always the final event).               |
-| `span.model_request_start`  | `model_request_start_id`                                              | A model request started.                                         |
-| `span.model_request_end`    | `start_event_id`, `model_request_start_id`, `model_usage`, `is_error` | A model request ended (`is_error` is `boolean \| null`).         |
+| Type                        | Fields                                                | Meaning                                          |
+| :-------------------------- | :---------------------------------------------------- | :----------------------------------------------- |
+| `session.status_running`    | `turn`                                                | A turn started or resumed.                       |
+| `session.status_idle`       | `stop_reason`, `turn`, `usage`, `cancelled_event_ids` | A turn stopped, with the turn's token usage.     |
+| `session.error`             | `error`                                               | A turn failed, or went on without an MCP server. |
+| `session.status_terminated` | `cancelled_event_ids`                                 | The Session ended.                               |
+| `session.archived`          |                                                       | The Session was archived. Always last.           |
+| `span.model_request_start`  | `model_request_start_id`                              | A model request started.                         |
+| `span.model_request_end`    | `start_event_id`, `model_usage`, `is_error`           | It finished, with token usage.                   |
 
-- `session.status_idle.usage` sums `model_usage` across every `span.model_request_end` in that turn (up to the pause for `requires_action`, full turn total on completion). `stop_details` is `null` when no extra detail is published.
-- `cancelled_event_ids` lists unanswered tool calls cancelled when the turn or Session ended.
+`span.model_request_end.start_event_id` points to the corresponding start event's `id`, including when the start predates the page or stream cursor. The `model_request_start_id` field still carries the request key on both events for clients that join on it.
+
+`session.status_idle.usage` sums `model_usage` over every `span.model_request_end` in the turn so far: `input_tokens`, `output_tokens`, and the cache fields when the provider reported them. A `requires_action` pause reports the turn up to the pause; the idle event that ends the turn reports its total, so a stream reader gets per-turn usage without calling the usage endpoint. The Session resource's `usage` holds the running total across turns.
+
+`cancelled_event_ids` lists tool calls that were still waiting when the turn or Session ended; they can no longer be answered.
 
 ## Stop reasons
 
-| `stop_reason.type`   | Meaning                                                                                               |
-| :------------------- | :---------------------------------------------------------------------------------------------------- |
-| `end_turn`           | The turn finished normally or applied a user interrupt.                                               |
-| `requires_action`    | Paused. Answer every ID in `event_ids` (or wait for `requires_action_timeout_seconds` if configured). |
-| `interrupted`        | The runtime stopped the turn (earlier sessions also used this after user interrupts).                 |
-| `retries_exhausted`  | The turn failed; a `session.error` precedes it. The Session remains open for new messages.            |
-| `budget_reached`     | Known managed model spend reached or exceeded the Session's `model_spend_limit_micro_usd`.            |
-| `budget_unavailable` | A settled request had unavailable cost while a spend limit is active, blocking further model calls.   |
-| `refusal`            | The model refused the request.                                                                        |
+| `stop_reason.type`   | Meaning                                                                                                |
+| :------------------- | :----------------------------------------------------------------------------------------------------- |
+| `end_turn`           | The turn finished or applied a user interrupt.                                                         |
+| `requires_action`    | Paused. Answer the remaining calls in `event_ids`.                                                     |
+| `interrupted`        | The harness stopped the turn. Earlier sessions also used this reason after user interrupts.            |
+| `retries_exhausted`  | The turn failed. A `session.error` precedes it.                                                        |
+| `budget_reached`     | The known cost of managed model requests reached or exceeded the Session's spend limit.                |
+| `budget_unavailable` | The active limit blocked another managed model request because a settled request has unavailable cost. |
+| `refusal`            | The model refused.                                                                                     |
 
-- Answering part of `requires_action.event_ids` emits a fresh `requires_action` with the remaining IDs; answering the last resumes the turn. If the Agent sets `requires_action_timeout_seconds`, unanswered calls time out, inform the model, and let the turn continue.
-- A refusal or budget stop retains queued messages until a new turn starts. Both budget stops still capture [Session outputs](/concepts/files#files-from-session-outputs).
+A partial tool answer is followed by another `requires_action` event with the remaining call IDs. When the last answer is accepted, the turn resumes. An applied interrupt keeps its `user.interrupt` event before the stop.
 
-## `session.error`
+An output cap marks the reply with `truncated: true` and ends the turn. A queued message starts the next turn. A refusal or budget stop retains queued messages until a new turn starts. A refused exchange remains in the Session transcript. The next model request uses the earlier accepted conversation and the newly admitted messages.
 
-| `retry_status.type` | Meaning                                                                                           |
-| :------------------ | :------------------------------------------------------------------------------------------------ |
-| `exhausted`         | Turn failed (`session.status_idle` with `retries_exhausted` follows). Session stays open.         |
-| `terminal`          | Session failed permanently (`session.status_terminated` follows). No further turns can run.       |
-| `retrying`          | Non-fatal MCP server failure (`mcp_server_name` set); turn continues without that server's tools. |
+A pending model request receipt can defer another managed request without producing a budget stop event. Both budget stops still capture [Session outputs](/concepts/files#files-from-session-outputs). See [model spend limits](/concepts/sessions#set-a-model-spend-limit) for recovery.
 
-| `error.type`                      | Cause                                                                                             |
-| :-------------------------------- | :------------------------------------------------------------------------------------------------ |
-| `model_request_failed_error`      | Provider returned an error or request failed before answering (sanitized message, max 500 chars). |
-| `model_rate_limited_error`        | Provider rate-limited the request (`429`).                                                        |
-| `model_overloaded_error`          | Provider reported overload (`529` / `503`).                                                       |
-| `model_authentication_error`      | Provider rejected the API key (`401` / `403`).                                                    |
-| `billing_error`                   | Provider rejected for billing/quota, or Session/workspace spend cap blocked the request.          |
-| `missing_api_key_error`           | No credential is configured for the Agent's model provider.                                       |
-| `model_request_timeout`           | Turn exceeded the 10-minute deadline.                                                             |
-| `model_request_aborted`           | In-flight model request was aborted before completion.                                            |
-| `empty_model_reply`               | Provider returned an empty reply with no text or tool calls.                                      |
-| `prompt_too_long`                 | Conversation exceeded the model's context window.                                                 |
-| `image_unavailable`               | Referenced image file could not be loaded for the model request.                                  |
-| `images_too_large`                | Combined images in the request exceeded the provider/runtime limit.                               |
-| `image_input_unsupported`         | Target model rejected image input.                                                                |
-| `repository_unavailable`          | Mounted GitHub repository could not be cloned.                                                    |
-| `mcp_connection_failed_error`     | MCP server unreachable or timed out (`mcp_server_name` set).                                      |
-| `mcp_authentication_failed_error` | MCP credential missing, refused, or locked (`mcp_server_name` set).                               |
-| `recovery_exhausted`              | Session crash-recovery retries were exhausted.                                                    |
-| `missing_turn_admission`          | Internal turn admission ticket was missing when starting execution.                               |
-| `turn_operation_conflict`         | Conflicting concurrent operation interrupted turn execution.                                      |
-| `agent_version_not_found`         | Pinned Agent version could not be loaded (`terminal`).                                            |
-| `unknown_model_error`             | Model ID is not recognized by the provider (`terminal`).                                          |
-| `unsupported_harness`             | Legacy non-Pi harness is no longer supported (`terminal`).                                        |
+## session.error
+
+```json
+{
+	"error": {
+		"type": "repository_unavailable",
+		"message": "Could not clone ...",
+		"retry_status": { "type": "exhausted" }
+	}
+}
+```
+
+When a turn cannot use an MCP server, Checkfu records a `session.error` with `retry_status.type: "retrying"` and `mcp_server_name` before the turn's tool events, once per attempt:
+
+```json
+{
+	"error": {
+		"type": "mcp_connection_failed_error",
+		"message": "The MCP server did not answer within 10 seconds.",
+		"retry_status": { "type": "retrying" },
+		"mcp_server_name": "docs"
+	}
+}
+```
+
+| `retry_status.type` | Meaning                                                                                                |
+| :------------------ | :----------------------------------------------------------------------------------------------------- |
+| `exhausted`         | The turn ended. The Session still accepts new messages.                                                |
+| `terminal`          | The Session ends. `session.status_terminated` follows.                                                 |
+| `retrying`          | The turn continues without that server's tools; Checkfu retries it on a later turn. Not a failed turn. |
+
+| `error.type`                      | Meaning                                                                               |
+| :-------------------------------- | :------------------------------------------------------------------------------------ |
+| `model_request_failed_error`      | The model provider returned an error, or the request failed before an answer.         |
+| `model_rate_limited_error`        | The provider limited the request rate (`429`).                                        |
+| `model_overloaded_error`          | The provider was overloaded.                                                          |
+| `model_authentication_error`      | The provider rejected the key (`401` or `403`).                                       |
+| `billing_error`                   | The provider refused for billing or quota reasons.                                    |
+| `missing_api_key_error`           | No key is configured for the model's provider.                                        |
+| `model_request_timeout`           | The turn passed its deadline.                                                         |
+| `prompt_too_long`                 | The conversation no longer fits the model's context window.                           |
+| `repository_unavailable`          | A mounted repository could not be cloned.                                             |
+| `mcp_connection_failed_error`     | An MCP server could not be reached or did not answer. Carries `mcp_server_name`.      |
+| `mcp_authentication_failed_error` | An MCP server's credential was refused, missing or locked. Carries `mcp_server_name`. |
+| `tool_events_not_recorded`        | Checkfu could not record the turn's tool calls.                                       |
+
+### Session state after an error (`idle` vs `terminated`)
+
+Checkfu distinguishes per-turn failures from unrecoverable Session failures:
+
+- **`session.status_idle` with `stop_reason.type: "retries_exhausted"`** follows any `session.error` whose `retry_status.type` is `"exhausted"` (such as `model_request_failed_error`, `model_rate_limited_error`, `native_harness_unavailable`, or `model_request_timeout`). The turn failed, so clients waiting for a turn must inspect `stop_reason.type` (and the preceding `session.error`) rather than treating every `session.status_idle` as a successful reply. The Session stays open and accepts follow-up messages.
+- **`session.status_terminated`** follows any `session.error` whose `retry_status.type` is `"terminal"` (such as `native_provider_unavailable`, `unknown_model_error`, `unsupported_harness`, or `harness_model_mismatch`). The Session is permanently closed and cannot run more turns.
+
+A provider error's `message` names the provider and the status it returned, such as `OpenAI returned 429: Rate limit reached`, with keys and URL query strings removed. It is at most 500 characters after the status.
+
+The `session.status_idle` event includes `stop_details`. It is null when Checkfu has no details to publish.
 
 ## Send events
 
-`POST /v1/sessions/{session_id}/events` with `{ "events": [...] }` (`1`–`8` events, max `784 KiB` body) returns one receipt per event in `data`. See [Limits](/reference/limits#sessions) for text, image, and queue caps.
+`POST /v1/sessions/{session_id}/events` with `{ "events": [...] }` returns one receipt per event in `data`. A `user.message` receipt includes `turn` and `queued`.
 
-- **Retries:** Pass an event `id` (up to `128` chars) or `Idempotency-Key`; resending within 24 hours returns the original receipts.
-- **Partial batch errors:** If a later event in a batch fails, the error body adds `accepted` (earlier receipts) and `failed_index`. If delivery was uncertain, it adds `unconfirmed_index`—resend with the same IDs.
-- **Common `409`s:** `session_awaiting_action` (sending `user.message`/`system.message` while paused), `idempotency_key_reused` (key reused with a different batch), or sending `user.interrupt` when idle / writing to a terminated or archived Session.
+| Limit                          | Value                                                              |
+| :----------------------------- | :----------------------------------------------------------------- |
+| Events per request             | 1 to 8                                                             |
+| Request body                   | 802,816 UTF-8 bytes. Over it: `413`, nothing accepted.             |
+| `user.message` text            | 16,384 UTF-16 code units, after joining blocks with `\n`           |
+| `user.custom_tool_result` text | 16,384 UTF-16 code units after joining with `\n` (up to 64 blocks) |
+| `system.message`               | 1,000 blocks per event; 100,000 cumulative JSON chars per Session  |
+| `deny_message`                 | 4,096 characters. Null is equivalent to omission.                  |
+| Messages queued behind a turn  | 8. Over it: `429`.                                                 |
 
-## List and stream events
+| Error                           | Cause                                                                                                                              |
+| :------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------- |
+| `409` `session_awaiting_action` | Sending `user.message` or `system.message` while the turn is paused waiting for tool answers.                                      |
+| `409`                           | Sending `user.interrupt` with no running turn, answering a call that is not waiting, or writing to an archived/terminated Session. |
+| `409` `idempotency_key_reused`  | Same `Idempotency-Key` sent with a different batch.                                                                                |
 
-List stored events with `GET /v1/sessions/{session_id}/events`:
+To retry safely, give each event an `id` (up to 128 characters) or pass an `Idempotency-Key`; resending within 24 hours returns the original receipts. If a later event in a batch fails (`index > 0`), the error body includes `accepted` (receipts for earlier events) and `failed_index`. If the server could not confirm whether an event was recorded, you get `unconfirmed_index` (including `0`, plus `accepted` when earlier events succeeded); resend with the same IDs.
+
+User messages preserve the order and boundaries of their content blocks in receipts, history, and streams. Keep the same blocks when you retry a message with the same ID or key.
+
+## List events
 
 ```sh
 curl --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events?limit=100&types=agent.message" \
   -H "Authorization: Bearer $CHECKFU_API_KEY"
 ```
 
-Supports `limit` (`1`–`100`, default `50`), `order` (`asc` or `desc`), `page`, repeatable `types` (or `types[]`), and ISO 8601 time filters `created_at[gt|gte|lt|lte]` (comparing `processed_at`).
+Use `limit` (1 to 100, default 50), `order` (`asc` or `desc` by event sequence), `page` (previous `next_page`), and `types` (repeatable, also accepted as `types[]`).
 
-Stream stored + live events over SSE with `GET /v1/sessions/{session_id}/events/stream`:
+Filter by processing time with `created_at[gt]`, `created_at[gte]`, `created_at[lt]`, or `created_at[lte]`. Give an ISO 8601 timestamp for each bound. The filter compares the published `processed_at` timestamp and excludes events that are still unprocessed. A filtered page can be short or empty. Follow `next_page` until it is null to finish scanning.
 
-```mermaid
-sequenceDiagram
-    participant Client
-    participant API as SessionDO (/events/stream)
-
-    Client->>API: GET /events/stream (Last-Event-ID: 42)
-    API-->>Client: Replay stored events (seq > 42)
-    API-->>Client: Live events + : keepalive (every 15s)
-    Note over API: Connection closes after ~4 minutes
-    Client->>API: Reconnect with Last-Event-ID: last_seq
-    API-->>Client: Resume with zero gaps (or 204 if archived & caught up)
-```
+## Stream events
 
 ```sh
 curl -N --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events/stream?after=42" \
   -H "Authorization: Bearer $CHECKFU_API_KEY"
 ```
 
-- `Last-Event-ID` takes precedence over `?after=`.
-- `: keepalive` comments arrive every 15 seconds; connections close after ~4 minutes so clients reconnect cleanly ([Resume a stream](/guides/resume-a-stream)).
-- Archived Sessions with no events after your cursor return `204`.
+```text
+id: 43
+event: agent.message
+data: {"id":"sevt_...","seq":43,"type":"agent.message","created_at":"...","processed_at":"...","content":[{"type":"text","text":"Done."}]}
+
+: keepalive
+```
+
+- `after` or the `Last-Event-ID` header sends only events with a greater `seq`. If both are set, `Last-Event-ID` wins.
+- The stream replays stored events first, then follows live events. It sends `: keepalive` every 15 seconds and closes each connection after about 4 minutes.
+- It ends after `session.archived`, and returns `204` if the Session is already archived and you have read every event.
+- Passing `event_deltas[]=agent.message` (or `agent.thinking`) enables live previews.
+
+See [Resume a stream](/guides/resume-a-stream).
 
 ### Live previews
 
-Pass `event_deltas[]=agent.message` (and/or `agent.thinking`) to receive ephemeral `event_start` and `event_delta` frames while the model streams tokens. Previews have no `seq` and do not advance your cursor; replace them when the committed `agent.message` with the same `id` arrives. Use the SDK's `accumulateSessionEvent` helper to track live text cleanly:
+```text
+event: event_start
+data: {"type":"event_start","event":{"id":"sevt_..._agent.message_2_...","type":"agent.message"}}
+
+event: event_delta
+data: {"type":"event_delta","event_id":"sevt_..._agent.message_2_...","delta":{"type":"content_delta","index":0,"content":{"type":"text","text":"Do"}}}
+```
+
+Previews have no `seq` and do not advance the cursor. Thinking previews send only `event_start`. Append each delta to block `index`. A missing index means block zero. Replace the preview when the stored `agent.message` with the same `id` arrives. The SDK's `accumulateSessionEvent` also clears unfinished previews when a request fails or the turn stops. It marks a committed reply with `settled: true`.
 
 ```ts
 import Checkfu, { accumulateSessionEvent, type SessionMessagePreview } from "@checkfu/sdk"

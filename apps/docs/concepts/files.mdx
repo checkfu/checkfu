@@ -1,9 +1,11 @@
 ---
 title: "Files"
-description: "Upload immutable bytes for Sessions to read, and download files Sessions produce."
+description: "Upload bytes for agents to read, and download the files Sessions produce."
 ---
 
-A File is an immutable blob you upload or a Session captures from `/mnt/session/outputs`. Call `client.files.retrieve(fileId)` for its filename, `mime_type`, `size_bytes`, and SHA-256 digest.
+A File is an immutable upload or session output. Retrieve its filename, `mime_type`, `size_bytes`, and SHA-256 digest with `files.retrieve(fileId)`.
+
+Both examples upload `report.pdf` and save a separate copy to `downloaded-report.pdf`.
 
 <CodeGroup>
 
@@ -12,93 +14,169 @@ FILE_ID=$(checkfu --transform id -r files upload ./report.pdf) &&
   checkfu files download --file-id "$FILE_ID" -o ./downloaded-report.pdf
 ```
 
-```ts TypeScript
+```sh curl
+(
+  set -eu
+  download=./downloaded-report.pdf
+  if [ -e "$download" ] || [ -L "$download" ]; then
+    printf 'The download destination already exists.\n' >&2
+    exit 1
+  fi
+
+  temporary=$(mktemp ./.downloaded-report.XXXXXX)
+  trap 'rm -f "$temporary"' EXIT
+  trap 'exit 1' HUP INT TERM
+
+  status=$(curl --disable --fail --silent --show-error \
+    --output "$temporary" --write-out '%{http_code}' \
+    "$CHECKFU_BASE_URL/v1/files?filename=report.pdf" \
+    -H "Authorization: Bearer $CHECKFU_API_KEY" \
+    -H "Content-Type: application/pdf" \
+    --data-binary @report.pdf)
+  if [ "$status" != 201 ]; then
+    printf 'Upload returned HTTP %s.\n' "$status" >&2
+    exit 1
+  fi
+  FILE_ID=$(jq -er '.id | select(type == "string" and length > 0)' "$temporary")
+
+  status=$(curl --disable --fail --silent --show-error \
+    --output "$temporary" --write-out '%{http_code}' \
+    "$CHECKFU_BASE_URL/v1/files/$FILE_ID/content" \
+    -H "Authorization: Bearer $CHECKFU_API_KEY")
+  if [ "$status" != 200 ]; then
+    printf 'Download returned HTTP %s.\n' "$status" >&2
+    exit 1
+  fi
+  link "$temporary" "$download"
+)
+```
+
+</CodeGroup>
+
+The API accepts a raw octet stream up to 100 MiB or a multipart request with one `file` part up to 16 MiB. To retry an upload safely, reuse the idempotency key with the same filename, media type, and bytes.
+
+The CLI prints a generated `Idempotency-Key` to stderr before uploading. If the upload's outcome is uncertain, rerun the command with `--idempotency-key` set to that value and keep the original file and options.
+
+The HTTP example saves the completed download after curl succeeds. A failed transfer removes its temporary file. Choose an unused filename for each download.
+
+## Transfer bytes with the SDK
+
+```ts
 import Checkfu from "@checkfu/sdk"
 import { createReadStream, createWriteStream } from "node:fs"
 import { Readable } from "node:stream"
 import { pipeline } from "node:stream/promises"
 
 const client = new Checkfu()
-
-const file = await client.files.upload({
-	content_type: "application/pdf",
-	body: createReadStream("report.pdf"),
-})
-
-const response = await client.files.download(file.id)
-await pipeline(
-	Readable.fromWeb(response.body!),
-	createWriteStream("downloaded-report.pdf", { flags: "wx" }),
-)
+try {
+	const file = await client.files.upload({
+		content_type: "application/pdf",
+		body: createReadStream("report.pdf"),
+	})
+	const response = await client.files.download(file.id)
+	await pipeline(
+		Readable.fromWeb(response.body!),
+		createWriteStream("downloaded-report.pdf", { flags: "wx" }),
+	)
+} finally {
+	await client.close()
+}
 ```
 
-```sh curl
-FILE_ID=$(curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/files?filename=report.pdf" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY" \
-  -H "Content-Type: application/pdf" \
-  --data-binary @report.pdf | jq -er .id) &&
-  curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/files/$FILE_ID/content" \
-    -H "Authorization: Bearer $CHECKFU_API_KEY" \
-    -o ./downloaded-report.pdf
-```
+`body` takes a `File`, `Blob`, fetch `Response`, `ReadableStream`, Node read stream or other async iterable of bytes, `Uint8Array` or `ArrayBuffer`. When you omit `filename`, the SDK takes it from a `File` name, a read stream's path or a `Response` URL, and fails if it finds none. When you omit `content_type`, a `File` or `Blob` type is used. The SDK reads the body into memory and refuses it past the size limit. `toFile(value, name?, { type })` from `@checkfu/sdk` turns any of these into a `File`.
 
-</CodeGroup>
+The download endpoint sends an ETag based on the content digest. A matching `If-None-Match` returns HTTP 304 with an empty body. Use `Range` for partial downloads and `If-Range` to receive the full file when the validator is stale. The SDK returns the HTTP `Response` without reading its body, so the file streams. `client.files.bytes(id)` returns the whole file as a `Uint8Array` instead.
 
-- **Upload limits**: Raw octet stream up to 100 MiB, or single-part multipart (`file`) up to 16 MiB. Pass `Idempotency-Key` with the same filename, media type, and bytes to retry safely.
-- **SDK inputs**: `body` accepts `File`, `Blob`, `Response`, `ReadableStream`, Node streams, async byte iterables, `Uint8Array`, or `ArrayBuffer` (use `toFile(value, name?, { type })` from `@checkfu/sdk` to attach a filename/type).
-- **Downloads**: Support `ETag`/`If-None-Match` (`304`), `Range`, and `If-Range`. `client.files.download(id)` returns a streaming `Response`; `client.files.bytes(id)` returns a `Uint8Array`.
+The signed-in dashboard downloads saved Files from the Files panel of the session that captured them.
 
-## Automatic expiration
+## Expire a File automatically
 
-Files persist until deleted (`expires_at: null`). Pass `expires_in_seconds` (`3,600` to `31,536,000` — 1 hour to 365 days) on upload to auto-delete and emit `file.deleted`:
+By default a File is kept until you delete it, and its `expires_at` is `null`. To have it deleted for you, pass `expires_in_seconds` when you upload it, from 3600 (one hour) to 31536000 (365 days). The response's `expires_at` is `created_at` plus that lifetime. When that time passes, the File is deleted exactly as `DELETE /v1/files/{file_id}` deletes it: it stops appearing in lists, reads return 404, its bytes are erased, and a `file.deleted` webhook is sent.
 
 ```sh
 checkfu files upload ./report.pdf --expires-in-seconds 86400
 ```
 
-Session output Files never expire automatically.
+```ts
+const file = await client.files.upload({
+	body: createReadStream("report.pdf"),
+	expires_in_seconds: 86400,
+})
+```
+
+Session outputs never expire on their own.
 
 ## Attach a File to a Session
 
-Mount a File on creation (or add/remove mounts anytime while the Session is open):
+Pass a `file` resource when you create the Session:
 
 ```ts
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu()
+
 const session = await client.sessions.create({
 	agent: agent.id,
+	environment_id: environment.id,
 	resources: [{ type: "file", file_id: file.id, mount_path: "/q3/report.pdf" }],
 })
+```
 
-// Add or remove mounts on an existing Session
+The agent reads it at `/mnt/session/uploads/q3/report.pdf`. A leading slash starts at the uploads directory. `q3/report.pdf` resolves to the same file path. Omit `mount_path` to use the filename, or pass `null` to use the file ID.
+
+The agent's file tools can read uploads directly. To pass an upload to `bash`, the agent first copies it into `/workspace`.
+
+To add a File to a Session that already exists, including one with a turn in progress, post the same `file` resource to the Session's resources. Remove it by its resource ID:
+
+```ts
 const resource = await client.sessions.resources.add(session.id, {
 	type: "file",
-	file_id: otherFile.id,
+	file_id: file.id,
 	mount_path: "/q3/notes.md",
 })
+
 await client.sessions.resources.delete(resource.id, { session_id: session.id })
 ```
 
-Mounted Files appear read-only at `/mnt/session/uploads/<mount_path>` (omitting `mount_path` uses the filename; `null` uses the File ID). Both the agent's file tools and `bash` read `/mnt/session/uploads` directly; use `copy_file` only when the agent needs a writable copy inside `/workspace`. Removing a mount keeps the File.
+The agent's next tool call sees the change, and the File list in the agent's instructions follows from its next turn. A mount path taken by another resource returns 400, an unknown File returns 404, and a Session that has ended returns 409. Removing a mount keeps the File.
+
+To reuse a saved File in the dashboard, choose **Use in new session** in the source session's Files panel. Review the read-only mount and start the new session when you are ready. The new session references the same File.
 
 ## Files from Session outputs
 
-When a turn finishes with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, Checkfu captures `/mnt/session/outputs` as Files (subject to [Session output limits](/reference/limits#session-outputs)) and emits a `session.outputs_recorded` [webhook](/concepts/webhooks).
+When a turn ends with `end_turn`, `budget_reached`, `budget_unavailable`, or `refusal`, Checkfu captures `/mnt/session/outputs` after the Session goes idle, subject to [Session output limits](/reference/limits#session-outputs). Other stop reasons produce no capture. The latest output record includes the turn and status of the most recent capture attempt.
 
 ```ts
+const wantedTurn = 4
 const outputs = await client.sessions.outputs.retrieve(session.id)
 if (outputs.turn === wantedTurn && outputs.status === "saved") {
 	for (const file of outputs.files) console.log(file.id, file.filename)
+} else if (outputs.turn === wantedTurn && outputs.status === "skipped") {
+	console.log("Capture skipped", outputs.reason)
 }
 ```
 
-| Condition                                          | Meaning                                                                                      |
-| :------------------------------------------------- | :------------------------------------------------------------------------------------------- |
-| `outputs.turn < wantedTurn`                        | Capture for `wantedTurn` has not completed (or its stop reason does not capture).            |
-| `outputs.turn === wantedTurn`, `status: "saved"`   | Captured Files in `outputs.files`; any omitted paths in `outputs.skipped`.                   |
-| `outputs.turn === wantedTurn`, `status: "skipped"` | Whole capture skipped (`outputs.reason`); `outputs.files` shows the last saved capture.      |
-| `outputs.turn > wantedTurn`                        | Later turn captured; query `client.sessions.outputs.history(session.id, { order: "desc" })`. |
+- A lower `outputs.turn` means the latest capture attempt precedes the turn you want. Check the turn's stop reason before waiting for a capture.
+- A matching turn with status `saved` lists the currently available Files from that turn's capture. The `skipped` array lists individual paths omitted during the capture.
+- A matching turn with status `skipped` has a `reason` for the whole capture. Its File list shows the currently available Files from the last successful capture.
+- A higher `outputs.turn` means the latest record has advanced. Use the Session's output history to find the earlier capture.
+
+Call `client.sessions.outputs.history(session.id, { order: "desc" })` to list captures from newest to oldest. Follow `next_page` until you find the requested `turn` or reach the end. A skipped history entry has a `reason` and an empty File list. The latest record and history both omit Files deleted after capture.
 
 ### File IDs across captures
 
-Output File IDs are derived from `(session_id, path, sha256)`. Unchanged files keep the same ID and `origin.turn` across turns; modified files get a new ID with the current `origin.turn`. Filter `origin.turn === wantedTurn` to find files added or changed in that turn. Deleted output Files are listed under `skipped` rather than recreated if identical bytes remain in `/mnt/session/outputs`.
+A captured File's ID is fixed by the Session, the path, and the SHA-256 of its bytes. A file left unchanged keeps its ID in every later capture, and its `origin.turn` stays the first turn that saved those bytes. A changed file gets a new ID with the current turn. A file changed back to bytes saved earlier gets the earlier ID back, with that earlier `origin.turn`. If you deleted that earlier File, the path is listed in `skipped` instead, because deleted content is not saved again.
 
-For multi-file bundles or outputs exceeding File capture caps, have the agent call `save_artifact` to create an [Artifact](/concepts/artifacts).
+To find what turn N added or changed, take the Files in its capture whose `origin.turn` is N, or compare IDs with the previous capture:
+
+```ts
+const added = outputs.files.filter(
+	(file) => file.origin.type === "session" && file.origin.turn === wantedTurn,
+)
+```
+
+A File in the capture with a lower `origin.turn` was unchanged or reverted to earlier bytes.
+
+To refresh when an outcome is recorded, subscribe a [Webhook](/concepts/webhooks) to `session.outputs_recorded`.
+
+For results too large to save as session outputs, have the agent save an [Artifact](/concepts/artifacts) with `save_artifact`.

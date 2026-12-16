@@ -1,65 +1,40 @@
 ---
 title: "Tools"
-description: "Built-in workspace tools, web and browser tools, MCP servers, OpenAPI toolsets, custom tools, and approvals."
+description: "Built-in tools, MCP servers, OpenAPI toolsets, and custom tools your application runs."
 ---
 
-Every Agent starts with built-in tools for its workspace, Linux sandbox, and Artifacts. You can add web and browser tools, connect MCP servers, import OpenAPI operations, or declare custom tools handled by your app or by a webhook URL.
+Agents have built-in tools for their workspace, Linux machine, and Artifacts by default. You can attach MCP servers, import operations from an OpenAPI document, and declare custom tools that your application executes.
 
-Everything here is configured on an [Agent](/concepts/agents) and can also be overridden per [Session](/concepts/sessions#overrides-metadata-and-model-switching). Set `replies_only: true` on an Agent for text-only turns with no tool execution.
+Everything on this page is set on an Agent and applies to its Sessions. A Session can [replace the Agent version's `mcp_servers` or `tools`](/concepts/sessions#override-the-agent-for-one-session) with its own lists, at creation or while no turn runs; its turns then use those.
 
-## How tool calls execute
-
-```mermaid
-flowchart LR
-  Model["Model calls tool"] --> Kind{"Tool type"}
-  Kind -- "Built-in / Codemode" --> Run["Runs in SessionWorkspace\nor Linux sandbox"]
-  Kind -- "MCP / OpenAPI" --> Policy{"Permission policy"}
-  Policy -- "Allow" --> Conn["Connection DO\n(Vault auth + Idempotency-Key\n+ optional X-Checkfu-Caller)"]
-  Policy -- "Ask" --> Pause["Session pauses\n(requires_action, $0 compute)"]
-  Kind -- "Custom (url)" --> Http["POST tool URL"]
-  Http -- "2xx" --> Result["Result returned to model"]
-  Http -- "202" --> Pause
-  Kind -- "Custom (app)" --> Pause
-  Pause -- "user.tool_confirmation /\nuser.custom_tool_result /\ntool_callbacks / timeout" --> Result
-```
-
-## Permission defaults
-
-| Tool category                                                                                            | Default policy                                                          |
-| :------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
-| Built-in file, git, `bash`, `codemode`, workspace history, session history, `save_artifact`, `copy_file` | `always_allow`                                                          |
-| `send_channel_message`                                                                                   | `always_ask`                                                            |
-| `web_fetch`, `web_search`                                                                                | Disabled until enabled by name                                          |
-| `browser` / `request_browser_handoff`                                                                    | `always_allow` / always waits                                           |
-| MCP server (curated catalog URL)                                                                         | `readOnlyHint: true` auto-allowed; all other tools ask                  |
-| MCP server (all other URLs)                                                                              | `always_ask`                                                            |
-| OpenAPI toolset                                                                                          | `GET`/`HEAD`/`OPTIONS` (`read`) auto-allowed; `write`/`destructive` ask |
-| Custom tool (with `url`)                                                                                 | Runs automatically (`POST` to `url`)                                    |
-| Custom tool (no `url`)                                                                                   | Pauses turn (`requires_action`) for your app                            |
-
-A configured `permission_policy` (`always_allow`, `always_ask`, or `allow_read_only`) always overrides the default.
+For a text-only Agent, set `replies_only: true` when creating or updating it. Sessions pinned to that Agent version omit Checkfu tools from model requests and refuse calls to those tools, including after a harness change. Bring-your-own harnesses can still request their configured Checkfu model. Set `replies_only: false` when updating the Agent to restore tools for new Sessions. An empty `tools` list keeps the default built-ins.
 
 ## Built-in tools
 
-| Tool                                                       | What it does                                                                                                          |
-| :--------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
-| `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`    | Work with `/workspace` and mounted files.                                                                             |
-| `bash`                                                     | Run commands in the Session's [Linux sandbox](/concepts/environments).                                                |
-| `copy_file`                                                | Copy a mounted File, Artifact, or Skill byte-for-byte into `/workspace`.                                              |
-| `save_artifact`                                            | Save a directory as an [Artifact](/concepts/artifacts) version.                                                       |
-| `workspace_history`, `workspace_diff`, `workspace_restore` | Inspect saved workspace commits, diff commits, or restore an earlier commit.                                          |
-| `search_history`, `read_history`                           | Search past user/agent messages (10 matches/call) and read full turns (up to 10,000 chars), even after compaction.    |
-| `send_channel_message`                                     | Post to a stored [chat channel](/concepts/channels) conversation.                                                     |
-| `codemode`                                                 | Run a QuickJS script chaining auto-allowed tools without bloating context.                                            |
-| `tool_search`                                              | Search MCP and OpenAPI tools by name or purpose (added automatically when external toolsets are configured).          |
-| `subagent`                                                 | Delegate parallel tasks when the Agent configures [subagents](/concepts/agents#subagents).                            |
-| `request_connection`                                       | Send a user a connect link in direct [channel](/concepts/channels#per-sender-vaults-and-connect-links) conversations. |
+Checkfu provides `tool_search` when an Agent has tools from an MCP server or an OpenAPI toolset. Search by the tool’s name, title or purpose. Results come back best match first, and a tool that matches only some of the words still appears lower in the list. Search for a server’s name to list its tools.
 
-`codemode` sees only tools that run without approval; `always_ask` and custom tools are called directly by the model so the turn can pause cleanly.
+| Tool                                                    | What it does                                                                                                                |
+| :------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------- |
+| `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete` | Work with workspace files and mounted resources.                                                                            |
+| `bash`                                                  | Runs a command on the Session's [Linux machine](/concepts/environments#the-linux-machine).                                  |
+| `copy_file`                                             | Copies one mounted File, Artifact, or Skill byte for byte into `/workspace`.                                                |
+| `save_artifact`                                         | Saves a directory as an [Artifact](/concepts/artifacts) version.                                                            |
+| `workspace_history`, `workspace_diff`                   | List the workspace's saved commits, and show the files and patch between two of them.                                       |
+| `workspace_restore`                                     | Puts the workspace's files back to an earlier commit, saved as a new commit.                                                |
+| `search_history`, `read_history`                        | Search the Session's earlier user and agent messages, and read one turn's, including ones no longer in the model's context. |
+| `send_channel_message`                                  | Posts to a [stored channel conversation](/guides/incoming-integrations#send-to-a-stored-conversation).                      |
+| `codemode`                                              | Runs a JavaScript script that chains built-in and auto-allowed tools.                                                       |
+| `tool_search`                                           | Finds MCP tools and OpenAPI operations by their name or purpose.                                                            |
+
+`search_history` matches a message that contains every word of the query, ignoring case, and returns up to 10 matches, newest first, each with its turn, event number, author and a short excerpt. `read_history` returns a turn's messages in order, up to 10,000 characters a call. Both look at up to 500 events a call and return a cursor for the rest.
+
+A Session started by a chat channel that sets `connection_requests` also gets `request_connection`. See [Ask a person to connect an account](#ask-a-person-to-connect-an-account).
+
+`codemode` cannot call custom tools or tools that require confirmation. A script sees only tools that run without approval; the model calls an `always_ask` tool directly, so the call can pause for confirmation.
 
 ### Configure built-in tools
 
-Add an `agent_toolset` entry to disable built-in tools or require approval:
+Add one `agent_toolset` entry to `tools` to turn built-in tools off or require approval before they run. By default, available built-in tools run without approval, except `send_channel_message`, which asks unless a named config or `default_config` allows it.
 
 ```json
 {
@@ -76,11 +51,19 @@ Add an `agent_toolset` entry to disable built-in tools or require approval:
 }
 ```
 
-A built-in call that asks for approval emits `agent.mcp_tool_use` with `mcp_server_name: "builtin"` and `evaluated_permission: "ask"`. Answer it with `user.tool_confirmation`. The name `builtin` is reserved.
+`configs[].name` is one of `read`, `ls`, `find`, `grep`, `write`, `edit`, `delete`, `bash`, `copy_file`, `save_artifact`, `send_channel_message`, `codemode`, `workspace_history`, `workspace_diff`, `workspace_restore`, `search_history`, `read_history`, `web_fetch`, or `web_search`. A named config overrides `default_config`. A disabled tool is left out of model requests. The [web tools](#web-tools) are off until a named config turns them on.
+
+A built-in call that needs approval pauses the Session like an MCP call: it appears as an `agent.mcp_tool_use` event with `mcp_server_name: "builtin"` and `evaluated_permission: "ask"`, and you answer it with `user.tool_confirmation`. Its result arrives as `agent.mcp_tool_result`. The name `builtin` is reserved, so no MCP server or OpenAPI toolset can use it.
+
+Checkfu rejects an `agent_toolset` when `replies_only` is true. A Session uses the built-in tool settings from its pinned Agent version, or its own `tools` when it has them, even after a harness change.
+
+### Native harness tools and Checkfu tools
+
+Harnesses that run their own native workspace tools (file read/write/edit, search, and shell) record those executions as `agent.tool_use` / `agent.tool_result` events with an optional normalized `tool_kind` (`read`, `search`, `write`, `execute`, `web`, `checkfu`, or `other`) without counting them against Checkfu's per-turn tool journal cap. Checkfu-owned tools—including MCP servers, OpenAPI toolsets, custom tools, and artifact tools—always execute through Checkfu's Durable Object control plane with durable approvals, Vault credentials, and per-turn limits; on container harnesses, auto-approved Checkfu tools run inline over the turn-scoped relay without restarting the vendor engine, while approval pauses and custom tools park durably until answered. Provider-hosted web search tools are gated by the Environment's networking policy: blocked under `limited` networking and metered per search request under `unrestricted` networking.
 
 ## Web tools
 
-`web_fetch` (reads a URL as Markdown, JSON, or text in 20,000-character pages via `offset`) and `web_search` (returns up to 10 results) are off until explicitly enabled by name in `agent_toolset`:
+`web_fetch` and `web_search` let an Agent read the web. Unlike the other built-in tools, they are off until the Agent's `agent_toolset` names them with `enabled: true`. A `default_config` never turns them on, so existing Agents gain no web access.
 
 ```json
 {
@@ -96,13 +79,32 @@ A built-in call that asks for approval emits `agent.mcp_tool_use` with `mcp_serv
 }
 ```
 
-- Under `limited` networking, `web_fetch` only follows `allowed_hosts` (rechecking redirects) and blocks `web_search`.
-- `web_fetch` always rejects private/local addresses and `https` → `http` downgrades, and wraps fetched pages as untrusted content.
-- Both tools require the deployment's Workers AI binding (`CLOUDFLARE_GATEWAY_ID` without `CLOUDFLARE_AI_API_KEY`).
+| Tool         | What it does                                                                                            |
+| :----------- | :------------------------------------------------------------------------------------------------------ |
+| `web_fetch`  | Reads a URL as Markdown, JSON, or text, 20,000 characters at a time; the model continues with `offset`. |
+| `web_search` | Searches the web and returns up to 10 results with titles, URLs, and snippets.                          |
+
+`permission_policy` works as it does for the other built-in tools. The tools follow the Session Environment's networking:
+
+- Under `limited` networking, `web_fetch` reads only hosts in `allowed_hosts`, and every redirect is checked again. Under `unrestricted` networking it reads any public host.
+- `web_fetch` never reads private or local addresses, and refuses a redirect from `https` to `http`.
+- `web_search` needs `unrestricted` networking, because the query leaves the Session.
+
+Fetched pages arrive wrapped as untrusted content. Treat what an Agent reads on the web the way you treat any input you did not write.
+
+Both tools run through the deployment's Workers AI binding, which Checkfu adds when `CLOUDFLARE_GATEWAY_ID` is set without `CLOUDFLARE_AI_API_KEY`; searches are billed to that AI Gateway. On a deployment without it, both tools tell the model they are not available. See [Configuration](/self-hosting/configuration).
+
+Checkfu rejects a new custom tool named `web_fetch` or `web_search`.
 
 ## Browser tools
 
-Add one `browser_toolset` to give the Agent a Cloudflare Browser Run browser (requires `CHECKFU_BROWSER_ENABLED` on the deployment and `config: { type: "cloud", browser: { type: "cloud" } }` on the Environment):
+Add one `browser_toolset` entry to `tools` to give the Agent a real web browser. Its Sessions must use an Environment with a browser, and Checkfu refuses a Session whose Environment has none:
+
+```json
+{ "name": "Browsing", "config": { "type": "cloud", "browser": { "type": "cloud" } } }
+```
+
+The deployment must also turn the browser on with `CHECKFU_BROWSER_ENABLED`; see [Configuration](/self-hosting/configuration).
 
 ```json
 {
@@ -115,18 +117,30 @@ Add one `browser_toolset` to give the Agent a Cloudflare Browser Run browser (re
 }
 ```
 
-- **`browser`**: Executes JavaScript against the Session's browser over Chrome DevTools Protocol. Tabs and cookies persist across calls until 10 minutes of idle time.
-- **`request_browser_handoff`**: Always pauses (`mcp_server_name: "builtin"`, `evaluated_permission: "ask"`) so a human can sign in or solve a challenge. Refused in unattended Automation runs.
+| Tool                      | What it does                                                                                              | Default                |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `browser`                 | Runs the model's JavaScript against the browser over the Chrome DevTools Protocol.                        | Runs without approval. |
+| `request_browser_handoff` | Pauses the turn so a person can do what the Agent cannot: sign in, pass a second factor, solve a CAPTCHA. | Always waits.          |
 
-Mint a short-lived live view URL for a human to watch or interact with the active tab (returns `409` before the first page opens or after close):
+Each Session has its own browser. Tabs, cookies and sign-ins carry over between calls while the browser lives. An idle browser closes after 10 minutes, and a closed browser loses its sign-ins.
+
+To let a person watch or use the browser, ask for a live view link:
 
 ```ts
 const { url, expires_at } = await client.sessions.browser.createLiveView(sessionId)
 ```
 
+The link shows the tab the Agent is on; open it in a new window or an iframe. It is a bearer credential that accepts new connections for a few minutes: ask again instead of storing it, and never pass it to the Agent. Until the Agent first opens a page, and after the browser closes, the call returns `409`.
+
+A handoff pauses the Session the way an approval does: the call appears with `mcp_server_name: "builtin"` and `evaluated_permission: "ask"`, with the Agent's `instructions` in its input. Answer with `user.tool_confirmation` and `result: "allow"` when the person is done, or `"deny"` when they will not do it. `request_browser_handoff` waits whatever its `permission_policy` says. In an unattended automation run nobody can answer, so the handoff is refused.
+
+Checkfu rejects more than one `browser_toolset`, a `browser_toolset` when `replies_only` is true, and a custom tool named `browser` or `request_browser_handoff` beside one. On a deployment without the browser, both tools tell the model that no browser is available.
+
 ## MCP tools
 
-The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. Checkfu speaks Streamable HTTP (protocol `2025-03-26` or later) from its own network, so deployed instances require public HTTPS URLs.
+The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. By default, an MCP call pauses for approval (`evaluated_permission: "ask"`) unless an `mcp_toolset` allows it with `always_allow` or `allow_read_only` (which runs tools the server marks read-only without asking, and asks for the rest).
+
+A server's tool annotations are claims the server makes about itself, so Checkfu trusts them only when the server's URL is exactly the address of a curated MCP server in the [catalog](/concepts/vaults#credentials-from-the-catalog). From such a server, a tool annotated `readOnlyHint: true` runs without asking when no `permission_policy` applies to it. Every other tool, and every tool from any other URL, still asks. The URL decides; no field on the Agent marks a server as trusted. A configured `permission_policy`, such as `always_ask`, always wins:
 
 ```json
 {
@@ -142,14 +156,15 @@ The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. Ch
 }
 ```
 
-- **Auth**: Store credentials in a [Vault](/concepts/vaults) and pass `vault_ids` (or explicit `mcp_server_credentials`) on the Session.
-- **Redirects**: Followed up to 5 hops on public HTTPS URLs; credentials are sent only to the original origin.
-- **Idempotency & retries**: Checkfu sends an `Idempotency-Key` header per call. By default, a call interrupted before a response arrives is not replayed (the result records `unconfirmed: true`). Mark a safe tool `idempotent: true` in `configs` to let Checkfu replay it automatically after an interruption.
-- **Failures & images**: Unreachable servers record a `session.error` and drop out of the current turn without aborting it. Image outputs pass through to vision-capable models or save to a file path for text-only models.
+Store the server's bearer token in a [Vault](/concepts/vaults).
+
+Checkfu calls MCP servers from its own network, not from your application's. A deployed Checkfu instance needs a public HTTPS URL for the server. An `http://localhost`, `http://127.0.0.1` or `http://[::1]` URL only works when Checkfu runs on the same machine as the server. To try a server running on your laptop with a deployed Checkfu instance, expose it through a tunnel and use the tunnel's HTTPS URL both in the Agent's `mcp_servers` and in the Credential's scope. An exact scope matches only that URL, so a new tunnel URL needs a new Credential, or a prefix-scoped Credential selected for the server with `mcp_server_credentials`.
+
+Checkfu speaks Streamable HTTP to MCP servers, with protocol version 2025-03-26 or later. Image content from an MCP tool reaches the model when the Session's model accepts images; a text-only model gets the path of the saved image file instead. When a server cannot be reached or refuses its credential, `tool_search` lists the connection as unavailable and says why, and the Session records a [`session.error`](/reference/events#session-error) naming the server. The turn goes on without that server's tools, and a later turn tries the server again.
 
 ### Tell a tool server who is calling
 
-Set `send_caller_token: true` on an `mcp_servers` entry or `openapi_toolset` to attach a short-lived (2-minute) EdDSA (`Ed25519`) JWT in `X-Checkfu-Caller`:
+A credential tells a server which account to act for, but not which session, agent or call the request came from. Set `send_caller_token: true` on an entry in `mcp_servers`, or on an `openapi_toolset`, and every tool call to it carries an `X-Checkfu-Caller` header:
 
 ```json
 {
@@ -160,31 +175,42 @@ Set `send_caller_token: true` on an `mcp_servers` entry or `openapi_toolset` to 
 }
 ```
 
-| Claim                                       | Value                              |
-| :------------------------------------------ | :--------------------------------- |
-| `iss`                                       | `checkfu`                          |
-| `sub`, `agent_id`                           | Calling Agent ID                   |
-| `aud`                                       | Server `url` or toolset `base_url` |
-| `workspace_id`, `session_id`, `tool_use_id` | Call origin                        |
-| `iat`, `exp`, `jti`                         | Issue time, expiry, unique ID      |
+The header holds a JWT signed with EdDSA (Ed25519) that is valid for two minutes. Its claims are:
 
-Verify with `GET /.well-known/jwks.json` (unauthenticated). Keys rotate every 30 days and stay published for 7 days afterward; select by JWT `kid` and check `aud` and `exp`. Requires the deployment's vault encryption key.
+| Claim                        | Value                                           |
+| ---------------------------- | ----------------------------------------------- |
+| `iss`                        | `checkfu`                                       |
+| `sub`, `agent_id`            | The Agent making the call                       |
+| `aud`                        | The server's `url`, or the toolset's `base_url` |
+| `workspace_id`, `session_id` | Where the call comes from                       |
+| `tool_use_id`                | The call, as in the Session's events            |
+| `iat`, `exp`, `jti`          | Issue time, expiry and a unique token ID        |
+
+Verify it with the public keys at `GET /.well-known/jwks.json` on your Checkfu API, which needs no API key. Check the signature, `aud` against your own URL, and `exp`. A new signing key starts every 30 days, and each key stays published for 7 days after it is replaced, so pick the key by the token's `kid` and refresh your copy of the key set when you see a `kid` you do not know. Signing keys are sealed with the deployment's vault encryption key, so a deployment without one cannot send caller tokens and refuses such calls with a message saying so.
 
 ## OpenAPI toolsets
 
-An `openapi_toolset` imports operations from a Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 JSON/YAML document (`document` inline or public HTTPS `document_url`). Operations appear as `mcp__<toolset>__<operationId>` and are discoverable via `tool_search`.
+An `openapi_toolset` exposes operations from a JSON or YAML document using Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1. The Agent can find its catalog operations through `tool_search`.
+When a selection names operations or tags in an OpenAPI 3 document, the importer checks the selected requests and their success response schemas. Their references may only point within that document.
+For a standalone Path Item, set `include.path_item` to its original path and OpenAPI version. Use `include.omit_query_parameters` when a selected operation advertises optional query inputs you want to exclude.
 
-Save as `catalog-agent.json`:
+Save this as `catalog-agent.json`. Set `model` to a model available on your deployment. The example catalog URL describes a sample service.
 
 ```json catalog-agent.json
 {
 	"name": "Catalog reader",
-	"model": "openai/gpt-4o-mini",
+	"harness": "pi",
+	"model": "gpt-4o-mini",
 	"tools": [
 		{
 			"type": "openapi_toolset",
 			"name": "catalog",
-			"configs": [{ "name": "getCategory", "permission_policy": { "type": "always_allow" } }],
+			"configs": [
+				{
+					"name": "getCategory",
+					"permission_policy": { "type": "always_allow" }
+				}
+			],
 			"document": {
 				"openapi": "3.1.0",
 				"info": { "title": "Catalog", "version": "1" },
@@ -195,7 +221,12 @@ Save as `catalog-agent.json`:
 							"operationId": "getItem",
 							"description": "Read an item by ID.",
 							"parameters": [
-								{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }
+								{
+									"in": "path",
+									"name": "id",
+									"required": true,
+									"schema": { "type": "string" }
+								}
 							],
 							"responses": { "200": { "description": "The item" } }
 						}
@@ -203,7 +234,7 @@ Save as `catalog-agent.json`:
 					"/categories": {
 						"get": {
 							"operationId": "getCategory",
-							"description": "Read available categories.",
+							"description": "Read the available categories.",
 							"responses": { "200": { "description": "The categories" } }
 						}
 					}
@@ -219,13 +250,27 @@ AGENT_ID=$(checkfu --transform id -r agents create < catalog-agent.json)
 checkfu agents retrieve --agent-id "$AGENT_ID"
 ```
 
-- **Effects & approvals**: `GET`/`HEAD`/`OPTIONS` default to `read` (auto-allowed), `DELETE` to `destructive`, and other methods to `write` (both ask by default). `x-openai-isConsequential: true` tightens an operation to ask.
-- **Idempotency**: Every call sends `Idempotency-Key`. Set `idempotent: true` in `configs` for operations safe to replay after an interrupted call.
-- **Auth**: Put a prefix-scoped [Vault credential](/concepts/vaults#credentials-from-an-openapi-document) covering `base_url` in the Session's `vault_ids`. Unbound toolsets re-check Vaults on each turn.
+Retrieving the Agent shows its compiled `operations`, including their input schemas, along with `base_url` and `source`. You can provide `document_url` for a public HTTPS JSON document. Checkfu reads the document when it creates the Agent version and records its source.
+
+Each toolset runs against one `base_url`. When you omit it, Checkfu pins the first top-level server with a public HTTPS URL and no variables. An operation that overrides that list, either directly or through its path, must offer the same origin and path prefix. The operation's own server list takes precedence over its path's list. To target a different prefix or environment, select a compatible group with `include` and set its intended `base_url` explicitly.
+
+OpenAPI calls prefer `application/json`, followed by text and then other application formats, including vendor JSON. A server that serves only `application/octet-stream` can answer with `406 Not Acceptable`.
+
+A required query parameter must produce at least one query pair. Supply at least one item for an exploded array or one property for an exploded object, including `deepObject`. If the endpoint accepts an explicit empty collection as JSON, declare the parameter with `content: { "application/json": ... }` so the request can carry `[]` or `{}`.
+
+An exploded form object puts its property names directly in the query string. Give its properties distinct names from other query parameters. Checkfu rejects a call when two arguments use the same field or an exploded property takes a declared scalar or array field. If the endpoint expects bracketed names such as `filter[region]`, declare `style: deepObject` and `explode: true`. If it expects a single JSON value, declare the parameter's `application/json` content. [OpenAPI parameter styles](https://spec.openapis.org/oas/v3.1.1.html#style-examples)
+
+Checkfu skips an operation if a parameter or request body reference is missing, circular, points to the wrong kind of object, or takes more than eight local reference hops to resolve. Check the reference target and shorten the chain if needed.
+
+If an expected operation is missing from `operations`, check the toolset's `include` filter in the Agent definition first. To diagnose an included operation, try the same inline document on a separate Agent and replace the entire filter with `"include": { "operations": ["upload_csv"] }`. Use the normalized operation name. For example, the operation ID `upload-csv` becomes `upload_csv`. If no selected operation is callable, creation fails and the inline error can identify the method, path, and reason. For a remote document, this error omits those details. If you have access to the source, use a local copy as an inline document to diagnose it.
+
+The model sees `mcp__catalog__getItem` and `mcp__catalog__getCategory`. Each operation carries an `effect`: `read` for `GET`, `HEAD` and `OPTIONS`, `destructive` for `DELETE`, and `write` for every other method. A document can make an operation stricter with `x-openai-isConsequential: true`, never looser. With no `permission_policy`, a `read` runs without asking and every other call asks for approval. Set `permission_policy` to `always_ask` to ask before reads too, `always_allow` to run everything automatically, or `allow_read_only` to run `GET` and `HEAD` reads without asking while asking for the rest. The named `getCategory` configuration allows that call to run automatically. For an authenticated API, put a [prefix-scoped Credential](/concepts/vaults#use-a-vault-in-a-session) whose scope covers the toolset's `base_url` in one of the Session's Vaults. When exactly one Credential in those Vaults matches, Checkfu binds it to `catalog`; when several match, name one in `mcp_server_credentials`. The toolset's `sign_in` lists the credentials its document describes; each supported entry carries the [Credential to create](/concepts/vaults#credentials-from-an-openapi-document), so you add only the token.
+
+An inline document shares the Agent's [request body limit](/reference/limits#request-bodies). See [Agents and Environments limits](/reference/limits#agents-and-environments) for the fetched document, toolset, operation, and compiled tools limits.
 
 ### Tools from a catalog service
 
-Fetch a ready-to-use `openapi_toolset` for any curated catalog service:
+For a curated [catalog](/concepts/vaults#credentials-from-the-catalog) service with an API, `GET /v1/catalog_entries/{catalog_entry_id}/openapi_document` returns the service's API as an `openapi_toolset` definition you can place in an Agent's `tools` as written. Its `name` is the catalog entry's ID.
 
 <CodeGroup>
 
@@ -236,7 +281,7 @@ const toolset = await client.catalogEntries.openapiDocument.retrieve("github", {
 
 const agent = await client.agents.create({
 	name: "Issue opener",
-	model: "anthropic/claude-sonnet-5-5",
+	model: "claude-sonnet-5-5",
 	tools: [{ ...toolset, default_config: { permission_policy: { type: "always_allow" } } }],
 })
 ```
@@ -250,20 +295,58 @@ checkfu catalog-entries:openapi-document retrieve \
 
 </CodeGroup>
 
-Omit `action` to include the service's read actions (or `document_url` for OpenAPI-backed services). Pass `settings` when the service requires tenant fields such as a subdomain.
+- `action` names one of the entry's actions, and the response carries an inline `document` holding that action. An action the entry does not have answers `400`.
+- Without `action`, the `document` holds the entry's read actions. For an entry described by the service's own OpenAPI document, the response instead carries `document_url`, with `base_url` and `include` when the entry sets them.
+- `settings` is one JSON object of the entry's `api.settings` values by setting ID, such as `{"subdomain":"acme"}`. It fills the server address in the document. A setting the entry does not have answers `400`.
 
-<Accordion title="OpenAPI importer rules and diagnostics">
-- **Base URL**: Omit `base_url` to pin the first variable-free public HTTPS server in the document. Path/operation server overrides must share the same origin and path prefix.
-- **Selection**: Use `include.operations`, `include.tags`, `include.path_item` (for standalone Path Items), and `include.omit_query_parameters`. References must resolve locally within 8 hops (missing or circular `$ref`s skip the operation).
-- **Content negotiation & query styles**: Calls prefer `application/json`, then text, then other `application/*` types (`application/octet-stream`-only endpoints may return `406`). Required query parameters must emit at least one pair; exploded object properties cannot collide with sibling query params (use `style: deepObject, explode: true` for `filter[region]`, or `content: { "application/json": ... }` for JSON values).
-- **Debugging missing operations**: Test with an inline document and `"include": { "operations": ["normalized_name"] }` (hyphens normalize to underscores) to see the exact rejection reason.
-</Accordion>
+Add `default_config` or `configs` to the returned definition to set permission policies. To authenticate the calls, save the user's key or sign-in for the same service in a Vault and pass it in the Session's `vault_ids`. When that Credential is the only one whose scope covers the toolset's `base_url`, Checkfu [binds it](/concepts/vaults#use-a-vault-in-a-session) without `mcp_server_credentials`.
+
+A Session matches the toolsets it left without a Credential against its Vaults again on every turn. A Credential saved after the Session opened is used from the next message, in the same Session. A toolset that two Credentials match stays unbound.
+
+### Ask a person to connect an account
+
+`request_connection` lets the Agent hand the person it is talking to a link that connects their account. It takes one argument, `service`, the catalog ID of the service:
+
+```json
+{ "service": "github" }
+```
+
+The result is a connect link for the person's Vault and that one service. The link works for 15 minutes. The Agent puts it in its reply, the person signs in on a page Checkfu serves, and their next message uses the account.
+
+The tool is not in `agent_toolset` and you cannot add it to an Agent. Checkfu offers it only when all of these hold:
+
+- The Session belongs to a direct conversation on a [chat channel](/guides/incoming-integrations#give-each-sender-a-vault-and-a-sign-in-link) created with `connection_requests: { "type": "reply" }`.
+- The sender's identity on the channel names exactly one Vault.
+- The Agent is not `replies_only`.
+
+A shared conversation never gets the tool, so a link for one person's account is never posted to a room. The tool returns an error instead of a link when `service` is not a catalog service an end user can connect, or when the service signs in with OAuth and the workspace has no [OAuth client](/concepts/vaults#let-a-user-sign-in-with-oauth) for it.
+
+In these Sessions, an `openapi_toolset` named for a connectable catalog service makes no request while it has no Credential. Each call fails with a result that tells the model the person has not connected the account and to call `request_connection` with that service. When a connected account stops working, the failed call's result says the same. `request_connection` is a reserved name: a custom tool cannot use it.
 
 ## Custom tools
 
-Declare custom tools with a name, description, and JSON Schema `input_schema`. Either point the tool at a public HTTPS `url` for Checkfu to call directly, or omit `url` so your application handles it.
+Declare custom tools on the Agent. Your application runs them, or Checkfu calls a `url` you give the tool.
 
-### Webhook-backed custom tools (`url`)
+```json
+{
+	"tools": [
+		{
+			"type": "custom",
+			"name": "lookup_order",
+			"description": "Look up an order by ID and return its status.",
+			"input_schema": {
+				"type": "object",
+				"properties": { "order_id": { "type": "string" } },
+				"required": ["order_id"]
+			}
+		}
+	]
+}
+```
+
+### Let Checkfu call your tool
+
+Give a custom tool a `url`, a public HTTPS address, and Checkfu calls it for you: no application has to watch the Session.
 
 ```json
 {
@@ -279,7 +362,7 @@ Declare custom tools with a name, description, and JSON Schema `input_schema`. E
 }
 ```
 
-Checkfu sends one `POST` per call (never replayed if interrupted; follows up to 5 public HTTPS redirects):
+Each call is sent once, as a `POST` with this JSON body:
 
 ```json
 {
@@ -287,37 +370,45 @@ Checkfu sends one `POST` per call (never replayed if interrupted; follows up to 
 	"id": "sevt_...",
 	"name": "lookup_order",
 	"input": { "order_id": "A-1001" },
-	"session_id": "sess_...",
+	"session_id": "sesn_...",
 	"agent_id": "agent_...",
 	"callback_token": "tcb_..."
 }
 ```
 
-Headers include `Idempotency-Key`, `X-Checkfu-Caller` (audience = `url`), and any single matching Vault credential covering `url`.
+The request also carries:
 
-| Response             | Behavior                                                                                   |
-| :------------------- | :----------------------------------------------------------------------------------------- |
-| `2xx` (except `202`) | Body becomes the tool result (bodies over 16,384 characters return an error to the model). |
-| `202 Accepted`       | Session pauses (`requires_action`) until you post the result to `tool_callbacks`.          |
-| Any other status     | Error result containing status and body.                                                   |
-| Timeout (60 seconds) | Error result noting the call may have taken effect.                                        |
+- `Idempotency-Key`: the same for this call and different for every other call, so you can ignore a duplicate.
+- `X-Checkfu-Caller`: a caller token naming the workspace, agent, session and call, with the tool's `url` as its audience. Verify it as described in [Tell a tool server who is calling](#tell-a-tool-server-who-is-calling).
+- The credential from the Session's vaults whose targets cover the `url`, sent the way that credential says. If more than one credential covers it, the call is not sent and the model gets an error.
 
-### Answer a `202` tool call later
+What you answer decides the result:
 
-Post the result once using `callback_token` as a Bearer token (no API key required):
+| Answer                      | Result                                                       |
+| --------------------------- | ------------------------------------------------------------ |
+| `2xx` with a body           | The body is the tool's result, up to 16384 characters.       |
+| `202 Accepted`              | The call keeps waiting for your callback.                    |
+| Any other status            | An error result that names the status and includes the body. |
+| No answer within 60 seconds | An error result saying the call may have taken effect.       |
 
-```sh
-curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/tool_callbacks/$CUSTOM_TOOL_USE_ID" \
-  -H "Authorization: Bearer $CALLBACK_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"content": [{"type": "text", "text": "Order A-1001 shipped."}]}'
+Redirects are followed up to 5 times, and every address on the way must be a public HTTPS address. A call cut off before your server answered, for example by a restart, is answered with an error, never sent again.
+
+### Answer a call later
+
+Answer `202` when the work takes longer. When it is done, post the result once with the call's `callback_token` as a Bearer token. The route needs no API key:
+
+```bash
+curl -X POST "$CHECKFU_API/v1/sessions/$SESSION_ID/tool_callbacks/$CUSTOM_TOOL_USE_ID" \
+	-H "Authorization: Bearer $CALLBACK_TOKEN" \
+	-H "Content-Type: application/json" \
+	-d '{"content": [{"type": "text", "text": "Order A-1001 shipped."}]}'
 ```
 
-Add `"is_error": true` for failures. Returns `200` (`{ "type": "tool_callback_accepted" }`), `401` on a bad token, or `409` on duplicate/late/expired callbacks.
+`$CUSTOM_TOOL_USE_ID` is the `id` from the call. Add `"is_error": true` for a failure. The answer is `200` with `{ "type": "tool_callback_accepted" }`. A token that does not match gets `401`. A second answer, an answer after the Agent's `requires_action_timeout_seconds`, or one after the Session moved on gets `409`.
 
 ## Answer a paused turn
 
-When a turn pauses with `stop_reason.type === "requires_action"`, answer every waiting call in `stop_reason.event_ids` to resume:
+When the agent calls a custom tool or an MCP or OpenAPI tool that requires approval, the turn pauses with stop reason `requires_action`. Answer every waiting call in `stop_reason.event_ids` and the turn resumes:
 
 ```ts
 await client.sessions.events.send(sessionId, {
@@ -332,8 +423,14 @@ await client.sessions.events.send(sessionId, {
 })
 ```
 
-### Action timeout
+### Stop waiting after a set time
 
-By default, paused calls wait indefinitely at $0 compute. Set `requires_action_timeout_seconds` (`60` to `2,592,000`, or `null` to clear) on the Agent to impose a deadline. When the timer fires, unconfirmed calls do not execute, custom tools return an error to the model, no `user.*` event is appended, and late answers return `409`.
+By default a paused call waits until someone answers it. Set `requires_action_timeout_seconds` on the Agent (60 to 2592000) to give each waiting call a deadline:
 
-See [Add an agent to your app](/guides/add-an-agent-to-your-app) for URL callbacks, `runWithLocalTools`, and stream relays, and [Limits](/reference/limits#agents-and-environments) for toolset caps.
+```json
+{ "name": "Support agent", "model": "claude-sonnet-5-5", "requires_action_timeout_seconds": 3600 }
+```
+
+When the deadline passes, a call that needed approval does not run, a custom tool returns an error, and the model is told nobody answered, so the turn can finish. No `user.tool_confirmation` or `user.custom_tool_result` event is recorded. An answer that arrives later is refused with `409`, and an approval button pressed in a chat channel afterwards replies that the request was already answered. Updating the Agent with `"requires_action_timeout_seconds": null` removes the limit.
+
+See [Add an agent to your app](/guides/add-an-agent-to-your-app) for the full relay and tool-handling loop, and [Session events](/reference/events) or [Limits](/reference/limits#agents-and-environments) for exact fields and caps.

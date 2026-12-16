@@ -4,40 +4,46 @@
 
 # Checkfu
 
-**Open-source managed agents on Cloudflare Workers, SQLite Durable Objects, and Pi.**
+**Open-source managed agent & autonomous bot core. Built on Cloudflare Workers, SQLite Durable Objects, and Pi Durable.**
 
 [![CI](https://github.com/checkfu/checkfu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/checkfu/checkfu/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-docs.checkfu.com-black.svg)](https://docs.checkfu.com)
 
-Checkfu is the self-hosted backend for autonomous agents and bots. Deploy it to your Cloudflare account to get durable streaming sessions, persistent repo-backed workspaces, on-demand Linux sandboxes, encrypted Vault credentials, cross-session memory, scheduled and event-driven automations, chat channels, and hard spend limits.
+Build an autonomous personal assistant or bot application in an afternoon. Checkfu gives your UI every hard backend primitive out of the box—durable streaming sessions, versioned cross-session memory, an on-demand Linux computer and QuickJS sandbox, OAuth-connected apps with human approvals, scheduled and webhook-driven routines, shareable artifacts with structured data, instant zero-copy session forks, and hard spend limits—deployed straight into your own Cloudflare account.
 
 Built on Cloudflare Workers, SQLite Durable Objects, [Pi Durable](https://github.com/earendil-works), [Alchemy](https://alchemy.run), and [Effect](https://effect.website).
 
 ## Quickstart
 
-Requires Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account with R2 enabled, and a model provider API key.
+Requires Node.js 22+, a Cloudflare account (Workers Paid, R2 enabled), and a model provider API key.
 
 ```sh
 npm install -g checkfu
 checkfu deploy
 ```
 
-`checkfu deploy` signs in to Cloudflare, deploys the stack, prints your API, MCP, and Dashboard URLs, and saves your CLI connection in `~/.config/checkfu`. Export `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` before deploying, or add a model provider key under **Vaults** in the Dashboard afterward.
+`deploy` signs in to Cloudflare, deploys Checkfu, prints your API, MCP, and Dashboard URLs, and saves your connection in `~/.config/checkfu`. Add a model provider key under **Vaults** in the dashboard (or export `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` before deploying). Run `checkfu deploy` again to update the server, and `npm install -g checkfu@latest` to update the CLI.
 
-Run your first prompt from the terminal:
+Send your first prompt from the terminal:
 
 ```sh
 checkfu run "Draft a weekly briefing and save it to /mnt/session/outputs/briefing.md"
 ```
 
-## Build an agent in TypeScript
+## Build a bot app in an afternoon
+
+Wire any web, mobile, Slack, or Telegram UI to Checkfu in ~20 lines of TypeScript:
 
 ```ts
-import Checkfu from "@checkfu/sdk"
+import Checkfu, { defineTool, runWithLocalTools } from "@checkfu/sdk"
 
-const client = new Checkfu()
+const client = new Checkfu({
+  baseURL: process.env.CHECKFU_BASE_URL,
+  apiKey: process.env.CHECKFU_API_KEY,
+})
 
+// 1. Define a versioned bot with memory, tools, and any model provider
 const agent = await client.agents.create({
   name: "Personal Assistant",
   model: "anthropic/claude-sonnet-5-5",
@@ -46,6 +52,7 @@ const agent = await client.agents.create({
 const env = await client.environments.create({ name: "default" })
 const memory = await client.memoryStores.create({ name: "profile" })
 
+// 2. Start a durable session with mounted memory and a hard spend cap
 const session = await client.sessions.create({
   agent: agent.id,
   environment_id: env.id,
@@ -53,11 +60,12 @@ const session = await client.sessions.create({
   resources: [{ type: "memory_store", memory_store_id: memory.id, access: "read_write" }],
 })
 
+// 3. Send a message and stream live events (reconnectable via monotonic seq)
 await client.sessions.events.send(session.id, {
   events: [{ type: "user.message", content: [{ type: "text", text: "What's on my plate today?" }] }],
 })
 
-for await (const event of client.sessions.events.stream(session.id)) {
+for await (const event of await client.sessions.events.stream(session.id)) {
   if (event.type === "agent.message") {
     console.log(event.content.map((b) => b.text).join(""))
   }
@@ -67,37 +75,35 @@ for await (const event of client.sessions.events.stream(session.id)) {
 }
 ```
 
-When a tool requires approval or an app-handled answer (`stop_reason.type === "requires_action"`), the Session pauses at **$0 compute** until your app responds or `requires_action_timeout_seconds` expires. Server-side custom tools can also point to a `url` (returning sync `2xx` or async `202` with a per-call callback token). Fork any Session at any event with zero byte copies using `client.sessions.fork(session.id)`.
+When a tool requires approval or an application-handled custom tool call (`stop_reason.type === "requires_action"`), the session pauses at **$0 compute** until your app sends the answer and reopens the stream with `{ after: event.seq }`. Fork any conversation at any event with zero byte copies using `client.sessions.fork(session.id)`.
 
 ## Core Capabilities
 
 | Capability | Endpoint | What it gives your app |
 | :--- | :--- | :--- |
 | **Agents** | `/v1/agents` | Versioned prompt, model, reasoning effort, skills, subagents, MCP servers, OpenAPI toolsets, and custom tools. |
-| **Sessions** | `/v1/sessions` | Durable Pi conversation with SSE streaming, live approvals, structured outputs, instant forks, and spend guards. |
-| **Environments** | `/v1/environments` | On-demand Linux sandbox (`cloud` or `self_hosted` Docker runner) with `unrestricted` or `limited` egress. |
-| **Memory stores** | `/v1/memory_stores` | Versioned cross-session UTF-8 files with SHA-256 compare-and-swap, mounted at `/mnt/memory/<name>`. |
-| **Files & Artifacts** | `/v1/files`, `/v1/artifacts` | Immutable uploads, saved `/mnt/session/outputs`, versioned file bundles, and Skills (`SKILL.md`). |
-| **Vaults & Providers** | `/v1/vaults`, `/v1/provider_credentials` | Isolated `Connection` Durable Objects sealing OAuth grants, API secrets, and model keys outside the sandbox. |
-| **Automations** | `/v1/automations` | Cron schedules, polling, and incoming webhooks from GitHub, Linear, Stripe, Notion, and custom apps. |
-| **Channels** | `/v1/inbound_channels` | Two-way Slack, Discord, Telegram, Teams, WhatsApp, LINE, Messenger, Viber, and custom bridges with in-chat approvals. |
-| **Webhooks** | `/v1/webhooks` | Standard Webhooks HMAC-signed event notifications with retries and delivery logs. |
-| **Workspaces, Budgets & Keys** | `/v1/workspaces`, `/v1/budgets`, `/v1/api_keys` | Multi-tenant isolation, hard spend caps with 2x runaway abort, audit logs, and workspace-scoped API keys. |
+| **Sessions** | `/v1/sessions` | Durable Pi conversation with monotonic SSE streaming, live tool approvals, instant zero-copy forks, and spend guards. |
+| **Environments** | `/v1/environments` | On-demand Linux container (`cloud` or `self_hosted` Docker runner) with `unrestricted` or `limited` egress allowlists. |
+| **Memory stores** | `/v1/memory_stores` | Versioned cross-session UTF-8 files with SHA-256 compare-and-swap, mounted directly at `/mnt/memory/<name>`. |
+| **Files & Artifacts** | `/v1/files`, `/v1/artifacts` | Immutable uploads, saved `/mnt/session/outputs`, and versioned file-bundle artifacts. |
+| **Vaults & Providers** | `/v1/vaults`, `/v1/provider_credentials` | Isolated `Connection` Durable Objects holding OAuth grants, API secrets, and model provider keys—never exposed to the container shell. |
+| **Automations** | `/v1/automations` | Cron schedules, polling triggers, and incoming webhooks from GitHub, Slack, Linear, Stripe, and custom apps—waking an Agent only when needed. |
+| **Webhooks** | `/v1/webhooks` | Standard Webhooks HMAC-signed event notifications with Durable Object fan-out, retries, and delivery logs. |
 
 ## Interfaces
 
-Every interface calls the same OpenAPI 3.1 `/v1` HTTP API.
+Every interface talks to the same OpenAPI 3.1 `/v1` HTTP API.
 
-- **CLI (`checkfu`)**: `checkfu deploy`, `checkfu run`, `checkfu sessions connect`, `checkfu channels add`, `checkfu apply`, `checkfu doctor`, `--format`, and GJSON `--transform`. See [`apps/cli`](apps/cli/README.md).
-- **TypeScript SDK (`@checkfu/sdk`)**: Promise-first client, optional `@checkfu/sdk/effect`, tree-shakeable `@checkfu/sdk/fetch`, `defineTool` / `runWithLocalTools`, `resumeToolCalls`, and stream helpers. See [`packages/sdk`](packages/sdk/README.md).
+- **CLI (`checkfu`)**: `checkfu deploy`, `checkfu run`, `checkfu sessions connect`, `checkfu apply`, `checkfu doctor`, `--format`, and GJSON `--transform`. See [`apps/cli`](apps/cli/README.md).
+- **TypeScript SDK (`@checkfu/sdk`)**: Promise-first client (with optional `@checkfu/sdk/effect`), `defineTool` / `runWithLocalTools`, and stream fold helpers. See [`packages/sdk`](packages/sdk/README.md).
 - **HTTP & SSE API**: REST and server-sent events under `/v1/*`, plus `GET /openapi.json`.
-- **MCP Server**: Streamable HTTP endpoint at `/mcp` exposing 3-tool Code Mode (`search`, `execute_read`, `execute_write` with manifest enforcement).
-- **Agents as Code**: Manage Agents, Environments, Automations, Channels, Memory Stores, and Vaults in Markdown/YAML with `checkfu apply`. See [Agents as code](apps/docs/guides/agents-as-code.mdx).
-- **Dashboard**: Effect UI console to inspect live Sessions, approve actions, manage Channels, Vaults, and API keys, and export Agents as code.
+- **MCP Server**: Streamable HTTP endpoint at `/mcp` exposing 3-tool Code Mode (`search`, `execute_read`, `execute_write` with manifest enforcement) plus generated resource tools.
+- **Agents as Code**: Manage Agents, Environments, Automations, Memory Stores, and Vaults in Markdown/YAML with `checkfu apply`. See [Agents as code](apps/docs/guides/agents-as-code.mdx).
+- **Dashboard**: Effect UI web console to inspect live sessions, approve actions, manage Vaults and provider keys, and publish Artifacts.
 
 ## Models & Providers
 
-Every Agent runs on **Pi Durable** inside Cloudflare Durable Objects and works with built-in, workspace-saved, or custom providers:
+Every Agent runs on **Pi Durable** inside Cloudflare Durable Objects and works with any supported provider:
 
 | Provider | Credentials | Example model |
 | :--- | :--- | :--- |
@@ -106,42 +112,46 @@ Every Agent runs on **Pi Durable** inside Cloudflare Durable Objects and works w
 | `openrouter` | `OPENROUTER_API_KEY` or Vault credential | `openrouter/anthropic/claude-sonnet-5.5` |
 | `cloudflare-ai-gateway` | `CLOUDFLARE_GATEWAY_ID` (Workers AI binding or HTTPS) | `cloudflare-ai-gateway/claude-sonnet-5-5` |
 | `cloudflare-workers-ai` | `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` | `cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017` |
-| Saved workspace providers | `/v1/provider_credentials` (`deepseek`, `google-gemini`, `groq`, `mistral`, `together`, `xai`, `vercel-ai-gateway`, indexed, or custom-described) | `deepseek/deepseek-chat` |
 | Custom (`CHECKFU_PROVIDERS`) | `CHECKFU_PROVIDER_SECRET_*` | Any `openai-responses`, `openai-completions`, or `anthropic-messages` endpoint |
 
 Switch models on an idle Session at any time without editing the pinned Agent version.
 
 ## Architecture
 
-Direct SQLite Durable Objects with explicit per-object ownership — no D1, no CQRS replay layer.
+Direct SQLite Durable Objects with explicit per-object ownership—zero D1, zero CQRS replay layers, and zero multi-harness translation adapters.
 
-```mermaid
-flowchart LR
-  Clients["CLI / SDK / Dashboard / MCP"] --> Api["ApiWorker"]
-  Api --> Tenant["TenantWorker\nTenantDO"]
-  Api --> Repo["RepoWorker\nRepoLineageDO -> R2"]
-  Api --> Session["ApiWorker DOs\nSessionDO, AutomationDO,\nAutomationRunDO, InboundChannels,\nWebhookFanout & Deliverer"]
-  Api --> Host["SessionHostWorker (PiHarnessWorker)\nPiSession, SessionWorkspace,\nSessionSandbox, Connection,\nEnvironmentWork"]
-  Host --> Codemode["CodemodeSandboxWorker\nCodemodeSandbox (QuickJS)"]
-  Host --> Sandbox["Linux Sandbox Container\n(on-demand, unprivileged)"]
+```text
+Clients, Dashboard, MCP ──► ApiWorker ──► TenantDO (metadata, keys, usage, budgets, audit)
+                              │       ├── SessionDO (event log, step journal, SSE, outbox)
+                              │       ├── AutomationDO & AutomationRunDO (schedules, triggers, runs)
+                              │       ├── RepoLineageDO (content-addressed blobs/trees/commits/refs in R2)
+                              │       └── WebhookFanout & WebhookDeliverer
+                              │
+                              └──► SessionHostWorker
+                                     ├── PiSession DO (Pi Durable turn loop + subagents)
+                                     ├── CodemodeSandbox (QuickJS script execution)
+                                     ├── SessionWorkspace DO + on-demand Linux SandboxMachine
+                                     └── Connection DO (isolated Vault secrets & OAuth tokens)
 ```
 
 ### Session workspace & tools
 
-```mermaid
-flowchart TB
-  Session["PiSession DO"] --> FS["SessionWorkspace DO + RepoLineageDO"]
-  FS --> W["/workspace (repo-backed, zero-copy fork)"]
-  FS --> M["/mnt/memory/<store> (read/write Memory Store)"]
-  FS --> A["/mnt/artifacts/<name> (version-pinned Artifact)"]
-  FS --> U["/mnt/session/uploads/<name> (read-only uploads)"]
-  FS --> S["/mnt/skills/<name> (SKILL.md resources)"]
-  FS --> O["/mnt/session/outputs (saved as immutable Files)"]
-
-  Session --> Builtin["File, git & bash -> SessionWorkspace + Linux container"]
-  Session --> Code["Codemode -> CodemodeSandboxWorker (QuickJS)"]
-  Session --> Ext["MCP & OpenAPI -> Connection DO (Vault credentials + approvals)"]
-  Session --> Custom["Custom tools -> URL sync/async callback OR requires_action ($0 pause)"]
+```text
+Session tools
+ ├── Filesystem (SessionWorkspace DO + RepoLineageDO)
+ │    ├── /workspace                  ◄── Persistent repo-backed working tree (instant zero-copy fork)
+ │    ├── /mnt/memory/<store>         ◄── Read/write or read-only Memory Store passthrough
+ │    ├── /mnt/artifacts/<name>       ◄── Version-pinned read-only Artifact passthrough
+ │    ├── /mnt/session/uploads/<name> ◄── Read-only File attachments
+ │    ├── /mnt/skills/<name>          ◄── Validated SKILL.md + resources (read-only)
+ │    └── /mnt/session/outputs        ──► Saved as immutable Files after each turn
+ │
+ └── Tool execution
+      ├── File, git & bash ──► SessionWorkspace DO + on-demand unprivileged Linux container
+      ├── save_artifact    ──► Save a workspace directory as a shareable Artifact version
+      ├── Pi codemode      ──► QuickJS sandbox (no network/timers)
+      ├── MCP & OpenAPI    ──► Connection DO (scoped Vault credentials + approval pauses)
+      └── Custom tools     ──► Pauses session (requires_action, $0 compute) for app reply
 ```
 
 ## Development
@@ -156,22 +166,22 @@ bun run dev
 
 Common commands:
 
-- `bun run generate` — Regenerate `openapi.json`, TypeScript SDK, CLI commands, and MCP catalog from `CheckfuApi`
-- `bun run check && bun run typecheck && bun run knip` — Generated checks, format, lint, dead-code, and TypeScript checks
+- `bun run generate` — Regenerate `openapi.json`, TypeScript SDK, CLI commands, and MCP tools from `CheckfuApi`
+- `bun run check && bun run typecheck && bun run knip` — Lint, format, dead-code, and full TypeScript checks
 - `bun run test` — Fast unit tests across packages
 - `bun run --cwd apps/api test:workerd test/workerd/PiSession.workerd.ts` — Real `workerd` integration test ($0 local fake provider servers)
 - `bun run verify browser` — End-to-end Dashboard checks in Chrome (set `CHROME_PATH`)
 
 ### Layout
 
-- [`apps/api`](apps/api): HTTP/SSE API, SQLite Durable Objects, Pi session host, workspaces, Vault connections, automations, channels, and webhooks
+- [`apps/api`](apps/api): HTTP/SSE API, SQLite Durable Objects, Pi session host, workspaces, Vault connections, automations, and webhooks
 - [`apps/app`](apps/app): Effect UI Dashboard Worker (StyleX)
 - [`apps/cli`](apps/cli): `checkfu` CLI
 - [`apps/docs`](apps/docs): Mintlify source for [docs.checkfu.com](https://docs.checkfu.com)
 - [`apps/mcp`](apps/mcp): Streamable HTTP MCP Worker
 - [`packages/pi`](packages/pi): In-repo Pi Durable engine, provider catalog/dispatch, OpenAPI & MCP caller, and sandbox container image
 - [`packages/domain`](packages/domain): Shared domain types, schemas, IDs, and validation helpers
-- [`packages/sdk`](packages/sdk): Promise, Effect, and fetch SDKs + `CheckfuApi`
+- [`packages/sdk`](packages/sdk): Promise and optional Effect SDKs + `CheckfuApi`
 - [`packages/authoring`](packages/authoring): Markdown/YAML project parser and `checkfu-lock.json` codec
 - [`packages/pi/container/workspace-agent`](packages/pi/container/workspace-agent): Unprivileged Go workspace daemon built into the sandbox image
 - [`packages/ui`](packages/ui): Shared Dashboard UI components

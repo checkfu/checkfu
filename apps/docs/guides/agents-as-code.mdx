@@ -1,9 +1,9 @@
 ---
 title: "Agents as code"
-description: "Track Agents, Environments, Automations, Memory Stores, Vaults, and Channels in git with checkfu apply."
+description: "Keep Agents, Environments, Automations, Memory Stores, and Vaults in files with checkfu apply."
 ---
 
-Keep Agents, Environments, Automations, Memory Stores, Vaults, and Channels in git and reconcile them with `checkfu apply`. The CLI must be [connected to your deployment](/reference/cli#connect-to-a-deployment).
+Keep Agents, Environments, Automations, Memory Stores, and Vaults in git and sync them with `checkfu apply`. The CLI must be [connected to your deployment](/reference/cli#connect-to-a-deployment).
 
 ```md agents/support.md
 ---
@@ -47,38 +47,50 @@ initial_events:
 schedule: { type: cron, expression: "0 9 * * 1-5", timezone: America/New_York }
 ```
 
-Preview the plan, then apply:
+Preview the plan, then apply it:
 
 ```sh
 checkfu apply . --dry-run
 checkfu apply . --yes
 ```
 
-The first apply creates the resources and writes `checkfu-lock.json`. Commit `checkfu-lock.json` so subsequent runs update those resources in place instead of creating duplicates. Omit `schedule` for an on-demand Automation.
+The first apply creates the resources and writes `checkfu-lock.json`. Commit the lock file so later runs update those same resources instead of creating duplicates.
 
-## Files and schemas
+Omit `schedule` for an on-demand Automation.
 
-Each file defines one resource following its create-request schema. Unknown fields are rejected.
+An Automation can reference an Agent or Environment by ID or by a file path relative to the Automation definition. A local path can be longer than a resource ID. To pin a local Agent version, use `agent: { path: ../agents/support.md, version: 2 }`.
 
-- **Markdown files:** YAML frontmatter holds structured fields; the body populates `system` (Agent), `description` (Environment), or a single `user.message` in `initial_events` (Automation).
-- **Discovery:** `checkfu apply` infers each file's kind from a `type` field, its parent directory (`agents/`, `environments/`, `automations/`, `memory_stores/`, `vaults/`, or `channels/`), or a filename prefix. Unclassified files like `README.md` are skipped. For `channels/*.yaml`, see [Add a chat channel](/guides/add-a-channel#from-a-project-file).
-- **Editor schemas:** Your deployment serves JSON Schemas at `$CHECKFU_BASE_URL/schemas/apply/` for `agent.json`, `environment.json`, `automation.json`, `memory_store.json`, `vault.json`, and `channel.json`.
+## Files
 
-Validate an Agent file offline before applying:
+Each file describes one resource. The schemas follow the create requests for Agents, Environments, Automations, Memory Stores, and Vaults. Apply rejects unknown fields.
+
+In Markdown files, YAML frontmatter holds the structured fields. The Markdown body fills `system` for an Agent, `description` for an Environment, or a single `user.message` in `initial_events` for an Automation.
+
+`checkfu apply` identifies each file's kind from a `type` field, its parent directory (`agents/`, `environments/`, `automations/`, `memory_stores/`, `vaults/`, or `channels/`), or its kind prefix in the filename. Unclassified files such as `README.md` are skipped. A file in `channels/` puts an agent on a chat channel; see [Put an agent on a chat channel](/guides/add-a-channel#from-a-project-file).
+
+## References
+
+An Automation file can reference local files in place of resource IDs. `agent: ../agents/support.md` points at the version this apply creates or confirms. Editing the agent moves the Automation to the new version on the next apply. To pin a specific version, write `{ path: ../agents/support.md, version: 3 }`.
+
+Both forms also work in the `agent` field of an Agent workflow step. Resolve the path from the Automation file. Applying just that file also includes the referenced Agent in the plan.
+
+An Automation can mount a Memory Store and attach a Vault by relative path, as shown above. The paths resolve to the IDs recorded by apply. Use the [Vault credential API](/concepts/vaults) to add or rotate tokens. Project files and locks carry resource configuration and IDs.
+
+For Memory Stores, Vaults and Automations, the file describes the desired metadata map. Removing a key removes it from the resource. Omit the map or supply `{}` to clear it. Direct API updates treat metadata as a patch. Omission preserves it, a null value removes a key, and a null map clears all metadata.
+
+The lock tracks each resource's ID and a configuration fingerprint. Apply checks that configuration again before changing a Memory Store or Vault. If the server configuration changed, the operation reports a conflict. Review the current resource and rerun the preview. Archive these resources explicitly when they are no longer needed.
+
+## Validate and edit
 
 ```sh
 checkfu agent info agents/support.md
 ```
 
-## References and metadata
+`agent info` validates one Agent file offline and prints the decoded definition. A model written as `model: your-model-id` appears as a string in that output. When `apply` creates the Agent, it sends the model as `{ "id": "your-model-id" }` and fills in defaults such as `harness`.
 
-Automations and Channels can reference sibling files by relative path instead of resource IDs:
+Editors with `yaml-language-server` can load the JSON Schema served by your deployment at `$CHECKFU_BASE_URL/schemas/apply/agent.json`, `environment.json`, `automation.json`, `memory_store.json`, or `vault.json`, as shown in the comment above.
 
-- `agent: ../agents/support.md` tracks the latest version produced by this apply. To pin a specific version, use `agent: { path: ../agents/support.md, version: 3 }`. Both forms also work inside workflow `agent` steps.
-- `environment_id`, `vault_ids`, and mounted `memory_store_id` paths resolve to the IDs recorded in `checkfu-lock.json`. Secrets never live in project files—add or rotate Vault credentials through the [Vault API](/concepts/vaults), and supply Channel secrets via environment variables.
-- **Metadata:** For Memory Stores, Vaults, and Automations, project files declare the complete desired metadata map (omitting a key deletes it; omitting the map clears it). Direct API updates patch metadata instead.
-
-## Lockfile and flags
+## Flags
 
 | Flag               | Effect                                                                                                                                      |
 | :----------------- | :------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -86,17 +98,17 @@ Automations and Channels can reference sibling files by relative path instead of
 | `--yes`, `-y`      | Skip the confirmation prompt. Required in non-interactive shells and CI.                                                                    |
 | `--force`          | Overwrite remote edits, or recreate a resource that was archived or deleted.                                                                |
 | `--prune`          | Archive Agents, Environments, and Automations whose files were removed, and revoke removed Channels. Refused while an Automation uses them. |
-| `--rotate-secrets` | Re-read every Channel's secrets from its environment variables and replace each Channel.                                                    |
+| `--rotate-secrets` | Read each Channel's secrets from its environment variables again, replacing the Channel.                                                    |
 
-- **Lockfile versions:** `checkfu-lock.json` stays at version 1 until a project tracks a Channel, at which point `apply` writes version 2 (older CLIs refuse v2 lockfiles).
-- **Multiple deployments:** Each lockfile is bound to one `base_url`. Pass `--lock-file checkfu-lock.staging.json` for a second deployment.
-- **Drift protection:** If a resource is edited outside git (such as in the Dashboard), `apply` stops with `Remote configuration changed`. Copy the edit into git or pass `--force`.
-- **Memory Stores and Vaults:** Archive them explicitly via the CLI or API; after archival, `apply --prune` drops the stale lock entry.
-- **Stale process lock:** Only one `checkfu apply` can touch a lockfile at once. If a crashed run leaves an empty mutex file under `.checkfu-apply-locks/` next to `checkfu-lock.json`, confirm no apply is running, remove that empty lock file, and retry.
+To archive a Memory Store or Vault, use its archive command. After it is archived, `apply --prune` removes the missing file's lock entry.
 
-## Check drift in CI
+If someone edits a resource outside git (for example, in the Dashboard) after the last apply, `checkfu apply` refuses to overwrite it with `Remote configuration changed`. Copy the change into your file, or pass `--force` to replace it.
 
-Run this POSIX script with `jq` from the project root against the target deployment. It exits `0` only when the preview is non-empty and every resource is `unchanged`:
+Each lock file is tied to one `base_url`. To target a second deployment, pass a separate lock file with `--lock-file checkfu-lock.staging.json`.
+
+## Check synchronization in CI
+
+Run this with a POSIX shell and `jq` from the project root, using its committed lock file and the intended deployment connection. The job passes when the preview contains at least one row and every row is `unchanged`.
 
 ```sh project-drift.sh
 set -eu
@@ -107,8 +119,7 @@ checkfu --format json apply . --dry-run > "$preview" || exit "$?"
 if ! jq -se 'length == 1 and (.[0] | type == "array" and length > 0 and
   all(.[]; type == "object" and (.file | type == "string" and length > 0) and
   (.action == "unchanged" or .action == "create" or .action == "update" or
-   .action == "blocked" or .action == "skipped" or .action == "archive" or
-   .action == "revoke" or .action == "forget")))' \
+   .action == "blocked" or .action == "skipped" or .action == "archive" or .action == "forget")))' \
   "$preview" > /dev/null 2>&1; then
   echo "Expected a nonempty Checkfu project preview." >&2
   exit 1
@@ -121,14 +132,20 @@ jq -ac '.[] | select(.action != "unchanged") | {action, file}' "$preview" >&2
 exit 1
 ```
 
-Changed rows print as JSON to `stderr`. Review `blocked` rows before applying; `skipped` usually means a locked source file is missing from checkout. A failed CLI call preserves its original exit code.
+The preview reflects the deployment at the time of the check. `create` and `update` identify pending changes. Changed rows are printed as JSON with their action and file. Review `blocked` rows before applying. `skipped` can indicate a tracked source file missing from the checkout. A failed preview keeps the original CLI exit status.
 
 ## Export from the Dashboard
 
-Open an Agent in the [Dashboard](/dashboard) and click **Export as code** to download `agents/<name>.md` with a pre-linked `checkfu-lock.json`. Extract each export into a fresh directory so it does not overwrite an existing project's lockfile, connect the CLI to that deployment's `base_url`, and verify with `--dry-run`:
+In the [Dashboard](/dashboard), open an Agent and click **Export as code**. The download contains `agents/<name>.md` and a `checkfu-lock.json` already linked to that Agent. Treat each export as a separate project. The lock records the deployment URL and tracks only that Agent. Extracting it into an existing project can overwrite that project's lock and definitions.
+
+Before previewing, [connect the CLI to the export’s deployment](/reference/cli#connect-to-a-deployment). The lock’s `base_url` identifies the deployment.
+
+Create a new directory before extracting. If the directory already exists, the command stops before writing any files.
 
 ```sh
 mkdir support-bot &&
   unzip support.zip -d support-bot &&
   (cd support-bot && checkfu apply . --dry-run)
 ```
+
+An unchanged Agent appears as `unchanged` in the preview. Use a separate new directory for each download, even when two exports have the same ZIP filename.

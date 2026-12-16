@@ -1,9 +1,9 @@
 ---
 title: "Resume a stream"
-description: "Resume a Session's SSE event stream from a saved sequence checkpoint with zero gaps."
+description: "Resume a Session's event stream from a saved checkpoint."
 ---
 
-Long-lived connections drop on deploys, network switches, and sleeping laptops, and Checkfu closes every SSE connection after about four minutes. Every stored event carries a monotonic `seq`. Pass the last processed `seq` in `Last-Event-ID` (or `?after=`) to replay missed events and then follow live ones with no gap:
+Long-lived connections drop on deploys, network switches, and sleeping laptops, and the server closes every stream after about 4 minutes. Each stored event carries a monotonic `seq`. Reconnect after the last processed sequence to receive later events.
 
 ```sh
 curl -N --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events/stream" \
@@ -11,48 +11,64 @@ curl -N --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events/strea
   -H "Last-Event-ID: 42"
 ```
 
-## Checkpoint across restarts with the SDK
+Each SSE frame sets `id` to the event's `seq`. Stored events replay first, then live ones follow with no gap (see [Stream session events](/api-reference/sessions/stream-session-events) for query options).
 
-`client.sessions.events.stream` reconnects automatically within a running process and skips duplicates. To survive process restarts, persist each `event.seq` atomically after handling it and pass it back as `after`:
+## With the SDK
+
+`client.sessions.events.stream` reconnects automatically and filters out events it already delivered. To survive a process restart, persist each `seq` as you handle it and pass it back as `after`:
 
 ```ts follow.mts
 import { createHash, randomUUID } from "node:crypto"
-import { readFile, rename, rm, writeFile } from "node:fs/promises"
+import { lstat, open, readFile, rename, rm } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 import Checkfu from "@checkfu/sdk"
+
+const files = { lstat, open, readFile, rename, rm }
 
 export async function follow(
 	client: Pick<Checkfu, "baseURL" | "sessions">,
 	sessionId: string,
-	checkpointDir = ".",
+	fs = files,
 ) {
 	const identity = { base_url: client.baseURL, session_id: sessionId }
 	const hash = createHash("sha256").update(JSON.stringify(identity)).digest("hex")
-	const cursorFile = `${checkpointDir}/.checkfu-cursor-${hash}.json`
-
+	const cursorFile = `.checkfu-cursor-${hash}.json`
+	const invalid = () => new Error(`Invalid Session stream checkpoint in ${cursorFile}.`)
 	let after: number | undefined
-	try {
-		const raw = await readFile(cursorFile, "utf8")
-		let saved: { base_url?: unknown; session_id?: unknown; seq?: unknown }
+	const unreadable = (cause: unknown) =>
+		new Error(`Could not read Session stream checkpoint ${cursorFile}.`, { cause })
+	const existing = await fs.lstat(cursorFile).catch((error: unknown) => {
+		if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+			return undefined
+		}
+		throw unreadable(error)
+	})
+	if (existing !== undefined) {
+		if (!existing.isFile()) throw invalid()
+		const raw = await fs.readFile(cursorFile, "utf8").catch((cause: unknown) => {
+			throw unreadable(cause)
+		})
+		let checkpoint: unknown
 		try {
-			saved = JSON.parse(raw) as { base_url?: unknown; session_id?: unknown; seq?: unknown }
+			checkpoint = JSON.parse(raw)
 		} catch {
-			throw new Error(`Invalid Session stream checkpoint in ${cursorFile}.`)
+			throw invalid()
 		}
 		if (
-			typeof saved !== "object" ||
-			saved === null ||
-			saved.base_url !== identity.base_url ||
-			saved.session_id !== identity.session_id ||
-			typeof saved.seq !== "number" ||
-			!Number.isSafeInteger(saved.seq) ||
-			saved.seq < 0
+			typeof checkpoint !== "object" ||
+			checkpoint === null ||
+			!("base_url" in checkpoint) ||
+			checkpoint.base_url !== identity.base_url ||
+			!("session_id" in checkpoint) ||
+			checkpoint.session_id !== identity.session_id ||
+			!("seq" in checkpoint) ||
+			typeof checkpoint.seq !== "number" ||
+			!Number.isSafeInteger(checkpoint.seq) ||
+			checkpoint.seq < 0
 		) {
-			throw new Error(`Invalid Session stream checkpoint in ${cursorFile}.`)
+			throw invalid()
 		}
-		after = saved.seq
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw error
+		after = checkpoint.seq
 	}
 
 	const stream = await client.sessions.events.stream(
@@ -61,17 +77,25 @@ export async function follow(
 	)
 	for await (const event of stream) {
 		if (event.type === "agent.message") {
-			console.log(event.content.map((block) => block.text).join(""))
-		}
-		const tmp = `${cursorFile}.${randomUUID()}.tmp`
-		try {
-			await writeFile(tmp, JSON.stringify({ ...identity, seq: event.seq }), {
-				flag: "wx",
-				mode: 0o600,
+			const text = event.content.map((block) => block.text).join("")
+			await new Promise<void>((resolve, reject) => {
+				process.stdout.write(`${text}\n`, (error) => {
+					if (error) reject(error)
+					else resolve()
+				})
 			})
-			await rename(tmp, cursorFile)
+		}
+		const temporary = `${cursorFile}.${randomUUID()}.tmp`
+		const handle = await fs.open(temporary, "wx", 0o600)
+		try {
+			try {
+				await handle.writeFile(JSON.stringify({ ...identity, seq: event.seq }))
+			} finally {
+				await handle.close()
+			}
+			await fs.rename(temporary, cursorFile)
 		} catch (error) {
-			await rm(tmp, { force: true }).catch(() => undefined)
+			await fs.rm(temporary, { force: true }).catch(() => undefined)
 			throw error
 		}
 		if (event.type === "session.status_terminated") break
@@ -79,19 +103,25 @@ export async function follow(
 	}
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const sessionId = process.argv[2]
 	if (!sessionId) throw new Error("Pass a Session ID.")
-	await using client = new Checkfu()
-	await follow(client, sessionId)
+	const client = new Checkfu()
+	try {
+		await follow(client, sessionId)
+	} finally {
+		await client.close()
+	}
 }
 ```
 
-Run `npx tsx follow.mts "$SESSION_ID"` from the same directory each time. Because the checkpoint is written after handling each event, a crash between an external side effect and the checkpoint write can replay that event once—key side effects on `(baseURL, sessionId, event.seq)` or commit both in one transaction.
+Run `npx tsx follow.mts "$SESSION_ID"` from the same directory each time. The checkpoint belongs to a deployment and Session. Run one follower per checkpoint. A missing checkpoint starts the stream from the beginning. If an existing checkpoint is unreadable, incomplete, or belongs to another deployment or Session, the example stops before opening a stream.
+
+The follower checkpoints each event after handling it. If the process exits after an external effect and before the checkpoint is replaced, that event can replay. For duplicate suppression across restarts, use a durable idempotency key derived from the deployment, Session ID, and sequence, or commit the processing record and the external effect in one transaction.
 
 ## Catch up from history
 
-To render an existing transcript before attaching to live updates, page through `events.list` and open `events.stream` at the final `seq`:
+To render an existing transcript and then follow live updates, page through the list endpoint and start streaming from the last `seq`:
 
 ```ts
 let last = 0
@@ -99,11 +129,10 @@ for await (const event of client.sessions.events.list(sessionId, { limit: 100 })
 	render(event)
 	last = event.seq
 }
-for await (const event of await client.sessions.events.stream(sessionId, { after: last })) {
+for await (const event of await client.sessions.events.stream(sessionId, { after: last }))
 	render(event)
-}
 ```
 
 ## In the browser
 
-`EventSource` cannot send an `Authorization` header, and your API key must stay on your server. Relay the SSE stream from your backend and forward the browser's `Last-Event-ID` header as `after`. See [Add an agent to your app](/guides/add-an-agent-to-your-app#stream-events-to-the-browser).
+`EventSource` cannot send an `Authorization` header, and your API key should stay on your server. Relay the stream from your backend and forward the browser's `Last-Event-ID` header as `after`. [Add an agent to your app](/guides/add-an-agent-to-your-app#stream-events-to-the-browser) shows a working relay.

@@ -1,31 +1,10 @@
 ---
 title: "MCP server"
 sidebarTitle: "MCP"
-description: "Connect an MCP client to your Checkfu deployment using its 3-tool Code Mode server."
+description: "Connect an MCP client to your deployment and call the Checkfu API as tools."
 ---
 
-Every Checkfu deployment runs a Streamable HTTP MCP server at `/mcp` that exposes the HTTP API through three Code Mode tools: `search`, `execute_read`, and `execute_write`. Instead of loading dozens of per-endpoint schemas into your model's context, clients discover routes with `search` and execute validated batches against `ApiWorker`.
-
-```mermaid
-sequenceDiagram
-    participant Client as MCP Client
-    participant MCP as McpWorker (/mcp)
-    participant API as ApiWorker (/v1/*)
-
-    Client->>MCP: search({ query: "sessions" })
-    MCP-->>Client: Matching methods, paths, descriptions
-    Client->>MCP: execute_read({ calls: [...] })
-    MCP->>API: Forward GET/HEAD with caller auth
-    API-->>MCP: JSON response
-    MCP-->>Client: structuredContent: { results }
-    Client->>MCP: execute_write({ endpoints, calls })
-    MCP->>MCP: Validate every call matches declared endpoints manifest
-    MCP->>API: Forward mutating calls in order
-    API-->>MCP: JSON responses
-    MCP-->>Client: structuredContent: { results }
-```
-
-## Connect a client
+Every deployment runs an MCP server that exposes the Checkfu HTTP API as MCP tools.
 
 <CodeGroup>
 
@@ -48,82 +27,98 @@ await client.connect(
 	}),
 )
 
-const result = await client.callTool({
-	name: "execute_read",
-	arguments: {
-		calls: [{ method: "GET", path: "/v1/agents", query: { limit: 10 } }],
-	},
+const agents = await client.callTool({
+	name: "agents_listAgents",
+	arguments: { query: { limit: 10 } },
 })
-console.log(result.structuredContent)
+console.log(agents.structuredContent)
 ```
 
 </CodeGroup>
 
-## Connection properties
+## Connection
 
-| Property          | Value                                                                                    |
-| :---------------- | :--------------------------------------------------------------------------------------- |
-| Production URL    | The `MCP` URL printed by `checkfu deploy`, or `https://<CHECKFU_MCP_DOMAIN>/mcp`         |
-| Local URL         | `http://localhost:1338/mcp` under `bun run dev`                                          |
-| Health check      | `GET /health` (unauthenticated, returns `{"status":"ok"}`)                               |
-| Authentication    | `Authorization: Bearer <key>` or `x-api-key` (root or named API key). No OAuth.          |
-| Workspace header  | Optional `X-Checkfu-Workspace` is forwarded to `ApiWorker` (defaults to `ws_default`).   |
-| Transport         | Streamable HTTP, stateless JSON-RPC over `POST` (`Cache-Control: no-store` on responses) |
-| Protocol revision | `2026-07-28` only (clients limited to `2025-11-25` or earlier cannot connect)            |
-| Body & timeouts   | Max request body `16,248,832` bytes; `5s` auth verification timeout; `60s` per API call  |
+| Property          | Value                                                                            |
+| :---------------- | :------------------------------------------------------------------------------- |
+| URL               | The `MCP` URL `checkfu deploy` prints, or `https://<CHECKFU_MCP_DOMAIN>/mcp`     |
+| Local URL         | `http://localhost:1338/mcp` under `bun run dev`                                  |
+| Authentication    | The deployment's API key as `Authorization: Bearer` or `x-api-key`. No OAuth.    |
+| Transport         | Streamable HTTP, JSON-RPC over `POST`                                            |
+| Protocol revision | `2026-07-28` only. Clients that speak only `2025-11-25` or older cannot connect. |
+| Sessions          | None. Each `POST` is stateless.                                                  |
+| Request body      | At most 16,248,832 bytes                                                         |
 
-Missing or invalid credentials return `401`; if `ApiWorker` cannot verify the key within five seconds, `McpWorker` returns `503`.
+A missing or wrong key returns `401`. If the API cannot verify the key, the server returns `503`.
 
 ## Code Mode tools
 
-| Tool            | Arguments                                                                                                                         | Behavior                                                                                                                                             |
-| :-------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `search`        | `query?`, `method?`, `path_prefix?`, `limit?` (`1`–`25`, default `10`)                                                            | Searches the enabled endpoint catalog by keyword (all words in `query` must match), HTTP method, or path prefix. Returns `{ total, endpoints }`.     |
-| `execute_read`  | `calls`: `1`–`20` items of `{ method, path, query? }`                                                                             | Accepts `GET` and `HEAD` only so clients can auto-approve reads safely. Any write method fails before any call runs.                                 |
-| `execute_write` | `endpoints`: `1`–`20` items of `{ method, path }`; `calls`: `1`–`20` items of `{ method, path, query?, body?, idempotency_key? }` | Validates every call against `endpoints` **before executing anything**. Clients display `endpoints` for approval; undeclared calls fail immediately. |
+Three tools reach the whole API without loading a tool per endpoint. Start with `search`, then call the paths it returns.
 
-- Paths must be canonical concrete paths starting with `/v1/` (for example `/v1/sessions/sess_123/runs`), with no `..`, duplicate slashes, or query strings embedded in `path`.
-- Calls run sequentially in array order and return `structuredContent: { results: [{ method, path, status, body }, ...] }`.
-- Unknown argument keys are rejected.
-- A failed call returns `isError: true` with the [API error envelope](/reference/errors). Responses larger than `200,000` characters fail with `invalid_request_error` on reads or `response_too_large` on writes (the write itself was accepted—read the resource before retrying).
+| Tool            | Arguments                                                                                                            | Does                                                                                                                                                               |
+| :-------------- | :------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search`        | `query`, `method`, `path_prefix`, `limit` (1 to 25, default 10)                                                      | Lists matching endpoints with their method, path, description and whether they only read. A match contains every word of `query`. Returns `total` and `endpoints`. |
+| `execute_read`  | `calls`: 1 to 20 of `{ method, path, query }`                                                                        | Runs `GET` and `HEAD` requests only, so a client can approve it without asking. Any other method is refused.                                                       |
+| `execute_write` | `endpoints`: 1 to 20 of `{ method, path }`, and `calls`: 1 to 20 of `{ method, path, query, body, idempotency_key }` | Runs any request whose method and path appear in `endpoints`. A client shows `endpoints` for approval, and a call not in it is refused before anything runs.       |
 
-### Example: Create an Agent with `execute_write`
+Paths start with `/v1/` and are the concrete paths, such as `/v1/sessions/sesn_123/runs`. Calls run in order, and each result holds `method`, `path`, `status` and `body`. Results over 200,000 characters fail as described under [Tools](#tools).
 
-To create an Agent, call `execute_write` with the route declared in `endpoints`:
-
-```json create-agent.json
+```json
 {
-	"endpoints": [{ "method": "POST", "path": "/v1/agents" }],
+	"endpoints": [{ "method": "POST", "path": "/v1/sessions/sesn_123/runs" }],
 	"calls": [
 		{
 			"method": "POST",
-			"path": "/v1/agents",
-			"body": { "name": "Assistant", "model": "claude-sonnet-5-5" },
-			"idempotency_key": "create-assistant-1"
+			"path": "/v1/sessions/sesn_123/runs",
+			"body": { "prompt": "Summarize the open ticket.", "wait": true },
+			"idempotency_key": "summarize-ticket-1"
 		}
 	]
 }
 ```
 
-## Workflow runs over MCP
+## Tools
 
-Discover and drive [Automations](/concepts/automations) through the same three tools:
+Each tool wraps one HTTP operation and is named `<resource>_<operation>`, such as `agents_createAgent` for `POST /v1/agents`. Call `tools/list` for the full set.
 
-- Preview a graph: `execute_write` → `POST /v1/automations/test`
-- Start a manual run: `execute_write` → `POST /v1/automations/{automation_id}/run` (pass `idempotency_key` for safe retries)
-- List runs awaiting approval: `execute_read` → `GET /v1/automation_runs` with `query: { status: "waiting", wait_kind: "approval" }`
-- Resolve a waiting approval: `execute_write` → `POST /v1/automation_runs/{automation_run_id}/approval` with `{ "node": "review", "resolution": "approved", "visit": 2 }` (include `wait.visit` when a node was visited more than once)
+Use only the argument groups listed in the tool's input schema. The server rejects unknown keys.
 
-Signal waits use one-time tokens issued through the HTTP API or SDK and are not exposed in the MCP search catalog.
+- `path` supplies route parameters.
+- `query` supplies query parameters.
+- `body` supplies the request body.
+- `idempotency_key` supplies a key for writes that support deduplication.
 
-## Operations excluded from MCP
+To create an Agent, call `agents_createAgent` with these arguments.
 
-Some HTTP routes are excluded from the MCP catalog (or unsuitable for JSON-RPC tool calls):
+```json
+{
+	"body": { "name": "Assistant", "model": "gpt-6.2-sol" },
+	"idempotency_key": "create-assistant-1"
+}
+```
 
-| Operation                                                                                     | Use instead                                                                                                                                                                |
-| :-------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Streaming SSE session events                                                                  | Page `GET /v1/sessions/{session_id}/events` with `execute_read`, or use the [SDK](/reference/typescript-sdk) / [CLI](/reference/cli).                                      |
-| Raw binary File upload/download and Artifact `/content`                                       | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). Read small text/base64 Artifact files via `GET /v1/artifacts/{artifact_id}/versions/{version}/file`.     |
-| Creating or rotating secrets (Vault credentials, provider keys, repo tokens, signing secrets) | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api).                                                                                |
-| API key management and custody rewrap                                                         | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api) with the root key.                                                              |
-| Raw inbound binding/channel creation and signal tokens                                        | Use the [Dashboard](/dashboard) or [HTTP API](/reference/http-api). Custody-backed MCP event subscriptions and read-only binding inspection remain available via `search`. |
+A successful call returns the API's JSON response in `structuredContent`. A failed call returns `isError: true` with the [error envelope](/reference/errors) as text. Results over 200,000 characters fail: reads return `invalid_request_error`, and writes return `response_too_large` (the write itself was accepted).
+
+## Workflow runs
+
+Use `automations_testAutomation` to preview a graph with sample input. For a saved workflow, call `automations_runWithInput` with its automation ID in `path` and the trigger value in `body.input`. Reuse the same `idempotency_key` and arguments to retry the request.
+
+Read the run using `automationRuns_retrieve`, or list pending approvals with `automationRuns_list` and `query: { status: "waiting", wait_kind: "approval" }`. When a run is waiting for approval, use its returned ID and current `wait.node` with `automationRuns_resolveApproval`.
+
+```json
+{
+	"path": { "automation_run_id": "arun_auto_review_1" },
+	"body": { "node": "review", "resolution": "approved", "visit": 2 }
+}
+```
+
+Pass `wait.visit` when the run reports a repeated visit. Signal waits use a one-time token from the SDK or HTTP API. MCP excludes these token operations. [Automation workflows](/concepts/automations)
+
+## Operations with no tool
+
+| Operation                                                                  | Instead                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| :------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Streaming session events                                                   | Page through `sessions_listEvents` with `next_page`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| File upload and download, single-file raw Artifact download                | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). `artifacts_getArtifactFile` reads one file as text or base64.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Creating or updating a Credential, rotating a repository token             | Secrets are excluded from MCP tool schemas. Use the HTTP API, CLI, or [Dashboard](/dashboard).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Model provider credentials, raw incoming endpoint setup, update and revoke | Use the [Dashboard](/dashboard) or [HTTP API](/reference/http-api). MCP reads incoming endpoints with `inbound_bindings_listBindings` and `inbound_bindings_getBinding`, and manages custody-backed MCP event subscriptions with `inbound_bindings_listMcpEventProfiles`, `inbound_bindings_discoverMcpEvents`, `inbound_bindings_listMcpEventSubscriptions`, `inbound_bindings_createMcpEventSubscription`, `inbound_bindings_getMcpEventSubscription`, and `inbound_bindings_revokeMcpEventSubscription`. All management operations require an authenticated deployment or workspace-scoped API key and a workspace Vault credential scoped to the approved MCP server URL; signing material stays in Vault custody and is never returned. |
+| API keys                                                                   | Use the [Dashboard](/dashboard), [CLI](/reference/cli) or [HTTP API](/reference/http-api) with the root key. [API keys](/concepts/api-keys)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

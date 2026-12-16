@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { once } from "node:events"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -9,7 +9,7 @@ import { expect, it } from "vitest"
 
 const execute = promisify(execFile)
 
-it("round-trips binary bytes and surfaces errors in the documented File curl example", async () => {
+it("preserves both local files when the documented File download fails", async () => {
 	const guide = await readFile(
 		new URL("../../apps/docs/concepts/files.mdx", import.meta.url),
 		"utf8",
@@ -19,21 +19,26 @@ it("round-trips binary bytes and surfaces errors in the documented File curl exa
 		throw new Error("Expected the File guide's curl example.")
 	}
 	const bytes = Buffer.from([37, 80, 68, 70, 0, 128, 255, 10])
+	const destination = Buffer.from("An existing local copy.")
 	const uploads: Array<Buffer> = []
 	let downloads = 0
-	let outcome: "success" | "missing" | "partial" = "success"
-	let upload: "success" | "failed" = "success"
+	let outcome: "success" | "missing" | "partial" | "redirect" | "directory" = "success"
+	let upload: "success" | "partial" | "redirect" = "success"
 	const server = createServer((request, response) => {
 		if (request.method === "POST" && request.url === "/v1/files?filename=report.pdf") {
 			const chunks: Array<Buffer> = []
 			request.on("data", (chunk: Buffer) => chunks.push(chunk))
 			request.on("end", () => {
 				uploads.push(Buffer.concat(chunks))
-				if (upload === "failed") {
-					response.writeHead(500).end("Upload failed.")
-					return
+				const receipt = JSON.stringify({ id: "file_transfer_fixture" })
+				if (upload === "partial") {
+					response.writeHead(201, { "content-length": receipt.length + 5, connection: "close" })
+				} else if (upload === "redirect") {
+					response.writeHead(302, { location: "/other" })
+				} else {
+					response.writeHead(201)
 				}
-				response.writeHead(201).end(JSON.stringify({ id: "file_transfer_fixture" }))
+				response.end(receipt)
 			})
 			return
 		}
@@ -52,6 +57,15 @@ it("round-trips binary bytes and surfaces errors in the documented File curl exa
 			case "partial":
 				response.writeHead(200, { "content-length": bytes.length, connection: "close" })
 				response.end(bytes.subarray(0, 3))
+				break
+			case "redirect":
+				response.writeHead(302, { location: "/other" }).end("Redirected.")
+				break
+			case "directory":
+				void mkdir(join(directory, "downloaded-report.pdf")).then(
+					() => response.writeHead(200).end(bytes),
+					() => response.writeHead(500).end(),
+				)
 				break
 		}
 	})
@@ -79,15 +93,42 @@ it("round-trips binary bytes and surfaces errors in the documented File curl exa
 		await run()
 		expect(await readFile(source)).toEqual(bytes)
 		expect(await readFile(target)).toEqual(bytes)
+		expect(await readdir(directory)).toHaveLength(2)
+		await writeFile(target, destination)
+		await expect(run()).rejects.toMatchObject({ code: 1 })
+		expect(await readFile(target)).toEqual(destination)
+		expect(await readFile(source)).toEqual(bytes)
+		expect(downloads).toBe(1)
 
-		outcome = "missing"
-		await expect(run()).rejects.toMatchObject({ code: 22 })
-		outcome = "partial"
-		await expect(run()).rejects.toMatchObject({ code: 18 })
-		upload = "failed"
-		await expect(run()).rejects.toBeTruthy()
-		expect(downloads).toBe(3)
-		expect(uploads).toEqual(Array.from({ length: 4 }, () => bytes))
+		await rm(target)
+		for (const [failure, code] of [
+			["missing", 22],
+			["partial", 18],
+			["redirect", 1],
+		] as const) {
+			outcome = failure
+			await expect(run()).rejects.toMatchObject({ code })
+			expect(await readFile(source)).toEqual(bytes)
+			expect(await readdir(directory)).toEqual(["report.pdf"])
+		}
+		for (const [failure, code] of [
+			["partial", 18],
+			["redirect", 1],
+		] as const) {
+			upload = failure
+			await expect(run()).rejects.toMatchObject({ code })
+			expect(await readFile(source)).toEqual(bytes)
+			expect(await readdir(directory)).toEqual(["report.pdf"])
+			expect(downloads).toBe(4)
+		}
+		upload = "success"
+		outcome = "directory"
+		await expect(run()).rejects.toMatchObject({ code: 1 })
+		expect(await readdir(target)).toEqual([])
+		expect(await readFile(source)).toEqual(bytes)
+		expect(await readdir(directory)).toHaveLength(2)
+		expect(uploads).toEqual(Array.from({ length: 7 }, () => bytes))
+		expect(downloads).toBe(5)
 	} finally {
 		server.closeAllConnections()
 		server.close()

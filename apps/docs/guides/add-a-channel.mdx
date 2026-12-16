@@ -1,76 +1,76 @@
 ---
 title: "Put an agent on a chat channel"
 sidebarTitle: "Add a chat channel"
-description: "Connect an Agent to Telegram, Slack, Discord, LINE, or another chat app from the CLI, Dashboard, project files, or API."
+description: "Let people message an agent on Telegram, Slack, Discord, LINE and other chat apps, from the CLI, the dashboard or a project file."
 ---
 
-A [Channel](/concepts/channels) connects one Agent to one bot or app installation. Each person who messages it gets their own conversation and Session. Checkfu validates the bot token, reads the IDs it needs from the vendor, and registers the webhook automatically where the vendor's API allows it.
+A chat channel connects one agent to one bot or app. Each person who writes to it gets a conversation and a Session of their own. Checkfu checks the bot token, reads the IDs it needs from the vendor, and points the vendor at the channel where the vendor allows it. Three ways do the same thing: the CLI, the dashboard and a project file.
 
 ## From the CLI
 
-Create a bot at the vendor, copy its token, and run:
+Create a bot with the vendor, copy its token, then run:
 
 ```sh
 checkfu channels add telegram
 ```
 
-The command prompts for the bot token (and Agent/Environment if the workspace has more than one), stores the token in the **Channel credentials** Vault, creates the channel, prints any remaining vendor steps, and waits up to five minutes for your first test message. Run `checkfu channels add` with no type to list supported channels.
+The command asks for the bot token, and for the agent and environment when the workspace has several. It stores the token in the "Channel credentials" Vault, creates the channel, prints what is still to do at the vendor, and waits up to five minutes for the first message. Message the bot and the command prints the Session it opened. Run `checkfu channels add` with no type to see the channels on offer.
 
-In scripts or CI, pass all values via flags and supply secrets through environment variables or `stdin` (never as flag values):
+In a script or an agent, pass everything as flags. The token is never a flag value: name the environment variable that holds it, or send it on stdin.
 
 ```sh
 checkfu channels add telegram --agent support --environment production \
   --token-env TELEGRAM_BOT_TOKEN --no-wait
 ```
 
-| Flag                        | Effect                                                                      |
-| :-------------------------- | :-------------------------------------------------------------------------- |
-| `--agent`, `--environment`  | ID or name. Prompted interactively when the workspace has several.          |
-| `--token-env NAME`          | Environment variable holding the bot token.                                 |
-| `--signing-secret-env NAME` | Environment variable holding the vendor's signing secret (where required).  |
-| `--application-id ID`       | Existing app ID when connecting a pre-created app (such as Slack).          |
-| `--manifest-out FILE`       | Write a generated app manifest (such as Slack's) to a local file.           |
-| `--setting id=value`        | Catalog setting required for token verification. Repeatable.                |
-| `--vault ID`                | Store the bot token in a specific Vault instead of **Channel credentials**. |
-| `--no-wait`, `--timeout`    | Skip waiting for the first message, or wait `N` seconds.                    |
+| Flag                        | Effect                                                                                      |
+| :-------------------------- | :------------------------------------------------------------------------------------------ |
+| `--agent`, `--environment`  | An ID or name. Asked for when the workspace has several and a terminal is attached.         |
+| `--token-env NAME`          | The environment variable holding the bot token.                                             |
+| `--signing-secret-env NAME` | The environment variable holding the vendor's signing secret, for a channel that needs one. |
+| `--setting id=value`        | A catalog setting the token check needs. Repeatable.                                        |
+| `--vault ID`                | Store the token in this Vault instead of "Channel credentials".                             |
+| `--no-wait`, `--timeout`    | Skip waiting for the first message, or wait this many seconds.                              |
 
-Re-running `checkfu channels add` for the same Agent and channel type finds the existing channel and resumes waiting.
+Running the command again for the same agent and channel type finds the channel it made and waits again.
 
 ### Slack
 
-Because a Slack app manifest embeds the channel's receiver URL, Checkfu creates the channel first:
+A Slack app is made from a manifest that already holds the channel's address, so the channel comes first:
 
 ```sh
 checkfu channels add slack
 ```
 
-1. Open the printed link to create the Slack app with its request URLs, scopes, and events pre-filled (pass `--manifest-out slack-app.json` to save the manifest locally).
-2. Install the app to your Slack workspace.
-3. Paste the bot token and signing secret when prompted. Checkfu activates the channel and waits for the first message.
+1. The command creates the channel and prints a link. Open it to create the Slack app with its request URLs, scopes and events already set. `--manifest-out slack-app.json` also writes the manifest to a file.
+2. Install the app to your workspace.
+3. Paste the app's bot token and signing secret when the command asks. It finishes the channel and waits for the first message.
 
-Without a terminal, `add slack` prints the follow-up command to finish the pending channel (pending channels expire after 24 hours):
+Without a terminal, the command stops after the link and prints the command that finishes the channel:
 
 ```sh
 checkfu channels finish inc_0123456789abcdef01234567 \
   --token-env SLACK_BOT_TOKEN --signing-secret-env SLACK_SIGNING_SECRET
 ```
 
-To connect an existing Slack app in one step, pass `--application-id` and both secrets up front:
+A channel that is not finished within 24 hours is deleted. Running `checkfu channels add slack` again for the same agent picks up the channel that waits for its app.
+
+To connect a Slack app that already exists, pass both secrets up front:
 
 ```sh
 checkfu channels add slack --agent support --application-id A0123456789 \
   --token-env SLACK_BOT_TOKEN --signing-secret-env SLACK_SIGNING_SECRET
 ```
 
-## From the Dashboard
+## From the dashboard
 
-Open the Agent, select **Channels → Add channel**, choose the platform, paste the bot token and required fields, and click **Connect**. The channel page displays `receiver_url`, remaining vendor steps, and incoming test activity.
+Open the agent's page, choose **Channels**, then **Add channel**. Pick a channel, paste the bot token and anything else it still needs, and choose **Connect**. The channel's page shows the receiver URL, the steps left at the vendor, and when the first message arrives.
 
-For Slack, click **Create Slack app** to open Slack's manifest flow, then paste the bot token and signing secret once installed (or choose **I already have an app** to submit them immediately).
+For Slack, **Add channel** is one **Create Slack app** button. The channel's page then links to the app's creation in Slack, copies its manifest, says until when the channel waits, and takes the bot token and signing secret to finish it. **I already have an app** opens the form that takes them up front.
 
 ## From a project file
 
-Keep channel definitions beside your Agents in a [`checkfu apply` project](/guides/agents-as-code). Place one YAML file per channel in `channels/`:
+Keep a channel next to its agent in a [project](/guides/agents-as-code). Each file in `channels/` names the catalog channel, the agent that answers on it, and the environment variable that holds the bot token:
 
 ```yaml channels/telegram.yaml
 channel: telegram
@@ -82,46 +82,61 @@ token_env: TELEGRAM_BOT_TOKEN
 TELEGRAM_BOT_TOKEN=... checkfu apply
 ```
 
-| Field                                                                        | Value                                                                                |
-| :--------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
-| `channel`                                                                    | Catalog channel ID, such as `telegram` or `slack`.                                   |
-| `agent`                                                                      | Relative path to the Agent file, or Agent ID.                                        |
-| `environment`                                                                | Relative path to the Environment file, or ID. Omit when the project has exactly one. |
-| `token_env`                                                                  | Environment variable holding the bot token.                                          |
-| `signing_secret_env`, `verification_token_env`                               | Environment variables for additional vendor secrets where required.                  |
-| `senders`                                                                    | Optional [sender admission rule](/concepts/channels#sender-access-control-senders).  |
-| `application_id`, `team_id`, `identity_id`, `space`, `recipient`, `settings` | Channel-specific non-secret inputs, such as Slack's `application_id`.                |
+`checkfu apply` stores the token in the "Channel credentials" Vault, creates the channel, and prints its registration, receiver URL and the steps left at the vendor.
 
-Literal `token` or `signing_secret` fields in YAML are rejected. Slack channels declared in project files must reference an existing app (`application_id` + `signing_secret_env`).
+| Field                                                                        | Value                                                                                    |
+| :--------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------- |
+| `channel`                                                                    | The catalog channel, such as `telegram` or `slack`.                                      |
+| `agent`                                                                      | A path to the agent's file, or its ID.                                                   |
+| `environment`                                                                | A path to the environment's file, or its ID. Omit it when the project has exactly one.   |
+| `token_env`                                                                  | The environment variable that holds the bot token.                                       |
+| `signing_secret_env`, `verification_token_env`                               | The environment variables for the vendor's other secrets, for a channel that needs them. |
+| `senders`                                                                    | Optional. [Who may write](/guides/incoming-integrations#choose-who-may-write).           |
+| `application_id`, `team_id`, `identity_id`, `space`, `recipient`, `settings` | The channel's non-secret inputs, such as Slack's `application_id`.                       |
 
-- Re-applying an unchanged file is a no-op and does not re-read the token.
-- Updating `agent`, `environment`, or `senders` patches the channel in place.
-- Changing `channel`, a non-secret binding input, or a secret's variable name replaces the channel.
-- `--rotate-secrets` re-reads every channel's secrets and replaces each channel; `--prune` revokes removed files.
-- Tracking a channel upgrades `checkfu-lock.json` to version 2 (storing the channel ID, Vault credential reference, and variable names—never secret values). Older CLIs refuse v2 lockfiles.
+Secrets never go in the file. A `token` or `signing_secret` field is refused. A Slack app in a project already exists, so its file names `application_id` and `signing_secret_env` too.
 
-## What remains at the vendor
+- Re-applying an unchanged file does nothing and does not read the token again.
+- Changing `agent`, `environment` or `senders` updates the channel in place.
+- Changing `channel`, a non-secret input or a secret's variable replaces the channel. The plan says so.
+- `--rotate-secrets` reads every channel's secrets again and replaces each channel.
+- `--prune` revokes the channel of a removed file.
 
-| Channel  | Done by Checkfu                                                                                     | Left at the vendor                                                                                              |
-| :------- | :-------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
-| Telegram | Reads bot ID, generates webhook secret, and registers webhook.                                      | Add the bot to a group if needed; turn privacy mode off (`/setprivacy`) to receive all group messages.          |
-| Discord  | Reads application ID and public key from bot token and sets Interactions Endpoint URL.              | Register a slash command (e.g. `/ask`) with contexts `[0, 1]`, install to servers, enable User Install for DMs. |
-| LINE     | Reads bot ID and sets webhook URL.                                                                  | Enable **Use webhook** in the Messaging API tab (LINE's API cannot toggle it).                                  |
-| Slack    | Generates app manifest pointing at `receiver_url` and reads `team_id` from bot token on completion. | Create the app from the manifest, install it, and submit the bot token and signing secret.                      |
-| Others   | Validates bot token (and auto-registers webhook where the catalog entry supports it, e.g. Viber).   | Follow `setup.steps`—typically pasting `receiver_url` into the vendor's webhook settings.                       |
+`checkfu-lock.json` records each channel's ID, the Vault credential that holds its token, and the names of the variables its secrets came from, never the secrets.
 
-Revoking a Telegram or Discord channel removes its webhook or clears its Interactions Endpoint URL automatically.
+## What is left at the vendor
 
-## Create through the API
+Checkfu registers the channel with the vendor where the vendor's API allows it. The channel's `setup.steps` list what remains, and the CLI and dashboard print them.
 
-Inspect the channel's catalog entry first to see its required `inputs`, `credential`, `registration` mode (`automatic` or `manual`), `create_without_credential`, `manifest`/`actions`/`typing` support, and `steps`:
+| Channel  | Done for you                                                                                             | Left at the vendor                                                                                                          |
+| :------- | :------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| Telegram | The bot's ID is read, a webhook secret is made, and the webhook is registered.                           | Add the bot to a group if it should answer there. To receive every group message, turn privacy mode off with `/setprivacy`. |
+| Discord  | The application ID and public key are read from the bot token, and the Interactions Endpoint URL is set. | Register a command such as `/ask` and install the app to a server. Turn on User Install for direct messages.                |
+| LINE     | The bot's ID is read and the webhook URL is set.                                                         | Turn on **Use webhook** on the Messaging API tab. LINE's API cannot turn it on.                                             |
+| Slack    | The workspace is read from the token, and the app manifest points at the channel.                        | Create the app from the manifest, install it, and paste its bot token and signing secret.                                   |
+| Others   | The bot token is checked with the vendor.                                                                | Paste the `receiver_url` into the vendor's webhook settings, as the listed steps say.                                       |
+
+Revoking a Telegram channel removes its webhook, and revoking a Discord channel clears its Interactions Endpoint URL.
+
+## Create a channel through the API
+
+The CLI and dashboard call the same API. Read the channel's catalog entry first. Its `channel` block says what create takes:
 
 ```sh
 curl --fail-with-body "$CHECKFU_BASE_URL/v1/catalog_entries/slack" \
   -H "Authorization: Bearer $CHECKFU_API_KEY"
 ```
 
-Store the bot token via `POST /v1/vaults/{vault_id}/catalog_credentials` ([Vaults](/concepts/vaults)), then create the channel:
+| `channel` field                 | Meaning                                                                                                    |
+| :------------------------------ | :--------------------------------------------------------------------------------------------------------- |
+| `inputs`                        | The fields `POST /v1/inbound_channels` needs beside `type`, `agent_id`, `environment_id` and `credential`. |
+| `credential`                    | The catalog credential the bot token is stored as.                                                         |
+| `registration`                  | `automatic` when Checkfu points the vendor at the channel at create, else `manual`.                        |
+| `create_without_credential`     | Whether the channel can be created before its app exists, as Slack can.                                    |
+| `manifest`, `actions`, `typing` | Whether setup carries an app manifest, and whether the channel can post buttons and show typing.           |
+| `steps`                         | The vendor's setup steps, with `{events_url}` for the channel's receiver URL.                              |
+
+Store the bot token as that catalog credential with `POST /v1/vaults/{vault_id}/catalog_credentials` (see [Vaults](/concepts/vaults)), then create the channel with only the inputs the entry lists. Telegram lists none:
 
 <CodeGroup>
 
@@ -148,26 +163,36 @@ const channel = await client.inboundChannels.create({
 
 </CodeGroup>
 
-| `registration.status` | Meaning                                                  | Action                                                                  |
-| :-------------------- | :------------------------------------------------------- | :---------------------------------------------------------------------- |
-| `registered`          | Checkfu registered `receiver_url` at the vendor.         | Complete any remaining `setup.steps`.                                   |
-| `manual`              | Vendor requires manual webhook configuration.            | Paste `receiver_url` per `setup.steps`.                                 |
-| `pending`             | Created without a credential (e.g. Slack manifest flow). | Create/install the app from `setup.manifest` and finish via update.     |
-| `failed`              | Registration failed (`detail` explains why).             | Fix the credential or vendor setting, revoke the channel, and recreate. |
+The channel answers with three fields for setup:
 
-### Finish a pending Slack channel
+- `receiver_url`: the absolute address the vendor delivers to.
+- `registration.status`, with a `detail` where there is more to say.
+- `setup`: the vendor's remaining `steps`, the `values` to paste (`receiver_url` when you register it yourself), and for Slack a `manifest` with its `body` and a `create_url` that opens Slack's create-from-manifest page. `steps` is empty when nothing is left.
 
-Channels with `create_without_credential: true` can be created before the app exists; while `pending`, the endpoint answers only Slack's URL verification challenge:
+| `registration.status` | Meaning                                                              | What to do                                                                                                           |
+| :-------------------- | :------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------- |
+| `registered`          | Checkfu pointed the vendor at `receiver_url`.                        | Do the steps left in `setup.steps`, if any.                                                                          |
+| `manual`              | The vendor is not told for you.                                      | Paste `receiver_url` at the vendor as `setup.steps` say.                                                             |
+| `pending`             | The channel was created before its app and waits for its credential. | Create the app from `setup.manifest`, install it, and finish the channel with an update before the time in `detail`. |
+| `failed`              | Checkfu could not register the webhook. `detail` says why.           | Fix the cause, such as the credential's scope, then revoke the channel and create it again.                          |
+
+### Finish a Slack channel
+
+A channel whose entry has `create_without_credential: true` can be created with only `type`, `agent_id` and `environment_id`, plus `senders` and Session inputs such as `vault_ids`. It is created `pending`, and its `setup.manifest` makes the app with `receiver_url` already in it. While pending it answers only Slack's URL check.
 
 ```ts
-import { secret } from "@checkfu/sdk"
-
 const pending = await client.inboundChannels.create({
 	type: "slack",
 	agent_id: agent.id,
 	environment_id: environment.id,
 })
-// Open pending.setup.manifest.create_url, create and install the app, store its bot token, then:
+// Open pending.setup.manifest.create_url, create the app, and install it.
+```
+
+After installing the app, store its bot token and finish the channel with its credential and signing secret:
+
+```ts
+import { secret } from "@checkfu/sdk"
 
 const channel = await client.inboundChannels.update(pending.id, {
 	credential: { vault_id: vault.id, credential_id: botCredential.id },
@@ -175,10 +200,10 @@ const channel = await client.inboundChannels.update(pending.id, {
 })
 ```
 
-Provide `credential` and `signing_secret` together within 24 hours. `application_id` is optional—omitting it binds the app from the first signed delivery matching the team and bot. Sending credential fields to an already-active channel returns `409`.
+The token is checked as create checks it, and the channel becomes active. `application_id` is optional: without it, the app of the first signed delivery whose team and bot match is bound. A pending channel that is not finished within 24 hours is deleted. Give `credential` and `signing_secret` together. A channel that is not pending refuses them, and `application_id` and `team_id`, with `409`.
 
-## Next steps
+## Next
 
-- [Sender access control](/concepts/channels#sender-access-control-senders) (`any`, `listed`, `linked`).
-- [Sender identities](/concepts/channels#sender-identities) and [per-sender Vaults with connect links](/concepts/channels#per-sender-vaults-and-connect-links).
-- [Update, test, and inspect channel events](/concepts/channels#update-test-and-inspect-events).
+- [Choose who may write](/guides/incoming-integrations#choose-who-may-write) with `senders`.
+- [Link a sender to their Vaults](/guides/incoming-integrations#link-a-sender-to-their-vaults), or [give each sender a Vault and a sign-in link](/guides/incoming-integrations#give-each-sender-a-vault-and-a-sign-in-link).
+- [Test a channel without posting](/guides/incoming-integrations#test-a-channel-without-posting), and [see what happened to a delivery](/guides/incoming-integrations#see-what-happened-to-a-delivery).

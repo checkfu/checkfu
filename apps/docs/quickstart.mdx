@@ -1,11 +1,11 @@
 ---
 title: "Quickstart"
-description: "Deploy Checkfu to your Cloudflare account, create an Agent, and run your first Session."
+description: "Deploy Checkfu to your Cloudflare account, create an Agent, and talk to it in a Session."
 ---
 
-In five minutes you will deploy Checkfu, create an Agent and Environment, and stream a turn from both the CLI and TypeScript.
+In about five minutes you will deploy Checkfu, create an Agent, and talk to it from the CLI and from TypeScript.
 
-You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account with R2 enabled, and an API key from Anthropic, OpenAI, OpenRouter, or another supported provider. To run locally without Cloudflare, [start the dev stack](https://github.com/checkfu/checkfu#development), run `checkfu --base-url http://127.0.0.1:1337 login`, and skip to step 2.
+You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabled, and an API key for Anthropic, OpenAI, or OpenRouter. To try Checkfu without Cloudflare, [start it locally](https://github.com/checkfu/checkfu#development), run `checkfu --base-url http://127.0.0.1:1337 login` with your local API key, and skip to step 2.
 
 <Steps>
   <Step title="Deploy Checkfu">
@@ -15,7 +15,7 @@ You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account wi
     checkfu deploy
     ```
 
-    `checkfu deploy` signs you in to Cloudflare, deploys Checkfu, and saves your API URL and generated key to `config.json` for CLI commands. If you deploy without a provider key in your shell, open the Dashboard afterward and add one under **Vaults**.
+    `deploy` signs you in to Cloudflare, deploys the server, and saves the API URL and a generated API key in your configuration directory for subsequent CLI commands. (If you deploy without exporting a provider key, open the Dashboard after deploy and add a model provider credential under **Vaults**.)
 
     ```text
     Checkfu is live at https://<api-worker>.workers.dev
@@ -26,65 +26,81 @@ You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account wi
       MCP        https://<mcp-worker>.workers.dev/mcp
     ```
 
-    Run `checkfu deploy` again to upgrade in place. See [Deploy](/self-hosting/deploy).
+    Run `checkfu deploy` again to update the same deployment. See [Deploy](/self-hosting/deploy).
 
   </Step>
-
   <Step title="Create an Agent and an Environment">
-    An [Agent](/concepts/agents) holds the model and instructions. An [Environment](/concepts/environments) defines the sandbox and egress policy. Export `CHECKFU_MODEL_ID` (for example `anthropic/claude-sonnet-5-5` or `openai/gpt-5.4`) so both the CLI and TypeScript examples use it.
+    An [Agent](/concepts/agents) is the model and instructions. An [Environment](/concepts/environments) is where its Sessions run. Export `CHECKFU_MODEL_ID` to make the model your deployment can call available to both the CLI and TypeScript examples.
 
     ```sh
     AGENT_ID=$(checkfu agents create --name Assistant --model "$CHECKFU_MODEL_ID" --transform id -r)
     ENVIRONMENT_ID=$(checkfu environments create --name default --transform id -r)
     ```
 
-    `--transform id -r` prints only the created ID.
+    `--transform id -r` prints only the new ID.
 
   </Step>
-
   <Step title="Start a Session and talk to it">
-    A [Session](/concepts/sessions) keeps its conversation log and `/workspace` files across turns.
+    A [Session](/concepts/sessions) is one conversation. It keeps its history and `/workspace` files between turns.
 
     ```sh
     SESSION_ID=$(checkfu sessions create --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" --transform id -r)
     checkfu sessions connect "$SESSION_ID"
     ```
 
-    Ask the agent to write a file in `/workspace` and read it back. Disconnect and run `checkfu sessions connect "$SESSION_ID"` later to pick up where you left off, or watch it live in the [Dashboard](/dashboard).
+    Ask the agent to write a file in `/workspace` and read it back. Run `connect` again later to pick up where you left off, or watch the Session in the [Dashboard](/dashboard).
 
   </Step>
-
-  <Step title="Run a turn from TypeScript">
-    Install `@checkfu/sdk` and export the API URL and key from the `config.json` path printed in step 1 (or create a named key with `checkfu api-keys create --name quickstart`):
+  <Step title="Do the same from TypeScript">
+    Install the SDK and set `CHECKFU_CONNECTION_FILE` to the saved `config.json` path printed by `checkfu deploy` or `checkfu login`.
 
     ```sh
     npm install @checkfu/sdk
-    export CHECKFU_BASE_URL='https://<api-worker>.workers.dev'
-    export CHECKFU_API_KEY='...'
+    export CHECKFU_CONNECTION_FILE='/path/to/checkfu/config.json'
     ```
 
-    Save `quickstart.mts` and run `npx tsx quickstart.mts`:
+    Save this as `quickstart.mts` and run `npx tsx quickstart.mts` to create a Session, send a message, and stream the reply.
 
     ```ts quickstart.mts
     import Checkfu from "@checkfu/sdk"
+    import { readFile } from "node:fs/promises"
 
-    const client = new Checkfu()
+    async function readConnection() {
+      try {
+        const file = process.env.CHECKFU_CONNECTION_FILE
+        if (file === undefined) throw new Error()
+        const saved: unknown = JSON.parse(await readFile(file, "utf8"))
+        if (
+          typeof saved === "object" && saved !== null &&
+          "url" in saved && typeof saved.url === "string" &&
+          "api_key" in saved && typeof saved.api_key === "string" &&
+          saved.api_key.length > 0 && !/[^!-~]/u.test(saved.api_key)
+        ) {
+          const url = new URL(saved.url)
+          if (
+            (url.protocol === "http:" || url.protocol === "https:") &&
+            !url.username && !url.password && !url.search && !url.hash
+          ) {
+            return { baseURL: saved.url, apiKey: saved.api_key }
+          }
+        }
+      } catch {
+        // Report one message for unreadable or invalid records.
+      }
+      throw new Error("Set CHECKFU_CONNECTION_FILE to the config.json path printed by checkfu deploy or checkfu login.")
+    }
 
-    const agent = await client.agents.create({
-      name: "Assistant",
-      model: process.env.CHECKFU_MODEL_ID!,
-    })
+    const client = new Checkfu(await readConnection())
+
+    const agent = await client.agents.create({ name: "Assistant", model: process.env.CHECKFU_MODEL_ID! })
     const environment = await client.environments.create({ name: "default" })
-    const session = await client.sessions.create({
-      agent: agent.id,
-      environment_id: environment.id,
-    })
+    const session = await client.sessions.create({ agent: agent.id, environment_id: environment.id })
 
     await client.sessions.events.send(session.id, {
       events: [{ type: "user.message", content: [{ type: "text", text: "Write a short status report." }] }],
     })
 
-    for await (const event of client.sessions.events.stream(session.id)) {
+    for await (const event of await client.sessions.events.stream(session.id)) {
       if (event.type === "agent.message") {
         console.log(event.content.map((block) => block.text).join(""))
       }
@@ -96,7 +112,7 @@ You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account wi
     }
     ```
 
-    `new Checkfu()` reads `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` from the environment automatically. If a turn stops with `requires_action`, send the tool result or confirmation and reopen the stream with `{ after: event.seq }`. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
+    If a turn requests tool answers, submit them from your application or the dashboard, then resume the stream after the reported sequence. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
 
   </Step>
 </Steps>
@@ -105,15 +121,15 @@ You need Node.js 22.18+ (or Node 24 / 26+), a Cloudflare Workers Paid account wi
 
 <CardGroup cols={2}>
 	<Card title="Sessions" icon="messages" href="/concepts/sessions">
-		Event streams, workspace commits, forks, and structured outputs.
+		Events, turns, mounts, and outputs.
 	</Card>
 	<Card title="Tools" icon="wrench" href="/concepts/tools">
-		Built-in tools, MCP servers, OpenAPI toolsets, and custom tools.
+		Built-in tools, MCP servers, and custom tools.
 	</Card>
 	<Card title="Agents as code" icon="file-code" href="/guides/agents-as-code">
-		Manage Agents, Automations, and Channels from Git.
+		Keep Agents in your repository and apply them.
 	</Card>
 	<Card title="Add an agent to your app" icon="code" href="/guides/add-an-agent-to-your-app">
-		Embed Sessions and tool callbacks in your backend.
+		Run Sessions from your backend and stream them to users.
 	</Card>
 </CardGroup>

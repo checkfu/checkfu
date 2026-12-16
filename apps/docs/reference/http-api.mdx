@@ -1,6 +1,6 @@
 ---
 title: "HTTP API"
-description: "Base URLs, authentication, pagination, idempotency, and conventions shared across every Checkfu HTTP endpoint."
+description: "Rules shared by every Checkfu HTTP endpoint."
 ---
 
 import IdempotencyKeys from "/snippets/generated/idempotency-keys.mdx"
@@ -13,110 +13,95 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
   -d '{"name": "Support", "model": "claude-sonnet-5-5"}'
 ```
 
-The SDK, CLI, MCP server, and Dashboard all talk to this API. Individual endpoint schemas live under **OpenAPI** in the sidebar, starting with [Create an agent](/api-reference/agents/create-an-agent).
+The SDK, CLI, MCP server, and Dashboard all call this API. Each endpoint has a generated page under **HTTP API** in the sidebar, starting with [Create an agent](/api-reference/agents/create-an-agent).
 
-## Base URL and unauthenticated routes
+## Base URL
 
-| Environment      | Base URL                                                        |
-| :--------------- | :-------------------------------------------------------------- |
-| `checkfu deploy` | URL printed after `Checkfu is live at`, or `CHECKFU_API_DOMAIN` |
-| `bun run dev`    | `http://localhost:1337`                                         |
+| Where            | API URL                                                             |
+| :--------------- | :------------------------------------------------------------------ |
+| `checkfu deploy` | The URL printed after `Checkfu is live at`, or `CHECKFU_API_DOMAIN` |
+| `bun run dev`    | `http://localhost:1337`                                             |
 
-| Route                                                                               | Returns                                                                      |
-| :---------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| `GET /health`                                                                       | `{ "status": "ok" }`                                                         |
-| `GET /openapi.json`                                                                 | OpenAPI 3.1 document                                                         |
-| `GET /.well-known/jwks.json`                                                        | Public JWKS for verifying caller-signed outbound requests                    |
-| `GET /schemas/apply/{agent,environment,automation,memory_store,vault,channel}.json` | JSON Schemas for [`checkfu apply`](/guides/agents-as-code#files-and-schemas) |
+| No key needed                                                               | Returns                                                    |
+| :-------------------------------------------------------------------------- | :--------------------------------------------------------- |
+| `GET /health`                                                               | `{ "status": "ok" }`                                       |
+| `GET /openapi.json`                                                         | The OpenAPI 3.1 document                                   |
+| `GET /schemas/apply/{agent,environment,automation,memory_store,vault}.json` | [Editor schemas](/guides/agents-as-code#validate-and-edit) |
 
 ## Authentication
 
 ```sh
-curl --fail-with-body "$CHECKFU_BASE_URL/v1/auth/verify" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY"
+curl --fail-with-body "$CHECKFU_BASE_URL/v1/auth/verify" -H "Authorization: Bearer $CHECKFU_API_KEY"
 # {"type":"authentication_verified"}
 ```
 
-Send your credential via `Authorization: Bearer <key>` or `x-api-key: <key>`. Missing or invalid credentials return `401`; a deployment with no root key configured returns `503`.
+Send `CHECKFU_API_KEY` as `Authorization: Bearer` or `x-api-key`. There is one key per deployment, with full access. A missing or wrong key returns `401`; a deployment with no key configured returns `503`.
 
-| Credential                                         | Scope                                                                                                           |
-| :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- |
-| Root `CHECKFU_API_KEY`                             | Full access across all workspaces, API key management, workspace limits/pausing, and custody rewrap.            |
-| [Named API key](/concepts/api-keys) (`cfk_...`)    | Workspace-scoped access (or restricted to explicit permissions/resources). Rejects root-only routes with `403`. |
-| [Session token](/concepts/sessions#session-tokens) | Single Session's events and runs only.                                                                          |
-| Custom tool callback token                         | One-time Bearer token for `POST /v1/sessions/{session_id}/tool_callbacks/{tool_use_id}`.                        |
-| Self-hosted runner key (`CHECKFU_RUNNER_KEY`)      | Leases work for one `self_hosted` Environment's runner endpoints.                                               |
+A [session token](/concepts/sessions#session-tokens) is sent the same way and reaches only one Session's events and runs.
 
-Pass `X-Checkfu-Workspace: <workspace_id>` with a root key to target a non-default [Workspace](/concepts/workspaces) (defaults to `ws_default`).
+`POST /v1/incoming/{binding_id}` authenticates the original delivery bytes with a provider signature. See the [incoming integrations guide](/guides/incoming-integrations) for each sender's setup.
 
-Provider deliveries to `POST /v1/incoming/{binding_id}` and `POST /v1/incoming/channels/{channel_id}` authenticate the exact raw delivery bytes using the vendor's signature scheme instead of an API key. See [Incoming integrations](/guides/incoming-integrations) and [Channels](/concepts/channels).
+## Conventions
 
-## Request conventions
-
-- JSON endpoints require `Content-Type: application/json` (otherwise `415`). `POST /v1/files`, `POST /v1/incoming/{binding_id}`, and `POST /v1/incoming/channels/{channel_id}` accept raw bytes; signed deliveries verify exact wire bytes regardless of `Content-Type`.
-- Field names are `snake_case`, timestamps are ISO 8601 UTC, and IDs are opaque strings.
-- Most updates use `POST` to the resource URL. `PUT` is used on exactly four routes:
-  - `PUT /v1/inbound_bindings/{binding_id}/signing_secret`
-  - `PUT /v1/environments/{environment_id}/work/{item_id}/output`
-  - `PUT /v1/automations/{automation_id}/sample`
-  - `PUT /v1/automations/{automation_id}/draft`
-- Optimistic concurrency uses `version` (Agents, Environments), `revision` (Automations), or `precondition.content_sha256` (Memories); stale writes return `409`.
-- Size caps are listed in [Limits](/reference/limits#request-bodies).
+- JSON endpoints require `Content-Type: application/json`, or the API returns `415`. `POST /v1/files` and `POST /v1/incoming/{binding_id}` accept raw bytes. Signed deliveries are verified against the bytes exactly as sent, regardless of their content type.
+- Fields are `snake_case`. Timestamps are ISO 8601 UTC. IDs are opaque.
+- Most updates use `POST` to the resource URL (`PUT` is used for Artifact data documents, provider credentials, and inbound signing secrets). Optimistic concurrency uses `version` (Agents, Environments), `revision` (Automations), or `precondition.content_sha256` (Memories); a stale value returns `409`.
+- Body size limits are in [Limits](/reference/limits#request-bodies).
 
 ## Pagination
 
 ```sh
-curl --fail-with-body "$CHECKFU_BASE_URL/v1/sessions?limit=20&order=desc" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY"
+curl --fail-with-body "$CHECKFU_BASE_URL/v1/sessions?limit=20&order=desc" -H "Authorization: Bearer $CHECKFU_API_KEY"
 # {"data": [...], "next_page": "..."}
 ```
 
-Pass `next_page` unchanged as `page` until `next_page` is `null`. Pages can contain fewer items than `limit` when a response approaches the ~4 MB page size ceiling.
+Pass `next_page` back as `page` until it is `null`. A page can hold fewer items than `limit`.
 
 | Parameter          | Values                       | Default    |
 | :----------------- | :--------------------------- | :--------- |
-| `limit`            | `1` to `100`                 | `50`       |
+| `limit`            | 1 to 100                     | 50         |
 | `page`             | Previous `next_page`         | First page |
 | `order`            | `asc` or `desc`, by creation | `desc`     |
 | `include_archived` | `true` or `false`            | `false`    |
 
-Agent versions and Webhook deliveries return newest first. Memories sort by path. Session events, output captures, and model usage requests return oldest first by default.
+Agent versions and Webhook deliveries return newest first. Memories sort by path. Session events, output captures, model usage requests and Artifact data return oldest first by default.
 
 `GET /v1/sessions/{session_id}/resources` accepts `page` and a `limit` from 1 to 1000. Omit `limit` to return all remaining resources. When `next_page` has a value, pass it unchanged as `page`.
 
 ## Idempotency
 
-Send `Idempotency-Key` (`1`–`128` characters, no leading/trailing whitespace) on supported write endpoints to make retries safe. Repeating the same key and body returns the original response; reusing a key with a different body returns `409 idempotency_key_reused`.
+Send `Idempotency-Key` (1 to 128 characters, no leading or trailing whitespace) on the requests below to make retries safe. Repeating the same key and body returns the original result. Reusing a key with a different body returns `409` `idempotency_key_reused`.
 
 <IdempotencyKeys />
 
-**Retention:**
+Use the same key to recover a manual Automation Run after an uncertain response. Each unkeyed call can start a new run. Session events can also carry their own `id`.
 
-- Tenant control-plane keys, `POST /v1/sessions/{session_id}/events`, `POST /v1/sessions/{session_id}/runs`, and individual Session event `id` values: **at least 24 hours**.
-- Manual Automation run keys (`POST /v1/automations/{automation_id}/run`): **latest 64 per Automation**.
-- Session creation keys: **as long as the Session exists**.
-- Lifecycle exceptions: retrying after deleting an Artifact or Vault returns `404` (`409` for a deleted File); retrying a Webhook create or secret rotation after a later rotation returns `409`.
+Keys sent to `POST /v1/sessions/{session_id}/events` and `POST /v1/sessions/{session_id}/runs`, and the `id` of each Session event, are retained for at least 24 hours. All other idempotency keys, including those that create or fork a Session, are retained indefinitely, with a few lifecycle exceptions: retrying after deleting an Artifact or Vault returns `404` (and `409` for a deleted File), retrying a Webhook create or secret rotation after a subsequent rotation returns `409`, and Artifact data collection idempotency keys are cleared if the document is deleted (or return its current contents if updated via `PUT`).
 
-## Write responses and consistency
+## Write responses
 
-Creates return `201`; updates and archives return `200` with the saved resource. If a write commits but the read-back fails, Checkfu returns `503` with `x-should-retry: true`—retry with the same `Idempotency-Key` to fetch the committed resource. List views are eventually consistent right after a write.
+Creates, updates and archives return the saved resource: `201` for a create, `200` otherwise. If the server saved a write but could not read it back, it answers `503` with `x-should-retry: true`. Retry the same request, with the same `Idempotency-Key` if it had one, to get the resource. The SDK retries these for you and sends a key on creates automatically.
+
+Lists are eventually consistent. A resource you just wrote can take a moment to appear in a list.
 
 ## Archive and delete
 
-Archived resources stay readable with `archived_at` set, hide from lists unless `include_archived=true`, and reject edits with `409`. Deleted resources return `404`.
+An archived resource stays readable with `archived_at` set, is hidden from lists unless `include_archived=true`, and rejects edits with `409`. A deleted resource returns `404`.
 
 | Resource                                                              | Archive        | Delete |
 | :-------------------------------------------------------------------- | :------------- | :----- |
-| Agent, API key, Budget                                                | Yes            | No     |
+| Agent                                                                 | Yes            | No     |
+| Environment                                                           | Yes            | Yes    |
+| Session                                                               | Yes, ends it   | No     |
 | Automation                                                            | Yes, stops it  | No     |
-| Environment, Vault, Credential                                        | Yes            | Yes    |
-| Session                                                               | Yes, ends it   | Yes    |
-| Memory Store                                                          | Yes, read-only | Yes    |
-| Workspace (non-default), OAuth client, Inbound channel                | No             | Yes    |
+| Memory store                                                          | Yes, read-only | Yes    |
+| Vault, Credential                                                     | Yes            | Yes    |
 | Memory, File, Artifact, Webhook, Provider credential, Inbound binding | No             | Yes    |
 
-Guard an archive against concurrent edits by passing `version` (Agent, Environment) or `revision` (Automation) as a query parameter (for example `POST /v1/agents/{agent_id}/archive?version=2`).
+To archive only if nothing changed, pass `version` (Agent, Environment) or `revision` (Automation) as a query parameter (for example, `POST /v1/agents/{agent_id}/archive?version=2`).
 
 ## Request IDs
 
-Every response sets the `request-id` header, and error bodies repeat it as `request_id`. Include it when debugging or reporting issues. See [Events](/reference/events) for SSE streaming and [Errors](/reference/errors) for status and error codes.
+Every response carries a `request-id` header, and error bodies repeat it as `request_id`. Include it when reporting a bug.
+
+Streaming is covered in [Session events](/reference/events), and status/error codes in [Errors](/reference/errors).

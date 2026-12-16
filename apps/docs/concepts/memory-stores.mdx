@@ -1,16 +1,9 @@
 ---
 title: "Memory stores"
-description: "Versioned cross-session UTF-8 files shared between Sessions, Automations, and your app."
+description: "Keep text files that outlive a Session and share them between Sessions and your app."
 ---
 
-A Memory store holds versioned UTF-8 text files ("memories") that outlive any Session. Agents read and write them under `/mnt/memory/<store>` while your app and Automations access the same files over the API.
-
-```mermaid
-flowchart LR
-  S1["Session A\n/mnt/memory/user-preferences"] <-->|"SHA-256 CAS"| Store["Memory store\n(RepoLineageDO -> R2)"]
-  S2["Session B\n/mnt/memory/user-preferences"] <-->|"SHA-256 CAS"| Store
-  App["Your App / Automations\n/v1/memory_stores"] <--> Store
-```
+A Memory store holds small text files, called memories, that outlive any Session. The agent reads and writes them as files under `/mnt/memory/<store>`, while your app can edit the same memories over the API.
 
 <CodeGroup>
 
@@ -23,7 +16,6 @@ const store = await client.memoryStores.create({
 	name: "User Preferences",
 	description: "One file per user.",
 })
-
 const memory = await client.memoryStores.memories.create(store.id, {
 	path: "/users/ada.md",
 	content: "Prefers short answers.\n",
@@ -37,17 +29,16 @@ checkfu memory-stores:memories create --memory-store-id "$MEMORY_STORE_ID" --pat
 
 </CodeGroup>
 
-The Agent sees each mounted store's `name` and `description` in its prompt, so make the description concrete.
+The agent sees the store's `name` and `description` in its prompt, so make the description clear about what belongs there.
 
-## Optimistic updates (compare-and-swap)
+## Update without losing changes
 
-Because multiple Sessions and API callers can write concurrently, pass `precondition` with the last `content_sha256` you read:
+Your app and any number of Sessions can write to the same store. Pass the SHA-256 hash you last read so the update applies only if nobody changed the memory in the meantime:
 
 ```ts
 const current = await client.memoryStores.memories.retrieve(memory.id, {
 	memory_store_id: store.id,
 })
-
 try {
 	await client.memoryStores.memories.update(memory.id, {
 		memory_store_id: store.id,
@@ -56,28 +47,25 @@ try {
 	})
 } catch (error) {
 	if (!(error instanceof Checkfu.ConflictError)) throw error
-	// Another writer changed the memory. Re-read and merge.
+	// Someone else changed it. Read it again and reapply your edit.
 }
 ```
 
-## Mount in Sessions and Automations
-
-Mount a store on Session create with `read_only` or `read_write` access (`"User Preferences"` mounts at `/mnt/memory/user-preferences`):
+## Mount a store in a Session
 
 ```json
 {
 	"agent": "agent_...",
+	"environment_id": "env_...",
 	"resources": [
 		{
 			"type": "memory_store",
 			"memory_store_id": "memstore_...",
 			"access": "read_write",
-			"instructions": "Check the user's file before answering and record new preferences."
+			"instructions": "Check the user's file before answering. Record new preferences there."
 		}
 	]
 }
 ```
 
-In `read_write` mounts, file edits sync back to the store on command exit and idle sleep. Automations can also read, write, list, and delete entries directly via `memory` workflow steps ([Automation workflows](/reference/automation-workflows)).
-
-Manage stores with `list`, `update`, `archive`, and `delete` under `/v1/memory_stores`. See [Limits](/reference/limits#memory-stores-and-files) for size and count caps.
+A store named `"User Preferences"` mounts at `/mnt/memory/user-preferences`. In a `read_write` mount, each file write is persisted to the store immediately, so multiple Sessions can share live state. Size and count caps are in [Limits](/reference/limits#memory-stores-and-files).

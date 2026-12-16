@@ -1,12 +1,12 @@
 ---
 title: "CLI reference"
+description: "Install the checkfu CLI, connect it to a deployment, and look up its commands."
 sidebarTitle: "CLI"
-description: "Install the checkfu CLI, connect it to a deployment, and look up every command and flag."
 ---
 
 import CliResourceCommands from "/snippets/generated/cli-resource-commands.mdx"
 
-Requires Node.js `22.0.0` or later.
+Requires Node.js 22.0.0 or later.
 
 ```sh
 npm install -g checkfu
@@ -14,57 +14,53 @@ checkfu --base-url "$CHECKFU_BASE_URL" login
 checkfu models list
 ```
 
-Run `checkfu <command> --help` for full flag help, or `checkfu deploy` to [deploy Checkfu](/self-hosting/deploy).
+Run `checkfu <command> --help` to see its flags, or `checkfu deploy` to [deploy Checkfu](/self-hosting/deploy).
 
 ## Connect to a deployment
 
-`checkfu deploy` saves a connection for the deployed stage automatically. For an existing deployment, run `checkfu --base-url "$CHECKFU_BASE_URL" login` (reads `CHECKFU_API_KEY` or prompts, verifies it, and saves both). `checkfu logout` removes the saved connection.
+`checkfu deploy` saves a connection for the deployment it creates. For an existing deployment, run `login` with its API URL. It reads `CHECKFU_API_KEY` or prompts for it, verifies it, and saves both. `checkfu logout` removes the saved connection. The CLI stores one connection in the absolute `CHECKFU_CONFIG_DIR` you select. Otherwise it uses the first available absolute location from `$XDG_CONFIG_HOME/checkfu`, `$APPDATA/checkfu`, `$HOME/.config/checkfu`, or `$USERPROFILE/.config/checkfu`.
 
-- **Config directory:** Resolved in order from `CHECKFU_CONFIG_DIR`, `$XDG_CONFIG_HOME/checkfu`, `$APPDATA/checkfu`, `$HOME/.config/checkfu`, or `$USERPROFILE/.config/checkfu`.
-- **Base URL:** Resolved in order from `--base-url`, `CHECKFU_BASE_URL`, the saved connection, or `http://localhost:1337`.
-- **API key:** Resolved from `CHECKFU_API_KEY`, or the saved key only when the target URL matches the saved connection (saved keys are never sent to a different URL).
-- **Workspace:** Export `CHECKFU_WORKSPACE=<workspace_id>` to send `X-Checkfu-Workspace` on every command.
+The API URL resolves in order from `--base-url`, `CHECKFU_BASE_URL`, the saved connection in the active config directory, or `http://localhost:1337`. The key comes from `CHECKFU_API_KEY`, or the saved key when the target URL matches the saved connection (the CLI never sends a saved key to a different URL). When targeting a different URL with `--base-url` or `CHECKFU_BASE_URL`, either run `checkfu login` for it or export its `CHECKFU_API_KEY`.
 
 ## Global flags
 
-| Flag                               | Description                                                                                                                                    |
-| :--------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--base-url URL`                   | Target API URL.                                                                                                                                |
-| `--format FORMAT`                  | `auto` (default), `json`, `jsonl`, `yaml`, `pretty`, or `raw`. `auto` picks `pretty` in a terminal, `json` in a pipe, and `jsonl` for streams. |
-| `--transform EXPR`                 | Extract fields using a GJSON-style path expression.                                                                                            |
-| `--raw-output`, `-r`               | Print string values without JSON quotes.                                                                                                       |
-| `--help`, `-h` / `--version`, `-v` | Print help or version.                                                                                                                         |
+| Flag                               | Description                                                                                                                                              |
+| :--------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--base-url URL`                   | API URL.                                                                                                                                                 |
+| `--format FORMAT`                  | `auto` (default), `json`, `jsonl`, `yaml`, `pretty`, or `raw`. `auto` uses `pretty` in a terminal, `json` in a pipe, and `jsonl` for streaming commands. |
+| `--transform EXPR`                 | Extract fields with a GJSON-style path.                                                                                                                  |
+| `--raw-output`, `-r`               | Print string values without quotes.                                                                                                                      |
+| `--help`, `-h` / `--version`, `-v` | Help and version.                                                                                                                                        |
 
 ```sh
-checkfu agents list --transform 'data.#.id'
+checkfu agents list --transform 'data.#.id'   # every id
 checkfu agents retrieve --agent-id "$AGENT_ID" --transform '{id,name}'
 ```
 
-## Input and idempotency
+## Input
 
-Request body fields map to kebab-case flags (`--name`, `--environment-id`). You can also pipe a JSON or YAML object on `stdin` (single-value flags override piped fields; repeatable structured flags like `--event`, `--initial-event`, and `--file` cannot mix with `stdin`). Text and JSON flags accept `@path` to read from a file (`@@` escapes a literal `@`).
+Body fields map to flags (`--name`, `--environment-id`). You can also pipe a JSON or YAML object on stdin; single-value flags override piped fields, while repeatable structured flags (`--event`, `--initial-event`, `--file`) cannot be combined with stdin. Text-body and structured flags (such as `--system`, `--content`, and JSON flags) accept `@path` to read from a file (use `@@` for a literal leading `@`).
 
 ```sh
 checkfu agents create < agent.yaml
 checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 ```
 
-- Supported writes accept `--idempotency-key`. `sessions:events send`, `automations create`, and `files upload` generate one automatically if omitted and print it to `stderr`.
-- Paginated lists accept `--limit` and `--page` (`sessions:resources list` returns all remaining resources when `--limit` is omitted).
+Writes that accept one take `--idempotency-key`. `sessions:events send`, `automations create`, and `files upload` generate a key if omitted and print it to stderr. Paginated list commands take `--limit` and `--page`. `sessions:resources list` returns all remaining resources when you omit `--limit`.
 
 ## Sessions
 
-`checkfu run "<prompt>"` sends a prompt to a new Session (or `--session ID`), waits for the turn to settle, and prints the reply. Flags: `--agent ID|NAME` (defaults to/creates an Agent named `default`), `--environment ID`, `--session ID`, `--harness pi`, `--model MODEL`, `--timeout SECONDS` (default `60`). Exits with code `3` if the turn pauses for a tool answer or approval.
+`checkfu run "<prompt>"` sends the prompt to a new Session, or to `--session ID`, waits up to `--timeout` seconds (default 60) for the turn to end, and prints the reply. Without `--agent` it uses an Agent named `default`, creating it if needed. When the turn stops to wait for a tool answer or confirmation, it prints the run and exits with code `3`.
 
-`checkfu sessions connect [SESSION_ID]` (or `--session-id ID`, `--after SEQ`) streams a Session and sends each line as a `user.message`. Messages print to `stdout`; tool calls, thinking, and status print to `stderr`.
+`sessions connect` streams a Session and sends each line you type as a `user.message`. Pass `--after SEQ` to replay from a sequence number.
 
-| Interactive input                         | Action                 |
+| Input                                     | Effect                 |
 | :---------------------------------------- | :--------------------- |
-| Line of text                              | Send `user.message`.   |
+| A line of text                            | Send it as a message.  |
 | `/interrupt`, or Ctrl-C while a turn runs | Send `user.interrupt`. |
-| `/exit`, `/quit`, or second Ctrl-C        | Disconnect.            |
+| `/exit`, `/quit`, or a second Ctrl-C      | Disconnect.            |
 
-With piped `stdin`, `sessions connect` waits for the turn to complete and exits (code `3` on `requires_action`):
+Messages (`agent.message`, `user.message`, `system.message`) print to stdout; tool calls, thinking, and status print to stderr. With piped stdin, the command waits for each turn and exits, returning code `3` if a turn pauses waiting for a tool answer:
 
 ```sh
 echo "Write a short status report." | checkfu sessions connect "$SESSION_ID"
@@ -77,56 +73,54 @@ FILE_ID=$(checkfu --transform id -r files upload ./report.pdf) &&
   checkfu files download --file-id "$FILE_ID" -o ./downloaded-report.pdf
 ```
 
-`files upload` also accepts `--filename NAME`, `--content-type TYPE`, `--expires-in-seconds SECONDS`, and `--idempotency-key KEY`.
-
 ```sh
-checkfu artifacts download --artifact-id "$ARTIFACT_ID" --file index.html --at-version 2 -o ./downloaded-index.html
+checkfu artifacts download --artifact-id "$ARTIFACT_ID" --file index.html -o ./downloaded-index.html
 ```
 
-Downloads refuse to overwrite existing files and verify byte length and SHA-256 before writing. See [Files](/concepts/files) for `curl` equivalents.
+Downloads refuse to overwrite an existing file and verify size and SHA-256 before writing. For curl examples that run against the File endpoints, see [Files](/concepts/files).
 
-## Diagnostics (`doctor`)
+## Check a deployment
 
-`checkfu doctor` verifies the API URL and key, lists saved provider credentials and expected deployment config, and reports model readiness:
+`checkfu doctor` verifies the API URL and key, lists the provider credentials saved in the deployment and the configuration a deployment reads, and reports for each harness whether any model is available (`ready` or `unconfigured`) with up to five model IDs.
 
 ```sh
 checkfu doctor
 checkfu doctor --probe --harness pi --model "$MODEL_ID" --timeout 120
 ```
 
-`--probe` executes a live single-word turn (creating and cleaning up a temporary Environment, Agent, and Session; default `--timeout 90`). Any failed or timed-out probe exits with code `1`.
+`--probe` runs a real turn on each ready harness: it creates an Environment, an Agent and a Session, asks for a one-word reply, then deletes the Session and Environment and archives the Agent. The turn uses the model's tokens. `--harness` limits the check to one harness, `--model` picks the probe's model (with `--probe` and `--harness`), and `--timeout` is the seconds each probe may take (default 90). A probe that fails or times out makes the command exit with code `1`.
 
-## Projects, channels, deploy, and runners
+## Agents as code and deploy
 
-| Command                          | Description                                                                                                                                                                                                                                                                                                                      |
-| :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent info <file>` (`validate`) | Validate and print a local Agent file offline.                                                                                                                                                                                                                                                                                   |
-| `apply [<path>...]`              | Reconcile local project files (`--dry-run`, `--yes`/`-y`, `--force`, `--prune`, `--rotate-secrets`, `--lock-file`). See [Agents as code](/guides/agents-as-code).                                                                                                                                                                |
-| `channels add [type]`            | Connect an Agent to Telegram, Slack, Discord, LINE, or another chat app (`--agent`, `--environment`, `--token-env`, `--signing-secret-env`, `--application-id`, `--manifest-out`, `--setting`, `--vault`, `--no-wait`, `--timeout`). See [Add a chat channel](/guides/add-a-channel).                                            |
-| `channels finish <id>`           | Complete a pending Slack channel with `--token-env` and `--signing-secret-env`.                                                                                                                                                                                                                                                  |
-| `deploy`                         | Deploy or upgrade Checkfu in your Cloudflare account (`--stage NAME`, `--yes`/`-y`, `--release TAG`, `--edge`, `--rollback`, `--no-auto-rollback`). See [Deploy](/self-hosting/deploy).                                                                                                                                          |
-| `destroy --stage NAME`           | Permanently delete a deployment stage and all its data (`--yes`/`-y`).                                                                                                                                                                                                                                                           |
-| `runner --environment ID`        | Run a `self_hosted` Environment's containers in Docker (reads `CHECKFU_RUNNER_KEY`; `--image`, `--capacity`, `--runner-id`, `--proxy-host`, `--proxy-port`, `--container-proxy-host`, `--network`, `--allowed-hosts`, `--unrestricted-egress`). See [Self-hosted environments](/concepts/environments#self-hosted-environments). |
+| Command                   | Description                                                                                                                                                                                                             |
+| :------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent info <file>`       | Validate an agent file offline.                                                                                                                                                                                         |
+| `apply [<path>...]`       | Reconcile local files with the deployment. `--dry-run`, `--yes`, `--force`, `--prune`, `--lock-file`. See [Agents as code](/guides/agents-as-code).                                                                     |
+| `deploy`                  | Deploy or update Checkfu in your Cloudflare account. `--stage NAME`, `--yes`. See [Deploy](/self-hosting/deploy).                                                                                                       |
+| `destroy --stage NAME`    | Delete a deployment and its data. Prompts unless `--yes` is passed.                                                                                                                                                     |
+| `runner --environment ID` | Run a `self_hosted` environment's machines in Docker on this host. Reads `CHECKFU_RUNNER_KEY`; `--image`, `--capacity`, `--runner-id`. See [Self-hosted environments](/concepts/environments#self-hosted-environments). |
+
+For an interrupted Automation create, `--dry-run` and **Show details** display a `recovery` object. For example, `replay.agent.version` may be `1` while `reconcile_if_needed.agent.version` is `2`. Before applying the planned revision, the CLI confirms that the Automation still matches the original create. If the Agent pin depends on a project reference that apply has yet to resolve, the preview shows the authored `reference` with `deferred: true`.
 
 ## Resource commands
 
-Every HTTP API endpoint has a matching CLI command. Path parameters become flags (`--agent-id`), and nested resources use colons (`checkfu sessions:events send`):
+There is one command per HTTP endpoint. Path parameters become flags such as `--agent-id`, and subresources use a colon: `checkfu sessions:events send`.
 
 <CliResourceCommands />
 
 ## Exit codes
 
-| Code  | Meaning                                                          |
-| :---- | :--------------------------------------------------------------- |
-| `0`   | Success                                                          |
-| `1`   | General failure                                                  |
-| `2`   | Invalid arguments or configuration                               |
-| `3`   | Action required (for example, turn paused on `requires_action`)  |
-| `4`   | Not found (`404`)                                                |
-| `5`   | Conflict (`409`, `412`)                                          |
-| `6`   | Authentication or permission denied (`401`, `403`)               |
-| `7`   | Transient failure (`429`, `502`, `503`, `504`, or network)—retry |
-| `130` | Ctrl-C                                                           |
-| `143` | `SIGTERM`                                                        |
+| Code  | Meaning                                                            |
+| :---- | :----------------------------------------------------------------- |
+| `0`   | Success                                                            |
+| `1`   | Other failure                                                      |
+| `2`   | Invalid arguments or configuration                                 |
+| `3`   | Action required, such as a turn waiting for a tool answer          |
+| `4`   | Not found (`404`)                                                  |
+| `5`   | Conflict (`409`, `412`)                                            |
+| `6`   | Authentication or permission denied (`401`, `403`)                 |
+| `7`   | Transient failure (`429`, `502`, `503`, `504`, or network). Retry. |
+| `130` | Ctrl-C                                                             |
+| `143` | `SIGTERM`                                                          |
 
-API errors print to `stderr` as `Error: API error (<status> <type>): <message> [request_id: <id>]`.
+API errors print to stderr as `Error: API error (<status> <type>): <message> [request_id: <id>]`.

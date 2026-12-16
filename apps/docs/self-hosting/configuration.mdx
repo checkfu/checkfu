@@ -1,10 +1,10 @@
 ---
 title: "Configure a deployment"
 sidebarTitle: "Configuration"
-description: "Environment variables, key rotation, jurisdiction, custom hostnames, and workspace operator controls."
+description: "The settings a Checkfu deployment reads, and how to change them."
 ---
 
-Export deployment settings in your shell before running `checkfu deploy`. Model provider keys can also be added anytime under **Vaults → Provider credentials** without redeploying. Updating an existing stage reuses its saved API key and refuses plans that would delete or replace resources.
+Export settings in your shell, then deploy. You can also add a key for OpenAI, Anthropic, OpenRouter, or another [saved-key provider](/concepts/models-and-providers#providers-that-run-with-a-saved-key) directly under **Vaults** in the dashboard without redeploying. To change an environment variable later, export the new value and run `checkfu deploy` again for the same stage; `deploy` keeps the stage's API key and stops if the change would delete or replace existing resources.
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -12,119 +12,131 @@ export CHECKFU_API_DOMAIN=api.example.com
 checkfu deploy
 ```
 
-## Environment variables
+| Variable                                                     | Purpose                                                                                                                                                                                                        |
+| :----------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHECKFU_API_KEY`                                            | The deployment's root API key. Generated on first deploy if unset. To change it later, see [Rotate the API key](#rotate-the-api-key).                                                                          |
+| `CHECKFU_VAULT_ENCRYPTION_KEYS`                              | Optional comma-separated vault encryption keys (newest first) used ahead of the stage's `VaultEncryptionSecret` for explicit key management and rotation. See [Vault encryption keys](#vault-encryption-keys). |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`  | Default credentials for built-in model providers.                                                                                                                                                              |
+| `TYPESAFE_API_KEY`                                           | Deployment key for typed decisions in automation workflows. A decision can also select a saved TypeSafe or OpenRouter credential.                                                                              |
+| `CLOUDFLARE_GATEWAY_ID`                                      | Cloudflare AI Gateway. Without `CLOUDFLARE_AI_API_KEY`, the deploy also binds Workers AI, which the [web tools](/concepts/tools#web-tools) need; searches are billed to this gateway.                          |
+| `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`             | Cloudflare Workers AI and AI Gateway over HTTPS. The model key needs Workers AI Read permission.                                                                                                               |
+| `CHECKFU_PROVIDERS`                                          | Custom providers as a JSON manifest. See [Models and providers](/concepts/models-and-providers).                                                                                                               |
+| `CHECKFU_PROVIDER_SECRET_*`                                  | Secrets referenced by name from `CHECKFU_PROVIDERS`. Never put keys directly in the manifest.                                                                                                                  |
+| `CHECKFU_JURISDICTION`                                       | `eu`, `fedramp`, or `us`. Controls where Durable Objects and R2 store data.                                                                                                                                    |
+| `CHECKFU_LOCATION_HINT`                                      | Preferred region for new Durable Objects, such as `wnam` or `weur`.                                                                                                                                            |
+| `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`                   | Custom hostnames for the API and MCP server. Must be distinct hostnames.                                                                                                                                       |
+| `CHECKFU_PUBLISH_DOMAIN`                                     | Dedicated zone apex for published artifacts, served at `https://<address>.<domain>/`.                                                                                                                          |
+| `CHECKFU_BROWSER_ENABLED`                                    | Set to `true` to give Sessions a browser for [`browser_toolset`](/concepts/tools#browser-tools). Uses Cloudflare Browser Run, which needs the Workers Paid plan.                                               |
+| `CHECKFU_MACHINE_IDLE`                                       | How long an idle Session Linux machine stays warm before sleeping (default `10 minutes`). An environment's `config.machine.idle_timeout_seconds` overrides it.                                                 |
+| `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN` | Public-only egress proxy URL and optional bearer token for webhook deliveries.                                                                                                                                 |
+| `ALCHEMY_PROFILE`                                            | Cloudflare credential profile used by `checkfu deploy` when working across multiple accounts.                                                                                                                  |
 
-| Variable                                                     | Purpose                                                                                                                                                                                        |
-| :----------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHECKFU_API_KEY`                                            | Root API key. Generated on first deploy if unset (interactive or managed CLI). See [Rotate the API key](#rotate-the-api-key).                                                                  |
-| `CHECKFU_VAULT_ENCRYPTION_KEYS`                              | Optional comma-separated vault encryption keys (newest first) layered ahead of the stage's `VaultEncryptionSecret` for explicit rotation. See [Vault encryption keys](#vault-encryption-keys). |
-| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`  | Default credentials for built-in model providers.                                                                                                                                              |
-| `DEEPSEEK_API_KEY`                                           | Optional default API key for DeepSeek models.                                                                                                                                                  |
-| `TYPESAFE_API_KEY`                                           | Optional deployment key for typed `decide` and `criteria` steps in Automation workflows.                                                                                                       |
-| `CLOUDFLARE_GATEWAY_ID`                                      | Cloudflare AI Gateway ID. Without `CLOUDFLARE_AI_API_KEY`, also binds Workers AI (needed for [web tools](/concepts/tools#web-tools); searches bill to this gateway).                           |
-| `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`             | HTTPS credentials for Cloudflare Workers AI and AI Gateway (needs Workers AI Read permission).                                                                                                 |
-| `CHECKFU_PROVIDERS`                                          | Custom provider manifest JSON. See [Models and providers](/concepts/models-and-providers).                                                                                                     |
-| `CHECKFU_PROVIDER_SECRET_*`                                  | Secrets referenced by name from `CHECKFU_PROVIDERS`. Never place keys inline in the manifest.                                                                                                  |
-| `CHECKFU_JURISDICTION`                                       | `eu`, `fedramp`, `fedramp-high`, or `us`. Controls Durable Object and R2 data placement.                                                                                                       |
-| `CHECKFU_LOCATION_HINT`                                      | Preferred Cloudflare region hint for new Durable Objects (for example `wnam` or `weur`).                                                                                                       |
-| `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`                   | Custom hostnames for `ApiWorker` and `McpWorker`. Must be distinct hostnames.                                                                                                                  |
-| `CHECKFU_BROWSER_ENABLED`                                    | Set to `true` to bind Browser Run for [`browser_toolset`](/concepts/tools#browser-tools) (requires Workers Paid).                                                                              |
-| `CHECKFU_MACHINE_IDLE`                                       | Idle timeout before a Session's cloud Linux machine sleeps (default `10 minutes`). Overridden per Environment by `config.machine.idle_timeout_seconds`.                                        |
-| `CHECKFU_WORKSPACE_AGENT_SAVES`                              | Default `true`. Set to `false` to save cloud machine workspaces as archives instead of through the workspace agent.                                                                            |
-| `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN` | Optional public-only egress proxy URL and bearer token for outbound webhook deliveries.                                                                                                        |
-| `CHECKFU_CONFIG_DIR`                                         | Override the local CLI state directory (defaults to `$XDG_CONFIG_HOME/checkfu` or `~/.config/checkfu`).                                                                                        |
-| `ALCHEMY_PROFILE`                                            | Cloudflare credential profile used by `checkfu deploy` across multiple accounts.                                                                                                               |
+The CLI saves the API key and provider settings per stage. It does not save jurisdiction, location hint, custom hostnames, publish domain, idle timeout, webhook egress settings, or `CHECKFU_VAULT_ENCRYPTION_KEYS`, so export those same values on every deploy.
 
-**Saved vs. per-deploy variables:** The CLI saves `CHECKFU_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `CLOUDFLARE_GATEWAY_ID`, `CLOUDFLARE_AI_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` (when `CLOUDFLARE_AI_API_KEY` is set), `CHECKFU_PROVIDERS`, and `CHECKFU_PROVIDER_SECRET_*` in the stage's private `.env`. It does **not** save `TYPESAFE_API_KEY`, `DEEPSEEK_API_KEY`, `CHECKFU_BROWSER_ENABLED`, `CHECKFU_WORKSPACE_AGENT_SAVES`, `CHECKFU_JURISDICTION`, `CHECKFU_LOCATION_HINT`, `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`, `CHECKFU_MACHINE_IDLE`, `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN`, or `CHECKFU_VAULT_ENCRYPTION_KEYS`—export those on every deploy.
+If you already deployed a stage, exporting a different `CHECKFU_API_KEY` in your shell causes `checkfu deploy` to stop rather than deploy it. Unset `CHECKFU_API_KEY` or match the saved key when updating.
 
-If your shell exports a `CHECKFU_API_KEY` that differs from the stage's saved key, `checkfu deploy` stops before applying. Unset it or match the saved key.
+### Rotate the API key
 
-## Rotate the API key
+The saved key is `CHECKFU_API_KEY` in the stage's private `.env`, under `deploy/stages/<stage>/` in your Checkfu config directory. To rotate it, replace that value with a new key, for example from `openssl rand -hex 32`, make sure `CHECKFU_API_KEY` is unset in your shell (or set to the new key), and run `checkfu deploy --stage <name>`. The CLI saves the new key in its connection when the deploy finishes.
 
-The root key lives in `deploy/stages/<stage>/.env` inside your Checkfu config directory. Replace `CHECKFU_API_KEY` there (for example with `openssl rand -hex 32`), ensure your shell does not export the old value, and run `checkfu deploy --stage <name>`. The CLI updates its saved connection automatically.
+The old key stops working as soon as the new one is deployed. Every client, script, and MCP connection that holds it is refused until you give it the new key, and every dashboard sign-in ends, because dashboard sessions are signed with the key.
 
-- The old root key stops working immediately, ending every Dashboard browser session (because Dashboard cookies are signed with the root key).
-- [Named API keys](/concepts/api-keys) and Session tokens do not depend on the root key and keep working without interruption—issue named keys to apps so root rotations never cause downtime.
+Ending the dashboard sign-ins is intended. A dashboard session exists because someone presented the root key, and it carries the root key's full access for up to seven days. If a rotated key left those sessions alive, anyone who signed in with a leaked key would keep that access after you replaced it. Rotating the root key is therefore also how you sign every browser out at once. A connection being authorized in the dashboard at that moment has to be started again.
+
+To keep a rotation from interrupting your apps, give each one a [named API key](/concepts/api-keys). Named keys and Session tokens do not depend on the root key and keep working when it changes, so only the dashboard and the holders of the root key itself notice the rotation.
 
 ## Vault encryption keys
 
-Vault secrets, OAuth grants, model provider credentials, caller signing keys, and Session repository tokens are encrypted at rest with AES-256-GCM using the stage's generated `VaultEncryptionSecret`. Checkfu refuses to store credentials if no encryption key is configured, and automatically seals legacy plaintext rows in place on first access.
+Vault secrets, OAuth grants, model provider credentials, and workspace repository tokens are encrypted at rest with AES-256-GCM using the stage's `VaultEncryptionSecret`, which `checkfu deploy` generates and persists automatically.
 
-To rotate keys explicitly:
+Checkfu refuses to store credentials if no encryption key is configured. If an earlier deployment wrote unencrypted rows, Checkfu automatically rewraps those legacy plaintext rows in place on first access.
 
-1. Prepend the new key to `CHECKFU_VAULT_ENCRYPTION_KEYS` ahead of the previous key(s) and deploy:
+For explicit key management or rotation, export `CHECKFU_VAULT_ENCRYPTION_KEYS` as a comma-separated list of keys with the newest key first before running `checkfu deploy`:
 
-   ```sh
-   export CHECKFU_VAULT_ENCRYPTION_KEYS="new-key-v2,previous-key-v1"
-   checkfu deploy --stage live
-   ```
+```sh
+export CHECKFU_VAULT_ENCRYPTION_KEYS="new-key-v2,previous-key-v1"
+checkfu deploy --stage live
+```
 
-   Checkfu encrypts new writes with the first key and tries remaining keys (then `VaultEncryptionSecret`) when decrypting.
-
-2. Re-encrypt all stored secrets under the newest key by paging `POST /v1/custody/rewrap` (root key only) until `next_cursor` is `null` and `locked` is `0`:
-
-   ```sh
-   checkfu custody rewrap --direction rotate
-   # Pass --cursor <next_cursor> on subsequent calls until next_cursor is null.
-   ```
-
-   Use `--direction seal` to encrypt any legacy plaintext rows without rotating already-sealed keys.
-
-3. Remove the retired key from `CHECKFU_VAULT_ENCRYPTION_KEYS` and redeploy.
+Checkfu uses the first key to encrypt new writes and tries every remaining key (followed by the stage's `VaultEncryptionSecret`) when decrypting existing rows. Keep older keys in the list until existing rows have been rotated to the newest key.
 
 <Warning>
-	Losing the active encryption key locks stored credentials. Checkfu fails closed rather than
-	exposing or overwriting locked secrets until the missing key is restored.
+	Losing the stage's encryption key locks stored credentials. Requests fail closed rather than
+	exposing or overwriting locked credentials until the missing key is restored.
 </Warning>
 
 ## Jurisdiction
 
 <Warning>
-	Choose `CHECKFU_JURISDICTION` (`eu`, `fedramp`, `fedramp-high`, or `us`) before the first deploy.
-	Changing it later would replace Durable Object namespaces and the R2 bucket, so `checkfu deploy`
-	blocks the update with `Update refused`. Changing jurisdiction requires `checkfu destroy --stage
-	<name>` (deleting all data) and redeploying.
+  Choose `CHECKFU_JURISDICTION` before the first deploy. Changing it later would replace the Durable Object namespaces and the R2 bucket (discarding uploaded Files, workspace snapshots, and Artifact files), so `checkfu deploy` blocks the update with `Update refused`. To change jurisdiction, run `checkfu destroy --stage <name>` and deploy again, which deletes all data.
 </Warning>
 
 ## Custom hostnames
 
-Setting `CHECKFU_API_DOMAIN` or `CHECKFU_MCP_DOMAIN` attaches that hostname and detaches every other custom hostname on that Worker. Set a domain variable to `none` to detach all custom hostnames; leave it empty or unset to preserve existing hostnames. Zones must belong to the target Cloudflare account; `workers.dev` addresses remain active.
+Setting `CHECKFU_API_DOMAIN` or `CHECKFU_MCP_DOMAIN` attaches that hostname and detaches every other custom hostname on the Worker, including ones added in the Cloudflare dashboard. Setting a domain variable to `none` detaches all custom hostnames; leaving it empty or unset leaves existing hostnames alone. Every custom zone must belong to the Cloudflare account you deploy to, and the `workers.dev` addresses keep working.
+
+If you set `CHECKFU_PUBLISH_DOMAIN`, it must be a zone apex, and you must also set **both** `CHECKFU_API_DOMAIN` and `CHECKFU_MCP_DOMAIN` explicitly, each to a hostname outside `CHECKFU_PUBLISH_DOMAIN` or to `none`. Leaving either empty fails the deploy.
 
 <Warning>
-	To switch from one custom hostname to another, deploy twice: first with `none`, then with the new
-	hostname. A single-step swap detaches the old name first and leaves the Worker without either if
-	attaching the new one fails.
+	To change a hostname, deploy twice: first with `none`, then with the new name. A one-step change
+	detaches the old name first, and if the new one fails to attach, the Worker is left with neither.
 </Warning>
 
-## Workspace operator controls
-
-Root-key-only operational controls for pausing, draining, deleting, and sizing [Workspaces](/concepts/workspaces):
-
-### Pause or stop a workspace
+## Pause a workspace
 
 ```sh
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"admission": {"new_work": "paused", "reason": "maintenance"}}'
+# {"id": "ws_123", "admission": {"new_work": "paused", "reason": "maintenance", "changed_at": "..."}, ...}
 ```
 
-- While `paused`, new Session turns, Automation starts/resumes, connect-link submissions, incoming deliveries, and new Linux machine boots return `409 workspace_paused` (nothing is queued). In-flight turns finish; reads, cancels, interrupts, tool answers, and config changes still work.
-- Add `"stop_running_work": true` to interrupt every running turn and cancel every queued, running, or waiting Automation run asynchronously. Poll the workspace until `admission.stop.status` changes from `"in_progress"` to `"completed"`.
-- Send `"new_work": "allowed"` to resume (cannot be combined with `stop_running_work`).
+A paused workspace starts no new work. Send `"new_work": "allowed"` to resume. Only the root `CHECKFU_API_KEY` can change `admission`; a named key gets `403`. Any key that can read the workspace sees it. `reason` is an optional code of up to 64 lowercase letters, digits, and underscores, and `changed_at` is `null` until the first change.
 
-### Delete a workspace
+While paused, these return `409` with the code [`workspace_paused`](/reference/errors#error-codes):
 
-`DELETE /v1/workspaces/{workspace_id}` permanently purges any non-default workspace—deleting Sessions, files, Vaults, secrets, unsettled runs, usage, and audit logs. Requests in the workspace fail immediately; reading the workspace returns `"status": "erasing"` until the asynchronous purge finishes (`404`) and logs `workspace.deleted` in the default workspace's audit log.
+- Creating a Session with `initial_events`, sending a `user.message`, and `POST /v1/sessions/{session_id}/runs`.
+- Running, testing, rerunning, or recovering an Automation, and resuming or deciding a waiting run.
+- Opening a connect link's page, submitting its form, or finishing its sign-in. The page shows `workspace_paused` and saves no credential.
 
-### Workspace rate and concurrency limits
+An incoming delivery that would start an Automation run gets `409` with the error `workspace_paused`, and a channel message to a Session is dropped. A turn that tries to start the Session's Linux machine gets a `workspace_paused` tool error.
+
+Pausing does not stop work that is already running. A turn in progress finishes, and a run in progress continues until its next step that needs a new Session turn, which fails with `workspace_paused`. Reads, archives, deletes, cancels, interrupts, answers to tool calls a turn is waiting on, and configuration changes keep working.
+
+To stop what is already running as well, add `"stop_running_work": true` to the same request:
+
+```sh
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"admission": {"new_work": "paused", "reason": "incident", "stop_running_work": true}}'
+# {"id": "ws_123", "admission": {"new_work": "paused", "stop": {"status": "in_progress", "requested_at": "...", "completed_at": null}, ...}, ...}
+```
+
+Checkfu then interrupts every running turn and cancels every queued, running, or waiting Automation run in the workspace. The stop continues after the response and survives a restart. Read the workspace to follow it: `admission.stop.status` is `in_progress` until every turn and run has been reached, then `completed`. The first pass starts five seconds after the pause, so a turn that began just before it is included. `admission.stop` clears when you allow new work again. `stop_running_work` is refused with `"new_work": "allowed"`.
+
+Nothing is queued while paused. After the workspace resumes, send the refused request again.
+
+## Delete a workspace
+
+`DELETE /v1/workspaces/{workspace_id}` removes a workspace other than the default one for good. It deletes the workspace's Sessions with their workspace files, deletes its vaults and erases their secrets, cancels its unsettled Automation runs, and removes its usage and audit records. From the moment the delete is accepted, requests made in the workspace are refused.
+
+The purge continues after the response and survives a restart. Until it is done, reading the workspace returns `"status": "erasing"`; after that it returns `404`. Sending the delete again is safe. The deletion is recorded in the default workspace's audit log as `workspace.deleted`.
+
+## Workspace limits
 
 ```sh
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/workspaces/ws_123" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"limits": {"requests_per_minute": 15000, "max_running_sessions": 20}}'
+# {"id": "ws_123", "limits": {"requests_per_minute": 15000, "max_running_sessions": 20}, ...}
 ```
 
-- `requests_per_minute`: `3000` (default), `15000`, or `60000` (`ws_default` is fixed at `3000`). Excess requests return `429 workspace_rate_limited` with `Retry-After`.
-- `max_running_sessions`: `1`–`10000` (default `100`). Exceeding it on new turns returns `429 workspace_concurrency_limited` (a `sessions.create` with `initial_events` still creates the Session; retry with the same `Idempotency-Key` or send events once a slot frees). Automation `agent` steps wait up to the step `timeout` before failing with `workspace_concurrency_limited`.
+Every workspace has two limits. Only the root `CHECKFU_API_KEY` can change them; a named key gets `403`. A field you leave out keeps its value.
+
+- `requests_per_minute` is `3000` (the default), `15000`, or `60000`. A request past it gets `429` with the code [`workspace_rate_limited`](/reference/errors#error-codes) and a `Retry-After` header. The default workspace always uses `3000`; create a workspace to choose another rate.
+- `max_running_sessions` is how many Sessions may run a turn at once, from `1` to `10000`, and defaults to `100`. Sending a `user.message`, calling `POST /v1/sessions/{session_id}/runs`, or creating a Session with `initial_events` that would start one more turn gets `429` with the code [`workspace_concurrency_limited`](/reference/errors#error-codes). A refused create still makes the Session; retry with the same `Idempotency-Key`, or send the events to the Session, once a running Session goes idle. A channel message is retried. An Automation run's agent step waits for a free slot, up to the step's `timeout`, and then fails with `workspace_concurrency_limited`.
+
+Messages queued behind a turn that is already running, turns resumed after a tool call is answered, and Automation runs are not refused, but they count while they run. A Session stops counting a few seconds after it goes idle.

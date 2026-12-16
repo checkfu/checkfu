@@ -1,71 +1,197 @@
 ---
 title: "Webhooks"
-description: "Receive HMAC-signed HTTPS notifications when Sessions, Automations, Channels, Vaults, or Budgets change."
+description: "Get a signed HTTPS request when a Session, Automation, Artifact, or other resource changes."
 ---
 
-A Webhook sends a [Standard Webhooks](https://www.standardwebhooks.com/) signed `POST` to your public HTTPS endpoint whenever subscribed resources change. For a runnable receiver, see [Receive webhooks](/guides/receive-webhooks).
+A Webhook is an HTTPS endpoint of yours that Checkfu calls when something happens, such as a Session going idle or a scheduled run failing. Requests are signed with the [Standard Webhooks](https://www.standardwebhooks.com/) scheme and retried on failure. For a complete Node.js receiver, see [Receive webhooks](/guides/receive-webhooks).
 
-## Register a webhook
+## Register in the Dashboard
 
-<CodeGroup>
+1. Open **Webhooks** and choose **Add webhook**. Enter the receiver's final public HTTPS URL and select the events it should receive. Choose **Create webhook**.
+2. When **Webhook created** appears, choose **Copy signing secret** and store it privately. Configure your receiver before sending a test. The Dashboard shows this secret once. See [Receive webhooks](/guides/receive-webhooks).
+3. Choose **Open webhook**, then **Send test delivery**. The Dashboard opens the new `webhook.test` attempt. Choose **Delivery history** to return to the list. If the Dashboard cannot confirm the test, choose **Refresh deliveries** and check the history before sending another.
 
-```ts TypeScript
+If the Dashboard cannot confirm registration, keep the original tab open. If your session expires, choose **Sign in (new tab)** and sign in to the same deployment. Return to the original tab and choose **Retry setup** to recover the same Webhook and signing secret.
+
+## Register with the SDK
+
+Set `CHECKFU_BASE_URL` to the Checkfu deployment you want to register with. Configure the receiver URL, a stable registration key, and an operator-owned file excluded from source control. Reuse the deployment, receiver URL, key, and file when you run the registration again. Choose a separate file for each deployment.
+
+```sh
+export CHECKFU_WEBHOOK_URL="https://hooks.example.com/checkfu"
+export CHECKFU_WEBHOOK_REGISTRATION_KEY="your-stable-registration-id"
+export CHECKFU_WEBHOOK_FILE=".checkfu/webhook.json"
+```
+
+```ts registration.ts
+import { link, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import type Checkfu from "@checkfu/sdk"
+
+const eventTypes = ["session.status_idled", "automation_run.failed"] as const
+
+export class RegistrationError extends Error {}
+
+type Registration = {
+	id: string
+	base_url: string
+	key: string
+	url: string
+	secret_revision: number
+	signing_secret: string
+}
+
+async function readRegistration(path: string): Promise<Registration | undefined> {
+	try {
+		const info = await lstat(path)
+		if (!info.isFile() || (process.platform !== "win32" && (info.mode & 0o077) !== 0)) {
+			throw new RegistrationError("The webhook file must be owner-only.")
+		}
+		const stored: Registration = JSON.parse(await readFile(path, "utf8"))
+		if (
+			typeof stored?.id !== "string" ||
+			typeof stored.key !== "string" ||
+			typeof stored.url !== "string" ||
+			typeof stored.signing_secret !== "string" ||
+			!Number.isSafeInteger(stored.secret_revision)
+		) {
+			throw new RegistrationError("The webhook file is invalid.")
+		}
+		if (typeof stored.base_url !== "string" || stored.base_url === "") {
+			throw new RegistrationError(
+				"The webhook file does not identify a Checkfu deployment. Verify its origin before using the signing secret.",
+			)
+		}
+		return stored
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
+		throw error
+	}
+}
+
+async function saveRegistration(path: string, registration: Registration) {
+	await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+	const directory = await mkdtemp(join(dirname(path), ".webhook-"))
+	try {
+		const staged = join(directory, "webhook.json")
+		await writeFile(staged, JSON.stringify(registration), { flag: "wx", mode: 0o600 })
+		await link(staged, path)
+	} finally {
+		await rm(directory, { recursive: true, force: true })
+	}
+}
+
+export async function register(
+	client: Pick<Checkfu, "baseURL" | "webhooks">,
+	url: string,
+	key: string,
+	path: string,
+) {
+	if (key.trim() === "") throw new Error("Set a stable registration key.")
+	const stored = await readRegistration(path)
+	if (stored === undefined) {
+		const created = await client.webhooks.create(
+			{ url, event_types: eventTypes },
+			{ idempotencyKey: key },
+		)
+		try {
+			await saveRegistration(path, {
+				id: created.id,
+				base_url: client.baseURL,
+				url,
+				key,
+				secret_revision: created.secret_revision,
+				signing_secret: created.signing_secret,
+			})
+		} catch {
+			throw new RegistrationError(
+				`Could not save the signing secret for ${created.id}. Fix the private path and retry with the same registration key.`,
+			)
+		}
+		return { id: created.id, next: "Secret saved. Configure your receiver from the private file." }
+	}
+	if (stored.base_url !== client.baseURL) {
+		throw new RegistrationError(
+			"The webhook file belongs to a different Checkfu deployment. Choose another private file.",
+		)
+	}
+	if (stored.key !== key || stored.url !== url) {
+		throw new RegistrationError("The webhook file already belongs to another registration.")
+	}
+	const current = await client.webhooks.retrieve(stored.id)
+	if (current.secret_revision !== stored.secret_revision) {
+		return {
+			id: stored.id,
+			next: "The signing revision has moved. Reconcile the current secret before starting the receiver.",
+		}
+	}
+	return {
+		id: stored.id,
+		next: "Already registered. Configure your receiver from the private file.",
+	}
+}
+```
+
+```ts register-webhook.mts
 import Checkfu from "@checkfu/sdk"
+import { RegistrationError, register } from "./registration.ts"
 
 const client = new Checkfu()
-
-const webhook = await client.webhooks.create(
-	{
-		url: "https://hooks.example.com/checkfu",
-		event_types: ["session.status_idled", "automation_run.failed"],
-	},
-	{ idempotencyKey: "primary-webhook-v1" },
-)
-
-// Store webhook.signing_secret privately — it is shown once.
-console.log(webhook.id, webhook.signing_secret)
+try {
+	const url = process.env.CHECKFU_WEBHOOK_URL ?? ""
+	const key = process.env.CHECKFU_WEBHOOK_REGISTRATION_KEY ?? ""
+	const file = process.env.CHECKFU_WEBHOOK_FILE ?? ".checkfu/webhook.json"
+	const result = await register(client, url, key, file)
+	console.log(result.id, result.next)
+} catch (error) {
+	console.error(
+		error instanceof RegistrationError
+			? error.message
+			: "Registration could not finish. Keep the registration key and check the private file path before retrying.",
+	)
+	process.exitCode = 1
+} finally {
+	await client.close()
+}
 ```
 
-```sh CLI
-checkfu webhooks create \
-  --url https://hooks.example.com/checkfu \
-  --event-types session.status_idled --event-types automation_run.failed
-```
-
-</CodeGroup>
+Run `npx tsx register-webhook.mts`. The file is created with owner-only permissions on POSIX systems. Use an owner-only directory on Windows. Use its `signing_secret` as `CHECKFU_WEBHOOK_SECRET` in [Receive webhooks](/guides/receive-webhooks).
 
 <Warning>
-	Save `signing_secret` from the create response immediately. Subsequent reads omit it. Pass an
-	`Idempotency-Key` so retrying an uncertain create returns the same Webhook and secret.
+	Save the create response's `signing_secret` privately before doing anything else. Reading a
+	Webhook omits `signing_secret`.
 </Warning>
 
-Webhooks receive only events recorded after creation.
-
-### Register in the Dashboard
-
-Open **Webhooks** → **Add webhook**, enter your public HTTPS URL and event types, copy the one-time signing secret into your receiver, then run **Send test delivery** (`webhook.test`) to verify end to end.
+The URL must be public HTTPS. A Webhook only receives events that happen after it is created.
 
 ## Events
 
-Subscribe to specific event types or `["*"]` (wildcard also receives newly added types).
+Subscribe to specific event types, or `["*"]` to receive every event.
 
-| Resource             | Event types                                                                                                                                                   |
-| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Session**          | `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`                                                 |
-| **Automation**       | `automation.created`, `automation.updated`, `automation.paused`, `automation.unpaused`, `automation.archived`                                                 |
-| **Automation run**   | `automation_run.started`, `automation_run.waiting`, `automation_run.succeeded`, `automation_run.skipped`, `automation_run.failed`, `automation_run.cancelled` |
-| **Inbound channel**  | `inbound_channel.delivery_failed` (includes `reason` and optional `conversation_id`)                                                                          |
-| **Artifact**         | `artifact.created`, `artifact.version_added`, `artifact.deleted`                                                                                              |
-| **Agent**            | `agent.created`, `agent.updated`, `agent.archived`                                                                                                            |
-| **Environment**      | `environment.created`, `environment.updated`, `environment.archived`, `environment.deleted`                                                                   |
-| **Vault**            | `vault.created`, `vault.archived`, `vault.deleted`                                                                                                            |
-| **Vault credential** | `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`, `vault_credential.reconnect_required`                                    |
-| **Memory store**     | `memory_store.created`, `memory_store.archived`, `memory_store.deleted`                                                                                       |
-| **File**             | `file.created`, `file.deleted`                                                                                                                                |
-| **Budget**           | `budget.threshold_reached`, `budget.exceeded`                                                                                                                 |
-| **Webhook**          | `webhook.test` (test endpoint only)                                                                                                                           |
+A wildcard subscription also receives new event types as they are added. Use the [receiver example](/guides/receive-webhooks) to verify every delivery and dispatch the types you handle. If your code uses the SDK's typed decoder, list the event types it handles in `event_types`. You can update the event types of an existing Webhook in place.
 
-Payloads carry the event ID, timestamp, resource type, resource ID, and parent ID (`automation_id`, `vault_id`) — fetch the resource from the API for full state:
+- **Session:** `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`
+- **Automation:** `automation.created`, `automation.updated`, `automation.paused`, `automation.unpaused`, `automation.archived`
+- **Automation run:** `automation_run.started`, `automation_run.waiting`, `automation_run.succeeded`, `automation_run.skipped`, `automation_run.failed`, `automation_run.cancelled`
+- **Artifact:** `artifact.created`, `artifact.version_added`, `artifact.published`, `artifact.unpublished`, `artifact.deleted`
+- **Agent:** `agent.created`, `agent.updated`, `agent.archived`
+- **Environment:** `environment.created`, `environment.updated`, `environment.archived`, `environment.deleted`
+- **Vault:** `vault.created`, `vault.archived`, `vault.deleted`
+- **Vault credential:** `vault_credential.created`, `vault_credential.archived`, `vault_credential.deleted`, `vault_credential.reconnect_required` (an OAuth sign-in ended; have the user [sign in again](/concepts/vaults#when-a-sign-in-ends) through a new connect session or the dashboard, or replace the Credential's tokens)
+- **Memory store:** `memory_store.created`, `memory_store.archived`, `memory_store.deleted`
+- **File:** `file.created`, `file.deleted`
+- **Budget:** `budget.threshold_reached` (spend reached the budget's soft limit) and `budget.exceeded` (spend reached its hard limit). Each is sent once per budget window and limit, for both `alert` and `block` budgets. A raised limit is reported again when spend reaches it.
+- **Webhook:** `webhook.test` (sent only by the test endpoint)
+
+`automation_run.succeeded` is sent when a graph finishes or when an automation opens a terminal agent session. Read the run to see its status and path. On a terminal agent session, a `session.status_idled` notification signals either a pause for input or the end of a turn. Read its `session.status_idle` events to check `turn` and `stop_reason`. See [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls) for how to resume a paused turn.
+
+Webhooks can arrive out of order. Read the turn number from the Session history. For work that depends on a particular turn completing, find its `end_turn` event and record the Session ID and turn so you can process it once.
+
+An endpoint must be active and subscribed at the event's recorded timestamp. If several subscription changes share a timestamp, the latest change in that endpoint's history takes effect. Before posting, Checkfu reads the current subscription again and skips pending attempts for endpoints that are paused or unsubscribed.
+
+A `session.outputs_recorded` notification means an [output capture](/concepts/files#files-from-session-outputs) was saved or skipped. Use the event ID for deduplication and the Session ID in `data.id` to refresh the latest record. A delayed delivery can arrive after a newer capture. Check `turn` and `status`, and use output history to find an earlier capture.
+
+Each payload identifies what happened and which resource changed. Nested resources also carry their parent ID, including `automation_id` on `automation_run.*` and `vault_id` on `vault_credential.*`. Fetch the resource from the API for full details.
 
 ```json
 {
@@ -76,19 +202,11 @@ Payloads carry the event ID, timestamp, resource type, resource ID, and parent I
 }
 ```
 
-Deliveries can arrive out of order or more than once. Deduplicate by `id`, and check `session.status_idle` (`turn`, `stop_reason`) or `sessions.outputs.retrieve()` for authoritative state.
+## Delivery
 
-## Delivery, retries, and auto-disable
+Checkfu waits 10 seconds for a response, and any `2xx` counts as delivered. Failed deliveries get up to 6 attempts spread over about 5 hours. For both direct and proxied delivery, the first retry is scheduled about 30 seconds after the response. When a `429` or `503` response carries `Retry-After`, in seconds or as an HTTP date, the next attempt waits at least that long, up to 4 hours; a shorter value keeps the schedule. Redirects (`3xx`) are never followed and disable the Webhook immediately.
 
-```mermaid
-flowchart LR
-  Send["POST (10s timeout)"] -->|"2xx"| Done["Delivered"]
-  Send -->|"3xx redirect"| RedirectOff["Disabled immediately\n(disabled_redirect)"]
-  Send -->|"4xx / 5xx / timeout"| Retry["Up to 6 attempts over ~5h\n(first retry ~30s; honors Retry-After <= 4h)"]
-  Retry -->|"24h sustained failure"| FailOff["Disabled automatically\n(disabled_sustained_failure)"]
-```
-
-Completed deliveries are retained for 14 days (up to 500 per Webhook). Test or redeliver anytime:
+Completed deliveries are retained for up to 14 days (up to 500 per Webhook). Inspect them in the Dashboard or use the CLI or HTTP API to redeliver a historical event. The HTTP redelivery operation is `POST /v1/webhooks/{webhook_id}/deliveries/{delivery_id}/redeliver`.
 
 ```sh
 checkfu webhooks test --webhook-id "$WEBHOOK_ID"
@@ -96,16 +214,24 @@ checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID"
 checkfu webhooks:deliveries redeliver --webhook-id "$WEBHOOK_ID" --delivery-id "$DELIVERY_ID"
 ```
 
-### Recover from a redirect
+## Recover from a redirect
 
-`3xx` responses are never followed and disable the endpoint (`disabled_redirect`). Update the destination to its final non-redirecting HTTPS URL, resume deliveries, and confirm with a test delivery (`checkfu webhooks test`). Use `webhooks:deliveries redeliver` to replay missed events.
+1. Open the disabled Webhook. Choose **Edit destination**, enter the receiver's final public HTTPS URL, and choose **Save destination**. Confirm the saved host in the Dashboard and check that the receiver accepts signed POSTs at the new URL without redirecting. The Webhook remains **Disabled after a redirect** after the save.
+2. Choose **Resume deliveries** and confirm the Webhook is **Active**. Previous attempts remain in **Deliveries**.
+3. Choose **Send test delivery**. In the attempt that opens, confirm the new receiver accepted the signed `webhook.test` event.
+
+The test creates a new delivery. Use the [historical redelivery command](#delivery) to send an earlier event again.
 
 ## Rotate the signing secret
 
-Rotate a Webhook's secret without downtime — Checkfu signs deliveries with both the new and previous secrets for 24 hours after rotation:
+On the Webhook's **Signing secret** panel, choose **Rotate signing secret**, then **Rotate and reveal**. If the Dashboard cannot confirm the rotation, keep the form open and choose **Retry rotation** to recover the same receipt. If your session expires, use **Sign in (new tab)**, then return to the original tab and choose **Retry rotation** there.
+
+Choose **Copy signing secret** and store the new secret privately before choosing **Done**. Update the receiver before the displayed expiry of the previous secret. For 24 hours after rotation, Checkfu signs deliveries with both secrets so you can roll out the change. The expiry remains visible after you close the receipt.
+
+You can also rotate from the CLI.
 
 ```sh
 checkfu webhooks rotate-secret --webhook-id "$WEBHOOK_ID"
 ```
 
-Via HTTP, send `POST /v1/webhooks/{webhook_id}/rotate_secret` with an `Idempotency-Key`. Save the returned secret and deploy it to your receiver before the 24-hour overlap expires.
+To rotate through the HTTP API, send `POST /v1/webhooks/{webhook_id}/rotate_secret` with an idempotency key.

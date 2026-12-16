@@ -6,17 +6,22 @@ import { expect, it } from "vitest"
 
 const fixture = String.raw`import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { readdir, readFile, stat, writeFile } from "node:fs/promises"
+import { lstat, open, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { follow } from "./follow.mts"
 
 const first = "https://first.example.test"
 const second = "https://second.example.test"
 const session = "sess_same"
 const otherSession = "sess_other"
+const fs = { lstat, open, readFile, rename, rm }
 const calls = []
 const handled = []
-const originalLog = console.log
-console.log = (...args) => { handled.push(args.join(" ")) }
+const write = process.stdout.write
+process.stdout.write = (message, callback) => {
+	handled.push(String(message).trimEnd())
+	callback()
+	return true
+}
 const client = (baseUrl, events) => ({
 	baseURL: baseUrl,
 	sessions: { events: { stream: async (id, options) => {
@@ -46,7 +51,6 @@ try {
 	await follow(client(first, [1]), otherSession)
 	assert.deepEqual(calls.map(({ after }) => after), [undefined, 2, undefined, undefined])
 	assert.deepEqual(handled, ["event-1", "event-2", "event-1", "event-1"])
-	assert.equal((await readdir(".")).some((name) => name.endsWith(".tmp")), false)
 
 	const saved = await readFile(path, "utf8")
 	const before = calls.length
@@ -63,16 +67,36 @@ try {
 		await assert.rejects(follow(client(first, [3]), session), /Invalid Session stream checkpoint/)
 		assert.equal(await readFile(path, "utf8"), contents)
 	}
+	if (process.platform !== "win32") {
+		await rm(path)
+		await symlink(path + ".missing", path)
+		await assert.rejects(follow(client(first, [3]), session), /Invalid Session stream checkpoint/)
+		assert.equal((await lstat(path)).isSymbolicLink(), true)
+		await rm(path)
+	}
+	await writeFile(path, saved)
+	await assert.rejects(follow(client(first, [3]), session, {
+		...fs, readFile: async () => { throw Object.assign(new Error("fixture"), { code: "EACCES" }) },
+	}), /Could not read Session stream checkpoint/)
 	assert.equal(calls.length, before)
 
-	await writeFile(path, saved)
-	await follow(client(first, [1, 2, 3]), session)
-	assert.deepEqual(calls.at(-1)?.after, 2)
-	assert.deepEqual(handled.at(-1), "event-3")
-	assert.equal((await readCheckpoint()).seq, 3)
+	await assert.rejects(follow(client(first, [1, 2, 3]), session, {
+		...fs, rename: async (temporary, destination) => {
+			assert.equal(destination, path)
+			assert.equal(JSON.parse(await readFile(temporary, "utf8")).seq, 3)
+			assert.equal(await readFile(destination, "utf8"), saved)
+			throw new Error("interrupted replacement")
+		},
+	}), /interrupted replacement/)
+	assert.equal(await readFile(path, "utf8"), saved)
 	assert.equal((await readdir(".")).some((name) => name.endsWith(".tmp")), false)
+	await writeFile(path + ".abandoned.tmp", "")
+	await follow(client(first, [1, 2, 3]), session)
+	assert.deepEqual(calls.slice(-2).map(({ after }) => after), [2, 2])
+	assert.deepEqual(handled.slice(-2), ["event-3", "event-3"])
+	assert.equal((await readCheckpoint()).seq, 3)
 } finally {
-	console.log = originalLog
+	process.stdout.write = write
 }
 `
 
@@ -92,7 +116,7 @@ it("resumes the published example from completed checkpoints scoped to a deploym
 		)
 		writeFileSync(join(directory, "follow.mts"), source ?? "")
 		writeFileSync(join(directory, "fixture.mts"), fixture)
-		const result = spawnSync("bun", [join(directory, "fixture.mts")], {
+		const result = spawnSync("node", ["fixture.mts"], {
 			cwd: directory,
 			encoding: "utf8",
 			timeout: 10_000,

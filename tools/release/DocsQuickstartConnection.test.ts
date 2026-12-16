@@ -1,173 +1,86 @@
-import { execFile } from "node:child_process"
-import { once } from "node:events"
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
-import { createServer } from "node:http"
+import { spawnSync } from "node:child_process"
+import { randomUUID } from "node:crypto"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { promisify } from "node:util"
 import { expect, it } from "vitest"
 
-const runFile = promisify(execFile)
-
-it("runs the documented quickstart.mts example using CHECKFU_BASE_URL and CHECKFU_API_KEY", async () => {
+it("uses the selected deployment record and stops before constructing the SDK on invalid input", async () => {
 	const document = await readFile(
 		new URL("../../apps/docs/quickstart.mdx", import.meta.url),
 		"utf8",
 	)
-	const example = /^[ \t]*```ts quickstart\.mts\r?\n([\s\S]*?)\r?\n[ \t]*```/mu.exec(document)?.[1]
-	expect(example).toBeTypeOf("string")
-	const normalized = (example ?? "").replaceAll(/^ {4}/gmu, "")
-	expect(normalized).toContain("new Checkfu()")
-
-	const at = "2026-01-01T00:00:00.000Z"
-	const authHeaders: Array<string | undefined> = []
-	const server = createServer((req, res) => {
-		authHeaders.push(req.headers.authorization)
-		if (req.method === "POST" && req.url === "/v1/agents") {
-			res.writeHead(201, { "content-type": "application/json" }).end(
-				JSON.stringify({
-					id: "agent_qs",
-					type: "agent",
-					version: 1,
-					current_version_id: "agv_qs_1",
-					name: "Assistant",
-					harness: "pi",
-					model: { id: "anthropic/claude-sonnet-5-5" },
-					system: null,
-					description: null,
-					mcp_servers: [],
-					tools: [],
-					skills: [],
-					subagents: null,
-					metadata: {},
-					created_at: at,
-					updated_at: at,
-					archived_at: null,
-				}),
-			)
-			return
-		}
-		if (req.method === "POST" && req.url === "/v1/environments") {
-			res.writeHead(201, { "content-type": "application/json" }).end(
-				JSON.stringify({
-					id: "env_qs",
-					type: "environment",
-					version: 1,
-					name: "default",
-					description: null,
-					config: { type: "cloud", networking: { type: "unrestricted" } },
-					metadata: {},
-					created_at: at,
-					updated_at: at,
-					archived_at: null,
-				}),
-			)
-			return
-		}
-		if (req.method === "POST" && req.url === "/v1/sessions") {
-			res.writeHead(201, { "content-type": "application/json" }).end(
-				JSON.stringify({
-					id: "sess_qs",
-					type: "session",
-					status: "idle",
-					title: null,
-					turn: 0,
-					agent: { id: "agent_qs", version: 1 },
-					environment_id: "env_qs",
-					vault_ids: [],
-					resources: [],
-					mcp_server_credentials: [],
-					machine_credentials: [],
-					usage: { input_tokens: 0, output_tokens: 0 },
-					metadata: {},
-					created_at: at,
-					updated_at: at,
-					archived_at: null,
-				}),
-			)
-			return
-		}
-		if (req.method === "POST" && req.url === "/v1/sessions/sess_qs/events") {
-			res.writeHead(200, { "content-type": "application/json" }).end(
-				JSON.stringify({
-					data: [{ id: "evt_1", type: "user.message", turn: 1, queued: false }],
-				}),
-			)
-			return
-		}
-		if (req.method === "GET" && req.url === "/v1/sessions/sess_qs/events/stream") {
-			const msg = {
-				id: "evt_2",
-				seq: 2,
-				type: "agent.message",
-				created_at: at,
-				processed_at: at,
-				content: [{ type: "text", text: "All systems operational." }],
-			}
-			const idle = {
-				id: "evt_3",
-				seq: 3,
-				type: "session.status_idle",
-				created_at: at,
-				processed_at: at,
-				turn: 1,
-				stop_reason: { type: "end_turn" },
-				stop_details: null,
-				usage: { input_tokens: 10, output_tokens: 5 },
-			}
-			res.writeHead(200, { "content-type": "text/event-stream" })
-			res.end(
-				`id: 2\nevent: agent.message\ndata: ${JSON.stringify(msg)}\n\nid: 3\nevent: session.status_idle\ndata: ${JSON.stringify(idle)}\n\n`,
-			)
-			return
-		}
-		res.writeHead(404).end()
-	})
-
+	const example = /```ts quickstart\.m?ts\r?\n([\s\S]*?)\r?\n\s*```/u.exec(document)?.[1]
+	const setup = example?.slice(
+		example.indexOf("import { readFile }"),
+		example.indexOf("const client ="),
+	)
+	expect(setup).toContain("async function readConnection()")
 	const directory = await mkdtemp(join(tmpdir(), "checkfu-quickstart-"))
 	try {
-		server.listen(0, "127.0.0.1")
-		await once(server, "listening")
-		const address = server.address()
-		if (address === null || typeof address === "string") {
-			throw new Error("Expected loopback listener.")
-		}
-		await symlink(
-			join(import.meta.dirname, "node_modules"),
-			join(directory, "node_modules"),
-			"junction",
+		const selected = join(directory, "second deployment", "config.json")
+		const defaultRecord = join(directory, "default", "config.json")
+		await mkdir(join(directory, "second deployment"))
+		await mkdir(join(directory, "default"))
+		const primary = { url: "https://new-deployment.example.test", api_key: randomUUID() }
+		const old = { url: "https://old-deployment.example.test", api_key: randomUUID() }
+		const malformedKeyMarker = randomUUID()
+		await writeFile(selected, JSON.stringify(primary), { mode: 0o600 })
+		await writeFile(defaultRecord, JSON.stringify(old), { mode: 0o600 })
+		const script = join(directory, "check.mts")
+		await writeFile(
+			script,
+			`${setup ?? ""}\nconst result = await readConnection()\nprocess.stdout.write(JSON.stringify({ selected: result.baseURL === process.env.EXPECTED_URL && result.apiKey === process.env.EXPECTED_KEY }))\n`,
 		)
-		const script = join(directory, "quickstart.mts")
-		await writeFile(script, normalized)
-		const result = await runFile("bun", [script], {
-			cwd: directory,
-			encoding: "utf8",
-			timeout: 15_000,
-			env: {
-				PATH: process.env["PATH"],
-				CHECKFU_BASE_URL: `http://127.0.0.1:${address.port}`,
-				CHECKFU_API_KEY: "ck_quickstart_fixture",
-				CHECKFU_MODEL_ID: "anthropic/claude-sonnet-5-5",
-			},
-		})
-		expect(result.stdout.trim()).toBe("All systems operational.")
-		expect(authHeaders.every((h) => h === "Bearer ck_quickstart_fixture")).toBe(true)
-
-		await expect(
-			runFile("bun", [script], {
+		const run = (record: string, expected = primary) => {
+			const result = spawnSync("bun", [script], {
 				cwd: directory,
 				encoding: "utf8",
-				timeout: 10_000,
+				timeout: 5000,
 				env: {
 					PATH: process.env["PATH"],
-					CHECKFU_BASE_URL: `http://127.0.0.1:${address.port}`,
-					CHECKFU_MODEL_ID: "anthropic/claude-sonnet-5-5",
+					CHECKFU_CONNECTION_FILE: record,
+					EXPECTED_URL: expected.url,
+					EXPECTED_KEY: expected.api_key,
+					CHECKFU_BASE_URL: old.url,
+					CHECKFU_API_KEY: old.api_key,
 				},
-			}),
-		).rejects.toMatchObject({ stderr: expect.stringContaining("CHECKFU_API_KEY") })
+			})
+			expect(
+				[primary.api_key, old.api_key, malformedKeyMarker].every(
+					(key) => !`${result.stdout}${result.stderr}`.includes(key),
+				),
+			).toBe(true)
+			return result
+		}
+		for (const result of [run(selected), run(defaultRecord, old)]) {
+			expect(result.status).toBe(0)
+			expect(result.stdout).toBe('{"selected":true}')
+		}
+		const invalid = join(directory, "invalid.json")
+		for (const contents of [
+			"{",
+			JSON.stringify({ url: primary.url }),
+			JSON.stringify({ ...primary, api_key: "   " }),
+			JSON.stringify({ ...primary, api_key: `${malformedKeyMarker}\r\ninjected` }),
+			JSON.stringify({ ...primary, api_key: `${malformedKeyMarker}\n` }),
+			JSON.stringify({ ...primary, api_key: `${malformedKeyMarker}é` }),
+			JSON.stringify({ ...primary, url: "file:///local" }),
+			JSON.stringify({ ...primary, url: "https://fixture.example.test/?token=unexpected" }),
+			JSON.stringify({ ...primary, url: "https://fixture.example.test/#unexpected" }),
+			JSON.stringify({ api_key: primary.api_key }),
+		]) {
+			await writeFile(invalid, contents, { mode: 0o600 })
+			const result = run(invalid)
+			expect(result.status).toBe(1)
+			expect(result.stdout).toBe("")
+			expect(result.stderr).toContain("config.json path printed by checkfu deploy")
+		}
+		const missing = run(join(directory, "missing.json"))
+		expect(missing.status).toBe(1)
+		expect(missing.stdout).toBe("")
+		expect(missing.stderr).toContain("config.json path printed by checkfu deploy")
 	} finally {
-		server.closeAllConnections()
-		server.close()
 		await rm(directory, { recursive: true, force: true })
 	}
-}, 30_000)
+}, 45_000)

@@ -1,9 +1,9 @@
 ---
 title: "Environments"
-description: "Configure the Linux sandbox, installed packages, browser access, and network egress rules for Sessions."
+description: "Set the network rules and packages for the on-demand Linux machine where Sessions run."
 ---
 
-An Environment configures where Sessions execute: network egress rules, preinstalled packages, machine size, optional browser access, and whether sandboxes run on Cloudflare (`cloud`) or your own Docker host (`self_hosted`). Many Sessions can share one Environment.
+An Environment controls the network rules and container setup for the Sessions that use it: which hosts their Linux machine can reach, which packages are preinstalled, and which MCP servers their agent can call. Many Sessions can share one Environment.
 
 <CodeGroup>
 
@@ -32,97 +32,83 @@ checkfu environments create --name default
 
 </CodeGroup>
 
-Omitting `config` or passing `{ type: "cloud" }` defaults to `unrestricted` networking. `config.type` is fixed at creation; see [Cloud vs. self-hosted](#cloud-vs-self-hosted).
+On create, omitting `config` or passing `config: { type: "cloud" }` selects the unrestricted networking default. On update, omitting `networking` keeps the current policy. Responses always include the effective networking policy.
 
-```mermaid
-flowchart LR
-  Turn["PiSession turn"] --> FileTools["read / write / edit / grep"]
-  Turn --> Shell["bash / git / setup"]
-  FileTools --> WS["SessionWorkspace DO\n(no container boot)"]
-  Shell --> Box["On-demand Linux sandbox\n(cloud or self_hosted)"]
-  Box --> Egress["Egress policy\n(unrestricted or limited)"]
-  WS --> Repo["RepoLineageDO -> R2"]
-  Box --> Repo
-```
+`type` is fixed when the environment is created. `cloud` runs each Session's machine on Checkfu; `self_hosted` runs it on a Docker runner you operate. See [Self-hosted environments](#self-hosted-environments).
 
 ## Networking
 
-- **`unrestricted`** (default): The sandbox can reach any public host over HTTP or HTTPS.
-- **`limited`**: Blocks every host except `allowed_hosts`, common package registries when `allow_package_managers` is `true`, and MCP servers when `allow_mcp_servers` is `true` (otherwise only MCP servers whose host appears in `allowed_hosts`).
+`unrestricted` lets the machine reach any public host. `limited` allows only `allowed_hosts`, plus common package registries when `allow_package_managers` is `true`, and every MCP server when `allow_mcp_servers` is `true` (otherwise only MCP servers whose host is in `allowed_hosts`). See [Create an environment](/api-reference/environments/create-an-environment) for the full host-matching rules and registry list.
 
-Blocked requests fail inside the sandbox with `403` naming the rejected host. Include `github.com` under `limited` networking when mounting GitHub repositories. Only HTTP and HTTPS leave the sandbox, so clone repositories over `https`. See [Create an environment](/api-reference/environments/create-an-environment) for host-matching rules and the registry list.
+A blocked request fails with `403` inside the machine, and the error names the blocked host. Mounted GitHub repositories clone from `github.com`, so include `github.com` under `limited` networking.
 
-## Execution and persistence
+## The Linux machine
 
-File tools (`read`, `write`, `edit`, `ls`, `find`, `grep`) run directly in the `SessionWorkspace` Durable Object without booting a container. The Linux sandbox boots on the first `bash` call or GitHub repo mount, then sleeps automatically after `idle_timeout_seconds`.
+Each Session gets its own on-demand Linux container built from Checkfu's lightweight sandbox image. Simple file operations (`read`, `write`, `edit`, `ls`, `find`, `grep`) run directly inside the `SessionWorkspace` Durable Object without even booting a container. The Linux container boots on the first `bash` call or during first-turn preparation when mounting a GitHub repository, and sleeps automatically when idle. Across sleeps, Checkfu preserves `/workspace` and `/mnt/session/outputs` via content-addressed commits in `RepoLineageDO` and R2.
 
-| Path or artifact                                                            | Persisted across sleeps?              | Notes                                                                                                                         |
-| :-------------------------------------------------------------------------- | :------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------- |
-| `/workspace` & `/mnt/session/outputs`                                       | Yes (content-addressed commits in R2) | Preserves files, permissions, symlinks, empty dirs, and `.git`. Single files over 512 MiB fall back to archive save on sleep. |
-| Dependency dirs (`node_modules`, `.venv`, `target`, `.next`, `__pycache__`) | Yes (separate per-Session archive)    | Saved up to 2 GiB per Session; larger caches are skipped.                                                                     |
-| `/mnt/memory/<store>`                                                       | Synced to Memory Store                | Read-write stores sync back via SHA-256 compare-and-swap on command exit and sleep.                                           |
-| `/mnt/skills`, `/mnt/artifacts`, `/mnt/session/uploads`                     | Read-only mounts                      | Materialized as read-only files (`0555`/`0444`).                                                                              |
-| `/tmp`, running processes, named pipes, sockets                             | No                                    | Cleared when the container sleeps.                                                                                            |
+After each command, the machine commits both directories: file contents and permissions, symbolic links (as their targets), empty directories, and `.git` directories. Dependency directories (`node_modules`, `.venv`, `target`, `.next`, `__pycache__`) in `/workspace` are saved to a separate archive of up to 2 GiB for each Session and restored with it; a larger archive is not saved. Named pipes and sockets are not saved. A new machine starts from the last commit, and a forked Session from the commit recorded by the end of the turn it forks at. When a command's changes cannot be committed, such as a file over 512 MiB or a file the machine's `workspace-agent` user cannot read, its result says so (once while the same failure repeats), and the workspace is saved as an archive when the machine sleeps; `self_hosted` machines always save archives.
 
-Preinstalled binaries: `git`, `gh`, `node`, `npm`, `python3`, `uv`, `ripgrep`, `jq`, `curl`, `unzip`, and `zstd`. For container UID isolation and the egress storage proxy, see [Architecture](/self-hosting/architecture).
+Inside the sandbox container, agent shell commands run as an unprivileged `agent` user (UID 1001), while the workspace sync daemon runs under its own separate `workspace-agent` user (UID 1002) with a `0700` control directory, so shell commands cannot reach its control socket. The machine holds no storage credentials or signed URLs: the workspace sync daemon reaches stored files and dependency archives only through Checkfu's storage proxy, which limits every request to its own Session. Mounted skills, uploads, artifacts, and read-only memory stores are materialized as real read-only files owned by `root:root` (`0555`/`0444`) under `/mnt/skills`, `/mnt/session/uploads`, `/mnt/artifacts`, and `/mnt/memory`, and read-write memory stores are writable by `agent` with SHA-256 compare-and-swap sync writing changes back to Checkfu on command exit, checkpoint, and idle sleep.
 
-### Packages and setup script
+Preinstalled tools include `git`, `gh`, `node`, `npm`, `python3`, `uv`, `ripgrep`, `jq`, `curl`, `unzip`, and `zstd`. Only HTTP and HTTPS leave the container, so clone repositories over `https`.
 
-Install extra packages on container start with `config.packages` (`apt`, `npm`, `pip`) and run a shell setup hook with `config.setup.script` (up to 64 packages, 16,384-character script, 5-minute timeout). Setup runs after repository mounts are ready and obeys the Environment's networking policy.
+Set `config.packages.apt`, `config.packages.npm`, or `config.packages.pip` to install packages whenever a machine starts. Set `config.setup.script` to run Bash after the packages install. Setup runs after repository mounts are ready, uses the same networking rules as the turn, and has a five-minute limit. With `limited` networking, enable `allow_package_managers` or include the package registries you use in `allowed_hosts`.
 
-## Machine size and idle timeout
+## Machine size
 
-On `cloud` environments, pick container resources with `config.machine.instance_type`:
+Set `config.machine.instance_type` to choose the size of each Session's machine on a `cloud` environment:
 
 | `instance_type`        | vCPU | Memory | Disk  |
-| :--------------------- | :--- | :----- | :---- |
+| ---------------------- | ---- | ------ | ----- |
 | `standard-1` (default) | 1/2  | 4 GiB  | 8 GB  |
 | `standard-2`           | 1    | 6 GiB  | 12 GB |
 | `standard-3`           | 2    | 8 GiB  | 16 GB |
 | `standard-4`           | 4    | 12 GiB | 20 GB |
 
-`config.machine.idle_timeout_seconds` (`60` to `3600`) sets how long a container stays warm after its last command (default `CHECKFU_MACHINE_IDLE`, 10 minutes). A new `instance_type` applies the next time a container starts; a new idle timeout applies on the next turn.
+`config.machine.idle_timeout_seconds`, from 60 to 3600, sets how long a machine stays up after its last command before Checkfu saves its workspace and it sleeps. Without it, the deployment's `CHECKFU_MACHINE_IDLE` applies (10 minutes unless the deployment changes it). A longer idle time keeps running processes and `/tmp` through a slow turn, and the machine runs the whole time it waits.
+
+A new size applies when a Session's machine next starts: a running machine keeps its size until it sleeps. A new idle time applies from the Session's next turn. A `self_hosted` environment refuses `machine`, because its runner chooses its machines.
 
 ## Browser
 
-Set `config.browser` to `{ "type": "cloud" }` to attach Cloudflare Browser Run for the [`browser_toolset`](/concepts/tools#browser-tools). Sessions whose Agent enables browser tools require an Environment with `config.browser` enabled. The cloud browser runs outside the sandbox and can currently reach any public site regardless of `networking`.
+Set `config.browser` to `{ "type": "cloud" }` to give the environment's Sessions a Cloudflare Browser Run browser. An Agent uses it through the [`browser_toolset`](/concepts/tools#browser-tools), and a Session whose Agent has one is refused on an environment without a browser.
 
-## Cloud vs. self-hosted
+The browser is separate from the Linux machine and does not follow the environment's networking rules yet: it can reach any public site.
 
-| Capability                                | `cloud`                          | `self_hosted`                                  |
-| :---------------------------------------- | :------------------------------- | :--------------------------------------------- |
-| Container host                            | Cloudflare Containers            | Your Docker host (outbound HTTPS only)         |
-| Workspace & mounts                        | Commit-backed + dependency cache | Archive-backed + identical mounts              |
-| `limited` networking                      | Enforced by Checkfu egress proxy | Not supported (`400`); use host firewall       |
-| `machine` sizing                          | `standard-1` .. `standard-4`     | Controlled by runner host (`400` if set)       |
-| Machine credentials & private repo tokens | Injected by egress proxy         | Not supported (`400`); secrets stay in Checkfu |
+## Self-hosted environments
 
-### Run a self-hosted runner
+A `self_hosted` environment runs its Sessions' machines in Docker on a host you operate. The host needs Docker and outbound HTTPS to your deployment; Checkfu never connects to it.
 
-1. Create the environment (must use `unrestricted` networking):
+1. Create the environment. It must use `unrestricted` networking.
 
    ```sh
-   ENVIRONMENT_ID=$(checkfu environments create --name on-prem --config '{"type":"self_hosted"}' --transform id -r)
+   checkfu environments create --name on-prem --config '{"type":"self_hosted"}'
    ```
 
-2. Mint its runner key (shown once; re-creating rotates it, `delete-runner-key` revokes it):
+2. Create its runner key. The key is shown once and authenticates only this environment's runner. Creating a key again replaces the old one at once; `checkfu environments delete-runner-key` revokes it. The environment shows only `runner_key.created_at`.
 
    ```sh
    checkfu environments create-runner-key --environment-id "$ENVIRONMENT_ID"
    ```
 
-3. Start the runner on your Docker host with `CHECKFU_RUNNER_KEY` exported:
+3. Run the runner on the host, with the key in `CHECKFU_RUNNER_KEY`. It never accepts the key as a flag and never prints it.
 
    ```sh
    export CHECKFU_RUNNER_KEY=ckr_...
    checkfu --base-url https://checkfu.example.workers.dev runner --environment "$ENVIRONMENT_ID"
    ```
 
-The runner long-polls for work, launches one container per Session from Checkfu's sandbox image (`--image` selects another image with `bash`, GNU coreutils/findutils, `tar`, `zstd`, `python3`, `node`, and `timeout`), and caps concurrent commands with `--capacity` (default `16`). If no runner polls, commands time out after 30 seconds and container starts after 60 seconds.
+The runner long-polls for work, starts one container per Session from the Checkfu sandbox image (`--image` picks another; it needs `bash`, GNU coreutils and findutils, `tar`, `zstd`, `python3`, `node` and `timeout`), and runs every command, file tool and workspace save in it. `--capacity` caps how many commands run at once (default 16). A Session's work stays with the runner that started its machine. Ctrl-C stops leasing, fails work still running, and removes the runner's containers; the next command then starts a fresh machine restored from the last save, as when a cloud machine is replaced. If no runner is polling, a command fails after 30 seconds and a machine start after 60.
+
+`/workspace` and `/mnt/session/outputs` are saved to Checkfu as on `cloud`, and memory stores, skills, artifacts, and files mount the same way. These are not available on a `self_hosted` environment yet, and creating a Session that uses them returns `400`:
+
+- Machine credentials, including those a vault adds to the machine. Their secret values stay inside Checkfu.
+- GitHub repository resources with an `authorization_token`. Public repositories clone from the runner's network.
+- `limited` networking. The host's own network policy applies.
 
 ## Updates
 
-Updates apply to the latest version and propagate to existing Sessions on their next turn. Pass `version` for optimistic locking (`409` on conflict). Omitted fields inside `config` keep their saved values.
+An update applies to the latest version. To guard against concurrent edits, pass the `version` you last read; the update then fails with `409` if someone changed the Environment in the meantime. A `config` without `networking` keeps the saved networking, and keeps `packages`, `setup`, `browser` or `machine` when you leave them out. Environments are not pinned to a Session, so running Sessions pick up updated rules on their next turn.
 
 ```ts
 await client.environments.update(environment.id, {

@@ -1,25 +1,13 @@
 ---
 title: "Workspaces"
-description: "Isolate teams or customers inside one deployment with per-workspace resources, limits, pausing, erasure, and audit logs."
+description: "Keep each team's or customer's Agents, Sessions and spend apart in one deployment."
 ---
 
-A Workspace isolates Agents, Environments, Sessions, Vaults, Memory Stores, Files, Artifacts, Automations, Channels, Webhooks, Budgets, usage, and audit logs inside one deployment. Resources in one Workspace cannot see or reference another's. Every deployment starts with `ws_default`, which cannot be archived or deleted.
+A workspace holds its own Agents, Environments, Sessions, Vaults, Memory Stores, Files, Artifacts, Automations, Webhooks, budgets, usage and audit log. Resources in one workspace cannot see or use another's. Every deployment has a default workspace, `ws_default`, which cannot be archived or deleted.
 
-```mermaid
-stateDiagram-v2
-  [*] --> active
-  active --> paused: admission.new_work = paused\n(+ optional stop_running_work)
-  paused --> active: admission.new_work = allowed
-  active --> archived: POST /archive (read-only)
-  archived --> active: POST /restore
-  active --> erasing: DELETE /v1/workspaces/{id}
-  archived --> erasing: DELETE /v1/workspaces/{id}
-  erasing --> [*]: purge completes (404)
-```
+## Choose the workspace of a request
 
-## Target a Workspace
-
-Pass the Workspace ID in `X-Checkfu-Workspace` (omitting it targets `ws_default`). In the SDK, set `workspace` or `CHECKFU_WORKSPACE`; in the CLI, set `CHECKFU_WORKSPACE`; in the Dashboard, use the **Workspace switcher**.
+Send the workspace ID in the `X-Checkfu-Workspace` header. Without it, a request runs in `ws_default`. The SDK sends `workspace` from its options, or `CHECKFU_WORKSPACE`.
 
 <CodeGroup>
 
@@ -30,10 +18,6 @@ const client = new Checkfu({ workspace: "ws_123" })
 const agents = await client.agents.list()
 ```
 
-```sh CLI
-CHECKFU_WORKSPACE=ws_123 checkfu agents list
-```
-
 ```sh curl
 curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/agents" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
@@ -42,32 +26,26 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/agents" \
 
 </CodeGroup>
 
-To restrict a service to one Workspace, issue an [API key pinned to that Workspace](/concepts/api-keys#pin-a-key-to-a-workspace).
+To keep a caller inside one workspace, give it an [API key pinned to that workspace](/concepts/api-keys#pin-a-key-to-a-workspace).
 
-## Create and update
+## Create and list workspaces
 
-<CodeGroup>
+`POST /v1/workspaces` takes a `name`, an optional `description` and `metadata`. `GET /v1/workspaces` lists them newest first and filters by `name`, a case-insensitive substring. Archived workspaces are left out unless you pass `include_archived=true`.
 
-```ts TypeScript
-const workspace = await client.workspaces.create(
-	{ name: "Acme", metadata: { customer_id: "cus_42" } },
-	{ idempotencyKey: "workspace-acme" },
-)
+```sh
+curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/workspaces" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: create-acme-workspace" \
+  -d '{"name": "Acme", "metadata": {"customer_id": "cus_42"}}'
 ```
 
-```sh CLI
-checkfu workspaces create --name Acme --metadata '{"customer_id":"cus_42"}'
-```
+`POST /v1/workspaces/{workspace_id}` updates `name`, `description` and `metadata`. `metadata` is a patch: a key set to `null` is removed.
 
-</CodeGroup>
+## Archive, restore and delete
 
-List with `GET /v1/workspaces` (filter by case-insensitive `name`, pass `include_archived=true` for archived ones). Update `name`, `description`, or `metadata` (patch semantics: `null` deletes a key) with `POST /v1/workspaces/{workspace_id}`.
+`POST /v1/workspaces/{workspace_id}/archive` makes a workspace read-only: writes in it return `409` until `POST /v1/workspaces/{workspace_id}/restore`. `DELETE /v1/workspaces/{workspace_id}` removes a workspace and everything in it for good; see [Delete a workspace](/self-hosting/configuration#delete-a-workspace).
 
-## Pause, stop running work, archive, and delete
+## Limits and pausing
 
-- **Limits & pausing** (root key only): Adjust `limits.requests_per_minute` (`3,000`, `15,000`, or `60,000`; fixed on `ws_default`) and `limits.max_running_sessions` (`1`–`10,000`, default `100`), or pause new work with `admission: { new_work: "paused", reason }`. Add `"stop_running_work": true` alongside pausing to immediately interrupt running turns and cancel unsettled Automation runs (`admission.stop` reports `"in_progress"` then `"completed"`). See [Configuration](/self-hosting/configuration#workspace-limits).
-- **Archive & restore**: `POST /v1/workspaces/{workspace_id}/archive` makes the Workspace read-only (`409` on writes) until `POST /v1/workspaces/{workspace_id}/restore`.
-- **Delete**: `DELETE /v1/workspaces/{workspace_id}` transitions the Workspace to `status: "erasing"` and purges all Sessions, workspace files, Vaults/secrets, Automation runs, usage, and audit logs in the background. Once erasure finishes, reads return `404`.
-- **Audit log**: Inspect workspace mutations via `GET /v1/audit`, verify chain integrity with `GET /v1/audit/verify`, and export with `GET /v1/audit/export` (retained 30 days).
-
-To cap model spend across a Workspace, Agent, or Session, add a [Budget](/concepts/budgets).
+Each workspace has a request rate and a cap on Sessions running a turn at once, and can be paused so it starts no new work. Only the root key can change them. See [Workspace limits](/self-hosting/configuration#workspace-limits) and [Pause a workspace](/self-hosting/configuration#pause-a-workspace). To cap model spend in a workspace, add a [budget](/concepts/budgets).

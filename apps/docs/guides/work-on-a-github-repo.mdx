@@ -1,11 +1,11 @@
 ---
 title: "Work on a GitHub repository"
-description: "Mount a GitHub repository in a Session so the agent can fetch, commit, and push while the token stays outside the container."
+description: "Mount a GitHub repository in a Session so the agent can fetch and push with a scoped token."
 ---
 
-Mount a repository when creating a Session. Checkfu shallow-clones it (`--depth 1`) into `/workspace/<repo>` so `git` and `gh` work normally, while keeping your token outside the Linux container and injecting it only on outbound HTTPS requests to that repository.
+Mount a repository when you create a Session. Checkfu clones it into `/workspace` so the agent can use `git` normally, while keeping your token out of the agent's container and attaching it only on outbound traffic to that repository.
 
-## Mount a repository
+## Mount the repository
 
 ```ts
 import Checkfu from "@checkfu/sdk"
@@ -43,22 +43,19 @@ for await (const event of await client.sessions.events.stream(session.id)) {
 }
 ```
 
-- Pass `access: "read_only"` on the resource to allow `git fetch` and read-only API/GraphQL calls while blocking pushes and mutations.
-- The Environment must permit `github.com` (default `unrestricted` networking allows it; under `limited` networking, add `github.com` to `allowed_hosts`). See [Environments](/concepts/environments).
+The token needs read access to the repository, plus write access if you want the agent to push. Set `access: "read_only"` on the resource to block pushes (see [Create a session](/api-reference/sessions/create-a-session)).
 
-## What the agent can access
+The Session's Environment must allow `github.com`. The default `unrestricted` networking does; under `limited` networking, add `github.com` to `allowed_hosts`. See [Environments](/concepts/environments).
 
-Checkfu injects the token at the egress proxy for:
+## What the agent can do
 
-- Git HTTPS traffic to `github.com/<owner>/<repo>`
-- REST calls under `api.github.com/repos/<owner>/<repo>`
-- `api.github.com/graphql` and `api.github.com/user` (when exactly one mounted repository carries a token)
+`origin` points to the `https://github.com/...` URL, so `git fetch`, `pull`, and `push` work normally through `bash`. The initial clone is shallow (`--depth 1`).
 
-Inside the container, `GH_TOKEN` is set to a random per-start placeholder so the `gh` CLI works seamlessly (for example, `gh pr create`), while requests to other repositories never receive the real token.
+Checkfu adds the token outside the machine to HTTPS requests for the mounted repository: git requests to `github.com/<owner>/<repo>` and API requests under `api.github.com/repos/<owner>/<repo>`. When only one mounted repository has a token, it is also added to `api.github.com/graphql` and `api.github.com/user`. `GH_TOKEN` in the machine holds a placeholder, so the `gh` CLI works, and the agent can open a pull request with `gh pr create`. Other repositories do not receive the token. With `access: "read_only"`, git requests can only fetch, API requests can only read, and GraphQL requests can only run queries.
 
-## Automations and Vault credentials
+## Automations and vault credentials
 
-[Automations](/concepts/automations) store no raw secrets, so their repository resources omit `authorization_token`. Store the token in a [Vault](/concepts/vaults) as a prefix-scoped HTTP Basic credential with username `x-access-token`:
+An [Automation](/concepts/automations) stores no secrets, so its repository resources have no `authorization_token`. To mount a private repository there, keep the token in a Vault instead. Create a prefix-scoped Credential for the repository's URL that sends it as HTTP Basic authentication with the username `x-access-token`:
 
 ```ts
 import Checkfu, { secret } from "@checkfu/sdk"
@@ -74,7 +71,11 @@ const credential = await client.vaults.credentials.create(vault.id, {
 		token: secret(process.env.GITHUB_TOKEN!),
 	},
 })
+```
 
+Then list the Vault in the Automation's `vault_ids`, bind the Credential in `machine_credentials`, and mount the repository without a token:
+
+```ts
 await client.automations.update(process.env.AUTOMATION_ID!, {
 	vault_ids: [vault.id],
 	machine_credentials: [{ credential_id: credential.id }],
@@ -82,11 +83,11 @@ await client.automations.update(process.env.AUTOMATION_ID!, {
 })
 ```
 
-Scope matching is case-sensitive—match the resource's exact `url`. An inline `authorization_token` on a Session resource always takes precedence over a machine Credential, and only one machine Credential may cover a given host (avoid pairing this with an `environment_variable` Credential whose `allowed_hosts` includes `github.com`).
+Each run clones, fetches, and pushes through the Credential, and the token never enters the machine. Write the target exactly as the resource's `url`: scope matching is case-sensitive. `access: "read_only"` still refuses pushes. A repository mounted with its own `authorization_token` always uses that token, even when a machine Credential covers its URL. Only one machine Credential may cover an address, so an `environment_variable` Credential whose `allowed_hosts` include `github.com` conflicts with this one.
 
 ## Rotate the token
 
-GitHub App installation tokens expire quickly. Look up the mounted resource on the live Session and update its token in place:
+GitHub App installation tokens expire quickly. To replace a token, set `SESSION_ID` to the live Session and `NEW_GITHUB_TOKEN` to the replacement token. Use the same SDK client and set `repositoryUrl` to the full URL of the mounted repository.
 
 ```ts
 const sessionId = process.env.SESSION_ID
@@ -116,4 +117,4 @@ await client.sessions.resources.update(repository.id, {
 })
 ```
 
-The next `git` or `gh` request uses the new token immediately. Archiving the Session discards both the clone and its token—push any work before archiving.
+The next git request uses the new token. Archiving the Session discards both the clone and the token, so make sure the agent pushes before you archive.

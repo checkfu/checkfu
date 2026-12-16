@@ -494,7 +494,7 @@ it("imports the Agent toolset shown in the Tools guide", async () => {
 	const source = guide.split("```json catalog-agent.json\n")[1]?.split("\n```")[0]
 	expect(source).toBeTypeOf("string")
 	const agent = Schema.decodeUnknownSync(CreateAgentBody)(JSON.parse(source ?? "null"))
-	expect(agent.harness ?? "pi").toBe("pi")
+	expect(agent.harness).toBe("pi")
 	expect(agent.mcp_servers ?? []).toEqual([])
 	const fetch = async () => {
 		throw new Error("The guide uses a self-contained OpenAPI document.")
