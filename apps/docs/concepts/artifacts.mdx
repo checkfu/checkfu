@@ -29,7 +29,7 @@ const updated = await client.artifacts.versions.create(artifact.id, {
 	],
 })
 
-console.log(updated.id, "v" + updated.version)
+console.log({ id: updated.artifact_id, version: updated.version })
 ```
 
 ```sh CLI
