@@ -27,3 +27,21 @@ export const targetsOf = (
 	namespace: Namespace,
 	objects: ReadonlyArray<{ readonly id: string }>,
 ): ReadonlyArray<RewindTarget> => objects.map(({ id }) => ({ class: namespace.class, id }))
+
+/** A session or run that is going: the window waits while any is. A run waiting on a person is not going, but is said. */
+export const GOING_RUN = ["queued", "running", "started"] as const
+
+export const busyOf = (
+	sessions: ReadonlyArray<{ readonly id: string; readonly status: string }>,
+	runs: ReadonlyArray<{ readonly id: string; readonly status: string }>,
+): { readonly going: ReadonlyArray<string>; readonly waiting: ReadonlyArray<string> } => ({
+	going: [
+		...sessions.filter((one) => one.status === "running").map((one) => `session ${one.id} running`),
+		...runs
+			.filter((one) => (GOING_RUN as ReadonlyArray<string>).includes(one.status))
+			.map((one) => `run ${one.id} ${one.status}`),
+	],
+	waiting: runs
+		.filter((one) => one.status === "waiting")
+		.map((one) => `run ${one.id} waiting on a person`),
+})
