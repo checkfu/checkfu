@@ -7,6 +7,7 @@
  *     bun apps/api/tools/rewind-deployment.ts <moment | check | back | forward> --stage <stage> [...]
  *
  *   moment                       prints the moment now, in ms, and writes nothing
+ *   quiet                        lists sessions and runs that are going (needs API_URL); exits 1 if any
  *   check --at <ms>              reads every object, writes nothing
  *   back --at <ms> --run <name>  sets every object back; the way back is written to the bucket first
  *   forward --run <name>         takes the objects of that run forward again
@@ -24,7 +25,7 @@ import { RewindRequest } from "../src/Recovery/RewindCall.ts"
 import type { RewindAnswer } from "../src/Recovery/RewindCall.ts"
 import { rewindBack, rewindCheck, rewindForward } from "../src/Recovery/RewindDeploy.ts"
 import type { RewindPorts, RewindTarget } from "../src/Recovery/RewindDeploy.ts"
-import { namespacesOf, targetsOf } from "../src/Recovery/RewindStage.ts"
+import { busyOf, namespacesOf, targetsOf } from "../src/Recovery/RewindStage.ts"
 
 const args = process.argv.slice(2)
 const command = args[0]
@@ -54,7 +55,46 @@ const json = (parts: ReadonlyArray<string>) => {
 	) as ReadonlyArray<Record<string, string>>
 }
 
+const everyPage = async (path: string, query: string) => {
+	const base = need("API_URL")
+	const all: Array<{ id: string; status: string }> = []
+	let page: string | null = null
+	do {
+		const got: Response = await fetch(
+			`${base}${path}?limit=100${query}${page === null ? "" : `&page=${page}`}`,
+			{
+				headers: {
+					authorization: `Bearer ${need("CHECKFU_API_KEY")}`,
+					"user-agent": "rewind-deployment/1",
+				},
+			},
+		)
+		if (!got.ok) throw new Error(`${path} answered ${got.status}.`)
+		const body = (await got.json()) as {
+			data: Array<{ id: string; status: string }>
+			next_page?: string | null
+		}
+		all.push(...body.data)
+		page = body.next_page ?? null
+	} while (page !== null)
+	return all
+}
+
 const stage = flag("stage")
+if (command === "quiet") {
+	const sessions = await everyPage("/v1/sessions", "")
+	const runs = (
+		await Promise.all(
+			["queued", "running", "started", "waiting"].map((status) =>
+				everyPage("/v1/automation_runs", `&status=${status}`),
+			),
+		)
+	).flat()
+	const busy = busyOf(sessions, runs)
+	for (const line of [...busy.going, ...busy.waiting]) console.log(line)
+	console.log(busy.going.length === 0 ? "quiet" : `not quiet: ${busy.going.length} going`)
+	process.exit(busy.going.length === 0 ? 0 : 1)
+}
 if (command === "moment") {
 	console.log(Date.now())
 	process.exit(0)
