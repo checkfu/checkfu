@@ -45,8 +45,8 @@ const text = (status: number, body: string) => HttpServerResponse.text(body, { s
  */
 export const rewindWorkerImplementation = Effect.gen(function* () {
 	const where = yield* placement
-	const apiWorker = (yield* Cloudflare.Worker.ref(ApiWorker)).workerName
-	const hostWorker = (yield* Cloudflare.Worker.ref(SessionHostWorker)).workerName
+	const apiWorker = Cloudflare.Worker.ref(ApiWorker)
+	const hostWorker = Cloudflare.Worker.ref(SessionHostWorker)
 	const objects = {
 		TenantDO: placedStubById(yield* TenantDO.from(Cloudflare.Worker.ref(TenantWorker)), where),
 		RepoLineageDO: placedStubById(

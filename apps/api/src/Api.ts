@@ -2,7 +2,12 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Struct from "effect/Struct"
 import type { ApiCalls, ArtifactVersionNotReady, CredentialAccess } from "./ApiCalls.ts"
+import type { ArtifactObjects } from "./Artifacts/ArtifactObjects.do.ts"
+import type { FileObjects } from "./Files/FileObjects.do.ts"
 import type { SessionDO } from "./Session/SessionDoDef.ts"
+import type { AutomationDO } from "./Workflow/Automation.do.ts"
+import type { AutomationRunDO } from "./Workflow/AutomationRun.do.ts"
+import type { WorkflowOutputObjects } from "./Workflow/WorkflowOutputObjects.do.ts"
 
 export type { ArtifactVersionNotReady, CredentialAccess }
 
@@ -19,7 +24,11 @@ export type ApiShape = {
 }
 
 /** The public API Worker; it also hosts each session's `SessionDO`, which harnesses call directly. */
-export class ApiWorker extends Cloudflare.Worker<ApiWorker, ApiShape, SessionDO>()("ApiWorker") {}
+export class ApiWorker extends Cloudflare.Worker<
+	ApiWorker,
+	ApiShape,
+	SessionDO | ArtifactObjects | FileObjects | WorkflowOutputObjects | AutomationDO | AutomationRunDO
+>()("ApiWorker") {}
 
 export type ApiCaller = "harness" | "app"
 

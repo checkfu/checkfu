@@ -5,6 +5,8 @@ import type { McpEventRpcRequest, McpEventRpcResult } from "../Connection/McpEve
 import type { FixedRequestHeaders } from "../Connection/FixedRequestHeaders.ts"
 import type * as Schema from "effect/Schema"
 import type { Connection } from "../Connection/Connection.do.ts"
+import type { PiSession } from "../Pi/PiSession.do.ts"
+import type { SessionWorkspace } from "../Workspace/SessionWorkspace.do.ts"
 import type {
 	ChannelImageDownload,
 	ChannelImageRequest,
@@ -88,5 +90,5 @@ export type SessionHostShape = {
 export class SessionHostWorker extends Cloudflare.Worker<
 	SessionHostWorker,
 	SessionHostShape,
-	Connection
+	Connection | PiSession | SessionWorkspace
 >()("PiHarnessWorker") {}
