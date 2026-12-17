@@ -10,7 +10,7 @@ import { TENANT_MIGRATIONS } from "../src/Tenant/TenantMigrations.ts"
 import { makeTestDoSql } from "./helpers/DoSqlite.ts"
 
 describe("SQLite DO Migrations and AlarmJobs multiplexer", () => {
-	it("applies append-only migrations monotonically, is idempotent, and refuses downgrades", () => {
+	it("applies append-only migrations monotonically, is idempotent, and opens newer data down to its compatibility floor", () => {
 		const { sql, close } = makeTestDoSql()
 		try {
 			const v1: ReadonlyArray<DoMigration> = [
@@ -46,8 +46,30 @@ describe("SQLite DO Migrations and AlarmJobs multiplexer", () => {
 			})
 			expect(currentSchemaVersion(sql)).toBe(2)
 
-			// Refuses downgrade to older code supporting only v1.
-			expect(() => applyMigrations(sql, v1, 4000)).toThrow(/Refusing to open Durable Object SQLite/)
+			// Older code opens newer data an add-only step wrote, and leaves the version where it is.
+			expect(applyMigrations(sql, v1, 4000)).toEqual({
+				previousVersion: 2,
+				currentVersion: 2,
+				applied: [],
+			})
+			expect(currentSchemaVersion(sql)).toBe(2)
+			sql.exec("INSERT INTO items (id, val) VALUES ('a', 'written by older code')")
+
+			// A step that raises the compatibility floor refuses older code, naming the floor.
+			const v3: ReadonlyArray<DoMigration> = [
+				...v2,
+				{
+					version: 3,
+					name: "rebuild_items_incompatibly",
+					statements: ["CREATE TABLE items_v3 (id TEXT PRIMARY KEY, body BLOB NOT NULL)"],
+					floor: 3,
+				},
+			]
+			expect(applyMigrations(sql, v3, 5000).applied).toEqual([3])
+			expect(() => applyMigrations(sql, v2, 6000)).toThrow(
+				/Refusing to open Durable Object SQLite schema v3.*needs code supporting v3 or newer/,
+			)
+			expect(applyMigrations(sql, v3, 7000).applied).toEqual([])
 
 			// Rejects non-monotonic migration numbers.
 			expect(() =>
