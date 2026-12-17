@@ -234,6 +234,15 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		description: "Git revision stamped on deploy and reported by ApiWorker health metadata.",
 	},
 	{
+		name: "CHECKFU_DEPLOY_ENV_FILE",
+		kind: "var",
+		required: false,
+		category: "deploy",
+		workers: ["ApiWorker"],
+		description:
+			"The stage env file a deploy was told to use; the plan reads provider keys from it alone, never from the deploying shell.",
+	},
+	{
 		name: "CHECKFU_PROVIDERS",
 		kind: "var",
 		required: false,
