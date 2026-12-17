@@ -12,7 +12,7 @@ import {
 // that going back (a rollback) finds its data. A step that drops, renames or retypes something is a
 // `contract` step, shipped at least one release after the code stopped reading what it removes.
 
-const LISTS: Record<string, ReadonlyArray<DoMigration>> = {
+const LISTS = {
 	REPO: REPO_MIGRATIONS,
 	SESSION: SESSION_MIGRATIONS,
 	TENANT: TENANT_MIGRATIONS,
