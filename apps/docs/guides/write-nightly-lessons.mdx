@@ -1,0 +1,13 @@
+---
+title: "Write nightly lessons from Sessions"
+description: "Read recent Sessions, review the curator's lessons, and update a Memory store."
+---
+
+Use the **Write nightly lessons** [recipe](/guides/automation-workflow-recipes) with a source Agent, a curator Agent, an Environment, and a Memory store in one workspace. Choose a curator Agent separate from the Agent whose Sessions you read. The schedule starts at 03:00 UTC.
+
+1. The **recent** step reads new idle Sessions for the source Agent. It takes `none` if no new Session matches.
+2. The curator reads the transcripts and the current `/lessons.md`. A judgment checks the reply before the graph reaches a write.
+3. The workflow creates the Memory entry if it is missing. An update uses the checksum from the read. A conflicting edit fails the run and leaves the Session cursor available for another attempt.
+4. Mount the Memory store on future Sessions for your source Agent. Read [how Memory stores are mounted](/concepts/memory-stores) to choose where the lessons appear.
+
+The first run can create `/lessons.md` from an empty Memory store. After testing it, check the run's judgment, Memory write, and result before relying on the daily schedule.
