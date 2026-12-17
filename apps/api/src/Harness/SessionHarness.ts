@@ -850,33 +850,40 @@ export const SessionHarnessLive = boundedHarness(
 			again: (route: TurnControlRoute) => Effect.Effect<RecoveredTurn, HarnessUnavailable>,
 		): Effect.Effect<HarnessReply, TurnOutcomeError | HarnessUnavailable | TurnPaused> =>
 			Effect.gen(function* () {
-				if (outcome.ok === true) {
+				// The workspace is saved at a turn's end, so its files are what Files, put-back and fork read.
+				// A turn that failed or stopped at its limit saves too: what its tools wrote would wait for
+				// the machine's sleep, and a session ending there would never show it.
+				const checkpointAtEnd = (ended: { readonly tool_events?: ReadonlyArray<unknown> }) => {
 					const skipCheckpoint =
 						(args.repliesOnly && args.repositoriesLength === 0) ||
 						(args.turn === 1 &&
 							args.segment === 1 &&
 							args.repositoriesLength === 0 &&
 							args.hadPause !== true &&
-							(outcome.tool_events?.length ?? 0) === 0)
-					if (!skipCheckpoint) {
-						yield* workspaces.checkpointWorkspace(args.session_id, { turn: args.turn }).pipe(
-							Effect.timeoutOption("6 seconds"),
-							Effect.tapError((error) =>
-								Effect.logWarning(
-									"Workspace checkpoint failed at end of turn",
-									args.session_id,
-									error.cause,
+							(ended.tool_events?.length ?? 0) === 0)
+					return skipCheckpoint
+						? Effect.void
+						: workspaces.checkpointWorkspace(args.session_id, { turn: args.turn }).pipe(
+								Effect.timeoutOption("6 seconds"),
+								Effect.tapError((error) =>
+									Effect.logWarning(
+										"Workspace checkpoint failed at end of turn",
+										args.session_id,
+										error.cause,
+									),
 								),
-							),
-							Effect.ignore,
-						)
-					}
+								Effect.ignore,
+							)
+				}
+				if (outcome.ok === true) {
+					yield* checkpointAtEnd(outcome)
 					yield* record(args, outcome)
 					return args.repliesOnly
 						? { ...outcome.reply, replies_only: true as const }
 						: outcome.reply
 				}
 				if (outcome.ok === false) {
+					yield* checkpointAtEnd(outcome)
 					yield* record(args, outcome)
 					return yield* Effect.fail(
 						yield* enrichMissingCredentialError(outcome.error, args.credentialContext),
