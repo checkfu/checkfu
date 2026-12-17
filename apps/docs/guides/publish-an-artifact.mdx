@@ -1,0 +1,60 @@
+---
+title: "Version an Artifact"
+description: "Create an Artifact, add a new version reusing unchanged files by hash, and read files back."
+---
+
+This script creates an [Artifact](/concepts/artifacts), adds a second version while carrying forward unchanged files by SHA-256, and reads a file back from version 2.
+
+## Install the SDK
+
+```sh
+npm install @checkfu/sdk
+```
+
+Export `CHECKFU_BASE_URL` and `CHECKFU_API_KEY`. Save the following as `publish.mts` and run `npx tsx publish.mts`.
+
+```ts publish.mts
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu()
+const page = (text: string) =>
+	`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><h1>Launch notes</h1><p>${text}</p>`
+
+// 1. Create the Artifact. This is version 1.
+const artifact = await client.artifacts.create(
+	{
+		name: "Launch notes",
+		files: [
+			{ path: "index.html", content: page("Uploads are faster.") },
+			{
+				path: "style.css",
+				content: "body { font-family: system-ui; max-width: 40rem; margin: 3rem auto }",
+			},
+		],
+	},
+	{ idempotencyKey: crypto.randomUUID() },
+)
+
+// 2. Add version 2. Keep style.css by its hash instead of sending it again.
+const style = artifact.files.find((file) => file.path === "style.css")!
+const v2 = await client.artifacts.versions.create(artifact.id, {
+	version: artifact.version,
+	files: [
+		{ path: "index.html", content: page("Uploads are faster, and versions are immutable.") },
+		{ path: "style.css", sha256: style.sha256 },
+	],
+})
+
+// 3. Read version 2 back.
+const downloaded = await client.artifacts.versions.bytes(artifact.id, v2.version, {
+	file: "index.html",
+})
+console.log("version:", v2.version, "bytes:", downloaded.byteLength)
+```
+
+Use the CLI to list versions or retrieve a specific version's files with `--at-version`.
+
+```sh
+checkfu artifacts:versions list --artifact-id "$ARTIFACT_ID"
+checkfu artifacts:versions retrieve --artifact-id "$ARTIFACT_ID" --at-version 2
+```
