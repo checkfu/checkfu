@@ -17,7 +17,11 @@ export interface WorkspaceRateLimiterService {
 	) => Effect.Effect<boolean>
 }
 
-/** The request-rate limiter for workspaces. Admits every request unless a Worker provides one. */
+/**
+ * The request-rate limiter for workspaces. A Worker that serves the API provides
+ * `WorkspaceRateLimiterLive`; one that builds the API without a limiter admits every request,
+ * and the host it serves owns the limits then.
+ */
 export const WorkspaceRateLimiter = Context.Reference<WorkspaceRateLimiterService>(
 	"@checkfu/api/WorkspaceRateLimiter",
 	{ defaultValue: () => ({ admit: () => Effect.succeed(true) }) },
