@@ -123,7 +123,9 @@ describe("the machine's agent directory", () => {
 			})
 			try {
 				for (let waited = 0; waited < 5000 && !existsSync(seen); waited += 50) {
-					await new Promise((done) => setTimeout(done, 50))
+					await new Promise<void>((done) => {
+						setTimeout(() => done(), 50)
+					})
 				}
 				expect(readFileSync(seen, "utf8").trim()).toBe("drwx------")
 			} finally {
