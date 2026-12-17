@@ -19,7 +19,9 @@ import * as Output from "alchemy/Output"
 import { CurrentRuntimeContext, packEnvValue } from "alchemy/RuntimeContext"
 import { Stage } from "alchemy/Stage"
 import * as Config from "effect/Config"
+import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
@@ -213,8 +215,25 @@ const providersWithCredentials = (customProviders: ReadonlyArray<ProviderSpec>, 
 		return deepSeek === null ? ids : [...new Set([...ids, "deepseek"])].sort()
 	})
 
+/**
+ * The stage env file a deploy was told to use (`--env-file`). Named, a deploy plans its providers
+ * from that file alone: keys in the deploying shell never add or remove one.
+ */
+export const DEPLOY_ENV_FILE = "CHECKFU_DEPLOY_ENV_FILE"
+
 /** Builds the `CHECKFU_CONFIGURED_PROVIDERS` env binding for `ApiWorker` during deploy. */
 export const apiWorkerConfiguredProvidersEnv = Effect.gen(function* () {
+	const named = yield* optionalRawConfigString(DEPLOY_ENV_FILE)
+	if (named === null) {
+		return yield* plannedProvidersEnv
+	}
+	const fileOnly = yield* ConfigProvider.fromDotEnv({ path: named })
+	return yield* plannedProvidersEnv.pipe(
+		Effect.provideService(ConfigProvider.ConfigProvider, fileOnly),
+	)
+}).pipe(Effect.orDie)
+
+const plannedProvidersEnv = Effect.gen(function* () {
 	const alchemyContext = yield* Effect.serviceOption(AlchemyContext)
 	if (Option.isNone(alchemyContext)) {
 		return {}

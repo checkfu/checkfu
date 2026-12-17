@@ -3,6 +3,7 @@ import { AlchemyContext } from "alchemy/AlchemyContext"
 import { Stage } from "alchemy/Stage"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { BUILTIN_PROVIDERS } from "@checkfu/pi/providers"
@@ -811,6 +812,7 @@ it.effect("plans the API Worker's provider list from the harness env without its
 		const env = yield* apiWorkerConfiguredProvidersEnv.pipe(
 			Effect.provideService(AlchemyContext, { dotAlchemy: ".alchemy", dev: false, adopt: false }),
 			Effect.provideService(Stage, "live"),
+			Effect.provide(FileSystem.layerNoop({})),
 			Effect.provide(
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({
