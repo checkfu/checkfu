@@ -212,7 +212,7 @@
     },
     "packages/sdk": {
       "name": "@checkfu/sdk",
-      "version": "0.0.7",
+      "version": "0.0.6",
       "dependencies": {
         "effect": "catalog:",
       },
