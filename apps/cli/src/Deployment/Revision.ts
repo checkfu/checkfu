@@ -99,8 +99,6 @@ const isLegacyRevisionContents = (contents: string): boolean => {
 
 export const DEPLOY_SOURCE_REVISION = "CHECKFU_DEPLOY_SOURCE_REVISION"
 export const DEPLOY_SANDBOX_IMAGE = "CHECKFU_SANDBOX_IMAGE"
-/** The stage env file a deploy reads provider keys from; apps/api/src/Pi/PiCatalog.ts reads the same name. */
-export const DEPLOY_ENV_FILE = "CHECKFU_DEPLOY_ENV_FILE"
 export const MANAGED_DEPLOYMENT = "CHECKFU_MANAGED_DEPLOYMENT"
 
 export const writeJson = async (file: string, value: unknown): Promise<void> => {

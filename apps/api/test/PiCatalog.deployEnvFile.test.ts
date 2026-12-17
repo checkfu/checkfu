@@ -4,7 +4,6 @@ import { Stage } from "alchemy/Stage"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
-import * as Layer from "effect/Layer"
 import { DEPLOY_ENV_FILE, apiWorkerConfiguredProvidersEnv } from "../src/Pi/PiCatalog.ts"
 
 // A deploy's provider list never depends on who ran it: with an env file named, only that file is read.
@@ -13,15 +12,13 @@ const planned = (shell: Record<string, string>, files: Record<string, string>) =
 	apiWorkerConfiguredProvidersEnv.pipe(
 		Effect.provideService(AlchemyContext, { dotAlchemy: ".alchemy", dev: false, adopt: false }),
 		Effect.provideService(Stage, "live"),
-		Effect.provide(
-			Layer.mergeAll(
-				ConfigProvider.layer(ConfigProvider.fromUnknown(shell)),
-				FileSystem.layerNoop({
-					readFileString: (path) =>
-						path in files ? Effect.succeed(files[path] ?? "") : Effect.die(`no file ${path}`),
-				}),
-			),
-		),
+		Effect.provide([
+			ConfigProvider.layer(ConfigProvider.fromUnknown(shell)),
+			FileSystem.layerNoop({
+				readFileString: (path) =>
+					path in files ? Effect.succeed(files[path] ?? "") : Effect.die(`no file ${path}`),
+			}),
+		]),
 	)
 
 it.effect("lists the providers the env file holds keys for, not the ones the shell adds", () =>
