@@ -1876,9 +1876,8 @@ export const makeSessionObjectController = (
 	}
 }
 
-const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelPricingSnapshot), {
-	onExcessProperty: "error",
-})
+// Fields it doesn't know are ignored: a newer release may have stored a snapshot with one more.
+const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelPricingSnapshot))
 
 /** Live `SessionDO` Durable Object implementation backed by SQLite, R2 spillover, in-DO runner, and tenant outbox delivery. */
 export const SessionDOLive = SessionDO.make(
