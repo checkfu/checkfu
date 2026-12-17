@@ -47,6 +47,7 @@ import {
 	verifyApiKey,
 } from "../Client.ts"
 import {
+	DEPLOY_ENV_FILE,
 	DEPLOY_SANDBOX_IMAGE,
 	DEPLOY_SOURCE_REVISION,
 	SandboxImage,
@@ -392,6 +393,11 @@ const inCheckout = (target: Target) => ({
 		...(target.revision === undefined ? {} : { [DEPLOY_SOURCE_REVISION]: target.revision }),
 		...target.checkout.runtimeEnv,
 		...(target.image === undefined ? {} : { [DEPLOY_SANDBOX_IMAGE]: target.image }),
+		// The plan reads provider keys from this file alone, never from the deploying shell.
+		...Option.match(target.envFile, {
+			onNone: () => ({}),
+			onSome: (envFile) => ({ [DEPLOY_ENV_FILE]: envFile }),
+		}),
 	},
 	extendEnv: target.checkout.environment === undefined,
 })
