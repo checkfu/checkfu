@@ -1,120 +1,15 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { DatabaseSync } from "node:sqlite"
-import type { SQLOutputValue } from "node:sqlite"
-import { types } from "node:util"
-import { deserialize } from "node:v8"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
+import { storedDatabases } from "./StoredDatabases.ts"
 import type { SessionEventItem } from "./WorkerdStack.ts"
 import { REPO_ROOT, stageAlchemyDirectory, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 // Set by tools/release/RecordStorage.ts: the fixture path this release's storage is written to.
 const output = process.env["CHECKFU_RECORD_STORAGE"]
-
-type Json =
-	| null
-	| string
-	| number
-	| boolean
-	| ReadonlyArray<Json>
-	| { readonly [key: string]: Json }
-
-interface StoredTable {
-	readonly sql: string
-	readonly rows: ReadonlyArray<{ readonly [column: string]: Json }>
-}
-
-// One Durable Object's database: the directory its class's files are in, the schema version its
-// migrations reached, and every table's statement and rows.
-interface StoredDatabase {
-	readonly directory: string
-	readonly schemaVersion: number | null
-	readonly tables: Readonly<Record<string, StoredTable>>
-}
-
-// A value as JSON holds it: bytes as base64 and integers beyond a double as text.
-const jsonValue = (value: unknown): Json => {
-	if (ArrayBuffer.isView(value)) {
-		return {
-			bytes_base64: Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString(
-				"base64",
-			),
-		}
-	}
-	if (typeof value === "bigint") {
-		return Number.isSafeInteger(Number(value)) ? Number(value) : value.toString()
-	}
-	if (types.isMap(value)) {
-		return { map: [...value].map(([key, item]) => [jsonValue(key), jsonValue(item)]) }
-	}
-	if (types.isDate(value)) {
-		return { date: value.toISOString() }
-	}
-	if (Array.isArray(value)) {
-		return value.map(jsonValue)
-	}
-	if (typeof value === "object" && value !== null) {
-		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, jsonValue(item)]))
-	}
-	return typeof value === "string" || typeof value === "number" || typeof value === "boolean"
-		? value
-		: null
-}
-
-const rowOf = (row: {
-	readonly [column: string]: SQLOutputValue
-}): { readonly [column: string]: Json } =>
-	Object.fromEntries(Object.entries(row).map(([column, value]) => [column, jsonValue(value)]))
-
-// Every Durable Object keeps its rows in one SQLite file. A table of its own holds each kind of
-// row, and `_cf_KV` holds the values written through the key-value API, serialized by workerd.
-// Read them as the release's code wrote them.
-const storedDatabases = (stage: string): ReadonlyArray<StoredDatabase> => {
-	const local = join(stageAlchemyDirectory(stage), "local")
-	return readdirSync(local, { withFileTypes: true })
-		.filter((entry) => entry.isDirectory())
-		.flatMap(({ name }) =>
-			readdirSync(join(local, name))
-				.filter((file) => /^[0-9a-f]{64}\.sqlite$/u.test(file))
-				.map((file) => ({ directory: name, path: join(local, name, file) })),
-		)
-		.map(({ directory, path }): StoredDatabase => {
-			using storage = new DatabaseSync(path, { readOnly: true })
-			const tables = storage
-				.prepare(
-					"SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-				)
-				.all()
-				.map(({ name, sql }) => ({ name: String(name), sql: String(sql) }))
-			const stored = Object.fromEntries(
-				tables.map(({ name, sql }): [string, StoredTable] => {
-					const rows =
-						name === "_cf_KV"
-							? storage
-									.prepare("SELECT CAST(key AS TEXT) AS key, value FROM _cf_KV ORDER BY key")
-									.all()
-									.map(({ key, value }) => ({
-										key: String(key),
-										value: jsonValue(deserialize(value as Uint8Array)),
-									}))
-							: storage
-									.prepare(`SELECT * FROM "${name.replaceAll('"', '""')}"`)
-									.all()
-									.map(rowOf)
-					return [name, { sql, rows }]
-				}),
-			)
-			const version = stored["schema_meta"]?.rows[0]?.["schema_version"]
-			return {
-				directory,
-				schemaVersion: typeof version === "number" ? version : null,
-				tables: stored,
-			}
-		})
-}
 
 const catalogCall = {
 	id: "catalog-request",
@@ -276,7 +171,7 @@ it.runIf(output !== undefined)(
 
 			// Read the files only after workerd, their only writer, has stopped.
 			await worker.halt()
-			const databases = storedDatabases(stage)
+			const databases = storedDatabases(join(stageAlchemyDirectory(stage), "local"))
 			// Every Durable Object that holds the resources this run made is recorded with them: a
 			// resource that left no row in any database is a recording that would replay nothing.
 			const everything = JSON.stringify(databases)
