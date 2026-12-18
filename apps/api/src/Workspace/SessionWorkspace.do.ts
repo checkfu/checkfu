@@ -274,6 +274,25 @@ export const bindWorkspaceStorage = async (input: {
 	return true
 }
 
+/**
+ * A session's first turn starts from the repositories its machine cloned. Saving that state and
+ * recording it as the commit before turn 1 keeps the clone out of run 1's diff, which then holds
+ * only what the agent changed. Later turns have the saves of the turns before them.
+ */
+export const saveCloneBaseline = async (input: {
+	readonly turn: number
+	readonly repositories: number
+	readonly recorded: boolean
+	readonly checkpoint: () => Promise<void>
+	readonly record: (turn: number) => Promise<void>
+}): Promise<void> => {
+	if (input.turn !== 1 || input.repositories === 0 || input.recorded) {
+		return
+	}
+	await input.checkpoint()
+	await input.record(input.turn - 1)
+}
+
 export const resolveWorkspaceStorageScope = (
 	kv: Pick<WorkspaceKvStore, "get">,
 	sessionId: string,
@@ -919,6 +938,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				})
 
 				const prepare = async (
+					turn: number,
 					repositories: ReadonlyArray<RepositoryMount>,
 					config: EnvironmentConfig | null,
 					signal: AbortSignal,
@@ -986,6 +1006,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					if (repositories.length > 0) {
 						await machine.setUp(signal)
+						// A save that fails leaves the clone in run 1's diff, which is a lesser fault than a failed turn.
+						await saveCloneBaseline({
+							turn,
+							repositories: repositories.length,
+							recorded: storage.kv.get<string>(RECORDED_COMMIT) !== undefined,
+							checkpoint: () => machine.checkpoint(signal),
+							record: (before) => recordCommit(before, signal),
+						}).catch((error: unknown) => {
+							if (!signal.aborted) {
+								fork(
+									Effect.logWarning("The cloned repository could not be saved before turn 1").pipe(
+										Effect.annotateLogs({ sessionId, error: String(error) }),
+									),
+								)
+							}
+						})
 					}
 					return signal.aborted
 						? INTERRUPTED
@@ -1460,7 +1496,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									if (previous !== pinned) {
 										storage.kv.put(ENVIRONMENT_CONFIG, pinned)
 									}
-									return prepare(repositories, pinned.config, signal)
+									return prepare(token.turn, repositories, pinned.config, signal)
 								}),
 							)
 							preparing = next.catch(() => undefined)
