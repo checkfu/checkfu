@@ -455,6 +455,7 @@ it(
 						type: "model",
 						id: `described-fixture/${describedModel}`,
 						provider: "described-fixture",
+						display_name: null,
 						usable: true,
 						unusable_reason: null,
 						context_window: null,

@@ -12,6 +12,7 @@ import type {
 	ProviderSpec,
 	ResolvedModelSpecifier,
 } from "../Providers/Catalog.ts"
+import { listPrimaryModels } from "../Providers/ModelPlans.ts"
 import { PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW } from "./PiContextBudget.ts"
 
 export { allProviders }
@@ -57,9 +58,19 @@ export const checkCatalogProviderCredentials = (
 	return checkProviderCredentials(provider, config)
 }
 
-/** Returns sorted default and custom model specifiers that pass catalog resolution. */
+/**
+ * Returns sorted model specifiers that pass catalog resolution: each built-in provider's default model, every model
+ * in the catalog of a built-in provider that has one of its own (OpenAI and Anthropic), and the custom providers'.
+ */
 export const suggestedCatalogModelIds = (customProviders: ReadonlyArray<ProviderSpec>) => {
 	const ids = new Set(DEFAULT_PROVIDER_MODELS.map(({ specifier }) => specifier))
+	for (const provider of allProviders(customProviders)) {
+		if (provider.source === "builtin") {
+			for (const model of listPrimaryModels(provider.id)) {
+				ids.add(model.id)
+			}
+		}
+	}
 	for (const provider of customProviders) {
 		if (provider.defaultModel !== undefined) {
 			ids.add(provider.defaultModel)

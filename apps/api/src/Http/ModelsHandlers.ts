@@ -87,6 +87,7 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 						? { provider: id.slice(0, slash) }
 						: {}
 					: { provider: facts.provider }),
+				display_name: facts?.display_name ?? null,
 				usable,
 				unusable_reason: usable ? null : ("provider_not_configured" as const),
 				context_window: facts?.context_window ?? null,

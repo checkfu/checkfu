@@ -3777,6 +3777,12 @@ const ModelResource = Schema.Struct({
 	provider: Schema.optionalKey(
 		Schema.String.annotate({ description: "The provider that serves the model." }),
 	),
+	display_name: Schema.optionalKey(
+		Schema.NullOr(Schema.String).annotate({
+			description:
+				"The name the provider's catalog gives the model, such as Claude Opus 5.5, or null when it names none.",
+		}),
+	),
 	usable: Schema.optionalKey(
 		Schema.Boolean.annotate({
 			description:
@@ -3840,7 +3846,7 @@ const Models = HttpApiGroup.make("models")
 			.annotate(OpenApi.Summary, "List suggested models")
 			.annotate(
 				OpenApi.Description,
-				"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
+				"List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "models",

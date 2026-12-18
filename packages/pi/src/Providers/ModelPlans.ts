@@ -18,6 +18,10 @@ const PRIMARY_STATIC_CATALOGS = new Map<string, Readonly<Record<string, Model<Ap
 	["anthropic", ANTHROPIC_MODELS],
 ])
 
+/** The models a provider's own catalog lists, or none for a provider without one. */
+export const listPrimaryModels = (providerId: string): ReadonlyArray<Model<Api>> =>
+	Object.values(PRIMARY_STATIC_CATALOGS.get(providerId) ?? {})
+
 export const findPrimaryModel = (providerId: string, modelId: string): Model<Api> | undefined => {
 	const table = PRIMARY_STATIC_CATALOGS.get(providerId)
 	if (table === undefined) {
