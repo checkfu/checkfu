@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process"
-import { readdirSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import type { SQLOutputValue } from "node:sqlite"
+import { types } from "node:util"
 import { deserialize } from "node:v8"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -12,59 +14,105 @@ import { REPO_ROOT, stageAlchemyDirectory, startAlchemyDev, userMessage } from "
 // Set by tools/release/RecordStorage.ts: the fixture path this release's storage is written to.
 const output = process.env["CHECKFU_RECORD_STORAGE"]
 
-interface StoredEvent {
-	readonly event: unknown
-	readonly envelope: { readonly stream: string }
+type Json =
+	| null
+	| string
+	| number
+	| boolean
+	| ReadonlyArray<Json>
+	| { readonly [key: string]: Json }
+
+interface StoredTable {
+	readonly sql: string
+	readonly rows: ReadonlyArray<{ readonly [column: string]: Json }>
 }
 
-interface StoredObject {
-	readonly stream: string
-	readonly events: ReadonlyArray<StoredEvent>
-	readonly snapshot: unknown
+// One Durable Object's database: the directory its class's files are in, the schema version its
+// migrations reached, and every table's statement and rows.
+interface StoredDatabase {
+	readonly directory: string
+	readonly schemaVersion: number | null
+	readonly tables: Readonly<Record<string, StoredTable>>
 }
 
-// Every aggregate instance is one Durable Object, whose SQLite file keeps the stored events under
-// `event:<seq>` and the stored state under `meta`. Read them as the release's code wrote them.
-const storedAggregates = (stage: string): ReadonlyArray<StoredObject> => {
+// A value as JSON holds it: bytes as base64 and integers beyond a double as text.
+const jsonValue = (value: unknown): Json => {
+	if (ArrayBuffer.isView(value)) {
+		return {
+			bytes_base64: Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString(
+				"base64",
+			),
+		}
+	}
+	if (typeof value === "bigint") {
+		return Number.isSafeInteger(Number(value)) ? Number(value) : value.toString()
+	}
+	if (types.isMap(value)) {
+		return { map: [...value].map(([key, item]) => [jsonValue(key), jsonValue(item)]) }
+	}
+	if (types.isDate(value)) {
+		return { date: value.toISOString() }
+	}
+	if (Array.isArray(value)) {
+		return value.map(jsonValue)
+	}
+	if (typeof value === "object" && value !== null) {
+		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, jsonValue(item)]))
+	}
+	return typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+		? value
+		: null
+}
+
+const rowOf = (row: {
+	readonly [column: string]: SQLOutputValue
+}): { readonly [column: string]: Json } =>
+	Object.fromEntries(Object.entries(row).map(([column, value]) => [column, jsonValue(value)]))
+
+// Every Durable Object keeps its rows in one SQLite file. A table of its own holds each kind of
+// row, and `_cf_KV` holds the values written through the key-value API, serialized by workerd.
+// Read them as the release's code wrote them.
+const storedDatabases = (stage: string): ReadonlyArray<StoredDatabase> => {
 	const local = join(stageAlchemyDirectory(stage), "local")
 	return readdirSync(local, { withFileTypes: true })
 		.filter((entry) => entry.isDirectory())
 		.flatMap(({ name }) =>
 			readdirSync(join(local, name))
 				.filter((file) => /^[0-9a-f]{64}\.sqlite$/u.test(file))
-				.map((file) => join(local, name, file)),
+				.map((file) => ({ directory: name, path: join(local, name, file) })),
 		)
-		.flatMap((path) => {
+		.map(({ directory, path }): StoredDatabase => {
 			using storage = new DatabaseSync(path, { readOnly: true })
-			const kv = storage
-				.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = '_cf_KV'")
-				.get()
-			if (kv === undefined) {
-				return []
-			}
-			const rows = storage
+			const tables = storage
 				.prepare(
-					"SELECT CAST(key AS TEXT) AS key, value FROM _cf_KV WHERE CAST(key AS TEXT) = 'meta' OR CAST(key AS TEXT) LIKE 'event:%' ORDER BY key",
+					"SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
 				)
 				.all()
-				.map(({ key, value }) => ({
-					key: String(key),
-					value: deserialize(value as Uint8Array) as unknown,
-				}))
-			const events = rows.filter(({ key }) => key.startsWith("event:")).map(({ value }) => value)
-			const meta = rows.find(({ key }) => key === "meta")?.value as
-				| { readonly state: unknown }
-				| undefined
-			const first = events[0] as StoredEvent | undefined
-			return first === undefined || meta === undefined
-				? []
-				: [
-						{
-							stream: first.envelope.stream,
-							events: events as Array<StoredEvent>,
-							snapshot: meta.state,
-						},
-					]
+				.map(({ name, sql }) => ({ name: String(name), sql: String(sql) }))
+			const stored = Object.fromEntries(
+				tables.map(({ name, sql }): [string, StoredTable] => {
+					const rows =
+						name === "_cf_KV"
+							? storage
+									.prepare("SELECT CAST(key AS TEXT) AS key, value FROM _cf_KV ORDER BY key")
+									.all()
+									.map(({ key, value }) => ({
+										key: String(key),
+										value: jsonValue(deserialize(value as Uint8Array)),
+									}))
+							: storage
+									.prepare(`SELECT * FROM "${name.replaceAll('"', '""')}"`)
+									.all()
+									.map(rowOf)
+					return [name, { sql, rows }]
+				}),
+			)
+			const version = stored["schema_meta"]?.rows[0]?.["schema_version"]
+			return {
+				directory,
+				schemaVersion: typeof version === "number" ? version : null,
+				tables: stored,
+			}
 		})
 }
 
@@ -200,7 +248,15 @@ it.runIf(output !== undefined)(
 				body: { events: [userMessage(prompt)] },
 			})
 			expect(sent.status, JSON.stringify(sent.body)).toBe(200)
+			const waitingForAction = async () =>
+				(await events()).filter(
+					(event) =>
+						event.type === "session.status_idle" && event.stop_reason?.type === "requires_action",
+				).length
 			await expect.poll(() => toolUse(catalogCall.name), { timeout: 60_000 }).toBeDefined()
+			// A result sent before the turn has paused continues it without a pause, so the first
+			// requires_action idle is waited for: only then does the run stop twice.
+			await expect.poll(waitingForAction, { timeout: 60_000 }).toBe(1)
 			const catalog = await toolUse(catalogCall.name)
 			const answered = await api.apiJson(`/v1/sessions/${session.id}/events`, {
 				method: "POST",
@@ -216,80 +272,42 @@ it.runIf(output !== undefined)(
 			})
 			expect(answered.status, JSON.stringify(answered.body)).toBe(200)
 			await expect.poll(() => toolUse(noteCall.name), { timeout: 60_000 }).toBeDefined()
-			await expect
-				.poll(
-					async () =>
-						(await events()).filter(
-							(event) =>
-								event.type === "session.status_idle" &&
-								event.stop_reason?.type === "requires_action",
-						).length,
-					{ timeout: 60_000 },
-				)
-				.toBe(2)
+			await expect.poll(waitingForAction, { timeout: 60_000 }).toBe(2)
 
 			// Read the files only after workerd, their only writer, has stopped.
 			await worker.halt()
-			const stored = storedAggregates(stage)
-			const find = (aggregate: string, id: string) => {
-				const found = stored.find(({ stream }) => stream === `${aggregate}/${id}`)
-				if (found === undefined) {
-					throw new Error(
-						`No stored ${aggregate}/${id} among ${stored.map(({ stream }) => stream).join(", ")}`,
-					)
-				}
-				return found
+			const databases = storedDatabases(stage)
+			// Every Durable Object that holds the resources this run made is recorded with them: a
+			// resource that left no row in any database is a recording that would replay nothing.
+			const everything = JSON.stringify(databases)
+			const made = {
+				agent: agent.id,
+				environment: environment.id,
+				file: file.id,
+				vault: vault.id,
+				credential: credential.id,
+				webhook: webhook.body.id,
+				automation: automation.body.id,
+				session: session.id,
 			}
-			const created = (aggregate: string, id: string) => {
-				const { events, snapshot } = find(aggregate, id)
-				return { event: events[0]?.event, snapshot }
-			}
-			const confirmations = stored.filter(
-				({ stream, snapshot }) =>
-					stream.startsWith("ToolConfirmation/") &&
-					(snapshot as { readonly state?: { readonly session_id?: unknown } }).state?.session_id ===
-						session.id,
+			const unrecorded = Object.entries(made).filter(([, id]) => !everything.includes(id))
+			expect(unrecorded).toEqual([])
+			const toolConfirmations = databases.flatMap(
+				({ tables }) => tables["tool_confirmations"]?.rows ?? [],
 			)
-			const withStatus = (status: string) => {
-				const found = confirmations.find(
-					({ snapshot }) =>
-						(snapshot as { readonly state: { readonly status: unknown } }).state.status === status,
-				)
-				if (found === undefined) {
-					throw new Error(`No ${status} ToolConfirmation for ${session.id}`)
-				}
-				return found
-			}
-			const pending = withStatus("pending")
-			const returned = withStatus("returned")
-			const automationCreated = find("Automation", automation.body.id).events[0]?.event as {
-				readonly session_inputs?: string
-			}
+			expect(
+				toolConfirmations.map((row) => String(row["status"])).sort((a, b) => a.localeCompare(b)),
+				"the answered call is returned and the other waits",
+			).toEqual(["pending", "returned"])
 			const recorded = {
 				revision: execFileSync("git", ["rev-parse", "HEAD"], {
 					cwd: REPO_ROOT,
 					encoding: "utf8",
 				}).trim(),
-				agent: created("Agent", agent.id),
-				environment: created("Environment", environment.id),
-				file: created("File", file.id),
-				vault: find("Vault", vault.id).snapshot,
-				credential: find("Credential", credential.id).snapshot,
-				webhook: find("WebhookEndpoint", webhook.body.id).snapshot,
-				session: find("Session", session.id).events[0]?.event,
-				automationInputs: automationCreated.session_inputs,
-				toolConfirmation: {
-					pending: pending.snapshot,
-					returned: returned.snapshot,
-					event: returned.events.find(
-						({ event }) =>
-							(event as { readonly _tag: string })._tag === "tool_confirmation.returned",
-					)?.event,
-				},
+				made,
+				databases,
 			}
-			const missing = Object.entries(recorded).filter(([, value]) => value === undefined)
-			expect(missing).toEqual([])
-			expect(recorded.toolConfirmation.event).toBeDefined()
+			mkdirSync(dirname(output), { recursive: true })
 			writeFileSync(output, `${JSON.stringify(recorded, null, "\t")}\n`)
 		} finally {
 			try {
