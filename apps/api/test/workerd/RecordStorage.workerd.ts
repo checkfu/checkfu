@@ -1,72 +1,15 @@
 import { execFileSync } from "node:child_process"
-import { readdirSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
-import { DatabaseSync } from "node:sqlite"
-import { deserialize } from "node:v8"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
+import { storedDatabases } from "./StoredDatabases.ts"
 import type { SessionEventItem } from "./WorkerdStack.ts"
 import { REPO_ROOT, stageAlchemyDirectory, startAlchemyDev, userMessage } from "./WorkerdStack.ts"
 
 // Set by tools/release/RecordStorage.ts: the fixture path this release's storage is written to.
 const output = process.env["CHECKFU_RECORD_STORAGE"]
-
-interface StoredEvent {
-	readonly event: unknown
-	readonly envelope: { readonly stream: string }
-}
-
-interface StoredObject {
-	readonly stream: string
-	readonly events: ReadonlyArray<StoredEvent>
-	readonly snapshot: unknown
-}
-
-// Every aggregate instance is one Durable Object, whose SQLite file keeps the stored events under
-// `event:<seq>` and the stored state under `meta`. Read them as the release's code wrote them.
-const storedAggregates = (stage: string): ReadonlyArray<StoredObject> => {
-	const local = join(stageAlchemyDirectory(stage), "local")
-	return readdirSync(local, { withFileTypes: true })
-		.filter((entry) => entry.isDirectory())
-		.flatMap(({ name }) =>
-			readdirSync(join(local, name))
-				.filter((file) => /^[0-9a-f]{64}\.sqlite$/u.test(file))
-				.map((file) => join(local, name, file)),
-		)
-		.flatMap((path) => {
-			using storage = new DatabaseSync(path, { readOnly: true })
-			const kv = storage
-				.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = '_cf_KV'")
-				.get()
-			if (kv === undefined) {
-				return []
-			}
-			const rows = storage
-				.prepare(
-					"SELECT CAST(key AS TEXT) AS key, value FROM _cf_KV WHERE CAST(key AS TEXT) = 'meta' OR CAST(key AS TEXT) LIKE 'event:%' ORDER BY key",
-				)
-				.all()
-				.map(({ key, value }) => ({
-					key: String(key),
-					value: deserialize(value as Uint8Array) as unknown,
-				}))
-			const events = rows.filter(({ key }) => key.startsWith("event:")).map(({ value }) => value)
-			const meta = rows.find(({ key }) => key === "meta")?.value as
-				| { readonly state: unknown }
-				| undefined
-			const first = events[0] as StoredEvent | undefined
-			return first === undefined || meta === undefined
-				? []
-				: [
-						{
-							stream: first.envelope.stream,
-							events: events as Array<StoredEvent>,
-							snapshot: meta.state,
-						},
-					]
-		})
-}
 
 const catalogCall = {
 	id: "catalog-request",
@@ -200,7 +143,15 @@ it.runIf(output !== undefined)(
 				body: { events: [userMessage(prompt)] },
 			})
 			expect(sent.status, JSON.stringify(sent.body)).toBe(200)
+			const waitingForAction = async () =>
+				(await events()).filter(
+					(event) =>
+						event.type === "session.status_idle" && event.stop_reason?.type === "requires_action",
+				).length
 			await expect.poll(() => toolUse(catalogCall.name), { timeout: 60_000 }).toBeDefined()
+			// A result sent before the turn has paused continues it without a pause, so the first
+			// requires_action idle is waited for: only then does the run stop twice.
+			await expect.poll(waitingForAction, { timeout: 60_000 }).toBe(1)
 			const catalog = await toolUse(catalogCall.name)
 			const answered = await api.apiJson(`/v1/sessions/${session.id}/events`, {
 				method: "POST",
@@ -216,80 +167,42 @@ it.runIf(output !== undefined)(
 			})
 			expect(answered.status, JSON.stringify(answered.body)).toBe(200)
 			await expect.poll(() => toolUse(noteCall.name), { timeout: 60_000 }).toBeDefined()
-			await expect
-				.poll(
-					async () =>
-						(await events()).filter(
-							(event) =>
-								event.type === "session.status_idle" &&
-								event.stop_reason?.type === "requires_action",
-						).length,
-					{ timeout: 60_000 },
-				)
-				.toBe(2)
+			await expect.poll(waitingForAction, { timeout: 60_000 }).toBe(2)
 
 			// Read the files only after workerd, their only writer, has stopped.
 			await worker.halt()
-			const stored = storedAggregates(stage)
-			const find = (aggregate: string, id: string) => {
-				const found = stored.find(({ stream }) => stream === `${aggregate}/${id}`)
-				if (found === undefined) {
-					throw new Error(
-						`No stored ${aggregate}/${id} among ${stored.map(({ stream }) => stream).join(", ")}`,
-					)
-				}
-				return found
+			const databases = storedDatabases(join(stageAlchemyDirectory(stage), "local"))
+			// Every Durable Object that holds the resources this run made is recorded with them: a
+			// resource that left no row in any database is a recording that would replay nothing.
+			const everything = JSON.stringify(databases)
+			const made = {
+				agent: agent.id,
+				environment: environment.id,
+				file: file.id,
+				vault: vault.id,
+				credential: credential.id,
+				webhook: webhook.body.id,
+				automation: automation.body.id,
+				session: session.id,
 			}
-			const created = (aggregate: string, id: string) => {
-				const { events, snapshot } = find(aggregate, id)
-				return { event: events[0]?.event, snapshot }
-			}
-			const confirmations = stored.filter(
-				({ stream, snapshot }) =>
-					stream.startsWith("ToolConfirmation/") &&
-					(snapshot as { readonly state?: { readonly session_id?: unknown } }).state?.session_id ===
-						session.id,
+			const unrecorded = Object.entries(made).filter(([, id]) => !everything.includes(id))
+			expect(unrecorded).toEqual([])
+			const toolConfirmations = databases.flatMap(
+				({ tables }) => tables["tool_confirmations"]?.rows ?? [],
 			)
-			const withStatus = (status: string) => {
-				const found = confirmations.find(
-					({ snapshot }) =>
-						(snapshot as { readonly state: { readonly status: unknown } }).state.status === status,
-				)
-				if (found === undefined) {
-					throw new Error(`No ${status} ToolConfirmation for ${session.id}`)
-				}
-				return found
-			}
-			const pending = withStatus("pending")
-			const returned = withStatus("returned")
-			const automationCreated = find("Automation", automation.body.id).events[0]?.event as {
-				readonly session_inputs?: string
-			}
+			expect(
+				toolConfirmations.map((row) => String(row["status"])).sort((a, b) => a.localeCompare(b)),
+				"the answered call is returned and the other waits",
+			).toEqual(["pending", "returned"])
 			const recorded = {
 				revision: execFileSync("git", ["rev-parse", "HEAD"], {
 					cwd: REPO_ROOT,
 					encoding: "utf8",
 				}).trim(),
-				agent: created("Agent", agent.id),
-				environment: created("Environment", environment.id),
-				file: created("File", file.id),
-				vault: find("Vault", vault.id).snapshot,
-				credential: find("Credential", credential.id).snapshot,
-				webhook: find("WebhookEndpoint", webhook.body.id).snapshot,
-				session: find("Session", session.id).events[0]?.event,
-				automationInputs: automationCreated.session_inputs,
-				toolConfirmation: {
-					pending: pending.snapshot,
-					returned: returned.snapshot,
-					event: returned.events.find(
-						({ event }) =>
-							(event as { readonly _tag: string })._tag === "tool_confirmation.returned",
-					)?.event,
-				},
+				made,
+				databases,
 			}
-			const missing = Object.entries(recorded).filter(([, value]) => value === undefined)
-			expect(missing).toEqual([])
-			expect(recorded.toolConfirmation.event).toBeDefined()
+			mkdirSync(dirname(output), { recursive: true })
 			writeFileSync(output, `${JSON.stringify(recorded, null, "\t")}\n`)
 		} finally {
 			try {
