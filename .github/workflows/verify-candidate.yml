@@ -19,6 +19,10 @@ on:
         required: false
         default: false
         type: boolean
+      recorder_commit:
+        description: Record the storage with the recorder of this full commit SHA, for a release older than the recorder
+        required: false
+        type: string
       upgrade_from_tag:
         description: Stable published tag used in the retained upgrade rehearsal
         required: false
@@ -279,6 +283,22 @@ jobs:
         with:
           ref: ${{ env.VERIFY_COMMIT }}
           persist-credentials: false
+      # The release under test keeps its own server and helpers; only the recorder is taken from
+      # another commit, so a release that predates a fixed recorder can still be recorded.
+      - if: inputs.recorder_commit != ''
+        run: '[[ "$RECORDER_COMMIT" =~ ^[0-9a-f]{40}$ ]]'
+        env:
+          RECORDER_COMMIT: ${{ inputs.recorder_commit }}
+      - if: inputs.recorder_commit != ''
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ inputs.recorder_commit }}
+          path: recorder
+          persist-credentials: false
+      - if: inputs.recorder_commit != ''
+        run: |
+          cp recorder/apps/api/test/workerd/RecordStorage.workerd.ts recorder/apps/api/test/workerd/StoredDatabases.ts apps/api/test/workerd/
+          rm -rf recorder
       - uses: ./.github/actions/setup
         with:
           machine-images: "true"
