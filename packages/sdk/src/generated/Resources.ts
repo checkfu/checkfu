@@ -7571,7 +7571,7 @@ export class EffectModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
+	/** List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"models", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -7609,7 +7609,7 @@ export class EffectModelsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
+	/** Auto-paginate pages for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -7624,7 +7624,7 @@ export class EffectModelsResource {
 		})
 	}
 
-	/** Auto-paginate items for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
+	/** Auto-paginate items for List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,

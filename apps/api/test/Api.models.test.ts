@@ -56,6 +56,7 @@ const Model = Schema.Struct({
 	type: Schema.Literal("model"),
 	id: Schema.String,
 	provider: Schema.String,
+	display_name: Schema.NullOr(Schema.String),
 	usable: Schema.Boolean,
 	unusable_reason: Schema.NullOr(Schema.Literal("provider_not_configured")),
 	context_window: Schema.NullOr(Schema.Int),
@@ -177,6 +178,7 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 						type: "model",
 						id: `lab/${candidate}`,
 						provider: "lab",
+						display_name: null,
 						usable: true,
 						unusable_reason: null,
 						context_window: 128_000,
@@ -281,8 +283,14 @@ it("lists only models whose provider has a deployment key or a saved credential"
 						})
 					const ids = (path: string) =>
 						Effect.map(list(path), (page) => page.data.map(({ id }) => id))
-					expect(yield* ids("/v1/models")).toEqual(["gpt-6.2-sol"])
-					expect(yield* ids("/v1/models?harness=pi")).toEqual(["gpt-6.2-sol"])
+					expect(yield* ids("/v1/models?search=gpt-6.2-sol")).toEqual([
+						"gpt-6.2-sol",
+						"gpt-6.2-sol-healthcare",
+					])
+					expect(yield* ids("/v1/models?harness=pi&search=gpt-6.2-sol")).toEqual([
+						"gpt-6.2-sol",
+						"gpt-6.2-sol-healthcare",
+					])
 					expect(yield* ids("/v1/models?harness=pi&search=claude")).toEqual([])
 					const missing = yield* sendRequest(fetch, {
 						method: "GET",
@@ -317,7 +325,7 @@ it("lists only models whose provider has a deployment key or a saved credential"
 						headers: AUTH_HEADERS,
 					})
 					expect(unknownModel.status).toBe(404)
-					const before = yield* list("/v1/models?limit=1&search=-")
+					const before = yield* list("/v1/models?limit=1&search=gpt-6.2-sol")
 					expect(before.data).toEqual([{ type: "model", id: "gpt-6.2-sol" }])
 
 					const saved = yield* sendRequest(fetch, {
@@ -331,9 +339,16 @@ it("lists only models whose provider has a deployment key or a saved credential"
 						},
 					})
 					expect(saved.status).toBe(201)
-					expect(yield* ids("/v1/models")).toEqual(["claude-sonnet-5-5", "gpt-6.2-sol"])
-					expect(yield* ids("/v1/models?harness=pi&search=claude")).toEqual(["claude-sonnet-5-5"])
-					expect(yield* ids("/v1/models?harness=pi&search=gpt")).toEqual(["gpt-6.2-sol"])
+					expect(yield* ids("/v1/models?search=sonnet-5-5")).toEqual(["claude-sonnet-5-5"])
+					expect(yield* ids("/v1/models?harness=pi&search=claude-sonnet")).toEqual([
+						"claude-sonnet-4-6",
+						"claude-sonnet-5",
+						"claude-sonnet-5-5",
+					])
+					expect(yield* ids("/v1/models?harness=pi&search=gpt-6.2-sol")).toEqual([
+						"gpt-6.2-sol",
+						"gpt-6.2-sol-healthcare",
+					])
 					const found = yield* sendRequest(fetch, {
 						method: "GET",
 						path: "/v1/models/claude-sonnet-5-5",
@@ -341,8 +356,8 @@ it("lists only models whose provider has a deployment key or a saved credential"
 					})
 					expect(found.status).toBe(200)
 
-					const head = yield* list("/v1/models?limit=1&search=-")
-					expect(head.data).toEqual([{ type: "model", id: "claude-sonnet-5-5" }])
+					const head = yield* list("/v1/models?limit=1&search=gpt-6.2-sol")
+					expect(head.data).toEqual([{ type: "model", id: "gpt-6.2-sol" }])
 					if (head.next_page === null) {
 						throw new Error("Expected a continuation")
 					}
@@ -357,10 +372,84 @@ it("lists only models whose provider has a deployment key or a saved credential"
 					).toBe(200)
 					const refused = yield* sendRequest(fetch, {
 						method: "GET",
-						path: `/v1/models?limit=1&search=-&page=${next}`,
+						path: `/v1/models?limit=1&search=gpt-6.2-sol&page=${next}`,
 						headers: AUTH_HEADERS,
 					})
 					expect(refused.status).toBe(400)
+				}).pipe(Effect.provide(layer)),
+			),
+		)
+	} finally {
+		await base.closeAll()
+		store.close()
+	}
+})
+
+it("lists every model of the OpenAI and Anthropic catalogs that the saved keys can run, each with its provider and display name", async () => {
+	const store = makeProviderCredentialTestStore()
+	const base = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "ok", 1, 1),
+		{
+			env: { CHECKFU_API_KEY: TEST_API_KEY, OPENAI_API_KEY: "sk-openai-test" },
+		},
+	)
+	const layer = base.layer.pipe(
+		Layer.provideMerge(Layer.succeed(ProviderCredentialRegistry, store.registry)),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const everything = Effect.gen(function* () {
+						const models: Array<typeof Model.Type> = []
+						let path: string | null = "/v1/models?limit=100"
+						while (path !== null) {
+							const response = yield* sendRequest(fetch, {
+								method: "GET",
+								path,
+								headers: AUTH_HEADERS,
+							})
+							expect(response.status).toBe(200)
+							const page = decodeModelPage(yield* Effect.promise(() => response.json()))
+							models.push(...page.data)
+							path = page.next_page === null ? null : `/v1/models?limit=100&page=${page.next_page}`
+						}
+						return models
+					})
+					const onlyOpenAi = yield* everything
+					expect(new Set(onlyOpenAi.map(({ provider }) => provider))).toEqual(new Set(["openai"]))
+					expect(onlyOpenAi.map(({ id }) => id)).toContain("gpt-5.5")
+
+					const saved = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/provider_credentials",
+						headers: AUTH_HEADERS,
+						body: {
+							provider: "anthropic",
+							display_name: "Claude",
+							key: "sk-ant-saved-test-key-0001",
+						},
+					})
+					expect(saved.status).toBe(201)
+					const models = yield* everything
+					const byId = new Map(models.map((model) => [model.id, model]))
+					expect(new Set(models.map(({ provider }) => provider))).toEqual(
+						new Set(["openai", "anthropic"]),
+					)
+					expect(models.every(({ usable }) => usable)).toBe(true)
+					expect(byId.get("claude-opus-5-5")).toMatchObject({
+						provider: "anthropic",
+						display_name: "Claude Opus 5.5",
+					})
+					expect(byId.get("claude-haiku-5-5")).toMatchObject({ provider: "anthropic" })
+					expect(byId.get("gpt-5.5")).toMatchObject({
+						provider: "openai",
+						display_name: "GPT-5.5",
+					})
+					expect(byId.has("gpt-6.2-sol") && byId.has("claude-sonnet-5-5")).toBe(true)
+					expect(models.map(({ id }) => id)).toEqual(models.map(({ id }) => id).toSorted())
+					expect(new Set(models.map(({ id }) => id)).size).toBe(models.length)
 				}).pipe(Effect.provide(layer)),
 			),
 		)
@@ -790,7 +879,7 @@ it("shows only models runnable by the host's supported harnesses", async () => {
 					)
 					const getAllowed = (path: string) =>
 						sendRequest(allowedFetch, { method: "GET", path, headers: AUTH_HEADERS })
-					const piAllowed = yield* getAllowed("/v1/models?harness=pi")
+					const piAllowed = yield* getAllowed("/v1/models?harness=pi&search=gpt-6.2-sol")
 					expect(piAllowed.status).toBe(200)
 					expect(modelPage(yield* Effect.promise(() => piAllowed.json())).data).toContainEqual({
 						type: "model",

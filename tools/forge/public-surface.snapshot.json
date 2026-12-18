@@ -5186,7 +5186,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "b8f8c7fa1f6ac482f9c09e11894d03f88220f2943e84470c982e9a4d455b8803"
+						"schemaHash": "1ca7a3427d770b6f2915f9621e07b3e491cd6e57b09eae6355bac5eb561517e8"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -5237,6 +5237,7 @@
 						"contentTypes": ["application/json"],
 						"fields": [
 							"context_window",
+							"display_name",
 							"id",
 							"max_output_tokens",
 							"pricing",
@@ -5246,7 +5247,7 @@
 							"usable"
 						],
 						"requiredFields": ["id", "type"],
-						"schemaHash": "51dad2e193248d1d08ec2289b79cc8f19c4a95122f9db25ee6415dc703274f29"
+						"schemaHash": "d0ed67bb349610aab38589193b977c388ecb1689cb632c685f9aea31b5b20ac0"
 					},
 					"400": {
 						"contentTypes": ["application/json"],

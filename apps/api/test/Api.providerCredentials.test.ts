@@ -302,6 +302,7 @@ describe("Provider credentials", () => {
 								type: "model",
 								id: "acme/large",
 								provider: "acme",
+								display_name: null,
 								usable: true,
 								unusable_reason: null,
 								context_window: null,

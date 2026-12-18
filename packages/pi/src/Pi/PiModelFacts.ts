@@ -11,6 +11,8 @@ import { snapshotRequestPricing } from "./PiRequestPricing.ts"
 /** What the catalog knows of a model before any request: its provider, sizes and token rates. */
 export interface CatalogModelFacts {
 	readonly provider: string
+	/** The name the provider's catalog gives the model, or null when it names none. */
+	readonly display_name: string | null
 	readonly context_window: number
 	readonly max_output_tokens: number | null
 	readonly pricing: ModelPricingSnapshot
@@ -40,6 +42,7 @@ export const catalogModelFacts = (
 	if (plan.kind === "synthesized") {
 		return {
 			provider: spec.id,
+			display_name: null,
 			context_window: plan.contextWindow,
 			max_output_tokens: plan.defaults.maxTokens ?? null,
 			pricing: snapshotRequestPricing({ cost: ZERO_COST }, evidence),
@@ -54,6 +57,7 @@ export const catalogModelFacts = (
 				: plan.model.cost
 	return {
 		provider: spec.id,
+		display_name: plan.kind === "indexed" ? null : plan.model.name,
 		context_window: sized.contextWindow,
 		max_output_tokens: sized.maxTokens,
 		pricing: snapshotRequestPricing({ cost }, evidence),

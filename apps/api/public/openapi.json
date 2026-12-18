@@ -27645,6 +27645,17 @@
 														"type": "string",
 														"description": "The provider that serves the model."
 													},
+													"display_name": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														],
+														"description": "The name the provider's catalog gives the model, such as Claude Opus 5.5, or null when it names none."
+													},
 													"usable": {
 														"type": "boolean",
 														"description": "Whether the workspace can run the model now, with a provider key the deployment is configured with or a provider credential saved in the workspace."
@@ -28223,7 +28234,7 @@
 						}
 					}
 				},
-				"description": "List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, context window, output limit and token rates. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
+				"description": "List models this deployment can run with its configured provider keys and saved provider credentials, each with its provider, display name, context window, output limit and token rates: every model of the OpenAI and Anthropic catalogs whose provider the workspace holds a key for, and the models of custom providers. Filter by harness or ID and follow the next page token for more results. Set include_unusable to also list the suggested models whose provider has no key yet.",
 				"summary": "List suggested models",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "list",
@@ -28286,6 +28297,17 @@
 										"provider": {
 											"type": "string",
 											"description": "The provider that serves the model."
+										},
+										"display_name": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "The name the provider's catalog gives the model, such as Claude Opus 5.5, or null when it names none."
 										},
 										"usable": {
 											"type": "boolean",
