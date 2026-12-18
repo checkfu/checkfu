@@ -186,6 +186,38 @@ describe("Session run diff", () => {
 						patch: "",
 					})
 
+					// A repository the session cloned before its first run is the run's starting point, not its change.
+					const cloned = yield* createIdleSession(apiFetch)
+					const clone = yield* Effect.promise(() =>
+						save(cloned.id, 0, {
+							writes: [
+								{ path: "workspace", bytes: new Uint8Array(), mode: 0o4_0755 },
+								{ path: "workspace/repo/README", bytes: text("hello\n") },
+								{ path: "workspace/repo/.git/HEAD", bytes: text("ref: refs/heads/main\n") },
+							],
+						}),
+					)
+					const reading = yield* run(apiFetch, cloned.id)
+					expect((yield* diffOf(apiFetch, cloned.id, reading.id)).body).toMatchObject({
+						base_commit_id: clone,
+						commit_id: clone,
+						files: [],
+						file_count: 0,
+						patch: "",
+					})
+					const writing = yield* run(apiFetch, cloned.id)
+					const written = yield* Effect.promise(() =>
+						save(cloned.id, writing.turn, {
+							writes: [{ path: "workspace/repo/README", bytes: text("hello\nagent\n") }],
+						}),
+					)
+					expect((yield* diffOf(apiFetch, cloned.id, writing.id)).body).toMatchObject({
+						base_commit_id: clone,
+						commit_id: written,
+						files: [{ path: "/workspace/repo/README", status: "modified" }],
+						file_count: 1,
+					})
+
 					// A fork starts from its source's files: its first own run is compared with them.
 					const forkRes = yield* sendRequest(apiFetch, {
 						method: "POST",
