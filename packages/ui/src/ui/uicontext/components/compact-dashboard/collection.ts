@@ -73,6 +73,8 @@ export const DataTable = <M, Row>(
 		readonly rowKey: (row: Row) => string
 		readonly columns: ReadonlyArray<Column<Row, M>>
 		readonly empty: string
+		/** Rows that are on their way: this many rows of bars, in the table's own cells, in place of `rows`. */
+		readonly pending?: number
 		readonly stackOnSmall?: boolean
 		readonly label?: string
 		readonly rowDetail?: (
@@ -87,6 +89,7 @@ export const DataTable = <M, Row>(
 			.attrs({
 				role: role("table"),
 				"aria-label": options.label,
+				"aria-busy": options.pending === undefined ? undefined : "true",
 				...sx(tableStyles.table, stacked && tableStyles.stackedTable),
 			})
 			.children(
@@ -111,29 +114,13 @@ export const DataTable = <M, Row>(
 						...sx(stacked && tableStyles.stackedBody),
 					})
 					.children(
-						options.rows.length === 0
-							? h.tr
-									.attrs({ role: role("row"), ...sx(stacked && tableStyles.stackedRow) })
-									.children(
-										h.td
-											.attrs({
-												role: role("cell"),
-												colspan: String(options.columns.length),
-												...sx(
-													tableStyles.cell,
-													tableStyles.empty,
-													stacked && tableStyles.stackedEmpty,
-												),
-											})
-											.children(options.empty),
-									)
-							: options.rows.flatMap((row) => {
-									const key = options.rowKey(row)
-									const detail = options.rowDetail?.(row)
-									const summary = h.tr
-										.key(key)
+						options.pending !== undefined
+							? Array.from({ length: options.pending }, (_, row) =>
+									h.tr
+										.key(`pending-${row}`)
 										.attrs({
 											role: role("row"),
+											"aria-hidden": "true",
 											...sx(
 												tableStyles.row,
 												tableStyles.bodyRow,
@@ -141,46 +128,87 @@ export const DataTable = <M, Row>(
 											),
 										})
 										.children(
-											options.columns.map(({ key, cell, style }) =>
+											options.columns.map(({ key, style }) =>
 												h.td
 													.key(key)
 													.attrs({
 														role: role("cell"),
 														...sx(tableStyles.cell, stacked && tableStyles.stackedCell, style),
 													})
-													.children(cell(row)),
+													.children(h.span.attrs(sx(tableStyles.pending))),
 											),
-										)
-									return detail === undefined
-										? [summary]
-										: [
-												summary,
-												h.tr
-													.key(`detail-${key}`)
-													.attrs({
-														role: role("row"),
-														hidden: detail.hidden ? "" : undefined,
-														...sx(
-															tableStyles.row,
-															stacked && tableStyles.stackedRow,
-															detail.hidden && tableStyles.hiddenRow,
-														),
-													})
-													.children(
-														h.td
-															.attrs({
-																role: role("cell"),
-																colspan: String(options.columns.length),
-																...sx(
-																	tableStyles.cell,
-																	tableStyles.detail,
-																	stacked && tableStyles.stackedEmpty,
-																),
-															})
-															.children(detail.content),
+										),
+								)
+							: options.rows.length === 0
+								? h.tr
+										.attrs({ role: role("row"), ...sx(stacked && tableStyles.stackedRow) })
+										.children(
+											h.td
+												.attrs({
+													role: role("cell"),
+													colspan: String(options.columns.length),
+													...sx(
+														tableStyles.cell,
+														tableStyles.empty,
+														stacked && tableStyles.stackedEmpty,
 													),
-											]
-								}),
+												})
+												.children(options.empty),
+										)
+								: options.rows.flatMap((row) => {
+										const key = options.rowKey(row)
+										const detail = options.rowDetail?.(row)
+										const summary = h.tr
+											.key(key)
+											.attrs({
+												role: role("row"),
+												...sx(
+													tableStyles.row,
+													tableStyles.bodyRow,
+													stacked && tableStyles.stackedRow,
+												),
+											})
+											.children(
+												options.columns.map(({ key, cell, style }) =>
+													h.td
+														.key(key)
+														.attrs({
+															role: role("cell"),
+															...sx(tableStyles.cell, stacked && tableStyles.stackedCell, style),
+														})
+														.children(cell(row)),
+												),
+											)
+										return detail === undefined
+											? [summary]
+											: [
+													summary,
+													h.tr
+														.key(`detail-${key}`)
+														.attrs({
+															role: role("row"),
+															hidden: detail.hidden ? "" : undefined,
+															...sx(
+																tableStyles.row,
+																stacked && tableStyles.stackedRow,
+																detail.hidden && tableStyles.hiddenRow,
+															),
+														})
+														.children(
+															h.td
+																.attrs({
+																	role: role("cell"),
+																	colspan: String(options.columns.length),
+																	...sx(
+																		tableStyles.cell,
+																		tableStyles.detail,
+																		stacked && tableStyles.stackedEmpty,
+																	),
+																})
+																.children(detail.content),
+														),
+												]
+									}),
 					),
 			),
 	)

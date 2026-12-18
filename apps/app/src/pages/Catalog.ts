@@ -29,6 +29,9 @@ import { schedulePresetLabel } from "../automation-schedule-preset.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
+// rows of bars shown while the first answer is on its way
+const PENDING_ROWS = 5
+
 const styles = stylex.create({
 	root: { display: "contents" },
 	filters: {
@@ -293,7 +296,6 @@ export const Catalog = Html.component({
 		catalog: {
 			query: ListCatalog,
 			args: ({ props }) => listing(props),
-			dropPrevious: true,
 			onChange: (result) =>
 				CatalogMessage.ChangedCatalogQuery({
 					signedOut: Option.getOrUndefined(AsyncResult.error(result))?.signedOut === true,
@@ -377,6 +379,53 @@ export const Catalog = Html.component({
 							"New skill",
 						)
 					: null
+			// The table the rows are in, and the same table as rows of bars while they are on their way.
+			const catalogTable = (pending?: number) =>
+				DataTable(h, {
+					rows: result?.rows ?? [],
+					...(pending === undefined ? {} : { pending }),
+					rowKey: (row) => row.id,
+					stackOnSmall: true,
+					empty:
+						(kind === "automations" || kind === "artifacts") &&
+						(page !== undefined || (result?.next ?? null) !== null)
+							? `No ${title.toLowerCase()} on this page.`
+							: emptyMessage,
+					columns: [
+						{
+							key: "name",
+							heading: "Name",
+							...(!hasStatus ? { style: styles.compactFullName } : {}),
+							cell: ({ id, name }) => {
+								const target = hrefWith(`${path}/${encodeURIComponent(id)}`, {
+									connector,
+									from,
+								})
+								const href = connector === undefined ? target : target + "#vault-credentials"
+								const anchor = canReturnToCatalog ? id : undefined
+								const rowLink = routeLink(h, href, link(href))
+									.attrs({ id: anchor, ...sx(ui.link, styles.compactName) })
+									.children(name)
+								return anchor === undefined
+									? rowLink
+									: rowLink.onMount(FocusFragmentTarget({ anchor, pathname: path }))
+							},
+						},
+						...headings.map((heading, index) => ({
+							key: heading,
+							heading,
+							...(heading === "Status" ? { style: styles.compactStatus } : {}),
+							cell: (row: CatalogRow) => [
+								heading === "Status"
+									? null
+									: h.span
+											.attrs({ "aria-hidden": "true", ...sx(styles.compactLabel) })
+											.children(heading),
+								renderCell(h, row.cells[index], heading),
+							],
+						})),
+					],
+				})
 			return h.div.attrs(sx(styles.root)).children(
 				PageHeader(h, {
 					title,
@@ -472,54 +521,9 @@ export const Catalog = Html.component({
 								canIncludeArchived ? null : createAction(),
 								createSkill(),
 							)
-					: result === undefined
-						? error === undefined
-							? h.p.attr("role", "status").children(`Loading ${title.toLowerCase()}…`)
-							: null
-						: DataTable(h, {
-								rows: result.rows,
-								rowKey: (row) => row.id,
-								stackOnSmall: true,
-								empty:
-									(kind === "automations" || kind === "artifacts") &&
-									(page !== undefined || result.next !== null)
-										? `No ${title.toLowerCase()} on this page.`
-										: emptyMessage,
-								columns: [
-									{
-										key: "name",
-										heading: "Name",
-										...(!hasStatus ? { style: styles.compactFullName } : {}),
-										cell: ({ id, name }) => {
-											const target = hrefWith(`${path}/${encodeURIComponent(id)}`, {
-												connector,
-												from,
-											})
-											const href = connector === undefined ? target : target + "#vault-credentials"
-											const anchor = canReturnToCatalog ? id : undefined
-											const rowLink = routeLink(h, href, link(href))
-												.attrs({ id: anchor, ...sx(ui.link, styles.compactName) })
-												.children(name)
-											return anchor === undefined
-												? rowLink
-												: rowLink.onMount(FocusFragmentTarget({ anchor, pathname: path }))
-										},
-									},
-									...headings.map((heading, index) => ({
-										key: heading,
-										heading,
-										...(heading === "Status" ? { style: styles.compactStatus } : {}),
-										cell: (row: CatalogRow) => [
-											heading === "Status"
-												? null
-												: h.span
-														.attrs({ "aria-hidden": "true", ...sx(styles.compactLabel) })
-														.children(heading),
-											renderCell(h, row.cells[index], heading),
-										],
-									})),
-								],
-							}),
+					: result === undefined && error !== undefined
+						? null
+						: catalogTable(result === undefined ? PENDING_ROWS : undefined),
 				result === undefined
 					? null
 					: Pager(h, {

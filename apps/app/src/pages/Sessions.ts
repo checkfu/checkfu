@@ -99,6 +99,8 @@ const sessionListHref = (
 		? agentSessionsPath(agent, agent_version, { ...filters, from })
 		: hrefWith("/sessions", { agent, agent_version, ...filters })
 }
+// rows of bars shown while the first answer is on its way
+const PENDING_ROWS = 5
 const SessionRow = Schema.Struct({
 	id: Schema.String,
 	title: Schema.NullOr(Schema.String),
@@ -229,7 +231,6 @@ const Sessions = Html.component({
 		page: {
 			query: ListSessions,
 			args: ({ props }) => props.search,
-			dropPrevious: true,
 			onChange: (result) =>
 				SessionsMessage.ChangedSessionsQuery({
 					signedOut: Option.getOrUndefined(AsyncResult.error(result))?.signedOut === true,
@@ -399,6 +400,50 @@ const Sessions = Html.component({
 					.on("change", ({ checked }) => SessionsMessage.ChangedArchiveFilter({ checked })),
 				"Include archived",
 			)
+		// The table the sessions are in, and the same table as rows of bars while they are on their way.
+		const sessionTable = (rows: ReadonlyArray<SessionRow>, pending?: number) =>
+			DataTable(h, {
+				rows,
+				...(pending === undefined ? {} : { pending }),
+				rowKey: (session) => session.id,
+				label: "Session results",
+				stackOnSmall: true,
+				empty,
+				columns: [
+					{ key: "title", heading: "Session", style: styles.sessionCell, cell: sessionLink },
+					{ key: "status", heading: "Status", style: styles.statusCell, cell: statusBadge },
+					{
+						key: "agent",
+						heading: embedded === true ? "Revision" : "Agent",
+						style: styles.agentCell,
+						cell: revisionLink,
+					},
+					{
+						key: "turns",
+						heading: "Turns",
+						style: ui.muted,
+						cell: (session) =>
+							h.span.children(
+								String(session.turn),
+								h.span
+									.attrs(sx(styles.phoneLabel))
+									.children(session.turn === 1 ? " turn" : " turns"),
+							),
+					},
+					{
+						key: "updated",
+						heading: "Updated",
+						style: ui.muted,
+						cell: (session) =>
+							h.time
+								.attr("datetime", session.updated_at)
+								.children(
+									h.span.attrs(sx(styles.phoneLabel)).children("Updated "),
+									timeAgo(session.updated_at),
+								),
+					},
+				],
+			})
 		return h.div.attrs(sx(styles.root)).children(
 			embedded === true
 				? null
@@ -420,9 +465,7 @@ const Sessions = Html.component({
 								})
 								.on("click", SessionsMessage.ToggleIdLookup())
 								.children("Open by ID"),
-							firstSession || (props.agent !== undefined && agent?.archived !== false)
-								? null
-								: start(),
+							props.agent !== undefined && agent?.archived !== false ? null : start(),
 						],
 					}),
 			model.idLookupOpen && embedded !== true
@@ -443,83 +486,77 @@ const Sessions = Html.component({
 								),
 					})
 				: null,
-			firstSession
-				? h.div.attrs(sx(styles.filters)).children(archiveFilter)
-				: h.div.attrs(sx(styles.filters)).children(
-						h.form
-							.attrs({ role: "search", "aria-label": "Sessions", ...sx(styles.search) })
-							.on("submit", ({ fields }) => SessionsMessage.Searched({ title: fields.title ?? "" }))
-							.children(
-								Field(
-									h,
-									{ id: "session-list-title", label: "Session title", style: styles.searchField },
-									(attrs) => [
-										Input(h)
-											.ref(TitleSearch)
-											.attrs({
-												...attrs,
-												name: "title",
-												inputmode: "search",
-												enterkeyhint: "search",
-												maxlength: String(MAX_TITLE_LENGTH),
-											})
-											.value(title)
-											.on("input", ({ value }) => SessionsMessage.ChangedTitle({ value })),
-									],
-								),
-								Button(h, { type: "submit", variant: "outline" }).children("Search"),
-								props.title === undefined
-									? null
-									: Button(h, { variant: "ghost" })
-											.attr("aria-label", "Clear title search")
-											.on("click", SessionsMessage.ClearedSearch())
-											.children("Clear"),
-							),
+			h.div.attrs(sx(styles.filters)).children(
+				h.form
+					.attrs({ role: "search", "aria-label": "Sessions", ...sx(styles.search) })
+					.on("submit", ({ fields }) => SessionsMessage.Searched({ title: fields.title ?? "" }))
+					.children(
 						Field(
 							h,
-							{ id: "session-list-status", label: "Status", style: styles.filter },
+							{ id: "session-list-title", label: "Session title", style: styles.searchField },
 							(attrs) => [
-								Select(h)
-									.attrs(attrs)
-									.value(props.status ?? "")
-									.on("change", ({ value }) => SessionsMessage.ChangedStatus({ value }))
-									.children(
-										h.option.attr("value", "").children("All statuses"),
-										h.option.attr("value", "running").children("Running"),
-										h.option.attr("value", "waiting").children("Waiting on you"),
-										h.option.attr("value", "idle").children("Idle"),
-										h.option.attr("value", "terminated").children("Terminated"),
-									),
+								Input(h)
+									.ref(TitleSearch)
+									.attrs({
+										...attrs,
+										name: "title",
+										inputmode: "search",
+										enterkeyhint: "search",
+										maxlength: String(MAX_TITLE_LENGTH),
+									})
+									.value(title)
+									.on("input", ({ value }) => SessionsMessage.ChangedTitle({ value })),
 							],
 						),
-						props.agent === undefined
-							? null
-							: SessionVersionFilter(h, {
-									props: {
-										id: props.agent,
-										...(props.agent_version === undefined ? {} : { version: props.agent_version }),
-									},
-									onEmit: (event) =>
-										event._tag === "Selected"
-											? SessionsMessage.ChangedVersion({ version: event.version })
-											: SessionsMessage.ChangedSessionsQuery({ signedOut: true }),
-								}),
-						embedded === true
-							? null
-							: Button(h, { variant: "outline" })
-									.ref(AgentFilterTrigger)
-									.attr("aria-expanded", model.agentFilterOpen ? "true" : "false")
-									.attr("aria-controls", model.agentFilterOpen ? "session-agent-filter" : undefined)
-									.on("click", SessionsMessage.ToggleAgentFilter())
-									.children("Filter by agent"),
-						embedded === true || props.agent === undefined
+						Button(h, { type: "submit", variant: "outline" }).children("Search"),
+						props.title === undefined
 							? null
 							: Button(h, { variant: "ghost" })
-									.on("click", SessionsMessage.ChangedAgent({ id: "" }))
-									.children("Clear agent filter"),
-						allSessions,
-						archiveFilter,
+									.attr("aria-label", "Clear title search")
+									.on("click", SessionsMessage.ClearedSearch())
+									.children("Clear"),
 					),
+				Field(h, { id: "session-list-status", label: "Status", style: styles.filter }, (attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.value(props.status ?? "")
+						.on("change", ({ value }) => SessionsMessage.ChangedStatus({ value }))
+						.children(
+							h.option.attr("value", "").children("All statuses"),
+							h.option.attr("value", "running").children("Running"),
+							h.option.attr("value", "waiting").children("Waiting on you"),
+							h.option.attr("value", "idle").children("Idle"),
+							h.option.attr("value", "terminated").children("Terminated"),
+						),
+				]),
+				props.agent === undefined
+					? null
+					: SessionVersionFilter(h, {
+							props: {
+								id: props.agent,
+								...(props.agent_version === undefined ? {} : { version: props.agent_version }),
+							},
+							onEmit: (event) =>
+								event._tag === "Selected"
+									? SessionsMessage.ChangedVersion({ version: event.version })
+									: SessionsMessage.ChangedSessionsQuery({ signedOut: true }),
+						}),
+				embedded === true
+					? null
+					: Button(h, { variant: "outline" })
+							.ref(AgentFilterTrigger)
+							.attr("aria-expanded", model.agentFilterOpen ? "true" : "false")
+							.attr("aria-controls", model.agentFilterOpen ? "session-agent-filter" : undefined)
+							.on("click", SessionsMessage.ToggleAgentFilter())
+							.children("Filter by agent"),
+				embedded === true || props.agent === undefined
+					? null
+					: Button(h, { variant: "ghost" })
+							.on("click", SessionsMessage.ChangedAgent({ id: "" }))
+							.children("Clear agent filter"),
+				allSessions,
+				archiveFilter,
+			),
 			model.agentFilterOpen
 				? h.div.attr("id", "session-agent-filter").children(
 						SessionAgentFilter(h, {
@@ -554,51 +591,9 @@ const Sessions = Html.component({
 								.children("Choose an agent and environment, then give the agent a task."),
 							start(),
 						)
-				: result === undefined
-					? error === undefined
-						? h.p.attr("role", "status").children("Loading sessions…")
-						: null
-					: DataTable(h, {
-							rows: result.data,
-							rowKey: (session) => session.id,
-							label: "Session results",
-							stackOnSmall: true,
-							empty,
-							columns: [
-								{ key: "title", heading: "Session", style: styles.sessionCell, cell: sessionLink },
-								{ key: "status", heading: "Status", style: styles.statusCell, cell: statusBadge },
-								{
-									key: "agent",
-									heading: embedded === true ? "Revision" : "Agent",
-									style: styles.agentCell,
-									cell: revisionLink,
-								},
-								{
-									key: "turns",
-									heading: "Turns",
-									style: ui.muted,
-									cell: (session) =>
-										h.span.children(
-											String(session.turn),
-											h.span
-												.attrs(sx(styles.phoneLabel))
-												.children(session.turn === 1 ? " turn" : " turns"),
-										),
-								},
-								{
-									key: "updated",
-									heading: "Updated",
-									style: ui.muted,
-									cell: (session) =>
-										h.time
-											.attr("datetime", session.updated_at)
-											.children(
-												h.span.attrs(sx(styles.phoneLabel)).children("Updated "),
-												timeAgo(session.updated_at),
-											),
-								},
-							],
-						}),
+				: result === undefined && error !== undefined
+					? null
+					: sessionTable(result?.data ?? [], result === undefined ? PENDING_ROWS : undefined),
 			result === undefined
 				? null
 				: Pager(h, {
