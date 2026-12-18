@@ -311,6 +311,12 @@ export const HarnessTurnDeadlineMargin = Context.Reference<Duration.Input>(
 	{ defaultValue: () => "30 seconds" },
 )
 
+/** How long after one look at a running turn's finished tool calls the next one waits. */
+export const ToolEventsPollInterval = Context.Reference<Duration.Input>(
+	"@checkfu/api/ToolEventsPollInterval",
+	{ defaultValue: () => "1 second" },
+)
+
 const TURN_TIME_LIMIT_MESSAGE = "The turn reached its time limit before finishing."
 
 const settleTimeout = Effect.gen(function* () {
@@ -664,6 +670,46 @@ export const SessionHarnessLive = boundedHarness(
 				),
 			)
 
+		/**
+		 * Runs `run`, a call that waits on the host while a turn goes on, and writes each tool call to the event log as
+		 * it ends. The settled turn records its calls again under the same event ids, so each is in the log once; a
+		 * look that fails costs nothing but the earlier sight of those calls.
+		 */
+		const whileRecordingToolEvents = <A, E, R>(
+			args: TurnArgs & { readonly conversation: string; readonly operationId: string },
+			run: Effect.Effect<A, E, R>,
+		): Effect.Effect<A, E, R> =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const interval = yield* ToolEventsPollInterval
+					const recorded = new Set<string>()
+					const look = Effect.gen(function* () {
+						const events = yield* executor.toolEvents(
+							args.conversation,
+							args.operationId,
+							args.segment,
+						)
+						const ended = events.filter(
+							(event) => !recorded.has(`${event.type}:${event.tool_use_id}`),
+						)
+						yield* recordSettledToolEvents(args, ended).pipe(
+							Effect.provideService(SessionClient, sessionClient),
+							bus === undefined ? (e) => e : Effect.provideService(SessionEventBus, bus),
+						)
+						for (const event of ended) {
+							recorded.add(`${event.type}:${event.tool_use_id}`)
+						}
+					}).pipe(
+						Effect.ignoreCause({
+							log: "Warn",
+							message: "Tool events not recorded while the turn ran",
+						}),
+					)
+					yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(interval), look)))
+					return yield* run
+				}),
+			)
+
 		const waitOn = (args: TurnArgs, calls: ReadonlyArray<HarnessParkedCall>) =>
 			Effect.gen(function* () {
 				const stub = sessionClient.forSession(args.session_id)
@@ -1011,7 +1057,10 @@ export const SessionHarnessLive = boundedHarness(
 					}
 
 					const recover = (route: TurnControlRoute | null) =>
-						withRetry(executor.recoverTurn(conversation, operationId, route, args.segment)).pipe(
+						whileRecordingToolEvents(
+							turnArgs,
+							withRetry(executor.recoverTurn(conversation, operationId, route, args.segment)),
+						).pipe(
 							Effect.tapError((error) =>
 								Effect.logError("Harness unreachable", conversation, error.cause),
 							),
@@ -1280,11 +1329,17 @@ export const SessionHarnessLive = boundedHarness(
 					}
 					const submitted =
 						attempts > 0
-							? withRetry(executor.runTurn(conversation, request))
+							? whileRecordingToolEvents(
+									turnArgs,
+									withRetry(executor.runTurn(conversation, request)),
+								)
 							: Effect.fail(new HarnessCallFailed({ cause: "No submission attempts are allowed" }))
 					const submittedOutcome = submitted.pipe(
 						Effect.catchTag("HarnessCallFailed", (failed) =>
-							executor.recoverTurn(conversation, operationId, harness, args.segment).pipe(
+							whileRecordingToolEvents(
+								turnArgs,
+								executor.recoverTurn(conversation, operationId, harness, args.segment),
+							).pipe(
 								Effect.delay(baseDelay),
 								Effect.filterOrFail(
 									(recovered): recovered is HarnessTurnOutcome => recovered !== null,

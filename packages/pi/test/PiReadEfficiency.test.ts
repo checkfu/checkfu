@@ -195,6 +195,7 @@ import { toolLimitLog } from "../src/Harness/ToolLimit.ts"
 import { actionsExtension, customToolsExtension } from "../src/Pi/PiActions.ts"
 import {
 	answerPiDurableCall,
+	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "../src/Pi/PiDurableEngine.ts"
@@ -210,6 +211,7 @@ import type { SqlExecutor } from "../src/Pi/TurnFence.ts"
 import type { WorkerObjectState } from "../src/Protocol/Cloudflare.ts"
 import type { StoredProviderAddress } from "../src/Providers/Credentials.ts"
 import { MAX_TOOL_CALLS_PER_TURN } from "../src/Protocol/SessionFields.ts"
+import type { ToolEvent } from "../src/Protocol/SessionFields.ts"
 import { createInMemoryPiDurableBackend } from "../src/Testing/PiMemory.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "../src/Testing/PiModels.ts"
 
@@ -1083,6 +1085,92 @@ describe("PiDurableEngine single-pass turnEntries scans", () => {
 			).toHaveLength(0)
 		} finally {
 			await backend.close()
+		}
+	})
+
+	it("reads the tool calls that have ended while a slower one still runs, and the settled turn reports them again unchanged", async () => {
+		const registry = createCheckfuRegistry()
+		let openGate: () => void = () => undefined
+		const gate = new Promise<void>((resolve) => {
+			openGate = resolve
+		})
+		registry.install(
+			defineExtension({
+				name: "test.slow-echo",
+				tools: [
+					defineTool({
+						name: "echo",
+						description: "Echo text back, the slow one after the gate opens",
+						parameters: obj({ text: str() }),
+						callers: ["model"],
+						replay: "safe",
+						execute: async (args) => {
+							if (args.text === "slow") {
+								await gate
+							}
+							return { output: [{ type: "text", text: `echoed:${args.text}` }] }
+						},
+					}),
+				],
+			}),
+		)
+		let step = 0
+		const models = makeScriptedPiModels(async (model) => {
+			step += 1
+			return step === 1
+				? makeToolCallReply(model, null, [
+						{ id: "tc_1", name: "echo", arguments: { text: "fast" } },
+						{ id: "tc_2", name: "echo", arguments: { text: "slow" } },
+					])
+				: makeAssistantReply(model, null, "Both finished.", 15, 7)
+		})
+		const backend = await createInMemoryPiDurableBackend(models, 1, registry, () => true, {
+			model: (provider, modelId) => models.getModel(provider, modelId),
+		})
+		try {
+			const running = Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "op:live",
+					unpublishedOperationIds: [],
+					turn: 1,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: "Use echo.",
+					text: "Run a fast and a slow echo",
+				}),
+			)
+			let settled = false
+			void running.then(() => {
+				settled = true
+			})
+			let ended: ReadonlyArray<ToolEvent> = []
+			for (let look = 0; look < 200 && ended.length === 0; look += 1) {
+				await new Promise<void>((resolve) => {
+					setTimeout(resolve, 10)
+				})
+				ended = await Effect.runPromise(readPiDurableToolEvents(backend, "op:live"))
+			}
+			expect(settled).toBe(false)
+			expect(ended.map((event) => event.type)).toEqual(["tool_use", "tool_result"])
+			expect(ended.map((event) => event.tool_use_id)).toEqual([
+				ended[0]?.tool_use_id,
+				ended[0]?.tool_use_id,
+			])
+
+			openGate()
+			const outcome = await running
+			expect(outcome.ok).toBe(true)
+			if (outcome.ok === true) {
+				expect(outcome.tool_events?.map((event) => event.type)).toEqual([
+					"tool_use",
+					"tool_result",
+					"tool_use",
+					"tool_result",
+				])
+				expect(outcome.tool_events?.slice(0, 2)).toEqual(ended)
+			}
+		} finally {
+			openGate()
 		}
 	})
 

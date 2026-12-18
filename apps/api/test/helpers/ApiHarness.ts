@@ -15,6 +15,7 @@ import {
 	importPiContext,
 	makeScriptedPiModels,
 	pausePiDurableTurn,
+	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "@checkfu/pi/testing/pi"
@@ -880,6 +881,8 @@ export const makePiDurableTestLayer = (
 				onObject(conversation, (backend) =>
 					pausePiDurableTurn(backend, operationId, pause, segment),
 				).pipe(Effect.tap(() => pausing.before?.(conversation) ?? Effect.void)),
+			toolEvents: (conversation, operationId, segment) =>
+				onObject(conversation, (backend) => readPiDurableToolEvents(backend, operationId, segment)),
 			answerCall: (conversation, toolUseId, answer) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)

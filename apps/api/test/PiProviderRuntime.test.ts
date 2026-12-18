@@ -267,6 +267,7 @@ describe("PiProviderRuntime", () => {
 								callerPublicKeys: () => Effect.succeed([]),
 								callToolUrl: () => Effect.die("unused"),
 								pauseUsage: () => Effect.die(new Error("plan only")),
+								toolEvents: () => Effect.succeed([]),
 								answerCall: () => Effect.succeed("gone" as const),
 								customToolFaults: () => Effect.succeed([]),
 								importOpenApi: () => Effect.die(new Error("Unexpected OpenAPI import")),

@@ -14,6 +14,7 @@ import {
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
 	SessionBrowserLiveView,
+	ToolEvent,
 } from "@checkfu/pi/session-protocol"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
@@ -91,6 +92,10 @@ export const SessionHostCalls = {
 			Schema.optionalKey(PositiveInt),
 		]),
 		result: ModelUsage,
+	},
+	toolEvents: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.optionalKey(PositiveInt)]),
+		result: Schema.Array(ToolEvent),
 	},
 	answerCall: {
 		args: Schema.Tuple([Schema.String, Schema.String, HarnessActionAnswer]),
