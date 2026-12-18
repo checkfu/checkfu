@@ -30,8 +30,8 @@ const WorkspaceSwitcher = Component.lazy("WorkspaceSwitcher", () =>
 	import("./WorkspaceSwitcher.ts").then(({ WorkspaceSwitcher }) => WorkspaceSwitcher),
 )
 
-const ShellWatch = Component.lazy("ShellWatch", () =>
-	import("./ShellWatch.ts").then(({ ShellWatch }) => ShellWatch),
+const ScreenPreloader = Component.lazy("ScreenPreloader", () =>
+	import("./ScreenPreloader.ts").then(({ ScreenPreloader }) => ScreenPreloader),
 )
 
 const DashboardPageFinder = Component.lazy("DashboardPageFinder", () =>
@@ -205,12 +205,11 @@ export const Dashboard = Html.component({
 		update: {
 			ChangedRoute: ($, { route }) => {
 				const samePath = DashboardRoute.printPath(route) === DashboardRoute.printPath($.model.route)
-				// The session is checked again only where it can have changed: on coming from sign-in.
-				// Moving between pages keeps the answer, so the shell is not drawn again for it.
-				const leftSignIn = $.model.route._tag === "SignIn" && route._tag !== "SignIn"
+				// A page is not shown before the session is confirmed for it: every move to another page
+				// checks the session again, with the page concealed and the shell kept.
 				return $.evolve({
 					route,
-					visit: leftSignIn ? $.model.visit + 1 : $.model.visit,
+					visit: samePath ? $.model.visit : $.model.visit + 1,
 					sessionEnded: false,
 					operation: samePath ? $.model.operation : "idle",
 					visitedArtifact: $.model.visitedArtifact || route._tag === "ArtifactDetail",
@@ -319,8 +318,7 @@ export const Dashboard = Html.component({
 			const session = h.queries.session
 			const check = Option.getOrUndefined(AsyncResult.value(session))
 			const access = check?.visit === visit ? check.signedIn : undefined
-			// Signed in once, the shell and the page stay while a later check runs.
-			const ready = authorized || access === true
+			const ready = access === true
 			const keepContent = operation !== "idle"
 			const sessionStatus = () => {
 				const error = Option.getOrUndefined(AsyncResult.error(session))
@@ -454,20 +452,8 @@ export const Dashboard = Html.component({
 					.attrs({ id: "dashboard-main", tabindex: "-1", ...sx(shellStyles.main) })
 					.children(
 						signOutError === null ? null : Callout(h, "error", [signOutError]),
-						// Watches the dashboard's own requests for a refusal and warms the screens' chunks. A refusal is
-						// a reason to check the session, as the end of an edit is; not while an edit is pending, which
-						// a check would leave.
-						authorized
-							? ShellWatch(h, {
-									props: {},
-									onEmit: {
-										Refused: () =>
-											operation === "idle"
-												? DashboardMessage.ChangedOperation({ path: active, pending: false })
-												: undefined,
-									},
-								})
-							: null,
+						// Warms the chunks of the screens the sidebar opens.
+						authorized ? ScreenPreloader(h, { props: {} }) : null,
 						(!ready && !keepContent) || AsyncResult.isFailure(session) ? sessionStatus() : null,
 						ready || keepContent ? content() : null,
 						visitedArtifact

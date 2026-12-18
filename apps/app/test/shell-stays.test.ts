@@ -5,8 +5,8 @@ import { mountRoute, settle, stubApi } from "./native-dom.ts"
 
 const SESSION = "/auth/session"
 
-it("keeps the sidebar, Find and the workspace switcher drawn while it moves between pages, and checks the session once", async () => {
-	// Any later check of the session stays unanswered: a shell that waits for one has lost its parts.
+it("keeps the sidebar, Find and the workspace switcher drawn while the session is checked for the next page", async () => {
+	// Any later check of the session stays unanswered: a shell that waits for one must not lose its parts.
 	let release: () => void = () => undefined
 	const held = new Promise<void>((resolve) => {
 		release = resolve
@@ -33,16 +33,18 @@ it("keeps the sidebar, Find and the workspace switcher drawn while it moves betw
 
 		for (const href of ["/environments", "/vaults", "/sessions"]) {
 			await page.navigate(href)
-			// The frame right after the move: the same parts, not drawn again, and no waiting line.
+			// The frame right after the move: the same parts, not drawn again. The page itself is not shown
+			// before the session is confirmed for it, so it waits behind its line.
 			expect(page.getByRole("button", { name: /^Workspace:/u })).toBe(workspace)
 			expect(page.getByRole("button", { name: "Find a page" })).toBe(find)
 			expect([...page.container.querySelectorAll("nav a")]).toEqual(links)
-			expect(page.queryByText("Checking session…")).toBeNull()
+			expect(page.getByText("Checking session…")).toBeTruthy()
 			await settle()
 			expect(page.getByRole("button", { name: /^Workspace:/u })).toBe(workspace)
-			expect(page.queryByText("Checking session…")).toBeNull()
+			expect(page.getByText("Checking session…")).toBeTruthy()
 		}
-		expect(calls.filter(({ path }) => path === SESSION)).toHaveLength(1)
+		// every move asked again, and none was answered
+		expect(calls.filter(({ path }) => path === SESSION).length).toBeGreaterThan(1)
 	} finally {
 		release()
 		vi.unstubAllGlobals()
