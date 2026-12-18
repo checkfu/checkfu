@@ -1,59 +1,31 @@
-# Checkfu
+# Principles
 
-Open-source managed agent and autonomous bot core built on Cloudflare Workers, SQLite Durable Objects, and Pi Durable.
+## Stack
 
-Before pushing, run `bun run check && bun run typecheck && bun run knip`, plus the tests next to
-what you changed: `bun x vitest run <file>` in that package, or
-`bun run --cwd apps/api test:workerd test/workerd/<File>.workerd.ts` for a workerd test. CI runs the
-full suites, so there is no need to run them all here.
+We build with Effect, Effect UI, and Alchemy, and deploy only on Cloudflare. Read `node_modules/` before writing code; these libraries move faster than training data.
 
-Pull requests run `static`, `typecheck`, package tests, and the fast `workerd` reference leg
-(`Pi + BundleBudget`, $0 local fake servers). The full `workerd`, journey, and browser suites run
-on `main` after merge. To run a specific group before merging, start `verify-candidate.yml` with
-the group from `tools/release/Journeys.ts`.
+## How to work
 
-`@checkfu/integrations` lives in its own repository. Change it there, then move the pin in
-`package.json` here. The Pi runtime, provider catalog, and workspace tool contracts live directly
-in this repository under `packages/pi` (`@checkfu/pi`).
+- **Understand first.** Read the code and git history before editing. State the goal and the smallest change that meets it.
+- **Stay unblocked.** Make reversible choices and explain what you picked. Settle open questions with a quick prototype, not debate. Stop only for irreversible actions (deploy, data deletion, force-push, external messages), and never run `git stash` or destructive resets in a shared checkout.
+- **Isolate bulk work.** Send large searches and parallel tasks to fresh subagents or worktrees. Inspect every diff you delegate.
+- **Clean up.** Cut narrating comments, speculative guards, and dead code. Keep comments only for constraints code cannot express. Write plain, direct prose.
 
-## Package Map
+## Engineering
 
-- `packages/pi` (`@checkfu/pi`): Pi Durable session runtime, multi-provider catalog/dispatch, OpenAPI & MCP tool execution, and lightweight Linux sandbox image (`packages/pi/container/Sandbox.Dockerfile`).
-- `packages/domain` (`@checkfu/domain`): Pure domain types, schemas, IDs, constants, and validation helpers.
-- `packages/sdk` (`@checkfu/sdk`): `CheckfuApi` HTTP contract + Promise and optional Effect (`@checkfu/sdk/effect`) SDKs, local tools (`defineTool`, `runWithLocalTools`), and stream fold helpers.
-- `packages/authoring`: Markdown/YAML project parser and `checkfu-lock.json` codec.
-- `packages/pi/container/workspace-agent`: Unprivileged Go workspace agent built into the sandbox image.
-- `apps/api`: Workers (`ApiWorker`, `TenantWorker`, `RepoWorker`, `SessionHostWorker`) and direct SQLite Durable Objects (`TenantDO`, `SessionDO`, `AutomationDO`, `AutomationRunDO`, `RepoLineageDO`, `PiSession`, `SessionWorkspace`, `Connection`, `SessionSandbox`, `CodemodeSandbox`, `WebhookFanout`, `WebhookDeliverer`).
-- `apps/cli`: `checkfu` CLI (`deploy`, `run`, `apply`, `doctor`, `runner`, and generated resource commands).
-- `apps/mcp`: Streamable HTTP MCP Worker (3-tool Code Mode + generated API tools).
-- `apps/app`: Effect UI Dashboard Worker.
-- `apps/docs`: Mintlify documentation site.
-- `tools/forge`: Single-source OpenAPI, SDK, CLI, and MCP code generator.
+- **Design first.** Name the data shape before writing logic. On hard work, compare two designs: one owner per state, one way per task, least caller knowledge. Redesign from first principles instead of patching.
+- **Experience first.** Choose user experience over convenience. Ship less, polished.
+- **Subtract before you add.** Prefer deletion and the smallest diff. Remove dead code first, inline one-caller wrappers, shrink mutable scope, and delete old paths when you migrate callers.
+- **Model the domain.** Make invalid states impossible with schemas, tagged unions, and exhaustive checks. Validate once at boundaries; trust types inside and keep logic pure.
+- **Separate state, stay idempotent.** Remove sharing before adding locks. Make state changes converge across crashes and retries.
+- **Fix root causes.** Reproduce first and trace to the cause; a guard fixes only a legitimate state. Fix the pattern, not one instance. After two failed fixes on one assumption, write it down and test it directly.
+- **Build the lever.** Script non-trivial or repeated work instead of doing it by hand.
+- **Encode lessons in structure.** Fix repeat mistakes at the highest level that holds: architecture, types, a lint, a test, prose last. Delete prose once code enforces it.
 
-## Architecture Invariants
+## Verification
 
-1. **Direct SQLite Durable Objects with explicit ownership (zero CQRS, zero D1):**
-   - `TenantDO` (lean Worker, <400 KiB): tenant metadata, agents, environments, API keys, session existence index, usage/budgets, retention-capped audit (`30 d`).
-   - `SessionDO` (per session): authoritative live session state, sole event log, versioned step journal (`step_schema_version`), pending inputs, and async outbox to `TenantDO`.
-   - `AutomationDO` (per automation): durable cross-run state (schedule arming, polling cursors, admission counters, inbound bindings).
-   - `AutomationRunDO` (per run): versioned step journal, durable waits/signals, traces, 30 s recovery alarm.
-   - `RepoLineageDO` (lean Worker, <300 KiB, per lineage tree or Memory Store): SHA-256 blobs/trees/commits/refs in R2 (`blobs/<tenantId>/<lineageId>/<sha256>`).
-   - Commit files to `RepoLineageDO` **before** journaling the step `commit_id` in `SessionDO`. Multiplex multiple timed tasks per DO through one `alarm_jobs` SQLite table. Keep every DO schema explicitly versioned (`schema_version`) with append-only migrations. Paginate every `SessionDO` read and spill large tool results to R2.
-2. **Single Pi Durable runtime across all model providers:**
-   - All agents run on Pi (`@earendil-works/pi-durable`, `@earendil-works/pi-ai`, `@earendil-works/pi-codemode`) inside `PiSession` Durable Objects.
-   - Support any model provider through built-in providers (`anthropic`, `openai`, `openrouter`, `cloudflare-ai-gateway`, `cloudflare-workers-ai`) and custom `CHECKFU_PROVIDERS` manifests (`openai-responses`, `openai-completions`, `anthropic-messages`).
-3. **Non-blocking actual-spend with three hard guards and zero arbitrary turn ceilings:**
-   - Do not reject parallel calls because earlier calls are unsettled (`requests_started > requests_settled`).
-   - Refuse starting new calls/runs/children once settled spend reaches the limit (`≥ 1×`).
-   - Refuse new calls when `unpriced_requests > 0` under an active spend limit.
-   - Abort runaway in-flight runs/children once settled spend reaches `2×` the limit.
-4. **Unprivileged repo-backed workspaces (no FUSE, no root daemon, safe GC & caches):**
-   - Container workspace agent runs under its own dedicated UID (`workspace-agent`, UID 1002), separate from the agent shell UID (`agent`, UID 1001), with a `0700` control directory. The container holds no storage credentials or signed URLs: it reaches repo blobs and dependency archives only through the host's storage proxy on sandbox egress, which scopes every request to its own session.
-   - Forks and child branches live as refs inside the parent's `RepoLineageDO` (zero bytes copied on fork; single-DO reachability GC).
-   - Always save a per-session dependency archive; build shared environment layers exclusively during Environment setup (never from model-controlled sessions). A session reaches only its own dependency archive through the storage proxy. Bound DO R2 concurrency to ≤6 requests per invocation.
-5. **Keep intentional stack choices and isolate public package boundaries:**
-   - Keep `@alchemy.run/cloudflare` for infrastructure, Effect 4 on the server, Effect UI on the dashboard, and `@cloudflare/forge` for code generation.
-   - Keep Effect optional for public SDK users: Promise-first `@checkfu/sdk` (`@checkfu/sdk/effect` optional).
-6. **Ergonomic API & 3-tool Code Mode MCP:**
-   - Expose 3 Code Mode MCP tools (`search`, `execute_read`, `execute_write`), where `execute_write` declares and enforces its `{ method, path }[]` manifest at runtime.
-   - Keep PR CI under 6 minutes with real `workerd` coverage (`Pi + BundleBudget`) on $0 local fake servers.
+- **Prove it works.** Check the real thing (running app, runtime, browser, real output), never "it compiles". Run the repo's checks from `package.json`; never hand the human a check you can run. On risky changes, look past grep and prove safety by running code.
+- **Test behavior, not internals.** Start bugs with a failing public test when practical; prefer a real run over mocks. Keep tests that fail when behavior breaks and survive refactors.
+- **Sequence small units.** Land one verified step at a time. Never weaken a check to pass.
+- **Explain the number.** Before reporting a speedup or metric, prove what limits it, that the work ran error-free under realistic tuning, and that it repeats. Otherwise call it inconclusive.
+- **Report honestly.** End with what passed, the evidence, and what you did not run (say if UI was not seen in a browser). Inconclusive is not a pass.
