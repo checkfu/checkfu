@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex"
-import { color, font, motion, screen, space } from "./tokens.stylex.ts"
+import { color, font, motion, radius, screen, space } from "./tokens.stylex.ts"
 
 export const tableStyles = stylex.create({
 	viewport: { position: "relative", width: "100%", overflowX: "auto" },
@@ -35,6 +35,15 @@ export const tableStyles = stylex.create({
 		paddingBlock: 14,
 		verticalAlign: "middle",
 		whiteSpace: "nowrap",
+	},
+	// a row that is on its way: a bar as high as a chip, the tallest thing a cell holds, so the row has its own height
+	pending: {
+		display: "block",
+		// a stacked row lays its cells in a grid, which takes a little less of each
+		height: { default: "1.375rem", [screen.compact]: "1.28rem" },
+		width: "6rem",
+		borderRadius: radius.md,
+		backgroundColor: color.accent,
 	},
 	empty: { paddingBlock: 48, textAlign: "center", whiteSpace: "normal", color: color.mutedText },
 	detail: { whiteSpace: "normal" },
