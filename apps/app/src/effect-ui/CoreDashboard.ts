@@ -13,19 +13,8 @@ import type { CoreRoute } from "./routes.ts"
 const WorkspaceTransition = Component.lazy("WorkspaceTransition", () =>
 	import("./WorkspaceSwitcher.ts").then(({ WorkspaceTransition }) => WorkspaceTransition),
 )
-// The chunks of the screens the sidebar opens. A visit waits for its chunk behind the page's fallback,
-// so they are asked for before the visit: when the shell has drawn, and when a link is about to be used.
-export const screenModules = {
-	sessions: () => import("../pages/Sessions.ts"),
-	catalog: () => import("./NativeCatalog.ts"),
-	files: () => import("../pages/FileLibrary.ts"),
-	vaults: () => import("../pages/VaultsIndex.ts"),
-	integrationCatalog: () => import("../pages/IntegrationCatalog.ts"),
-	apiKeys: () => import("../pages/ApiKeys.ts"),
-	webhooks: () => import("../pages/Webhooks.ts"),
-}
 const Sessions = Component.lazy("Sessions", () =>
-	screenModules.sessions().then(({ SessionsPage }) => SessionsPage),
+	import("../pages/Sessions.ts").then(({ SessionsPage }) => SessionsPage),
 )
 const SessionDetail = Component.lazy("SessionDetail", () =>
 	import("../pages/SessionDetail.ts").then(({ SessionDetail }) => SessionDetail),
@@ -56,19 +45,19 @@ const AutomationRun = Component.lazy("AutomationRun", () =>
 	import("../pages/AutomationRun.ts").then(({ AutomationRun }) => AutomationRun),
 )
 const Catalog = Component.lazy("Catalog", () =>
-	screenModules.catalog().then(({ NativeCatalog }) => NativeCatalog),
+	import("./NativeCatalog.ts").then(({ NativeCatalog }) => NativeCatalog),
 )
 const Integrations = Component.lazy("Integrations", () =>
 	import("../pages/Integrations.ts").then(({ Integrations }) => Integrations),
 )
 const IntegrationCatalog = Component.lazy("IntegrationCatalog", () =>
-	screenModules.integrationCatalog().then(({ IntegrationCatalog }) => IntegrationCatalog),
+	import("../pages/IntegrationCatalog.ts").then(({ IntegrationCatalog }) => IntegrationCatalog),
 )
 const Webhooks = Component.lazy("Webhooks", () =>
-	screenModules.webhooks().then(({ Webhooks }) => Webhooks),
+	import("../pages/Webhooks.ts").then(({ Webhooks }) => Webhooks),
 )
 const ApiKeys = Component.lazy("ApiKeys", () =>
-	screenModules.apiKeys().then(({ ApiKeys }) => ApiKeys),
+	import("../pages/ApiKeys.ts").then(({ ApiKeys }) => ApiKeys),
 )
 const CreateResource = Component.lazy("CreateResource", () =>
 	import("../pages/CreateResource.ts").then(({ CreateResource }) => CreateResource),
@@ -77,13 +66,13 @@ const Memory = Component.lazy("Memory", () =>
 	import("../pages/Memory.ts").then(({ MemoryScreen }) => MemoryScreen),
 )
 const Vaults = Component.lazy("Vaults", () =>
-	screenModules.vaults().then(({ VaultsIndex }) => VaultsIndex),
+	import("../pages/VaultsIndex.ts").then(({ VaultsIndex }) => VaultsIndex),
 )
 const VaultDetail = Component.lazy("VaultDetail", () =>
 	import("../pages/VaultDetail.ts").then(({ VaultDetail }) => VaultDetail),
 )
 const FileLibrary = Component.lazy("FileLibrary", () =>
-	screenModules.files().then(({ FileLibrary }) => FileLibrary),
+	import("../pages/FileLibrary.ts").then(({ FileLibrary }) => FileLibrary),
 )
 const NewArtifact = Component.lazy("NewArtifact", () =>
 	import("../pages/NewArtifact.ts").then(({ NewArtifact }) => NewArtifact),

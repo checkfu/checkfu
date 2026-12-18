@@ -30,10 +30,6 @@ const WorkspaceSwitcher = Component.lazy("WorkspaceSwitcher", () =>
 	import("./WorkspaceSwitcher.ts").then(({ WorkspaceSwitcher }) => WorkspaceSwitcher),
 )
 
-const ShellWatch = Component.lazy("ShellWatch", () =>
-	import("./ShellWatch.ts").then(({ ShellWatch }) => ShellWatch),
-)
-
 const DashboardPageFinder = Component.lazy("DashboardPageFinder", () =>
 	import("./DashboardPageFinder.ts").then(({ DashboardPageFinder }) => DashboardPageFinder),
 )
@@ -299,7 +295,6 @@ export const Dashboard = Html.component({
 				navigationOpen,
 			},
 		) => {
-			// A page's code is on the way: the shape of a page, not a word (see `.page-skeleton` in styles.css).
 			const fallback = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 				AsyncResult.isFailure(result)
 					? Callout(h, "error", [
@@ -308,13 +303,10 @@ export const Dashboard = Html.component({
 								.on("click", DashboardMessage.ClickedReload())
 								.children("Reload page"),
 						])
-					: h.div.attrs({ role: "status", class: "page-skeleton" })
+					: h.p.attr("role", "status").children("Loading…")
 			if (route._tag === "SignIn") {
 				const redirect = returnTo(route.search.redirect)
-				return SignIn(h, {
-					props: redirect === undefined ? {} : { redirect },
-					fallback,
-				})
+				return SignIn(h, { props: redirect === undefined ? {} : { redirect }, fallback })
 			}
 			const session = h.queries.session
 			const check = Option.getOrUndefined(AsyncResult.value(session))
@@ -454,20 +446,6 @@ export const Dashboard = Html.component({
 					.attrs({ id: "dashboard-main", tabindex: "-1", ...sx(shellStyles.main) })
 					.children(
 						signOutError === null ? null : Callout(h, "error", [signOutError]),
-						// Watches the dashboard's own requests for a refusal and warms the screens' chunks. A refusal is
-						// a reason to check the session, as the end of an edit is; not while an edit is pending, which
-						// a check would leave.
-						authorized
-							? ShellWatch(h, {
-									props: {},
-									onEmit: {
-										Refused: () =>
-											operation === "idle"
-												? DashboardMessage.ChangedOperation({ path: active, pending: false })
-												: undefined,
-									},
-								})
-							: null,
 						(!ready && !keepContent) || AsyncResult.isFailure(session) ? sessionStatus() : null,
 						ready || keepContent ? content() : null,
 						visitedArtifact

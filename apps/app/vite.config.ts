@@ -36,11 +36,7 @@ const browserRuntime = (id: string) => {
 }
 
 export default defineConfig({
-	test: {
-		tags: journeyTags,
-		globalSetup: ["test/helpers/MachineImages.ts"],
-		setupFiles: ["test/helpers/NoIdleCallback.ts"],
-	},
+	test: { tags: journeyTags, globalSetup: ["test/helpers/MachineImages.ts"] },
 	environments: {
 		client: {
 			build: {
