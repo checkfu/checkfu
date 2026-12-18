@@ -32,21 +32,36 @@ export const MODEL_RETRY_POLICY: ModelRetryPolicy = {
 	random: Math.random,
 }
 
+/** A provider's 404 is retried once, and only for a session its model already answered: then it is not a wrong model. */
+const isRetryableNotFound = (
+	message: AssistantMessage,
+	attempt: number,
+	answeredBefore: boolean,
+): boolean =>
+	answeredBefore &&
+	attempt === 1 &&
+	providerFailureStatus(message) === 404 &&
+	providerFailureOf(message).error_type === "model_request_failed_error"
+
 /**
  * The wait before retrying `message`, the failed attempt numbered `attempt`, or undefined when it is not retried:
- * only a failure classified retryable, with an HTTP status or a transient transport error, is.
+ * only a failure classified retryable, with an HTTP status or a transient transport error, is. A 404 also is, once,
+ * when the session's model had `answeredBefore`.
  */
 export const modelRetryDelayMs = (
 	message: AssistantMessage,
 	attempt: number,
 	policy: ModelRetryPolicy,
+	answeredBefore = false,
 ): number | undefined => {
 	if (
 		attempt > policy.maxRetries ||
 		message.stopReason !== "error" ||
 		isContextOverflow(message) ||
 		isRefusalAssistantMessage(message) ||
-		!providerFailureOf(message).retryable ||
+		!(
+			providerFailureOf(message).retryable || isRetryableNotFound(message, attempt, answeredBefore)
+		) ||
 		(providerFailureStatus(message) === undefined && !isRetryableAssistantError(message))
 	) {
 		return undefined
@@ -124,6 +139,8 @@ export const retryTransientModelFailures = (
 	models: MutableModels,
 	policy: ModelRetryPolicy = MODEL_RETRY_POLICY,
 ): MutableModels => {
+	// This registry lives as long as the session's open harness: a 404 is retried once an answer came through it.
+	let answered = false
 	const retrying = <TApi extends Api>(
 		model: Model<TApi>,
 		signal: AbortSignal | undefined,
@@ -146,7 +163,9 @@ export const retryTransientModelFailures = (
 							continue
 						}
 						if (event.type === "error") {
-							const delay = streamed ? undefined : modelRetryDelayMs(event.error, attempt, policy)
+							const delay = streamed
+								? undefined
+								: modelRetryDelayMs(event.error, attempt, policy, answered)
 							if (delay !== undefined) {
 								retry = { failed: event.error, delay }
 								continue
@@ -156,6 +175,7 @@ export const retryTransientModelFailures = (
 							}
 							terminal = true
 						} else if (event.type === "done") {
+							answered = true
 							terminal = true
 						} else {
 							streamed = true
