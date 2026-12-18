@@ -144,7 +144,11 @@ const dashboardTitle = (route: DashboardRoute) => {
 	return page === undefined ? "Checkfu" : `${page} · Checkfu`
 }
 
-const styles = stylex.create({ logo: { height: 22, width: "auto", display: "block" } })
+const styles = stylex.create({
+	logo: { height: 22, width: "auto", display: "block" },
+	// The workspace switcher's trigger is a small button, 28 high: its place until its chunk is in.
+	workspaceSlot: { height: 28 },
+})
 
 export const Dashboard = Html.component({
 	name: "Dashboard",
@@ -197,9 +201,12 @@ export const Dashboard = Html.component({
 		update: {
 			ChangedRoute: ($, { route }) => {
 				const samePath = DashboardRoute.printPath(route) === DashboardRoute.printPath($.model.route)
+				// The session is checked again only where it can have changed: on coming from sign-in.
+				// Moving between pages keeps the answer, so the shell is not drawn again for it.
+				const leftSignIn = $.model.route._tag === "SignIn" && route._tag !== "SignIn"
 				return $.evolve({
 					route,
-					visit: samePath ? $.model.visit : $.model.visit + 1,
+					visit: leftSignIn ? $.model.visit + 1 : $.model.visit,
 					sessionEnded: false,
 					operation: samePath ? $.model.operation : "idle",
 					visitedArtifact: $.model.visitedArtifact || route._tag === "ArtifactDetail",
@@ -304,7 +311,8 @@ export const Dashboard = Html.component({
 			const session = h.queries.session
 			const check = Option.getOrUndefined(AsyncResult.value(session))
 			const access = check?.visit === visit ? check.signedIn : undefined
-			const ready = access === true
+			// Signed in once, the shell and the page stay while a later check runs.
+			const ready = authorized || access === true
 			const keepContent = operation !== "idle"
 			const sessionStatus = () => {
 				const error = Option.getOrUndefined(AsyncResult.error(session))
@@ -359,14 +367,12 @@ export const Dashboard = Html.component({
 							h.a
 								.attrs({ href: "/sessions", "aria-label": "Checkfu home" })
 								.children(Logo(h, styles.logo)),
-							ready
-								? DashboardPageFinder(h, {
-										props: {},
-										onEmit: {
-											Selected: ({ href }) => DashboardMessage.SelectedNavigation({ href }),
-										},
-									})
-								: null,
+							DashboardPageFinder(h, {
+								props: {},
+								onEmit: {
+									Selected: ({ href }) => DashboardMessage.SelectedNavigation({ href }),
+								},
+							}),
 							Button(h, { size: "sm", variant: "outline", style: shellStyles.navigationToggle })
 								.ref(NavigationToggle)
 								.attrs({
@@ -376,11 +382,15 @@ export const Dashboard = Html.component({
 								.on("click", DashboardMessage.ToggledNavigation())
 								.children("Menu"),
 						),
-						ready
-							? h.div
-									.attrs(sx(shellStyles.workspace, navigationOpen && shellStyles.workspaceOpen))
-									.children(WorkspaceSwitcher(h, { key: "workspace-switcher", props: {} }))
-							: null,
+						h.div
+							.attrs(sx(shellStyles.workspace, navigationOpen && shellStyles.workspaceOpen))
+							.children(
+								WorkspaceSwitcher(h, {
+									key: "workspace-switcher",
+									props: {},
+									fallback: () => h.div.attrs(sx(styles.workspaceSlot)),
+								}),
+							),
 						h.nav
 							.attrs({
 								id: "dashboard-navigation",
