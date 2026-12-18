@@ -212,6 +212,14 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 					"pauseUsage",
 					Effect.orDie(piSession(conversation).pauseUsage(operationId, pause, segment)),
 				),
+			toolEvents: (conversation, operationId, segment) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"PiSession",
+					"toolEvents",
+					Effect.orDie(piSession(conversation).toolEvents(operationId, segment)),
+				),
 			answerCall: (conversation, toolUseId, answer) =>
 				traceRpcEffect(
 					telemetry,

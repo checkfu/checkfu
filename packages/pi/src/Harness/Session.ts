@@ -1,7 +1,7 @@
 import type { Message } from "@earendil-works/pi-ai"
 import type * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
-import type { ModelUsage } from "../Protocol/SessionFields.ts"
+import type { ModelUsage, ToolEvent } from "../Protocol/SessionFields.ts"
 import type {
 	ConversationCut,
 	HarnessActionAnswer,
@@ -23,6 +23,11 @@ export interface HarnessSession {
 		pause: string,
 		segment?: number,
 	) => Effect.Effect<ModelUsage>
+	/** The tool calls of turn `operationId` that have ended, not counting those an earlier segment already reported. */
+	readonly toolEvents: (
+		operationId: string,
+		segment?: number,
+	) => Effect.Effect<ReadonlyArray<ToolEvent>>
 	readonly answerCall: (
 		toolUseId: string,
 		answer: typeof HarnessActionAnswer.Type,

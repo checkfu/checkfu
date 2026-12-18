@@ -67,6 +67,7 @@ import {
 	steerPiDurableTurn,
 	answerPiDurableCall,
 	pausePiDurableTurn,
+	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "./PiDurableEngine.ts"
@@ -900,6 +901,7 @@ export const makePiSession = (
 				steerPiDurableTurn(backend, operationId, steerOperationId, text),
 			pauseUsage: (operationId, pause, segment) =>
 				pausePiDurableTurn(backend, operationId, pause, segment),
+			toolEvents: (operationId, segment) => readPiDurableToolEvents(backend, operationId, segment),
 			answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),
 			exportContext: (cut) => exportPiContext(backend, cut),
 			importContext: (turn, messages) => importPiContext(backend, turn, messages),

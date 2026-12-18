@@ -1194,6 +1194,29 @@ export const pausePiDurableTurn = (
 		}),
 	)
 
+/** Reads the tool calls of a turn that have ended, leaving out those the segment before already reported. */
+export const readPiDurableToolEvents = (
+	backend: PiDurableBackend,
+	operationId: string,
+	segment?: number,
+): Effect.Effect<ReadonlyArray<ToolEvent>> =>
+	Effect.promise(async () => {
+		const pi = await backend.pi()
+		const turn = await operationTurn(pi, operationId)
+		if (turn === undefined) {
+			return []
+		}
+		const reported = new Set((await lastReported(pi, operationId, segment)).tools)
+		const events = await readTurnToolEvents(
+			pi,
+			operationId,
+			turn,
+			backend.mcpToolOf,
+			backend.turnCalls?.(turn),
+		)
+		return events.filter((event) => !reported.has(event.tool_use_id))
+	})
+
 const answerImageRefusal = async (
 	backend: PiDurableBackend,
 	pi: Harness,

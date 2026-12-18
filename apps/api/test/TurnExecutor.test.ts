@@ -31,6 +31,7 @@ const runtime = (overrides: Partial<HarnessTurnWorker>): HarnessTurnWorker => ({
 	answerCall: disconnected,
 	eraseConversation: disconnected,
 	forkConversation: disconnected,
+	toolEvents: disconnected,
 	...overrides,
 })
 

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { Harness, SessionId, SessionResourceId } from "@checkfu/domain/Session"
 import type { SessionResource } from "@checkfu/domain/Session"
-import type { HarnessTurnOutcome } from "@checkfu/pi/session-protocol"
+import type { HarnessTurnOutcome, ToolEvent } from "@checkfu/pi/session-protocol"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import { DEFAULT_WORKSPACE_ID, WebhookId, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
@@ -16,7 +16,7 @@ import * as Scope from "effect/Scope"
 import { describe, expect, it } from "vitest"
 import { FileStore } from "../src/Files/FileStore.ts"
 import { makeFileStoreMemory } from "../src/Files/FileStoreMemory.ts"
-import { SessionHarnessLive } from "../src/Harness/SessionHarness.ts"
+import { SessionHarnessLive, ToolEventsPollInterval } from "../src/Harness/SessionHarness.ts"
 import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import type { TurnExecutorService } from "../src/Harness/TurnExecutor.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
@@ -225,6 +225,7 @@ const makeFakeExecutor = (
 	hooks?: {
 		readonly onRecover?: (segment: number | undefined) => HarnessTurnOutcome | null
 		readonly onRecoverCall?: () => void
+		readonly onToolEvents?: () => ReadonlyArray<ToolEvent>
 	},
 ): TurnExecutorService => ({
 	recoverTurn: (_c, _op, _r, segment) =>
@@ -240,6 +241,7 @@ const makeFakeExecutor = (
 	answerCall: () => Effect.succeed("delivered" as const),
 	eraseConversation: () => Effect.void,
 	forkConversation: () => Effect.succeed(false),
+	toolEvents: () => Effect.sync(() => hooks?.onToolEvents?.() ?? []),
 })
 
 const waitOutputs = (c: SessionObjectController, turn: number) =>
@@ -1302,6 +1304,7 @@ describe("PR 12C replies_only, Turn 1 checkpoint, and fresh_dispatch fast paths"
 		executor: TurnExecutorService,
 		wsCounts: WorkspaceCounts | undefined,
 		fn: (harness: Harness["Service"]) => Effect.Effect<A, E>,
+		sessions: SessionClientService = makeSessionClientMemory().service,
 	) =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -1309,7 +1312,7 @@ describe("PR 12C replies_only, Turn 1 checkpoint, and fresh_dispatch fast paths"
 				const layer = SessionHarnessLive.pipe(
 					Layer.provide([
 						Layer.succeed(TenantClient, tenants),
-						Layer.succeed(SessionClient, makeSessionClientMemory().service),
+						Layer.succeed(SessionClient, sessions),
 						Layer.succeed(FileStore, fileStore),
 						Layer.succeed(TurnExecutor, executor),
 						Layer.succeed(SessionWorkspaces, makeFakeWorkspaces(undefined, wsCounts)),
@@ -1651,6 +1654,94 @@ describe("PR 12C replies_only, Turn 1 checkpoint, and fresh_dispatch fast paths"
 								expect(r0.text).toBe("a0")
 								expect(recoverCalls).toBe(1)
 							}),
+					)
+				}),
+		)
+	})
+	it("writes each finished tool call to the event log while the turn runs, and the settled turn adds none twice", async () => {
+		const ws = DEFAULT_WORKSPACE_ID
+		const sid = SessionId.make("sesn_live_tools")
+		const call = (task: number): ReadonlyArray<ToolEvent> => [
+			{ type: "tool_use", tool_use_id: `tu_1_${task}`, name: "shell", input: {} },
+			{
+				type: "tool_result",
+				tool_use_id: `tu_1_${task}`,
+				content: [{ type: "text", text: "ok" }],
+				is_error: false,
+			},
+		]
+		const finished: Array<ToolEvent> = []
+		const release = Latch.makeUnsafe(false)
+		const sessions = makeSessionClientMemory()
+		const toolRows = () =>
+			sessions.service
+				.forSession(sid)
+				.listEvents({})
+				.pipe(
+					Effect.map((page) =>
+						page.data
+							.filter((row) => row.type.startsWith("agent.tool_"))
+							.map((row) => `${row.type}:${row.eventId}`),
+					),
+				)
+		const until = (expected: number) =>
+			Effect.gen(function* () {
+				for (let i = 0; i < 300 && (yield* toolRows()).length < expected; i += 1) {
+					yield* Effect.sleep("10 millis")
+				}
+				return yield* toolRows()
+			})
+		await runDoFixture(
+			() => 1_760_400_000_000,
+			() => true,
+			({ counted, fileStore, seed }) =>
+				Effect.gen(function* () {
+					seed(ws, "agnt_live", "env_live")
+					const executor = makeFakeExecutor(
+						() =>
+							Effect.gen(function* () {
+								yield* release.await
+								return {
+									ok: true,
+									reply: (textOutcome("done") as Extract<HarnessTurnOutcome, { ok: true }>).reply,
+									tool_events: [...call(1), ...call(2)],
+								} satisfies HarnessTurnOutcome
+							}),
+						{ onToolEvents: () => finished },
+					)
+					yield* directHarness(
+						counted.service,
+						fileStore,
+						executor,
+						undefined,
+						(harness) =>
+							Effect.gen(function* () {
+								const turn = yield* Effect.forkChild(
+									harness
+										.runTurn({
+											session_id: sid,
+											agent_id: "agnt_live",
+											agent_version: 1,
+											environment_id: "env_live",
+											resources: [],
+											turn: 1,
+											input: ["go"],
+											last_reply_turn: 0,
+											segment: 1,
+										})
+										.pipe(Effect.provideService(ToolEventsPollInterval, "5 millis")),
+								)
+								finished.push(...call(1))
+								const first = yield* until(2)
+								expect(first).toHaveLength(2)
+								finished.push(...call(2))
+								expect(yield* until(4)).toHaveLength(4)
+								const live = yield* toolRows()
+								yield* release.open
+								yield* Fiber.join(turn)
+								expect(yield* toolRows()).toEqual(live)
+							}),
+						sessions.service,
 					)
 				}),
 		)

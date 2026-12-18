@@ -20,6 +20,7 @@ import type {
 	HarnessActionAnswer,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
+	ToolEvent,
 } from "@checkfu/pi/session-protocol"
 
 export interface HarnessTurnWorker {
@@ -51,6 +52,11 @@ export interface HarnessTurnWorker {
 		pause: string,
 		segment?: number,
 	) => Effect.Effect<ModelUsage>
+	readonly toolEvents: (
+		conversation: string,
+		operationId: string,
+		segment?: number,
+	) => Effect.Effect<ReadonlyArray<ToolEvent>>
 	readonly answerCall: (
 		conversation: string,
 		toolUseId: string,
@@ -101,6 +107,12 @@ export interface TurnExecutorService {
 		route: TurnControlRoute,
 		segment?: number,
 	) => Effect.Effect<ModelUsage, HarnessCallFailed>
+	/** The tool calls of a running turn that have ended so far; those of a segment before `segment` are left out. */
+	readonly toolEvents: (
+		conversation: string,
+		operationId: string,
+		segment?: number,
+	) => Effect.Effect<ReadonlyArray<ToolEvent>, HarnessCallFailed>
 	readonly answerCall: (
 		conversation: string,
 		toolUseId: string,
@@ -170,6 +182,10 @@ export const makeTurnExecutor = (
 		harnessCall(
 			Effect.suspend(() => pi.pauseUsage(conversation, operationId, pause, segment)),
 		).pipe(Effect.withSpan("TurnExecutor.pauseUsage")),
+	toolEvents: (conversation, operationId, segment) =>
+		harnessCall(Effect.suspend(() => pi.toolEvents(conversation, operationId, segment))).pipe(
+			Effect.withSpan("TurnExecutor.toolEvents"),
+		),
 	answerCall: (conversation, toolUseId, answer) =>
 		harnessCall(Effect.suspend(() => pi.answerCall(conversation, toolUseId, answer))).pipe(
 			Effect.withSpan("TurnExecutor.answerCall"),
@@ -240,6 +256,14 @@ export const TurnExecutorLive = Layer.effect(
 								"SessionHostWorker",
 								"pauseUsage",
 								raw.pauseUsage(conversation, operationId, pause, segment),
+							),
+						toolEvents: (conversation, operationId, segment) =>
+							traceRpcEffect(
+								telemetry,
+								"ApiWorker",
+								"SessionHostWorker",
+								"toolEvents",
+								raw.toolEvents(conversation, operationId, segment),
 							),
 						answerCall: (conversation, toolUseId, answer) =>
 							traceRpcEffect(
