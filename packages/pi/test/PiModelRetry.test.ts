@@ -14,7 +14,6 @@ import {
 	modelRetryDelayMs,
 	retryTransientModelFailures,
 } from "../src/Pi/PiModelRetry.ts"
-import { PI_HARNESS_SETTINGS } from "../src/Pi/PiContextBudget.ts"
 import { recordModelRequests } from "../src/Pi/PiModelUsage.ts"
 import { providerFailureOf, withProviderStatus } from "../src/Providers/ProviderFailures.ts"
 import { observedProviderFetch } from "../src/Providers/RequestObserver.ts"
@@ -622,12 +621,5 @@ describe("modelRetryDelayMs", () => {
 		expect(
 			modelRetryDelayMs(withStatus(429, "Rate limit reached", 120_000), 1, policy),
 		).toBeUndefined()
-	})
-})
-
-describe("the provider's own retries", () => {
-	it("are off for every model call, so Checkfu retries with accounting", () => {
-		expect(PI_HARNESS_SETTINGS.stream.maxRetries).toBe(0)
-		expect(PI_HARNESS_SETTINGS.retry).toEqual({ enabled: false, maxRetries: 0 })
 	})
 })

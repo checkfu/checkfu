@@ -139,7 +139,7 @@ export const retryTransientModelFailures = (
 	models: MutableModels,
 	policy: ModelRetryPolicy = MODEL_RETRY_POLICY,
 ): MutableModels => {
-	// This registry lives as long as the session's open harness: a 404 is retried once an answer came through it.
+	// Set once a call answered through this registry, which the session builds again each time it opens: only then is a 404 retried.
 	let answered = false
 	const retrying = <TApi extends Api>(
 		model: Model<TApi>,
