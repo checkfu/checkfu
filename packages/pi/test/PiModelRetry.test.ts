@@ -7,7 +7,7 @@ import type {
 } from "@earendil-works/pi-ai"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { SettleUsageInput } from "../src/Pi/ModelUsageCalls.ts"
 import {
 	MODEL_RETRY_POLICY,
@@ -28,6 +28,14 @@ type Step =
 	  }
 	| { readonly kind: "reply"; readonly text: string }
 	| { readonly kind: "partial"; readonly text: string }
+	// The provider's SDK sends again after a rejection, as a thread fallback does, and the one-send guard refuses.
+	| {
+			readonly kind: "rejected-then-resent"
+			readonly status: number
+			readonly message: string
+			readonly errorType: string
+			readonly requestId: string
+	  }
 
 const base = makeScriptedPiModels(() => Promise.reject(new Error("unused")))
 const model = base.getModel("openai", "gpt-4.1")
@@ -48,14 +56,20 @@ const failed = (
 
 const run = async (
 	steps: ReadonlyArray<Step>,
-	options: { readonly baseDelayMs?: number; readonly signal?: AbortSignal } = {},
+	options: {
+		readonly baseDelayMs?: number
+		readonly signal?: AbortSignal
+		/** Answer one call first, so the session has had a successful model call. */
+		readonly warm?: boolean
+	} = {},
 ) => {
 	const requests: Array<number> = []
+	let calls = 0
 	const settled: Array<SettleUsageInput> = []
 	const events: Array<AssistantMessageEvent["type"]> = []
 	const respond = (from: Model<Api>, streamOptions: StreamOptions | undefined) => {
 		const output = createAssistantMessageEventStream()
-		const step = steps[requests.length] ?? { kind: "reply", text: "unscripted" }
+		const step = steps[calls++] ?? { kind: "reply", text: "unscripted" }
 		requests.push(Date.now())
 		void (async () => {
 			const send: typeof fetch = () =>
@@ -65,9 +79,30 @@ const run = async (
 								status: step.status,
 								headers: step.retryAfter === undefined ? {} : { "retry-after": step.retryAfter },
 							})
-						: new Response("data: {}\n\n", { status: 200 }),
+						: step.kind === "rejected-then-resent"
+							? new Response(
+									JSON.stringify({
+										type: "error",
+										error: { type: step.errorType, message: step.message },
+									}),
+									{ status: step.status, headers: { "request-id": step.requestId } },
+								)
+							: new Response("data: {}\n\n", { status: 200 }),
 				)
-			await observedProviderFetch(streamOptions, send)("https://provider.test/v1/responses")
+			const observed = observedProviderFetch(streamOptions, send)
+			await observed("https://provider.test/v1/responses")
+			if (step.kind === "rejected-then-resent") {
+				const refusal = await observed("https://provider.test/v1/responses").then(
+					() => "sent twice",
+					(error: unknown) => (error instanceof Error ? error.message : String(error)),
+				)
+				output.push({
+					type: "error",
+					reason: "error",
+					error: failed(from, `Connection error.: ${refusal}`),
+				})
+				return
+			}
 			if (step.kind === "http") {
 				const message = failed(from, `${step.status} ${step.message}`)
 				output.push({ type: "error", reason: "error", error: message })
@@ -113,10 +148,16 @@ const run = async (
 		),
 		{ ...MODEL_RETRY_POLICY, baseDelayMs: options.baseDelayMs ?? 1, random: () => 0.5 },
 	)
+	const context = { messages: [{ role: "user" as const, content: "Hello", timestamp: 0 }] }
+	if (options.warm === true) {
+		await models.streamSimple(model, context, {}).result()
+		requests.length = 0
+		settled.length = 0
+	}
 	const started = Date.now()
 	const source = models.streamSimple(
 		model,
-		{ messages: [{ role: "user", content: "Hello", timestamp: 0 }] },
+		context,
 		options.signal === undefined ? {} : { signal: options.signal },
 	)
 	for await (const event of source) {
@@ -226,6 +267,108 @@ describe("retryTransientModelFailures", () => {
 		expect(result.message.stopReason).toBe("aborted")
 		expect(result.requests).toHaveLength(1)
 		expect(result.elapsed).toBeLessThan(5000)
+	})
+
+	it("retries a 404 once when the session was answered before, and answers the turn", async () => {
+		const result = await run(
+			[
+				{ kind: "reply", text: "Earlier." },
+				{ kind: "http", status: 404, message: "Not found" },
+				{ kind: "reply", text: "Recovered." },
+			],
+			{ warm: true },
+		)
+		expect(result.message.stopReason).toBe("stop")
+		expect(result.message.content).toEqual([{ type: "text", text: "Recovered." }])
+		expect(result.requests).toHaveLength(2)
+	})
+
+	it("does not retry a 404 on a session that was never answered", async () => {
+		const result = await run([
+			{ kind: "http", status: 404, message: "Not found" },
+			{ kind: "reply", text: "Unreachable." },
+		])
+		expect(result.requests).toHaveLength(1)
+		expect(result.message.stopReason).toBe("error")
+	})
+
+	it("retries a 404 only once", async () => {
+		const result = await run(
+			[
+				{ kind: "reply", text: "Earlier." },
+				{ kind: "http", status: 404, message: "Not found" },
+				{ kind: "http", status: 404, message: "Not found" },
+				{ kind: "reply", text: "Unreachable." },
+			],
+			{ warm: true },
+		)
+		expect(result.requests).toHaveLength(2)
+		expect(providerFailureOf(result.message)).toMatchObject({
+			message: "OpenAI returned 404: Not found (2 attempts)",
+		})
+	})
+
+	it("keeps the provider's text when the SDK's second send is refused", async () => {
+		const rejected = {
+			kind: "rejected-then-resent",
+			status: 404,
+			message: "thread not found",
+			errorType: "not_found_error",
+			requestId: "req_011CZ",
+		} as const
+		const result = await run([rejected, rejected])
+		expect(result.requests).toHaveLength(1)
+		expect(result.message.stopReason).toBe("error")
+		const failure = providerFailureOf(result.message)
+		expect(failure.message).toBe("OpenAI returned 404: thread not found")
+		expect(result.message.errorMessage).not.toContain("already been sent")
+	})
+
+	it("ends with the provider's text, not the guard's, after two refused resends", async () => {
+		const rejected = {
+			kind: "rejected-then-resent",
+			status: 404,
+			message: "thread not found",
+			errorType: "not_found_error",
+			requestId: "req_011CZ",
+		} as const
+		const result = await run([{ kind: "reply", text: "Earlier." }, rejected, rejected], {
+			warm: true,
+		})
+		expect(result.requests).toHaveLength(2)
+		expect(providerFailureOf(result.message).message).toBe(
+			"OpenAI returned 404: thread not found (2 attempts)",
+		)
+		expect(JSON.stringify(result.message)).not.toContain("already been sent")
+	})
+
+	it("logs a failed response's status, error type, message and request id, redacted", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+		try {
+			await run([
+				{
+					kind: "rejected-then-resent",
+					status: 404,
+					message: "model: sk-live-abcdef123456 was not found",
+					errorType: "not_found_error",
+					requestId: "req_011CZ",
+				},
+			])
+			const line = warn.mock.calls.find(([message]) => message === "pi model response failed")
+			expect(line).toBeDefined()
+			expect(line?.[1]).toEqual({
+				session_id: "sess_retry",
+				turn: 1,
+				provider: "openai",
+				model: "gpt-4.1",
+				status: 404,
+				provider_error_type: "not_found_error",
+				message: "model: [redacted] was not found",
+				request_id: "req_011CZ",
+			})
+		} finally {
+			warn.mockRestore()
+		}
 	})
 
 	it("reports how many attempts failed once the retries run out", async () => {
@@ -462,6 +605,15 @@ describe("modelRetryDelayMs", () => {
 				policy,
 			),
 		).toBeUndefined()
+	})
+
+	it("retries a 404 once, only for a session that was answered before", () => {
+		const notFound = withStatus(404, "Not found")
+		expect(modelRetryDelayMs(notFound, 1, policy, true)).toBe(750)
+		expect(modelRetryDelayMs(notFound, 2, policy, true)).toBeUndefined()
+		expect(modelRetryDelayMs(notFound, 1, policy, false)).toBeUndefined()
+		expect(modelRetryDelayMs(notFound, 1, policy)).toBeUndefined()
+		expect(modelRetryDelayMs(withStatus(401, "Incorrect API key"), 1, policy, true)).toBeUndefined()
 	})
 
 	it("honours Retry-After up to its cap", () => {

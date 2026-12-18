@@ -35,6 +35,11 @@ describe("PromptCache Pi hook wiring", () => {
 		expect(PI_HARNESS_SETTINGS.stream.cacheRetention).toBe("long")
 	})
 
+	it("leaves model retries to Checkfu, which counts each attempt, and none to the provider's SDK", () => {
+		expect(PI_HARNESS_SETTINGS.stream.maxRetries).toBe(0)
+		expect(PI_HARNESS_SETTINGS.retry).toEqual({ enabled: false, maxRetries: 0 })
+	})
+
 	it("keeps the static cached prefix byte-identical across two different runs of one agent version", () => {
 		const agentInstructions = "You are a Checkfu software agent. Follow repository invariants."
 

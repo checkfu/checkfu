@@ -1,4 +1,7 @@
+import { logWarning } from "../Log.ts"
 import { emptyTokenCounts } from "../Protocol/Usage.ts"
+import { readFailedResponse } from "../Providers/FailedResponse.ts"
+import type { FailedResponse } from "../Providers/FailedResponse.ts"
 import {
 	retryAfterMs,
 	withProviderFailure,
@@ -120,6 +123,9 @@ export const recordModelRequests = (
 			let accountingFailed = false
 			let status: number | undefined
 			let retryAfter: number | undefined
+			// What the provider said to a send that it rejected, read from a clone while the SDK reads its own.
+			let rejection: Promise<FailedResponse> | undefined
+			let resendRefused = false
 			let transport: Promise<void> = Promise.resolve()
 			const ensureActive = () => {
 				if (signal?.aborted === true || turn() !== input.turn) {
@@ -140,6 +146,7 @@ export const recordModelRequests = (
 					ensureActive()
 					if (dispatched) {
 						// The first send can already have incurred usage even without a response.
+						resendRefused = true
 						throw new Error("The model request has already been sent.")
 					}
 					try {
@@ -153,6 +160,23 @@ export const recordModelRequests = (
 					const response = await send()
 					status = response.status
 					retryAfter = retryAfterMs(response.headers.get("retry-after"), Date.now())
+					if (response.status >= 400) {
+						rejection = readFailedResponse(response.clone()).then((failure) => {
+							logWarning("pi model response failed", {
+								session_id,
+								turn: input.turn,
+								provider: model.provider,
+								model: model.id,
+								status: failure.status,
+								...(failure.errorType === undefined
+									? {}
+									: { provider_error_type: failure.errorType }),
+								message: failure.message,
+								...(failure.requestId === undefined ? {} : { request_id: failure.requestId }),
+							})
+							return failure
+						})
+					}
 					return response
 				})
 				transport = sent.then(
@@ -176,6 +200,12 @@ export const recordModelRequests = (
 						}
 						const message = event.type === "done" ? event.message : event.error
 						if (event.type === "error" && status !== undefined && status >= 400) {
+							const failure = await rejection
+							// The SDK reports a refused second send as a connection error: the provider's answer
+							// to the first send is the failure.
+							if (resendRefused && failure !== undefined && failure.message.length > 0) {
+								event.error.errorMessage = `${status} ${failure.message}`
+							}
 							withProviderStatus(event.error, status, retryAfter)
 						}
 						const counts = countsOf(message)
