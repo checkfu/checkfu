@@ -159,3 +159,25 @@ label[for="agent-replies-only"] {
 #agent-replies-only-description {
 	grid-column: 1 / -1;
 }
+
+/* What a page is while its code and its first answer are on the way: the page's title and description
+   lines (1.9rem and 1.25rem high), then five rows of 44px with 8px between, as one block. The bars
+   stand where the words will, so the page that replaces it starts where this does. */
+.page-skeleton {
+	--skeleton: light-dark(oklch(0.955 0 0), oklch(0.285 0 0));
+	height: calc(6rem + 252px);
+	background-repeat: no-repeat;
+	background-image:
+		linear-gradient(var(--skeleton), var(--skeleton)),
+		linear-gradient(var(--skeleton), var(--skeleton)),
+		repeating-linear-gradient(to bottom, var(--skeleton) 0 44px, transparent 44px 52px);
+	background-position:
+		0 0,
+		0 2.4rem,
+		0 6rem;
+	background-size:
+		min(14rem, 60%) 1.9rem,
+		min(26rem, 90%) 1.25rem,
+		100% 252px;
+	border-radius: 0.375rem;
+}
