@@ -175,11 +175,3 @@ export const errorMessage = (error: unknown): string =>
 
 export const isSignedOut = (error: unknown): boolean =>
 	error instanceof CheckfuFetchError && error.status === 401
-
-export const signedIn = async (): Promise<boolean> => {
-	const response = await fetch("/auth/session")
-	if (response.status !== 401 && !response.ok) {
-		throw new Error(`Could not reach the dashboard (${response.status}).`)
-	}
-	return response.ok
-}
