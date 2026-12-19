@@ -91,26 +91,6 @@ Pass your own unused `provider` ID and a `definition` (`source: "custom"`):
 	pricing or reasoning metadata — its requests count as unpriced under an active spend limit.
 </Note>
 
-### Price a custom provider's model
-
-A deployment's `CHECKFU_PROVIDERS` manifest can set `price` on a model entry, in US dollars per million tokens. Its requests are then priced as a `catalog_estimate`, its pricing reads `source: "operator"`, and it runs under a blocking budget. All four rates are required:
-
-```json
-{
-	"gateway": {
-		"name": "Internal gateway",
-		"format": "openai-responses",
-		"base_url": "https://gateway.example.com/v1",
-		"api_key_env": "CHECKFU_PROVIDER_SECRET_GATEWAY_API_KEY",
-		"models": {
-			"house-1": { "price": { "input": 2, "output": 8, "cache_read": 0.5, "cache_write": 2.5 } }
-		}
-	}
-}
-```
-
-A model without `price` stays unpriced. A provider saved as a workspace credential cannot carry a price yet.
-
 Revoking a credential immediately blocks further requests from every Agent version pinned to it. A Session with a saved credential can switch models within the same provider using [`selectRuntime`](/concepts/sessions#switch-models-mid-session).
 
 ## Model discovery
