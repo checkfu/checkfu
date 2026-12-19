@@ -421,7 +421,8 @@ export interface SessionEventPage {
 /** Queued asynchronous outbox record awaiting delivery from `SessionDO` to `TenantDO`. */
 export interface SessionOutboxItem {
 	readonly seq: number
-	readonly kind: "status_sync" | "usage_settlement"
+	/** newer_release: a kind this release does not know, written by a newer one; it is kept for that release. */
+	readonly kind: "status_sync" | "usage_settlement" | "newer_release"
 	readonly payloadJson: string
 	readonly queuedAt: number
 	readonly attempts: number
@@ -1863,7 +1864,10 @@ export const makeSessionStore = (
 					const kindRaw = rowString(row, "kind")
 					return {
 						seq: rowNumber(row, "seq"),
-						kind: kindRaw === "usage_settlement" ? "usage_settlement" : "status_sync",
+						kind:
+							kindRaw === "usage_settlement" || kindRaw === "status_sync"
+								? kindRaw
+								: "newer_release",
 						payloadJson: rowString(row, "payload_json"),
 						queuedAt: rowNumber(row, "queued_at"),
 						attempts: rowNumber(row, "attempts"),
