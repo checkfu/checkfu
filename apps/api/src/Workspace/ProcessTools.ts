@@ -112,26 +112,29 @@ const dir = PROCESS_DIRECTORY
 
 // setsid gives the process its own group, so the command that started it can end without it, and stop reaches
 // what it started. Descriptor 3 holds the input pipe open, so the process sees no end of input until it stops.
-const START = `set -e; id=$1; cwd=$2; cmd=$3; d=${dir}; mkdir -p "$d"; cd "$cwd"
+const START = `set -e; id=$1; cwd=$2; cmd=$3; d=${dir}; mkdir -p "$d"; cd "$cwd" 2>/dev/null || { echo "$cwd is not a directory"; exit 0; }
 mkfifo "$d/$id.in"; printf '%s' "$cmd" >"$d/$id.cmd"; : >"$d/$id.log"
 setsid bash -c 'exec 3<>"$4"; bash -c "$1" <&3 >"$2" 2>&1; echo $? >"$3"' _ "$cmd" "$d/$id.log" "$d/$id.exit" "$d/$id.in" </dev/null >/dev/null 2>&1 &
 echo $! >"$d/$id.pid"; echo started`
 
-const STATE = `state() { if [ -s "$d/$1.exit" ]; then echo "exited $(cat "$d/$1.exit")"; elif [ -e "$d/$1.stopped" ]; then echo stopped; elif kill -0 "$(cat "$d/$1.pid" 2>/dev/null)" 2>/dev/null; then echo running; else echo ended; fi; }`
+const STATE = `state() { if [ -s "$d/$1.exit" ]; then echo "exited $(cat "$d/$1.exit")"; elif kill -0 "$(cat "$d/$1.pid" 2>/dev/null)" 2>/dev/null; then echo running; else echo ended; fi; }`
 
-const READ = `d=${dir}; id=$1; offset=$2; [ -e "$d/$id.pid" ] || { echo "missing"; exit 0; }
+// A stopped process keeps only its .stopped mark, so a later call can say it was stopped.
+const GONE = `[ -e "$d/$id.pid" ] || { if [ -e "$d/$id.stopped" ]; then echo stopped; else echo missing; fi; exit 0; }`
+
+const READ = `d=${dir}; id=$1; offset=$2; ${GONE}
 ${STATE}
-size=$(wc -c <"$d/$id.log"); echo "$(state "$id") $size"; tail -c +$((offset + 1)) "$d/$id.log" | head -c ${READ_BYTES}`
+size=$(($(wc -c <"$d/$id.log"))); echo "$(state "$id") $size"; tail -c +$((offset + 1)) "$d/$id.log" | head -c ${READ_BYTES}`
 
-const WRITE = `d=${dir}; id=$1; [ -e "$d/$id.pid" ] || { echo missing; exit 0; }
+const WRITE = `d=${dir}; id=$1; ${GONE}
 ${STATE}
 [ "$(state "$id")" = running ] || { echo "not running"; exit 0; }
 printf '%s' "$2" >"$d/$id.in"; echo written`
 
-const STOP = `d=${dir}; id=$1; [ -e "$d/$id.pid" ] || { echo missing; exit 0; }
+const STOP = `d=${dir}; id=$1; ${GONE}
 pid=$(cat "$d/$id.pid"); : >"$d/$id.stopped"; kill -TERM -- "-$pid" 2>/dev/null || true
 for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
-kill -KILL -- "-$pid" 2>/dev/null || true; rm -f -- "$d/$id.in" "$d/$id.pid"; echo stopped`
+kill -KILL -- "-$pid" 2>/dev/null || true; rm -f -- "$d/$id.in" "$d/$id.pid" "$d/$id.log" "$d/$id.cmd" "$d/$id.exit"; echo stopped`
 
 const LIST = `d=${dir}; [ -d "$d" ] || exit 0
 ${STATE}
@@ -159,8 +162,19 @@ const answered = (text: string): WorkspaceToolResult => ({
 	isError: false,
 })
 
-const notFound = (id: string) =>
-	failed(`No background process ${id} was started in this machine. process_list names them.`)
+type Gone = "missing" | "stopped"
+
+const goneAnswer = (id: string, gone: Gone) =>
+	failed(
+		gone === "stopped"
+			? `${id} was stopped with process_stop, and its output went with it.`
+			: `No background process ${id} was started in this machine. process_list names them.`,
+	)
+
+const goneOf = (output: string): Gone | undefined => {
+	const first = output.trim().split("\n")[0]
+	return first === "missing" || first === "stopped" ? first : undefined
+}
 
 const readOnce = async (
 	run: MachineScript,
@@ -168,8 +182,8 @@ const readOnce = async (
 	offset: number,
 	signal: AbortSignal,
 ): Promise<
-	| { readonly found: false }
-	| { readonly found: true; readonly state: string; readonly size: number; readonly text: string }
+	| { readonly _tag: "Gone"; readonly gone: Gone }
+	| { readonly _tag: "Read"; readonly state: string; readonly size: number; readonly text: string }
 > => {
 	const result = await run(
 		READ,
@@ -179,11 +193,12 @@ const readOnce = async (
 	)
 	const [head = "", ...rest] = result.output.split("\n")
 	const parsed = /^(.+) (\d+)$/u.exec(head)
-	if (!result.ok || head === "missing" || parsed === null) {
-		return { found: false }
+	const gone = goneOf(head)
+	if (!result.ok || gone !== undefined || parsed === null) {
+		return { _tag: "Gone", gone: gone ?? "missing" }
 	}
 	return {
-		found: true,
+		_tag: "Read",
 		state: parsed[1] ?? "",
 		size: Number(parsed[2]),
 		text: rest.join("\n"),
@@ -239,8 +254,8 @@ export const runProcessTool = async (
 			}
 			const offset = decoded.offset ?? 0
 			const read = await readOnce(run, decoded.process_id, offset, signal)
-			if (!read.found) {
-				return notFound(decoded.process_id)
+			if (read._tag === "Gone") {
+				return goneAnswer(decoded.process_id, read.gone)
 			}
 			const next = Math.min(read.size, offset + new TextEncoder().encode(read.text).byteLength)
 			return answered(
@@ -262,11 +277,12 @@ export const runProcessTool = async (
 				signal,
 			)
 			const outcome = written.output.trim()
+			const gone = goneOf(outcome)
 			return outcome === "written"
 				? answered(`Wrote ${decoded.input.length} characters to ${decoded.process_id}.`)
-				: outcome === "missing"
-					? notFound(decoded.process_id)
-					: failed(`${decoded.process_id} is not running.`)
+				: gone === undefined
+					? failed(`${decoded.process_id} is not running.`)
+					: goneAnswer(decoded.process_id, gone)
 		}
 		case "process_stop": {
 			const decoded = Option.getOrUndefined(decoders.process_stop(args))
@@ -279,8 +295,8 @@ export const runProcessTool = async (
 				{ cwd: "/", seconds: SCRIPT_SECONDS },
 				signal,
 			)
-			return stopped.output.trim() === "missing"
-				? notFound(decoded.process_id)
+			return goneOf(stopped.output) === "missing"
+				? goneAnswer(decoded.process_id, "missing")
 				: answered(`Stopped ${decoded.process_id}.`)
 		}
 		case "process_list": {
@@ -316,8 +332,8 @@ export const runProcessTool = async (
 				Date.now() + (decoded.timeout_seconds ?? DEFAULT_PROCESS_WATCH_SECONDS) * 1000
 			for (;;) {
 				const read = await readOnce(run, decoded.process_id, offset, signal)
-				if (!read.found) {
-					return notFound(decoded.process_id)
+				if (read._tag === "Gone") {
+					return goneAnswer(decoded.process_id, read.gone)
 				}
 				seen += read.text
 				offset = Math.min(read.size, offset + new TextEncoder().encode(read.text).byteLength)
