@@ -48,6 +48,16 @@ FILE_ID=$(curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/files?filename=report.p
 - **SDK inputs**: `body` accepts `File`, `Blob`, `Response`, `ReadableStream`, Node streams, async byte iterables, `Uint8Array`, or `ArrayBuffer` (use `toFile(value, name?, { type })` from `@checkfu/sdk` to attach a filename/type).
 - **Downloads**: Support `ETag`/`If-None-Match` (`304`), `Range`, and `If-Range`. `client.files.download(id)` returns a streaming `Response`; `client.files.bytes(id)` returns a `Uint8Array`.
 
+## Upload a large file in parts
+
+A file of up to 500 MiB is uploaded in parts of 8 MiB, which can be sent in any order and again after a failure:
+
+1. `POST /v1/files/uploads` with `filename`, `size` and optionally `content_type` and `expires_in_seconds` answers a `file_upload` with its `id`, `part_size` and `parts`.
+2. `PUT /v1/files/{file_id}/parts/{n}` sends part `n` (from 1) as a raw body: `part_size` bytes, or the rest of the file for the last part, with that exact `Content-Length`. Sending a part again replaces it.
+3. `POST /v1/files/{file_id}/complete` with the file's `sha256` joins the parts and answers the File. A missing part answers `409` naming it and keeps the upload; a different SHA-256 answers `400` and removes it. Completing again answers the same File.
+
+`GET /v1/files/{file_id}/upload` lists the parts received so far, to resume. An upload not completed within 24 hours is removed.
+
 ## Automatic expiration
 
 Files persist until deleted (`expires_at: null`). Pass `expires_in_seconds` (`3,600` to `31,536,000` — 1 hour to 365 days) on upload to auto-delete and emit `file.deleted`:
