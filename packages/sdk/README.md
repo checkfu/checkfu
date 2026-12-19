@@ -154,7 +154,7 @@ const client = new Checkfu({
 })
 ```
 
-The binding delivers each request straight to the API Worker; `baseURL` still sets the paths. Links in responses, such as artifact viewing links, keep their public addresses.
+The binding delivers each request straight to the API Worker; `baseURL` still sets the paths. Links in responses keep their own hosts.
 
 ## Secrets
 

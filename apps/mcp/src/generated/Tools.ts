@@ -94,7 +94,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "artifacts_deleteArtifact",
 		title: "Delete an artifact",
 		description:
-			"Permanently delete an artifact, all versions of its files, and all documents in its database. Its public address and viewing links stop working.",
+			"Permanently delete an artifact and every version of its files, and send an artifact.deleted event.",
 		method: "DELETE",
 		path: "/v1/artifacts/{artifact_id}",
 		readOnly: false,
