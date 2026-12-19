@@ -11,7 +11,7 @@
 	"workers": [
 		{
 			"name": "ApiWorker",
-			"total_bytes": 4258201,
+			"total_bytes": 4683346,
 			"eager_bytes": 652514,
 			"startup_cpu_ms": 64
 		},
