@@ -38,7 +38,8 @@ const delivery = {
 	last_attempt_at: at,
 	last_http_status: 503,
 	last_outcome: "http_5xx",
-	last_error: "private-error",
+	last_error:
+		"Could not reach https://hooks.example.test/private-path?key=private-query: connection reset.",
 	created_at: at,
 	updated_at: at,
 	completed_at: at,
@@ -108,7 +109,10 @@ it("keeps independent cursors and renders only the permitted endpoint and delive
 		expect(await page.findByText("HTTP 503")).toBeTruthy()
 		expect(page.container.textContent).toContain("Receiver error")
 		expect(page.container.textContent).toContain(delivery.event_id)
-		expect(page.container.textContent).not.toMatch(/private-path|private-query|private-error/)
+		expect(page.container.textContent).toContain(
+			"Could not reach https://hooks.example.test: connection reset.",
+		)
+		expect(page.container.textContent).not.toMatch(/private-path|private-query/)
 		expect(page.getByRole("heading", { level: 1 })).toBe(document.activeElement)
 		const parsed = sent.map(({ path, method }) => ({
 			method,
@@ -121,6 +125,52 @@ it("keeps independent cursors and renders only the permitted endpoint and delive
 		expect(
 			parsed.find(({ url }) => url.searchParams.get("page") === historyCursor)?.url.pathname,
 		).toBe(listPath)
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("sends a failed delivery again and opens the new delivery, or says why it could not", async () => {
+	const active = { ...webhook, status: "active" } satisfies JsonWebhook
+	let refuse = true
+	const sent = stubApi(({ path, method }) => {
+		if (path === "/auth/session") {
+			return { body: { authenticated: true } }
+		}
+		if (path === endpointPath) {
+			return { body: active }
+		}
+		if (method === "POST" && path === `${listPath}/${delivery.id}/redeliver`) {
+			return refuse
+				? { status: 409, body: { error: { message: "Webhook wh_fixture is paused." } } }
+				: { body: later }
+		}
+		if (path === `${listPath}/${delivery.id}`) {
+			return { body: delivery }
+		}
+		if (path === `${listPath}/${later.id}`) {
+			return { body: later }
+		}
+		return { status: 404, body: { error: { message: "Missing." } } }
+	})
+	const page = await mountRoute(`/webhooks/${webhook.id}/deliveries/${delivery.id}`)
+	try {
+		fireEvent.click(await page.findByRole("button", { name: "Send again" }))
+		expect(
+			(await page.findByText(/Could not send it again: Webhook wh_fixture is paused\./u))
+				.textContent,
+		).toBeTruthy()
+		refuse = false
+		fireEvent.click(page.getByRole("button", { name: "Send again" }))
+		await waitFor(() =>
+			expect(page.location().url).toBe(`/webhooks/${webhook.id}/deliveries/${later.id}`),
+		)
+		expect(sent.filter(({ method }) => method === "POST").map(({ path }) => path)).toEqual([
+			`${listPath}/${delivery.id}/redeliver`,
+			`${listPath}/${delivery.id}/redeliver`,
+		])
+		expect(await page.findByText("Queued")).toBeTruthy()
+		expect(page.queryByRole("button", { name: "Send again" })).toBeNull()
 	} finally {
 		await page.unmount()
 	}

@@ -2,6 +2,7 @@ import {
 	createFetchClient,
 	operationUrl,
 	webhooksDeliveriesList,
+	webhooksDeliveriesRedeliver,
 	webhooksDeliveriesRetrieve,
 	webhooksList,
 	webhooksRetrieve,
@@ -72,6 +73,11 @@ export const webhooks = {
 		}),
 	delivery: (webhook_id: string, delivery_id: string, signal?: AbortSignal) =>
 		request(webhooksDeliveriesRetrieve, {
+			path: { webhook_id, delivery_id },
+			...withSignal(signal),
+		}),
+	redeliver: (webhook_id: string, delivery_id: string, signal?: AbortSignal) =>
+		request(webhooksDeliveriesRedeliver, {
 			path: { webhook_id, delivery_id },
 			...withSignal(signal),
 		}),

@@ -79,6 +79,8 @@ const Delivery = Schema.Struct({
 	status: Schema.String,
 	attempts: Schema.String,
 	outcome: Schema.String,
+	reason: Schema.NullOr(Schema.String),
+	failed: Schema.Boolean,
 	httpStatus: Schema.String,
 	created: Schema.String,
 	lastAttempt: Schema.NullOr(Schema.String),
@@ -131,6 +133,13 @@ const endpointOf = (endpoint: JsonWebhook): typeof Endpoint.Type => ({
 	active: endpoint.status === "active",
 })
 
+/** A delivery's reason names a destination by its origin only: a URL's path and query can hold a secret. */
+const reasonOf = (error: string) =>
+	error.replaceAll(
+		/https?:\/\/[^\s"'<>]*[^\s"'<>.,;:)]/gu,
+		(url) => URL.parse(url)?.origin ?? "the destination",
+	)
+
 const deliveryOf = (delivery: JsonWebhookDelivery): typeof Delivery.Type => ({
 	id: delivery.id,
 	eventType: delivery.event_type,
@@ -138,6 +147,8 @@ const deliveryOf = (delivery: JsonWebhookDelivery): typeof Delivery.Type => ({
 	status: deliveryStatus(delivery),
 	attempts: `${delivery.attempt_count} / ${delivery.max_attempts}`,
 	outcome: delivery.last_outcome === null ? "—" : outcome[delivery.last_outcome],
+	reason: delivery.last_error === null ? null : reasonOf(delivery.last_error),
+	failed: delivery.status === "failed",
 	httpStatus:
 		delivery.last_http_status !== null && delivery.last_outcome?.startsWith("http_") === true
 			? `HTTP ${delivery.last_http_status}`
@@ -317,6 +328,9 @@ const WebhooksMessage = UiSchema.TaggedEnum({
 	CreatedRegistration: {},
 	TestSent: { delivery: Schema.String },
 	TestUnconfirmed: { signedOut: Schema.Boolean },
+	ClickedRedeliver: {},
+	Redelivered: { delivery: Schema.String },
+	RedeliveryRefused: { message: Schema.String, signedOut: Schema.Boolean },
 	ChangedWebhookQuery: { signedOut: Schema.Boolean },
 })
 
@@ -335,6 +349,12 @@ const WebhookEvents = UiSchema.TaggedEnum({
 	ChangedOperation: { pending: Schema.Boolean },
 })
 const Rotation = Schema.Literals(["closed", "open", "pending", "signed-out", "receipt"])
+/** Sending a failed delivery again: not asked, on its way, or refused with the API's reason. */
+const Redelivery = UiSchema.TaggedEnum({
+	Idle: {},
+	Sending: {},
+	Refused: { message: Schema.String },
+})
 const rotationNeedsTab = (rotation: typeof Rotation.Type) =>
 	rotation === "pending" || rotation === "signed-out" || rotation === "receipt"
 
@@ -417,6 +437,26 @@ class SendWebhookTest extends Command.Service<SendWebhookTest>()("dashboard/Send
 	)
 }
 
+class RedeliverWebhook extends Command.Service<RedeliverWebhook>()("dashboard/RedeliverWebhook", {
+	args: { endpoint: Schema.String, delivery: Schema.String },
+	success: WebhooksMessage,
+	invalidates: ({ endpoint }) => [ListDeliveries.entry({ endpoint })],
+}) {
+	static readonly layer = this.toLayer(({ endpoint, delivery }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const sent = await webhooks.redeliver(endpoint, delivery, signal)
+				return WebhooksMessage.Redelivered({ delivery: sent.id })
+			} catch (error) {
+				return WebhooksMessage.RedeliveryRefused({
+					message: errorMessage(error),
+					signedOut: isSignedOut(error),
+				})
+			}
+		}),
+	)
+}
+
 class ReloadWebhook extends Command.Service<ReloadWebhook>()("dashboard/ReloadWebhook", {
 	args: { target: WebhooksProps, refreshHistory: Schema.optional(Schema.Boolean) },
 	invalidates: ({ target: props, refreshHistory }) => {
@@ -477,6 +517,7 @@ export const Webhooks = Html.component({
 		rotation: Rotation,
 		rotationScope: Schema.NullOr(Schema.String),
 		rotationExpiry: Schema.NullOr(Schema.Struct({ at: Schema.String, scope: Schema.String })),
+		redelivery: Redelivery,
 	}),
 	message: WebhooksMessage,
 	events: WebhookEvents,
@@ -545,6 +586,7 @@ export const Webhooks = Html.component({
 			rotation: "closed",
 			rotationScope: null,
 			rotationExpiry: null,
+			redelivery: Redelivery.Idle(),
 		}),
 		update: {
 			ClickedAdd: ($) => $.evolve({ registration: "draft" }),
@@ -723,6 +765,32 @@ export const Webhooks = Html.component({
 				return $.props._tag !== "Endpoint" || rotationNeedsTab($.model.rotation)
 					? next
 					: next.run(Navigate.make({ href: deliveryHref($.props.endpoint, delivery) }))
+			},
+			ClickedRedeliver: ($) =>
+				$.props._tag !== "Delivery" || $.model.redelivery._tag === "Sending"
+					? $.model
+					: $.evolve({ redelivery: Redelivery.Sending() }).run(
+							RedeliverWebhook.make({ endpoint: $.props.endpoint, delivery: $.props.delivery }),
+						),
+			Redelivered: ($, { delivery }) => {
+				const next = $.evolve({ redelivery: Redelivery.Idle() })
+				return $.props._tag === "Delivery"
+					? next.run(Navigate.make({ href: deliveryHref($.props.endpoint, delivery) }))
+					: next
+			},
+			RedeliveryRefused: ($, { message, signedOut }) => {
+				const next = $.evolve({ redelivery: Redelivery.Refused({ message }) })
+				return signedOut && $.props._tag === "Delivery"
+					? next.run(
+							Navigate.make({
+								href: hrefWith(
+									"/sign-in",
+									signInSearch(deliveryHref($.props.endpoint, $.props.delivery)),
+								),
+								replace: true,
+							}),
+						)
+					: next
 			},
 			TestUnconfirmed: ($, { signedOut }) => {
 				const next = $.evolve({ sendingTest: false, testUnconfirmed: true })
@@ -1143,6 +1211,9 @@ export const Webhooks = Html.component({
 								h.dd.children(delivery.attempts),
 								h.dt.children("Last outcome"),
 								h.dd.children(delivery.outcome),
+								...(delivery.reason === null
+									? []
+									: [h.dt.children("Reason"), h.dd.children(delivery.reason)]),
 								h.dt.children("Last HTTP status"),
 								h.dd.children(delivery.httpStatus),
 								h.dt.children("Created"),
@@ -1154,6 +1225,17 @@ export const Webhooks = Html.component({
 								h.dt.children("Completed"),
 								h.dd.children(Timestamp(h, delivery.completed)),
 							),
+				delivery === undefined || unavailable || !delivery.failed
+					? null
+					: h.div.attrs(sx(styles.toolbar)).children(
+							Button(h, { variant: "outline", size: "sm" })
+								.disabled(model.redelivery._tag === "Sending")
+								.on("click", WebhooksMessage.ClickedRedeliver())
+								.children(model.redelivery._tag === "Sending" ? "Sending again…" : "Send again"),
+						),
+				model.redelivery._tag === "Refused"
+					? Callout(h, "error", [`Could not send it again: ${model.redelivery.message}`])
+					: null,
 			)
 		},
 	})
@@ -1169,5 +1251,6 @@ export const Webhooks = Html.component({
 			ChangeDeliveryStatus.layer,
 			ReloadWebhook.layer,
 			SendWebhookTest.layer,
+			RedeliverWebhook.layer,
 		]),
 	)
