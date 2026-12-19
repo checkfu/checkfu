@@ -8260,7 +8260,11 @@ export type JsonAgentToolResultSessionEvent = {
 	readonly truncated?: true
 	readonly rejected?: "unavailable" | "invalid_arguments" | "blocked"
 	readonly unconfirmed?: true
-	readonly machine?: { readonly started_at: string; readonly duration_ms: number }
+	readonly machine?: {
+		readonly started_at: string
+		readonly duration_ms: number
+		readonly setup_ms?: number
+	}
 	readonly subagent_id?: string
 }
 export type JsonAgentMcpToolUseSessionEvent = {
@@ -13295,7 +13299,11 @@ export interface PromiseOperationTypes {
 						readonly truncated?: true
 						readonly rejected?: "unavailable" | "invalid_arguments" | "blocked"
 						readonly unconfirmed?: true
-						readonly machine?: { readonly started_at: string; readonly duration_ms: number }
+						readonly machine?: {
+							readonly started_at: string
+							readonly duration_ms: number
+							readonly setup_ms?: number
+						}
 						readonly subagent_id?: string
 				  }
 				| {

@@ -38,16 +38,23 @@ export const machineTimeIn = (details: unknown): MachineTime | undefined =>
 		? Option.getOrUndefined(decodeMachineTime(details[MACHINE_TIME_KEY]))
 		: undefined
 
-/** Machine time of several operations as one call reports it: the first start, and how long they ran in all. */
-export const totalMachineTime = (times: ReadonlyArray<MachineTime>): MachineTime | undefined =>
-	times.length === 0
-		? undefined
-		: {
-				started_at: new Date(
-					Math.min(...times.map(({ started_at }) => Date.parse(started_at))),
-				).toISOString(),
-				duration_ms: times.reduce((total, { duration_ms }) => total + duration_ms, 0),
-			}
+/**
+ * Machine time of several operations as one call reports it: the first start, how long they ran in
+ * all, and how long the machine took to start and set up for them.
+ */
+export const totalMachineTime = (times: ReadonlyArray<MachineTime>): MachineTime | undefined => {
+	if (times.length === 0) {
+		return undefined
+	}
+	const setup = times.reduce((total, { setup_ms }) => total + (setup_ms ?? 0), 0)
+	return {
+		started_at: new Date(
+			Math.min(...times.map(({ started_at }) => Date.parse(started_at))),
+		).toISOString(),
+		duration_ms: times.reduce((total, { duration_ms }) => total + duration_ms, 0),
+		...(setup > 0 ? { setup_ms: setup } : {}),
+	}
+}
 
 /** Puts machine time into a result's details, where `machineTimeIn` reads it. */
 export const withMachineTime = (
