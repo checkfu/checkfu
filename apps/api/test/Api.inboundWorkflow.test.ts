@@ -3721,6 +3721,122 @@ it(
 	),
 )
 
+it(
+	"refuses to delete or archive the credential or vault a channel replies with until the channel lets go of it",
+	{ timeout: 90_000 },
+	async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const host = yield* callbackHost
+					const unexpected = (name: string) => () => Effect.die(`Unexpected ${name}.`)
+					const context = yield* Layer.build(
+						InboundChannelsLive.pipe(
+							Layer.provide([
+								host.layer,
+								Layer.succeed(InboundSecrets, {
+									seal: (_, value) => Effect.succeed(value),
+									open: (_, value) => Effect.succeed(value),
+								}),
+								Layer.succeed(InboundChannelVault, {
+									resource: {
+										identity: unexpected("resource identity check"),
+										setup: unexpected("resource setup check"),
+										subscription: unexpected("resource subscription operation"),
+										discover: unexpected("resource subscription discovery"),
+										read: unexpected("resource message read"),
+										reply: unexpected("resource message reply"),
+									},
+									checkShared: unexpected("shared conversation check"),
+									checkForm: unexpected("form channel check"),
+									readForm: unexpected("form message read"),
+									replyForm: unexpected("form message reply"),
+									check: () => Effect.succeed(null),
+									checkCustom: () => Effect.succeed(null),
+									tokenSigner: unexpected("token signer lookup"),
+									call: unexpected("credential call"),
+									post: unexpected("credential call"),
+									checkPrivate: (_, __, identity) =>
+										Effect.succeed({ identity: identity ?? "123456", authorization: "revision" }),
+									active: () => Effect.succeed("active"),
+									file: unexpected("attachment"),
+									typing: () => Effect.succeed(false),
+									update: unexpected("message update"),
+									reply: unexpected("reply"),
+								}),
+							]),
+						),
+					)
+					const { fetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(InboundChannels, Context.get(context, InboundChannels)),
+					)
+					const api = (method: string, path: string, body?: unknown) =>
+						sendRequest(fetch, {
+							method,
+							path,
+							body,
+							headers: { authorization: `Bearer ${TEST_API_KEY}` },
+						})
+					const read = <A>(response: Response) =>
+						Effect.promise(() => response.json() as Promise<A>)
+					const create = Effect.fnUntraced(function* (path: string, body: unknown) {
+						const response = yield* api("POST", path, body)
+						const created = yield* read<{ id: string }>(response)
+						expect(response.status, JSON.stringify(created)).toBe(201)
+						return created
+					})
+					const agent = yield* create("/v1/agents", { name: "Reply agent", model: "gpt-4o-mini" })
+					const environment = yield* create("/v1/environments", { name: "Reply environment" })
+					const vault = yield* create("/v1/vaults", { display_name: "Replies" })
+					const credentialOf = (token: string) =>
+						create(`/v1/vaults/${vault.id}/credentials`, {
+							auth: {
+								type: "static_secret",
+								token,
+								scope: { match: "prefix", targets: ["https://api.telegram.org/"] },
+								send: { type: "header", name: "X-Token", value: "{token}" },
+							},
+						})
+					const credential = yield* credentialOf("reply-token")
+					const spare = yield* credentialOf("spare-token")
+					const channel = yield* create("/v1/inbound_channels", {
+						type: "telegram",
+						agent_id: agent.id,
+						environment_id: environment.id,
+						identity_id: "123456",
+						signing_secret: "fixture-reply-callback-token",
+						credential: { vault_id: vault.id, credential_id: credential.id },
+					})
+					const credentialPath = `/v1/vaults/${vault.id}/credentials/${credential.id}`
+					for (const [method, path] of [
+						["DELETE", credentialPath],
+						["POST", `${credentialPath}/archive`],
+						["DELETE", `/v1/vaults/${vault.id}`],
+						["POST", `/v1/vaults/${vault.id}/archive`],
+					] as const) {
+						const refused = yield* api(method, path)
+						expect(refused.status, `${method} ${path}`).toBe(409)
+						expect((yield* read<{ error: { message: string } }>(refused)).error.message).toContain(
+							`Inbound channel ${channel.id} replies with`,
+						)
+					}
+					expect(
+						(yield* api("DELETE", `/v1/vaults/${vault.id}/credentials/${spare.id}`)).status,
+					).toBe(200)
+					expect((yield* api("DELETE", `/v1/inbound_channels/${channel.id}`)).status).toBe(200)
+					expect((yield* api("DELETE", credentialPath)).status).toBe(200)
+					expect((yield* api("DELETE", `/v1/vaults/${vault.id}`)).status).toBe(200)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)
+
 it.each(["linked", "any"] as const)(
 	"opens a direct conversation with its sender's identity vaults on a channel admitting %s senders",
 	{ timeout: 90_000 },
