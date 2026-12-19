@@ -162515,7 +162515,8 @@
 					"route_not_found",
 					"resource_not_found",
 					"resource_archived",
-					"workspace_path_not_saved"
+					"workspace_path_not_saved",
+					"signal_token_mismatch"
 				]
 			},
 			"VaultCredential": {

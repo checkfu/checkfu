@@ -24,6 +24,7 @@ export const ERROR_CODES = {
 	resourceNotFound: "resource_not_found",
 	resourceArchived: "resource_archived",
 	workspacePathNotSaved: "workspace_path_not_saved",
+	signalTokenMismatch: "signal_token_mismatch",
 } as const
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES]
