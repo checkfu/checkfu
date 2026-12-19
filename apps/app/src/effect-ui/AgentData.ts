@@ -82,6 +82,7 @@ export const Draft = Schema.Struct({
 	modelCredential: Schema.optional(Schema.NullOr(Schema.String)),
 	system: Schema.NullOr(Schema.String),
 	description: Schema.NullOr(Schema.String),
+	gitIdentity: Schema.optional(Schema.Struct({ name: Schema.String, email: Schema.String })),
 	metadata: Schema.optional(ResourceMetadata),
 	servers: Schema.Array(ServerDraft),
 	customTools: Schema.Array(CustomToolDraft),

@@ -90,6 +90,7 @@ const Message = UiSchema.TaggedEnum({
 	DiscardCreateDraft: {},
 	ChangedDraft: { draft: Draft },
 	ChangedText: { field: Editable, value: Schema.String },
+	ChangedGitIdentity: { name: Schema.String, email: Schema.String },
 	ChangedHarness: { harness: Harness },
 	ChangedEffort: { effort: Schema.NullOr(ReasoningEffort) },
 	ToggledRepliesOnly: { enabled: Schema.Boolean },
@@ -505,6 +506,14 @@ export const AgentForm = Html.component({
 					},
 					source: null,
 					findingModels: $.model.findingModels || field === "model",
+				}),
+			ChangedGitIdentity: ($, { name, email }) =>
+				$.evolve({
+					draft: {
+						...$.model.draft,
+						gitIdentity: name === "" && email === "" ? undefined : { name, email },
+					},
+					source: null,
 				}),
 			ChangedHarness: ($, { harness }) =>
 				$.evolve({
@@ -968,6 +977,41 @@ export const AgentForm = Html.component({
 														fallback: () =>
 															h.p.attr("role", "status").children("Loading model credential…"),
 													}),
+										),
+										section(
+											"Commits",
+											h.div.attrs(sx(styles.fieldPair)).children(
+												Field(
+													h,
+													{
+														id: "agent-git-name",
+														label: "Author name",
+														description: "Leave both empty to commit as Checkfu.",
+													},
+													(attrs) => [
+														Input(h)
+															.attrs(attrs)
+															.value(draft.gitIdentity?.name ?? "")
+															.on("input", ({ value }) =>
+																Message.ChangedGitIdentity({
+																	name: value,
+																	email: draft.gitIdentity?.email ?? "",
+																}),
+															),
+													],
+												),
+												Field(h, { id: "agent-git-email", label: "Author email" }, (attrs) => [
+													Input(h)
+														.attrs({ ...attrs, type: "email" })
+														.value(draft.gitIdentity?.email ?? "")
+														.on("input", ({ value }) =>
+															Message.ChangedGitIdentity({
+																name: draft.gitIdentity?.name ?? "",
+																email: value,
+															}),
+														),
+												]),
+											),
 										),
 										section(
 											"Tools",
