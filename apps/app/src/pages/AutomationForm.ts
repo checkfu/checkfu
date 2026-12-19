@@ -11,7 +11,7 @@ import { Effect, Schema } from "effect"
 import { newIdempotencyKey } from "../api.ts"
 import { draftOf, emptyDraft, localTimezone, scheduleOf } from "../automation-form-draft.ts"
 import type { AutomationDraft } from "../automation-form-draft.ts"
-import { cronExpressionDescription } from "../automation-labels.ts"
+import { cronExpressionDescription, platformEventsSentence } from "../automation-labels.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { Automation, Draft, ScheduleSeed } from "../effect-ui/AutomationData.ts"
 import { AutomationChanged } from "../effect-ui/AutomationCache.ts"
@@ -208,7 +208,9 @@ const Props = Schema.Struct({
 	environmentId: Schema.optionalKey(Schema.String),
 	mountSetup: Schema.optionalKey(Schema.Struct({ mount: ResourceRow, href: Schema.String })),
 	workflow: Schema.optionalKey(Schema.Boolean),
-	recipe: Schema.optionalKey(Schema.Struct({ draft: Draft, plan: Schema.JsonObject })),
+	recipe: Schema.optionalKey(
+		Schema.Struct({ draft: Draft, plan: Schema.JsonObject, events: Schema.Array(Schema.String) }),
+	),
 	frequentSchedule: Schema.optionalKey(Schema.Boolean),
 	source: Schema.optionalKey(Schema.String),
 	pollSource: Schema.optionalKey(Schema.String),
@@ -788,6 +790,7 @@ export const AutomationForm = Html.component({
 				)
 			}
 			const eventDriven = h.props.source !== undefined
+			const recipeEvents = h.props.recipe?.events ?? []
 			const state = formState(model, h.queries)
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state
@@ -1022,25 +1025,27 @@ export const AutomationForm = Html.component({
 										? h.p
 												.attrs(sx(ui.hint))
 												.children("Runs when the connected endpoint receives an event.")
-										: h.div
-												.attrs({ role: "group", "aria-label": "Trigger", ...sx(styles.trigger) })
-												.children(
-													...(
-														[
-															["manual", "On demand"],
-															["cron", "On a schedule"],
-															["once", "Once"],
-														] as const
-													).map(([trigger, label]) =>
-														Button(h, {
-															variant: model.trigger === trigger ? "default" : "outline",
-														})
-															.key(trigger)
-															.attr("aria-pressed", model.trigger === trigger ? "true" : "false")
-															.on("click", Message.SetTrigger({ trigger }))
-															.children(label),
+										: recipeEvents.length > 0
+											? h.p.attrs(sx(ui.hint)).children(platformEventsSentence(recipeEvents))
+											: h.div
+													.attrs({ role: "group", "aria-label": "Trigger", ...sx(styles.trigger) })
+													.children(
+														...(
+															[
+																["manual", "On demand"],
+																["cron", "On a schedule"],
+																["once", "Once"],
+															] as const
+														).map(([trigger, label]) =>
+															Button(h, {
+																variant: model.trigger === trigger ? "default" : "outline",
+															})
+																.key(trigger)
+																.attr("aria-pressed", model.trigger === trigger ? "true" : "false")
+																.on("click", Message.SetTrigger({ trigger }))
+																.children(label),
+														),
 													),
-												),
 									model.trigger === "cron"
 										? [
 												h.div.attrs(sx(styles.columns)).children(
@@ -1068,7 +1073,7 @@ export const AutomationForm = Html.component({
 													required: true,
 													description: "UTC timestamp such as 2027-01-05T14:00:00Z.",
 												})
-											: eventDriven
+											: eventDriven || recipeEvents.length > 0
 												? null
 												: h.p
 														.attrs(sx(ui.hint))
