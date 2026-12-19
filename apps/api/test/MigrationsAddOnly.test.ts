@@ -1,24 +1,14 @@
 import { describe, expect, it } from "vitest"
-import { REPO_MIGRATIONS } from "../src/Repo/RepoMigrations.ts"
-import { SESSION_MIGRATIONS } from "../src/Session/SessionMigrations.ts"
 import type { DoMigration } from "../src/Sqlite/Migrations.ts"
-import { TENANT_MIGRATIONS } from "../src/Tenant/TenantMigrations.ts"
 import {
-	AUTOMATION_MIGRATIONS,
-	AUTOMATION_RUN_MIGRATIONS,
-} from "../src/Workflow/AutomationMigrations.ts"
+	contractProblems,
+	MIGRATION_LISTS as LISTS,
+	recordedReads,
+} from "./helpers/StorageReads.ts"
 
 // Storage changes only add: the release before this one must still open what this one writes, so
 // that going back (a rollback) finds its data. A step that drops, renames or retypes something is a
 // `contract` step, shipped at least one release after the code stopped reading what it removes.
-
-const LISTS = {
-	REPO: REPO_MIGRATIONS,
-	SESSION: SESSION_MIGRATIONS,
-	TENANT: TENANT_MIGRATIONS,
-	AUTOMATION: AUTOMATION_MIGRATIONS,
-	AUTOMATION_RUN: AUTOMATION_RUN_MIGRATIONS,
-}
 
 /** What takes something away or changes its type or name. */
 const DESTRUCTIVE =
@@ -81,6 +71,44 @@ describe("storage migrations only add", () => {
 				expect(migration.contract.afterRelease, key).toMatch(/^v\d+\.\d+\.\d+$/u)
 			}
 		}
+	})
+
+	it("ships a contract step only once no released server still reads what it removes", () => {
+		const reads = recordedReads()
+		const problems = Object.entries(LISTS).flatMap(([list, migrations]) =>
+			migrations.flatMap((migration) =>
+				contractProblems(migration, reads).map(
+					(problem) => `${list}:${migration.version} (${migration.name}): ${problem}`,
+				),
+			),
+		)
+		expect(
+			problems,
+			"Ship the step a release later, after a released server stopped reading what it removes.",
+		).toEqual([])
+	})
+
+	it("refuses a contract step that removes a column the release before still reads", () => {
+		const reads = recordedReads()
+		const dropChunks = (afterRelease: string): DoMigration => ({
+			version: 99,
+			name: "drop_tree_chunks",
+			statements: ["ALTER TABLE trees DROP COLUMN chunks_json"],
+			contract: { removes: ["trees.chunks_json"], afterRelease },
+		})
+		expect(contractProblems(dropChunks("v0.0.7"), reads)).toEqual([
+			"v0.0.7 still reads chunks_json.",
+		])
+		expect(contractProblems(dropChunks("v9.0.0"), reads)).toEqual([
+			"v9.0.0 has no recorded reads: it is not released yet.",
+		])
+		const dropUnread: DoMigration = {
+			version: 99,
+			name: "drop_agent_versions",
+			statements: ["DROP TABLE agent_versions"],
+			contract: { removes: ["agent_versions"], afterRelease: "v0.0.7" },
+		}
+		expect(contractProblems(dropUnread, reads)).toEqual([])
 	})
 
 	it("adds a NOT NULL column only with a DEFAULT, so the release before can still write the table", () => {
