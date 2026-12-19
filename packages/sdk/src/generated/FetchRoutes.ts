@@ -263,6 +263,7 @@ export const providerCredentialsRetrieve =
 	"providerCredentials.retrieve GET /v1/provider_credentials/{credential_id} 0" as SdkFetchRoute<"providerCredentials.retrieve">
 export const providerCredentialsUpdate =
 	"providerCredentials.update POST /v1/provider_credentials/{credential_id} 24" as SdkFetchRoute<"providerCredentials.update">
+export const runsCreate = "runs.create POST /v1/runs 24" as SdkFetchRoute<"runs.create">
 export const sessionsArchive =
 	"sessions.archive POST /v1/sessions/{session_id}/archive 0" as SdkFetchRoute<"sessions.archive">
 export const sessionsCreate =

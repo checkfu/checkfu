@@ -8048,6 +8048,126 @@ const providerCredentialsUpdateCommand = CommandMake(
 	),
 )
 
+const runsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "runs create",
+	apiGroup: "sessions",
+	apiEndpoint: "createStatelessRun",
+	hasBody: true,
+	flags: [
+		{
+			propName: "agent",
+			flagName: "agent",
+			wireName: "agent",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "modelSpendLimitMicroUsd",
+			flagName: "model-spend-limit-micro-usd",
+			wireName: "model_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "prompt",
+			flagName: "prompt",
+			wireName: "prompt",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "outputSchema",
+			flagName: "output-schema",
+			wireName: "output_schema",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "outputSchemaRetries",
+			flagName: "output-schema-retries",
+			wireName: "output_schema_retries",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "timeoutMs",
+			flagName: "timeout-ms",
+			wireName: "timeout_ms",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+	],
+}
+
+const runsCreateCommand = CommandMake(
+	"create",
+	{
+		agent: FlagString("agent").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				'Agent to run in the session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version, and overrides to change the model, reasoning effort, system prompt, MCP servers or tools for this session. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription(
+				"Environment ID for the session. Defaults to the workspace's default environment when omitted.",
+			),
+			FlagOptional,
+		),
+		modelSpendLimitMicroUsd: FlagInt("model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"Model spend limit in millionths of a US dollar. Checkfu checks confirmed spend before another managed model request; a request already in flight may exceed the limit.",
+			),
+			FlagOptional,
+		),
+		prompt: FlagString("prompt").pipe(
+			FlagWithDescription("User prompt to submit to the session."),
+			FlagOptional,
+		),
+		outputSchema: FlagString("output-schema").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field output_schema (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+		outputSchemaRetries: FlagInt("output-schema-retries").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How many times a reply that does not match output_schema is sent back to the agent with the errors, in the same run (default 0, at most 5).",
+			),
+			FlagOptional,
+		),
+		timeoutMs: FlagInt("timeout-ms").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How long to wait for the run to settle, in milliseconds (default 30000). A run still going then is stopped.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(runsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Run one prompt on a session made for this request, wait for the run to settle, and return it with its reply and, with output_schema, its parsed output. The session is deleted when the request ends, so the run cannot be read again; its model usage stays recorded against the workspace. An agent with replies_only set runs without a machine or file tools. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const sessionsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions archive",
 	apiGroup: "sessions",
@@ -12205,6 +12325,7 @@ export const buildGeneratedResourceCommands = <
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const OauthClientsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ProviderCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const RunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsBrowserExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -12246,6 +12367,7 @@ export const buildGeneratedResourceCommands = <
 	readonly models?: ModelsExtras
 	readonly "oauth-clients"?: OauthClientsExtras
 	readonly "provider-credentials"?: ProviderCredentialsExtras
+	readonly runs?: RunsExtras
 	readonly sessions?: SessionsExtras
 	readonly "sessions:browser"?: SessionsBrowserExtras
 	readonly "sessions:events"?: SessionsEventsExtras
@@ -12531,6 +12653,10 @@ export const buildGeneratedResourceCommands = <
 				providerCredentialsUpdateCommand,
 				...(extras?.["provider-credentials"] ?? ([] as const)),
 			]),
+		),
+		CommandMake("runs").pipe(
+			CommandWithDescription("Run a prompt without keeping a session"),
+			CommandWithSubcommands([runsCreateCommand, ...(extras?.["runs"] ?? ([] as const))]),
 		),
 		CommandMake("sessions").pipe(
 			CommandWithDescription("Manage sessions"),

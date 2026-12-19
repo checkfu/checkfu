@@ -128,7 +128,7 @@ import {
 	openApiServers,
 } from "@checkfu/domain/Mcp"
 import type { AgentTool, McpServer } from "@checkfu/domain/Mcp"
-import type { AgentToolInput } from "@checkfu/sdk/Api"
+import type { AgentToolInput, CreateSessionBody } from "@checkfu/sdk/Api"
 import { RepoClient } from "../Repo/RepoClient.ts"
 import {
 	listWorkspaceCommits,
@@ -1778,412 +1778,177 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				return match === undefined ? undefined : match.eventId
 			})
 
-		return handlers
-			.handle("create", ({ payload, headers }) =>
-				Effect.gen(function* () {
-					const workspaceId = yield* CurrentWorkspace
-					if (
-						(payload.initial_events ?? []).length > 0 &&
-						(yield* tenants.workspacePaused(workspaceId))
-					) {
-						return yield* rejectWorkspacePaused(workspaceId)
-					}
-					const idempotencyKey = headers["idempotency-key"]
-					const agent = payload.agent
-					const rawAgentId = typeof agent === "string" ? agent : agent.id
-					const decodedAgentId = Schema.decodeOption(AgentId)(rawAgentId)
-					if (Option.isNone(decodedAgentId)) {
-						return yield* reject(404, `Agent ${rawAgentId} not found.`)
-					}
-					const agentId = decodedAgentId.value
-					const environmentId =
-						payload.environment_id === undefined
-							? yield* ensureDefaultEnvironment(workspaceId)
-							: yield* Option.match(Schema.decodeOption(EnvironmentId)(payload.environment_id), {
-									onNone: () => reject(404, `Environment ${payload.environment_id} not found.`),
-									onSome: Effect.succeed,
-								})
-					const agentVersion = typeof agent === "string" ? null : (agent.version ?? null)
-					const askedOverrides = typeof agent === "string" ? undefined : agent.overrides
-					const overrideModel =
-						askedOverrides?.model === undefined
-							? undefined
-							: normalizeAgentModel(askedOverrides.model)
-					const chosen = {
-						...(overrideModel === undefined ? {} : { model: { id: overrideModel.id } }),
-						...(askedOverrides?.effort === undefined ? {} : { effort: askedOverrides.effort }),
-						...(askedOverrides?.system === undefined ? {} : { system: askedOverrides.system }),
-					}
-					const askedTools =
-						askedOverrides?.mcp_servers === undefined && askedOverrides?.tools === undefined
-							? undefined
-							: {
-									...(askedOverrides.mcp_servers === undefined
-										? {}
-										: { mcp_servers: askedOverrides.mcp_servers }),
-									...(askedOverrides.tools === undefined ? {} : { tools: askedOverrides.tools }),
-								}
-					const chosenText = encodeSessionOverrides(chosen)
-					const title = payload.title ?? null
-					const splits = yield* Effect.forEach(payload.initial_events ?? [], ({ content }, index) =>
-						splitImages(intake, content, `initial_events[${index}]`, workspaceId),
+		const checkOutputSchema = (outputSchema: Schema.JsonObject) =>
+			Effect.gen(function* () {
+				const [fault] = yield* (yield* CustomToolFaults)(
+					[{ name: "output_schema", input_schema: outputSchema }],
+					[],
+				).pipe(
+					Effect.catchTag("CustomToolsUncheckable", () =>
+						reject(503, "The output_schema could not be checked. Try again."),
+					),
+				)
+				if (fault !== null && fault !== undefined) {
+					return yield* reject(
+						400,
+						`output_schema is not a usable JSON Schema: ${fault.slice(fault.indexOf(": ") + 2)}`,
 					)
-					const imageCount = splits.reduce((count, { pending }) => count + pending.length, 0)
-					const messages = yield* Effect.forEach(splits, ({ text, pending }, index) =>
-						messageContent(text, pending.length > 0).pipe(
-							Effect.catch(() =>
-								reject(
-									400,
-									`initial_events[${index}] combined text must be at most ${MAX_MESSAGE_TEXT_LENGTH} characters, and at least 1 without images.`,
+				}
+			})
+
+		const createSession = (payload: CreateSessionBody, idempotencyKey: string | undefined) =>
+			Effect.gen(function* () {
+				const workspaceId = yield* CurrentWorkspace
+				if (
+					(payload.initial_events ?? []).length > 0 &&
+					(yield* tenants.workspacePaused(workspaceId))
+				) {
+					return yield* rejectWorkspacePaused(workspaceId)
+				}
+				const agent = payload.agent
+				const rawAgentId = typeof agent === "string" ? agent : agent.id
+				const decodedAgentId = Schema.decodeOption(AgentId)(rawAgentId)
+				if (Option.isNone(decodedAgentId)) {
+					return yield* reject(404, `Agent ${rawAgentId} not found.`)
+				}
+				const agentId = decodedAgentId.value
+				const environmentId =
+					payload.environment_id === undefined
+						? yield* ensureDefaultEnvironment(workspaceId)
+						: yield* Option.match(Schema.decodeOption(EnvironmentId)(payload.environment_id), {
+								onNone: () => reject(404, `Environment ${payload.environment_id} not found.`),
+								onSome: Effect.succeed,
+							})
+				const agentVersion = typeof agent === "string" ? null : (agent.version ?? null)
+				const askedOverrides = typeof agent === "string" ? undefined : agent.overrides
+				const overrideModel =
+					askedOverrides?.model === undefined
+						? undefined
+						: normalizeAgentModel(askedOverrides.model)
+				const chosen = {
+					...(overrideModel === undefined ? {} : { model: { id: overrideModel.id } }),
+					...(askedOverrides?.effort === undefined ? {} : { effort: askedOverrides.effort }),
+					...(askedOverrides?.system === undefined ? {} : { system: askedOverrides.system }),
+				}
+				const askedTools =
+					askedOverrides?.mcp_servers === undefined && askedOverrides?.tools === undefined
+						? undefined
+						: {
+								...(askedOverrides.mcp_servers === undefined
+									? {}
+									: { mcp_servers: askedOverrides.mcp_servers }),
+								...(askedOverrides.tools === undefined ? {} : { tools: askedOverrides.tools }),
+							}
+				const chosenText = encodeSessionOverrides(chosen)
+				const title = payload.title ?? null
+				const splits = yield* Effect.forEach(payload.initial_events ?? [], ({ content }, index) =>
+					splitImages(intake, content, `initial_events[${index}]`, workspaceId),
+				)
+				const imageCount = splits.reduce((count, { pending }) => count + pending.length, 0)
+				const messages = yield* Effect.forEach(splits, ({ text, pending }, index) =>
+					messageContent(text, pending.length > 0).pipe(
+						Effect.catch(() =>
+							reject(
+								400,
+								`initial_events[${index}] combined text must be at most ${MAX_MESSAGE_TEXT_LENGTH} characters, and at least 1 without images.`,
+							),
+						),
+					),
+				)
+				const initialPlan =
+					messages.length <= 1
+						? undefined
+						: { count: messages.length, messages: encodeInitialMessages(messages) }
+				if (
+					initialPlan !== undefined &&
+					initialMessagesBytes(initialPlan.messages) > MAX_SESSION_INITIAL_MESSAGES_BYTES
+				) {
+					return yield* errorResponse(
+						apiError(
+							413,
+							`Initial messages exceed ${MAX_SESSION_INITIAL_MESSAGES_BYTES} bytes of JSON-encoded text.`,
+							yield* currentRequestId,
+						),
+					)
+				}
+				const asked = (payload.resources ?? []).map(askedResource)
+				const bodyForFingerprint = {
+					agent_id: agentId,
+					agent_version: agentVersion,
+					environment_id: environmentId,
+					title,
+					...(chosenText === undefined ? {} : { overrides: chosenText }),
+					...(askedTools === undefined ? {} : { tool_overrides: askedTools }),
+					...sessionModelSpendLimitOf(payload),
+					initial_events: messages,
+					...(imageCount === 0
+						? {}
+						: {
+								initial_images: (payload.initial_events ?? []).map(({ content }) =>
+									content.filter((block) => block.type === "image"),
 								),
-							),
-						),
+							}),
+					...((payload.vault_ids?.length ?? 0) === 0 ? {} : { vault_ids: payload.vault_ids }),
+					...((payload.mcp_server_credentials?.length ?? 0) === 0
+						? {}
+						: { mcp_server_credentials: payload.mcp_server_credentials }),
+					...(payload.machine_credentials === undefined
+						? {}
+						: { machine_credentials: payload.machine_credentials }),
+					...(asked.length === 0 ? {} : { resources: asked }),
+					...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
+				}
+				const key = payload.key
+				if (key !== undefined && idempotencyKey !== undefined) {
+					return yield* reject(
+						400,
+						"Send key or an Idempotency-Key header, not both: a create with a key is already safe to retry.",
 					)
-					const initialPlan =
-						messages.length <= 1
-							? undefined
-							: { count: messages.length, messages: encodeInitialMessages(messages) }
-					if (
-						initialPlan !== undefined &&
-						initialMessagesBytes(initialPlan.messages) > MAX_SESSION_INITIAL_MESSAGES_BYTES
-					) {
-						return yield* errorResponse(
-							apiError(
-								413,
-								`Initial messages exceed ${MAX_SESSION_INITIAL_MESSAGES_BYTES} bytes of JSON-encoded text.`,
-								yield* currentRequestId,
-							),
-						)
-					}
-					const asked = (payload.resources ?? []).map(askedResource)
-					const bodyForFingerprint = {
-						agent_id: agentId,
-						agent_version: agentVersion,
-						environment_id: environmentId,
-						title,
-						...(chosenText === undefined ? {} : { overrides: chosenText }),
-						...(askedTools === undefined ? {} : { tool_overrides: askedTools }),
-						...sessionModelSpendLimitOf(payload),
-						initial_events: messages,
-						...(imageCount === 0
-							? {}
-							: {
-									initial_images: (payload.initial_events ?? []).map(({ content }) =>
-										content.filter((block) => block.type === "image"),
-									),
-								}),
-						...((payload.vault_ids?.length ?? 0) === 0 ? {} : { vault_ids: payload.vault_ids }),
-						...((payload.mcp_server_credentials?.length ?? 0) === 0
-							? {}
-							: { mcp_server_credentials: payload.mcp_server_credentials }),
-						...(payload.machine_credentials === undefined
-							? {}
-							: { machine_credentials: payload.machine_credentials }),
-						...(asked.length === 0 ? {} : { resources: asked }),
-						...(payload.metadata === undefined ? {} : { metadata: payload.metadata }),
-					}
-					const key = payload.key
-					if (key !== undefined && idempotencyKey !== undefined) {
-						return yield* reject(
-							400,
-							"Send key or an Idempotency-Key header, not both: a create with a key is already safe to retry.",
-						)
-					}
-					if (key === undefined && payload.if_exists !== undefined) {
-						return yield* reject(400, "if_exists applies to a create with a key.")
-					}
-					const id =
-						key === undefined
-							? SessionId.make(
-									(yield* createIdentity(digest, random, {
-										resource: "session",
-										key: idempotencyKey,
-										scope: workspaceCreationScope(workspaceId),
-										body: bodyForFingerprint,
-									})).id,
-								)
-							: (yield* keyedSession(key, workspaceId, slotOf).pipe(
-									Effect.catchTag("KeyGenerationsExhausted", () =>
-										reject(409, `The key ${key} has had too many sessions; use another key.`),
-									),
-								)).id
-					if (idempotencyKey !== undefined && (yield* slotOf(id)) === "deleted") {
-						return yield* reusedKey
-					}
-					const bodyFingerprint = yield* sha256Json(digest, bodyForFingerprint)
-					const retryKey = key === undefined ? idempotencyKey : `key\n${key}`
-
-					if (retryKey !== undefined) {
-						const existingSnap = yield* runner.getSession(id, workspaceId)
-						if (existingSnap !== null && payload.if_exists === "fail") {
-							return yield* reject(409, `A session already holds the key ${key}: ${id}.`)
-						}
-						const resendInitial = Effect.fnUntraced(function* () {
-							if (messages.length === 0) {
-								return
-							}
-							const retryImages =
-								imageCount === 0
-									? []
-									: yield* Effect.forEach(splits, ({ pending }, index) =>
-											storeImages(intake, pending, [id, "initial", index], workspaceId),
-										)
-							const resent = yield* runner.sendInitialMessages({
-								session_id: id,
-								workspace_id: workspaceId,
-								messages: messages.map((blocks, idx) => {
-									const imgs = retryImages[idx] ?? []
-									return {
-										text: blocks.map((b) => b.text).join("\n"),
-										blocks,
-										...(imgs.length > 0 ? { images: imgs } : {}),
-									}
-								}),
-							})
-							if (resent.concurrency_limited !== undefined) {
-								return yield* rejectFirstTurnLimited(
-									workspaceId,
-									id,
-									resent.concurrency_limited.limit,
-								)
-							}
-						})
-						if (existingSnap !== null && idempotencyKey === undefined) {
-							if (existingSnap.turn === 0 && existingSnap.status === "idle") {
-								yield* resendInitial()
-							}
-							return yield* retrieve(id)
-						}
-						if (existingSnap !== null && idempotencyKey !== undefined) {
-							const claim = yield* sessions.forSession(id).claimIdempotency({
-								key_hash: sessionCreateKey(idempotencyKey),
-								fingerprint: bodyFingerprint,
-								result_json: "{}",
-							})
-							if (claim.status === "conflict") {
-								return yield* reusedKey
-							}
-							const retryUnstored = yield* Effect.forEach(
-								payload.resources ?? [],
-								(resource, index) =>
-									Effect.gen(function* () {
-										if (
-											resource.type !== "github_repository" ||
-											resource.authorization_token === undefined
-										) {
-											return []
-										}
-										const stored = existingSnap.resources[index]
-										if (stored?.type !== "github_repository" || stored.requires_token !== true) {
-											return []
-										}
-										return yield* harness
-											.storeRepositoryToken({
-												session_id: id,
-												resource_id: stored.id,
-												authorization_token: Redacted.make(resource.authorization_token),
-												replace: false,
-											})
-											.pipe(
-												Effect.as([]),
-												Effect.catchTag("HarnessUnavailable", () => Effect.succeed([stored.id])),
-											)
-									}),
+				}
+				if (key === undefined && payload.if_exists !== undefined) {
+					return yield* reject(400, "if_exists applies to a create with a key.")
+				}
+				const id =
+					key === undefined
+						? SessionId.make(
+								(yield* createIdentity(digest, random, {
+									resource: "session",
+									key: idempotencyKey,
+									scope: workspaceCreationScope(workspaceId),
+									body: bodyForFingerprint,
+								})).id,
 							)
-							if (retryUnstored.flat().length > 0) {
-								return yield* reject(
-									503,
-									`The tokens for resources ${retryUnstored.flat().join(", ")} of session ${id} could not be stored. Send each again with POST /v1/sessions/${id}/resources/{resource_id}.`,
-								)
-							}
-							if (claim.status === "reused" && claim.result_json !== "{}") {
-								const cached = decodeSessionCreateReceipt(claim.result_json)
-								if (cached !== null) {
-									return cached
-								}
-							}
-							yield* resendInitial()
-							const pinned = yield* resolvePinnedAgent(
-								existingSnap.agent_id,
-								existingSnap.agent_version,
-								workspaceId,
-							)
-							const creationReceipt = {
-								...serializeSession(existingSnap, pinned),
-								status: messages.length === 0 ? ("idle" as const) : ("running" as const),
-								requires_action: false,
-								turn: messages.length === 0 ? 0 : 1,
-								usage: { input_tokens: 0, output_tokens: 0 },
-								updated_at: existingSnap.created_at,
-								archived_at: null,
-							}
-							yield* sessions.forSession(id).claimIdempotency({
-								key_hash: sessionCreateKey(idempotencyKey),
-								fingerprint: bodyFingerprint,
-								result_json: encodeSessionCreateReceipt(creationReceipt),
-							})
-							return creationReceipt
-						}
-					}
-
-					const vaultIds = [...new Set(payload.vault_ids)]
-					const given = yield* credentialsFor(
-						agentId,
-						agentVersion,
-						environmentId,
-						{ ...payload, vault_ids: vaultIds },
-						workspaceId,
-						askedTools === undefined
-							? undefined
-							: (version, resolvedAgent) =>
-									Effect.gen(function* () {
-										const pinned =
-											resolvedAgent ?? (yield* resolvePinnedAgent(agentId, version, workspaceId))
-										if (!isAgentHarness(pinned.harness)) {
-											return yield* reject(400, `Agent ${agentId} has no available harness.`)
-										}
-										return yield* declareSessionTools(
-											askedTools,
-											undefined,
-											pinned,
-											pinned.harness,
-											overrideModel?.id ?? pinned.model.id,
-										)
-									}),
-					)
-					const overrides =
-						askedTools === undefined
-							? chosenText
-							: encodeSessionOverrides({ ...chosen, ...given.overrides })
-					if (askedTools !== undefined && overrides === undefined) {
-						return yield* reject(400, "The session's overrides could not be stored.")
-					}
-					const mounting = withAgentSkills(payload.resources ?? [], given.skills)
-					const exceeded = mountLimitExceeded(mounting)
-					if (exceeded !== undefined) {
-						return yield* reject(400, exceeded)
-					}
-					const pinnedReady =
-						given.agent ?? (yield* resolvePinnedAgent(agentId, given.agent_version, workspaceId))
-					if (overrideModel !== undefined) {
-						if (!isAgentHarness(pinnedReady.harness)) {
-							return yield* reject(400, `Agent ${agentId} has no available harness.`)
-						}
-						yield* checkRuntime(pinnedReady.harness, overrideModel.id, pinnedReady, workspaceId)
-					}
-					let initialImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
-					if (imageCount > 0) {
-						yield* requireImageInput(
-							pinnedReady.harness,
-							overrideModel?.id ?? pinnedReady.model.id,
-							"user_message",
-							workspaceId,
-						)
-						yield* checkImageBytes(
-							"initial_events",
-							messages.flatMap((blocks) => blocks.map((block) => block.text)).join("\n"),
-							splits.flatMap(({ pending }) => pending),
-						)
-						initialImages = yield* Effect.forEach(splits, ({ pending }, index) =>
-							storeImages(intake, pending, [id, "initial", index], workspaceId),
-						)
-					}
-					const resources = yield* decodeResources(
-						yield* Effect.forEach(
-							yield* Effect.forEach(mounting, (resource) =>
-								requestedResource(resource, workspaceId),
-							),
-							(resource, index) =>
-								Effect.map(
-									retryKey === undefined
-										? randomId(random, "sesrsc")
-										: idempotentId(digest, "sesrsc", [
-												"create",
-												"session",
-												"resource",
-												...(workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]),
-												retryKey,
-												index,
-											]),
-									(resourceId) => ({ id: resourceId, ...resource }),
+						: (yield* keyedSession(key, workspaceId, slotOf).pipe(
+								Effect.catchTag("KeyGenerationsExhausted", () =>
+									reject(409, `The key ${key} has had too many sessions; use another key.`),
 								),
-						),
-					).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
+							)).id
+				if (idempotencyKey !== undefined && (yield* slotOf(id)) === "deleted") {
+					return yield* reusedKey
+				}
+				const bodyFingerprint = yield* sha256Json(digest, bodyForFingerprint)
+				const retryKey = key === undefined ? idempotencyKey : `key\n${key}`
 
-					const spendLimit = sessionModelSpendLimitOf(payload)
-					const firstMessage = messages[0]
-
-					const opened = yield* runner.openSession({
-						session_id: id,
-						workspace_id: workspaceId,
-						agent_id: agentId,
-						agent_version: given.agent_version,
-						environment_id: environmentId,
-						harness: pinnedReady.harness,
-						model: overrideModel?.id ?? pinnedReady.model.id,
-						title,
-						metadata_json:
-							payload.metadata === undefined ? "{}" : encodeResourceMetadata(payload.metadata),
-						...(overrides === undefined ? {} : { overrides_json: overrides }),
-						resources,
-						mcp_server_credentials: decodeMcpServerCredentials(
-							given.text || NO_MCP_SERVER_CREDENTIALS,
-						),
-						machine_credentials:
-							given.machine === undefined ? [] : decodeMachineCredentials(given.machine),
-						vault_ids: vaultIds,
-						...(key === undefined ? {} : { key }),
-						...(spendLimit.model_spend_limit_micro_usd === undefined
-							? {}
-							: { model_spend_limit_micro_usd: spendLimit.model_spend_limit_micro_usd }),
-						...(idempotencyKey === undefined
-							? {}
-							: {
-									idempotency: {
-										key_hash: sessionCreateKey(idempotencyKey),
-										fingerprint: bodyFingerprint,
-									},
-								}),
-					})
-
-					const unstored = yield* Effect.forEach(payload.resources ?? [], (resource, index) =>
-						Effect.gen(function* () {
-							if (
-								resource.type !== "github_repository" ||
-								resource.authorization_token === undefined
-							) {
-								return []
-							}
-							const stored = resources[index]
-							if (stored?.type !== "github_repository" || stored.requires_token !== true) {
-								return []
-							}
-							return yield* harness
-								.storeRepositoryToken({
-									session_id: id,
-									resource_id: stored.id,
-									authorization_token: Redacted.make(resource.authorization_token),
-									replace: false,
-								})
-								.pipe(
-									Effect.as([]),
-									Effect.catchTag("HarnessUnavailable", () => Effect.succeed([stored.id])),
-								)
-						}),
-					)
-					if (unstored.flat().length > 0) {
-						return yield* reject(
-							503,
-							`The tokens for resources ${unstored.flat().join(", ")} of session ${id} could not be stored. Send each again with POST /v1/sessions/${id}/resources/{resource_id}.`,
-						)
+				if (retryKey !== undefined) {
+					const existingSnap = yield* runner.getSession(id, workspaceId)
+					if (existingSnap !== null && payload.if_exists === "fail") {
+						return yield* reject(409, `A session already holds the key ${key}: ${id}.`)
 					}
-
-					if (firstMessage !== undefined) {
-						const sent = yield* runner.sendInitialMessages({
+					const resendInitial = Effect.fnUntraced(function* () {
+						if (messages.length === 0) {
+							return
+						}
+						const retryImages =
+							imageCount === 0
+								? []
+								: yield* Effect.forEach(splits, ({ pending }, index) =>
+										storeImages(intake, pending, [id, "initial", index], workspaceId),
+									)
+						const resent = yield* runner.sendInitialMessages({
 							session_id: id,
 							workspace_id: workspaceId,
 							messages: messages.map((blocks, idx) => {
-								const imgs = initialImages[idx] ?? []
+								const imgs = retryImages[idx] ?? []
 								return {
 									text: blocks.map((b) => b.text).join("\n"),
 									blocks,
@@ -2191,29 +1956,282 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}
 							}),
 						})
-						if (sent.concurrency_limited !== undefined) {
-							return yield* rejectFirstTurnLimited(workspaceId, id, sent.concurrency_limited.limit)
+						if (resent.concurrency_limited !== undefined) {
+							return yield* rejectFirstTurnLimited(
+								workspaceId,
+								id,
+								resent.concurrency_limited.limit,
+							)
 						}
+					})
+					if (existingSnap !== null && idempotencyKey === undefined) {
+						if (existingSnap.turn === 0 && existingSnap.status === "idle") {
+							yield* resendInitial()
+						}
+						return yield* retrieve(id)
 					}
-
-					const creationReceipt = {
-						...serializeSession(opened, pinnedReady),
-						status: firstMessage === undefined ? ("idle" as const) : ("running" as const),
-						requires_action: false,
-						turn: firstMessage === undefined ? 0 : 1,
-						usage: { input_tokens: 0, output_tokens: 0 },
-						updated_at: opened.created_at,
-						archived_at: null,
-					}
-					if (idempotencyKey !== undefined) {
+					if (existingSnap !== null && idempotencyKey !== undefined) {
+						const claim = yield* sessions.forSession(id).claimIdempotency({
+							key_hash: sessionCreateKey(idempotencyKey),
+							fingerprint: bodyFingerprint,
+							result_json: "{}",
+						})
+						if (claim.status === "conflict") {
+							return yield* reusedKey
+						}
+						const retryUnstored = yield* Effect.forEach(
+							payload.resources ?? [],
+							(resource, index) =>
+								Effect.gen(function* () {
+									if (
+										resource.type !== "github_repository" ||
+										resource.authorization_token === undefined
+									) {
+										return []
+									}
+									const stored = existingSnap.resources[index]
+									if (stored?.type !== "github_repository" || stored.requires_token !== true) {
+										return []
+									}
+									return yield* harness
+										.storeRepositoryToken({
+											session_id: id,
+											resource_id: stored.id,
+											authorization_token: Redacted.make(resource.authorization_token),
+											replace: false,
+										})
+										.pipe(
+											Effect.as([]),
+											Effect.catchTag("HarnessUnavailable", () => Effect.succeed([stored.id])),
+										)
+								}),
+						)
+						if (retryUnstored.flat().length > 0) {
+							return yield* reject(
+								503,
+								`The tokens for resources ${retryUnstored.flat().join(", ")} of session ${id} could not be stored. Send each again with POST /v1/sessions/${id}/resources/{resource_id}.`,
+							)
+						}
+						if (claim.status === "reused" && claim.result_json !== "{}") {
+							const cached = decodeSessionCreateReceipt(claim.result_json)
+							if (cached !== null) {
+								return cached
+							}
+						}
+						yield* resendInitial()
+						const pinned = yield* resolvePinnedAgent(
+							existingSnap.agent_id,
+							existingSnap.agent_version,
+							workspaceId,
+						)
+						const creationReceipt = {
+							...serializeSession(existingSnap, pinned),
+							status: messages.length === 0 ? ("idle" as const) : ("running" as const),
+							requires_action: false,
+							turn: messages.length === 0 ? 0 : 1,
+							usage: { input_tokens: 0, output_tokens: 0 },
+							updated_at: existingSnap.created_at,
+							archived_at: null,
+						}
 						yield* sessions.forSession(id).claimIdempotency({
 							key_hash: sessionCreateKey(idempotencyKey),
 							fingerprint: bodyFingerprint,
 							result_json: encodeSessionCreateReceipt(creationReceipt),
 						})
+						return creationReceipt
 					}
-					return creationReceipt
-				}).pipe(handled),
+				}
+
+				const vaultIds = [...new Set(payload.vault_ids)]
+				const given = yield* credentialsFor(
+					agentId,
+					agentVersion,
+					environmentId,
+					{ ...payload, vault_ids: vaultIds },
+					workspaceId,
+					askedTools === undefined
+						? undefined
+						: (version, resolvedAgent) =>
+								Effect.gen(function* () {
+									const pinned =
+										resolvedAgent ?? (yield* resolvePinnedAgent(agentId, version, workspaceId))
+									if (!isAgentHarness(pinned.harness)) {
+										return yield* reject(400, `Agent ${agentId} has no available harness.`)
+									}
+									return yield* declareSessionTools(
+										askedTools,
+										undefined,
+										pinned,
+										pinned.harness,
+										overrideModel?.id ?? pinned.model.id,
+									)
+								}),
+				)
+				const overrides =
+					askedTools === undefined
+						? chosenText
+						: encodeSessionOverrides({ ...chosen, ...given.overrides })
+				if (askedTools !== undefined && overrides === undefined) {
+					return yield* reject(400, "The session's overrides could not be stored.")
+				}
+				const mounting = withAgentSkills(payload.resources ?? [], given.skills)
+				const exceeded = mountLimitExceeded(mounting)
+				if (exceeded !== undefined) {
+					return yield* reject(400, exceeded)
+				}
+				const pinnedReady =
+					given.agent ?? (yield* resolvePinnedAgent(agentId, given.agent_version, workspaceId))
+				if (overrideModel !== undefined) {
+					if (!isAgentHarness(pinnedReady.harness)) {
+						return yield* reject(400, `Agent ${agentId} has no available harness.`)
+					}
+					yield* checkRuntime(pinnedReady.harness, overrideModel.id, pinnedReady, workspaceId)
+				}
+				let initialImages: ReadonlyArray<ReadonlyArray<MessageImage>> = []
+				if (imageCount > 0) {
+					yield* requireImageInput(
+						pinnedReady.harness,
+						overrideModel?.id ?? pinnedReady.model.id,
+						"user_message",
+						workspaceId,
+					)
+					yield* checkImageBytes(
+						"initial_events",
+						messages.flatMap((blocks) => blocks.map((block) => block.text)).join("\n"),
+						splits.flatMap(({ pending }) => pending),
+					)
+					initialImages = yield* Effect.forEach(splits, ({ pending }, index) =>
+						storeImages(intake, pending, [id, "initial", index], workspaceId),
+					)
+				}
+				const resources = yield* decodeResources(
+					yield* Effect.forEach(
+						yield* Effect.forEach(mounting, (resource) => requestedResource(resource, workspaceId)),
+						(resource, index) =>
+							Effect.map(
+								retryKey === undefined
+									? randomId(random, "sesrsc")
+									: idempotentId(digest, "sesrsc", [
+											"create",
+											"session",
+											"resource",
+											...(workspaceId === DEFAULT_WORKSPACE_ID ? [] : [workspaceId]),
+											retryKey,
+											index,
+										]),
+								(resourceId) => ({ id: resourceId, ...resource }),
+							),
+					),
+				).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
+
+				const spendLimit = sessionModelSpendLimitOf(payload)
+				const firstMessage = messages[0]
+
+				const opened = yield* runner.openSession({
+					session_id: id,
+					workspace_id: workspaceId,
+					agent_id: agentId,
+					agent_version: given.agent_version,
+					environment_id: environmentId,
+					harness: pinnedReady.harness,
+					model: overrideModel?.id ?? pinnedReady.model.id,
+					title,
+					metadata_json:
+						payload.metadata === undefined ? "{}" : encodeResourceMetadata(payload.metadata),
+					...(overrides === undefined ? {} : { overrides_json: overrides }),
+					resources,
+					mcp_server_credentials: decodeMcpServerCredentials(
+						given.text || NO_MCP_SERVER_CREDENTIALS,
+					),
+					machine_credentials:
+						given.machine === undefined ? [] : decodeMachineCredentials(given.machine),
+					vault_ids: vaultIds,
+					...(key === undefined ? {} : { key }),
+					...(spendLimit.model_spend_limit_micro_usd === undefined
+						? {}
+						: { model_spend_limit_micro_usd: spendLimit.model_spend_limit_micro_usd }),
+					...(idempotencyKey === undefined
+						? {}
+						: {
+								idempotency: {
+									key_hash: sessionCreateKey(idempotencyKey),
+									fingerprint: bodyFingerprint,
+								},
+							}),
+				})
+
+				const unstored = yield* Effect.forEach(payload.resources ?? [], (resource, index) =>
+					Effect.gen(function* () {
+						if (
+							resource.type !== "github_repository" ||
+							resource.authorization_token === undefined
+						) {
+							return []
+						}
+						const stored = resources[index]
+						if (stored?.type !== "github_repository" || stored.requires_token !== true) {
+							return []
+						}
+						return yield* harness
+							.storeRepositoryToken({
+								session_id: id,
+								resource_id: stored.id,
+								authorization_token: Redacted.make(resource.authorization_token),
+								replace: false,
+							})
+							.pipe(
+								Effect.as([]),
+								Effect.catchTag("HarnessUnavailable", () => Effect.succeed([stored.id])),
+							)
+					}),
+				)
+				if (unstored.flat().length > 0) {
+					return yield* reject(
+						503,
+						`The tokens for resources ${unstored.flat().join(", ")} of session ${id} could not be stored. Send each again with POST /v1/sessions/${id}/resources/{resource_id}.`,
+					)
+				}
+
+				if (firstMessage !== undefined) {
+					const sent = yield* runner.sendInitialMessages({
+						session_id: id,
+						workspace_id: workspaceId,
+						messages: messages.map((blocks, idx) => {
+							const imgs = initialImages[idx] ?? []
+							return {
+								text: blocks.map((b) => b.text).join("\n"),
+								blocks,
+								...(imgs.length > 0 ? { images: imgs } : {}),
+							}
+						}),
+					})
+					if (sent.concurrency_limited !== undefined) {
+						return yield* rejectFirstTurnLimited(workspaceId, id, sent.concurrency_limited.limit)
+					}
+				}
+
+				const creationReceipt = {
+					...serializeSession(opened, pinnedReady),
+					status: firstMessage === undefined ? ("idle" as const) : ("running" as const),
+					requires_action: false,
+					turn: firstMessage === undefined ? 0 : 1,
+					usage: { input_tokens: 0, output_tokens: 0 },
+					updated_at: opened.created_at,
+					archived_at: null,
+				}
+				if (idempotencyKey !== undefined) {
+					yield* sessions.forSession(id).claimIdempotency({
+						key_hash: sessionCreateKey(idempotencyKey),
+						fingerprint: bodyFingerprint,
+						result_json: encodeSessionCreateReceipt(creationReceipt),
+					})
+				}
+				return creationReceipt
+			})
+
+		return handlers
+			.handle("create", ({ payload, headers }) =>
+				createSession(payload, headers["idempotency-key"]).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
@@ -3293,20 +3311,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								"A run with output_schema starts its own turn: it cannot steer.",
 							)
 						}
-						const [fault] = yield* (yield* CustomToolFaults)(
-							[{ name: "output_schema", input_schema: outputSchema }],
-							[],
-						).pipe(
-							Effect.catchTag("CustomToolsUncheckable", () =>
-								reject(503, "The output_schema could not be checked. Try again."),
-							),
-						)
-						if (fault !== null && fault !== undefined) {
-							return yield* reject(
-								400,
-								`output_schema is not a usable JSON Schema: ${fault.slice(fault.indexOf(": ") + 2)}`,
-							)
-						}
+						yield* checkOutputSchema(outputSchema)
 					}
 					const commandId =
 						idempotencyKey === undefined
@@ -3330,6 +3335,56 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								}),
 						...(payload.wait === true ? { waitMs: payload.timeout_ms ?? 30_000 } : {}),
 					})
+				}).pipe(handled),
+			)
+			.handle("createStatelessRun", ({ payload }) =>
+				Effect.gen(function* () {
+					const workspaceId = yield* CurrentWorkspace
+					const blocks = yield* messageContent(
+						[{ type: "text", text: payload.prompt }],
+						false,
+					).pipe(
+						Effect.catch(() =>
+							reject(400, `prompt must be between 1 and ${MAX_MESSAGE_TEXT_LENGTH} characters.`),
+						),
+					)
+					if (payload.output_schema !== undefined) {
+						yield* checkOutputSchema(payload.output_schema)
+					}
+					const created = yield* createSession(
+						{
+							agent: payload.agent,
+							...(payload.environment_id === undefined
+								? {}
+								: { environment_id: payload.environment_id }),
+							...(payload.model_spend_limit_micro_usd === undefined
+								? {}
+								: { model_spend_limit_micro_usd: payload.model_spend_limit_micro_usd }),
+						},
+						undefined,
+					)
+					if (HttpServerResponse.isHttpServerResponse(created)) {
+						return created
+					}
+					const sessionId = created.id
+					const eventId = submittedSessionEventId(sessionId, yield* randomId(random, "run"))
+					// The session lives only as long as the request; its usage stays with the workspace.
+					return yield* runSessionPrompt(runner, sessions, {
+						sessionId,
+						workspaceId,
+						prompt: payload.prompt,
+						blocks,
+						eventId,
+						...(payload.output_schema === undefined
+							? {}
+							: {
+									output: {
+										schema: payload.output_schema,
+										retries: payload.output_schema_retries ?? 0,
+									},
+								}),
+						waitMs: payload.timeout_ms ?? 30_000,
+					}).pipe(Effect.ensuring(Effect.ignore(runner.deleteSession(sessionId, workspaceId))))
 				}).pipe(handled),
 			)
 			.handle("listRuns", ({ params, query }) =>
