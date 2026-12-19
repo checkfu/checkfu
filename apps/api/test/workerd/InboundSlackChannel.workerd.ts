@@ -378,26 +378,16 @@ it(
 				(request) => request.lastUserText === "wait before reply",
 				45_000,
 			)
-			const removed = await api.apiJson(`/v1/vaults/${vault.id}/credentials/${credential.id}`, {
-				method: "DELETE",
-				signal,
-			})
-			expect(removed.status).toBe(200)
-			const previousCalls = calls.length
-			release.resolve("This reply must not be sent")
-			expect(
-				await (
-					await post(message("EvFixtureRevoked", "after removal", "1355517529.000005"))
-				).json(),
-			).toEqual({ status: "accepted" })
-			await new Promise<void>((resolve) => {
-				setTimeout(resolve, 3000)
-			})
-			expect(calls).toHaveLength(previousCalls)
+			const credentialPath = `/v1/vaults/${vault.id}/credentials/${credential.id}`
+			const refused = await api.apiJson(credentialPath, { method: "DELETE", signal })
+			expect(refused.status).toBe(409)
+			expect(JSON.stringify(refused.body)).toContain(created.body.id)
+			before = calls.length
+			release.resolve("Reply after the refused removal")
+			await expect
+				.poll(() => repliesAfter(before), { timeout: 45_000 })
+				.toEqual(["Reply after the refused removal"])
 			expect((await list()).body.data).toHaveLength(3)
-			expect(provider.requests.some((request) => request.lastUserText === "after removal")).toBe(
-				false,
-			)
 			expect(
 				(await api.apiJson(`/v1/inbound_channels/${created.body.id}`, { method: "DELETE", signal }))
 					.status,
@@ -411,6 +401,9 @@ it(
 				).body.data.map(({ id }) => id),
 			).toEqual([guarded.id])
 			expect((await post(first)).status).toBe(404)
+			const stillGuarded = await api.apiJson(credentialPath, { method: "DELETE", signal })
+			expect(stillGuarded.status).toBe(409)
+			expect(JSON.stringify(stillGuarded.body)).toContain(guarded.id)
 		} finally {
 			release.resolve(null)
 			await worker?.stop()
