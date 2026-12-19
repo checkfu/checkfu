@@ -1559,14 +1559,24 @@ export const SessionHarnessLive = boundedHarness(
 						}),
 					)
 				return Effect.flatMap(bounded(readTurn), (read) => {
-					// The pinned agent version's turn limit, when it sets one, replaces the deployment's.
+					// The pinned agent version's turn limit, when it sets one, replaces the deployment's. The turn
+					// stops gracefully at that limit; the hard deadline is the margin after it.
 					const agentTurnSeconds = Result.isSuccess(read.pinned)
 						? read.pinned.success.version.turn_timeout_seconds
 						: undefined
 					const turn = bounded(settle(read))
 					return agentTurnSeconds === undefined
 						? turn
-						: Effect.provideService(turn, HarnessTurnTimeout, Duration.seconds(agentTurnSeconds))
+						: Effect.flatMap(HarnessTurnDeadlineMargin, (margin) =>
+								Effect.provideService(
+									turn,
+									HarnessTurnTimeout,
+									Duration.sum(
+										Duration.seconds(agentTurnSeconds),
+										Duration.fromInputUnsafe(margin),
+									),
+								),
+							)
 				})
 			},
 			interrupt: (args) =>
