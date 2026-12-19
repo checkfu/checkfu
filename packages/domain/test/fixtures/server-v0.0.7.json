@@ -1,0 +1,1830 @@
+{
+	"revision": "c4d3bc212e152de503130826092df6f93e3ca232",
+	"made": {
+		"agent": "agent_c6abf296174f207dde0daadc",
+		"environment": "env_883cab88396ad0987357d8bd",
+		"file": "file_ba8ca698fcfa9c7b16c05ddd",
+		"vault": "vlt_ffd064cf3013dd516230372f",
+		"credential": "vcrd_c6b441c11d88a8ff27b8142e",
+		"webhook": "whe_7ee2d6b280b5eb173fe9af22",
+		"automation": "auto_249fc35366a94c68b2dc4244",
+		"session": "sess_65c1f74856e2560e47d75417"
+	},
+	"databases": [
+		{
+			"directory": "providercredentialsfixture-api3aw3jbxws5be7l3x44zdcmhe-AutomationDO",
+			"schemaVersion": 6,
+			"tables": {
+				"admission_runs": {
+					"sql": "CREATE TABLE admission_runs (run_id TEXT PRIMARY KEY, slot_id TEXT, status TEXT NOT NULL, admitted_at INTEGER NOT NULL, finished_at INTEGER)",
+					"rows": []
+				},
+				"alarm_jobs": {
+					"sql": "CREATE TABLE alarm_jobs (job_id TEXT PRIMARY KEY, kind TEXT NOT NULL, due_at INTEGER NOT NULL, payload_json TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 5, backoff_ms INTEGER NOT NULL DEFAULT 5000, last_error TEXT)",
+					"rows": []
+				},
+				"automation_decision_feedback": {
+					"sql": "CREATE TABLE automation_decision_feedback (decision_key TEXT PRIMARY KEY, labels_json TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"automation_details": {
+					"sql": "CREATE TABLE automation_details (id INTEGER PRIMARY KEY CHECK (id = 1), description TEXT, agent_id TEXT NOT NULL DEFAULT '', agent_version INTEGER NOT NULL DEFAULT 0, environment_id TEXT NOT NULL DEFAULT '', text TEXT NOT NULL DEFAULT '', schedule_json TEXT, polling_json TEXT, platform_config_json TEXT, session_inputs_json TEXT NOT NULL DEFAULT '{}', metadata_json TEXT NOT NULL DEFAULT '{}', parent_session_id TEXT, runs_count INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 1, pause_reason TEXT, archived_at INTEGER, schedule_retry_at INTEGER)",
+					"rows": [
+						{
+							"id": 1,
+							"description": null,
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"agent_version": 1,
+							"environment_id": "env_883cab88396ad0987357d8bd",
+							"text": "Arrange the reading list.",
+							"schedule_json": null,
+							"polling_json": null,
+							"platform_config_json": null,
+							"session_inputs_json": "{\"resources\":[{\"type\":\"file\",\"file_id\":\"file_ba8ca698fcfa9c7b16c05ddd\"}],\"vault_ids\":[\"vlt_ffd064cf3013dd516230372f\"],\"mcp_server_credentials\":[],\"machine_credentials\":[],\"custom_tools\":\"refuse\",\"approvals\":\"refuse\"}",
+							"metadata_json": "{\"team\":\"library\"}",
+							"parent_session_id": null,
+							"runs_count": 0,
+							"revision": 1,
+							"pause_reason": null,
+							"archived_at": null,
+							"schedule_retry_at": null
+						}
+					]
+				},
+				"automation_draft": {
+					"sql": "CREATE TABLE automation_draft (id INTEGER PRIMARY KEY CHECK (id = 1), base_version INTEGER NOT NULL, definition_json TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"automation_meta": {
+					"sql": "CREATE TABLE automation_meta (id INTEGER PRIMARY KEY CHECK (id = 1), automation_id TEXT NOT NULL, tenant_id TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, version INTEGER NOT NULL, graph_json TEXT NOT NULL, max_concurrency INTEGER NOT NULL DEFAULT 4, reuse_key TEXT, schedule_cron TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"id": 1,
+							"automation_id": "auto_249fc35366a94c68b2dc4244",
+							"tenant_id": "ws_default",
+							"name": "Morning reading list",
+							"status": "active",
+							"version": 1,
+							"graph_json": "",
+							"max_concurrency": 50,
+							"reuse_key": null,
+							"schedule_cron": null,
+							"created_at": 1797621948057,
+							"updated_at": 1797621948057
+						}
+					]
+				},
+				"automation_sample_pin": {
+					"sql": "CREATE TABLE automation_sample_pin (id INTEGER PRIMARY KEY CHECK (id = 1), sample_json TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"automation_session_cursors": {
+					"sql": "CREATE TABLE automation_session_cursors (cursor_key TEXT PRIMARY KEY, cursor_json TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"automation_state_kv": {
+					"sql": "CREATE TABLE automation_state_kv (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"automation_versions": {
+					"sql": "CREATE TABLE automation_versions (version INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT, agent_id TEXT NOT NULL, agent_version INTEGER NOT NULL, environment_id TEXT NOT NULL, text TEXT NOT NULL, schedule_json TEXT, graph_json TEXT NOT NULL, polling_json TEXT, platform_config_json TEXT, session_inputs_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"version": 1,
+							"name": "Morning reading list",
+							"description": null,
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"agent_version": 1,
+							"environment_id": "env_883cab88396ad0987357d8bd",
+							"text": "Arrange the reading list.",
+							"schedule_json": null,
+							"graph_json": "",
+							"polling_json": null,
+							"platform_config_json": null,
+							"session_inputs_json": "{\"resources\":[{\"type\":\"file\",\"file_id\":\"file_ba8ca698fcfa9c7b16c05ddd\"}],\"vault_ids\":[\"vlt_ffd064cf3013dd516230372f\"],\"mcp_server_credentials\":[],\"machine_credentials\":[],\"custom_tools\":\"refuse\",\"approvals\":\"refuse\"}",
+							"created_at": 1797621948062
+						}
+					]
+				},
+				"mcp_event_firings": {
+					"sql": "CREATE TABLE mcp_event_firings (firing_id TEXT PRIMARY KEY, subscription_id TEXT NOT NULL, event_id TEXT NOT NULL, run_id TEXT, payload_json TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"polling_cursors": {
+					"sql": "CREATE TABLE polling_cursors (cursor_key TEXT PRIMARY KEY, cursor_value TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"schedule_slots": {
+					"sql": "CREATE TABLE schedule_slots (slot_id TEXT PRIMARY KEY, scheduled_for INTEGER NOT NULL, run_id TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"schema_meta": {
+					"sql": "CREATE TABLE schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), schema_version INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"id": 1,
+							"schema_version": 6,
+							"updated_at": 1797621948039
+						}
+					]
+				}
+			}
+		},
+		{
+			"directory": "providercredentialsfixture-api3aw3jbxws5be7l3x44zdcmhe-FileObjects",
+			"schemaVersion": null,
+			"tables": {
+				"_cf_KV": {
+					"sql": "CREATE TABLE _cf_KV (\n        key TEXT PRIMARY KEY,\n        value BLOB\n      ) WITHOUT ROWID",
+					"rows": [
+						{
+							"key": "marks",
+							"value": {
+								"purged": false,
+								"staged": 1,
+								"released": 0
+							}
+						}
+					]
+				}
+			}
+		},
+		{
+			"directory": "providercredentialsfixture-api3aw3jbxws5be7l3x44zdcmhe-SessionDO",
+			"schemaVersion": 11,
+			"tables": {
+				"_cf_METADATA": {
+					"sql": "CREATE TABLE _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )",
+					"rows": [
+						{
+							"key": 1,
+							"value": null
+						}
+					]
+				},
+				"alarm_jobs": {
+					"sql": "CREATE TABLE alarm_jobs (job_id TEXT PRIMARY KEY, kind TEXT NOT NULL, due_at INTEGER NOT NULL, payload_json TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 5, backoff_ms INTEGER NOT NULL DEFAULT 5000, last_error TEXT)",
+					"rows": []
+				},
+				"events": {
+					"sql": "CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, turn INTEGER NOT NULL, type TEXT NOT NULL, payload_json TEXT NOT NULL, spillover_r2_key TEXT, bytes INTEGER NOT NULL, commit_id TEXT, created_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"seq": 1,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_cd29375678228675c25a7e92",
+							"turn": 1,
+							"type": "user.message",
+							"payload_json": "{\"type\":\"user.message\",\"content\":[{\"type\":\"text\",\"text\":\"Arrange the reading list.\"}]}",
+							"spillover_r2_key": null,
+							"bytes": 86,
+							"commit_id": null,
+							"created_at": 1797621948197
+						},
+						{
+							"seq": 2,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_ing:1",
+							"turn": 1,
+							"type": "session.status_running",
+							"payload_json": "{\"type\":\"session.status_running\",\"turn\":1}",
+							"spillover_r2_key": null,
+							"bytes": 42,
+							"commit_id": null,
+							"created_at": 1797621948198
+						},
+						{
+							"seq": 3,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_start:1:1",
+							"turn": 1,
+							"type": "span.model_request_start",
+							"payload_json": "{\"type\":\"span.model_request_start\",\"turn\":1,\"request_seq\":1,\"model_request_start_id\":\"sess_65c1f74856e2560e47d75417:turn:1:req:1\"}",
+							"spillover_r2_key": null,
+							"bytes": 130,
+							"commit_id": null,
+							"created_at": 1797621948351
+						},
+						{
+							"seq": 4,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_on:1:tu_1_15",
+							"turn": 1,
+							"type": "agent.custom_tool_use",
+							"payload_json": "{\"type\":\"agent.custom_tool_use\",\"tool_use_id\":\"tu_1_15\",\"name\":\"read_catalog\",\"input\":{\"title\":\"River Maps\"},\"mcp_server_name\":\"\"}",
+							"spillover_r2_key": null,
+							"bytes": 130,
+							"commit_id": null,
+							"created_at": 1797621948709
+						},
+						{
+							"seq": 5,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_end:1:1",
+							"turn": 1,
+							"type": "span.model_request_end",
+							"payload_json": "{\"type\":\"span.model_request_end\",\"turn\":1,\"request_seq\":1,\"model_request_start_id\":\"sess_65c1f74856e2560e47d75417:turn:1:req:1\",\"model_usage\":{\"input_tokens\":12,\"output_tokens\":6},\"is_error\":false}",
+							"spillover_r2_key": null,
+							"bytes": 197,
+							"commit_id": null,
+							"created_at": 1797621948725
+						},
+						{
+							"seq": 6,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_e:1:1",
+							"turn": 1,
+							"type": "session.status_idle",
+							"payload_json": "{\"type\":\"session.status_idle\",\"turn\":1,\"stop_reason\":{\"type\":\"requires_action\"},\"event_ids\":[\"tu_1_15\"],\"usage\":{\"input_tokens\":12,\"output_tokens\":6}}",
+							"spillover_r2_key": null,
+							"bytes": 150,
+							"commit_id": null,
+							"created_at": 1797621948726
+						},
+						{
+							"seq": 7,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_e6f64ac28fe914c59cc38cb4",
+							"turn": 1,
+							"type": "user.custom_tool_result",
+							"payload_json": "{\"type\":\"user.custom_tool_result\",\"custom_tool_use_id\":\"tu_1_15\",\"content\":[{\"type\":\"text\",\"text\":\"River Maps is on shelf 7.\"}]}",
+							"spillover_r2_key": null,
+							"bytes": 128,
+							"commit_id": null,
+							"created_at": 1797621948826
+						},
+						{
+							"seq": 8,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_ing:1:2",
+							"turn": 1,
+							"type": "session.status_running",
+							"payload_json": "{\"type\":\"session.status_running\",\"turn\":1}",
+							"spillover_r2_key": null,
+							"bytes": 42,
+							"commit_id": null,
+							"created_at": 1797621948827
+						},
+						{
+							"seq": 9,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_start:1:2",
+							"turn": 1,
+							"type": "span.model_request_start",
+							"payload_json": "{\"type\":\"span.model_request_start\",\"turn\":1,\"request_seq\":2,\"model_request_start_id\":\"sess_65c1f74856e2560e47d75417:turn:1:seg:2:req:2\"}",
+							"spillover_r2_key": null,
+							"bytes": 136,
+							"commit_id": null,
+							"created_at": 1797621948835
+						},
+						{
+							"seq": 11,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_on:1:tu_1_20",
+							"turn": 1,
+							"type": "agent.custom_tool_use",
+							"payload_json": "{\"type\":\"agent.custom_tool_use\",\"tool_use_id\":\"tu_1_20\",\"name\":\"save_note\",\"input\":{\"text\":\"River Maps, shelf 7\"},\"mcp_server_name\":\"\"}",
+							"spillover_r2_key": null,
+							"bytes": 135,
+							"commit_id": null,
+							"created_at": 1797621948936
+						},
+						{
+							"seq": 12,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_end:1:2",
+							"turn": 1,
+							"type": "span.model_request_end",
+							"payload_json": "{\"type\":\"span.model_request_end\",\"turn\":1,\"request_seq\":2,\"model_request_start_id\":\"sess_65c1f74856e2560e47d75417:turn:1:seg:2:req:2\",\"model_usage\":{\"input_tokens\":12,\"output_tokens\":6},\"is_error\":false}",
+							"spillover_r2_key": null,
+							"bytes": 203,
+							"commit_id": null,
+							"created_at": 1797621948944
+						},
+						{
+							"seq": 13,
+							"event_id": "sevt_sess_65c1f74856e2560e47d75417_input_e:1:2",
+							"turn": 1,
+							"type": "session.status_idle",
+							"payload_json": "{\"type\":\"session.status_idle\",\"turn\":1,\"stop_reason\":{\"type\":\"requires_action\"},\"event_ids\":[\"tu_1_20\"],\"usage\":{\"input_tokens\":24,\"output_tokens\":12}}",
+							"spillover_r2_key": null,
+							"bytes": 151,
+							"commit_id": null,
+							"created_at": 1797621948945
+						}
+					]
+				},
+				"pending_inputs": {
+					"sql": "CREATE TABLE pending_inputs (seq INTEGER PRIMARY KEY AUTOINCREMENT, input_id TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"run_records": {
+					"sql": "CREATE TABLE run_records (turn INTEGER PRIMARY KEY, record_json TEXT NOT NULL)",
+					"rows": []
+				},
+				"runs": {
+					"sql": "CREATE TABLE runs (run_id TEXT PRIMARY KEY, turn INTEGER NOT NULL, status TEXT NOT NULL, stop_reason TEXT, started_at INTEGER NOT NULL, finished_at INTEGER, last_heartbeat_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"run_id": "b12d4ad1-ae1a-447b-b197-88a46ca51034",
+							"turn": 1,
+							"status": "paused",
+							"stop_reason": null,
+							"started_at": 1797621948197,
+							"finished_at": 1797621948944,
+							"last_heartbeat_at": 1797621948944
+						}
+					]
+				},
+				"schema_meta": {
+					"sql": "CREATE TABLE schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), schema_version INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"id": 1,
+							"schema_version": 11,
+							"updated_at": 1797621948112
+						}
+					]
+				},
+				"session_deletion": {
+					"sql": "CREATE TABLE session_deletion (id INTEGER PRIMARY KEY CHECK (id = 1), payload_json TEXT NOT NULL, requested_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"session_details": {
+					"sql": "CREATE TABLE session_details (id INTEGER PRIMARY KEY CHECK (id = 1), title TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', overrides_json TEXT NOT NULL DEFAULT '{}', resources_json TEXT NOT NULL DEFAULT '[]', system_context_json TEXT NOT NULL DEFAULT '{}', runtime_json TEXT, archived INTEGER NOT NULL DEFAULT 0, archived_at INTEGER, deleted INTEGER NOT NULL DEFAULT 0, initial_messages_remaining INTEGER NOT NULL DEFAULT 0, model_spend_limit_json TEXT, open_model_request_id TEXT, model_requests_started INTEGER NOT NULL DEFAULT 0, awaiting_ids_json TEXT NOT NULL DEFAULT '[]', paused INTEGER NOT NULL DEFAULT 0, asked_calls INTEGER NOT NULL DEFAULT 0, interrupted INTEGER NOT NULL DEFAULT 0)",
+					"rows": [
+						{
+							"id": 1,
+							"title": "Reading list draft",
+							"metadata_json": "{\"team\":\"library\"}",
+							"overrides_json": "{}",
+							"resources_json": "[{\"id\":\"sesrsc_85039180dc28979ab8fa42f6\",\"type\":\"file\",\"file_id\":\"file_ba8ca698fcfa9c7b16c05ddd\",\"size\":12,\"sha256\":\"867e22c964bcc7bcc4c455a0bb28b43c7bccb5e2ebaf8a94b04fb185fefb83e1\",\"mount_path\":\"/mnt/session/uploads/reading-list.txt\"}]",
+							"system_context_json": "{\"mcp_server_credentials\":[],\"machine_credentials\":[],\"vault_ids\":[],\"usage\":{\"input_tokens\":24,\"output_tokens\":12},\"turn_usage\":{\"input_tokens\":24,\"output_tokens\":12},\"preview\":{\"request_id\":null,\"stopped_request_id\":\"sess_65c1f74856e2560e47d75417:turn:1:seg:2:req:2\",\"finished_message_id\":null,\"finished_thinking_id\":null}}",
+							"runtime_json": null,
+							"archived": 0,
+							"archived_at": null,
+							"deleted": 0,
+							"initial_messages_remaining": 0,
+							"model_spend_limit_json": null,
+							"open_model_request_id": null,
+							"model_requests_started": 2,
+							"awaiting_ids_json": "[]",
+							"paused": 1,
+							"asked_calls": 0,
+							"interrupted": 0
+						}
+					]
+				},
+				"session_idempotency": {
+					"sql": "CREATE TABLE session_idempotency (key_hash TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, result_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"key_hash": "runner:evt:sevt_sess_65c1f74856e2560e47d75417_input_cd29375678228675c25a7e92",
+							"fingerprint": "sevt_sess_65c1f74856e2560e47d75417_input_cd29375678228675c25a7e92",
+							"result_json": "{\"event\":{\"seq\":1,\"eventId\":\"sevt_sess_65c1f74856e2560e47d75417_input_cd29375678228675c25a7e92\",\"turn\":1,\"type\":\"user.message\",\"payloadJson\":\"{\\\"type\\\":\\\"user.message\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"Arrange the reading list.\\\"}]}\",\"spilloverR2Key\":null,\"bytes\":86,\"commitId\":null,\"createdAt\":1797621948197},\"turn\":1,\"started\":true}",
+							"created_at": 1797621948156
+						},
+						{
+							"key_hash": "runner:evt:sevt_sess_65c1f74856e2560e47d75417_input_e6f64ac28fe914c59cc38cb4",
+							"fingerprint": "sevt_sess_65c1f74856e2560e47d75417_input_e6f64ac28fe914c59cc38cb4",
+							"result_json": "{\"event\":{\"seq\":7,\"eventId\":\"sevt_sess_65c1f74856e2560e47d75417_input_e6f64ac28fe914c59cc38cb4\",\"turn\":1,\"type\":\"user.custom_tool_result\",\"payloadJson\":\"{\\\"type\\\":\\\"user.custom_tool_result\\\",\\\"custom_tool_use_id\\\":\\\"tu_1_15\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"River Maps is on shelf 7.\\\"}]}\",\"spilloverR2Key\":null,\"bytes\":128,\"commitId\":null,\"createdAt\":1797621948826},\"resumed\":true}",
+							"created_at": 1797621948825
+						}
+					]
+				},
+				"session_meta": {
+					"sql": "CREATE TABLE session_meta (id INTEGER PRIMARY KEY CHECK (id = 1), session_id TEXT NOT NULL, tenant_id TEXT NOT NULL, agent_id TEXT NOT NULL, agent_version INTEGER NOT NULL, environment_id TEXT NOT NULL, harness TEXT NOT NULL, model TEXT NOT NULL, lineage_id TEXT NOT NULL, ref_name TEXT NOT NULL, harness_home_ref TEXT NOT NULL, parent_session_id TEXT, state_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"id": 1,
+							"session_id": "sess_65c1f74856e2560e47d75417",
+							"tenant_id": "ws_default",
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"agent_version": 1,
+							"environment_id": "env_883cab88396ad0987357d8bd",
+							"harness": "pi",
+							"model": "gpt-4o-mini",
+							"lineage_id": "sess_65c1f74856e2560e47d75417",
+							"ref_name": "refs/heads/main",
+							"harness_home_ref": "refs/harness-home/sess_65c1f74856e2560e47d75417",
+							"parent_session_id": null,
+							"state_json": "{\"status\":\"paused\",\"turn\":1,\"activeRunId\":\"b12d4ad1-ae1a-447b-b197-88a46ca51034\",\"stepsInTurn\":0,\"openToolCalls\":[],\"pendingInputs\":[],\"steered\":0,\"pendingActionCallIds\":[\"tu_1_20\"],\"recoveryStrikes\":[],\"spend\":{\"settledMicroUsd\":12,\"requestsStarted\":2,\"requestsSettled\":2,\"unpricedRequests\":0,\"tenantBudgetBlocked\":false},\"lastStopReason\":null,\"headCommitId\":null}",
+							"created_at": 1797621948115,
+							"updated_at": 1797621948944
+						}
+					]
+				},
+				"session_model_requests": {
+					"sql": "CREATE TABLE session_model_requests (request_id TEXT PRIMARY KEY, turn INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, status TEXT NOT NULL, input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, total_tokens INTEGER NOT NULL DEFAULT 0, cost_micro_usd INTEGER NOT NULL DEFAULT 0, priced INTEGER NOT NULL DEFAULT 1, pricing_json TEXT NOT NULL DEFAULT '{}', started_at INTEGER NOT NULL, settled_at INTEGER, cost_reported INTEGER NOT NULL DEFAULT 0)",
+					"rows": [
+						{
+							"request_id": "81822e7d-33f6-452e-96a7-c2b6aba46f18",
+							"turn": 1,
+							"provider": "openai",
+							"model": "gpt-4o-mini",
+							"status": "settled",
+							"input_tokens": 12,
+							"output_tokens": 6,
+							"total_tokens": 18,
+							"cost_micro_usd": 6,
+							"priced": 1,
+							"pricing_json": "{\"type\":\"catalog\",\"currency\":\"USD\",\"source\":\"@earendil-works/pi-ai@1.8.0\",\"per_million_tokens\":{\"input\":0.15,\"output\":0.6,\"cache_read\":0.075,\"cache_write\":0},\"tiers\":[],\"image_output_per_million_tokens\":null,\"long_cache_write_input_multiplier\":2}",
+							"started_at": 1797621948642,
+							"settled_at": 1797621948687,
+							"cost_reported": 0
+						},
+						{
+							"request_id": "7f4fc1d9-36a8-48e6-ac11-b4bf02961226",
+							"turn": 1,
+							"provider": "openai",
+							"model": "gpt-4o-mini",
+							"status": "settled",
+							"input_tokens": 12,
+							"output_tokens": 6,
+							"total_tokens": 18,
+							"cost_micro_usd": 6,
+							"priced": 1,
+							"pricing_json": "{\"type\":\"catalog\",\"currency\":\"USD\",\"source\":\"@earendil-works/pi-ai@1.8.0\",\"per_million_tokens\":{\"input\":0.15,\"output\":0.6,\"cache_read\":0.075,\"cache_write\":0},\"tiers\":[],\"image_output_per_million_tokens\":null,\"long_cache_write_input_multiplier\":2}",
+							"started_at": 1797621948915,
+							"settled_at": 1797621948923,
+							"cost_reported": 0
+						}
+					]
+				},
+				"session_outputs": {
+					"sql": "CREATE TABLE session_outputs (turn INTEGER PRIMARY KEY, saved_json TEXT NOT NULL, skipped_json TEXT NOT NULL, saved_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"steered_inputs": {
+					"sql": "CREATE TABLE steered_inputs (seq INTEGER PRIMARY KEY AUTOINCREMENT, input_id TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"steps": {
+					"sql": "CREATE TABLE steps (step_seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, turn INTEGER NOT NULL, step_schema_version INTEGER NOT NULL, kind TEXT NOT NULL, commit_id TEXT, payload_json TEXT NOT NULL, spillover_r2_key TEXT, compaction_summary TEXT, created_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"tenant_outbox": {
+					"sql": "CREATE TABLE tenant_outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload_json TEXT NOT NULL, queued_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER NOT NULL, last_error TEXT)",
+					"rows": []
+				},
+				"tool_confirmations": {
+					"sql": "CREATE TABLE tool_confirmations (id TEXT PRIMARY KEY, turn INTEGER NOT NULL, tool_use_id TEXT NOT NULL, tool_name TEXT NOT NULL, server_name TEXT, input_json TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, approved INTEGER, result_json TEXT, created_at INTEGER NOT NULL, resolved_at INTEGER, expires_at INTEGER, callback_hash TEXT)",
+					"rows": [
+						{
+							"id": "sess_65c1f74856e2560e47d75417/tu_1_15",
+							"turn": 1,
+							"tool_use_id": "tu_1_15",
+							"tool_name": "read_catalog",
+							"server_name": "",
+							"input_json": "{\"title\":\"River Maps\"}",
+							"kind": "custom_tool",
+							"status": "returned",
+							"approved": null,
+							"result_json": "{\"text\":\"River Maps is on shelf 7.\",\"images\":[],\"is_error\":false}",
+							"created_at": 1797621948709,
+							"resolved_at": 1797621948825,
+							"expires_at": null,
+							"callback_hash": null
+						},
+						{
+							"id": "sess_65c1f74856e2560e47d75417/tu_1_20",
+							"turn": 1,
+							"tool_use_id": "tu_1_20",
+							"tool_name": "save_note",
+							"server_name": "",
+							"input_json": "{\"text\":\"River Maps, shelf 7\"}",
+							"kind": "custom_tool",
+							"status": "pending",
+							"approved": null,
+							"result_json": null,
+							"created_at": 1797621948936,
+							"resolved_at": null,
+							"expires_at": null,
+							"callback_hash": null
+						}
+					]
+				}
+			}
+		},
+		{
+			"directory": "providercredentialsfixture-api3aw3jbxws5be7l3x44zdcmhe-WebhookDeliverer",
+			"schemaVersion": null,
+			"tables": {
+				"_cf_KV": {
+					"sql": "CREATE TABLE _cf_KV (\n        key TEXT PRIMARY KEY,\n        value BLOB\n      ) WITHOUT ROWID",
+					"rows": [
+						{
+							"key": "wd/c/0001797621948735/wdel_279d2f232f18978e9f9274f0",
+							"value": "wdel_279d2f232f18978e9f9274f0"
+						},
+						{
+							"key": "wd/c/0001797621948950/wdel_26801c639d3d31db54b6a836",
+							"value": "wdel_26801c639d3d31db54b6a836"
+						},
+						{
+							"key": "wd/d/wdel_26801c639d3d31db54b6a836",
+							"value": {
+								"delivery_id": "wdel_26801c639d3d31db54b6a836",
+								"event_id": "evt_session_sess_65c1f74856e2560e47d75417_13",
+								"event_type": "session.status_idled",
+								"dedupe_key": "evt_session_sess_65c1f74856e2560e47d75417_13",
+								"payload_json": "{\"type\":\"event\",\"id\":\"evt_session_sess_65c1f74856e2560e47d75417_13\",\"created_at\":\"2026-12-18T19:25:48.945Z\",\"data\":{\"type\":\"session.status_idled\",\"id\":\"sess_65c1f74856e2560e47d75417\"}}",
+								"status": "failed",
+								"attempt_count": 1,
+								"max_attempts": 6,
+								"next_attempt_at": null,
+								"last_attempt_at": 1797621948961,
+								"last_http_status": null,
+								"last_outcome": "network_error",
+								"last_error": "Direct webhook delivery is disabled in local workerd because it allows private addresses; configure CHECKFU_WEBHOOK_EGRESS_URL.",
+								"created_at": 1797621948950,
+								"updated_at": 1797621948961,
+								"completed_at": 1797621948961
+							}
+						},
+						{
+							"key": "wd/d/wdel_279d2f232f18978e9f9274f0",
+							"value": {
+								"delivery_id": "wdel_279d2f232f18978e9f9274f0",
+								"event_id": "evt_session_sess_65c1f74856e2560e47d75417_6",
+								"event_type": "session.status_idled",
+								"dedupe_key": "evt_session_sess_65c1f74856e2560e47d75417_6",
+								"payload_json": "{\"type\":\"event\",\"id\":\"evt_session_sess_65c1f74856e2560e47d75417_6\",\"created_at\":\"2026-12-18T19:25:48.726Z\",\"data\":{\"type\":\"session.status_idled\",\"id\":\"sess_65c1f74856e2560e47d75417\"}}",
+								"status": "failed",
+								"attempt_count": 1,
+								"max_attempts": 6,
+								"next_attempt_at": null,
+								"last_attempt_at": 1797621948791,
+								"last_http_status": null,
+								"last_outcome": "network_error",
+								"last_error": "Direct webhook delivery is disabled in local workerd because it allows private addresses; configure CHECKFU_WEBHOOK_EGRESS_URL.",
+								"created_at": 1797621948735,
+								"updated_at": 1797621948791,
+								"completed_at": 1797621948791
+							}
+						},
+						{
+							"key": "wd/f/0001797621948735/wdel_279d2f232f18978e9f9274f0",
+							"value": "wdel_279d2f232f18978e9f9274f0"
+						},
+						{
+							"key": "wd/f/0001797621948950/wdel_26801c639d3d31db54b6a836",
+							"value": "wdel_26801c639d3d31db54b6a836"
+						},
+						{
+							"key": "wd/k/evt_session_sess_65c1f74856e2560e47d75417_13",
+							"value": "wdel_26801c639d3d31db54b6a836"
+						},
+						{
+							"key": "wd/k/evt_session_sess_65c1f74856e2560e47d75417_6",
+							"value": "wdel_279d2f232f18978e9f9274f0"
+						},
+						{
+							"key": "wd/n/failed",
+							"value": 2
+						},
+						{
+							"key": "wd/n/pending",
+							"value": 0
+						},
+						{
+							"key": "webhook/retained-sql-restored",
+							"value": true
+						}
+					]
+				},
+				"_cf_METADATA": {
+					"sql": "CREATE TABLE _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )",
+					"rows": [
+						{
+							"key": 1,
+							"value": "1798831548735000000"
+						}
+					]
+				},
+				"alchemy_alarm_callbacks": {
+					"sql": "CREATE TABLE alchemy_alarm_callbacks (\n          callback TEXT NOT NULL,\n          id TEXT NOT NULL,\n          version TEXT NOT NULL,\n          run_at INTEGER NOT NULL,\n          payload TEXT NOT NULL, scheduled_at INTEGER NOT NULL DEFAULT 0, retry_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, parked INTEGER NOT NULL DEFAULT 0, progress INTEGER NOT NULL DEFAULT -1, recurrence TEXT,\n          PRIMARY KEY (callback, id)\n        )",
+					"rows": [
+						{
+							"callback": "deliver",
+							"id": "deliver",
+							"version": "238b12dc-6420-4aae-a16b-1a4f1a75a250",
+							"run_at": 1798831548735,
+							"payload": "\"whe_7ee2d6b280b5eb173fe9af22\"",
+							"scheduled_at": 1798831548735,
+							"retry_at": null,
+							"attempts": 0,
+							"parked": 0,
+							"progress": 2,
+							"recurrence": null
+						}
+					]
+				},
+				"alchemy_alarm_schema": {
+					"sql": "CREATE TABLE alchemy_alarm_schema (\n          id INTEGER PRIMARY KEY CHECK (id = 1),\n          version INTEGER NOT NULL\n        )",
+					"rows": [
+						{
+							"id": 1,
+							"version": 2
+						}
+					]
+				},
+				"alchemy_scheduled_events": {
+					"sql": "CREATE TABLE alchemy_scheduled_events (\n          id TEXT PRIMARY KEY,\n          run_at INTEGER NOT NULL,\n          repeat_ms INTEGER,\n          payload TEXT NOT NULL\n        )",
+					"rows": []
+				}
+			}
+		},
+		{
+			"directory": "providercredentialsfixture-pih2ot74focjvuvciknmtae5phn-Connection",
+			"schemaVersion": null,
+			"tables": {
+				"oauth_authorizations_v1": {
+					"sql": "CREATE TABLE oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)",
+					"rows": []
+				},
+				"oauth_grants": {
+					"sql": "CREATE TABLE oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)",
+					"rows": []
+				},
+				"secrets": {
+					"sql": "CREATE TABLE secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"rows": [
+						{
+							"credential_id": "vcrd_c6b441c11d88a8ff27b8142e",
+							"secret": "enc:v1:wSQxbmwD4g/r7fbF:p1d63IRwC8R3NLik6FMzjMceXX4jAht1pvoebhj1XDl//WIUDkb+cfm8cT9HcR0u805qG25h5YNinb8Bg2jNlwvVOE+fMTOOJJXGjaO0TUB5ZOcrN8NiQV0DS/4+AyqAR9s+0c9Txmcq/Wju+6V+4SqLbCWtdv5Oz/Bym6vbcjFdl6K6GIvoVchhJ5p/U1DFJrRPn2IuAwH5UsKwY6JnjPpHhhEs02etJAgdnHeeIwaU7KF3633CEQ1+QAwFNybbgcNS4Tp2w++W/1qyW81PH706RWJaSzpi5E5YWRAr"
+						}
+					]
+				},
+				"tombstones": {
+					"sql": "CREATE TABLE tombstones (credential_id TEXT PRIMARY KEY)",
+					"rows": []
+				},
+				"vault": {
+					"sql": "CREATE TABLE vault (id INTEGER PRIMARY KEY CHECK (id = 1), sealed INTEGER NOT NULL)",
+					"rows": []
+				}
+			}
+		},
+		{
+			"directory": "providercredentialsfixture-pih2ot74focjvuvciknmtae5phn-PiSession",
+			"schemaVersion": null,
+			"tables": {
+				"_cf_KV": {
+					"sql": "CREATE TABLE _cf_KV (\n        key TEXT PRIMARY KEY,\n        value BLOB\n      ) WITHOUT ROWID",
+					"rows": [
+						{
+							"key": "agent-tools",
+							"value": "[{\"type\":\"custom\",\"name\":\"read_catalog\",\"description\":\"Find a title in the library catalog.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}}}},{\"type\":\"custom\",\"name\":\"save_note\",\"description\":\"Save a reading note.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}}]"
+						},
+						{
+							"key": "cf_agents:schema_versions",
+							"value": {
+								"": 1
+							}
+						},
+						{
+							"key": "workspace-execution",
+							"value": {
+								"turn": 1,
+								"operationId": "turn:1",
+								"segment": 2,
+								"networking": {
+									"type": "unrestricted"
+								}
+							}
+						}
+					]
+				},
+				"_cf_METADATA": {
+					"sql": "CREATE TABLE _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )",
+					"rows": [
+						{
+							"key": 1,
+							"value": null
+						}
+					]
+				},
+				"cf_agents_jobs": {
+					"sql": "CREATE TABLE cf_agents_jobs (\n        id TEXT PRIMARY KEY NOT NULL,\n        capability TEXT NOT NULL,\n        fn TEXT NOT NULL,\n        time INTEGER NOT NULL,\n        payload TEXT,\n        retry_options TEXT,\n        singleflight INTEGER NOT NULL DEFAULT 0,\n        hung_timeout_seconds INTEGER,\n        exclusive INTEGER NOT NULL DEFAULT 0,\n        recovery_loop INTEGER NOT NULL DEFAULT 0,\n        running INTEGER NOT NULL DEFAULT 0,\n        execution_started_at INTEGER,\n        created_at INTEGER NOT NULL DEFAULT (unixepoch()),\n        attempts INTEGER NOT NULL DEFAULT 0,\n        held_since INTEGER\n      ) WITHOUT ROWID",
+					"rows": []
+				},
+				"checkfu_cancelled_ops": {
+					"sql": "CREATE TABLE checkfu_cancelled_ops (operation_id TEXT PRIMARY KEY)",
+					"rows": []
+				},
+				"checkfu_turn_calls": {
+					"sql": "CREATE TABLE checkfu_turn_calls (turn INTEGER NOT NULL, task_id INTEGER NOT NULL, PRIMARY KEY (turn, task_id))",
+					"rows": [
+						{
+							"turn": 1,
+							"task_id": 15
+						},
+						{
+							"turn": 1,
+							"task_id": 20
+						}
+					]
+				},
+				"pi_conversations": {
+					"sql": "CREATE TABLE pi_conversations (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\towner_conversation_id INTEGER,\n\t\t\towner_task_id INTEGER,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+					"rows": [
+						{
+							"id": 1,
+							"owner_conversation_id": null,
+							"owner_task_id": null,
+							"record": "{\"id\":1}"
+						}
+					]
+				},
+				"pi_document_revisions": {
+					"sql": "CREATE TABLE pi_document_revisions (\n\t\t\tdocument_id INTEGER NOT NULL,\n\t\t\tseq INTEGER NOT NULL,\n\t\t\tkind TEXT NOT NULL CHECK (kind IN ('base', 'delta')),\n\t\t\tversion INTEGER NOT NULL,\n\t\t\tcontent TEXT NOT NULL CHECK (json_valid(content)),\n\t\t\tPRIMARY KEY (document_id, seq)\n\t\t) STRICT",
+					"rows": [
+						{
+							"document_id": 3,
+							"seq": 1,
+							"kind": "base",
+							"version": 1,
+							"content": "{\"items\":[]}"
+						},
+						{
+							"document_id": 5,
+							"seq": 1,
+							"kind": "base",
+							"version": 1,
+							"content": "{\"sessionId\":\"01a28a9e-20be-7739-b3a2-db0b07c0f1f4\"}"
+						},
+						{
+							"document_id": 6,
+							"seq": 1,
+							"kind": "base",
+							"version": 1,
+							"content": "{\"model\":{\"provider\":\"openai\",\"modelId\":\"gpt-4o-mini\"},\"tools\":{\"remove\":[\"web_fetch\",\"web_search\",\"subagent\",\"request_connection\"]},\"compaction\":{\"reserveTokens\":16614,\"keepRecentTokens\":20000,\"backgroundTokens\":0}}"
+						},
+						{
+							"document_id": 8,
+							"seq": 2,
+							"kind": "base",
+							"version": 1,
+							"content": "{\"turn\":1}"
+						},
+						{
+							"document_id": 9,
+							"seq": 3,
+							"kind": "base",
+							"version": 1,
+							"content": "{\"text\":\"You have a durable workspace that lasts for the whole session. Its working directory is /workspace. Use the read, ls, find, grep, write, edit and delete tools with absolute paths, and the bash tool to run commands. Mounted files, skills, artifacts, and memory stores are visible under /mnt both to the file tools and to bash; use copy_file if you need a writable copy of a read-only mounted input in /workspace. Files you leave in /mnt/session/outputs are saved for the user after each completed turn. Put there what the user should keep. A file over 100 MiB is not saved. With more than 500 files, or more than 4000 files and folders counted together, none are. A file you remove is no longer listed for the user.\\n\\nFiles the user gave you, read-only:\\n- /mnt/session/uploads/reading-list.txt (12 bytes)\",\"updated_at\":1797621948616}"
+						},
+						{
+							"document_id": 16,
+							"seq": 12,
+							"kind": "base",
+							"version": 1,
+							"content": "{\"usage\":{\"input_tokens\":12,\"output_tokens\":6},\"watermark\":{\"input_tokens\":12,\"output_tokens\":6,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_creation_5m_input_tokens\":0,\"cache_creation_1h_input_tokens\":0},\"reportedTools\":[],\"reportedMcpErrors\":[]}"
+						},
+						{
+							"document_id": 7,
+							"seq": 13,
+							"kind": "base",
+							"version": 1,
+							"content": "{\"operation\":\"turn:1\",\"turn\":1,\"input_tokens\":12,\"output_tokens\":6,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_creation_5m_input_tokens\":0,\"cache_creation_1h_input_tokens\":0}"
+						},
+						{
+							"document_id": 4,
+							"seq": 22,
+							"kind": "base",
+							"version": 1,
+							"content": "{\"models\":{\"openai/gpt-4o-mini\":{\"input\":24,\"output\":12,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":36,\"cost\":{\"input\":0.0000036,\"output\":0.0000072,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.0000108,\"totalFromProvider\":false}}},\"tools\":{}}"
+						},
+						{
+							"document_id": 2,
+							"seq": 26,
+							"kind": "base",
+							"version": 3,
+							"content": "{\"run\":{\"taskId\":18,\"inputs\":[11],\"turns\":2,\"first\":10},\"tools\":[{\"callId\":\"save-note|fc_save-note\",\"name\":\"save_note\",\"taskId\":20,\"status\":\"sleeping\"}]}"
+						},
+						{
+							"document_id": 21,
+							"seq": 27,
+							"kind": "base",
+							"version": 1,
+							"content": "{\"usage\":{\"input_tokens\":12,\"output_tokens\":6},\"watermark\":{\"input_tokens\":24,\"output_tokens\":12,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0,\"cache_creation_5m_input_tokens\":0,\"cache_creation_1h_input_tokens\":0},\"reportedTools\":[\"tu_1_15\"],\"reportedMcpErrors\":[]}"
+						}
+					]
+				},
+				"pi_documents": {
+					"sql": "CREATE TABLE pi_documents (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tkind TEXT NOT NULL,\n\t\t\tfamily INTEGER NOT NULL CHECK (family IN (0, 1)),\n\t\t\tkey_value TEXT NOT NULL,\n\t\t\tscope_kind TEXT NOT NULL CHECK (scope_kind IN ('session', 'conversation', 'task')),\n\t\t\towner_id INTEGER NOT NULL,\n\t\t\tcreated_at INTEGER NOT NULL,\n\t\t\tretired_at INTEGER,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+					"rows": [
+						{
+							"id": 2,
+							"kind": "pi.live",
+							"family": 0,
+							"key_value": "",
+							"scope_kind": "conversation",
+							"owner_id": 1,
+							"created_at": 1,
+							"retired_at": null,
+							"record": "{\"id\":2,\"kind\":\"pi.live\",\"scope\":{\"kind\":\"conversation\",\"conversationId\":1},\"history\":\"latest\",\"fork\":\"initial\",\"createdAt\":1}"
+						},
+						{
+							"id": 3,
+							"kind": "pi.inbox",
+							"family": 0,
+							"key_value": "",
+							"scope_kind": "conversation",
+							"owner_id": 1,
+							"created_at": 1,
+							"retired_at": null,
+							"record": "{\"id\":3,\"kind\":\"pi.inbox\",\"scope\":{\"kind\":\"conversation\",\"conversationId\":1},\"history\":\"latest\",\"fork\":\"initial\",\"createdAt\":1}"
+						},
+						{
+							"id": 4,
+							"kind": "pi.usage",
+							"family": 0,
+							"key_value": "",
+							"scope_kind": "conversation",
+							"owner_id": 1,
+							"created_at": 1,
+							"retired_at": null,
+							"record": "{\"id\":4,\"kind\":\"pi.usage\",\"scope\":{\"kind\":\"conversation\",\"conversationId\":1},\"history\":\"latest\",\"fork\":\"initial\",\"createdAt\":1}"
+						},
+						{
+							"id": 5,
+							"kind": "pi.provider",
+							"family": 0,
+							"key_value": "",
+							"scope_kind": "conversation",
+							"owner_id": 1,
+							"created_at": 1,
+							"retired_at": null,
+							"record": "{\"id\":5,\"kind\":\"pi.provider\",\"scope\":{\"kind\":\"conversation\",\"conversationId\":1},\"history\":\"latest\",\"fork\":\"initial\",\"createdAt\":1}"
+						},
+						{
+							"id": 6,
+							"kind": "pi.agent",
+							"family": 0,
+							"key_value": "",
+							"scope_kind": "conversation",
+							"owner_id": 1,
+							"created_at": 1,
+							"retired_at": null,
+							"record": "{\"id\":6,\"kind\":\"pi.agent\",\"scope\":{\"kind\":\"conversation\",\"conversationId\":1},\"history\":\"rewindable\",\"fork\":\"asOf\",\"createdAt\":1}"
+						},
+						{
+							"id": 7,
+							"kind": "checkfu.active-usage",
+							"family": 0,
+							"key_value": "",
+							"scope_kind": "session",
+							"owner_id": 0,
+							"created_at": 2,
+							"retired_at": null,
+							"record": "{\"id\":7,\"kind\":\"checkfu.active-usage\",\"scope\":{\"kind\":\"session\"},\"createdAt\":2}"
+						},
+						{
+							"id": 8,
+							"kind": "checkfu.operation-turn",
+							"family": 1,
+							"key_value": "turn:1",
+							"scope_kind": "session",
+							"owner_id": 0,
+							"created_at": 2,
+							"retired_at": null,
+							"record": "{\"id\":8,\"kind\":\"checkfu.operation-turn\",\"key\":\"turn:1\",\"scope\":{\"kind\":\"session\"},\"createdAt\":2}"
+						},
+						{
+							"id": 9,
+							"kind": "checkfu.session-system-context",
+							"family": 0,
+							"key_value": "",
+							"scope_kind": "session",
+							"owner_id": 0,
+							"created_at": 3,
+							"retired_at": null,
+							"record": "{\"id\":9,\"kind\":\"checkfu.session-system-context\",\"scope\":{\"kind\":\"session\"},\"createdAt\":3}"
+						},
+						{
+							"id": 16,
+							"kind": "checkfu.paused-usage",
+							"family": 1,
+							"key_value": "turn:1:segment:1",
+							"scope_kind": "session",
+							"owner_id": 0,
+							"created_at": 12,
+							"retired_at": null,
+							"record": "{\"id\":16,\"kind\":\"checkfu.paused-usage\",\"key\":\"turn:1:segment:1\",\"scope\":{\"kind\":\"session\"},\"createdAt\":12}"
+						},
+						{
+							"id": 21,
+							"kind": "checkfu.paused-usage",
+							"family": 1,
+							"key_value": "turn:1:segment:2",
+							"scope_kind": "session",
+							"owner_id": 0,
+							"created_at": 27,
+							"retired_at": null,
+							"record": "{\"id\":21,\"kind\":\"checkfu.paused-usage\",\"key\":\"turn:1:segment:2\",\"scope\":{\"kind\":\"session\"},\"createdAt\":27}"
+						}
+					]
+				},
+				"pi_durable_metadata": {
+					"sql": "CREATE TABLE pi_durable_metadata (\n\t\t\tsingleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n\t\t\tnext_id TEXT NOT NULL,\n\t\t\tnext_seq INTEGER NOT NULL\n\t\t) STRICT",
+					"rows": [
+						{
+							"singleton": 1,
+							"next_id": "22",
+							"next_seq": 28
+						}
+					]
+				},
+				"pi_durable_schema": {
+					"sql": "CREATE TABLE pi_durable_schema (\n\t\t\tsingleton INTEGER PRIMARY KEY CHECK (singleton = 1),\n\t\t\tversion INTEGER NOT NULL CHECK (version >= 0)\n\t\t) STRICT",
+					"rows": [
+						{
+							"singleton": 1,
+							"version": 3
+						}
+					]
+				},
+				"pi_entries": {
+					"sql": "CREATE TABLE pi_entries (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\thead INTEGER,\n\t\t\tcommit_seq INTEGER NOT NULL,\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+					"rows": [
+						{
+							"id": 10,
+							"conversation_id": 1,
+							"head": null,
+							"commit_seq": 4,
+							"record": "{\"model\":[{\"role\":\"user\",\"content\":\"Arrange the reading list.\",\"timestamp\":1797621948619}],\"kind\":\"pi.user\",\"id\":10,\"conversationId\":1}"
+						},
+						{
+							"id": 13,
+							"conversation_id": 1,
+							"head": null,
+							"commit_seq": 6,
+							"record": "{\"model\":[{\"role\":\"system\",\"content\":\"\",\"sections\":{\"codemode\":\"<codemode>\\nTools scripts can call (`await tools.<name>(args)`):\\n\\n### `read`\\nRead a workspace file. Images and PDFs are passed to capable models. Text output is capped at 2000 lines or 48KB and includes line and byte continuations when truncated.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { read(args: {\\n  // Byte continuation returned by a previous read. Pass it with offset to avoid rescanning.\\n  // @integer @minimum 0 @maximum 9007199254740991\\n  byteOffset?: number;\\n  // Maximum number of lines to read\\n  // @integer @minimum 1 @maximum 9007199254740991\\n  limit?: number;\\n  // Line number to start reading from (1-indexed)\\n  // @integer @minimum 1 @maximum 9007199254740991\\n  offset?: number;\\n  // Path to the file to read\\n  path: string;\\n}): Promise<string>; };\\n```\\n\\n### `ls`\\nList entries in a workspace directory with file sizes and modification times. The result defaults to 200 entries; use limit and offset to page through large directories.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { ls(args: {\\n  // Maximum entries to return. Defaults to 200.\\n  // @integer @minimum 1 @maximum 1000\\n  limit?: number;\\n  // Number of entries to skip in name order.\\n  // @integer @minimum 0 @maximum 9007199254740991\\n  offset?: number;\\n  // Absolute directory path to list, e.g. /workspace/src.\\n  path: string;\\n}): Promise<string>; };\\n```\\n\\n### `find`\\nFind files and directories matching a glob. * stays within one path segment, ** crosses directories, and ? matches one character.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { find(args: {\\n  // Glob patterns to leave out, for example [\\\"node_modules/**\\\", \\\"**/.git/**\\\"]. An excluded directory is skipped along with everything below it.\\n  exclude?: string | Array<string>;\\n  // @integer @minimum 1 @maximum 1000\\n  limit?: number;\\n  // @integer @minimum 0 @maximum 9007199254740991\\n  offset?: number;\\n  // Absolute directory to search.\\n  // @default \\\"/workspace\\\"\\n  path?: string;\\n  // Glob pattern relative to path, for example \\\"**/*.ts\\\" or \\\"src/?.js\\\".\\n  pattern: string;\\n}): Promise<string>; };\\n```\\n\\n### `grep`\\nSearch workspace text for a string, matched as written. Results include paths and line numbers and can include surrounding lines. For a regular expression, or a large tree once the machine has started, run rg with bash.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { grep(args: {\\n  // @integer @minimum 0 @maximum 10\\n  context?: number;\\n  // Glob patterns to leave out, for example [\\\"node_modules/**\\\", \\\"**/.git/**\\\"]. An excluded directory is skipped along with everything below it.\\n  exclude?: string | Array<string>;\\n  // Ignore letter case.\\n  ignoreCase?: boolean;\\n  // Glob relative to path that limits searched files, for example \\\"**/*.ts\\\" or [\\\"**/*.ts\\\", \\\"**/*.md\\\"].\\n  include?: string | Array<string>;\\n  // @integer @minimum 1 @maximum 1000\\n  limit?: number;\\n  // @integer @minimum 0 @maximum 9007199254740991\\n  offset?: number;\\n  // Absolute file or directory to search.\\n  // @default \\\"/workspace\\\"\\n  path?: string;\\n  // Text to search for, matched as written.\\n  query: string;\\n}): Promise<string>; };\\n```\\n\\n### `write`\\nWrite content to a file. Overwrites any existing file at the path.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { write(args: {\\n  // File content\\n  content: string;\\n  // Absolute path, e.g. /workspace/main.zig\\n  path: string;\\n}): Promise<string>; };\\n```\\n\\n### `edit`\\nEdit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes touch the same block, merge them into one edit.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { edit(args: {\\n  // One or more targeted replacements. Each edit is matched against the original file, not incrementally. Do not include overlapping or nested edits.\\n  edits: Array<{\\n    // Replacement text for this targeted edit.\\n    newText: string;\\n    // Exact text for one targeted replacement. Must be unique in the original file and not overlap with any other edits[].oldText in the same call.\\n    oldText: string;\\n  }>;\\n  // Path to the file to edit\\n  path: string;\\n}): Promise<string>; };\\n```\\n\\n### `delete`\\nDelete a file or directory. Set recursive to true to remove a non-empty directory.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { delete(args: {\\n  // Absolute path to the file or directory to delete.\\n  path: string;\\n  // Remove a directory and all of its contents. Defaults to false.\\n  recursive?: boolean;\\n}): Promise<string>; };\\n```\\n\\n### `bash`\\nRun a command with bash in the session's Linux machine, which starts the first time this is called. `cwd` is the directory to run in, /workspace when left out. Use /workspace for working files. Write deliverables to /mnt/session/outputs to save them for the user after the turn completes. The machine and the file tools share both directories as well as mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths (edits to read-write memory stores sync back to Checkfu). The machine saves /workspace and /mnt/session/outputs when it sleeps after a period of inactivity. Running processes stop, and files and installations elsewhere on the machine are lost, except what the environment's setup installs again each time the machine starts. Keep a setup script in /workspace for anything else. Use copy_file when you want a writable copy of a read-only mounted File, Artifact, or Skill in /workspace. git, node, npm, python3 with pip and venv, ripgrep, jq, curl, unzip and zstd are installed, and only HTTP and HTTPS leave the machine, to the hosts the session's environment allows: clone over https, not ssh. The credentials of the repositories mounted in this session are added to their requests for you; they are never inside the machine. stdout and stderr come back together, and only the end of a long output is returned: send it to a file and read that when you need all of it. `timeout` is in seconds, 120 when left out and at most 600. A command still running then is stopped, so start a server in the background with its output sent to a file. Once the machine has started, list a very large directory with find in a command: the find tool walks at most 100,000 files and directories.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { bash(args: {\\n  // @minLength 1\\n  command: string;\\n  // @minLength 1\\n  cwd?: string;\\n  // @integer @minimum 1 @maximum 600\\n  timeout?: number;\\n}): Promise<string>; };\\n```\\n\\n### `copy_file`\\nCopy one mounted File, Artifact, or Skill byte for byte into /workspace. Provide the absolute mounted file as source and a new absolute path under /workspace. Each copy accepts up to 1 MiB and leaves the original unchanged.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { copy_file(args: {\\n  // @minLength 1 @maxLength 1024\\n  path: string;\\n  // @minLength 1 @maxLength 2049\\n  source: string;\\n}): Promise<string>; };\\n```\\n\\n### `save_artifact`\\nSave files from /workspace or /mnt/session/outputs as an artifact. Pass an absolute directory and a name. Reusing the name adds a version when the files or source change. To start from an attached artifact, pass its mount path as made_from, such as /mnt/artifacts/document. Read its README.md for the content it expects. Leave inherited paths out of your directory. Use an existing empty directory if the active source supplies every file. Include source files in the limits of 256 regular files, 8 MiB each and 64 MiB total.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { save_artifact(args: {\\n  // @minLength 1\\n  directory: string;\\n  made_from?: string | null;\\n  // @minLength 1 @maxLength 256\\n  name: string;\\n}): Promise<string>; };\\n```\\n\\n### `workspace_history`\\nList the saved commits of /workspace and /mnt/session/outputs, newest first, each with its ID, time and message. The files are saved as a commit when a turn ends and when the machine sleeps, so work since then is not listed. `limit` is 20 when left out and at most 100.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { workspace_history(args: {\\n  // @integer @minimum 1 @maximum 100\\n  limit?: number;\\n}): Promise<string>; };\\n```\\n\\n### `workspace_diff`\\nShow the files changed between two saved commits and a unified patch of the text files. `to` is the newest commit when left out, and `from` is the commit before `to`. A long patch is cut short. Get commit IDs from workspace_history.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { workspace_diff(args: {\\n  // @minLength 1 @maxLength 128\\n  from?: string;\\n  // @minLength 1 @maxLength 128\\n  to?: string;\\n}): Promise<string>; };\\n```\\n\\n### `workspace_restore`\\nPut the files of /workspace and /mnt/session/outputs back to an earlier commit listed by workspace_history. The current files are saved first and the restore is a new commit, so it can be undone by restoring a later commit. The machine sleeps, which stops running processes.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { workspace_restore(args: {\\n  // @minLength 1 @maxLength 128\\n  commit_id: string;\\n}): Promise<string>; };\\n```\\n\\n### `send_channel_message`\\nPost a message to a chat conversation without waiting for a message from it, such as a report when long work finishes. Leave conversation_id out to post to the conversation this session started from. Pass a conversation_id (chc_...) to post to another conversation of a channel bound to this session's agent; only conversations the channel has received messages from can be reached. A person approves each message unless the agent allows this tool, and each conversation takes at most 5 messages a minute.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { send_channel_message(args: {\\n  // @pattern ^chc_[0-9a-f]{48}$\\n  conversation_id?: string;\\n  // @minLength 1 @maxLength 16384\\n  text: string;\\n}): Promise<string>; };\\n```\\n\\n### `search_history`\\nSearch this session's earlier user and agent messages, including ones no longer in your context. A message matches when it contains every word of the query, ignoring case. Returns up to 10 matches, newest first, each with its turn, event number, author and a short excerpt; read a whole turn with read_history. Each call searches part of a long history and returns a cursor for the rest.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { search_history(args: {\\n  // The cursor an earlier call with the same query returned.\\n  cursor?: string;\\n  // Words to find.\\n  // @minLength 1 @maxLength 200\\n  query: string;\\n}): Promise<string>; };\\n```\\n\\n### `read_history`\\nRead the user and agent messages of one turn of this session, in order, including turns no longer in your context. Returns up to 10000 characters and a cursor for the rest of a long turn.\\n\\ncodemode tool declaration:\\n```ts\\ndeclare const tools: { read_history(args: {\\n  // The cursor an earlier call for this turn returned.\\n  cursor?: string;\\n  // The turn's number.\\n  // @integer @minimum 1\\n  turn: number;\\n}): Promise<string>; };\\n```\\n</codemode>\"},\"toolsAdded\":[{\"name\":\"read\",\"description\":\"Read a workspace file. Images and PDFs are passed to capable models. Text output is capped at 2000 lines or 48KB and includes line and byte continuations when truncated.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Path to the file to read\"},\"offset\":{\"description\":\"Line number to start reading from (1-indexed)\",\"type\":\"integer\",\"minimum\":1,\"maximum\":9007199254740991},\"byteOffset\":{\"description\":\"Byte continuation returned by a previous read. Pass it with offset to avoid rescanning.\",\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},\"limit\":{\"description\":\"Maximum number of lines to read\",\"type\":\"integer\",\"minimum\":1,\"maximum\":9007199254740991}},\"required\":[\"path\"]},\"constrainedSampling\":{\"type\":\"json_schema\",\"strict\":\"prefer\"}},{\"name\":\"ls\",\"description\":\"List entries in a workspace directory with file sizes and modification times. The result defaults to 200 entries; use limit and offset to page through large directories.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Absolute directory path to list, e.g. /workspace/src.\"},\"limit\":{\"description\":\"Maximum entries to return. Defaults to 200.\",\"type\":\"integer\",\"minimum\":1,\"maximum\":1000},\"offset\":{\"description\":\"Number of entries to skip in name order.\",\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991}},\"required\":[\"path\"]}},{\"name\":\"find\",\"description\":\"Find files and directories matching a glob. * stays within one path segment, ** crosses directories, and ? matches one character.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"default\":\"/workspace\",\"description\":\"Absolute directory to search.\",\"type\":\"string\"},\"pattern\":{\"type\":\"string\",\"description\":\"Glob pattern relative to path, for example \\\"**/*.ts\\\" or \\\"src/?.js\\\".\"},\"exclude\":{\"description\":\"Glob patterns to leave out, for example [\\\"node_modules/**\\\", \\\"**/.git/**\\\"]. An excluded directory is skipped along with everything below it.\",\"anyOf\":[{\"type\":\"string\"},{\"type\":\"array\",\"items\":{\"type\":\"string\"}}]},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1000},\"offset\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991}},\"required\":[\"pattern\"]}},{\"name\":\"grep\",\"description\":\"Search workspace text for a string, matched as written. Results include paths and line numbers and can include surrounding lines. For a regular expression, or a large tree once the machine has started, run rg with bash.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"default\":\"/workspace\",\"description\":\"Absolute file or directory to search.\",\"type\":\"string\"},\"query\":{\"type\":\"string\",\"description\":\"Text to search for, matched as written.\"},\"include\":{\"description\":\"Glob relative to path that limits searched files, for example \\\"**/*.ts\\\" or [\\\"**/*.ts\\\", \\\"**/*.md\\\"].\",\"anyOf\":[{\"type\":\"string\"},{\"type\":\"array\",\"items\":{\"type\":\"string\"}}]},\"exclude\":{\"description\":\"Glob patterns to leave out, for example [\\\"node_modules/**\\\", \\\"**/.git/**\\\"]. An excluded directory is skipped along with everything below it.\",\"anyOf\":[{\"type\":\"string\"},{\"type\":\"array\",\"items\":{\"type\":\"string\"}}]},\"ignoreCase\":{\"description\":\"Ignore letter case.\",\"type\":\"boolean\"},\"context\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":10},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1000},\"offset\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991}},\"required\":[\"query\"]}},{\"name\":\"write\",\"description\":\"Write content to a file. Overwrites any existing file at the path.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Absolute path, e.g. /workspace/main.zig\"},\"content\":{\"type\":\"string\",\"description\":\"File content\"}},\"required\":[\"path\",\"content\"]},\"constrainedSampling\":{\"type\":\"json_schema\",\"strict\":\"prefer\"}},{\"name\":\"edit\",\"description\":\"Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes touch the same block, merge them into one edit.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Path to the file to edit\"},\"edits\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"oldText\":{\"type\":\"string\",\"description\":\"Exact text for one targeted replacement. Must be unique in the original file and not overlap with any other edits[].oldText in the same call.\"},\"newText\":{\"type\":\"string\",\"description\":\"Replacement text for this targeted edit.\"}},\"required\":[\"oldText\",\"newText\"],\"additionalProperties\":false},\"description\":\"One or more targeted replacements. Each edit is matched against the original file, not incrementally. Do not include overlapping or nested edits.\"}},\"required\":[\"path\",\"edits\"]},\"constrainedSampling\":{\"type\":\"json_schema\",\"strict\":\"prefer\"}},{\"name\":\"delete\",\"description\":\"Delete a file or directory. Set recursive to true to remove a non-empty directory.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Absolute path to the file or directory to delete.\"},\"recursive\":{\"description\":\"Remove a directory and all of its contents. Defaults to false.\",\"type\":\"boolean\"}},\"required\":[\"path\"]}},{\"name\":\"bash\",\"description\":\"Run a command with bash in the session's Linux machine, which starts the first time this is called. `cwd` is the directory to run in, /workspace when left out. Use /workspace for working files. Write deliverables to /mnt/session/outputs to save them for the user after the turn completes. The machine and the file tools share both directories as well as mounted /mnt/skills, /mnt/artifacts, /mnt/session/uploads, and /mnt/memory paths (edits to read-write memory stores sync back to Checkfu). The machine saves /workspace and /mnt/session/outputs when it sleeps after a period of inactivity. Running processes stop, and files and installations elsewhere on the machine are lost, except what the environment's setup installs again each time the machine starts. Keep a setup script in /workspace for anything else. Use copy_file when you want a writable copy of a read-only mounted File, Artifact, or Skill in /workspace. git, node, npm, python3 with pip and venv, ripgrep, jq, curl, unzip and zstd are installed, and only HTTP and HTTPS leave the machine, to the hosts the session's environment allows: clone over https, not ssh. The credentials of the repositories mounted in this session are added to their requests for you; they are never inside the machine. stdout and stderr come back together, and only the end of a long output is returned: send it to a file and read that when you need all of it. `timeout` is in seconds, 120 when left out and at most 600. A command still running then is stopped, so start a server in the background with its output sent to a file. Once the machine has started, list a very large directory with find in a command: the find tool walks at most 100,000 files and directories.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"minLength\":1},\"cwd\":{\"type\":\"string\",\"minLength\":1},\"timeout\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":600}},\"required\":[\"command\"],\"additionalProperties\":false}},{\"name\":\"copy_file\",\"description\":\"Copy one mounted File, Artifact, or Skill byte for byte into /workspace. Provide the absolute mounted file as source and a new absolute path under /workspace. Each copy accepts up to 1 MiB and leaves the original unchanged.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":2049},\"path\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":1024}},\"required\":[\"source\",\"path\"],\"additionalProperties\":false}},{\"name\":\"save_artifact\",\"description\":\"Save files from /workspace or /mnt/session/outputs as an artifact. Pass an absolute directory and a name. Reusing the name adds a version when the files or source change. To start from an attached artifact, pass its mount path as made_from, such as /mnt/artifacts/document. Read its README.md for the content it expects. Leave inherited paths out of your directory. Use an existing empty directory if the active source supplies every file. Include source files in the limits of 256 regular files, 8 MiB each and 64 MiB total.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":256},\"directory\":{\"type\":\"string\",\"minLength\":1},\"made_from\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]}},\"required\":[\"name\",\"directory\"],\"additionalProperties\":false}},{\"name\":\"workspace_history\",\"description\":\"List the saved commits of /workspace and /mnt/session/outputs, newest first, each with its ID, time and message. The files are saved as a commit when a turn ends and when the machine sleeps, so work since then is not listed. `limit` is 20 when left out and at most 100.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100}},\"additionalProperties\":false}},{\"name\":\"workspace_diff\",\"description\":\"Show the files changed between two saved commits and a unified patch of the text files. `to` is the newest commit when left out, and `from` is the commit before `to`. A long patch is cut short. Get commit IDs from workspace_history.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"from\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":128},\"to\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":128}},\"additionalProperties\":false}},{\"name\":\"workspace_restore\",\"description\":\"Put the files of /workspace and /mnt/session/outputs back to an earlier commit listed by workspace_history. The current files are saved first and the restore is a new commit, so it can be undone by restoring a later commit. The machine sleeps, which stops running processes.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"commit_id\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":128}},\"required\":[\"commit_id\"],\"additionalProperties\":false}},{\"name\":\"send_channel_message\",\"description\":\"Post a message to a chat conversation without waiting for a message from it, such as a report when long work finishes. Leave conversation_id out to post to the conversation this session started from. Pass a conversation_id (chc_...) to post to another conversation of a channel bound to this session's agent; only conversations the channel has received messages from can be reached. A person approves each message unless the agent allows this tool, and each conversation takes at most 5 messages a minute.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":16384},\"conversation_id\":{\"type\":\"string\",\"pattern\":\"^chc_[0-9a-f]{48}$\"}},\"required\":[\"text\"],\"additionalProperties\":false}},{\"name\":\"read_catalog\",\"description\":\"Find a title in the library catalog.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}}}},{\"name\":\"save_note\",\"description\":\"Save a reading note.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}},{\"name\":\"search_history\",\"description\":\"Search this session's earlier user and agent messages, including ones no longer in your context. A message matches when it contains every word of the query, ignoring case. Returns up to 10 matches, newest first, each with its turn, event number, author and a short excerpt; read a whole turn with read_history. Each call searches part of a long history and returns a cursor for the rest.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"Words to find.\",\"minLength\":1,\"maxLength\":200},\"cursor\":{\"type\":\"string\",\"description\":\"The cursor an earlier call with the same query returned.\"}},\"required\":[\"query\"],\"additionalProperties\":false}},{\"name\":\"read_history\",\"description\":\"Read the user and agent messages of one turn of this session, in order, including turns no longer in your context. Returns up to 10000 characters and a cursor for the rest of a long turn.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"turn\":{\"type\":\"integer\",\"description\":\"The turn's number.\",\"minimum\":1},\"cursor\":{\"type\":\"string\",\"description\":\"The cursor an earlier call for this turn returned.\"}},\"required\":[\"turn\"],\"additionalProperties\":false}},{\"name\":\"codemode\",\"description\":\"Run JavaScript that calls other tools. The input is raw JavaScript (not JSON, no code fence), run as an async function body in a QuickJS sandbox: top-level `await` and `return` work. No Node, file system, network, or timers.\\n- `await tools.<name>({ ...args })` resolves to a string, or an object if the tool's declaration says so, and rejects with an Error on failure. A tool whose declaration returns an object resolves on failure too when it returned that object; check its fields. Calls still running when the script ends are cancelled.\\n- The script survives a restart: it resumes where it was, without running finished calls again.\\n- Optional first line: `// @options: {\\\"max_output_tokens\\\": 10000, \\\"timeout_ms\\\": 60000}`\\n\\nGlobals:\\n- `text(value)`, `image(dataUrlOrImageBlock)`, `console.log(...)`, and top-level `return` add output; `exit()` ends the script. With several text items, each starts with a `==> text N/M <==` line, and `console` lines follow the other output in one `<console_output>` block. `image()` also saves the image to a temp file and the result names its path.\\n- `store(key, value)` and `load(key)` keep JSON values across codemode calls.\\n- `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`: find tools the `codemode` section does not list.\\n\\nThe `codemode` section of the system prompt lists the tools scripts can call, by namespace, as far as space allows.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\",\"description\":\"Raw JavaScript source.\"}},\"required\":[\"code\"]},\"constrainedSampling\":{\"type\":\"grammar\",\"variants\":{\"openai_lark\":\"\\nstart: options_source | plain_source\\noptions_source: OPTIONS_LINE NEWLINE SOURCE\\nplain_source: SOURCE\\n\\nOPTIONS_LINE: /[ \\\\t]*\\\\/\\\\/ @options:[^\\\\r\\\\n]*/\\nNEWLINE: /\\\\r?\\\\n/\\nSOURCE: /[\\\\s\\\\S]+/\\n\"}}}],\"timestamp\":1797621948631}],\"kind\":\"pi.system\",\"id\":13,\"conversationId\":1,\"byTaskId\":12}"
+						},
+						{
+							"id": 14,
+							"conversation_id": 1,
+							"head": null,
+							"commit_seq": 7,
+							"record": "{\"model\":[{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"catalog-request|fc_catalog-request\",\"name\":\"read_catalog\",\"arguments\":{\"title\":\"River Maps\"}}],\"api\":\"openai-responses\",\"provider\":\"openai\",\"model\":\"gpt-4o-mini\",\"usage\":{\"input\":12,\"output\":6,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":18,\"cost\":{\"input\":0.0000018,\"output\":0.0000036,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.0000054,\"totalFromProvider\":false}},\"stopReason\":\"toolUse\",\"timestamp\":1797621948667,\"responseId\":\"resp_fake_1\",\"rawStopReason\":\"completed\",\"durationMs\":17,\"thinkingLevel\":\"off\"}],\"kind\":\"pi.assistant\",\"id\":14,\"conversationId\":1,\"byTaskId\":12}"
+						},
+						{
+							"id": 17,
+							"conversation_id": 1,
+							"head": null,
+							"commit_seq": 17,
+							"record": "{\"model\":[{\"role\":\"toolResult\",\"toolCallId\":\"catalog-request|fc_catalog-request\",\"toolName\":\"read_catalog\",\"content\":[{\"type\":\"text\",\"text\":\"River Maps is on shelf 7.\"}],\"details\":{\"checkfu_action\":true},\"isError\":false,\"durationMs\":203,\"timestamp\":1797621948897}],\"data\":{\"diagnostics\":[]},\"kind\":\"pi.tool-result\",\"id\":17,\"conversationId\":1,\"byTaskId\":15}"
+						},
+						{
+							"id": 19,
+							"conversation_id": 1,
+							"head": null,
+							"commit_seq": 22,
+							"record": "{\"model\":[{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"save-note|fc_save-note\",\"name\":\"save_note\",\"arguments\":{\"text\":\"River Maps, shelf 7\"}}],\"api\":\"openai-responses\",\"provider\":\"openai\",\"model\":\"gpt-4o-mini\",\"usage\":{\"input\":12,\"output\":6,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":18,\"cost\":{\"input\":0.0000018,\"output\":0.0000036,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.0000054,\"totalFromProvider\":false}},\"stopReason\":\"toolUse\",\"timestamp\":1797621948917,\"responseId\":\"resp_fake_2\",\"rawStopReason\":\"completed\",\"durationMs\":4,\"thinkingLevel\":\"off\"}],\"kind\":\"pi.assistant\",\"id\":19,\"conversationId\":1,\"byTaskId\":18}"
+						}
+					]
+				},
+				"pi_record_ids": {
+					"sql": "CREATE TABLE pi_record_ids (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\trecord_type TEXT NOT NULL CHECK (record_type IN ('conversation', 'entry', 'task', 'submission', 'document'))\n\t\t) STRICT",
+					"rows": [
+						{
+							"id": 1,
+							"record_type": "conversation"
+						},
+						{
+							"id": 2,
+							"record_type": "document"
+						},
+						{
+							"id": 3,
+							"record_type": "document"
+						},
+						{
+							"id": 4,
+							"record_type": "document"
+						},
+						{
+							"id": 5,
+							"record_type": "document"
+						},
+						{
+							"id": 6,
+							"record_type": "document"
+						},
+						{
+							"id": 7,
+							"record_type": "document"
+						},
+						{
+							"id": 8,
+							"record_type": "document"
+						},
+						{
+							"id": 9,
+							"record_type": "document"
+						},
+						{
+							"id": 10,
+							"record_type": "entry"
+						},
+						{
+							"id": 11,
+							"record_type": "submission"
+						},
+						{
+							"id": 12,
+							"record_type": "task"
+						},
+						{
+							"id": 13,
+							"record_type": "entry"
+						},
+						{
+							"id": 14,
+							"record_type": "entry"
+						},
+						{
+							"id": 15,
+							"record_type": "task"
+						},
+						{
+							"id": 16,
+							"record_type": "document"
+						},
+						{
+							"id": 17,
+							"record_type": "entry"
+						},
+						{
+							"id": 18,
+							"record_type": "task"
+						},
+						{
+							"id": 19,
+							"record_type": "entry"
+						},
+						{
+							"id": 20,
+							"record_type": "task"
+						},
+						{
+							"id": 21,
+							"record_type": "document"
+						}
+					]
+				},
+				"pi_submissions": {
+					"sql": "CREATE TABLE pi_submissions (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\trequest_id TEXT,\n\t\t\tstatus TEXT NOT NULL CHECK (status IN ('queued', 'placed', 'done', 'unanswered')),\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+					"rows": [
+						{
+							"id": 11,
+							"conversation_id": 1,
+							"request_id": "turn:1",
+							"status": "placed",
+							"record": "{\"conversationId\":1,\"requestId\":\"turn:1\",\"type\":\"input\",\"status\":\"placed\",\"entry\":10,\"id\":11}"
+						}
+					]
+				},
+				"pi_tasks": {
+					"sql": "CREATE TABLE \"pi_tasks\" (\n\t\t\tid INTEGER PRIMARY KEY,\n\t\t\tconversation_id INTEGER NOT NULL,\n\t\t\tkind TEXT NOT NULL,\n\t\t\tstatus TEXT NOT NULL CHECK (status IN ('pending', 'running', 'waiting', 'sleeping', 'completing', 'terminal')),\n\t\t\tabort_requested INTEGER NOT NULL CHECK (abort_requested IN (0, 1)),\n\t\t\tbackground INTEGER NOT NULL CHECK (background IN (0, 1)),\n\t\t\trecord TEXT NOT NULL CHECK (json_valid(record))\n\t\t) STRICT",
+					"rows": [
+						{
+							"id": 12,
+							"conversation_id": 1,
+							"kind": "pi.generation",
+							"status": "terminal",
+							"abort_requested": 0,
+							"background": 0,
+							"record": "{\"id\":12,\"conversationId\":1,\"kind\":\"pi.generation\",\"version\":3,\"input\":{},\"background\":false,\"abortRequested\":false,\"state\":{\"status\":\"terminal\",\"outcome\":{\"status\":\"completed\",\"result\":{\"entryId\":14}}},\"startedAt\":1797621948623,\"endedAt\":1797621948901}"
+						},
+						{
+							"id": 15,
+							"conversation_id": 1,
+							"kind": "pi.tool",
+							"status": "terminal",
+							"abort_requested": 0,
+							"background": 0,
+							"record": "{\"id\":15,\"conversationId\":1,\"kind\":\"pi.tool\",\"version\":4,\"input\":{\"kind\":\"model\",\"assistant\":14,\"callId\":\"catalog-request|fc_catalog-request\"},\"owner\":12,\"background\":false,\"abortRequested\":false,\"state\":{\"status\":\"terminal\",\"outcome\":{\"status\":\"completed\",\"result\":{\"kind\":\"model\",\"entryId\":17}}},\"startedAt\":1797621948694,\"endedAt\":1797621948897}"
+						},
+						{
+							"id": 18,
+							"conversation_id": 1,
+							"kind": "pi.generation",
+							"status": "waiting",
+							"abort_requested": 0,
+							"background": 0,
+							"record": "{\"id\":18,\"conversationId\":1,\"kind\":\"pi.generation\",\"version\":3,\"input\":{},\"background\":false,\"abortRequested\":false,\"state\":{\"status\":\"waiting\",\"checkpoint\":{\"phase\":\"tools\",\"assistant\":19,\"tools\":[20],\"pending\":[]},\"on\":[20],\"policy\":\"allSettled\"},\"startedAt\":1797621948902}"
+						},
+						{
+							"id": 20,
+							"conversation_id": 1,
+							"kind": "pi.tool",
+							"status": "sleeping",
+							"abort_requested": 0,
+							"background": 0,
+							"record": "{\"id\":20,\"conversationId\":1,\"kind\":\"pi.tool\",\"version\":4,\"input\":{\"kind\":\"model\",\"assistant\":19,\"callId\":\"save-note|fc_save-note\"},\"owner\":18,\"background\":false,\"abortRequested\":false,\"state\":{\"status\":\"sleeping\",\"checkpoint\":{\"phase\":\"parked\",\"arguments\":{\"text\":\"River Maps, shelf 7\"},\"replay\":\"safe\",\"checkpoint\":{\"text\":\"River Maps, shelf 7\"}},\"signals\":[{\"signal\":\"checkfu.custom_tool_result\",\"key\":\"answer\"}]},\"startedAt\":1797621948927,\"memos\":{\"checkfu.action\":{\"awaits\":\"result\",\"name\":\"save_note\",\"mcp_server_name\":\"\",\"input\":{\"text\":\"River Maps, shelf 7\"}}}}"
+						}
+					]
+				}
+			}
+		},
+		{
+			"directory": "providercredentialsfixture-pih2ot74focjvuvciknmtae5phn-SessionWorkspace",
+			"schemaVersion": null,
+			"tables": {
+				"_cf_KV": {
+					"sql": "CREATE TABLE _cf_KV (\n        key TEXT PRIMARY KEY,\n        value BLOB\n      ) WITHOUT ROWID",
+					"rows": [
+						{
+							"key": "environment-config",
+							"value": {
+								"turn": 1,
+								"config": {
+									"type": "cloud",
+									"networking": {
+										"type": "unrestricted"
+									}
+								},
+								"environment_id": "env_883cab88396ad0987357d8bd"
+							}
+						},
+						{
+							"key": "machine-credentials",
+							"value": []
+						},
+						{
+							"key": "newest-turn",
+							"value": {
+								"turn": 1
+							}
+						},
+						{
+							"key": "repositories",
+							"value": []
+						},
+						{
+							"key": "storage-scope",
+							"value": {
+								"tenantId": "ws_default",
+								"lineageId": "sess_65c1f74856e2560e47d75417",
+								"refName": "refs/heads/main"
+							}
+						}
+					]
+				}
+			}
+		},
+		{
+			"directory": "providercredentialsfixture-rephtw2d5r6pla4fb6lvulwiola-RepoLineageDO",
+			"schemaVersion": 3,
+			"tables": {
+				"alarm_jobs": {
+					"sql": "CREATE TABLE alarm_jobs (job_id TEXT PRIMARY KEY, kind TEXT NOT NULL, due_at INTEGER NOT NULL, payload_json TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 5, backoff_ms INTEGER NOT NULL DEFAULT 5000, last_error TEXT)",
+					"rows": []
+				},
+				"blob_grants": {
+					"sql": "CREATE TABLE blob_grants (grant_id INTEGER PRIMARY KEY AUTOINCREMENT, ref_name TEXT NOT NULL, sha256 TEXT NOT NULL, UNIQUE (ref_name, sha256))",
+					"rows": []
+				},
+				"blobs_cache": {
+					"sql": "CREATE TABLE blobs_cache (sha256 TEXT PRIMARY KEY, bytes BLOB NOT NULL, size INTEGER NOT NULL, last_accessed_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"blobs_index": {
+					"sql": "CREATE TABLE blobs_index (sha256 TEXT PRIMARY KEY, size INTEGER NOT NULL, r2_synced INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"commits": {
+					"sql": "CREATE TABLE commits (commit_id TEXT PRIMARY KEY, parent_id TEXT, tree_id TEXT NOT NULL, author TEXT NOT NULL, message TEXT NOT NULL, metadata_json TEXT NOT NULL, created_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"lineage_meta": {
+					"sql": "CREATE TABLE lineage_meta (id INTEGER PRIMARY KEY CHECK (id = 1), tenant_id TEXT NOT NULL, lineage_id TEXT NOT NULL, created_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"id": 1,
+							"tenant_id": "ws_default",
+							"lineage_id": "sess_65c1f74856e2560e47d75417",
+							"created_at": 1797621948390
+						}
+					]
+				},
+				"r2_outbox": {
+					"sql": "CREATE TABLE r2_outbox (sha256 TEXT PRIMARY KEY, queued_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER NOT NULL, last_error TEXT)",
+					"rows": []
+				},
+				"refs": {
+					"sql": "CREATE TABLE refs (ref_name TEXT PRIMARY KEY, commit_id TEXT NOT NULL, lease_holder TEXT, lease_epoch INTEGER NOT NULL DEFAULT 0, lease_expires_at INTEGER, updated_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"schema_meta": {
+					"sql": "CREATE TABLE schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), schema_version INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"id": 1,
+							"schema_version": 3,
+							"updated_at": 1797621948385
+						}
+					]
+				},
+				"tree_chunks": {
+					"sql": "CREATE TABLE tree_chunks (chunk_id TEXT PRIMARY KEY, entries_json TEXT NOT NULL, entry_count INTEGER NOT NULL, created_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"trees": {
+					"sql": "CREATE TABLE trees (tree_id TEXT PRIMARY KEY, file_count INTEGER NOT NULL, created_at INTEGER NOT NULL, chunks_json TEXT NOT NULL DEFAULT '[]')",
+					"rows": []
+				}
+			}
+		},
+		{
+			"directory": "providercredentialsfixture-tenhm56ciotjgia6pnj2ui243ef-TenantDO",
+			"schemaVersion": 24,
+			"tables": {
+				"_cf_METADATA": {
+					"sql": "CREATE TABLE _cf_METADATA (\n        key INTEGER PRIMARY KEY,\n        value BLOB\n      )",
+					"rows": [
+						{
+							"key": 1,
+							"value": "1797708347979000000"
+						}
+					]
+				},
+				"agent_directory": {
+					"sql": "CREATE TABLE agent_directory (agent_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+					"rows": [
+						{
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"workspace_id": "ws_default"
+						}
+					]
+				},
+				"agent_versions_v2": {
+					"sql": "CREATE TABLE agent_versions_v2 (agent_id TEXT NOT NULL, version INTEGER NOT NULL, version_id TEXT NOT NULL, workspace_id TEXT NOT NULL, name TEXT NOT NULL, harness TEXT NOT NULL, replies_only INTEGER NOT NULL DEFAULT 0, model_id TEXT NOT NULL, provider_credential_id TEXT NOT NULL DEFAULT '', model_effort TEXT NOT NULL DEFAULT '', has_system INTEGER NOT NULL DEFAULT 0, system TEXT NOT NULL DEFAULT '', has_description INTEGER NOT NULL DEFAULT 0, description TEXT NOT NULL DEFAULT '', mcp_servers TEXT NOT NULL DEFAULT '', tools TEXT NOT NULL DEFAULT '', skills TEXT NOT NULL DEFAULT '', subagents TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, requires_action_timeout_seconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (agent_id, version))",
+					"rows": [
+						{
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"version": 1,
+							"version_id": "aver_6133bedba66f8c8219a2dc49",
+							"workspace_id": "ws_default",
+							"name": "Reading list",
+							"harness": "pi",
+							"replies_only": 0,
+							"model_id": "gpt-4o-mini",
+							"provider_credential_id": "",
+							"model_effort": "",
+							"has_system": 0,
+							"system": "",
+							"has_description": 1,
+							"description": "Arrange the reading list.",
+							"mcp_servers": "[]",
+							"tools": "[{\"type\":\"custom\",\"name\":\"read_catalog\",\"description\":\"Find a title in the library catalog.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}}}},{\"type\":\"custom\",\"name\":\"save_note\",\"description\":\"Save a reading note.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}}]",
+							"skills": "[]",
+							"subagents": "",
+							"metadata_json": "{\"team\":\"library\"}",
+							"created_at": 1797621947822,
+							"requires_action_timeout_seconds": 0
+						}
+					]
+				},
+				"agents_v2": {
+					"sql": "CREATE TABLE agents_v2 (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, status TEXT NOT NULL, version INTEGER NOT NULL, current_version_id TEXT NOT NULL, name TEXT NOT NULL, name_search TEXT NOT NULL, harness TEXT NOT NULL, replies_only INTEGER NOT NULL DEFAULT 0, model_id TEXT NOT NULL, provider_credential_id TEXT NOT NULL DEFAULT '', model_effort TEXT NOT NULL DEFAULT '', has_system INTEGER NOT NULL DEFAULT 0, system TEXT NOT NULL DEFAULT '', has_description INTEGER NOT NULL DEFAULT 0, description TEXT NOT NULL DEFAULT '', mcp_servers TEXT NOT NULL DEFAULT '', tools TEXT NOT NULL DEFAULT '', skills TEXT NOT NULL DEFAULT '', skill_history TEXT NOT NULL DEFAULT '', subagents TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER, requires_action_timeout_seconds INTEGER NOT NULL DEFAULT 0)",
+					"rows": [
+						{
+							"id": "agent_c6abf296174f207dde0daadc",
+							"workspace_id": "ws_default",
+							"status": "active",
+							"version": 1,
+							"current_version_id": "aver_6133bedba66f8c8219a2dc49",
+							"name": "Reading list",
+							"name_search": "reading list",
+							"harness": "pi",
+							"replies_only": 0,
+							"model_id": "gpt-4o-mini",
+							"provider_credential_id": "",
+							"model_effort": "",
+							"has_system": 0,
+							"system": "",
+							"has_description": 1,
+							"description": "Arrange the reading list.",
+							"mcp_servers": "[]",
+							"tools": "[{\"type\":\"custom\",\"name\":\"read_catalog\",\"description\":\"Find a title in the library catalog.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}}}},{\"type\":\"custom\",\"name\":\"save_note\",\"description\":\"Save a reading note.\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}}]",
+							"skills": "[]",
+							"skill_history": "[]",
+							"subagents": "",
+							"metadata_json": "{\"team\":\"library\"}",
+							"created_at": 1797621947822,
+							"updated_at": 1797621947822,
+							"archived_at": null,
+							"requires_action_timeout_seconds": 0
+						}
+					]
+				},
+				"alarm_jobs": {
+					"sql": "CREATE TABLE alarm_jobs (job_id TEXT PRIMARY KEY, kind TEXT NOT NULL, due_at INTEGER NOT NULL, payload_json TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 5, backoff_ms INTEGER NOT NULL DEFAULT 5000, last_error TEXT)",
+					"rows": [
+						{
+							"job_id": "tenant:retention-prune",
+							"kind": "tenant_retention_prune",
+							"due_at": 1797708347979,
+							"payload_json": "null",
+							"attempts": 0,
+							"max_attempts": 0,
+							"backoff_ms": 5000,
+							"last_error": null
+						}
+					]
+				},
+				"api_keys": {
+					"sql": "CREATE TABLE api_keys (id TEXT PRIMARY KEY, prefix TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, scopes_json TEXT NOT NULL, expires_at INTEGER, revoked_at INTEGER, last_used_at INTEGER, created_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"artifact_directory": {
+					"sql": "CREATE TABLE artifact_directory (artifact_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+					"rows": []
+				},
+				"artifact_versions_v2": {
+					"sql": "CREATE TABLE artifact_versions_v2 (artifact_id TEXT NOT NULL, version INTEGER NOT NULL, workspace_id TEXT NOT NULL, manifest TEXT NOT NULL, capabilities TEXT NOT NULL, made_from TEXT NOT NULL, file_count INTEGER NOT NULL DEFAULT 0, total_bytes INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, PRIMARY KEY (artifact_id, version))",
+					"rows": []
+				},
+				"artifacts_v2": {
+					"sql": "CREATE TABLE artifacts_v2 (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, status TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, name_search TEXT NOT NULL, manifest TEXT NOT NULL, capabilities TEXT NOT NULL, made_from TEXT NOT NULL, creation_request TEXT NOT NULL DEFAULT '', version_request TEXT NOT NULL DEFAULT '', file_count INTEGER NOT NULL DEFAULT 0, total_bytes INTEGER NOT NULL DEFAULT 0, reservations INTEGER NOT NULL DEFAULT 0, open_reservation INTEGER NOT NULL DEFAULT 0, publication_token TEXT NOT NULL DEFAULT '', pinned_version INTEGER NOT NULL DEFAULT 0, published_at INTEGER NOT NULL DEFAULT 0, public_access TEXT NOT NULL DEFAULT '', public_grant TEXT NOT NULL DEFAULT '', publication_visibility TEXT NOT NULL DEFAULT 'public', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"audit_chain_head": {
+					"sql": "CREATE TABLE audit_chain_head (workspace_id TEXT PRIMARY KEY, sequence INTEGER NOT NULL DEFAULT 0, head_hash TEXT NOT NULL DEFAULT '', last_record_id TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0, pruned_through_sequence INTEGER NOT NULL DEFAULT 0, pruned_head_hash TEXT NOT NULL DEFAULT '')",
+					"rows": [
+						{
+							"workspace_id": "ws_default",
+							"sequence": 2,
+							"head_hash": "80045dd2905d1d9c46a1e8d53ceabb5fd1f9dbf71083a071ce181481ad2c050f",
+							"last_record_id": "aud_8dfe73fa03a88d0b91ec8554",
+							"updated_at": 1797621947995,
+							"pruned_through_sequence": 0,
+							"pruned_head_hash": ""
+						}
+					]
+				},
+				"audit_records": {
+					"sql": "CREATE TABLE audit_records (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, sequence INTEGER NOT NULL, action TEXT NOT NULL, actor_id TEXT NOT NULL, resource_id TEXT NOT NULL, detail_json TEXT NOT NULL, previous_head_hash TEXT NOT NULL, content_hash TEXT NOT NULL, head_hash TEXT NOT NULL, redaction_target_record_id TEXT NOT NULL DEFAULT '', redaction_original_hash TEXT NOT NULL DEFAULT '', redaction_replacement_hash TEXT NOT NULL DEFAULT '', occurred_at_ms INTEGER NOT NULL, UNIQUE (workspace_id, sequence))",
+					"rows": [
+						{
+							"id": "aud_c905f37027178b9b3c6c768c",
+							"workspace_id": "ws_default",
+							"sequence": 1,
+							"action": "vault.created",
+							"actor_id": "root",
+							"resource_id": "vlt_ffd064cf3013dd516230372f",
+							"detail_json": "{}",
+							"previous_head_hash": "",
+							"content_hash": "1a10de40e3c548e019a03d87261b4aba863d9eba0033583b91d2fd8dafad8140",
+							"head_hash": "7627d5404c532b2298fe4810a8b28dd319fc7381073a509d8f274cd2c7386112",
+							"redaction_target_record_id": "",
+							"redaction_original_hash": "",
+							"redaction_replacement_hash": "",
+							"occurred_at_ms": 1797621947979
+						},
+						{
+							"id": "aud_8dfe73fa03a88d0b91ec8554",
+							"workspace_id": "ws_default",
+							"sequence": 2,
+							"action": "vault_credential.created",
+							"actor_id": "root",
+							"resource_id": "vcrd_c6b441c11d88a8ff27b8142e",
+							"detail_json": "{\"vault_id\":\"vlt_ffd064cf3013dd516230372f\"}",
+							"previous_head_hash": "7627d5404c532b2298fe4810a8b28dd319fc7381073a509d8f274cd2c7386112",
+							"content_hash": "a6342148fff6b257d723ced1192850094d8811ef4f3d2de926be1a0eeed49a76",
+							"head_hash": "80045dd2905d1d9c46a1e8d53ceabb5fd1f9dbf71083a071ce181481ad2c050f",
+							"redaction_target_record_id": "",
+							"redaction_original_hash": "",
+							"redaction_replacement_hash": "",
+							"occurred_at_ms": 1797621947995
+						}
+					]
+				},
+				"automation_directory": {
+					"sql": "CREATE TABLE automation_directory (automation_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+					"rows": [
+						{
+							"automation_id": "auto_249fc35366a94c68b2dc4244",
+							"workspace_id": "ws_default"
+						}
+					]
+				},
+				"automation_resource_refs": {
+					"sql": "CREATE TABLE automation_resource_refs (automation_id TEXT NOT NULL, resource_kind TEXT NOT NULL, resource_id TEXT NOT NULL, PRIMARY KEY (automation_id, resource_kind, resource_id))",
+					"rows": [
+						{
+							"automation_id": "auto_249fc35366a94c68b2dc4244",
+							"resource_kind": "agent",
+							"resource_id": "agent_c6abf296174f207dde0daadc"
+						},
+						{
+							"automation_id": "auto_249fc35366a94c68b2dc4244",
+							"resource_kind": "environment",
+							"resource_id": "env_883cab88396ad0987357d8bd"
+						}
+					]
+				},
+				"budget_alerts": {
+					"sql": "CREATE TABLE budget_alerts (budget_id TEXT NOT NULL, period_key TEXT NOT NULL, event_type TEXT NOT NULL, limit_units INTEGER NOT NULL, request_id TEXT NOT NULL, occurred_at INTEGER NOT NULL, PRIMARY KEY (budget_id, period_key, event_type, limit_units))",
+					"rows": []
+				},
+				"budget_spend_dedup": {
+					"sql": "CREATE TABLE budget_spend_dedup (budget_id TEXT NOT NULL, request_id TEXT NOT NULL, recorded_at INTEGER NOT NULL, PRIMARY KEY (budget_id, request_id))",
+					"rows": []
+				},
+				"environment_directory": {
+					"sql": "CREATE TABLE environment_directory (environment_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+					"rows": [
+						{
+							"environment_id": "env_883cab88396ad0987357d8bd",
+							"workspace_id": "ws_default"
+						}
+					]
+				},
+				"environments_v2": {
+					"sql": "CREATE TABLE environments_v2 (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, status TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, name_search TEXT NOT NULL, description TEXT, config_json TEXT NOT NULL, metadata_json TEXT NOT NULL, runner_key_digest TEXT NOT NULL DEFAULT '', runner_key_created_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER)",
+					"rows": [
+						{
+							"id": "env_883cab88396ad0987357d8bd",
+							"workspace_id": "ws_default",
+							"status": "active",
+							"version": 1,
+							"name": "Library",
+							"name_search": "library",
+							"description": null,
+							"config_json": "{\"type\":\"cloud\",\"networking\":{\"type\":\"unrestricted\"}}",
+							"metadata_json": "{\"team\":\"library\"}",
+							"runner_key_digest": "",
+							"runner_key_created_at": null,
+							"created_at": 1797621947915,
+							"updated_at": 1797621947915,
+							"archived_at": null
+						}
+					]
+				},
+				"file_directory": {
+					"sql": "CREATE TABLE file_directory (file_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+					"rows": [
+						{
+							"file_id": "file_ba8ca698fcfa9c7b16c05ddd",
+							"workspace_id": "ws_default"
+						}
+					]
+				},
+				"files_v2": {
+					"sql": "CREATE TABLE files_v2 (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, status TEXT NOT NULL, filename TEXT NOT NULL, filename_search TEXT NOT NULL, content_type TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, origin_session_id TEXT NOT NULL DEFAULT '', origin_turn INTEGER NOT NULL DEFAULT 0, origin_path TEXT NOT NULL DEFAULT '', reservations INTEGER NOT NULL DEFAULT 0, open_reservation INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, expires_in_seconds INTEGER NOT NULL DEFAULT 0, expires_at INTEGER, internal INTEGER NOT NULL DEFAULT 0)",
+					"rows": [
+						{
+							"id": "file_ba8ca698fcfa9c7b16c05ddd",
+							"workspace_id": "ws_default",
+							"status": "ready",
+							"filename": "reading-list.txt",
+							"filename_search": "reading-list.txt",
+							"content_type": "text/plain",
+							"size": 12,
+							"sha256": "867e22c964bcc7bcc4c455a0bb28b43c7bccb5e2ebaf8a94b04fb185fefb83e1",
+							"origin_session_id": "",
+							"origin_turn": 0,
+							"origin_path": "",
+							"reservations": 1,
+							"open_reservation": 0,
+							"created_at": 1797621947952,
+							"updated_at": 1797621947952,
+							"expires_in_seconds": 0,
+							"expires_at": null,
+							"internal": 0
+						}
+					]
+				},
+				"idempotency_keys": {
+					"sql": "CREATE TABLE idempotency_keys (scope TEXT NOT NULL, key_hash TEXT NOT NULL, fingerprint TEXT NOT NULL, resource_id TEXT NOT NULL, result_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL, PRIMARY KEY (scope, key_hash))",
+					"rows": []
+				},
+				"listing": {
+					"sql": "CREATE TABLE listing (kind TEXT NOT NULL, id TEXT NOT NULL, workspace_id TEXT NOT NULL DEFAULT 'ws_default', created_at INTEGER NOT NULL, agent_id TEXT, status INTEGER NOT NULL, resource_created_at INTEGER, resource_name_search TEXT, resource_name_version INTEGER, session_agent_version INTEGER, session_title_search TEXT, file_name_search TEXT, file_session_id TEXT, deployment_id TEXT, run_trigger TEXT, run_has_error INTEGER, run_status TEXT, session_status TEXT, session_status_seq INTEGER, session_requires_action INTEGER, updated_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (kind, id))",
+					"rows": [
+						{
+							"kind": "agent",
+							"id": "agent_c6abf296174f207dde0daadc",
+							"workspace_id": "ws_default",
+							"created_at": 1797621947822,
+							"agent_id": null,
+							"status": 0,
+							"resource_created_at": 1797621947822,
+							"resource_name_search": "READING LIST",
+							"resource_name_version": 1,
+							"session_agent_version": null,
+							"session_title_search": null,
+							"file_name_search": null,
+							"file_session_id": null,
+							"deployment_id": null,
+							"run_trigger": null,
+							"run_has_error": null,
+							"run_status": null,
+							"session_status": null,
+							"session_status_seq": null,
+							"session_requires_action": null,
+							"updated_at": 1797621947901
+						},
+						{
+							"kind": "environment",
+							"id": "env_883cab88396ad0987357d8bd",
+							"workspace_id": "ws_default",
+							"created_at": 1797621947915,
+							"agent_id": null,
+							"status": 0,
+							"resource_created_at": 1797621947915,
+							"resource_name_search": "LIBRARY",
+							"resource_name_version": 1,
+							"session_agent_version": null,
+							"session_title_search": null,
+							"file_name_search": null,
+							"file_session_id": null,
+							"deployment_id": null,
+							"run_trigger": null,
+							"run_has_error": null,
+							"run_status": null,
+							"session_status": null,
+							"session_status_seq": null,
+							"session_requires_action": null,
+							"updated_at": 1797621947918
+						},
+						{
+							"kind": "file",
+							"id": "file_ba8ca698fcfa9c7b16c05ddd",
+							"workspace_id": "ws_default",
+							"created_at": 1797621947952,
+							"agent_id": null,
+							"status": 0,
+							"resource_created_at": 1797621947952,
+							"resource_name_search": null,
+							"resource_name_version": null,
+							"session_agent_version": null,
+							"session_title_search": null,
+							"file_name_search": "READING-LIST.TXT",
+							"file_session_id": null,
+							"deployment_id": null,
+							"run_trigger": null,
+							"run_has_error": null,
+							"run_status": null,
+							"session_status": null,
+							"session_status_seq": null,
+							"session_requires_action": null,
+							"updated_at": 1797621947955
+						},
+						{
+							"kind": "automation",
+							"id": "auto_249fc35366a94c68b2dc4244",
+							"workspace_id": "ws_default",
+							"created_at": 1797621948057,
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"status": 0,
+							"resource_created_at": 1797621948057,
+							"resource_name_search": "MORNING READING LIST",
+							"resource_name_version": 1,
+							"session_agent_version": null,
+							"session_title_search": null,
+							"file_name_search": null,
+							"file_session_id": null,
+							"deployment_id": null,
+							"run_trigger": null,
+							"run_has_error": null,
+							"run_status": null,
+							"session_status": null,
+							"session_status_seq": null,
+							"session_requires_action": null,
+							"updated_at": 1797621948069
+						},
+						{
+							"kind": "session",
+							"id": "sess_65c1f74856e2560e47d75417",
+							"workspace_id": "ws_default",
+							"created_at": 1797621948115,
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"status": 0,
+							"resource_created_at": null,
+							"resource_name_search": null,
+							"resource_name_version": null,
+							"session_agent_version": 1,
+							"session_title_search": "READING LIST DRAFT",
+							"file_name_search": null,
+							"file_session_id": null,
+							"deployment_id": null,
+							"run_trigger": null,
+							"run_has_error": null,
+							"run_status": null,
+							"session_status": "idle",
+							"session_status_seq": 1797621948957,
+							"session_requires_action": 1,
+							"updated_at": 1797621951244
+						}
+					]
+				},
+				"mcp_event_authorizations": {
+					"sql": "CREATE TABLE mcp_event_authorizations (subscription_id TEXT NOT NULL, event_id TEXT NOT NULL, delivery_digest TEXT NOT NULL, workspace_id TEXT NOT NULL, automation_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (subscription_id, event_id))",
+					"rows": []
+				},
+				"mcp_event_subscription_directory": {
+					"sql": "CREATE TABLE mcp_event_subscription_directory (subscription_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+					"rows": []
+				},
+				"mcp_event_subscriptions": {
+					"sql": "CREATE TABLE mcp_event_subscriptions (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, automation_id TEXT NOT NULL, vault_id TEXT NOT NULL, credential_id TEXT NOT NULL, credential_revision TEXT NOT NULL, address TEXT NOT NULL, callback_url TEXT NOT NULL, event TEXT NOT NULL, arguments_json TEXT NOT NULL, reconcile_by_subscribe INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 0, settle_by INTEGER NOT NULL DEFAULT 0, reconciliations INTEGER NOT NULL DEFAULT 0, lease_remote_id TEXT, lease_refresh_before INTEGER, cleanup TEXT NOT NULL DEFAULT 'unclaimed', cleanup_settle_by INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": []
+				},
+				"memories_v2": {
+					"sql": "CREATE TABLE memories_v2 (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, memory_store_id TEXT NOT NULL, path TEXT NOT NULL, status TEXT NOT NULL, content TEXT NOT NULL, content_sha256 TEXT NOT NULL, content_size_bytes INTEGER NOT NULL, version INTEGER NOT NULL, commit_id TEXT, session_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE (memory_store_id, path))",
+					"rows": []
+				},
+				"memory_store_directory": {
+					"sql": "CREATE TABLE memory_store_directory (memory_store_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+					"rows": []
+				},
+				"memory_stores_v2": {
+					"sql": "CREATE TABLE memory_stores_v2 (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, status TEXT NOT NULL, name TEXT NOT NULL, name_search TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', metadata_json TEXT NOT NULL DEFAULT '{}', configuration_version INTEGER NOT NULL DEFAULT 0, memory_count INTEGER NOT NULL DEFAULT 0, layout_version INTEGER NOT NULL DEFAULT 0, lineage_id TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER)",
+					"rows": []
+				},
+				"named_api_keys": {
+					"sql": "CREATE TABLE named_api_keys (id TEXT PRIMARY KEY, status TEXT NOT NULL, name TEXT NOT NULL, hint TEXT NOT NULL, secret_hash TEXT NOT NULL UNIQUE, workspace_id TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, archived_at INTEGER NOT NULL DEFAULT 0)",
+					"rows": []
+				},
+				"schema_meta": {
+					"sql": "CREATE TABLE schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), schema_version INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"id": 1,
+							"schema_version": 24,
+							"updated_at": 1797621947823
+						}
+					]
+				},
+				"session_directory": {
+					"sql": "CREATE TABLE session_directory (session_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, agent_id TEXT NOT NULL DEFAULT '', environment_id TEXT NOT NULL DEFAULT '')",
+					"rows": [
+						{
+							"session_id": "sess_65c1f74856e2560e47d75417",
+							"workspace_id": "ws_default",
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"environment_id": "env_883cab88396ad0987357d8bd"
+						}
+					]
+				},
+				"session_listing_memory": {
+					"sql": "CREATE TABLE session_listing_memory (session_id TEXT NOT NULL, memory_store_id TEXT NOT NULL, PRIMARY KEY (memory_store_id, session_id))",
+					"rows": []
+				},
+				"session_listing_vaults": {
+					"sql": "CREATE TABLE session_listing_vaults (session_id TEXT NOT NULL, vault_id TEXT NOT NULL, PRIMARY KEY (vault_id, session_id))",
+					"rows": []
+				},
+				"usage_day_totals": {
+					"sql": "CREATE TABLE usage_day_totals (workspace_id TEXT NOT NULL, day_start_ms INTEGER NOT NULL, agent_id TEXT NOT NULL, session_id TEXT NOT NULL, automation_id TEXT NOT NULL, model TEXT NOT NULL, requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL, cost_micro_usd INTEGER NOT NULL, PRIMARY KEY (workspace_id, day_start_ms, agent_id, session_id, automation_id, model))",
+					"rows": [
+						{
+							"workspace_id": "ws_default",
+							"day_start_ms": 1797552000000,
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"session_id": "sess_65c1f74856e2560e47d75417",
+							"automation_id": "",
+							"model": "gpt-4o-mini",
+							"requests": 2,
+							"input_tokens": 24,
+							"output_tokens": 12,
+							"total_tokens": 36,
+							"cost_micro_usd": 12
+						}
+					]
+				},
+				"usage_ledger": {
+					"sql": "CREATE TABLE usage_ledger (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, session_id TEXT NOT NULL, agent_id TEXT NOT NULL, model TEXT NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL, cost_micro_usd INTEGER NOT NULL, occurred_at_ms INTEGER NOT NULL, automation_id TEXT NOT NULL DEFAULT '', automation_run_id TEXT NOT NULL DEFAULT '')",
+					"rows": [
+						{
+							"id": "81822e7d-33f6-452e-96a7-c2b6aba46f18",
+							"workspace_id": "ws_default",
+							"session_id": "sess_65c1f74856e2560e47d75417",
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"model": "gpt-4o-mini",
+							"input_tokens": 12,
+							"output_tokens": 6,
+							"total_tokens": 18,
+							"cost_micro_usd": 6,
+							"occurred_at_ms": 1797621948687,
+							"automation_id": "",
+							"automation_run_id": ""
+						},
+						{
+							"id": "7f4fc1d9-36a8-48e6-ac11-b4bf02961226",
+							"workspace_id": "ws_default",
+							"session_id": "sess_65c1f74856e2560e47d75417",
+							"agent_id": "agent_c6abf296174f207dde0daadc",
+							"model": "gpt-4o-mini",
+							"input_tokens": 12,
+							"output_tokens": 6,
+							"total_tokens": 18,
+							"cost_micro_usd": 6,
+							"occurred_at_ms": 1797621948923,
+							"automation_id": "",
+							"automation_run_id": ""
+						}
+					]
+				},
+				"vault_credentials": {
+					"sql": "CREATE TABLE vault_credentials (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, vault_id TEXT NOT NULL, status TEXT NOT NULL, custody TEXT NOT NULL, url_claim TEXT NOT NULL, auth_json TEXT NOT NULL, display_name TEXT, metadata_json TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER)",
+					"rows": [
+						{
+							"id": "vcrd_c6b441c11d88a8ff27b8142e",
+							"workspace_id": "ws_default",
+							"vault_id": "vlt_ffd064cf3013dd516230372f",
+							"status": "active",
+							"custody": "held",
+							"url_claim": "vlt_ffd064cf3013dd516230372f/c973e1f543d5dc3f4d378e6e6fbccfd1f3fffae6f723236396dec54a1902321f",
+							"auth_json": "{\"type\":\"static_secret\",\"scope\":{\"match\":\"exact\",\"targets\":[\"https://tools.example.test/mcp\"]},\"send\":{\"type\":\"header\",\"name\":\"Authorization\",\"value\":\"Bearer {token}\"}}",
+							"display_name": null,
+							"metadata_json": "{\"team\":\"library\"}",
+							"created_at": 1797621947993,
+							"updated_at": 1797621947993,
+							"archived_at": null
+						}
+					]
+				},
+				"vault_directory": {
+					"sql": "CREATE TABLE vault_directory (vault_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+					"rows": [
+						{
+							"vault_id": "vlt_ffd064cf3013dd516230372f",
+							"workspace_id": "ws_default"
+						}
+					]
+				},
+				"vaults": {
+					"sql": "CREATE TABLE vaults (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, status TEXT NOT NULL, display_name TEXT NOT NULL, metadata_json TEXT NOT NULL, configuration_version INTEGER NOT NULL DEFAULT 0, sealed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER)",
+					"rows": [
+						{
+							"id": "vlt_ffd064cf3013dd516230372f",
+							"workspace_id": "ws_default",
+							"status": "active",
+							"display_name": "Library vault",
+							"metadata_json": "{\"team\":\"library\"}",
+							"configuration_version": 0,
+							"sealed": 0,
+							"created_at": 1797621947974,
+							"updated_at": 1797621947974,
+							"archived_at": null
+						}
+					]
+				},
+				"webhook_directory": {
+					"sql": "CREATE TABLE webhook_directory (webhook_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL)",
+					"rows": [
+						{
+							"webhook_id": "whe_7ee2d6b280b5eb173fe9af22",
+							"workspace_id": "ws_default"
+						}
+					]
+				},
+				"webhook_endpoints": {
+					"sql": "CREATE TABLE webhook_endpoints (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, status TEXT NOT NULL, url TEXT NOT NULL, description TEXT NOT NULL, event_types TEXT NOT NULL, definition_revision INTEGER NOT NULL, secret_revision INTEGER NOT NULL, secret_salt TEXT NOT NULL, previous_secret_revision INTEGER NOT NULL DEFAULT 0, previous_secret_salt TEXT NOT NULL DEFAULT '', previous_secret_expires_at INTEGER NOT NULL DEFAULT 0, failure_window_started_at INTEGER NOT NULL DEFAULT 0, last_failure_at INTEGER NOT NULL DEFAULT 0, consecutive_failures INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+					"rows": [
+						{
+							"id": "whe_7ee2d6b280b5eb173fe9af22",
+							"workspace_id": "ws_default",
+							"status": "active",
+							"url": "https://hooks.example.test/reading-list",
+							"description": "Reading list updates",
+							"event_types": "session.status_idled",
+							"definition_revision": 1,
+							"secret_revision": 1,
+							"secret_salt": "5075d7e99db20844305ee63d6f672c3e",
+							"previous_secret_revision": 0,
+							"previous_secret_salt": "",
+							"previous_secret_expires_at": 0,
+							"failure_window_started_at": 0,
+							"last_failure_at": 0,
+							"consecutive_failures": 0,
+							"created_at": 1797621948022,
+							"updated_at": 1797621948022
+						}
+					]
+				},
+				"webhook_outcome_dedup": {
+					"sql": "CREATE TABLE webhook_outcome_dedup (webhook_id TEXT NOT NULL, outcome_id TEXT NOT NULL, recorded_at INTEGER NOT NULL, PRIMARY KEY (webhook_id, outcome_id))",
+					"rows": []
+				},
+				"webhook_subscription_history": {
+					"sql": "CREATE TABLE webhook_subscription_history (seq INTEGER PRIMARY KEY AUTOINCREMENT, webhook_id TEXT NOT NULL, definition_revision INTEGER NOT NULL, occurred_at INTEGER NOT NULL, active INTEGER NOT NULL, event_types TEXT NOT NULL)",
+					"rows": [
+						{
+							"seq": 1,
+							"webhook_id": "whe_7ee2d6b280b5eb173fe9af22",
+							"definition_revision": 1,
+							"occurred_at": 1797621948022,
+							"active": 1,
+							"event_types": "session.status_idled"
+						}
+					]
+				},
+				"workspace_budgets": {
+					"sql": "CREATE TABLE workspace_budgets (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, status TEXT NOT NULL, name TEXT NOT NULL, scope_kind TEXT NOT NULL, scope_resource_id TEXT NOT NULL, metric TEXT NOT NULL, window_kind TEXT NOT NULL, soft_limit INTEGER NOT NULL, hard_limit INTEGER NOT NULL, action TEXT NOT NULL, period_key TEXT NOT NULL, period_order INTEGER NOT NULL DEFAULT 0, spent_units INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER NOT NULL DEFAULT 0, active_since INTEGER NOT NULL DEFAULT 0)",
+					"rows": []
+				},
+				"workspaces": {
+					"sql": "CREATE TABLE workspaces (id TEXT PRIMARY KEY, status TEXT NOT NULL, name TEXT NOT NULL, name_search TEXT NOT NULL, description TEXT NOT NULL, metadata_json TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, revision INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, archived_at INTEGER NOT NULL DEFAULT 0, admission TEXT NOT NULL DEFAULT '', admission_reason TEXT NOT NULL DEFAULT '', admission_changed_at INTEGER NOT NULL DEFAULT 0, requests_per_minute INTEGER NOT NULL DEFAULT 3000, max_running_sessions INTEGER NOT NULL DEFAULT 100, stop_requested_at INTEGER NOT NULL DEFAULT 0, stop_completed_at INTEGER NOT NULL DEFAULT 0)",
+					"rows": []
+				}
+			}
+		}
+	]
+}
