@@ -136,6 +136,8 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				submitUserInput: w1("submitUserInput", c.submitUserInput),
 				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),
 				cancelPendingInput: w1("cancelPendingInput", c.cancelPendingInput),
+				listScheduledInputs: w0("listScheduledInputs", c.listScheduledInputs),
+				scheduleUserMessage: w1("scheduleUserMessage", c.scheduleUserMessage),
 				countPendingInputs: w0("countPendingInputs", c.countPendingInputs),
 				recordSubagentSession: w2("recordSubagentSession", c.recordSubagentSession),
 				listSubagentSessions: w0("listSubagentSessions", c.listSubagentSessions),
@@ -423,6 +425,8 @@ describe("In-DO SessionRunner and cross-isolate SSE event fan-out", () => {
 							"submitUserInput",
 							"listPendingInputs",
 							"cancelPendingInput",
+							"listScheduledInputs",
+							"scheduleUserMessage",
 							"countPendingInputs",
 							"recordSubagentSession",
 							"listSubagentSessions",
@@ -1347,6 +1351,90 @@ describe("Model usage a harness reports to the session's own object", () => {
 			})
 		} finally {
 			db.close()
+		}
+	})
+})
+
+describe("Messages scheduled for later", () => {
+	it("holds a message until its time, then starts a turn with it from the object's alarm, and never sends a cancelled one", async () => {
+		const db = new DatabaseSync(":memory:")
+		let clockMs = 1_700_900_000_000
+		const tenantMem = makeTenantClientMemory(() => clockMs)
+		const repoMem = makeRepoClientMemory(() => clockMs)
+		const sessionId = SessionId.make("sesn_in_do_scheduled_01")
+		const asked: Array<string> = []
+		const controller: ReturnType<typeof makeSessionObjectController> = makeSessionObjectController({
+			sql: wrapNodeSqlite(db),
+			alarmPlatform: NOOP_ALARM,
+			now: () => clockMs,
+			tenants: tenantMem.service,
+			repos: repoMem.service,
+			harness: {
+				...makeStubHarness(() => Effect.succeed(makeReply("unused"))),
+				runTurn: (args) =>
+					Effect.sync(() => {
+						asked.push(args.input.join(" | "))
+						return makeReply("on it")
+					}),
+			},
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const scope = yield* Scope.make()
+					const rpc = makeSimulatedDoRpcClient(() => controller)
+					const runner = yield* buildRemoteRunner(rpc.layer, repoMem.layer, scope)
+					try {
+						yield* runner.openSession(makeOpenSessionInput(sessionId))
+						const twoMinutes = clockMs + 120_000
+						const scheduled = yield* controller.scheduleUserMessage({
+							input_id: "evt_later",
+							text: "Remind me to stretch.",
+							blocks: [{ type: "text", text: "Remind me to stretch." }],
+							images: [],
+							scheduled_for_ms: twoMinutes,
+						})
+						expect(scheduled).toEqual({ status: "scheduled", turn: 1 })
+						yield* controller.scheduleUserMessage({
+							input_id: "evt_cancelled",
+							text: "Never mind.",
+							blocks: [{ type: "text", text: "Never mind." }],
+							images: [],
+							scheduled_for_ms: twoMinutes,
+						})
+						expect(yield* controller.cancelPendingInput("evt_cancelled")).toEqual({
+							type: "unscheduled",
+						})
+						expect((yield* controller.listScheduledInputs()).map(({ inputId }) => inputId)).toEqual(
+							["evt_later"],
+						)
+
+						clockMs += 60_000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						expect(asked).toEqual([])
+						expect((yield* controller.getState()).turn).toBe(0)
+
+						clockMs = twoMinutes
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						expect(yield* controller.listScheduledInputs()).toEqual([])
+						clockMs += 5000
+						yield* Effect.promise(() => controller.fireAlarm(clockMs))
+						const settled = yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
+						expect(settled.snapshot?.status).toBe("idle")
+						expect(asked).toEqual(["Remind me to stretch."])
+						const events = yield* controller.listEvents({ afterSeq: 0, limit: 50 })
+						expect(
+							events.data.filter((e) => e.type === "user.message").map((e) => e.eventId),
+						).toEqual(["evt_later"])
+					} finally {
+						yield* Scope.close(scope, Exit.void)
+					}
+				}),
+			)
+		} finally {
+			db.close()
+			tenantMem.close()
+			repoMem.close()
 		}
 	})
 })

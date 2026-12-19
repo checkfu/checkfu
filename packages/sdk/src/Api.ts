@@ -50,6 +50,7 @@ import {
 	MAX_FILE_NAME_LENGTH,
 	MAX_SESSION_BODY_BYTES,
 	MAX_PENDING_USER_MESSAGES,
+	MAX_SCHEDULED_USER_MESSAGES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	MAX_QUERY_INTEGER,
@@ -2320,6 +2321,16 @@ export const SendSessionEventsBody = Schema.Struct({
 				content: MessageInput,
 				while_running: Schema.optionalKey(WhileRunning),
 				admission: Schema.optionalKey(Admission),
+				scheduled_for: Schema.optionalKey(
+					Schema.String.check(
+						Schema.isPattern(
+							/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/u,
+							{ expected: "an RFC 3339 time such as 2026-12-20T09:00:00Z" },
+						),
+					).annotate({
+						description: `When the message is sent: a time up to 30 days ahead. Until then it waits in the session's inputs, where it can be cancelled, and starts no turn. At most ${MAX_SCHEDULED_USER_MESSAGES} wait.`,
+					}),
+				),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -3574,6 +3585,9 @@ export const UserMessageEventReceipt = Schema.Struct({
 	turn: PositiveInt,
 	queued: Schema.Boolean,
 	content: SessionEventFields["user.message"].content,
+	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({ description: "When a scheduled message is sent; null for one sent now." })
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 /** Decoded receipt type for an accepted `user.message` session event. */
 export type UserMessageEventReceipt = typeof UserMessageEventReceipt.Type
@@ -3585,6 +3599,12 @@ export const SessionQueuedInput = Schema.Struct({
 	turn: PositiveInt.annotate({ description: "The turn the message joins when it starts." }),
 	queued_at: Schema.DateTimeUtc,
 	content: SessionEventFields["user.message"].content,
+	scheduled_for: Schema.NullOr(Schema.DateTimeUtc)
+		.annotate({
+			description:
+				"When a scheduled message is sent; null for one waiting behind the running turn.",
+		})
+		.pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 /** Decoded type for a message waiting behind a session's running turn. */
 export type SessionQueuedInput = typeof SessionQueuedInput.Type
@@ -7302,7 +7322,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "List queued messages")
 			.annotate(
 				OpenApi.Description,
-				`List the messages waiting behind the session's running turn, oldest first, with the turn each joins. At most ${MAX_PENDING_USER_MESSAGES} wait; one more is refused with 429 session_queue_full.`,
+				`List the messages waiting behind the session's running turn, oldest first, with the turn each joins, then the messages scheduled for later, soonest first, with their scheduled_for. At most ${MAX_PENDING_USER_MESSAGES} wait behind a turn; one more is refused with 429 session_queue_full. At most ${MAX_SCHEDULED_USER_MESSAGES} are scheduled.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.inputs",
@@ -7327,7 +7347,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Cancel a queued message")
 			.annotate(
 				OpenApi.Description,
-				"Take back a message waiting behind the session's running turn: it never joins a turn and its user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
+				"Take back a message waiting behind the session's running turn, or one scheduled for later: it never joins a turn, and a waiting message's user.message event is removed from the session's events. Answers 404 once the message joined a turn.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.inputs",

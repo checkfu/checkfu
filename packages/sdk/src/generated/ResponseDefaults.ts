@@ -151,7 +151,22 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 			},
 		},
 	},
+	"sessions.events.send": {
+		object: {
+			data: {
+				plan: {
+					array: {
+						union: "type",
+						members: { "user.message": { object: { scheduled_for: { default: null } } } },
+					},
+				},
+			},
+		},
+	},
 	"sessions.fork": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
+	"sessions.inputs.list": {
+		object: { data: { plan: { array: { object: { scheduled_for: { default: null } } } } } },
+	},
 	"sessions.list": {
 		object: {
 			data: {

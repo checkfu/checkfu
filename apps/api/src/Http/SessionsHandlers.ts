@@ -89,6 +89,8 @@ import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	DEFAULT_MODEL_USAGE_PAGE_SIZE,
+	MAX_MESSAGE_SCHEDULE_AHEAD_MS,
+	MAX_SCHEDULED_USER_MESSAGES,
 } from "@checkfu/sdk/Limits"
 import { makeStoreFile } from "../Files/StoreFile.ts"
 import {
@@ -286,6 +288,8 @@ type PreparedEvent =
 			readonly images?: MessageImages
 			readonly while_running?: WhileRunning
 			readonly admission?: Admission
+			/** Epoch milliseconds the message is held until. */
+			readonly scheduled_for?: number
 	  }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
@@ -328,6 +332,7 @@ const eventFields = (item: PreparedEvent) => {
 				content: item.content,
 				...(item.images === undefined ? {} : { images: item.images }),
 				...(item.while_running === undefined ? {} : { while_running: item.while_running }),
+				...(item.scheduled_for === undefined ? {} : { scheduled_for: item.scheduled_for }),
 			}
 		case "system.message":
 			return { content: item.content }
@@ -341,6 +346,19 @@ const eventFields = (item: PreparedEvent) => {
 			}
 	}
 }
+
+const scheduledTime = Effect.fnUntraced(function* (at: string, index: number) {
+	const now = yield* Clock.currentTimeMillis
+	const parsed = DateTime.make(at)
+	const ms = Option.isSome(parsed) ? DateTime.toEpochMillis(parsed.value) : null
+	if (ms === null || ms <= now || ms > now + MAX_MESSAGE_SCHEDULE_AHEAD_MS) {
+		return yield* reject(
+			400,
+			`events[${index}].scheduled_for must be a time in the future, at most 30 days ahead.`,
+		)
+	}
+	return ms
+})
 
 const eventBatchFingerprint = (
 	digest: Digest.Digest["Service"],
@@ -3043,6 +3061,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							...(images.length === 0 ? {} : { images }),
 							...(event.while_running === undefined ? {} : { while_running: event.while_running }),
 							...(event.admission === undefined ? {} : { admission: event.admission }),
+							...(event.scheduled_for === undefined
+								? {}
+								: { scheduled_for: yield* scheduledTime(event.scheduled_for, index) }),
 						})
 					}
 
@@ -3235,6 +3256,36 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								})
 							}
 
+							if (item.scheduled_for !== undefined) {
+								const held = yield* stub.scheduleUserMessage({
+									input_id: eventId,
+									text: item.content.map((b) => b.text).join("\n"),
+									blocks: item.content,
+									images: item.images ?? [],
+									scheduled_for_ms: item.scheduled_for,
+								})
+								if (held.status === "not_found") {
+									return yield* reject(404, `Session ${id} not found.`)
+								}
+								if (held.status === "archived") {
+									return yield* reject(409, `Session ${id} is terminated.`)
+								}
+								if (held.status === "full") {
+									return yield* reject(
+										429,
+										`Session ${id} has ${held.count} messages scheduled, the most it may hold (${MAX_SCHEDULED_USER_MESSAGES}). Cancel one or wait for one to be sent.`,
+									)
+								}
+								return yield* persistReceipt({
+									type: "user.message" as const,
+									id: eventId,
+									processed_at: null,
+									turn: held.turn,
+									queued: true,
+									content: messageBlocks(item.content, item.images),
+									scheduled_for: DateTime.makeUnsafe(item.scheduled_for),
+								})
+							}
 							const res = yield* runner.sendUserMessage({
 								session_id: id,
 								workspace_id: workspaceId,
@@ -3272,6 +3323,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								turn: res.turn,
 								queued: !res.started,
 								content: messageBlocks(item.content, item.images),
+								scheduled_for: null,
 							})
 						})
 
@@ -3583,18 +3635,29 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("listInputs", ({ params }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
-					const waiting = yield* sessions.forSession(params.session_id).listPendingInputs()
+					const stub = sessions.forSession(params.session_id)
+					const waiting = yield* stub.listPendingInputs()
+					const scheduled = yield* stub.listScheduledInputs()
+					const item = (
+						payload: (typeof waiting)[number]["payload"],
+						createdAt: number,
+						scheduledFor: number | null,
+					) => ({
+						type: "session_input" as const,
+						id: payload.event_id,
+						turn: payload.turn,
+						queued_at: DateTime.makeUnsafe(createdAt),
+						content: messageBlocks(
+							[{ type: "text" as const, text: payload.text }],
+							payload.images.length === 0 ? undefined : payload.images,
+						),
+						scheduled_for: scheduledFor === null ? null : DateTime.makeUnsafe(scheduledFor),
+					})
 					return listPage(
-						waiting.map((input) => ({
-							type: "session_input" as const,
-							id: input.payload.event_id,
-							turn: input.payload.turn,
-							queued_at: DateTime.makeUnsafe(input.createdAt),
-							content: messageBlocks(
-								[{ type: "text" as const, text: input.payload.text }],
-								input.payload.images.length === 0 ? undefined : input.payload.images,
-							),
-						})),
+						[
+							...waiting.map((input) => item(input.payload, input.createdAt, null)),
+							...scheduled.map((input) => item(input.payload, input.createdAt, input.scheduledFor)),
+						],
 						null,
 					)
 				}).pipe(handled),
@@ -3605,13 +3668,15 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const cancelled = yield* sessions
 						.forSession(params.session_id)
 						.cancelPendingInput(params.input_id)
-					if (cancelled === null) {
+					if (cancelled.type === "gone") {
 						return yield* reject(
 							404,
 							`No message ${params.input_id} waits in session ${params.session_id}; it may have joined a turn.`,
 						)
 					}
-					yield* eventBus.publish(params.session_id, cancelled)
+					if (cancelled.type === "taken_back") {
+						yield* eventBus.publish(params.session_id, cancelled.mark)
+					}
 					return { type: "session_input_cancelled" as const, id: params.input_id }
 				}).pipe(handled),
 			)

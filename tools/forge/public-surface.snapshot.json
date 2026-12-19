@@ -6194,7 +6194,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "01bd30dab8593df80b8883405da2782795a28e4f2458f85027923f6d3741f702"
+						"schemaHash": "475291b88a3af6d1b7cc2c25198a8422937a221fc52cda6a9618a8f6c78a2981"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13973,7 +13973,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["events"],
 					"requiredFields": ["events"],
-					"schemaHash": "6589f36e3b965a3f686bede80f22e0324ec3593d152160283b5c230bd47815d8"
+					"schemaHash": "4845384c5439b0e406a3fc1b9e5b21d08346c0c00ea69e8f48987ed361600336"
 				},
 				"responses": {
 					"200": {
@@ -17489,6 +17489,7 @@
 					"processed_at",
 					"queued",
 					"result",
+					"scheduled_for",
 					"tool_use_id",
 					"turn",
 					"type"
@@ -17504,7 +17505,7 @@
 					"turn",
 					"type"
 				],
-				"schemaHash": "b823963a5b7044f1d7eebfc7e814f63bdaf04bef6c1e97f290aff739f80dcd4a"
+				"schemaHash": "2e7cf730a2bada0d220e6a6808f28eb0f3b54e6a90b347c0794661090884ff8c"
 			},
 			"SessionEvent": {
 				"fields": [
@@ -18029,9 +18030,9 @@
 				"schemaHash": "ca835664f7ffa6928370880de9795d1ef04430979ae623a7d0d56ddee7100a5f"
 			},
 			"user.message": {
-				"fields": ["admission", "content", "id", "type", "while_running"],
+				"fields": ["admission", "content", "id", "scheduled_for", "type", "while_running"],
 				"required": ["content", "type"],
-				"schemaHash": "4e9f76df85297aa800645d9648405141e79d09794049390ae65de6c3be0808ce"
+				"schemaHash": "255070f01f242f3be4359651c2451f478c98689fe4b8332710e482ed89bfc0ea"
 			},
 			"user.tool_confirmation": {
 				"fields": ["deny_message", "id", "result", "tool_use_id", "type"],
@@ -20701,6 +20702,7 @@
 					"MAX_INLINE_TOTAL_BYTES",
 					"MAX_MACHINE_CREDENTIALS",
 					"MAX_MESSAGE_IMAGES",
+					"MAX_MESSAGE_SCHEDULE_AHEAD_MS",
 					"MAX_MESSAGE_TEXT_LENGTH",
 					"MAX_MODEL_USAGE_PAGE_SIZE",
 					"MAX_MULTIPART_FILE_BYTES",
@@ -20710,6 +20712,7 @@
 					"MAX_PART_UPLOAD_FILE_BYTES",
 					"MAX_PENDING_USER_MESSAGES",
 					"MAX_QUERY_INTEGER",
+					"MAX_SCHEDULED_USER_MESSAGES",
 					"MAX_SESSION_BODY_BYTES",
 					"MAX_SESSION_EVENTS_PER_BATCH",
 					"MAX_SESSION_INITIAL_MESSAGES_BYTES",
