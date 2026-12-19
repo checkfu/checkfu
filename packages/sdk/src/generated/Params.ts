@@ -199,13 +199,10 @@ export type ProviderCredentialListParams =
 /** Parameters for `providerCredentials.update`. */
 export type ProviderCredentialUpdateParams =
 	PromiseOperationTypes["providerCredentials.update"]["body"]
-<<<<<<< HEAD
 /** Parameters for `runs.create`. */
 export type RunCreateParams = PromiseOperationTypes["runs.create"]["body"]
-=======
 /** Parameters for `sessions.compact`. */
 export type SessionCompactParams = PromiseOperationTypes["sessions.compact"]["body"]
->>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 /** Parameters for `sessions.create`. */
 export type SessionCreateParams = PromiseOperationTypes["sessions.create"]["body"]
 /** Parameters for `sessions.createToken`. */
@@ -406,11 +403,8 @@ export interface ParamsByOperation {
 	readonly "providerCredentials.create": ProviderCredentialCreateParams
 	readonly "providerCredentials.list": ProviderCredentialListParams
 	readonly "providerCredentials.update": ProviderCredentialUpdateParams
-<<<<<<< HEAD
 	readonly "runs.create": RunCreateParams
-=======
 	readonly "sessions.compact": SessionCompactParams
->>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 	readonly "sessions.create": SessionCreateParams
 	readonly "sessions.createToken": SessionCreateTokenParams
 	readonly "sessions.fork": SessionForkParams

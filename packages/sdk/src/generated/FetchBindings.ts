@@ -7083,8 +7083,6 @@ export type JsonMachineCredential = {
 }
 export type JsonRepositoryAccess = "read_write" | "read_only"
 export type JsonMemoryAccess = "read_write" | "read_only"
-<<<<<<< HEAD
-=======
 export type JsonCompactSessionBodyInput = { readonly instructions?: string | undefined }
 export type JsonSessionContextChanged = {
 	readonly type: "session_context_changed"
@@ -7092,8 +7090,6 @@ export type JsonSessionContextChanged = {
 	readonly change: "compact" | "reset"
 	readonly changed: boolean
 }
-export type JsonAgentModelInput = { readonly id: string }
->>>>>>> 3da081c0d (Sessions: compact the context now, or start it over from a summary, between turns (KIR-898))
 export type JsonTextBlockInput = { readonly type: "text"; readonly text: string }
 export type JsonImageMediaTypeInput = "image/png" | "image/jpeg" | "image/gif" | "image/webp"
 export type JsonImageInputBlockInput = {
