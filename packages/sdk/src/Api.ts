@@ -9028,7 +9028,7 @@ const Webhooks = HttpApiGroup.make("webhooks")
 				"x-forge-group-name": "webhooks",
 				"x-forge-method-name": "rotateSecret",
 				"x-checkfu-endpoint": { group: "webhooks", endpoint: "rotateSecret" },
-				"x-checkfu-mcp": { name: "webhooks_rotateWebhookSecret" },
+				"x-checkfu-mcp": false,
 			}),
 	)
 	.add(

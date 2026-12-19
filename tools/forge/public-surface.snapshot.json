@@ -28231,13 +28231,6 @@
 				"idempotent": true,
 				"destructive": true
 			},
-			"webhooks_rotateWebhookSecret": {
-				"method": "POST",
-				"path": "/v1/webhooks/{webhook_id}/rotate_secret",
-				"readOnly": false,
-				"idempotent": false,
-				"destructive": true
-			},
 			"webhooks_testWebhook": {
 				"method": "POST",
 				"path": "/v1/webhooks/{webhook_id}/test",

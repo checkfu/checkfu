@@ -1493,17 +1493,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
-		name: "webhooks_rotateWebhookSecret",
-		title: "Rotate a webhook signing secret",
-		description:
-			"Generate a new signing secret for a webhook endpoint and return it once. The previous signing secret continues to be included in webhook-signature for 24 hours; overlapping rotations during an active grace period return 409 Conflict.",
-		method: "POST",
-		path: "/v1/webhooks/{webhook_id}/rotate_secret",
-		readOnly: false,
-		idempotent: false,
-		destructive: true,
-	},
-	{
 		name: "webhooks_testWebhook",
 		title: "Send a test webhook event",
 		description: "Queue a signed webhook.test delivery for an active webhook endpoint.",

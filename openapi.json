@@ -145997,9 +145997,7 @@
 					"group": "webhooks",
 					"endpoint": "rotateSecret"
 				},
-				"x-checkfu-mcp": {
-					"name": "webhooks_rotateWebhookSecret"
-				}
+				"x-checkfu-mcp": false
 			}
 		},
 		"/v1/webhooks/{webhook_id}/test": {

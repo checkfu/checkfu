@@ -231,15 +231,15 @@ const makeCodeModeLayer = (
 	const searchableCatalog =
 		includesOperation === undefined ? catalog : catalog.filter(includesOperation)
 
-	const isOperationAllowed = (method: HttpMethod.HttpMethod, path: string): boolean => {
-		if (includesOperation === undefined) {
-			return true
-		}
+	/** Why a call is refused, or undefined when this endpoint forwards it. The catalog is the whole of what MCP may call: an operation left out of it is excluded from MCP. */
+	const refusal = (method: HttpMethod.HttpMethod, path: string): string | undefined => {
 		const matched = findMatchingOperation(catalog, method, path)
-		if (matched !== undefined) {
-			return includesOperation(matched)
+		if (matched === undefined) {
+			return `${method} ${path} is not available over MCP; use the dashboard, CLI or HTTP API.${path.endsWith("/events/stream") ? " Page GET /v1/sessions/{session_id}/events instead." : ""}`
 		}
-		return includesOperation({ method, path })
+		return includesOperation === undefined || includesOperation(matched)
+			? undefined
+			: `Operation ${method} ${path} is not enabled on this MCP endpoint.`
 	}
 
 	const handlers = toolkit.toLayer(
@@ -307,13 +307,9 @@ const makeCodeModeLayer = (
 							)
 						}
 						const normalizedPath = yield* parseCanonicalApiPath(call.path)
-						if (!isOperationAllowed(method, normalizedPath)) {
-							return yield* Effect.fail(
-								toolError(
-									"permission_error",
-									`Operation ${method} ${normalizedPath} is not enabled on this MCP endpoint.`,
-								),
-							)
+						const refused = refusal(method, normalizedPath)
+						if (refused !== undefined) {
+							return yield* Effect.fail(toolError("permission_error", refused))
 						}
 						validated.push({
 							method,
@@ -384,13 +380,9 @@ const makeCodeModeLayer = (
 								),
 							)
 						}
-						if (!isOperationAllowed(method, normalizedPath)) {
-							return yield* Effect.fail(
-								toolError(
-									"permission_error",
-									`Operation ${manifestKey} is not enabled on this MCP endpoint.`,
-								),
-							)
+						const refused = refusal(method, normalizedPath)
+						if (refused !== undefined) {
+							return yield* Effect.fail(toolError("permission_error", refused))
 						}
 						validated.push({
 							method,
