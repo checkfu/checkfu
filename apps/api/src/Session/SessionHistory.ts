@@ -62,8 +62,13 @@ const indexedSeq = (sql: DoSql): number => {
 	return row === undefined ? 0 : rowNumber(row, "indexed_seq")
 }
 
+// The index is a cache of the event log: made on the first search, dropped with the events.
+const CREATE_INDEX_SQL =
+	"CREATE VIRTUAL TABLE IF NOT EXISTS history_index USING fts5(body, content='', tokenize='porter unicode61')"
+
 /** Adds every event after the last indexed one to the full-text index, in pages. */
 const indexHistory = (sql: DoSql): void => {
+	sql.exec(CREATE_INDEX_SQL)
 	let from = indexedSeq(sql)
 	for (;;) {
 		const rows = sqlAll(sql, INDEX_SQL, from, INDEX_PAGE)
@@ -94,9 +99,9 @@ const indexHistory = (sql: DoSql): void => {
 	}
 }
 
-/** Empties the full-text index, with the events it was built from. */
+/** Drops the full-text index, with the events it was built from; the next search makes it again. */
 export const clearHistoryIndex = (sql: DoSql): void => {
-	sql.exec("INSERT INTO history_index (history_index) VALUES ('delete-all')")
+	sql.exec("DROP TABLE IF EXISTS history_index")
 	sql.exec("DELETE FROM history_index_state")
 }
 
