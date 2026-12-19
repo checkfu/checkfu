@@ -62,6 +62,9 @@ const makeSessionClientLayer = <E, R>(
 					cancelPendingInput: (inputId) =>
 						call("cancelPendingInput", (s) => s.cancelPendingInput(inputId)),
 					countPendingInputs: () => call("countPendingInputs", (s) => s.countPendingInputs()),
+					recordSubagentSession: (sessionId, turn) =>
+						call("recordSubagentSession", (s) => s.recordSubagentSession(sessionId, turn)),
+					listSubagentSessions: () => call("listSubagentSessions", (s) => s.listSubagentSessions()),
 					drainPendingInputs: (input) =>
 						call("drainPendingInputs", (s) => s.drainPendingInputs(input)),
 					heartbeatRun: (runId) => call("heartbeatRun", (s) => s.heartbeatRun(runId)),
@@ -190,6 +193,9 @@ export const makeSessionClientFromStores = (
 			listPendingInputs: () => Effect.sync(() => s().listPendingInputs()),
 			cancelPendingInput: (inputId) => Effect.promise(() => s().cancelPendingInput(inputId)),
 			countPendingInputs: () => Effect.sync(() => s().countPendingInputs()),
+			recordSubagentSession: (sessionId, turn) =>
+				Effect.sync(() => s().recordSubagentSession(sessionId, turn)),
+			listSubagentSessions: () => Effect.sync(() => s().listSubagentSessions()),
 			drainPendingInputs: (input) => Effect.sync(() => s().drainPendingInputs(input)),
 			heartbeatRun: (runId) => Effect.sync(() => s().heartbeatRun(runId)),
 			appendEvent: (input) => Effect.promise(() => s().appendEvent(input)),

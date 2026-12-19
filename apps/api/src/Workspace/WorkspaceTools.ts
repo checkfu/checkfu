@@ -221,6 +221,7 @@ export const workspaceToolDeclarations = async (): Promise<ReadonlyArray<Workspa
 		RESTORE_TOOL,
 		CHANNEL_MESSAGE_TOOL,
 		CONNECTION_REQUEST_TOOL,
+		...(await import("./SubagentTools.ts")).SUBAGENT_SESSION_TOOL_DECLARATIONS,
 	]
 }
 

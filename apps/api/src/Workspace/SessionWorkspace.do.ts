@@ -1319,6 +1319,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							),
 						)
 					}
+					if (call.name.startsWith("subagent_")) {
+						const { runSubagentTool } = await import("./SubagentTools.ts")
+						return runSubagentTool(call.name, call.arguments, (body) =>
+							askApi(api.sessionSubagent(sessionId, turn, taskId, body), { signal }),
+						).catch((error: unknown) => failed(messageOf(error)))
+					}
 					if (call.name === CONNECTION_REQUEST_TOOL.name) {
 						const { requestConnection } = await import("./ConnectionRequestTool.ts")
 						return requestConnection(call.arguments, (service) =>

@@ -47,6 +47,9 @@ import {
 	startPiSessionStack,
 } from "./PiSessionStack.ts"
 
+const startedSubagent = (output: string | undefined) =>
+	/Started subagent ([A-Za-z0-9_]+)/u.exec(output ?? "")?.[1] ?? ""
+
 const repliesOnlyOutputPath = (turn: string) => `/mnt/session/outputs/${turn}.txt`
 
 describe("PiSession real Durable Object under workerd", () => {
@@ -1889,6 +1892,75 @@ describe("PiSession real Durable Object under workerd", () => {
 			{ status: "stopped", stop_reason: { type: "end_turn" } },
 		])
 	}, 120_000)
+	it("starts two subagent sessions, reads one, messages the other, and waits for both", async () => {
+		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Subagent sessions agent",
+			harness: "pi",
+			model: "gpt-4o-mini",
+			system: "You follow scripted test instructions concisely.",
+			subagents: { max_concurrent: 2 },
+		})
+		fakeOpenAI.setHandler((req) => {
+			if (req.lastUserText === "child-alpha") {
+				return { kind: "reply", text: "alpha done" }
+			}
+			if (req.lastUserText === "child-beta") {
+				return { kind: "reply", text: "beta waiting" }
+			}
+			if (req.lastUserText === "child-beta-more") {
+				return { kind: "reply", text: "beta done" }
+			}
+			const [first, second] = req.toolOutputs
+			const children = [startedSubagent(first), startedSubagent(second)]
+			const steps: ReadonlyArray<FakeOpenAIAction> = [
+				{ kind: "tool_call", name: "subagent_start", arguments: { task: "child-alpha" } },
+				{ kind: "tool_call", name: "subagent_start", arguments: { task: "child-beta" } },
+				{ kind: "tool_call", name: "subagent_wait", arguments: { subagent_ids: children } },
+				{ kind: "tool_call", name: "subagent_read", arguments: { subagent_id: children[0] ?? "" } },
+				{
+					kind: "tool_call",
+					name: "subagent_message",
+					arguments: { subagent_id: children[1] ?? "", text: "child-beta-more" },
+				},
+				{ kind: "tool_call", name: "subagent_wait", arguments: { subagent_ids: children } },
+				{ kind: "tool_call", name: "subagent_list", arguments: {} },
+			]
+			return steps[req.toolOutputs.length] ?? { kind: "reply", text: "Both done." }
+		})
+		const session = await createResource<{ readonly id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environmentId,
+		})
+		const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [userMessage("Delegate.")] },
+		})
+		expect(sent.status).toBe(200)
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 180_000)
+
+		const events = await listAllEvents(session.id)
+		const outputs = events
+			.filter((e) => e.type === "agent.tool_result")
+			.map((e) => e.content?.map((block) => block.text).join("") ?? "")
+		const [alpha, beta] = [startedSubagent(outputs[0]), startedSubagent(outputs[1])]
+		expect(alpha).not.toBe("")
+		expect(beta).not.toBe("")
+		expect(alpha).not.toBe(beta)
+		expect(outputs[2]).toContain("alpha done")
+		expect(outputs[2]).toContain("beta waiting")
+		expect(outputs[3]).toContain("agent.message: alpha done")
+		expect(outputs[4]).toContain("Sent")
+		expect(outputs[5]).toContain("beta done")
+		expect(outputs[6]).toContain(`${alpha}: idle`)
+		expect(outputs[6]).toContain(`${beta}: idle`)
+		expect(events.findLast((e) => e.type === "agent.message")?.content).toEqual([
+			{ type: "text", text: "Both done." },
+		])
+		const listed = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+			"/v1/sessions?limit=100",
+		)
+		expect(listed.body.data.map(({ id }) => id)).toEqual(expect.arrayContaining([alpha, beta]))
+	}, 240_000)
 
 	it("finds and greps the workspace with globs", async () => {
 		const steps = new Map<string, ReadonlyArray<FakeOpenAIAction>>(

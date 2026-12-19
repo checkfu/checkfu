@@ -181,6 +181,12 @@ export interface PendingInputRow {
 	readonly createdAt: number
 }
 
+/** A session a subagent tool started from this session, with the turn that started it. */
+export interface SubagentSessionRow {
+	readonly sessionId: string
+	readonly turn: number
+}
+
 /** Heartbeat metadata recorded for the currently active run in `SessionDO.runs`. */
 export interface ActiveRunHeartbeat {
 	readonly runId: string
@@ -1064,6 +1070,21 @@ export const makeSessionStore = (
 		}
 		return true
 	}
+
+	const recordSubagentSession = (sessionId: string, turn: number): void => {
+		sql.exec(
+			"INSERT OR IGNORE INTO subagent_sessions (session_id, turn, created_at) VALUES (?, ?, ?)",
+			sessionId,
+			turn,
+			Math.floor(now()),
+		)
+	}
+
+	const listSubagentSessions = (): ReadonlyArray<SubagentSessionRow> =>
+		sqlAll(sql, "SELECT session_id, turn FROM subagent_sessions ORDER BY seq ASC").map((row) => ({
+			sessionId: rowString(row, "session_id"),
+			turn: rowNumber(row, "turn"),
+		}))
 
 	const appendEvent = async (input: {
 		readonly eventId: string
@@ -2256,6 +2277,7 @@ export const makeSessionStore = (
 		sql.exec("DELETE FROM pending_inputs")
 		sql.exec("DELETE FROM steered_inputs")
 		sql.exec("DELETE FROM tenant_outbox")
+		sql.exec("DELETE FROM subagent_sessions")
 		sql.exec("DELETE FROM session_meta")
 	}
 
@@ -2397,6 +2419,8 @@ export const makeSessionStore = (
 		submitUserInput,
 		listPendingInputs,
 		cancelPendingInput,
+		recordSubagentSession,
+		listSubagentSessions,
 		countPendingInputs,
 		clearPendingInputs,
 		drainPendingInputs,

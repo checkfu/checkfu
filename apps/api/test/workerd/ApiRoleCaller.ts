@@ -124,6 +124,7 @@ const probes: Record<
 		),
 	sessionChannelMessage: (api, session) =>
 		probe(api.sessionChannelMessage(session, 1, "", "Probe")),
+	sessionSubagent: (api, session) => probe(api.sessionSubagent(session, 1, 0, '{"op":"list"}')),
 	sessionConnectionRequest: (api, session) =>
 		probe(api.sessionConnectionRequest(session, 1, "probe")),
 	storeWorkBody: (api) => probe(api.storeWorkBody(new Uint8Array())),
