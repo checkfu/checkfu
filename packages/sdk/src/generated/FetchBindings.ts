@@ -6739,7 +6739,7 @@ export type JsonUpdateAutomationBodyInput = {
 		| undefined
 }
 export type JsonBudgetScopeKind = "workspace" | "agent" | "session"
-export type JsonBudgetMetric = "total_spend_micro_usd" | "total_tokens" | "machine_ms"
+export type JsonBudgetMetric = "total_spend_micro_usd" | "total_tokens" | "machine_ms" | "agent_ms"
 export type JsonBudgetWindowKind = "daily" | "monthly" | "lifetime"
 export type JsonBudgetAction = "alert" | "block"
 export type JsonBudgetStatus = "active" | "paused" | "archived"
@@ -6747,7 +6747,7 @@ export type JsonCreateBudgetBodyInput = {
 	readonly name: string
 	readonly scope_kind?: "workspace" | "agent" | "session" | undefined
 	readonly scope_resource_id?: string | null | undefined
-	readonly metric?: "total_spend_micro_usd" | "total_tokens" | "machine_ms" | undefined
+	readonly metric?: "total_spend_micro_usd" | "total_tokens" | "machine_ms" | "agent_ms" | undefined
 	readonly window_kind?: "daily" | "monthly" | "lifetime" | undefined
 	readonly soft_limit?: number | undefined
 	readonly hard_limit: number
@@ -7500,6 +7500,7 @@ export type JsonUsageTotals = {
 	readonly cost_micro_usd: number
 }
 export type JsonUsageMachine = { readonly duration_ms: number }
+export type JsonUsageAgent = { readonly duration_ms: number }
 export type JsonUsageGroup = {
 	readonly key: string | null
 	readonly requests: number
@@ -13146,6 +13147,7 @@ export interface PromiseOperationTypes {
 			readonly workspace_id: string
 			readonly totals: JsonUsageTotals
 			readonly machine: JsonUsageMachine
+			readonly agent: JsonUsageAgent
 			readonly groups?: ReadonlyArray<JsonUsageGroup>
 			readonly data: ReadonlyArray<{
 				readonly id: string

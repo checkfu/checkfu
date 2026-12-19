@@ -4319,9 +4319,14 @@ const budgetsCreateCommand = CommandMake(
 			FlagWithDescription("Target agent_id or session_id when scope_kind is agent or session."),
 			FlagOptional,
 		),
-		metric: FlagLiterals("metric", ["total_spend_micro_usd", "total_tokens", "machine_ms"]).pipe(
+		metric: FlagLiterals("metric", [
+			"total_spend_micro_usd",
+			"total_tokens",
+			"machine_ms",
+			"agent_ms",
+		]).pipe(
 			FlagWithDescription(
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", or "machine_ms", the milliseconds sessions\' machines spent running tool calls.',
+				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, or "agent_ms", the milliseconds their turns spent running.',
 			),
 			FlagOptional,
 		),

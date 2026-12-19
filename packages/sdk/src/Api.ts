@@ -10471,7 +10471,7 @@ export const CreateBudgetBody = Schema.Struct({
 	metric: Schema.optionalKey(
 		BudgetMetric.annotate({
 			description:
-				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", or "machine_ms", the milliseconds sessions\' machines spent running tool calls.',
+				'Tracked unit: "total_spend_micro_usd" (default), "total_tokens", "machine_ms", the milliseconds sessions\' machines spent running tool calls, or "agent_ms", the milliseconds their turns spent running.',
 		}),
 	),
 	window_kind: Schema.optionalKey(

@@ -74,7 +74,7 @@ import type {
 	TenantTurnContextInput,
 	TenantTurnContextResult,
 	TenantUsageLedgerFilter,
-	TenantMachineUsageRow,
+	TenantTimeUsageRow,
 	TenantUsageLedgerRow,
 	TenantUsageListOptions,
 	TenantUsageListResult,
@@ -132,6 +132,7 @@ export const TenantSettleWorkspaceBudgetsInputSchema = Schema.Struct({
 	total_tokens: Schema.Finite,
 	cost_micro_usd: Schema.Finite,
 	machine_ms: Schema.optionalKey(Schema.Finite),
+	agent_ms: Schema.optionalKey(Schema.Finite),
 	record_spend: Schema.Boolean,
 	check_runaway: Schema.Boolean,
 	/** False when the request's price is unknown; left out by callers that only debit spend. */
@@ -201,8 +202,8 @@ export type TenantObjectShape = {
 	readonly recordUsageSettlement: (
 		entry: TenantUsageLedgerRow,
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
-	readonly recordMachineUsage: (
-		entry: TenantMachineUsageRow,
+	readonly recordTimeUsage: (
+		entry: TenantTimeUsageRow,
 	) => Effect.Effect<ReadonlyArray<TenantBudgetAlert>>
 	readonly listUsageLedgerRows: (
 		filter: TenantUsageLedgerFilter,
@@ -1046,9 +1047,9 @@ export const TenantDOLive = TenantDO.make(
 						await ensureRetentionAlarmArmed(entry.occurred_at_ms)
 						return settled.alerts
 					}),
-				recordMachineUsage: (entry) =>
+				recordTimeUsage: (entry) =>
 					Effect.promise(async () => {
-						const settled = store().recordMachineUsage(entry)
+						const settled = store().recordTimeUsage(entry)
 						await ensureRetentionAlarmArmed(entry.occurred_at_ms)
 						return settled.alerts
 					}),

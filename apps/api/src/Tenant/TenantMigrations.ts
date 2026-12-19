@@ -371,4 +371,13 @@ export const TENANT_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE INDEX IF NOT EXISTS machine_usage_by_time ON machine_usage (occurred_at_ms)",
 		],
 	},
+	{
+		version: 33,
+		name: "agent_usage",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS agent_usage (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, session_id TEXT NOT NULL, agent_id TEXT NOT NULL, automation_id TEXT NOT NULL DEFAULT '', duration_ms INTEGER NOT NULL, occurred_at_ms INTEGER NOT NULL)",
+			"CREATE INDEX IF NOT EXISTS agent_usage_by_workspace_time ON agent_usage (workspace_id, occurred_at_ms)",
+			"CREATE INDEX IF NOT EXISTS agent_usage_by_time ON agent_usage (occurred_at_ms)",
+		],
+	},
 ]

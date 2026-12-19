@@ -3822,7 +3822,12 @@ export const BudgetName = Schema.String.check(
 export const BudgetScopeKind = Schema.Literals(["workspace", "agent", "session"])
 export type BudgetScopeKind = typeof BudgetScopeKind.Type
 
-export const BudgetMetric = Schema.Literals(["total_spend_micro_usd", "total_tokens", "machine_ms"])
+export const BudgetMetric = Schema.Literals([
+	"total_spend_micro_usd",
+	"total_tokens",
+	"machine_ms",
+	"agent_ms",
+])
 export type BudgetMetric = typeof BudgetMetric.Type
 
 export const BudgetWindowKind = Schema.Literals(["daily", "monthly", "lifetime"])
@@ -3916,10 +3921,21 @@ export const UsageMachine = Schema.Struct({
 })
 export type UsageMachine = typeof UsageMachine.Type
 
+export const UsageAgent = Schema.Struct({
+	duration_ms: NonNegativeInt.annotate({
+		description: "Milliseconds the sessions' turns spent running",
+	}),
+}).annotate({
+	description:
+		"Time the sessions' turns ran under the same filters as totals, from when each started running to when it stopped. Time a turn waited for an answer or to be admitted is not counted.",
+})
+export type UsageAgent = typeof UsageAgent.Type
+
 export const ListUsageResponse = Schema.Struct({
 	workspace_id: WorkspaceId,
 	totals: UsageTotals,
 	machine: UsageMachine.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
+	agent: UsageAgent.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
 	groups: Schema.optionalKey(
 		Schema.Array(UsageGroup).annotate({
 			description:

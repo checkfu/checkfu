@@ -1,4 +1,5 @@
 import { MAX_SESSION_RUN_PAGE_SIZE, MAX_SESSION_RUN_TOOL_CALLS } from "@checkfu/sdk/Limits"
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { RunVerification, TurnOutput } from "@checkfu/pi/session-protocol"
 import { sessionEventId } from "@checkfu/domain/Session"
@@ -143,22 +144,27 @@ export const SessionUsageSettlementOutboxPayload = Schema.Struct({
 /** Decoded `usage_settlement` outbox payload type. */
 export type SessionUsageSettlementOutboxPayload = typeof SessionUsageSettlementOutboxPayload.Type
 
-/** Payload of a `machine_usage` row: the machine time of one tool call's result event. */
-/** Outbox payload that records a tool call's machine time in the workspace's usage. */
-export const SessionMachineUsageOutboxPayload = Schema.Struct({
+/**
+ * Payload of a `time_usage` row, keyed by the event that ended the time: a tool result's machine
+ * time, or a turn's running stretch that a status_idle or status_terminated event closed.
+ */
+export const SessionTimeUsageOutboxPayload = Schema.Struct({
 	eventId: Schema.String,
 	workspaceId: Schema.String,
 	sessionId: Schema.String,
 	agentId: Schema.String,
+	meter: Schema.Literals(["machine", "agent"]).pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed("machine" as const)),
+	),
 	durationMs: Schema.Int,
 	occurredAt: Schema.Int,
 })
-/** Decoded outbox payload of a tool call's machine time. */
-export type SessionMachineUsageOutboxPayload = typeof SessionMachineUsageOutboxPayload.Type
+/** Decoded outbox payload of a tool call's machine time or a turn's running time. */
+export type SessionTimeUsageOutboxPayload = typeof SessionTimeUsageOutboxPayload.Type
 
-/** Decodes a stored machine-time outbox payload. */
-export const decodeSessionMachineUsageOutboxPayload = Schema.decodeUnknownSync(
-	Schema.fromJsonString(SessionMachineUsageOutboxPayload),
+/** Decodes a stored time usage outbox payload. */
+export const decodeSessionTimeUsageOutboxPayload = Schema.decodeUnknownSync(
+	Schema.fromJsonString(SessionTimeUsageOutboxPayload),
 )
 
 const EventMachineTime = Schema.Struct({
@@ -166,9 +172,12 @@ const EventMachineTime = Schema.Struct({
 })
 const decodeEventMachineTime = Schema.decodeUnknownOption(EventMachineTime)
 
-const OUTBOX_KINDS = ["status_sync", "usage_settlement", "machine_usage"] as const
+const OUTBOX_KINDS = ["status_sync", "usage_settlement", "time_usage"] as const
+// machine_usage rows were written before time_usage carried a meter; their payload decodes as machine time.
 const outboxKindOf = (raw: string): SessionOutboxItem["kind"] =>
-	OUTBOX_KINDS.find((kind) => kind === raw) ?? "newer_release"
+	raw === "machine_usage"
+		? "time_usage"
+		: (OUTBOX_KINDS.find((kind) => kind === raw) ?? "newer_release")
 
 /** Strict JSON decoder for `status_sync` rows drained from `tenant_outbox`. */
 export const decodeSessionStatusSyncOutboxPayload = Schema.decodeUnknownSync(
@@ -459,7 +468,7 @@ export interface SessionEventPage {
 export interface SessionOutboxItem {
 	readonly seq: number
 	/** newer_release: a kind this release does not know, written by a newer one; it is kept for that release. */
-	readonly kind: "status_sync" | "usage_settlement" | "machine_usage" | "newer_release"
+	readonly kind: "status_sync" | "usage_settlement" | "time_usage" | "newer_release"
 	readonly payloadJson: string
 	readonly queuedAt: number
 	readonly attempts: number
@@ -1157,6 +1166,32 @@ export const makeSessionStore = (
 			turn: rowNumber(row, "turn"),
 		}))
 
+	// A tool result's machine time, or the time since the turn last started running when a status
+	// event stops it; a stop while already stopped (parked for an answer, queued) adds none.
+	const timeUsageOf = (
+		input: { readonly type: string; readonly payload: unknown },
+		seq: number,
+		ts: number,
+	): { readonly meter: "machine" | "agent"; readonly durationMs: number } | undefined => {
+		const machine = decodeEventMachineTime(input.payload)
+		if (machine._tag === "Some") {
+			return { meter: "machine", durationMs: machine.value.machine.duration_ms }
+		}
+		if (input.type !== "session.status_idle" && input.type !== "session.status_terminated") {
+			return undefined
+		}
+		const previous = sqlOne(
+			sql,
+			"SELECT type, created_at FROM events WHERE seq < ? AND type IN ('session.status_running', 'session.status_idle', 'session.status_terminated') ORDER BY seq DESC LIMIT 1",
+			seq,
+		)
+		if (previous === undefined || rowString(previous, "type") !== "session.status_running") {
+			return undefined
+		}
+		const durationMs = Math.round(ts - rowNumber(previous, "created_at"))
+		return durationMs > 0 ? { meter: "agent", durationMs } : undefined
+	}
+
 	const appendEvent = async (input: {
 		readonly eventId: string
 		readonly turn: number
@@ -1210,29 +1245,31 @@ export const makeSessionStore = (
 			if (input.type === "session.status_idle" || input.type === "session.status_terminated") {
 				storeSettledRun(input.turn, input.runOutput, input.runVerification)
 			}
-			const machine = decodeEventMachineTime(input.payload)
-			if (machine._tag === "Some") {
+			const seq = rowNumber(inserted, "seq")
+			const time = timeUsageOf(input, seq, ts)
+			if (time !== undefined) {
 				const ids = sqlOne(
 					sql,
 					"SELECT session_id, tenant_id, agent_id FROM session_meta WHERE id = 1",
 				)
 				if (ids !== undefined) {
 					enqueueOutbox(
-						"machine_usage",
+						"time_usage",
 						{
 							eventId: input.eventId,
 							workspaceId: rowString(ids, "tenant_id"),
 							sessionId: rowString(ids, "session_id"),
 							agentId: rowString(ids, "agent_id"),
-							durationMs: machine.value.machine.duration_ms,
+							meter: time.meter,
+							durationMs: time.durationMs,
 							occurredAt: ts,
-						} satisfies SessionMachineUsageOutboxPayload,
+						} satisfies SessionTimeUsageOutboxPayload,
 						ts,
 					)
 				}
 			}
 			return {
-				seq: rowNumber(inserted, "seq"),
+				seq,
 				eventId: input.eventId,
 				turn: input.turn,
 				type: input.type,
