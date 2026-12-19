@@ -20,6 +20,7 @@ export const TENANT_WORKER_PROPS = {
 	},
 	codeUpdateStrategy: LEAN_CODE_UPDATE_STRATEGY,
 	observability: { enabled: true, issues: { enabled: true } },
+	dev: { port: 1341 },
 } satisfies Cloudflare.WorkerProps
 
 /** Worker runtime implementation binding `TenantDO` and exposing a health check response. */
