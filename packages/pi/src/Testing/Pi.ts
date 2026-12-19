@@ -4,6 +4,7 @@ export {
 	AbortGrace,
 	abortPiDurableTurn,
 	answerPiDurableCall,
+	changePiContext,
 	exportPiContext,
 	importPiContext,
 	pausePiDurableTurn,

@@ -21,12 +21,22 @@ const NO_WORKSPACES: SessionWorkspacesService = {
 export const makeTurnExecutorLayer = (
 	turns: Omit<
 		TurnExecutorService,
-		"pauseUsage" | "answerCall" | "eraseConversation" | "forkConversation" | "toolEvents"
+		| "pauseUsage"
+		| "answerCall"
+		| "eraseConversation"
+		| "forkConversation"
+		| "changeContext"
+		| "toolEvents"
 	> &
 		Partial<
 			Pick<
 				TurnExecutorService,
-				"pauseUsage" | "answerCall" | "eraseConversation" | "forkConversation" | "toolEvents"
+				| "pauseUsage"
+				| "answerCall"
+				| "eraseConversation"
+				| "forkConversation"
+				| "changeContext"
+				| "toolEvents"
 			>
 		>,
 	workspaces: SessionWorkspacesService = NO_WORKSPACES,
@@ -38,6 +48,7 @@ export const makeTurnExecutorLayer = (
 			answerCall: () => Effect.succeed("gone" as const),
 			eraseConversation: () => Effect.void,
 			forkConversation: () => Effect.succeed(false),
+			changeContext: () => Effect.succeed("no_context" as const),
 			toolEvents: () => Effect.succeed([]),
 			...turns,
 		}),

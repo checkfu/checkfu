@@ -62,6 +62,7 @@ import {
 	abortOperation,
 	abortPiDurableTurn,
 	exportPiContext,
+	changePiContext,
 	importPiContext,
 	isConversationIdle,
 	steerPiDurableTurn,
@@ -905,6 +906,7 @@ export const makePiSession = (
 			answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),
 			exportContext: (cut) => exportPiContext(backend, cut),
 			importContext: (turn, messages) => importPiContext(backend, turn, messages),
+			changeContext: (change) => changePiContext(backend, change),
 			browserLiveView: () =>
 				Effect.promise(async () => {
 					if (sessionBrowser !== undefined) {

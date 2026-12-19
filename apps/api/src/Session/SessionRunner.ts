@@ -33,7 +33,12 @@ import { MAX_SETTLEMENT_BUDGETS } from "@checkfu/domain/Usage"
 import { WebhookEvents } from "@checkfu/domain/Webhook"
 import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { conversationName, turnOperationId, unpublishedTurns } from "@checkfu/pi/session-protocol"
-import type { TurnOutput, TurnOutputContract, Unattended } from "@checkfu/pi/session-protocol"
+import type {
+	ContextChange,
+	TurnOutput,
+	TurnOutputContract,
+	Unattended,
+} from "@checkfu/pi/session-protocol"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import { DEFAULT_WORKSPACE_ID, MAX_AGENT_SYSTEM_LENGTH, WorkspaceId } from "@checkfu/sdk/Schemas"
@@ -262,6 +267,20 @@ export interface SessionRunnerService {
 		| { readonly status: "terminated" }
 		| { readonly status: "awaiting_action" }
 		| { readonly status: "context_full" }
+	>
+	/** Summarizes the session's older context or starts it over, between turns only. */
+	readonly changeContext: (input: {
+		readonly session_id: SessionId
+		readonly workspace_id: WorkspaceId
+		readonly change: ContextChange
+	}) => Effect.Effect<
+		| { readonly status: "changed" }
+		| { readonly status: "unchanged" }
+		| { readonly status: "not_found" }
+		| { readonly status: "terminated" }
+		| { readonly status: "running" }
+		| { readonly status: "no_context" }
+		| { readonly status: "unavailable" }
 	>
 	readonly sendUserInterrupt: (input: {
 		readonly session_id: SessionId
@@ -2542,6 +2561,12 @@ export const makeSessionRunner = Effect.gen(function* () {
 			}),
 		)
 
+	const changeContext: SessionRunnerService["changeContext"] = (input) =>
+		withSessionLock(
+			input.session_id,
+			executeChangeContext({ sessions, turns: turnExecutor }, input),
+		)
+
 	const sendUserInterrupt: SessionRunnerService["sendUserInterrupt"] = (input) =>
 		Effect.gen(function* () {
 			const outcome = yield* withSessionLock(
@@ -3381,6 +3406,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 		sendUserMessage,
 		sendSystemMessage,
 		sendUserInterrupt,
+		changeContext,
 		answerToolConfirmation,
 		returnCustomToolResult,
 		archiveSession,
@@ -3405,6 +3431,46 @@ export const makeSessionRunner = Effect.gen(function* () {
 
 /** Live `SessionRunner` layer constructed from `makeSessionRunner`. */
 export const SessionRunnerLive = Layer.effect(SessionRunner, makeSessionRunner)
+
+// A turn that starts after the check still gets the change, placed at its next boundary.
+const executeChangeContext = (
+	deps: {
+		readonly sessions: SessionClientService
+		readonly turns: Pick<TurnExecutorService, "changeContext"> | undefined
+	},
+	input: Parameters<SessionRunnerService["changeContext"]>[0],
+): ReturnType<SessionRunnerService["changeContext"]> =>
+	Effect.gen(function* () {
+		const snapshot = yield* deps.sessions
+			.forSession(input.session_id)
+			.getSnapshot()
+			.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+		if (
+			snapshot === null ||
+			snapshot.meta.tenantId !== input.workspace_id ||
+			snapshot.details.deleted
+		) {
+			return { status: "not_found" as const }
+		}
+		const { state, details } = snapshot
+		if (details.archived || state.status === "terminated") {
+			return { status: "terminated" as const }
+		}
+		if (state.status === "running" || state.status === "paused" || details.paused) {
+			return { status: "running" as const }
+		}
+		if (deps.turns === undefined) {
+			return { status: "unavailable" as const }
+		}
+		const runtime = decodeSessionRuntimeJson(details.runtime_json)
+		const changed = yield* deps.turns
+			.changeContext(conversationName(input.session_id, runtime?.generation), input.change)
+			.pipe(Effect.option)
+		if (Option.isNone(changed)) {
+			return { status: "unavailable" as const }
+		}
+		return { status: changed.value }
+	})
 
 const FORK_IDEMPOTENCY_COMPLETED_JSON = '{"forked":true}'
 
@@ -3653,7 +3719,7 @@ const toRemoteViewSnapshot = (snapshot: SessionSnapshot | null) =>
 export const makeSessionRunnerRemote = (
 	sessions: SessionClientService,
 	repos?: RepoClientService,
-	turns?: Pick<TurnExecutorService, "forkConversation">,
+	turns?: Pick<TurnExecutorService, "forkConversation" | "changeContext">,
 ): SessionRunnerService => {
 	const openSession: SessionRunnerService["openSession"] = (input) =>
 		Effect.map(sessions.forSession(input.session_id).runnerOpenSession(input), (snap) =>
@@ -3700,6 +3766,7 @@ export const makeSessionRunnerRemote = (
 		deleteSession: (sessionId, workspaceId) =>
 			sessions.forSession(sessionId).runnerDeleteSession(sessionId, workspaceId),
 		forkSession: (input) => executeForkSession({ sessions, repos, turns, openSession }, input),
+		changeContext: (input) => executeChangeContext({ sessions, turns }, input),
 		waitForTurnSettlement: (sessionId, turn, timeout = "120 seconds") => {
 			const timeoutMs = Math.max(0, Duration.toMillis(Duration.fromInputUnsafe(timeout)))
 			return Effect.map(

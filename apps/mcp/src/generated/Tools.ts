@@ -988,6 +988,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "sessions_compact",
+		title: "Compact a session's context",
+		description:
+			"Summarize the older part of the model's context now, keeping the recent part verbatim. The session's model writes the summary, and the request returns once it is in place, so the next turn starts from it. Refused with 409 while a turn runs or waits for an action. Every event stays readable.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/compact",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+	},
+	{
 		name: "sessions_createBrowserLiveView",
 		title: "Get a live view link for a session's browser",
 		description:
@@ -1226,6 +1237,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		readOnly: true,
 		idempotent: true,
 		destructive: false,
+	},
+	{
+		name: "sessions_resetContext",
+		title: "Start a session's context over",
+		description:
+			"Start the model's context over: the next turn sees only the summary given here, then its own message. Refused with 409 while a turn runs or waits for an action. Every event stays readable.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/reset-context",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
 	},
 	{
 		name: "sessions_restoreWorkspace",

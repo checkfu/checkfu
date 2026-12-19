@@ -1,0 +1,158 @@
+import type { TranscriptContext } from "@earendil-works/pi-ai"
+import { extractLastUserText } from "@checkfu/pi/testing/pi"
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import { makeApiHandler } from "../src/Http/Router.ts"
+import {
+	AUTH_HEADERS,
+	createIdleSession,
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
+
+type ApiFetch = Parameters<typeof sendRequest>[0]
+
+const post = (apiFetch: ApiFetch, path: string, body: unknown) =>
+	Effect.gen(function* () {
+		const res = yield* sendRequest(apiFetch, { method: "POST", path, headers: AUTH_HEADERS, body })
+		return { status: res.status, body: (yield* Effect.promise(() => res.json())) as unknown }
+	})
+
+const ask = (apiFetch: ApiFetch, sessionId: string, prompt: string) =>
+	Effect.map(
+		post(apiFetch, `/v1/sessions/${sessionId}/runs`, { prompt, wait: true, timeout_ms: 10_000 }),
+		({ body }) => body as { readonly status: string },
+	)
+
+const transcriptText = (context: TranscriptContext): string => JSON.stringify(context.messages)
+
+describe("Session context", () => {
+	it("starts the context over from a summary, compacts it, and keeps every event", async () => {
+		const contexts: Array<string> = []
+		const { layer, closeAll } = makePiDurableTestLayer((model, context) => {
+			contexts.push(transcriptText(context))
+			const asked = extractLastUserText(context)
+			const reply = asked.includes("Additional focus: Keep the color.")
+				? "SUMMARY: the color is green and six parts were sent."
+				: `Noted: ${asked.slice(0, 40)}`
+			return Promise.resolve(makeAssistantReply(model, null, reply, 4, 2))
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const path = `/v1/sessions/${session.id}`
+
+					expect(yield* post(apiFetch, `${path}/compact`, {})).toMatchObject({ status: 409 })
+
+					expect(yield* ask(apiFetch, session.id, "The secret color is blue.")).toMatchObject({
+						status: "completed",
+					})
+					expect(
+						yield* post(apiFetch, `${path}/reset-context`, {
+							summary: "The secret color is green.",
+						}),
+					).toEqual({
+						status: 200,
+						body: {
+							type: "session_context_changed",
+							session_id: session.id,
+							change: "reset",
+							changed: true,
+						},
+					})
+					expect(yield* ask(apiFetch, session.id, "What is the secret color?")).toMatchObject({
+						status: "completed",
+					})
+					const afterReset = contexts.at(-1) ?? ""
+					expect(afterReset).toContain("The secret color is green.")
+					expect(afterReset).not.toContain("blue")
+
+					for (const part of ["one", "two", "three", "four", "five", "six"]) {
+						yield* ask(apiFetch, session.id, `Part ${part}: ${"filler words ".repeat(1200)}`)
+					}
+					expect(
+						yield* post(apiFetch, `${path}/compact`, { instructions: "Keep the color." }),
+					).toMatchObject({ status: 200, body: { change: "compact", changed: true } })
+					expect(yield* ask(apiFetch, session.id, "Still there?")).toMatchObject({
+						status: "completed",
+					})
+					const afterCompact = contexts.at(-1) ?? ""
+					expect(afterCompact).toContain("SUMMARY: the color is green and six parts were sent.")
+					expect(afterCompact).not.toContain("Part one:")
+					expect(afterCompact).toContain("Part six:")
+
+					const events = yield* Effect.flatMap(
+						sendRequest(apiFetch, {
+							method: "GET",
+							path: `${path}/events`,
+							headers: AUTH_HEADERS,
+						}),
+						(res) =>
+							Effect.promise(
+								() =>
+									res.json() as Promise<{
+										readonly data: ReadonlyArray<{
+											readonly type: string
+											readonly content?: ReadonlyArray<{ readonly text?: string }>
+										}>
+									}>,
+							),
+					)
+					const said = events.data
+						.filter((event) => event.type === "user.message")
+						.map((event) => event.content?.[0]?.text)
+					expect(said.length).toBe(9)
+					expect([said[0], said[1], said[2]?.slice(0, 9), said[8]]).toEqual([
+						"The secret color is blue.",
+						"What is the secret color?",
+						"Part one:",
+						"Still there?",
+					])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("refuses both changes while a turn runs", async () => {
+		const entered = Promise.withResolvers<void>()
+		const resume = Promise.withResolvers<void>()
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model) => Promise.resolve(makeAssistantReply(model, null, "Done", 1, 1)),
+			{
+				beforePrepare: () =>
+					Effect.promise(async () => {
+						entered.resolve()
+						await resume.promise
+					}),
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const path = `/v1/sessions/${session.id}`
+					yield* post(apiFetch, `${path}/runs`, { prompt: "Work for a while" })
+					yield* Effect.promise(() => entered.promise)
+					for (const [action, body] of [
+						["compact", {}],
+						["reset-context", { summary: "Start here." }],
+					] as const) {
+						const refused = yield* post(apiFetch, `${path}/${action}`, body)
+						expect(refused.status).toBe(409)
+						expect(JSON.stringify(refused.body)).toContain("is running a turn")
+					}
+					resume.resolve()
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			resume.resolve()
+			await closeAll()
+		}
+	})
+})

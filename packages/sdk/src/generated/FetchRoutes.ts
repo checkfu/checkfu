@@ -265,6 +265,8 @@ export const providerCredentialsUpdate =
 	"providerCredentials.update POST /v1/provider_credentials/{credential_id} 24" as SdkFetchRoute<"providerCredentials.update">
 export const sessionsArchive =
 	"sessions.archive POST /v1/sessions/{session_id}/archive 0" as SdkFetchRoute<"sessions.archive">
+export const sessionsCompact =
+	"sessions.compact POST /v1/sessions/{session_id}/compact 24" as SdkFetchRoute<"sessions.compact">
 export const sessionsCreate =
 	"sessions.create POST /v1/sessions 26" as SdkFetchRoute<"sessions.create">
 export const sessionsCreateToken =
@@ -275,6 +277,8 @@ export const sessionsFork =
 	"sessions.fork POST /v1/sessions/{session_id}/fork 26" as SdkFetchRoute<"sessions.fork">
 export const sessionsList =
 	"sessions.list GET /v1/sessions 0 page limit order include_archived agent_id agent_version key title automation_id memory_store_id vault_id statuses requires_action metadata created_at[gt] created_at[gte] created_at[lt] created_at[lte]" as SdkFetchRoute<"sessions.list">
+export const sessionsResetContext =
+	"sessions.resetContext POST /v1/sessions/{session_id}/reset-context 24" as SdkFetchRoute<"sessions.resetContext">
 export const sessionsRetrieve =
 	"sessions.retrieve GET /v1/sessions/{session_id} 0" as SdkFetchRoute<"sessions.retrieve">
 export const sessionsSelectRuntime =

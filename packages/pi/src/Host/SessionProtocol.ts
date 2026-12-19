@@ -12,6 +12,8 @@ export {
 	AgentEffort,
 	HARNESS_IMAGE_MEDIA_TYPES,
 	HarnessActionAnswer,
+	ContextChange,
+	ContextChangeResult,
 	ConversationCut,
 	HarnessAnswerRefused,
 	HarnessImage,

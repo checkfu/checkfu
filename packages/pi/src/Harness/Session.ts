@@ -3,6 +3,8 @@ import type * as Effect from "effect/Effect"
 import type * as Stream from "effect/Stream"
 import type { ModelUsage, ToolEvent } from "../Protocol/SessionFields.ts"
 import type {
+	ContextChange,
+	ContextChangeResult,
 	ConversationCut,
 	HarnessActionAnswer,
 	HarnessAnswerRefused,
@@ -44,4 +46,6 @@ export interface HarnessSession {
 	readonly exportContext: (cut: ConversationCut) => Effect.Effect<ReadonlyArray<Message> | null>
 	/** Starts this conversation from `messages`, the context another one had through `turn`. */
 	readonly importContext: (turn: number, messages: ReadonlyArray<Message>) => Effect.Effect<void>
+	/** Summarizes the older context, waiting until the summary is placed, or starts it over. */
+	readonly changeContext: (change: ContextChange) => Effect.Effect<ContextChangeResult>
 }
