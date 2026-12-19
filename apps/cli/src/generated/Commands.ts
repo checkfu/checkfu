@@ -8580,7 +8580,7 @@ const sessionsCreateTokenCommand = CommandMake(
 		scopes: FlagString("scopes").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Scoped capabilities granted to the browser-safe session token. Defaults to all session event scopes. (JSON, YAML, or @file)",
+				"Scoped capabilities granted to the browser-safe session token, at least one. Left out, all session event scopes. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

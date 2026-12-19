@@ -1442,9 +1442,9 @@ export class SessionTokenAccess extends Context.Service<
 /** Request body schema for minting a scoped session token. */
 export const CreateSessionTokenBody = Schema.Struct({
 	scopes: Schema.optionalKey(
-		Schema.Array(SessionTokenScope).annotate({
+		Schema.Array(SessionTokenScope).check(Schema.isMinLength(1)).annotate({
 			description:
-				"Scoped capabilities granted to the browser-safe session token. Defaults to all session event scopes.",
+				"Scoped capabilities granted to the browser-safe session token, at least one. Left out, all session event scopes.",
 		}),
 	),
 	ttl_seconds: Schema.optionalKey(

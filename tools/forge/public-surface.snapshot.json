@@ -14040,7 +14040,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["scopes", "ttl_seconds"],
 					"requiredFields": [],
-					"schemaHash": "05a856041455c14824400181ca3f3a9477af30007e5d826c5a4dbb9397551ef0"
+					"schemaHash": "d59c93d688b11e33cf5c96c6a50d5af3f4fd8f3d2263dfcabf47a39465eea7a1"
 				},
 				"responses": {
 					"201": {
