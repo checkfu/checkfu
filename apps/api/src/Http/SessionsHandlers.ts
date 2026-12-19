@@ -1335,6 +1335,24 @@ export const runSessionPrompt = Effect.fnUntraced(function* (
 	return serializeSessionRun(sessionId, run)
 })
 
+const checkOutputSchema = (outputSchema: Schema.JsonObject) =>
+	Effect.gen(function* () {
+		const [fault] = yield* (yield* CustomToolFaults)(
+			[{ name: "output_schema", input_schema: outputSchema }],
+			[],
+		).pipe(
+			Effect.catchTag("CustomToolsUncheckable", () =>
+				reject(503, "The output_schema could not be checked. Try again."),
+			),
+		)
+		if (fault !== null && fault !== undefined) {
+			return yield* reject(
+				400,
+				`output_schema is not a usable JSON Schema: ${fault.slice(fault.indexOf(": ") + 2)}`,
+			)
+		}
+	})
+
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -1803,24 +1821,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return c.model_request_start_id === startId
 				})
 				return match === undefined ? undefined : match.eventId
-			})
-
-		const checkOutputSchema = (outputSchema: Schema.JsonObject) =>
-			Effect.gen(function* () {
-				const [fault] = yield* (yield* CustomToolFaults)(
-					[{ name: "output_schema", input_schema: outputSchema }],
-					[],
-				).pipe(
-					Effect.catchTag("CustomToolsUncheckable", () =>
-						reject(503, "The output_schema could not be checked. Try again."),
-					),
-				)
-				if (fault !== null && fault !== undefined) {
-					return yield* reject(
-						400,
-						`output_schema is not a usable JSON Schema: ${fault.slice(fault.indexOf(": ") + 2)}`,
-					)
-				}
 			})
 
 		const createSession = (payload: CreateSessionBody, idempotencyKey: string | undefined) =>
