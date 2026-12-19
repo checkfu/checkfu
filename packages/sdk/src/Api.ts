@@ -2963,6 +2963,7 @@ export const FileResource = Schema.Struct({
 /** Decoded API resource type for a stored file. */
 export type File = typeof FileResource.Type
 
+/** Request body that starts a file upload in parts. */
 export const CreateFileUploadBody = Schema.Struct({
 	filename: FileName,
 	content_type: Schema.optionalKey(
@@ -2983,6 +2984,7 @@ export const CreateFileUploadBody = Schema.Struct({
 		}),
 	),
 })
+/** Decoded request body that starts a file upload in parts. */
 export type CreateFileUploadBody = typeof CreateFileUploadBody.Type
 
 /** A file being uploaded in parts. */
@@ -3004,13 +3006,16 @@ export const FileUploadResource = Schema.Struct({
 		description: "When an upload that was not completed is removed",
 	}),
 })
+/** Decoded file upload in parts. */
 export type FileUpload = typeof FileUploadResource.Type
 
+/** Request body that completes a file upload in parts. */
 export const CompleteFileUploadBody = Schema.Struct({
 	sha256: Sha256Hex.annotate({
 		description: "The SHA-256 of the whole file; the upload is refused when the parts differ",
 	}),
 })
+/** Decoded request body that completes a file upload in parts. */
 export type CompleteFileUploadBody = typeof CompleteFileUploadBody.Type
 
 /** Response schema for the latest output capture recorded for a session. */
