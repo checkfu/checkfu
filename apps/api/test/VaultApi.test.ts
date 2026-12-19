@@ -9,7 +9,7 @@ import { credentialRefused } from "../src/Connection/CredentialResolver.ts"
 import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import type { ApiRequest } from "@checkfu/pi/openapi"
-import { ApiAnswer, buildRequest } from "@checkfu/pi/openapi"
+import { ApiAnswer, buildRequest, OPENAPI_USER_AGENT } from "@checkfu/pi/openapi"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
 import { negotiateResponse } from "./helpers/NegotiateResponse.ts"
 
@@ -66,6 +66,12 @@ const report: OpenApiOperation = {
 const decodeAnswer = Schema.decodeUnknownSync(ApiAnswer)
 
 describe("an API operation called with a vault credential", () => {
+	it("names Checkfu in the User-Agent, which some APIs require", async () => {
+		const { sent, fetch } = recording()
+		await makeVaultApi(holding, fetch)("vcrd_1", request("https://api.example.com/v1/items"))
+		expect(sent.map((call) => call.headers.get("user-agent"))).toEqual([OPENAPI_USER_AGENT])
+	})
+
 	it("carries the wait a limited response asks for", async () => {
 		const url = "https://api.example.com/v1/items"
 		const limited = recording(

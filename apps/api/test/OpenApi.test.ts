@@ -7,7 +7,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
-import { buildRequest, requestOf } from "@checkfu/pi/openapi"
+import { buildRequest, OPENAPI_USER_AGENT, requestOf } from "@checkfu/pi/openapi"
 import { importOpenApi } from "../src/OpenApi/OpenApiImport.ts"
 
 const BASE = "https://api.example.com/v1"
@@ -2428,6 +2428,7 @@ describe("buildRequest", () => {
 				BASE,
 			)
 			expect(requestOf(request, []).headers.get("X-Trace")).toBe("t")
+			expect(requestOf(request, []).headers.get("user-agent")).toBe(OPENAPI_USER_AGENT)
 			expect(request.headers).toEqual([
 				["x-trace", "t"],
 				[
