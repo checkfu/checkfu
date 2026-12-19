@@ -1,9 +1,9 @@
 ---
 title: "Budgets and usage"
-description: "Cap or alert on model spend and tokens per Workspace, Agent, or Session, and query usage rollups."
+description: "Cap or alert on model spend, tokens, machine time and agent time per Workspace, Agent, or Session, and query usage rollups."
 ---
 
-Every model request made by a Session or Automation run is metered in its Workspace's usage. A Budget sums that usage over a window and either alerts or blocks new requests when spend reaches `hard_limit`.
+Every model request made by a Session or Automation run is metered in its Workspace's usage. So is the time a Session's machine spends running tool calls, and the time its turns spend running. A Budget sums one of these over a window and either alerts or blocks new requests when it reaches `hard_limit`.
 
 ## Create a budget
 
@@ -38,14 +38,16 @@ curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/budgets" \
 
 </CodeGroup>
 
-| Field         | Values                                                                                                                                                                                                           |
-| :------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `scope_kind`  | `workspace` (default), `agent`, or `session` (`scope_resource_id` required for `agent`/`session`).                                                                                                               |
-| `metric`      | `total_spend_micro_usd` (default; 1 micro-USD = $0.000001), `total_tokens`, `machine_ms` (milliseconds Sessions' machines spent running tool calls), or `agent_ms` (milliseconds Sessions' turns spent running). |
-| `window_kind` | `daily` or `monthly` (default, UTC boundaries), or `lifetime`.                                                                                                                                                   |
-| `hard_limit`  | Limit in the metric's units.                                                                                                                                                                                     |
-| `soft_limit`  | Alert threshold (defaults to 80% of `hard_limit`).                                                                                                                                                               |
-| `action`      | `alert` (default, notifies only) or `block` (also stops new model requests at `hard_limit`).                                                                                                                     |
+| Field         | Values                                                                                                   |
+| :------------ | :------------------------------------------------------------------------------------------------------- |
+| `scope_kind`  | `workspace` (default), `agent`, or `session` (`scope_resource_id` required for `agent`/`session`).       |
+| `metric`      | `total_spend_micro_usd` (default; 1 micro-USD = $0.000001), `total_tokens`, `machine_ms`, or `agent_ms`. |
+| `window_kind` | `daily` or `monthly` (default, UTC boundaries), or `lifetime`.                                           |
+| `hard_limit`  | Limit in the metric's units.                                                                             |
+| `soft_limit`  | Alert threshold (defaults to 80% of `hard_limit`).                                                       |
+| `action`      | `alert` (default, notifies only) or `block` (also stops new model requests at `hard_limit`).             |
+
+`machine_ms` counts the milliseconds a Session's machine spent running tool calls, once per call. Starting the machine and its setup are not counted yet. `agent_ms` counts the milliseconds a turn spent running, from when it started running to when it stopped. Time it waited for a tool confirmation or to be admitted is not counted. A budget of either metric blocks the covered Sessions' next model request once it is reached, as a spend budget does.
 
 Reaching `soft_limit` or `hard_limit` emits `budget.threshold_reached` or `budget.exceeded` [webhooks](/concepts/webhooks) once per window (`period_key`, e.g. `2026-12`).
 
@@ -87,4 +89,4 @@ curl --fail-with-body -s "$CHECKFU_BASE_URL/v1/usage?group_by=model&from=2026-12
 
 </CodeGroup>
 
-`GET /v1/usage/series` returns `hour` (last 35 days) or `day` (default, 400 days) buckets. Raw request rows are retained for 35 days; daily rollups are retained for 400 days (ranges touching days older than 35 days include whole-day rollup totals). For one Session's receipts, call `GET /v1/sessions/{session_id}/usage/requests`.
+`GET /v1/usage` also answers `machine.duration_ms` and `agent.duration_ms`, the machine time and agent time under the same filters. `GET /v1/usage/series` returns `hour` (last 35 days) or `day` (default, 400 days) buckets, each with its `machine` and `agent` time. Raw request rows and machine and agent time are retained for 35 days; daily rollups are retained for 400 days (ranges touching days older than 35 days include whole-day rollup totals). For one Session's receipts, call `GET /v1/sessions/{session_id}/usage/requests`.
