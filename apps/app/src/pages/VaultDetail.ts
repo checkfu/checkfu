@@ -175,7 +175,11 @@ function InspectConnection(
 			? h.p
 					.attr("role", "status")
 					.attrs(sx(ui.controlHint))
-					.children("Choose an HTTPS endpoint in this credential’s scope.")
+					.children(
+						scope.match === "prefix"
+							? `Enter the address of an MCP server under ${scope.targets.join(", ")}. A REST API has no tools to list; an Agent uses it through an OpenAPI toolset.`
+							: "Choose an HTTPS endpoint in this credential’s scope.",
+					)
 			: checking
 				? ConnectionCheck(h, {
 						key,
@@ -627,7 +631,11 @@ export const VaultDetail = Html.component({
 										style: ui.rightAligned,
 										cell: (credential) => {
 											const server = oauthServer(credential, writable)
-											const target = credential.auth.scope.targets.find(isServerUrl)
+											const { scope } = credential.auth
+											const target = scope.targets.find(isServerUrl)
+											// A prefix covers hosts, often a REST API; which MCP server to check is the person's to say.
+											const inspectTarget = scope.match === "exact" ? (target ?? "") : ""
+											const name = credential.display_name || shortId(credential.id)
 											const selected = inspected?.id === credential.id
 											const checking = selected && inspection?.mode === "check"
 											const handingOff = selected && inspection?.mode === "agent"
@@ -639,15 +647,24 @@ export const VaultDetail = Html.component({
 													Button(h, { size: "sm", variant: "outline" })
 														.ref(CheckTrigger.at(credential.id))
 														.attrs({
-															"aria-label": `Check connection for ${credential.display_name || shortId(credential.id)}`,
+															"aria-label":
+																scope.match === "exact"
+																	? `Check connection for ${name}`
+																	: `Check an MCP server with ${name}`,
 															"aria-expanded": checking ? "true" : "false",
 															"aria-controls": checking ? "vault-connection-check" : undefined,
 														})
 														.on(
 															"click",
-															Message.Inspect({ id: credential.id, target, mode: "check" }),
+															Message.Inspect({
+																id: credential.id,
+																target: inspectTarget,
+																mode: "check",
+															}),
 														)
-														.children("Check connection"),
+														.children(
+															scope.match === "exact" ? "Check connection" : "Check an MCP server",
+														),
 												writable &&
 													credential.archived_at === null &&
 													credential.custody === "held" &&
@@ -655,13 +672,17 @@ export const VaultDetail = Html.component({
 													Button(h, { size: "sm", variant: "outline" })
 														.ref(AgentTrigger.at(credential.id))
 														.attrs({
-															"aria-label": `Use ${credential.display_name || shortId(credential.id)} with an Agent`,
+															"aria-label": `Use ${name} with an Agent`,
 															"aria-expanded": handingOff ? "true" : "false",
 															"aria-controls": handingOff ? "vault-agent-connection" : undefined,
 														})
 														.on(
 															"click",
-															Message.Inspect({ id: credential.id, target, mode: "agent" }),
+															Message.Inspect({
+																id: credential.id,
+																target: inspectTarget,
+																mode: "agent",
+															}),
 														)
 														.children("Use with an Agent"),
 												server !== undefined
