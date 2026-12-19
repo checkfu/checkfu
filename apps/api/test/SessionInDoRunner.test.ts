@@ -873,6 +873,14 @@ describe("Custom tools that call a URL from the session object", () => {
 				Effect.gen(function* () {
 					const paused = yield* runner.waitForTurnSettlement(sessionId, 1, "2 seconds")
 					expect(paused.snapshot?.status).toBe("idle")
+					// The call goes out after the turn parks, so on a busy machine it can land just after.
+					yield* Effect.promise(async () => {
+						for (let attempt = 0; attempt < 200 && sent() === 0; attempt++) {
+							await new Promise((resolve) => {
+								setTimeout(resolve, 10)
+							})
+						}
+					})
 					expect(sent()).toBe(1)
 					released.resolve()
 					yield* Effect.promise(async () => {
