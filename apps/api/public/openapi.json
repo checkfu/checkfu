@@ -45410,6 +45410,12 @@
 															],
 															"description": "Branch or commit to check out. Defaults to the default branch."
 														},
+														"depth": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 1000000,
+															"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+														},
 														"mount_path": {
 															"type": "string",
 															"maxLength": 1024,
@@ -61520,6 +61526,12 @@
 																"type": "string",
 																"enum": ["read_write", "read_only"]
 															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -63838,6 +63850,12 @@
 																}
 															],
 															"description": "Branch or commit to check out. Defaults to the default branch."
+														},
+														"depth": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 1000000,
+															"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 														},
 														"mount_path": {
 															"type": "string",
@@ -66506,6 +66524,12 @@
 																		"access": {
 																			"type": "string",
 																			"enum": ["read_write", "read_only"]
+																		},
+																		"depth": {
+																			"type": "integer",
+																			"minimum": 0,
+																			"maximum": 1000000,
+																			"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 																		},
 																		"created_at": {
 																			"type": "string"
@@ -69506,6 +69530,12 @@
 																"type": "string",
 																"enum": ["read_write", "read_only"]
 															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -72458,6 +72488,12 @@
 															"access": {
 																"type": "string",
 																"enum": ["read_write", "read_only"]
+															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
 															"created_at": {
 																"type": "string"
@@ -77240,6 +77276,12 @@
 															"access": {
 																"type": "string",
 																"enum": ["read_write", "read_only"]
+															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
 															"created_at": {
 																"type": "string"
@@ -85874,6 +85916,12 @@
 																"type": "string",
 																"enum": ["read_write", "read_only"]
 															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -88956,6 +89004,12 @@
 															"access": {
 																"type": "string",
 																"enum": ["read_write", "read_only"]
+															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
 															"created_at": {
 																"type": "string"
@@ -94491,6 +94545,12 @@
 																"type": "string",
 																"enum": ["read_write", "read_only"]
 															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
 															"created_at": {
 																"type": "string"
 															},
@@ -95288,6 +95348,12 @@
 												"access": {
 													"type": "string",
 													"enum": ["read_write", "read_only"]
+												},
+												"depth": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 1000000,
+													"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 												},
 												"created_at": {
 													"type": "string"
@@ -96684,6 +96750,12 @@
 													"type": "string",
 													"enum": ["read_write", "read_only"]
 												},
+												"depth": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 1000000,
+													"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+												},
 												"created_at": {
 													"type": "string"
 												},
@@ -97473,6 +97545,12 @@
 												"access": {
 													"type": "string",
 													"enum": ["read_write", "read_only"]
+												},
+												"depth": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 1000000,
+													"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 												},
 												"created_at": {
 													"type": "string"
@@ -99778,6 +99856,12 @@
 																],
 																"description": "Branch or commit to check out. Defaults to the default branch."
 															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
 															"mount_path": {
 																"type": "string",
 																"maxLength": 1024,
@@ -101037,6 +101121,12 @@
 															],
 															"description": "Branch or commit to check out. Defaults to the default branch."
 														},
+														"depth": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 1000000,
+															"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+														},
 														"mount_path": {
 															"type": "string",
 															"maxLength": 1024,
@@ -101819,6 +101909,12 @@
 																				}
 																			],
 																			"description": "Branch or commit to check out. Defaults to the default branch."
+																		},
+																		"depth": {
+																			"type": "integer",
+																			"minimum": 0,
+																			"maximum": 1000000,
+																			"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 																		},
 																		"mount_path": {
 																			"type": "string",
@@ -103124,6 +103220,12 @@
 																],
 																"description": "Branch or commit to check out. Defaults to the default branch."
 															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
 															"mount_path": {
 																"type": "string",
 																"maxLength": 1024,
@@ -104394,6 +104496,12 @@
 																	}
 																],
 																"description": "Branch or commit to check out. Defaults to the default branch."
+															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
 															"mount_path": {
 																"type": "string",
@@ -105679,6 +105787,12 @@
 																}
 															],
 															"description": "Branch or commit to check out. Defaults to the default branch."
+														},
+														"depth": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 1000000,
+															"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 														},
 														"mount_path": {
 															"type": "string",
@@ -111498,6 +111612,12 @@
 																],
 																"description": "Branch or commit to check out. Defaults to the default branch."
 															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+															},
 															"mount_path": {
 																"type": "string",
 																"maxLength": 1024,
@@ -112770,6 +112890,12 @@
 																	}
 																],
 																"description": "Branch or commit to check out. Defaults to the default branch."
+															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
 															"mount_path": {
 																"type": "string",
@@ -114053,6 +114179,12 @@
 																	}
 																],
 																"description": "Branch or commit to check out. Defaults to the default branch."
+															},
+															"depth": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 1000000,
+																"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 															},
 															"mount_path": {
 																"type": "string",
@@ -160722,6 +160854,12 @@
 													],
 													"description": "Branch or commit to check out. Defaults to the default branch."
 												},
+												"depth": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 1000000,
+													"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+												},
 												"mount_path": {
 													"type": "string",
 													"maxLength": 1024,
@@ -163963,6 +164101,12 @@
 											],
 											"description": "Branch or commit to check out. Defaults to the default branch."
 										},
+										"depth": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 1000000,
+											"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
+										},
 										"mount_path": {
 											"type": "string",
 											"maxLength": 1024,
@@ -164440,6 +164584,12 @@
 														}
 													],
 													"description": "Branch or commit to check out. Defaults to the default branch."
+												},
+												"depth": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 1000000,
+													"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 												},
 												"mount_path": {
 													"type": "string",
@@ -167695,6 +167845,12 @@
 												}
 											],
 											"description": "Branch or commit to check out. Defaults to the default branch."
+										},
+										"depth": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 1000000,
+											"description": "Commits of history to clone. 0 clones the whole history; omitted clones only the newest commit."
 										},
 										"mount_path": {
 											"type": "string",

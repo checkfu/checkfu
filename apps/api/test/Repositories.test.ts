@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import {
 	cloneCommand,
+	cloneDepthOf,
 	enforceRepositoryAccess,
 	isReadOnlyGraphqlBody,
 	ownTokenRepository,
@@ -355,5 +356,9 @@ describe("GitHub API credentials, PR creation, and GraphQL read_only enforcement
 		expect(() => cloneCommand(mount, { depth: 0 })).toThrow(/Invalid git clone depth/)
 		expect(() => cloneCommand(mount, { depth: -3 })).toThrow(RangeError)
 		expect(() => cloneCommand(mount, { depth: 1.5 })).toThrow(RangeError)
+		// A resource's depth: omitted keeps one commit, 0 is the whole history.
+		expect(cloneCommand(mount, { depth: cloneDepthOf(undefined) }).at(-1)).toBe("1")
+		expect(cloneCommand(mount, { depth: cloneDepthOf(0) }).at(-1)).toBe("full")
+		expect(cloneCommand(mount, { depth: cloneDepthOf(25) }).at(-1)).toBe("25")
 	})
 })

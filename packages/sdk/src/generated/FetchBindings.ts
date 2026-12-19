@@ -5091,6 +5091,7 @@ export type JsonAutomationRepositoryParams = {
 	readonly url: string
 	readonly access?: "read_write" | "read_only"
 	readonly checkout?: JsonRepositoryCheckout | null
+	readonly depth?: number
 	readonly mount_path?: string
 }
 export type JsonMemoryStoreParams = {
@@ -5660,6 +5661,7 @@ export type JsonAutomationRepositoryParamsInput = {
 	readonly url: string
 	readonly access?: "read_write" | "read_only" | undefined
 	readonly checkout?: JsonRepositoryCheckoutInput | null | undefined
+	readonly depth?: number | undefined
 	readonly mount_path?: string | undefined
 }
 export type JsonMemoryStoreParamsInput = {
@@ -6865,6 +6867,7 @@ export type JsonGitHubRepositoryParamsInput = {
 	readonly authorization_token?: string | undefined
 	readonly access?: "read_write" | "read_only" | undefined
 	readonly checkout?: JsonRepositoryCheckoutInput | null | undefined
+	readonly depth?: number | undefined
 	readonly mount_path?: string | undefined
 }
 export type JsonCreateSessionResourceInput =
@@ -10808,6 +10811,7 @@ export interface PromiseOperationTypes {
 						readonly mount_path: string
 						readonly checkout: JsonRepositoryCheckout | null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -10919,6 +10923,7 @@ export interface PromiseOperationTypes {
 						readonly mount_path: string
 						readonly checkout: JsonRepositoryCheckout | null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -11048,6 +11053,7 @@ export interface PromiseOperationTypes {
 						readonly mount_path: string
 						readonly checkout: JsonRepositoryCheckout | null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -11179,6 +11185,7 @@ export interface PromiseOperationTypes {
 							readonly mount_path: string
 							readonly checkout: JsonRepositoryCheckout | null
 							readonly access: JsonRepositoryAccess
+							readonly depth?: number
 							readonly created_at: string
 							readonly updated_at: string
 					  }
@@ -11293,6 +11300,7 @@ export interface PromiseOperationTypes {
 						readonly mount_path: string
 						readonly checkout: JsonRepositoryCheckout | null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -11404,6 +11412,7 @@ export interface PromiseOperationTypes {
 						readonly mount_path: string
 						readonly checkout: JsonRepositoryCheckout | null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -11515,6 +11524,7 @@ export interface PromiseOperationTypes {
 						readonly mount_path: string
 						readonly checkout: JsonRepositoryCheckout | null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -11955,6 +11965,7 @@ export interface PromiseOperationTypes {
 					readonly mount_path: string
 					readonly checkout: JsonRepositoryCheckout | null
 					readonly access: JsonRepositoryAccess
+					readonly depth?: number
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -12023,6 +12034,7 @@ export interface PromiseOperationTypes {
 						readonly mount_path: string
 						readonly checkout: JsonRepositoryCheckout | null
 						readonly access: JsonRepositoryAccess
+						readonly depth?: number
 						readonly created_at: string
 						readonly updated_at: string
 				  }
@@ -12087,6 +12099,7 @@ export interface PromiseOperationTypes {
 					readonly mount_path: string
 					readonly checkout: JsonRepositoryCheckout | null
 					readonly access: JsonRepositoryAccess
+					readonly depth?: number
 					readonly created_at: string
 					readonly updated_at: string
 			  }
@@ -12148,6 +12161,7 @@ export interface PromiseOperationTypes {
 					readonly mount_path: string
 					readonly checkout: JsonRepositoryCheckout | null
 					readonly access: JsonRepositoryAccess
+					readonly depth?: number
 					readonly created_at: string
 					readonly updated_at: string
 			  }
