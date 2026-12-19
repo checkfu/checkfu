@@ -384,6 +384,8 @@ export const SDK_FETCH_BINDINGS = [
 			"created_at[lte]",
 			"has_error",
 			"trigger_type",
+			"outcome",
+			"order",
 		],
 		requiredQueryParams: [],
 		kind: "paginated",

@@ -592,7 +592,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
+	/** List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait. */
 	list(
 		params?: PromiseOperationTypes["automationRuns.list"]["query"],
 		options?: PromiseRequestOptions<never>,
@@ -619,6 +619,8 @@ export class AutomationRunsResource {
 					"created_at[lte]",
 					"has_error",
 					"trigger_type",
+					"outcome",
+					"order",
 				],
 			},
 			{ query: params },
@@ -773,7 +775,7 @@ export class AutomationsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
+	/** Deprecated: use GET /v1/automation_runs?automation_id=..., which takes the same filters and more. List the runs of an automation, newest first by default. */
 	list(
 		automationId: PromiseOperationTypes["automations.runs.list"]["path"]["automation_id"],
 		params?: PromiseOperationTypes["automations.runs.list"]["query"],
@@ -796,7 +798,7 @@ export class AutomationsRunsResource {
 		)
 	}
 
-	/** Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
+	/** Deprecated: use GET /v1/automation_runs/{automation_run_id}. Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
 	retrieve(
 		automationId: PromiseOperationTypes["automations.runs.retrieve"]["path"]["automation_id"],
 		run: PromiseOperationTypes["automations.runs.retrieve"]["path"]["run"],
@@ -8072,6 +8074,19 @@ export interface PromiseOperationTypes {
 			readonly "created_at[lte]"?: string | undefined
 			readonly has_error?: boolean | undefined
 			readonly trigger_type?: "manual" | "schedule" | "platform" | "poll" | undefined
+			readonly outcome?:
+				| "queued"
+				| "session_opened"
+				| "running"
+				| "waiting"
+				| "completed"
+				| "failed"
+				| "skipped"
+				| "cancelled"
+				| "interrupted"
+				| "terminated"
+				| undefined
+			readonly order?: "asc" | "desc" | undefined
 		}
 		readonly body: never
 		readonly result: {

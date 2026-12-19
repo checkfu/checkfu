@@ -1702,6 +1702,22 @@ const automationRunsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "outcome",
+			flagName: "outcome",
+			wireName: "outcome",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
 	],
 }
 
@@ -1760,11 +1776,32 @@ const automationRunsListCommand = CommandMake(
 			FlagWithDescription("Query parameter trigger_type"),
 			FlagOptional,
 		),
+		outcome: FlagLiterals("outcome", [
+			"queued",
+			"session_opened",
+			"running",
+			"waiting",
+			"completed",
+			"failed",
+			"skipped",
+			"cancelled",
+			"interrupted",
+			"terminated",
+		]).pipe(
+			FlagWithDescription(
+				"Filter by the workflow result or the original Session task result. The completed outcome includes successful workflows and successful original Session tasks.",
+			),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Sort order: desc (newest first, the default) or asc"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(automationRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait.",
+		"List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait.",
 	),
 )
 
@@ -3905,7 +3942,7 @@ const automationsRunsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List the runs of an automation, newest first by default. Filter by run state, outcome, or both.",
+		"Deprecated: use GET /v1/automation_runs?automation_id=..., which takes the same filters and more. List the runs of an automation, newest first by default.",
 	),
 )
 
@@ -3949,7 +3986,7 @@ const automationsRunsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsRunsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
+		"Deprecated: use GET /v1/automation_runs/{automation_run_id}. Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
 	),
 )
 

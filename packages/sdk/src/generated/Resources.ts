@@ -2946,7 +2946,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
+	/** List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -2997,6 +2997,8 @@ export class EffectAutomationRunsResource {
 								...(params?.["trigger_type"] === undefined
 									? {}
 									: { trigger_type: params["trigger_type"] }),
+								...(params?.["outcome"] === undefined ? {} : { outcome: params["outcome"] }),
+								...(params?.["order"] === undefined ? {} : { order: params["order"] }),
 							},
 							responseMode: "decoded-and-response",
 						}),
@@ -3006,7 +3008,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
+	/** Auto-paginate pages for List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
 		options?: RequestOptions<never>,
@@ -3021,7 +3023,7 @@ export class EffectAutomationRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
+	/** Auto-paginate items for List runs across automations, newest first by default. Filter by automation ID, run status, outcome, trigger, error, creation time, or the kind of active wait. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
 		options?: RequestOptions<never>,
@@ -3367,7 +3369,7 @@ export class EffectAutomationsRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
+	/** Deprecated: use GET /v1/automation_runs?automation_id=..., which takes the same filters and more. List the runs of an automation, newest first by default. */
 	list(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">> | undefined,
@@ -3417,7 +3419,7 @@ export class EffectAutomationsRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
+	/** Auto-paginate pages for Deprecated: use GET /v1/automation_runs?automation_id=..., which takes the same filters and more. List the runs of an automation, newest first by default. */
 	listPages(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
@@ -3438,7 +3440,7 @@ export class EffectAutomationsRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List the runs of an automation, newest first by default. Filter by run state, outcome, or both. */
+	/** Auto-paginate items for Deprecated: use GET /v1/automation_runs?automation_id=..., which takes the same filters and more. List the runs of an automation, newest first by default. */
 	listStream(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
@@ -3459,7 +3461,7 @@ export class EffectAutomationsRunsResource {
 		})
 	}
 
-	/** Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
+	/** Deprecated: use GET /v1/automation_runs/{automation_run_id}. Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
 	retrieve(
 		automationId: PathParam<"automations", "getRun", "automation_id">,
 		run: PathParam<"automations", "getRun", "run">,

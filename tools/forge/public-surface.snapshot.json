@@ -2371,6 +2371,18 @@
 					},
 					{
 						"in": "query",
+						"name": "order",
+						"required": false,
+						"schemaHash": "9b8522343e904a6908f65ec7db95490a63e30e948de8cb97c708687370b0bb03"
+					},
+					{
+						"in": "query",
+						"name": "outcome",
+						"required": false,
+						"schemaHash": "755fce8d3226771f480759f3ec6207cd6f6fb2617b16dcec0953ddabb0fc2a43"
+					},
+					{
+						"in": "query",
 						"name": "page",
 						"required": false,
 						"schemaHash": "74eb13ad85dbf8d53fe579187c2182378542b1a7b4263439a16a072037785837"
@@ -22124,6 +22136,18 @@
 					"aliases": [],
 					"required": false,
 					"type": "N"
+				},
+				{
+					"name": "order",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
+				},
+				{
+					"name": "outcome",
+					"aliases": [],
+					"required": false,
+					"type": "choice"
 				},
 				{
 					"name": "page",

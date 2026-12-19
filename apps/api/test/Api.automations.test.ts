@@ -1,5 +1,7 @@
 import { openApiEachPreviewGraph, openApiPreviewGraph } from "./helpers/OpenApiPreviewGraph.ts"
 import { Checkfu } from "@checkfu/sdk"
+import { CheckfuApi } from "../src/Http/Api.ts"
+import * as OpenApi from "effect/http-api/OpenApi"
 import {
 	MAX_LIVE_AUTOMATIONS,
 	AutomationId,
@@ -4940,6 +4942,56 @@ it(
 		)
 	},
 )
+
+it("lists one automation's runs from the runs list in either order and by outcome", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Ordered runs",
+				start: "done",
+				nodes: { done: { type: "end", result: "finished" } },
+			})
+			expect(saved.status).toBe(201)
+			for (let index = 0; index < 3; index++) {
+				expect((yield* call(apiFetch, "POST", `/v1/automations/${saved.body.id}/run`)).status).toBe(
+					201,
+				)
+			}
+			const list = (query: string) =>
+				call<{ data: ReadonlyArray<RunBody> }>(
+					apiFetch,
+					"GET",
+					`/v1/automation_runs?automation_id=${saved.body.id}&${query}`,
+				).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("10 millis"),
+						times: 200,
+						until: ({ body }) =>
+							body.data.length === 3 && body.data.every(({ status }) => status === "succeeded"),
+					}),
+				)
+			expect((yield* list("order=asc")).body.data.map(({ run }) => run)).toEqual([1, 2, 3])
+			expect((yield* list("order=desc")).body.data.map(({ run }) => run)).toEqual([3, 2, 1])
+			expect((yield* list("outcome=completed&order=asc")).body.data.map(({ run }) => run)).toEqual([
+				1, 2, 3,
+			])
+			const failed = yield* call<{ data: ReadonlyArray<RunBody> }>(
+				apiFetch,
+				"GET",
+				`/v1/automation_runs?automation_id=${saved.body.id}&outcome=failed`,
+			)
+			expect(failed.status).toBe(200)
+			expect(failed.body.data).toEqual([])
+		}),
+	))
+
+it("marks the per-automation run routes deprecated in favour of the runs list", () => {
+	const paths = OpenApi.fromApi(CheckfuApi).paths
+	expect(paths["/v1/automations/{automation_id}/runs"]?.get?.deprecated).toBe(true)
+	expect(paths["/v1/automations/{automation_id}/runs/{run}"]?.get?.deprecated).toBe(true)
+	expect(paths["/v1/automation_runs"]?.get?.deprecated).toBeUndefined()
+	expect(paths["/v1/automation_runs/{automation_run_id}"]?.get?.deprecated).toBeUndefined()
+})
 
 it("lists settled runs across automations and filters their committed history", () =>
 	run((apiFetch) =>
