@@ -2259,7 +2259,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				"Pattern.": grepCall(String.raw`^fn [a-z]+\(`, true),
 				"Literal.": grepCall(String.raw`fn [a-z]+\(`),
 				"Broken.": grepCall("fn (", true),
-				"Runaway.": grepCall("(a+)+$", true),
+				"Runaway.": grepCall("^(a|a)*$", true),
 			}),
 		)
 		fakeOpenAI.setHandler((req) => {
@@ -2286,8 +2286,10 @@ describe("PiSession real Durable Object under workerd", () => {
 		await turn("Make a file.")
 		expect(matchedLines(await turn("Pattern."))).toEqual(["fn alpha() {}"])
 		expect(matchedLines(await turn("Literal."))).toEqual([String.raw`fn [a-z]+\(`])
-		expect(await turn("Broken.")).toContain("Invalid regular expression")
-		expect(await turn("Runaway.")).toContain("repeats a group that itself repeats")
+		const broken = await turn("Broken.")
+		expect(broken).toContain("Invalid regular expression: /fn (/")
+		expect(broken).not.toContain("Invalid regular expression: Invalid")
+		expect(await turn("Runaway.")).toContain("repeats a group that holds a repeat or a choice")
 	}, 60_000)
 
 	it("puts a file written between two turns where the agent's next ls finds it, as a commit", async () => {

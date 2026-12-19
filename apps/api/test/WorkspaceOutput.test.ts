@@ -274,7 +274,7 @@ describe("workspace tool output", () => {
 			name: "grep",
 			arguments: { query: "(a+)+$", regex: true, path: "/workspace" },
 		}
-		expect(grepPatternRefusal(grep)).toContain("repeats a group that itself repeats")
+		expect(grepPatternRefusal(grep)).toContain("repeats a group that holds a repeat or a choice")
 		const read = { id: "r", name: "read", arguments: { path: "/workspace/a", regex: true } }
 		expect(asLiteral(read)).toBe(read)
 	})
