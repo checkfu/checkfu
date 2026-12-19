@@ -436,6 +436,12 @@ describe("session workspace", () => {
 			"workspace_restore",
 			"send_channel_message",
 			"request_connection",
+			"subagent_start",
+			"subagent_read",
+			"subagent_message",
+			"subagent_wait",
+			"subagent_stop",
+			"subagent_list",
 		])
 		expect(
 			declared.map(({ name }) => name).filter((name) => !RESERVED_TOOL_NAMES.includes(name)),
