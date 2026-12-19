@@ -24,7 +24,7 @@ The SDK, CLI, MCP server, and Dashboard all talk to this API. Individual endpoin
 
 | Route                                                                               | Returns                                                                      |
 | :---------------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| `GET /health`                                                                       | `{ "status": "ok" }`                                                         |
+| `GET /health`                                                                       | `{ "status": "ok", "version": "<release>" }`                                 |
 | `GET /openapi.json`                                                                 | OpenAPI 3.1 document                                                         |
 | `GET /.well-known/jwks.json`                                                        | Public JWKS for verifying caller-signed outbound requests                    |
 | `GET /schemas/apply/{agent,environment,automation,memory_store,vault,channel}.json` | JSON Schemas for [`checkfu apply`](/guides/agents-as-code#files-and-schemas) |

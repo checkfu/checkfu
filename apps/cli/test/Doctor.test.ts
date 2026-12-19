@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { RELEASE_VERSION } from "@checkfu/sdk/Api"
 import * as Effect from "effect/Effect"
 import { FAILURE_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
@@ -14,6 +15,8 @@ describe("checkfu doctor", () => {
 			const report = JSON.parse(result.stdout) as {
 				base_url: string
 				auth: string
+				cli_version: string
+				server_version: string
 				config: {
 					required_secrets: ReadonlyArray<string>
 					provider_secrets: ReadonlyArray<string>
@@ -27,6 +30,10 @@ describe("checkfu doctor", () => {
 				}>
 			}
 			expect(report.auth).toBe("ok")
+			expect([report.cli_version, report.server_version]).toEqual([
+				RELEASE_VERSION,
+				RELEASE_VERSION,
+			])
 			expect(report.config.required_secrets).toContain("CHECKFU_API_KEY")
 			expect(report.config.provider_secrets).toContain("OPENAI_API_KEY")
 			expect(report.harnesses.map((item) => item.harness)).toEqual(["pi"])
