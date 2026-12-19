@@ -82,9 +82,6 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 					Effect.gen(function* () {
 						const workspaceId = yield* CurrentWorkspace
 						const name = payload.name.trim()
-						if (name.length === 0) {
-							return yield* reject(400, "Budget name must not be blank.")
-						}
 						const scopeKind = payload.scope_kind ?? "workspace"
 						const scopeResourceId = payload.scope_resource_id ?? ""
 						if (scopeKind === "workspace" && scopeResourceId !== "") {
@@ -166,9 +163,6 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 						const workspaceId = yield* CurrentWorkspace
 						const current = yield* requireOwned(params.budget_id, workspaceId)
 						const name = payload.name === undefined ? current.name : payload.name.trim()
-						if (name.length === 0) {
-							return yield* reject(400, "Budget name must not be blank.")
-						}
 						const hardLimit = payload.hard_limit ?? current.hard_limit
 						const softLimit = payload.soft_limit ?? Math.min(current.soft_limit, hardLimit)
 						if (softLimit > hardLimit) {

@@ -203,6 +203,7 @@ import {
 	SessionStatus,
 	SessionKey,
 	SessionTitle,
+	isNotBlank,
 	MAX_METADATA_KEY_LENGTH,
 	MAX_METADATA_PAIRS,
 	MAX_METADATA_VALUE_LENGTH,
@@ -1004,7 +1005,9 @@ const REQUIRES_ACTION_TIMEOUT_DESCRIPTION = `How long a call may wait for a tool
 
 /** Request body schema for creating a new agent. */
 export const CreateAgentBody = Schema.Struct({
-	name: AgentName.annotate({ description: "Human-readable agent name" }),
+	name: AgentName.check(isNotBlank("Agent name")).annotate({
+		description: "Human-readable agent name",
+	}),
 	replies_only: RepliesOnlyInput,
 	harness: Schema.optionalKey(
 		AgentHarness.annotate({ description: "Agent harness. Defaults to pi." }),
@@ -1058,7 +1061,9 @@ export const UpdateAgentBody = Schema.Struct({
 			description: "Apply the update only if the agent is still at this version",
 		}),
 	),
-	name: Schema.optionalKey(AgentName.annotate({ description: "Updated agent name" })),
+	name: Schema.optionalKey(
+		AgentName.check(isNotBlank("Agent name")).annotate({ description: "Updated agent name" }),
+	),
 	replies_only: RepliesOnlyInput,
 	harness: Schema.optionalKey(
 		AgentHarness.annotate({ description: "Agent harness for the new version" }),
@@ -1108,7 +1113,9 @@ export type UpdateAgentBody = typeof UpdateAgentBody.Type
 
 /** Request body schema for creating a new execution environment. */
 export const CreateEnvironmentBody = Schema.Struct({
-	name: EnvironmentName.annotate({ description: "Human-readable environment name" }),
+	name: EnvironmentName.check(isNotBlank("Environment name")).annotate({
+		description: "Human-readable environment name",
+	}),
 	description: Schema.optionalKey(
 		Schema.NullOr(EnvironmentDescription).annotate({
 			description: "Environment description",
@@ -1133,7 +1140,11 @@ export const UpdateEnvironmentBody = Schema.Struct({
 			description: "Apply the update only if the environment is still at this version",
 		}),
 	),
-	name: Schema.optionalKey(EnvironmentName.annotate({ description: "Updated environment name" })),
+	name: Schema.optionalKey(
+		EnvironmentName.check(isNotBlank("Environment name")).annotate({
+			description: "Updated environment name",
+		}),
+	),
 	description: Schema.optionalKey(
 		Schema.NullOr(EnvironmentDescription).annotate({
 			description: "Updated environment description",
@@ -1214,7 +1225,9 @@ const AgentReference = Schema.Union([
 
 /** Request body schema for creating a new memory store. */
 export const CreateMemoryStoreBody = Schema.Struct({
-	name: MemoryStoreName.annotate({ description: "Name shown to the agent" }),
+	name: MemoryStoreName.check(isNotBlank("Memory store name")).annotate({
+		description: "Name shown to the agent",
+	}),
 	description: Schema.optionalKey(
 		MemoryStoreDescription.annotate({
 			description: "What the store holds. Shown to the agent.",
@@ -1235,7 +1248,9 @@ const ConfigurationPrecondition = Schema.optionalKey(
 /** Request body schema for updating a memory store's metadata or display fields. */
 export const UpdateMemoryStoreBody = Schema.Struct({
 	precondition: ConfigurationPrecondition,
-	name: Schema.optionalKey(MemoryStoreName.annotate({ description: "New name" })),
+	name: Schema.optionalKey(
+		MemoryStoreName.check(isNotBlank("Memory store name")).annotate({ description: "New name" }),
+	),
 	description: Schema.optionalKey(
 		MemoryStoreDescription.annotate({ description: "New description" }),
 	),
@@ -1410,7 +1425,9 @@ export const CreateSessionBody = Schema.Struct({
 		}),
 	),
 	title: Schema.optionalKey(
-		Schema.NullOr(SessionTitle).annotate({ description: "Optional session title" }),
+		Schema.NullOr(SessionTitle.check(isNotBlank("Session title"))).annotate({
+			description: "Optional session title",
+		}),
 	),
 	vault_ids: Schema.optionalKey(
 		SessionVaultIds.annotate({
@@ -1832,7 +1849,9 @@ export const ForkSessionBody = Schema.Struct({
 		}),
 	),
 	title: Schema.optionalKey(
-		Schema.NullOr(SessionTitle).annotate({ description: "Optional title for the forked session." }),
+		Schema.NullOr(SessionTitle.check(isNotBlank("Session title"))).annotate({
+			description: "Optional title for the forked session.",
+		}),
 	),
 })
 /** Decoded request body type for forking a session. */
@@ -1841,7 +1860,7 @@ export type ForkSessionBody = typeof ForkSessionBody.Type
 /** Request body schema for updating a session's configuration, metadata, or spend limit. */
 export const UpdateSessionBody = Schema.Struct({
 	title: Schema.optionalKey(
-		Schema.NullOr(SessionTitle).annotate({
+		Schema.NullOr(SessionTitle.check(isNotBlank("Session title"))).annotate({
 			description: "New session title, or null to clear it",
 		}),
 	),
@@ -1917,7 +1936,9 @@ const automationTriggerFields = {
 
 /** Request body schema for creating a new automation workflow. */
 export const CreateAutomationBody = Schema.Struct({
-	name: AutomationName.annotate({ description: "Human-readable automation name" }),
+	name: AutomationName.check(isNotBlank("Automation name")).annotate({
+		description: "Human-readable automation name",
+	}),
 	description: Schema.optionalKey(
 		Schema.NullOr(AutomationDescription).annotate({
 			description: "What the automation is for, up to 2048 characters",
@@ -2023,7 +2044,11 @@ export const UpdateAutomationBody = Schema.Struct({
 				"Current automation revision. If supplied, the update fails when the revision has changed.",
 		}),
 	),
-	name: Schema.optionalKey(AutomationName.annotate({ description: "New automation name" })),
+	name: Schema.optionalKey(
+		AutomationName.check(isNotBlank("Automation name")).annotate({
+			description: "New automation name",
+		}),
+	),
 	description: Schema.optionalKey(
 		Schema.NullOr(AutomationDescription).annotate({
 			description:
@@ -9723,7 +9748,9 @@ const Webhooks = HttpApiGroup.make("webhooks")
 
 /** Request body schema for creating a new workspace. */
 export const CreateWorkspaceBody = Schema.Struct({
-	name: WorkspaceName.annotate({ description: "Human-readable workspace name." }),
+	name: WorkspaceName.check(isNotBlank("Workspace name")).annotate({
+		description: "Human-readable workspace name.",
+	}),
 	description: Schema.optionalKey(
 		Schema.NullOr(WorkspaceDescription).annotate({
 			description: "Optional description of the workspace.",
@@ -9739,7 +9766,9 @@ export type CreateWorkspaceBody = typeof CreateWorkspaceBody.Type
 /** Request body schema for updating a workspace's name, description, metadata, or admission. */
 export const UpdateWorkspaceBody = Schema.Struct({
 	name: Schema.optionalKey(
-		Schema.NullOr(WorkspaceName).annotate({ description: "Updated workspace name." }),
+		Schema.NullOr(WorkspaceName.check(isNotBlank("Workspace name"))).annotate({
+			description: "Updated workspace name.",
+		}),
 	),
 	description: Schema.optionalKey(
 		Schema.NullOr(WorkspaceDescription).annotate({
@@ -9925,7 +9954,9 @@ const Workspaces = HttpApiGroup.make("workspaces")
 
 /** Request body schema for creating a named API key with optional workspace scoping. */
 export const CreateApiKeyBody = Schema.Struct({
-	name: ApiKeyName.annotate({ description: "A name that says where the key is used." }),
+	name: ApiKeyName.check(isNotBlank("API key name")).annotate({
+		description: "A name that says where the key is used.",
+	}),
 	workspace_id: Schema.optionalKey(
 		WorkspaceId.annotate({
 			description:
@@ -10087,7 +10118,9 @@ const Custody = HttpApiGroup.make("custody")
 
 /** Request body schema for creating a spend or token usage budget. */
 export const CreateBudgetBody = Schema.Struct({
-	name: BudgetName.annotate({ description: "Human-readable name for the budget." }),
+	name: BudgetName.check(isNotBlank("Budget name")).annotate({
+		description: "Human-readable name for the budget.",
+	}),
 	scope_kind: Schema.optionalKey(
 		BudgetScopeKind.annotate({
 			description:
@@ -10128,7 +10161,9 @@ export type CreateBudgetBody = typeof CreateBudgetBody.Type
 
 /** Request body schema for updating a budget's name, thresholds, or enforcement action. */
 export const UpdateBudgetBody = Schema.Struct({
-	name: Schema.optionalKey(BudgetName.annotate({ description: "Updated budget name." })),
+	name: Schema.optionalKey(
+		BudgetName.check(isNotBlank("Budget name")).annotate({ description: "Updated budget name." }),
+	),
 	soft_limit: Schema.optionalKey(
 		NonNegativeInt.annotate({ description: "Updated soft threshold in metric units." }),
 	),
