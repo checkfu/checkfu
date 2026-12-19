@@ -1,4 +1,5 @@
 import {
+	HISTORY_MAX_SEARCH_MATCHES,
 	HISTORY_READ_CHARS,
 	HISTORY_SCAN_EVENTS,
 	HISTORY_SEARCH_MATCHES,
@@ -23,81 +24,163 @@ import {
 } from "../Sqlite/SqlStorage.ts"
 import type { DoSql } from "../Sqlite/SqlStorage.ts"
 
+const MESSAGE_TYPES = "'user.message', 'agent.message'"
+const TOOL_RESULT_TYPES = "'agent.tool_result', 'agent.mcp_tool_result', 'user.custom_tool_result'"
+
+const TYPES_OF: Record<HistoryAuthor, string> = {
+	user: "'user.message'",
+	agent: "'agent.message'",
+	tool: TOOL_RESULT_TYPES,
+}
+
 const authorOf = (type: string): HistoryAuthor | undefined =>
-	type === "user.message" ? "user" : type === "agent.message" ? "agent" : undefined
+	type === "user.message"
+		? "user"
+		: type === "agent.message"
+			? "agent"
+			: TOOL_RESULT_TYPES.includes(`'${type}'`)
+				? "tool"
+				: undefined
 
-const BODY_SQL =
-	"CASE WHEN type IN ('user.message', 'agent.message') AND spillover_r2_key IS NULL THEN (SELECT group_concat(json_extract(part.value, '$.text'), char(10)) FROM json_each(payload_json, '$.content') AS part WHERE json_extract(part.value, '$.type') = 'text') END"
-
-const searchSql = (terms: number): string =>
-	[
-		"WITH scanned AS (SELECT seq, turn, type, payload_json, spillover_r2_key FROM events WHERE seq < ? ORDER BY seq DESC LIMIT ?),",
-		`texts AS MATERIALIZED (SELECT seq, turn, type, spillover_r2_key IS NOT NULL AS spilled, ${BODY_SQL} AS body FROM scanned),`,
-		"found AS (SELECT seq, turn, type, spilled, body, instr(lower(body), ?) AS at FROM texts),",
-		`matched AS (SELECT seq, turn, type, spilled, body, CASE WHEN at > 0${" AND instr(lower(body), ?) > 0".repeat(terms - 1)} THEN max(1, at - ?) END AS start FROM found)`,
-		"SELECT seq, turn, type, spilled, length(body) AS chars, start, CASE WHEN start IS NOT NULL THEN substr(body, start, ?) END AS snippet FROM matched ORDER BY seq DESC",
-	].join(" ")
+// The text parts of a message or tool result of the events row named `e`, or NULL.
+const bodyOf = (e: string): string =>
+	`CASE WHEN ${e}.type IN (${MESSAGE_TYPES}, ${TOOL_RESULT_TYPES}) AND ${e}.spillover_r2_key IS NULL THEN (SELECT group_concat(json_extract(part.value, '$.text'), char(10)) FROM json_each(${e}.payload_json, '$.content') AS part WHERE json_extract(part.value, '$.type') = 'text') END`
 
 const READ_SQL = [
 	"WITH scanned AS (SELECT seq, type, payload_json, spillover_r2_key FROM events WHERE turn = ? AND seq >= ? ORDER BY seq ASC LIMIT ?),",
-	`texts AS MATERIALIZED (SELECT seq, type, spillover_r2_key IS NOT NULL AS spilled, ${BODY_SQL} AS body FROM scanned)`,
+	`texts AS MATERIALIZED (SELECT seq, type, spillover_r2_key IS NOT NULL AS spilled, ${bodyOf("scanned")} AS body FROM scanned)`,
 	"SELECT seq, type, spilled, length(body) AS chars, substr(body, CASE WHEN seq = ? THEN ? ELSE 0 END + 1, ?) AS part FROM texts ORDER BY seq ASC",
 ].join(" ")
 
+/** Events one indexing step reads; a search indexes what is new in steps of this size. */
+const INDEX_PAGE = 500
+
+const INDEX_SQL = `SELECT e.seq, ${bodyOf("e")} AS body FROM events AS e WHERE e.seq > ? ORDER BY e.seq ASC LIMIT ?`
+
+const indexedSeq = (sql: DoSql): number => {
+	const [row] = sqlAll(sql, "SELECT indexed_seq FROM history_index_state WHERE id = 1")
+	return row === undefined ? 0 : rowNumber(row, "indexed_seq")
+}
+
+// The index is a cache of the event log: made on the first search, dropped with the events.
+const CREATE_INDEX_SQL =
+	"CREATE VIRTUAL TABLE IF NOT EXISTS history_index USING fts5(body, content='', tokenize='porter unicode61')"
+
+/** Adds every event after the last indexed one to the full-text index, in pages. */
+const indexHistory = (sql: DoSql): void => {
+	sql.exec(CREATE_INDEX_SQL)
+	let from = indexedSeq(sql)
+	for (;;) {
+		const rows = sqlAll(sql, INDEX_SQL, from, INDEX_PAGE)
+		const last = rows.at(-1)
+		if (last === undefined) {
+			return
+		}
+		sql.transaction(() => {
+			for (const row of rows) {
+				const body = rowNullableString(row, "body")
+				if (body !== null && body.length > 0) {
+					sql.exec(
+						"INSERT INTO history_index (rowid, body) VALUES (?, ?)",
+						rowNumber(row, "seq"),
+						body,
+					)
+				}
+			}
+			from = rowNumber(last, "seq")
+			sql.exec(
+				"INSERT INTO history_index_state (id, indexed_seq) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET indexed_seq = excluded.indexed_seq",
+				from,
+			)
+		})
+		if (rows.length < INDEX_PAGE) {
+			return
+		}
+	}
+}
+
+/** Drops the full-text index, with the events it was built from; the next search makes it again. */
+export const clearHistoryIndex = (sql: DoSql): void => {
+	sql.exec("DROP TABLE IF EXISTS history_index")
+	sql.exec("DELETE FROM history_index_state")
+}
+
+// Each term as a quoted FTS5 string, so punctuation in a query is a word boundary and never syntax.
+const matchQuery = (terms: ReadonlyArray<string>): string | undefined => {
+	const words = terms.filter((term) => /[\p{L}\p{N}]/u.test(term))
+	return words.length === 0
+		? undefined
+		: words.map((term) => `"${term.replaceAll('"', '""')}"`).join(" ")
+}
+
+const snippetStart = (body: string, terms: ReadonlyArray<string>): number => {
+	const lower = body.toLowerCase()
+	let first = Number.POSITIVE_INFINITY
+	for (const term of terms) {
+		const at = lower.indexOf(term)
+		if (at >= 0 && at < first) {
+			first = at
+		}
+	}
+	return Number.isFinite(first) ? Math.max(0, first - HISTORY_SNIPPET_LEAD_CHARS) : 0
+}
+
 /**
- * Searches the newest `HISTORY_SCAN_EVENTS` events before `beforeSeq` for user and agent messages
- * holding every term. Lowercasing covers ASCII letters only.
+ * Searches the session's user and agent messages and tool results through its full-text index,
+ * best match first. Words match by stem ("deploying" finds "deploy"). The index catches up with
+ * the event log first, so the first search of an older session indexes it whole.
  */
 export const searchHistory = (sql: DoSql, input: HistorySearchInput): HistorySearchPage => {
-	const [first, ...rest] = input.terms
-	if (first === undefined) {
+	const query = matchQuery(input.terms)
+	if (query === undefined) {
 		return { matches: [], unavailable: 0, nextBeforeSeq: null }
 	}
+	indexHistory(sql)
+	const types =
+		input.author === undefined ? `${MESSAGE_TYPES}, ${TOOL_RESULT_TYPES}` : TYPES_OF[input.author]
+	const filters = [`e.type IN (${types})`, "e.seq < ?", "e.turn > ?", "e.turn < ?"].join(" AND ")
+	const bounds = [
+		input.beforeSeq ?? Number.MAX_SAFE_INTEGER,
+		input.turnAfter ?? -1,
+		input.turnBefore ?? Number.MAX_SAFE_INTEGER,
+	]
+	const limit = Math.min(
+		Math.max(1, input.limit ?? HISTORY_SEARCH_MATCHES),
+		HISTORY_MAX_SEARCH_MATCHES,
+	)
 	const rows = sqlAll(
 		sql,
-		searchSql(input.terms.length),
-		input.beforeSeq ?? Number.MAX_SAFE_INTEGER,
-		HISTORY_SCAN_EVENTS,
-		first,
-		...rest,
-		HISTORY_SNIPPET_LEAD_CHARS,
-		HISTORY_SNIPPET_CHARS,
+		`WITH hits AS (SELECT rowid AS seq, bm25(history_index) AS rank FROM history_index WHERE history_index MATCH ?) SELECT e.seq, e.turn, e.type, ${bodyOf("e")} AS body FROM hits JOIN events AS e ON e.seq = hits.seq WHERE ${filters} ORDER BY hits.rank, e.seq DESC LIMIT ?`,
+		query,
+		...bounds,
+		limit,
 	)
 	const matches: Array<HistoryMatch> = []
-	let unavailable = 0
 	for (const row of rows) {
-		const seq = rowNumber(row, "seq")
 		const author = authorOf(rowString(row, "type"))
-		if (author === undefined) {
+		const body = rowNullableString(row, "body")
+		if (author === undefined || body === null) {
 			continue
 		}
-		if (rowNumber(row, "spilled") !== 0) {
-			unavailable += 1
-			continue
-		}
-		const snippet = rowNullableString(row, "snippet")
-		const start = rowNullableNumber(row, "start")
-		if (snippet === null || start === null) {
-			continue
-		}
+		const start = snippetStart(body, input.terms)
 		matches.push({
-			seq,
+			seq: rowNumber(row, "seq"),
 			turn: rowNumber(row, "turn"),
 			author,
-			snippet,
-			cutBefore: start > 1,
-			cutAfter: start - 1 + HISTORY_SNIPPET_CHARS < rowNumber(row, "chars"),
+			snippet: body.slice(start, start + HISTORY_SNIPPET_CHARS),
+			cutBefore: start > 0,
+			cutAfter: start + HISTORY_SNIPPET_CHARS < body.length,
 		})
-		if (matches.length === HISTORY_SEARCH_MATCHES) {
-			return { matches, unavailable, nextBeforeSeq: seq }
-		}
 	}
-	const last = rows.at(-1)
+	const [spilled] = sqlAll(
+		sql,
+		`SELECT count(*) AS n FROM events AS e WHERE e.spillover_r2_key IS NOT NULL AND ${filters}`,
+		...bounds,
+	)
 	return {
 		matches,
-		unavailable,
-		nextBeforeSeq:
-			rows.length === HISTORY_SCAN_EVENTS && last !== undefined ? rowNumber(last, "seq") : null,
+		unavailable: spilled === undefined ? 0 : rowNumber(spilled, "n"),
+		nextBeforeSeq: null,
 	}
 }
 

@@ -84,36 +84,59 @@ describe("session history", () => {
 		}
 	})
 
-	it("looks at a bounded window of events and hands back a cursor for the rest", async () => {
+	it("finds a sentence from the first turn of a thousand-turn session, and what was added since", async () => {
 		const { store, append, message, close } = openStore()
 		try {
 			await message(1, "user.message", "The vault code is MANGO-42.")
-			for (let index = 0; index < HISTORY_SCAN_EVENTS; index += 1) {
-				await append(2, "agent.tool_use", { name: "read", input: { path: `/f${index}` } })
+			for (let turn = 2; turn <= 1000; turn += 1) {
+				await message(turn, "user.message", `Step ${turn}: read the next file.`)
+				await append(turn, "agent.tool_use", { name: "read", input: { path: `/f${turn}` } })
+				await append(turn, "agent.tool_result", {
+					content: [{ type: "text", text: `contents of file ${turn}` }],
+				})
+				await message(turn, "agent.message", `Read file ${turn}.`)
 			}
 			const first = store.searchHistory({ terms: ["mango-42"] })
-			expect(first.matches).toEqual([])
-			expect(first.nextBeforeSeq).toBe(2)
-			const second = store.searchHistory({ terms: ["mango-42"], beforeSeq: 2 })
-			expect(second.matches.map(({ seq }) => seq)).toEqual([1])
-			expect(second.nextBeforeSeq).toBeNull()
+			expect(first.matches.map(({ seq, turn, author }) => ({ seq, turn, author }))).toEqual([
+				{ seq: 1, turn: 1, author: "user" },
+			])
+			expect(first.nextBeforeSeq).toBeNull()
+
+			await message(1001, "agent.message", "The vault code changed to MANGO-43.")
+			const later = store.searchHistory({ terms: ["mango"] })
+			expect(later.matches.map(({ turn }) => turn).toSorted((x, y) => x - y)).toEqual([1, 1001])
 		} finally {
 			close()
 		}
 	})
 
-	it("returns a page of matches and continues before the last one", async () => {
-		const { store, message, close } = openStore()
+	it("limits a search to tool results, a range of turns and a count, best match first", async () => {
+		const { store, append, message, close } = openStore()
 		try {
-			for (let turn = 1; turn <= HISTORY_SEARCH_MATCHES + 2; turn += 1) {
-				await message(turn, "user.message", `report ${turn}`)
+			for (let turn = 1; turn <= HISTORY_SEARCH_MATCHES + 4; turn += 1) {
+				await message(turn, "user.message", `deploy report ${turn}`)
+				await append(turn, "agent.tool_result", {
+					content: [
+						{ type: "text", text: `deployed ${turn}; the deploy report says deploying is done` },
+					],
+				})
 			}
-			const first = store.searchHistory({ terms: ["report"] })
-			expect(first.matches).toHaveLength(HISTORY_SEARCH_MATCHES)
-			expect(first.nextBeforeSeq).toBe(3)
-			const second = store.searchHistory({ terms: ["report"], beforeSeq: 3 })
-			expect(second.matches.map(({ turn }) => turn)).toEqual([2, 1])
-			expect(second.nextBeforeSeq).toBeNull()
+			const tools = store.searchHistory({ terms: ["deploy"], author: "tool" })
+			expect(tools.matches).toHaveLength(HISTORY_SEARCH_MATCHES)
+			expect(new Set(tools.matches.map(({ author }) => author))).toEqual(new Set(["tool"]))
+
+			const range = store.searchHistory({
+				terms: ["report"],
+				author: "user",
+				turnAfter: 2,
+				turnBefore: 6,
+				limit: 30,
+			})
+			expect(range.matches.map(({ turn }) => turn).toSorted((x, y) => x - y)).toEqual([3, 4, 5])
+
+			const few = store.searchHistory({ terms: ["deploy"], limit: 2 })
+			expect(few.matches).toHaveLength(2)
+			expect(few.matches.every(({ author }) => author === "tool")).toBe(true)
 		} finally {
 			close()
 		}
