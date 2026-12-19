@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import {
 	MAX_OUTPUT_FILE_BYTES,
+	MAX_OUTPUT_ENTRIES,
 	MAX_OUTPUT_FILES,
 	MAX_OUTPUT_READ_BATCH_BYTES,
 	makeSessionOutputs,
@@ -133,19 +134,49 @@ describe("A session's outputs reader", () => {
 		expect(observed).toEqual(paths)
 	})
 
-	it("refuses the whole directory only when it holds more files than a record can name", async () => {
+	it("saves the first files up to the cap in path order and names the rest as skipped", async () => {
+		const paths = Array.from(
+			{ length: MAX_OUTPUT_FILES + 100 },
+			(_, index) => `f${index.toString().padStart(4, "0")}`,
+		)
 		const outputs = makeSessionOutputs({
-			list: async () =>
-				Array.from({ length: MAX_OUTPUT_FILES + 1 }, (_, index) => ({
-					path: `f${index}`,
-					type: "file",
-				})),
-			read: async () => new Uint8Array(0),
+			list: async () => paths.toReversed().map((path) => ({ path, type: "file" })),
+			read: async () => new Uint8Array([1]),
 		})
-		expect(await outputs.list()).toEqual({
-			ok: false,
-			reason: `${MAX_OUTPUT_FILES + 1} files; the limit is ${MAX_OUTPUT_FILES}.`,
+		const result = await outputs.list()
+		expect(result.ok).toBe(true)
+		expect(result.ok && result.files.map(({ path }) => path)).toEqual(
+			paths.slice(0, MAX_OUTPUT_FILES),
+		)
+		expect(result.ok && result.skipped).toEqual(
+			paths.slice(MAX_OUTPUT_FILES).map((path) => ({
+				path,
+				reason: `Past the first ${MAX_OUTPUT_FILES} files, in path order.`,
+			})),
+		)
+	})
+
+	it("counts the files past the cap in one line when there are too many to name, and looks at the first entries of a huge directory", async () => {
+		const many = Array.from({ length: MAX_OUTPUT_ENTRIES + 5 }, (_, index) => ({
+			path: `f${index.toString().padStart(5, "0")}`,
+			type: "file" as const,
+		}))
+		const outputs = makeSessionOutputs({
+			list: async (limit) => many.slice(0, limit),
+			read: async () => new Uint8Array([1]),
 		})
+		const result = await outputs.list()
+		expect(result.ok && result.files).toHaveLength(MAX_OUTPUT_FILES)
+		expect(result.ok && result.skipped).toEqual([
+			{
+				path: "/mnt/session/outputs",
+				reason: `More than ${MAX_OUTPUT_ENTRIES} files and directories; only the first ${MAX_OUTPUT_ENTRIES} were looked at.`,
+			},
+			{
+				path: "/mnt/session/outputs",
+				reason: `${MAX_OUTPUT_ENTRIES - MAX_OUTPUT_FILES} files past the first ${MAX_OUTPUT_FILES}, in path order, were not saved.`,
+			},
+		])
 	})
 
 	it("allows files up to the 100 MiB per-file limit via hash and streams byte ranges within the batch cap", async () => {

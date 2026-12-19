@@ -640,7 +640,7 @@ describe("A session's outputs", () => {
 				}),
 		))
 
-	it("skips the turn and says why, keeping the files saved before, when the directory cannot be read as one", () =>
+	it("keeps the first files in path order past the file limit, and skips the turn, keeping the files saved before, when the directory cannot be read as one", () =>
 		withSessions(
 			(apiFetch, { replyAndSave, workspaceFiles, outputWalks, onTurn, createSession, outputs }) =>
 				Effect.gen(function* () {
@@ -648,7 +648,7 @@ describe("A session's outputs", () => {
 					const files = workspaceFiles(session.id)
 					onTurn(() => void files.set(`${OUTPUTS}/a.txt`, "one"))
 					yield* replyAndSave(session.id, ["Write it."], 1)
-					const first = yield* outputs(session.id)
+					expect(yield* outputs(session.id)).toMatchObject({ turn: 1, status: "saved" })
 
 					onTurn(() => {
 						for (let index = 0; index <= MAX_OUTPUT_FILES; index++) {
@@ -656,13 +656,21 @@ describe("A session's outputs", () => {
 						}
 					})
 					yield* replyAndSave(session.id, ["Write many."], 2)
-					expect(yield* outputs(session.id)).toEqual({
-						...first,
-						turn: 2,
-						status: "skipped",
-						reason: `${MAX_OUTPUT_FILES + 2} files; the limit is ${MAX_OUTPUT_FILES}.`,
-						recorded_at: expect.any(String),
-					})
+					const many = yield* outputs(session.id)
+					const ordered = [
+						"a.txt",
+						...Array.from({ length: MAX_OUTPUT_FILES + 1 }, (_, index) => `many/${index}.txt`),
+					].toSorted()
+					expect(many).toMatchObject({ turn: 2, status: "saved" })
+					expect(many.files.map((file) => file.origin.path)).toEqual(
+						ordered.slice(0, MAX_OUTPUT_FILES),
+					)
+					expect(many.skipped).toEqual(
+						ordered.slice(MAX_OUTPUT_FILES).map((path) => ({
+							path,
+							reason: `Past the first ${MAX_OUTPUT_FILES} files, in path order.`,
+						})),
+					)
 
 					onTurn(() => {
 						for (const path of Array.from(files.keys())) {
@@ -678,7 +686,7 @@ describe("A session's outputs", () => {
 						turn: 3,
 						status: "skipped",
 						reason: `${OUTPUTS} is a file, not a directory.`,
-						files: first.files,
+						files: many.files,
 					})
 					expect(outputWalks).toHaveLength(walks + 1)
 					const captures = yield* Effect.flatMap(
@@ -689,7 +697,7 @@ describe("A session's outputs", () => {
 						captures.data.map((capture) => [capture.turn, capture.status, capture.files.length]),
 					).toEqual([
 						[1, "saved", 1],
-						[2, "skipped", 0],
+						[2, "saved", MAX_OUTPUT_FILES],
 						[3, "skipped", 0],
 					])
 					expect(captures.data[2]?.reason).toBe(`${OUTPUTS} is a file, not a directory.`)
