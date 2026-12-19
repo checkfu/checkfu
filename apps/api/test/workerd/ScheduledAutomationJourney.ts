@@ -59,7 +59,7 @@ export const automationContextEdit = ({
 interface QueuedRun {
 	readonly id: string
 	readonly run: number
-	readonly session_id: string
+	readonly session_id: string | null
 }
 
 export interface ScheduleDriver {
@@ -338,8 +338,12 @@ export async function scheduledAutomationJourney({
 			expect(queued.run).toBe(run.run + 1)
 			expect(queued.id).not.toBe(run.id)
 			expect(queued.session_id).not.toBe(run.session_id)
+			const queuedSession = queued.session_id
+			if (queuedSession === null) {
+				throw new Error("The manual run of a single-agent automation did not name its session")
+			}
 			await waitForSession(
-				queued.session_id,
+				queuedSession,
 				(value) => value.status === "idle" && value.turn === 1,
 				30_000,
 			)
@@ -352,7 +356,7 @@ export async function scheduledAutomationJourney({
 			})
 			expect(await owner.automations.runs.retrieve(automationId, run.run)).toEqual(completed)
 			expect((await owner.automations.runs.list(automationId)).data).toHaveLength(2)
-			const laterSession = await owner.sessions.retrieve(queued.session_id)
+			const laterSession = await owner.sessions.retrieve(queuedSession)
 			expect(laterSession.agent).toEqual(session.agent)
 			expect(laterSession.resources).toHaveLength(session.resources.length)
 			for (const [index, mount] of laterSession.resources.entries()) {
@@ -374,7 +378,7 @@ export async function scheduledAutomationJourney({
 			expect((await owner.sessions.retrieve(run.session_id)).mcp_server_credentials).toEqual(
 				session.mcp_server_credentials,
 			)
-			const laterEvents = await listAllEvents(queued.session_id)
+			const laterEvents = await listAllEvents(queuedSession)
 			expect(laterEvents.filter((event) => event.type === "user.message")).toEqual([
 				expect.objectContaining({ content: [{ type: "text", text: laterPrompt }] }),
 			])
@@ -383,7 +387,7 @@ export async function scheduledAutomationJourney({
 			expect(laterReply).toContain(source.trimEnd())
 			expect(laterReply).toContain(firstNote)
 			expect(laterReply).toContain("echo:follow-up-review")
-			await driver.openRun?.(automationId, queued.session_id, "On request", "echo:follow-up-review")
+			await driver.openRun?.(automationId, queuedSession, "On request", "echo:follow-up-review")
 			expect(historyMessages(await listAllEvents(run.session_id))).toEqual(historyMessages(events))
 			expect(await fileBytes(fileId)).toEqual(Buffer.from(source))
 			expect(await storedMemories(store.id)).toEqual({ "/review.md": laterNote })

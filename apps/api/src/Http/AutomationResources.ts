@@ -165,7 +165,7 @@ export const automationVersionResource = (
 export const queuedRun = (
 	id: AutomationId,
 	run: number,
-	session_id: string,
+	session_id: string | null,
 ): AutomationRunQueued => ({
 	type: "automation_run",
 	id: automationRunId(id, run),
@@ -173,7 +173,7 @@ export const queuedRun = (
 	run,
 	status: "queued",
 	trigger: { type: "manual" },
-	session_id: SessionId.make(session_id),
+	session_id: session_id === null ? null : SessionId.make(session_id),
 })
 
 const isInboundBindingType = Schema.is(InboundBindingType)
