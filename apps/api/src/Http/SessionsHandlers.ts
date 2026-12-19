@@ -3484,6 +3484,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (result.status === "conflict") {
 						return yield* reusedKey
 					}
+					if (result.status === "past_last_event") {
+						return yield* reject(
+							400,
+							`at_seq ${payload.at_seq ?? ""} is past session ${source.id}'s last event, ${result.latest_seq}.`,
+						)
+					}
 					const forked = result.session
 					const agent = yield* resolvePinnedAgent(
 						forked.agent_id,

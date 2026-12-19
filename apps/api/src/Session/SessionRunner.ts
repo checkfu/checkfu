@@ -193,6 +193,7 @@ export type ForkSessionResult =
 	| { readonly status: "ok"; readonly session: SessionViewSnapshot }
 	| { readonly status: "not_found" }
 	| { readonly status: "conflict" }
+	| { readonly status: "past_last_event"; readonly latest_seq: number }
 
 /** Service interface coordinating session turns, messaging, tool actions, and spend accounting. */
 export interface SessionRunnerService {
@@ -3473,6 +3474,13 @@ const executeForkSession = (
 			afterSeq: 0,
 			limit: MAX_EVENT_PAGE_LIMIT,
 		})
+		if (
+			input.at_seq !== undefined &&
+			firstPage.latestSeq !== undefined &&
+			input.at_seq > firstPage.latestSeq
+		) {
+			return { status: "past_last_event" as const, latest_seq: firstPage.latestSeq }
+		}
 		// Details are written before the events they go with, so read after the events they must cover.
 		const sourceDetails = (yield* readSourceSnapshotOrNull())?.details
 		if (sourceDetails === undefined || sourceDetails.deleted) {
