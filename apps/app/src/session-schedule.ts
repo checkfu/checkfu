@@ -6,7 +6,12 @@ import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyDraft, localTimezone } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
 import { sessionResourceInput } from "./session-resources.ts"
-import { hasSessionToolOverrides, sessionModelId, sessionTitle } from "./session-summary.ts"
+import {
+	hasSessionToolOverrides,
+	sessionLabel,
+	sessionModelId,
+	sessionTitle,
+} from "./session-summary.ts"
 
 type StartingEvents = NonNullable<CreateAutomationBody["initial_events"]>
 type ScheduleRuntime = {
@@ -30,7 +35,7 @@ const scheduleSeed = async (
 	startingEvents: StartingEvents,
 	signal?: AbortSignal,
 ): Promise<SessionScheduleSeed> => {
-	const title = sessionTitle(session) ?? "Scheduled session"
+	const title = sessionLabel(session)
 	const { agent, machine_credentials, resources } = session
 	const runtime = session.runtime ?? agent
 	const draft = emptyDraft(localTimezone())
@@ -53,7 +58,7 @@ const scheduleSeed = async (
 		hasRepositories: resources.some((resource) => resource.type === "github_repository"),
 		draft: {
 			...draft,
-			name: title,
+			name: sessionTitle(session) ?? "Scheduled session",
 			agentId: agent.id,
 			agentPin: { id: agent.id, version: agent.version },
 			environmentId: session.environment_id,

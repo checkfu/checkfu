@@ -3,7 +3,7 @@ import { resourceDraftsOf } from "./automation-context.ts"
 import { emptyWorkspace } from "./effect-ui/WorkspaceData.ts"
 import { savedAgentBindings } from "./session-connection-copy.ts"
 import { sessionResourceInput } from "./session-resources.ts"
-import { hasSessionToolOverrides, sessionTitle } from "./session-summary.ts"
+import { hasSessionToolOverrides, sessionLabel } from "./session-summary.ts"
 import { editModelSpendLimit } from "./session-usage-format.ts"
 
 export async function readSourceMessage(id: string, signal: AbortSignal) {
@@ -22,7 +22,7 @@ export async function loadSessionWorkspace(id: string, signal: AbortSignal) {
 	const bindings = await savedAgentBindings(session, signal)
 	return {
 		sessionId: session.id,
-		title: sessionTitle(session) ?? "Source session",
+		title: sessionLabel(session),
 		agent: { id: session.agent.id, version: session.agent.version },
 		environment: session.environment_id,
 		spendLimit: editModelSpendLimit(session.model_spend_limit_micro_usd),
