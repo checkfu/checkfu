@@ -1069,6 +1069,30 @@ export const makeWorkspaceMachine = (options: {
 				isError: exitCode !== 0 || interrupted(),
 			}
 		},
+		/** Runs a short script as the agent and returns its standard output, without saving the workspace after it. */
+		script: async (
+			argv: ReadonlyArray<string>,
+			settings: { readonly cwd: string; readonly seconds: number },
+			signal: AbortSignal | undefined,
+		): Promise<{ readonly ok: boolean; readonly output: string }> => {
+			await setUp(signal)
+			const { exitCode, stdout } = await inMachine(
+				(sandbox) =>
+					sandbox.exec([...argv], {
+						cwd: settings.cwd,
+						timeout: settings.seconds * 1000,
+						env: {
+							HOME: AGENT_HOME,
+							USER: AGENT_UNIX_USER,
+							LOGNAME: AGENT_UNIX_USER,
+							...options.environment?.(),
+						},
+						user: AGENT_UNIX_USER,
+					}),
+				signal,
+			)
+			return { ok: exitCode === 0, output: stdout }
+		},
 		checkpoint: (signal?: AbortSignal): Promise<void> =>
 			inTurn(async () => {
 				if (record().phase === "awake") {
