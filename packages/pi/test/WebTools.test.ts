@@ -1,3 +1,4 @@
+import { compile } from "@earendil-works/pi-schema"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { EnvironmentNetworking } from "../src/Protocol/ProtocolSchemas.ts"
 import {
@@ -81,10 +82,24 @@ describe("web tool networking", () => {
 		expect(webSearchAllowed(limited(["example.com"]))).toBe(false)
 	})
 
-	it("offers tools that say they are unavailable on a deployment without Workers AI", async () => {
+	it("offers tools that say they are unavailable on a deployment without Workers AI, whatever a call passes", async () => {
+		const calls = {
+			web_fetch: { url: "https://example.com/" },
+			web_extract: { url: "https://example.com/" },
+			web_search: { query: "x" },
+		}
 		for (const tool of webExtension(undefined, []).tools ?? []) {
-			const result = await tool.execute({}, {} as never, {} as never)
-			expect(result).toMatchObject({ isError: true })
+			const input = calls[tool.name as keyof typeof calls]
+			expect(compile(tool.parameters).errors(input), tool.name).toEqual([])
+			const result = await tool.execute(input, {} as never, {} as never)
+			expect(result).toMatchObject({
+				isError: true,
+				output: [
+					{
+						text: `This deployment has no Workers AI binding, so ${tool.name} is not available. Tell the user.`,
+					},
+				],
+			})
 		}
 	})
 })
