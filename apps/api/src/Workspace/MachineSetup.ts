@@ -1,6 +1,7 @@
 import { blockedSetupRegistries } from "@checkfu/authoring/environment-setup"
 import type {
 	EnvironmentConfig,
+	EnvironmentFile,
 	EnvironmentPackages,
 	EnvironmentSetupStep,
 	EnvironmentVariables,
@@ -56,8 +57,42 @@ export const setupStepsScript = (steps: ReadonlyArray<EnvironmentSetupStep>): st
 		})
 		.join("\n")
 
-const scriptOf = (setup: EnvironmentConfig["setup"]): string | undefined =>
-	setup?.steps === undefined ? setup?.script : setupStepsScript(setup.steps)
+const base64Of = (text: string) => {
+	let binary = ""
+	for (const byte of new TextEncoder().encode(text)) {
+		binary += String.fromCodePoint(byte)
+	}
+	return btoa(binary)
+}
+
+/** Bash that writes the environment's files, each through base64 so any text arrives exactly. */
+export const setupFilesScript = (files: ReadonlyArray<EnvironmentFile>): string =>
+	files
+		.map((file) => {
+			const path = quoted(file.path)
+			return [
+				`mkdir -p -- "$(dirname -- ${path})"`,
+				`printf '%s' ${quoted(base64Of(file.content))} | base64 -d > ${path}`,
+				`chmod ${file.executable === true ? "755" : "644"} ${path}`,
+			]
+				.map((line) => `${line} || exit $?`)
+				.join("\n")
+		})
+		.join("\n")
+
+const scriptOf = (config: EnvironmentConfig): string | undefined => {
+	const { setup, files } = config
+	const run = setup?.steps === undefined ? setup?.script : setupStepsScript(setup.steps)
+	if (files === undefined || files.length === 0) {
+		return run
+	}
+	const written = setupFilesScript(files)
+	return run === undefined
+		? written
+		: setup?.steps === undefined
+			? `${written}\nbash -c ${quoted(run)}`
+			: `${written}\n${run}`
+}
 
 export const machineSetupOf = (
 	config: EnvironmentConfig | null | undefined,
@@ -65,7 +100,7 @@ export const machineSetupOf = (
 	if (config === null || config === undefined) {
 		return null
 	}
-	const script = scriptOf(config.setup)
+	const script = scriptOf(config)
 	return {
 		...(config.packages === undefined ? {} : { packages: config.packages }),
 		...(script === undefined ? {} : { script }),

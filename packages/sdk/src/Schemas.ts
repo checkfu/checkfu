@@ -1137,11 +1137,59 @@ export const EnvironmentMachine = Schema.Struct({
 })
 export type EnvironmentMachine = typeof EnvironmentMachine.Type
 
+export const MAX_ENVIRONMENT_FILES = 100
+export const MAX_ENVIRONMENT_FILE_BYTES = 262_144
+export const MAX_ENVIRONMENT_FILES_BYTES = 1_048_576
+
+const utf8Bytes = (text: string) => new TextEncoder().encode(text).byteLength
+
+export const EnvironmentFile = Schema.Struct({
+	path: Schema.String.check(
+		Schema.isMaxLength(MAX_SETUP_STEP_CWD_LENGTH),
+		Schema.isPattern(/^\/[^\0\n\r]*[^/\0\n\r]$/u, {
+			expected: "an absolute file path, such as /etc/app/config.toml",
+		}),
+	),
+	content: Schema.String.check(
+		Schema.makeFilter(
+			(content: string) =>
+				utf8Bytes(content) <= MAX_ENVIRONMENT_FILE_BYTES ||
+				`A file holds at most ${MAX_ENVIRONMENT_FILE_BYTES} bytes of UTF-8 text`,
+		),
+	).annotate({ description: "The file's text" }),
+	executable: Schema.optionalKey(
+		Schema.Boolean.annotate({ description: "Make the file executable. Defaults to false." }),
+	),
+}).annotate({ description: "A text file written as root before the setup runs" })
+export type EnvironmentFile = typeof EnvironmentFile.Type
+
+export const EnvironmentFiles = Schema.Array(EnvironmentFile)
+	.check(
+		Schema.isMaxLength(MAX_ENVIRONMENT_FILES),
+		Schema.makeFilter(
+			(files: ReadonlyArray<EnvironmentFile>) =>
+				new Set(files.map((file) => file.path)).size === files.length ||
+				"Each file has its own path",
+		),
+		Schema.makeFilter(
+			(files: ReadonlyArray<EnvironmentFile>) =>
+				files.reduce((total, file) => total + utf8Bytes(file.content), 0) <=
+					MAX_ENVIRONMENT_FILES_BYTES ||
+				`The files hold at most ${MAX_ENVIRONMENT_FILES_BYTES} bytes together`,
+		),
+	)
+	.annotate({
+		description:
+			"Text files written as root, after the packages are installed and before the setup script or steps, each time the setup runs. They are returned when the environment is read, so keep secrets out of them.",
+	})
+export type EnvironmentFiles = typeof EnvironmentFiles.Type
+
 export const EnvironmentConfigInput = Schema.Struct({
 	type: EnvironmentType,
 	networking: Schema.optionalKey(EnvironmentNetworkingInput),
 	packages: Schema.optionalKey(EnvironmentPackages),
 	env: Schema.optionalKey(EnvironmentVariables),
+	files: Schema.optionalKey(EnvironmentFiles),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	browser: Schema.optionalKey(EnvironmentBrowser),
 	machine: Schema.optionalKey(EnvironmentMachine),
@@ -1153,6 +1201,7 @@ export const EnvironmentConfig = Schema.Struct({
 	networking: EnvironmentNetworking,
 	packages: Schema.optionalKey(EnvironmentPackages),
 	env: Schema.optionalKey(EnvironmentVariables),
+	files: Schema.optionalKey(EnvironmentFiles),
 	setup: Schema.optionalKey(EnvironmentSetup),
 	browser: Schema.optionalKey(EnvironmentBrowser),
 	machine: Schema.optionalKey(EnvironmentMachine),

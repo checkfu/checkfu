@@ -6755,6 +6755,11 @@ export type JsonEnvironmentNetworking =
 			readonly allow_package_managers: boolean
 			readonly allowed_hosts: ReadonlyArray<string>
 	  }
+export type JsonEnvironmentFile = {
+	readonly path: string
+	readonly content: string
+	readonly executable?: boolean
+}
 export type JsonEnvironmentSetupStep = {
 	readonly command: string
 	readonly cwd?: string
@@ -6769,6 +6774,7 @@ export type JsonEnvironmentConfig = {
 		readonly pip?: ReadonlyArray<string>
 	}
 	readonly env?: { readonly [key: string]: string }
+	readonly files?: ReadonlyArray<JsonEnvironmentFile>
 	readonly setup?: {
 		readonly script?: string
 		readonly steps?: ReadonlyArray<JsonEnvironmentSetupStep>
@@ -6781,6 +6787,11 @@ export type JsonEnvironmentConfig = {
 }
 export type JsonEnvironmentRunnerKey = { readonly created_at: string }
 export type JsonEnvironmentTypeInput = "cloud" | "self_hosted"
+export type JsonEnvironmentFileInput = {
+	readonly path: string
+	readonly content: string
+	readonly executable?: boolean | undefined
+}
 export type JsonEnvironmentSetupStepInput = {
 	readonly command: string
 	readonly cwd?: string | undefined
@@ -6810,6 +6821,7 @@ export type JsonCreateEnvironmentBodyInput = {
 					  }
 					| undefined
 				readonly env?: { readonly [key: string]: string } | undefined
+				readonly files?: ReadonlyArray<JsonEnvironmentFileInput> | undefined
 				readonly setup?:
 					| {
 							readonly script?: string | undefined
@@ -6857,6 +6869,7 @@ export type JsonUpdateEnvironmentBodyInput = {
 					  }
 					| undefined
 				readonly env?: { readonly [key: string]: string } | undefined
+				readonly files?: ReadonlyArray<JsonEnvironmentFileInput> | undefined
 				readonly setup?:
 					| {
 							readonly script?: string | undefined

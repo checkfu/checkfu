@@ -301,7 +301,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "20c8c903a80787abbff4638fb4fd80fceb4885a0cc285e678f56ab8c38cbb7c8"
+						"schemaHash": "50259d6aa79844f13f867d8e51c06d0a707576007c2fee8656b144a70a54ad20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3793,7 +3793,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "acdb5215c713b585b3827975b0b2d33ba973a86c695bc5cfd6bfea91b5520d5c"
+						"schemaHash": "bc1238204f03ce4ab73d65bea1fada124f1d5ebe76d31ce3f5a9893d6cf03268"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -3867,7 +3867,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "20c8c903a80787abbff4638fb4fd80fceb4885a0cc285e678f56ab8c38cbb7c8"
+						"schemaHash": "50259d6aa79844f13f867d8e51c06d0a707576007c2fee8656b144a70a54ad20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10717,7 +10717,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name"],
 					"requiredFields": ["name"],
-					"schemaHash": "f219c98d2dc0bc1b4469011e69d6bcb336998954c75db3a372ee4a5f57e97cf2"
+					"schemaHash": "7d82614a86fed523dbd4648fa13996e1a2d6493991b480c26360baae260c8629"
 				},
 				"responses": {
 					"201": {
@@ -10747,7 +10747,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "20c8c903a80787abbff4638fb4fd80fceb4885a0cc285e678f56ab8c38cbb7c8"
+						"schemaHash": "50259d6aa79844f13f867d8e51c06d0a707576007c2fee8656b144a70a54ad20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10806,7 +10806,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["config", "description", "metadata", "name", "version"],
 					"requiredFields": [],
-					"schemaHash": "3e3c3973d42b797a975f38762ac82d68b8df052ea0eebd889adcbb01957aef57"
+					"schemaHash": "b7a5f7de2248023504165aa6f0c2a2f6845951238c4b8f54d60e1d6c3cfbf11e"
 				},
 				"responses": {
 					"200": {
@@ -10836,7 +10836,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "20c8c903a80787abbff4638fb4fd80fceb4885a0cc285e678f56ab8c38cbb7c8"
+						"schemaHash": "50259d6aa79844f13f867d8e51c06d0a707576007c2fee8656b144a70a54ad20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -10924,7 +10924,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "20c8c903a80787abbff4638fb4fd80fceb4885a0cc285e678f56ab8c38cbb7c8"
+						"schemaHash": "50259d6aa79844f13f867d8e51c06d0a707576007c2fee8656b144a70a54ad20"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19237,6 +19237,8 @@
 					"EnvironmentConfigInput",
 					"EnvironmentDeleted",
 					"EnvironmentDescription",
+					"EnvironmentFile",
+					"EnvironmentFiles",
 					"EnvironmentId",
 					"EnvironmentInstanceType",
 					"EnvironmentMachine",
@@ -19379,6 +19381,9 @@
 					"MAX_CUSTOM_TOOLS",
 					"MAX_DENY_MESSAGE_LENGTH",
 					"MAX_ENVIRONMENT_DESCRIPTION_LENGTH",
+					"MAX_ENVIRONMENT_FILE_BYTES",
+					"MAX_ENVIRONMENT_FILES",
+					"MAX_ENVIRONMENT_FILES_BYTES",
 					"MAX_ENVIRONMENT_NAME_LENGTH",
 					"MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH",
 					"MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH",
@@ -19822,6 +19827,8 @@
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentCreateParams",
+					"EnvironmentFile",
+					"EnvironmentFiles",
 					"EnvironmentId",
 					"EnvironmentInstanceType",
 					"EnvironmentListParams",
@@ -20668,6 +20675,8 @@
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
 					"EnvironmentDescription",
+					"EnvironmentFile",
+					"EnvironmentFiles",
 					"EnvironmentId",
 					"EnvironmentInstanceType",
 					"EnvironmentMachine",
@@ -20796,6 +20805,9 @@
 					"MAX_CUSTOM_TOOLS",
 					"MAX_DENY_MESSAGE_LENGTH",
 					"MAX_ENVIRONMENT_DESCRIPTION_LENGTH",
+					"MAX_ENVIRONMENT_FILE_BYTES",
+					"MAX_ENVIRONMENT_FILES",
+					"MAX_ENVIRONMENT_FILES_BYTES",
 					"MAX_ENVIRONMENT_NAME_LENGTH",
 					"MAX_ENVIRONMENT_VARIABLE_NAME_LENGTH",
 					"MAX_ENVIRONMENT_VARIABLE_VALUE_LENGTH",
@@ -21121,6 +21133,8 @@
 					"EnvironmentBrowser",
 					"EnvironmentConfig",
 					"EnvironmentConfigInput",
+					"EnvironmentFile",
+					"EnvironmentFiles",
 					"EnvironmentId",
 					"EnvironmentInstanceType",
 					"EnvironmentMachine",
@@ -28631,7 +28645,7 @@
 			"fields": ["$schema", "config", "description", "metadata", "name", "type"],
 			"required": ["name"],
 			"defs": [],
-			"schemaHash": "e8c81c08c5835e5e4190b33183071bde55287a71beb71f848f00500f8a554e82"
+			"schemaHash": "d0ac4c104175eeb198da41a1401ddb7c00a3eea6b05dc389f38cc3d1a7ee719b"
 		},
 		"memory_store": {
 			"fields": ["$schema", "description", "metadata", "name", "type"],

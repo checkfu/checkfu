@@ -54614,6 +54614,30 @@
 													"maxProperties": 100,
 													"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
 												},
+												"files": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"path": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*[^/\\0\\n\\r]$"
+															},
+															"content": {
+																"type": "string"
+															},
+															"executable": {
+																"type": "boolean",
+																"description": "Make the file executable. Defaults to false."
+															}
+														},
+														"required": ["path", "content"],
+														"additionalProperties": false,
+														"description": "A text file written as root before the setup runs"
+													},
+													"maxItems": 100
+												},
 												"setup": {
 													"type": "object",
 													"properties": {
@@ -55396,6 +55420,30 @@
 												"maxProperties": 100,
 												"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
 											},
+											"files": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"path": {
+															"type": "string",
+															"maxLength": 1024,
+															"pattern": "^\\/[^\\0\\n\\r]*[^/\\0\\n\\r]$"
+														},
+														"content": {
+															"type": "string"
+														},
+														"executable": {
+															"type": "boolean",
+															"description": "Make the file executable. Defaults to false."
+														}
+													},
+													"required": ["path", "content"],
+													"additionalProperties": false,
+													"description": "A text file written as root before the setup runs"
+												},
+												"maxItems": 100
+											},
 											"setup": {
 												"type": "object",
 												"properties": {
@@ -55720,6 +55768,30 @@
 																},
 																"maxProperties": 100,
 																"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
+															},
+															"files": {
+																"type": "array",
+																"items": {
+																	"type": "object",
+																	"properties": {
+																		"path": {
+																			"type": "string",
+																			"maxLength": 1024,
+																			"pattern": "^\\/[^\\0\\n\\r]*[^/\\0\\n\\r]$"
+																		},
+																		"content": {
+																			"type": "string"
+																		},
+																		"executable": {
+																			"type": "boolean",
+																			"description": "Make the file executable. Defaults to false."
+																		}
+																	},
+																	"required": ["path", "content"],
+																	"additionalProperties": false,
+																	"description": "A text file written as root before the setup runs"
+																},
+																"maxItems": 100
 															},
 															"setup": {
 																"type": "object",
@@ -56472,6 +56544,30 @@
 													"maxProperties": 100,
 													"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
 												},
+												"files": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"path": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*[^/\\0\\n\\r]$"
+															},
+															"content": {
+																"type": "string"
+															},
+															"executable": {
+																"type": "boolean",
+																"description": "Make the file executable. Defaults to false."
+															}
+														},
+														"required": ["path", "content"],
+														"additionalProperties": false,
+														"description": "A text file written as root before the setup runs"
+													},
+													"maxItems": 100
+												},
 												"setup": {
 													"type": "object",
 													"properties": {
@@ -57190,6 +57286,30 @@
 													},
 													"maxProperties": 100,
 													"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
+												},
+												"files": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"path": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*[^/\\0\\n\\r]$"
+															},
+															"content": {
+																"type": "string"
+															},
+															"executable": {
+																"type": "boolean",
+																"description": "Make the file executable. Defaults to false."
+															}
+														},
+														"required": ["path", "content"],
+														"additionalProperties": false,
+														"description": "A text file written as root before the setup runs"
+													},
+													"maxItems": 100
 												},
 												"setup": {
 													"type": "object",
@@ -57986,6 +58106,30 @@
 												"maxProperties": 100,
 												"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
 											},
+											"files": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"path": {
+															"type": "string",
+															"maxLength": 1024,
+															"pattern": "^\\/[^\\0\\n\\r]*[^/\\0\\n\\r]$"
+														},
+														"content": {
+															"type": "string"
+														},
+														"executable": {
+															"type": "boolean",
+															"description": "Make the file executable. Defaults to false."
+														}
+													},
+													"required": ["path", "content"],
+													"additionalProperties": false,
+													"description": "A text file written as root before the setup runs"
+												},
+												"maxItems": 100
+											},
 											"setup": {
 												"type": "object",
 												"properties": {
@@ -58071,7 +58215,7 @@
 										},
 										"required": ["type"],
 										"additionalProperties": false,
-										"description": "The type must match the saved type. Without networking, the saved networking policy is kept and packages, env or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup."
+										"description": "The type must match the saved type. Without networking, the saved networking policy is kept and packages, env, files or setup left out keep their saved values. With networking, the configuration is replaced, including its optional packages and setup."
 									}
 								},
 								"additionalProperties": false
@@ -58718,6 +58862,30 @@
 													},
 													"maxProperties": 100,
 													"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
+												},
+												"files": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"path": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*[^/\\0\\n\\r]$"
+															},
+															"content": {
+																"type": "string"
+															},
+															"executable": {
+																"type": "boolean",
+																"description": "Make the file executable. Defaults to false."
+															}
+														},
+														"required": ["path", "content"],
+														"additionalProperties": false,
+														"description": "A text file written as root before the setup runs"
+													},
+													"maxItems": 100
 												},
 												"setup": {
 													"type": "object",
@@ -59967,6 +60135,30 @@
 													},
 													"maxProperties": 100,
 													"description": "Variables set for the setup and for every command of the session's machine. They are returned when the environment is read, so keep secrets in a vault's environment_variable credential instead. A variable a credential or repository sets wins over one of the same name here."
+												},
+												"files": {
+													"type": "array",
+													"items": {
+														"type": "object",
+														"properties": {
+															"path": {
+																"type": "string",
+																"maxLength": 1024,
+																"pattern": "^\\/[^\\0\\n\\r]*[^/\\0\\n\\r]$"
+															},
+															"content": {
+																"type": "string"
+															},
+															"executable": {
+																"type": "boolean",
+																"description": "Make the file executable. Defaults to false."
+															}
+														},
+														"required": ["path", "content"],
+														"additionalProperties": false,
+														"description": "A text file written as root before the setup runs"
+													},
+													"maxItems": 100
 												},
 												"setup": {
 													"type": "object",

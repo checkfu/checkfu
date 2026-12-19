@@ -778,18 +778,19 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		},
 	)
 
-	it("runs the environment's setup steps with their variables, and sets its variables for the agent's commands", async () => {
+	it("writes the environment's files, runs its setup steps with their variables, and sets its variables for the agent's commands", async () => {
 		const environment = await createResource<{ readonly id: string }>("/v1/environments", {
 			name: "With variables",
 			config: {
 				type: "cloud",
 				networking: { type: "unrestricted" },
 				env: { APP_REGION: "eu-west" },
+				files: [{ path: "/opt/region/prefix", content: "zone " }],
 				setup: {
 					steps: [
 						{ command: "mkdir -p /opt/region" },
 						{
-							command: 'printf "%s-%s" "$APP_REGION" "$ZONE" > region',
+							command: 'printf "%s%s-%s" "$(cat prefix)" "$APP_REGION" "$ZONE" > region',
 							cwd: "/opt/region",
 							env: { ZONE: "b" },
 						},
@@ -812,7 +813,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			agent: agentId,
 			environment_id: environment.id,
 		})
-		expect(await replyAfterTurn(session.id, "Where are we?", 1)).toContain("eu-west-b eu-west")
+		expect(await replyAfterTurn(session.id, "Where are we?", 1)).toContain("zone eu-west-b eu-west")
 	}, 300_000)
 
 	it("checks out the branch it was asked for when a tag has the same name", async () => {

@@ -6,6 +6,7 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -24,6 +25,7 @@ import {
 	SETUP_STATE,
 	machineSetupOf,
 	readSetupResult,
+	setupFilesScript,
 	setupStepsScript,
 	runSetup,
 	setupCommand,
@@ -106,6 +108,57 @@ describe("an environment's setup steps", () => {
 		expect(
 			machineSetupOf({ type: "cloud", networking: { type: "unrestricted" }, setup: { steps } }),
 		).toEqual({ script: setupStepsScript(steps) })
+	})
+})
+
+describe("an environment's files", () => {
+	it("writes each file's exact text and mode before the steps run", () => {
+		const root = mkdtempSync(join(tmpdir(), "checkfu-files-"))
+		try {
+			const content = "name = 'café'\n$HOME `x` \\n\n"
+			const config = {
+				type: "cloud" as const,
+				networking: { type: "unrestricted" as const },
+				files: [
+					{ path: `${root}/etc/app/config.toml`, content },
+					{ path: `${root}/bin/hello`, content: "#!/bin/sh\necho hi\n", executable: true },
+				],
+				setup: { steps: [{ command: `cat ${root}/etc/app/config.toml > ${root}/seen` }] },
+			}
+			const plan = machineSetupOf(config)
+			const ran = spawnSync("bash", ["-c", plan?.script ?? ""], { encoding: "utf8" })
+			expect(ran.status, ran.stderr).toBe(0)
+			expect(readFileSync(join(root, "etc/app/config.toml"), "utf8")).toBe(content)
+			expect(readFileSync(join(root, "seen"), "utf8")).toBe(content)
+			expect(spawnSync(join(root, "bin/hello"), { encoding: "utf8" }).stdout).toBe("hi\n")
+			expect(statSync(join(root, "etc/app/config.toml")).mode & 0o777).toBe(0o644)
+		} finally {
+			rmSync(root, { recursive: true, force: true })
+		}
+	})
+
+	it("leaves a setup without files as it was, and refuses files over the limits", () => {
+		const bare = { type: "cloud" as const, networking: { type: "unrestricted" as const } }
+		expect(machineSetupOf({ ...bare, setup: { script: "make" } })).toEqual({ script: "make" })
+		expect(machineSetupOf({ ...bare, files: [{ path: "/etc/a", content: "a" }] })).toEqual({
+			script: setupFilesScript([{ path: "/etc/a", content: "a" }]),
+		})
+		const big = "x".repeat(262_144)
+		for (const files of [
+			[{ path: "etc/a", content: "a" }],
+			[{ path: "/etc/", content: "a" }],
+			[
+				{ path: "/etc/a", content: "a" },
+				{ path: "/etc/a", content: "b" },
+			],
+			[{ path: "/etc/a", content: `${big}x` }],
+			Array.from({ length: 5 }, (_, index) => ({ path: `/etc/${index}`, content: big })),
+		]) {
+			expect(decodeConfig({ ...bare, files })._tag).toBe("Failure")
+		}
+		expect(decodeConfig({ ...bare, files: [{ path: "/etc/a", content: big }] })._tag).toBe(
+			"Success",
+		)
 	})
 })
 
