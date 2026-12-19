@@ -51,6 +51,8 @@ export interface TranscriptToolUse {
 	readonly truncated?: true
 	/** The tool use ID of the subagent call whose child made this call. */
 	readonly subagent_id?: string
+	/** The entry of the assistant message that asked for this call. */
+	readonly assistant?: string
 }
 
 export interface TranscriptToolResult {
@@ -112,6 +114,8 @@ export interface ToolEventBounds {
 	readonly round: () => void
 	readonly use: (call: TranscriptToolUse) => void
 	readonly result: (result: TranscriptToolResult) => void
+	/** Shows each call of the last round that has no result yet and whose running task `taskOf` names. */
+	readonly open: (taskOf: (call: TranscriptToolUse) => number | undefined) => void
 	readonly complete: () => boolean
 	readonly events: () => Array<ToolEvent>
 }
@@ -136,6 +140,21 @@ export const boundToolEvents = (
 	let placed: ReadonlyArray<number> | undefined
 	const slots: Array<ReadonlyArray<ToolEvent>> = []
 	const ambiguous = new Map<string, number>()
+	const toolUseEvent = (call: TranscriptToolUse, tool_use_id: string, fits: boolean): ToolEvent => {
+		const mcp = mcpToolOf(call.name)
+		return {
+			type: "tool_use",
+			tool_use_id,
+			name: clampName(mcp?.tool ?? call.name),
+			tool_kind: classifyToolKind(mcp?.tool ?? call.name, mcp?.server),
+			input: fits ? asObject(call.input) : {},
+			...(fits && call.truncated !== true ? {} : { truncated: true as const }),
+			...(mcp === undefined ? {} : { mcp_server_name: mcp.server }),
+			...toolUseDisplay(mcp),
+			...(mcp?.permission === "allow" ? { evaluated_permission: "allow" as const } : {}),
+			...(call.subagent_id === undefined ? {} : { subagent_id: call.subagent_id }),
+		}
+	}
 	return {
 		round: () => {
 			pending.clear()
@@ -202,23 +221,22 @@ export const boundToolEvents = (
 				...(mcp === undefined ? {} : { mcp: true as const }),
 				...subagent,
 			}
-			slots[slot] = waited
-				? [resultEvent]
-				: [
-						{
-							type: "tool_use",
-							tool_use_id,
-							name: clampName(mcp?.tool ?? call.name),
-							tool_kind: classifyToolKind(mcp?.tool ?? call.name, mcp?.server),
-							input: fits ? input : {},
-							...(fits && call.truncated !== true ? {} : { truncated: true as const }),
-							...(mcp === undefined ? {} : { mcp_server_name: mcp.server }),
-							...toolUseDisplay(mcp),
-							...(mcp?.permission === "allow" ? { evaluated_permission: "allow" as const } : {}),
-							...subagent,
-						},
-						resultEvent,
-					]
+			slots[slot] = waited ? [resultEvent] : [toolUseEvent(call, tool_use_id, fits), resultEvent]
+		},
+		open: (taskOf) => {
+			for (const { slot, call } of pending.values()) {
+				const taskId = taskOf(call)
+				if (taskId === undefined || !calls.admit(taskId)) {
+					continue
+				}
+				slots[slot] = [
+					toolUseEvent(
+						call,
+						toolUseId(turn, taskId),
+						JSON.stringify(asObject(call.input)).length <= MAX_TOOL_INPUT_JSON_LENGTH,
+					),
+				]
+			}
 		},
 		complete: () => {
 			if (pending.size > 0) {

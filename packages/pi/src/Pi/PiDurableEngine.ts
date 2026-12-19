@@ -53,6 +53,7 @@ import {
 	deliverAnswer,
 	mayHaveParkedActions,
 	parkedActions,
+	RUNS_MEMO,
 	waitedOnAnAnswer,
 } from "./PiActions.ts"
 import type { ActionAnswer, ParkedAction } from "./PiActions.ts"
@@ -357,6 +358,8 @@ const readTurnSnapshot = async (
 		readonly mode: TurnSnapshotMode
 		readonly mcpToolOf?: McpToolOf
 		readonly calls?: TurnCalls
+		/** Also shows the calls still running, as a tool_use with no result yet. */
+		readonly openCalls?: true
 	},
 ): Promise<TurnSnapshot> => {
 	const empty: TurnSnapshot = {
@@ -394,6 +397,13 @@ const readTurnSnapshot = async (
 		projected.admit(taskId)
 	}
 	const bounds = boundToolEvents(turn, (name) => scoped(name), projected)
+	const running = options.openCalls === true ? await runningToolCalls(pi) : undefined
+	const showOpenCalls = () =>
+		running === undefined
+			? undefined
+			: bounds.open((call) =>
+					call.assistant === undefined ? undefined : running.get(`${call.assistant}:${call.id}`),
+				)
 	const makeEntryVisitor = (subagent_id: string | undefined) => {
 		const askedBy = new Map<string, TaskId | undefined>()
 		return (entry: EntryRecord) => {
@@ -413,6 +423,7 @@ const readTurnSnapshot = async (
 								id: block.id,
 								name: block.name,
 								input: block.arguments,
+								assistant: String(entry.id),
 								...(subagent_id === undefined ? {} : { subagent_id }),
 							})
 						}
@@ -552,6 +563,7 @@ const readTurnSnapshot = async (
 				omitEntries = { ids: omitIds, compaction: omitCompaction }
 			}
 
+			showOpenCalls()
 			if (!toolBoundsDone && delegations.size > 0) {
 				for (const child of await subagentChildren(pi, turn, record.entry)) {
 					// A settled turn's children all answered into it; a later turn's children are not this turn's.
@@ -574,7 +586,12 @@ const readTurnSnapshot = async (
 					}
 					scoped = child.toolOf(base)
 					bounds.round()
-					if (await visitAll(turnEntries(childConversation, input.entry), child.subagent_id)) {
+					const done = await visitAll(
+						turnEntries(childConversation, input.entry),
+						child.subagent_id,
+					)
+					showOpenCalls()
+					if (done) {
 						break
 					}
 				}
@@ -616,6 +633,27 @@ const readTurnSnapshot = async (
 	}
 }
 
+/** The task of each model tool call still running, by its assistant entry and call id. */
+const runningToolCalls = async (pi: Harness): Promise<ReadonlyMap<string, number>> => {
+	const running = new Map<string, number>()
+	for (const { record } of (await pi.inspect(BACKGROUND_CONTEXT)).tasks) {
+		const input = record.input
+		if (
+			record.kind === "pi.tool" &&
+			record.memos?.[RUNS_MEMO] !== undefined &&
+			Predicate.isObject(input) &&
+			Predicate.hasProperty(input, "kind") &&
+			input.kind === "model" &&
+			Predicate.hasProperty(input, "assistant") &&
+			Predicate.hasProperty(input, "callId") &&
+			typeof input.callId === "string"
+		) {
+			running.set(`${String(input.assistant)}:${input.callId}`, record.id)
+		}
+	}
+	return running
+}
+
 /** Projects bounded tool-use and tool-result events for a turn, including delegated subagent calls. */
 export const readTurnToolEvents = async (
 	pi: Harness,
@@ -623,12 +661,14 @@ export const readTurnToolEvents = async (
 	turn: number,
 	mcpToolOf?: McpToolOf,
 	calls?: TurnCalls,
+	openCalls?: true,
 ): Promise<Array<ToolEvent>> =>
 	(
 		await readTurnSnapshot(pi, operationId, turn, {
 			mode: "paused",
 			...(mcpToolOf === undefined ? {} : { mcpToolOf }),
 			...(calls === undefined ? {} : { calls }),
+			...(openCalls === undefined ? {} : { openCalls }),
 		})
 	).toolEvents
 
@@ -1277,6 +1317,7 @@ export const readPiDurableToolEvents = (
 			turn,
 			backend.mcpToolOf,
 			backend.turnCalls?.(turn),
+			true,
 		)
 		return events.filter((event) => !reported.has(event.tool_use_id))
 	})
