@@ -344,7 +344,7 @@ await client.sessions.events.send(sessionId, {
 })
 ```
 
-`selection` holds the values picked, and `text` holds the person's own words when the question allows them. The model reads `{selection, text?}` as the call's result. These answers are refused with `400`: a value that was not offered, a second value on a single-choice question, and text on a question that does not take it. An answer to a question that is not open is refused with `409`.
+`selection` holds the values picked, and `text` holds the person's own words when the question allows them. The model reads `{selection, text?}` as the call's result. These answers are refused with `400`: a value that was not offered, a second value on a single-choice question, and text on a question that does not take it. An answer to a question that is not open is refused with `409`. A plain `user.custom_tool_result` for an open question is refused with `400`, so every answer goes through these checks.
 
 ### Action timeout
 
