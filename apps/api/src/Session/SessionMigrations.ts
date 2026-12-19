@@ -101,4 +101,9 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 			"CREATE TABLE IF NOT EXISTS subagent_sessions (seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL UNIQUE, turn INTEGER NOT NULL, created_at INTEGER NOT NULL)",
 		],
 	},
+	{
+		version: 14,
+		name: "session_event_archive",
+		statements: ["ALTER TABLE events ADD COLUMN archive_r2_key TEXT"],
+	},
 ]

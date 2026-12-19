@@ -70,6 +70,7 @@ const makeSessionClientLayer = <E, R>(
 					heartbeatRun: (runId) => call("heartbeatRun", (s) => s.heartbeatRun(runId)),
 					appendEvent: (input) => call("appendEvent", (s) => s.appendEvent(input)),
 					listEvents: (options) => call("listEvents", (s) => s.listEvents(options)),
+					archiveTurns: (keepTurns) => call("archiveTurns", (s) => s.archiveTurns(keepTurns)),
 					getLatestSeq: () => call("getLatestSeq", (s) => s.getLatestSeq()),
 					searchHistory: (input) => call("searchHistory", (s) => s.searchHistory(input)),
 					readHistory: (input) => call("readHistory", (s) => s.readHistory(input)),
@@ -199,7 +200,8 @@ export const makeSessionClientFromStores = (
 			drainPendingInputs: (input) => Effect.sync(() => s().drainPendingInputs(input)),
 			heartbeatRun: (runId) => Effect.sync(() => s().heartbeatRun(runId)),
 			appendEvent: (input) => Effect.promise(() => s().appendEvent(input)),
-			listEvents: (options) => Effect.sync(() => s().listEvents(options)),
+			listEvents: (options) => Effect.promise(() => s().readEvents(options)),
+			archiveTurns: (keepTurns) => Effect.promise(() => s().archiveTurns(keepTurns)),
 			getLatestSeq: () => Effect.sync(() => s().getLatestSeq()),
 			searchHistory: (input) => Effect.sync(() => s().searchHistory(input)),
 			readHistory: (input) => Effect.sync(() => s().readHistory(input)),
@@ -217,8 +219,7 @@ export const makeSessionClientFromStores = (
 			recordStep: (input) => Effect.promise(() => s().recordStep(input)),
 			rebuildSeedForContainer: (maxRecentSteps) =>
 				Effect.sync(() => s().rebuildSeedForContainer(maxRecentSteps)),
-			exportForkSnapshot: (atSeq, options) =>
-				Effect.sync(() => s().exportForkSnapshot(atSeq, options)),
+			exportForkSnapshot: (atSeq, options) => Effect.promise(() => s().exportFork(atSeq, options)),
 			importForkEvents: (events, headCommitId, options) =>
 				Effect.promise(() => s().importForkEvents(events, headCommitId, options)),
 			receiveTenantBudgetStop: () =>

@@ -260,6 +260,11 @@ export type SessionObjectShape = {
 		readonly types?: ReadonlyArray<string>
 	}) => Effect.Effect<SessionEventPage>
 	readonly getLatestSeq: () => Effect.Effect<number>
+	/**
+	 * Moves the heavy events of settled turns older than the newest `keepTurns` to R2, a few turns
+	 * at a time; answers how many moved. Listing and fork exports read them back.
+	 */
+	readonly archiveTurns: (keepTurns: number) => Effect.Effect<number>
 	/** Searches the session's earlier user and agent messages, for the agent's history tools. */
 	readonly searchHistory: (input: HistorySearchInput) => Effect.Effect<HistorySearchPage>
 	/** Reads one turn's user and agent messages, for the agent's history tools. */
