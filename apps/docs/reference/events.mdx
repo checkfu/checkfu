@@ -108,30 +108,31 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 | `terminal`          | Session failed permanently (`session.status_terminated` follows). No further turns can run.       |
 | `retrying`          | Non-fatal MCP server failure (`mcp_server_name` set); turn continues without that server's tools. |
 
-| `error.type`                      | Cause                                                                                             |
-| :-------------------------------- | :------------------------------------------------------------------------------------------------ |
-| `model_request_failed_error`      | Provider returned an error or request failed before answering (sanitized message, max 500 chars). |
-| `model_rate_limited_error`        | Provider rate-limited the request (`429`).                                                        |
-| `model_overloaded_error`          | Provider reported overload (`529` / `503`).                                                       |
-| `model_authentication_error`      | Provider rejected the API key (`401` / `403`).                                                    |
-| `billing_error`                   | Provider rejected for billing/quota, or Session/workspace spend cap blocked the request.          |
-| `missing_api_key_error`           | No credential is configured for the Agent's model provider.                                       |
-| `model_request_timeout`           | Turn exceeded the 10-minute deadline.                                                             |
-| `model_request_aborted`           | In-flight model request was aborted before completion.                                            |
-| `empty_model_reply`               | Provider returned an empty reply with no text or tool calls.                                      |
-| `prompt_too_long`                 | Conversation exceeded the model's context window.                                                 |
-| `image_unavailable`               | Referenced image file could not be loaded for the model request.                                  |
-| `images_too_large`                | Combined images in the request exceeded the provider/runtime limit.                               |
-| `image_input_unsupported`         | Target model rejected image input.                                                                |
-| `repository_unavailable`          | Mounted GitHub repository could not be cloned.                                                    |
-| `mcp_connection_failed_error`     | MCP server unreachable or timed out (`mcp_server_name` set).                                      |
-| `mcp_authentication_failed_error` | MCP credential missing, refused, or locked (`mcp_server_name` set).                               |
-| `recovery_exhausted`              | Session crash-recovery retries were exhausted.                                                    |
-| `missing_turn_admission`          | Internal turn admission ticket was missing when starting execution.                               |
-| `turn_operation_conflict`         | Conflicting concurrent operation interrupted turn execution.                                      |
-| `agent_version_not_found`         | Pinned Agent version could not be loaded (`terminal`).                                            |
-| `unknown_model_error`             | Model ID is not recognized by the provider (`terminal`).                                          |
-| `unsupported_harness`             | Legacy non-Pi harness is no longer supported (`terminal`).                                        |
+| `error.type`                      | Cause                                                                                                                                    |
+| :-------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| `model_request_failed_error`      | Provider returned an error or request failed before answering (sanitized message, max 500 chars).                                        |
+| `model_rate_limited_error`        | Provider rate-limited the request (`429`).                                                                                               |
+| `model_overloaded_error`          | Provider reported overload (`529` / `503`).                                                                                              |
+| `model_authentication_error`      | Provider rejected the API key (`401` / `403`).                                                                                           |
+| `billing_error`                   | Provider rejected for billing/quota, or Session/workspace spend cap blocked the request.                                                 |
+| `missing_api_key_error`           | No credential is configured for the Agent's model provider.                                                                              |
+| `model_request_timeout`           | Turn exceeded the 10-minute deadline.                                                                                                    |
+| `model_request_aborted`           | In-flight model request was aborted before completion.                                                                                   |
+| `empty_model_reply`               | Provider returned an empty reply with no text or tool calls.                                                                             |
+| `prompt_too_long`                 | Conversation exceeded the model's context window.                                                                                        |
+| `image_unavailable`               | Referenced image file could not be loaded for the model request.                                                                         |
+| `images_too_large`                | Combined images in the request exceeded the provider/runtime limit.                                                                      |
+| `image_input_unsupported`         | Target model rejected image input.                                                                                                       |
+| `repository_unavailable`          | Mounted GitHub repository could not be cloned.                                                                                           |
+| `mcp_connection_failed_error`     | MCP server unreachable or timed out (`mcp_server_name` set).                                                                             |
+| `mcp_authentication_failed_error` | MCP credential missing, refused, or locked (`mcp_server_name` set).                                                                      |
+| `recovery_exhausted`              | Session crash-recovery retries were exhausted.                                                                                           |
+| `missing_turn_admission`          | Internal turn admission ticket was missing when starting execution.                                                                      |
+| `turn_operation_conflict`         | Conflicting concurrent operation interrupted turn execution.                                                                             |
+| `agent_version_not_found`         | Pinned Agent version could not be loaded (`terminal`).                                                                                   |
+| `unknown_model_error`             | Model ID is not recognized by the provider (`terminal`).                                                                                 |
+| `model_retired`                   | The model was retired by its provider; the message names the model to use instead. Switch with `POST /v1/sessions/{session_id}/runtime`. |
+| `unsupported_harness`             | Legacy non-Pi harness is no longer supported (`terminal`).                                                                               |
 
 ## Send events
 
@@ -139,7 +140,7 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 
 - **Retries:** Pass an event `id` (up to `128` chars) or `Idempotency-Key`; resending within 24 hours returns the original receipts.
 - **Partial batch errors:** If a later event in a batch fails, the error body adds `accepted` (earlier receipts) and `failed_index`. If delivery was uncertain, it adds `unconfirmed_index`—resend with the same IDs.
-- **Common `409`s:** `session_awaiting_action` (sending `user.message`/`system.message` while paused), `idempotency_key_reused` (key reused with a different batch), or sending `user.interrupt` when idle / writing to a terminated or archived Session.
+- **Common `409`s:** `session_awaiting_action` (sending `system.message` while paused; a `user.message` ends the waiting turn and starts the next), `idempotency_key_reused` (key reused with a different batch), or sending `user.interrupt` when idle / writing to a terminated or archived Session.
 
 ## List and stream events
 
