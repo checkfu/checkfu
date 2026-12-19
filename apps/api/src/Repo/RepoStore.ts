@@ -1464,13 +1464,27 @@ export const makeRepoStore = (
 		return shas.filter((sha) => held?.has(sha) !== true && grantedSize(refName, sha) === undefined)
 	}
 
+	/** The ref's head, or the commit `at` when it is in the ref's history; null otherwise. */
+	const commitOfRef = (refName: string, at?: string): CommitRecord | null => {
+		const ref = getRef(refName)
+		let cursor = ref === null || ref.commitId === "" ? null : ref.commitId
+		while (cursor !== null) {
+			const commit = getCommit(cursor)
+			if (commit === null || at === undefined || commit.commitId === at) {
+				return commit
+			}
+			cursor = commit.parentId
+		}
+		return null
+	}
+
 	const readFileAtRef = async (
 		refName: string,
 		rawPath: string,
+		at?: string,
 	): Promise<{ readonly entry: TreeEntry; readonly bytes: Uint8Array } | null> => {
 		const path = normalizeTreePath(rawPath)
-		const ref = getRef(refName)
-		const commit = ref === null || ref.commitId === "" ? null : getCommit(ref.commitId)
+		const commit = commitOfRef(refName, at)
 		const entry = commit === null ? undefined : entryOfTree(commit.treeId, path)
 		if (entry === undefined) {
 			return null
@@ -1647,8 +1661,9 @@ export const makeRepoStore = (
 	}
 
 	/** The entry a ref's head holds at a path, or null. */
-	const entryAtRef = (refName: string, rawPath: string): TreeEntry | null => {
-		const treeId = headTreeOf(refName)
+	const entryAtRef = (refName: string, rawPath: string, at?: string): TreeEntry | null => {
+		const treeId =
+			at === undefined ? headTreeOf(refName) : (commitOfRef(refName, at)?.treeId ?? null)
 		return treeId === null ? null : (entryOfTree(treeId, normalizeTreePath(rawPath)) ?? null)
 	}
 

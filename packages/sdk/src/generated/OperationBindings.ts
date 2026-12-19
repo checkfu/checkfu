@@ -2260,7 +2260,7 @@ export const SDK_FETCH_BINDINGS = [
 		httpMethod: "GET",
 		path: "/v1/sessions/{session_id}/workspace/files/content",
 		pathParams: ["session_id"],
-		queryParams: ["path"],
+		queryParams: ["path", "at_commit"],
 		requiredQueryParams: ["path"],
 		kind: "unary",
 		supportsIdempotencyKey: false,

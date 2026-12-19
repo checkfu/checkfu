@@ -171,4 +171,122 @@ describe("Session workspace files", () => {
 			await world.closeAll()
 		}
 	}, 30_000)
+
+	it("reads a file at an earlier commit, and downloads a large file by range", async () => {
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Done.", 8, 4),
+		)
+		const big = Uint8Array.from({ length: 2 * 1024 * 1024 + 3 }, (_, index) => (index * 31) % 251)
+		const save = async (
+			sessionId: string,
+			message: string,
+			writes: ReadonlyArray<{ readonly path: string; readonly bytes: Uint8Array }>,
+		) => {
+			const meta = world.sessionClient.storeFor(sessionId).getMeta()
+			const repo = world.repoClient.storeFor(meta.lineageId)
+			repo.ensureLineage(meta.tenantId, meta.lineageId)
+			const { commit } = await repo.applyFileChanges({
+				refName: meta.refName,
+				author: "test",
+				message,
+				writes,
+			})
+			return commit.commitId
+		}
+		const get = (apiFetch: ApiFetch, path: string, headers: Record<string, string> = {}) =>
+			sendRequest(apiFetch, { method: "GET", path, headers: { ...AUTH_HEADERS, ...headers } })
+		const bytesOf = (res: Response) =>
+			Effect.promise(async () => new Uint8Array(await res.arrayBuffer()))
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const other = yield* createIdleSession(apiFetch)
+					const base = `/v1/sessions/${session.id}/workspace/files`
+					yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/sessions/${session.id}/runs`,
+						headers: AUTH_HEADERS,
+						body: { prompt: "Go", wait: true, timeout_ms: 10_000 },
+					})
+					const first = yield* Effect.promise(() =>
+						save(session.id, "first", [{ path: "workspace/notes.txt", bytes: text("one\n") }]),
+					)
+					yield* Effect.promise(() =>
+						save(session.id, "second", [
+							{ path: "workspace/notes.txt", bytes: text("two\n") },
+							{ path: "workspace/big.bin", bytes: big },
+						]),
+					)
+					const foreign = yield* Effect.promise(() =>
+						save(other.id, "foreign", [{ path: "workspace/notes.txt", bytes: text("other\n") }]),
+					)
+
+					const json = (path: string) =>
+						Effect.flatMap(get(apiFetch, path), (res) =>
+							Effect.promise(async () => ({
+								status: res.status,
+								body: (await res.json()) as { content?: string; error?: { message: string } },
+							})),
+						)
+					expect((yield* json(`${base}/content?path=/workspace/notes.txt`)).body.content).toBe(
+						"two\n",
+					)
+					expect(
+						(yield* json(`${base}/content?path=/workspace/notes.txt&at_commit=${first}`)).body
+							.content,
+					).toBe("one\n")
+					expect(
+						(yield* json(`${base}/content?path=/workspace/big.bin&at_commit=${first}`)).status,
+					).toBe(404)
+					for (const commit of [foreign, "0".repeat(64)]) {
+						expect(
+							(yield* json(`${base}/content?path=/workspace/notes.txt&at_commit=${commit}`)).status,
+						).toBe(404)
+					}
+					const tooBig = yield* json(`${base}/content?path=/workspace/big.bin`)
+					expect(tooBig.status).toBe(400)
+					expect(tooBig.body.error?.message).toContain("/workspace/files/raw")
+
+					const raw = `${base}/raw?path=/workspace/big.bin`
+					const whole = yield* get(apiFetch, raw)
+					expect(whole.status).toBe(200)
+					expect(whole.headers.get("content-type")).toBe("application/octet-stream")
+					expect(whole.headers.get("accept-ranges")).toBe("bytes")
+					const etag = whole.headers.get("etag") ?? ""
+					expect(etag).toMatch(/^"[0-9a-f]{64}"$/u)
+					expect(yield* bytesOf(whole)).toEqual(big)
+
+					const half = 1024 * 1024
+					const head = yield* get(apiFetch, raw, { range: `bytes=0-${half - 1}` })
+					expect(head.status).toBe(206)
+					expect(head.headers.get("content-range")).toBe(`bytes 0-${half - 1}/${big.byteLength}`)
+					const tail = yield* get(apiFetch, raw, { range: `bytes=${half}-`, "if-range": etag })
+					expect(tail.status).toBe(206)
+					const joined = new Uint8Array(big.byteLength)
+					joined.set(yield* bytesOf(head), 0)
+					joined.set(yield* bytesOf(tail), half)
+					expect(joined).toEqual(big)
+
+					const outside = yield* get(apiFetch, raw, { range: `bytes=${big.byteLength}-` })
+					expect(outside.status).toBe(416)
+					expect(outside.headers.get("content-range")).toBe(`bytes */${big.byteLength}`)
+					expect(
+						(yield* get(apiFetch, raw, { range: "bytes=0-9", "if-range": '"stale"' })).status,
+					).toBe(200)
+					expect((yield* get(apiFetch, raw, { "if-none-match": etag })).status).toBe(304)
+
+					const earlier = yield* get(
+						apiFetch,
+						`${base}/raw?path=/workspace/notes.txt&at_commit=${first}`,
+					)
+					expect(new TextDecoder().decode(yield* bytesOf(earlier))).toBe("one\n")
+					expect((yield* get(apiFetch, `${base}/raw?path=/workspace`)).status).toBe(404)
+				}).pipe(Effect.scoped, Effect.provide(world.layer)),
+			)
+		} finally {
+			await world.closeAll()
+		}
+	}, 30_000)
 })

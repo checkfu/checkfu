@@ -105,7 +105,12 @@ export type RepoLineageShape = {
 		limit?: number,
 		beforeCommitId?: string,
 	) => Effect.Effect<ReadonlyArray<CommitRecord>>
-	readonly entryAtRef: (refName: string, path: string) => Effect.Effect<TreeEntry | null>
+	/** The entry at `path` in the ref's head, or in commit `at` of the ref's history. */
+	readonly entryAtRef: (
+		refName: string,
+		path: string,
+		at?: string,
+	) => Effect.Effect<TreeEntry | null>
 	readonly listDirectoryAtRef: (input: {
 		readonly refName: string
 		readonly path: string
@@ -116,6 +121,7 @@ export type RepoLineageShape = {
 	readonly readFileAtRef: (
 		refName: string,
 		path: string,
+		at?: string,
 	) => Effect.Effect<{ readonly entry: TreeEntry; readonly bytes: Uint8Array } | null>
 	readonly applyFileChanges: (
 		input: ApplyFileChangesInput,
@@ -315,10 +321,11 @@ export const makeRepoLineageController = (options: {
 			}),
 		listCommitHistory: (refName, limit, beforeCommitId) =>
 			Effect.sync(() => store().listCommitHistory(refName, limit, beforeCommitId)),
-		entryAtRef: (refName, path) => Effect.sync(() => store().entryAtRef(refName, path)),
+		entryAtRef: (refName, path, at) => Effect.sync(() => store().entryAtRef(refName, path, at)),
 		listDirectoryAtRef: (input) => Effect.sync(() => store().listDirectoryAtRef(input)),
 		entriesOfRef: (refName) => Effect.sync(() => store().entriesOfRef(refName)),
-		readFileAtRef: (refName, path) => Effect.promise(() => store().readFileAtRef(refName, path)),
+		readFileAtRef: (refName, path, at) =>
+			Effect.promise(() => store().readFileAtRef(refName, path, at)),
 		applyFileChanges: (input) =>
 			Effect.flatMap(readNow(Clock.currentTimeMillis), (nowMs) =>
 				Effect.promise(async () => {
