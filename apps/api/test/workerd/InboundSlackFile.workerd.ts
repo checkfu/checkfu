@@ -21,6 +21,7 @@ const filesOrigin = "https://files.slack.com"
 const apiOrigin = "https://slack.com"
 const png = Uint8Array.from(Buffer.from(mcpSamplePng, "base64"))
 const filePng = { "content-type": "image/png" }
+const pdf = new TextEncoder().encode(`%PDF-1.4\n${"report line\n".repeat(170)}%%EOF\n`)
 
 const sign = (body: string) => {
 	const time = String(Math.floor(Date.now() / 1000))
@@ -132,6 +133,9 @@ async function startSlackImageEmulator() {
 			switch (url.pathname) {
 				case "/files-pri/FREDIRECT/image.png":
 					response = Response.redirect(new URL("/redirect-target", request.url), 302)
+					break
+				case "/files-pri/FREPORT/report.pdf":
+					response = new Response(pdf, { headers: { "content-type": "application/pdf" } })
 					break
 				case "/files-pri/FOVERSIZE/image.png":
 					response = new Response(
@@ -338,7 +342,7 @@ it(
 					title: "report.pdf",
 					mimetype: "application/pdf",
 					filetype: "pdf",
-					size: 1_572_864,
+					size: pdf.byteLength,
 					url_private_download: `${filesOrigin}/files-pri/FREPORT/report.pdf`,
 				}),
 				"Here is the report",
@@ -348,10 +352,19 @@ it(
 				45_000,
 			)
 			expect(report.lastUserText).toBe(
-				"Here is the report\n[Attachment not delivered: report.pdf, application/pdf, 1.5 MB. Only images reach the agent for now.]",
+				"Here is the report\n[Attachment: /mnt/session/uploads/report.pdf, application/pdf, 2 KB]",
 			)
+			const { resources } = (
+				await api.apiJson<{
+					resources: Array<{ type: string; file_id?: string; mount_path: string }>
+				}>(`/v1/sessions/${session.id}`, { signal })
+			).body
+			const mount = resources.find(({ type }) => type === "file")
+			expect(mount?.mount_path).toBe("/mnt/session/uploads/report.pdf")
+			assert.ok(mount?.file_id !== undefined)
+			expect(new Uint8Array(await api.fileBytes(mount.file_id))).toEqual(pdf)
 			const fileGets = slack.requests.filter(({ path }) => path.startsWith("/files-pri/"))
-			expect(fileGets.map(({ status }) => status)).toEqual([200, 404, 302, 200])
+			expect(fileGets.map(({ status }) => status)).toEqual([200, 404, 302, 200, 200])
 			expect(fileGets.every(({ credential: value }) => value === `Bearer ${token}`)).toBe(true)
 			expect(slack.followedRedirect()).toBe(false)
 		} finally {

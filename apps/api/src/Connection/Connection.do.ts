@@ -29,7 +29,7 @@ import { makeMachineFetch } from "./MachineFetch.ts"
 import { makeVaultApi } from "./VaultApi.ts"
 import type { McpEventRpcRequest } from "./McpEventRpc.ts"
 import { makeVaultChannelFile } from "./VaultChannelFile.ts"
-import type { ChannelImageRequest, ChannelImageSource } from "./VaultChannelFile.ts"
+import type { ChannelFileRequest, ChannelImageSource } from "./VaultChannelFile.ts"
 import { makeVaultCatalogPoll } from "./VaultCatalogPoll.ts"
 import type { VaultCatalogPollInput } from "./VaultCatalogPoll.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
@@ -645,7 +645,7 @@ const makeConnection = connectionInit.pipe(
 				credentialId: string,
 				authorization: string,
 				source: ChannelImageSource,
-				file: ChannelImageRequest,
+				file: ChannelFileRequest,
 			) =>
 				Effect.promise(() =>
 					mcp().withCall(callId, (signal) =>

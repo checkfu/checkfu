@@ -61,7 +61,7 @@ import type { HarnessCallFailed } from "../HarnessCall.ts"
 import { SessionHostWorker } from "../Harness/SessionHost.ts"
 import type {
 	ChannelImageDownload,
-	ChannelImageRequest,
+	ChannelFileRequest,
 	ChannelImageSource,
 } from "../Connection/VaultChannelFile.ts"
 import { catalogChannel } from "./CatalogChannels.ts"
@@ -106,7 +106,7 @@ interface ChannelTransport {
 		credential: WorkspaceCredential,
 		authorization: string,
 		source: ChannelImageSource,
-		file: ChannelImageRequest,
+		file: ChannelFileRequest,
 		callId: string,
 	) => Effect.Effect<ChannelImageDownload, HarnessCallFailed>
 }
@@ -733,7 +733,7 @@ export const makeInboundChannelVault = (transport: ChannelTransport) => {
 		file: Effect.fnUntraced(function* (
 			scope: BoundScope,
 			source: ChannelImageSource,
-			file: ChannelImageRequest,
+			file: ChannelFileRequest,
 			callId: string,
 		) {
 			const access = yield* active(scope)

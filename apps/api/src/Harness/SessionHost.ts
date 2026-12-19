@@ -7,7 +7,7 @@ import type * as Schema from "effect/Schema"
 import type { Connection } from "../Connection/Connection.do.ts"
 import type {
 	ChannelImageDownload,
-	ChannelImageRequest,
+	ChannelFileRequest,
 	ChannelImageSource,
 } from "../Connection/VaultChannelFile.ts"
 import type {
@@ -46,7 +46,7 @@ export type SessionHostShape = {
 			credentialId: string,
 			authorization: string,
 			source: ChannelImageSource,
-			file: ChannelImageRequest,
+			file: ChannelFileRequest,
 		) => Effect.Effect<ChannelImageDownload>
 		readonly apiCallWithFixedHeaders?: (
 			vaultId: string,
