@@ -8,7 +8,7 @@ import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import { dockerMachines } from "../src/SelfHosted/Docker.ts"
-import type { Machines } from "../src/SelfHosted/Docker.ts"
+import type { ContainerLimits, Machines } from "../src/SelfHosted/Docker.ts"
 import { startRunnerEgressProxy } from "../src/SelfHosted/EgressProxy.ts"
 import { serve } from "../src/SelfHosted/Serve.ts"
 import type { WorkClient } from "../src/SelfHosted/Work.ts"
@@ -164,6 +164,66 @@ describe("dockerMachines bounded output and per-session proxy tokens", () => {
 				yield* Effect.promise(() => proxy.close())
 			}
 		}),
+	)
+
+	it.effect(
+		"starts each container without capabilities beyond setup's, without new privileges and within the runner's limits",
+		() =>
+			Effect.gen(function* () {
+				const runCalls: Array<ReadonlyArray<string>> = []
+				const fakeSpawner = ChildProcessSpawner.make((command) => {
+					if (command._tag !== "StandardCommand") {
+						return Effect.die(new Error("Expected StandardCommand"))
+					}
+					const args = command.args.map((arg) =>
+						typeof arg === "string" ? arg : Redacted.value(arg),
+					)
+					if (args[0] === "run") {
+						runCalls.push(args)
+					}
+					return Effect.succeed(makeFakeHandle({ exitCode: args[0] === "inspect" ? 1 : 0 }))
+				})
+				const start = (limits?: ContainerLimits) =>
+					dockerMachines({
+						image: "ghcr.io/checkfu/sandbox:test",
+						environmentId: "env_1",
+						runnerId: "runner_1",
+						...(limits === undefined ? {} : { limits }),
+					}).pipe(
+						Effect.flatMap((machines) => machines.start("ses_A")),
+						Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fakeSpawner),
+					)
+				yield* start()
+				yield* start({ memory: "512m", pids: 128, readOnlyRoot: true })
+				const [defaults, bounded] = runCalls
+				expect(defaults).toEqual(
+					expect.arrayContaining([
+						"--cap-drop=ALL",
+						"--cap-add=SETUID",
+						"--cap-add=SETGID",
+						"--cap-add=CHOWN",
+						"--security-opt=no-new-privileges",
+						"--pids-limit=4096",
+						"--memory=4g",
+						"--memory-swap=4g",
+					]),
+				)
+				expect(defaults).not.toContain("--read-only")
+				expect(defaults?.filter((arg) => arg.startsWith("--cap-add="))).toHaveLength(7)
+				expect(defaults?.indexOf("--cap-drop=ALL")).toBeLessThan(
+					defaults?.indexOf("ghcr.io/checkfu/sandbox:test") ?? 0,
+				)
+				expect(bounded).toEqual(
+					expect.arrayContaining([
+						"--pids-limit=128",
+						"--memory=512m",
+						"--memory-swap=512m",
+						"--read-only",
+						"--tmpfs=/tmp",
+						"--tmpfs=/run",
+					]),
+				)
+			}),
 	)
 
 	it.live("serve reports an error instead of uploading truncated stdout", () =>

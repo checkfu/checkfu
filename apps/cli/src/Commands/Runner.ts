@@ -17,7 +17,7 @@ import { configError } from "../Errors.ts"
 import { COMMAND } from "../Invocation.ts"
 import { RootCommand } from "../RootCommand.ts"
 import { readSavedConnection } from "../SavedConnection.ts"
-import { dockerMachines } from "../SelfHosted/Docker.ts"
+import { DEFAULT_CONTAINER_LIMITS, dockerMachines } from "../SelfHosted/Docker.ts"
 import { scopedRunnerEgressProxy } from "../SelfHosted/EgressProxy.ts"
 import { serve } from "../SelfHosted/Serve.ts"
 import { checkoutRoot } from "../Standalone.ts"
@@ -27,6 +27,8 @@ import { escapeTerminalControlCharacters, writeStderrLine } from "../TerminalOut
 
 export const RUNNER_KEY_ENV = "CHECKFU_RUNNER_KEY"
 export const SANDBOX_IMAGE_REPOSITORY = "ghcr.io/checkfu/sandbox"
+
+const MEMORY_SIZE = /^[1-9][0-9]*[mg]$/u
 
 declare const CHECKFU_RUNNER_IMAGE_TAG: string | undefined
 
@@ -110,6 +112,21 @@ export const runnerCommand = Command.make(
 			),
 			Flag.optional,
 		),
+		memory: Flag.String("memory").pipe(
+			Flag.withMetavar("SIZE"),
+			Flag.withDefault(DEFAULT_CONTAINER_LIMITS.memory),
+			Flag.withDescription("Memory each session container may use, swap included (e.g. 4g)"),
+		),
+		pidsLimit: Flag.Int("pids-limit").pipe(
+			Flag.withDefault(DEFAULT_CONTAINER_LIMITS.pids),
+			Flag.withDescription("Most processes each session container may run"),
+		),
+		readOnlyRoot: Flag.Boolean("read-only-root").pipe(
+			Flag.withDefault(DEFAULT_CONTAINER_LIMITS.readOnlyRoot),
+			Flag.withDescription(
+				"Mount each container's image read-only, with /tmp and /run in memory (package setup cannot install then)",
+			),
+		),
 		unrestrictedEgress: Flag.Boolean("unrestricted-egress").pipe(
 			Flag.withDefault(false),
 			Flag.withDescription(
@@ -122,6 +139,12 @@ export const runnerCommand = Command.make(
 			Effect.gen(function* () {
 				if (flags.capacity < 1 || flags.capacity > 16) {
 					return yield* configError("--capacity must be between 1 and 16.")
+				}
+				if (!MEMORY_SIZE.test(flags.memory)) {
+					return yield* configError("--memory must be a size such as 512m or 4g.")
+				}
+				if (flags.pidsLimit < 64) {
+					return yield* configError("--pids-limit must be at least 64.")
 				}
 				if (flags.proxyPort < 0 || flags.proxyPort > 65_535) {
 					return yield* configError("--proxy-port must be between 0 and 65535.")
@@ -162,6 +185,11 @@ export const runnerCommand = Command.make(
 					image,
 					environmentId,
 					runnerId,
+					limits: {
+						memory: flags.memory,
+						pids: flags.pidsLimit,
+						readOnlyRoot: flags.readOnlyRoot,
+					},
 					proxy: {
 						url: proxy.containerUrl,
 						urlForSession: proxy.sessionContainerUrl,

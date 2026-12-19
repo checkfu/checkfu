@@ -25393,10 +25393,22 @@
 					"type": "IMAGE"
 				},
 				{
+					"name": "memory",
+					"aliases": [],
+					"required": false,
+					"type": "SIZE"
+				},
+				{
 					"name": "network",
 					"aliases": [],
 					"required": false,
 					"type": "NETWORK"
+				},
+				{
+					"name": "pids-limit",
+					"aliases": [],
+					"required": false,
+					"type": "integer"
 				},
 				{
 					"name": "proxy-host",
@@ -25409,6 +25421,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "integer"
+				},
+				{
+					"name": "read-only-root",
+					"aliases": [],
+					"required": false,
+					"type": "boolean"
 				},
 				{
 					"name": "runner-id",
