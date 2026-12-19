@@ -32,6 +32,20 @@ describe("3-tool Code Mode MCP (search, execute_read, execute_write)", () => {
 		expect(found.endpoints.every((e) => !("inputSchema" in e))).toBe(true)
 	})
 
+	it("ranks the endpoint named by the query first", async () => {
+		for (const [query, name] of [
+			["list sessions", "sessions_listSessions"],
+			["create session", "sessions_createSession"],
+			["archive a session", "sessions_archiveSession"],
+		] as const) {
+			const { result } = await callServedTool("search", { query, limit: 3 })
+			const found = result.structuredContent as {
+				readonly endpoints: ReadonlyArray<{ readonly name: string }>
+			}
+			expect(found.endpoints[0]?.name, query).toBe(name)
+		}
+	})
+
 	it("permits GET/HEAD on execute_read and strictly rejects writes", async () => {
 		const ok = await callServedTool(
 			"execute_read",
