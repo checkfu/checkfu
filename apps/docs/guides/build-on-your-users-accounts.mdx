@@ -88,7 +88,7 @@ The return query is unsigned—treat it as a hint and verify the Credential with
 
 ## 4. Create one Agent with the service's tools
 
-Load the catalog OpenAPI toolset and attach it to one shared Agent. See [Catalog services](/concepts/tools#catalog-services).
+Load the catalog OpenAPI toolset and attach it to one shared Agent. See [Catalog services](/concepts/tools#tools-from-a-catalog-service).
 
 ```ts
 const toolset = await client.catalogEntries.openapiDocument.retrieve("github", {
@@ -105,7 +105,7 @@ const [agent, environment] = await Promise.all([
 ])
 ```
 
-Without `default_config`, write operations pause the turn for [approval](/concepts/tools#permission-policies).
+Without `default_config`, write operations pause the turn for [approval](/concepts/tools#permission-defaults).
 
 ## 5. Start a Session for a user
 
@@ -222,4 +222,4 @@ Reconnecting replaces the tokens on the existing Credential—its ID and the use
 ## Current limitations
 
 - **Shared channels never act as one person.** Group chats always use the binding's `vault_ids`, and `request_connection` is unavailable there.
-- **End-user connect links cover catalog HTTP APIs, not MCP servers.** To use an MCP server on a user's behalf, run its OAuth flow in your app and store the tokens as an [`mcp_oauth` Credential](/concepts/vaults#oauth-tokens-from-your-application).
+- **End-user connect links cover catalog HTTP APIs, not MCP servers.** To use an MCP server on a user's behalf, run its OAuth flow in your app and store the tokens as an [`mcp_oauth` Credential](/concepts/vaults#oauth-tokens-mcp_oauth-and-api_oauth).

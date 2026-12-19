@@ -32,3 +32,53 @@ it("resolves every relative link in the README and the docs", () => {
 	)
 	expect(broken).toEqual([])
 })
+
+// A heading's anchor: lower case, backticks and punctuation dropped, each space a hyphen.
+const headingSlug = (heading: string) =>
+	heading
+		.trim()
+		.toLowerCase()
+		.replaceAll("`", "")
+		.replaceAll(/[^\p{L}\p{N}\s_-]/gu, "")
+		.trim()
+		.replaceAll(/\s/gu, "-")
+
+const anchorsOf = (text: string) => {
+	const anchors = new Set<string>()
+	let fenced = false
+	for (const line of text.split("\n")) {
+		if (/^\s*```/u.test(line)) {
+			fenced = !fenced
+			continue
+		}
+		const heading = fenced ? null : /^#{1,6}\s+(.+?)\s*#*$/u.exec(line)
+		if (heading?.[1] !== undefined) {
+			anchors.add(headingSlug(heading[1]))
+		}
+	}
+	for (const match of text.matchAll(/\bid="([^"]+)"/gu)) {
+		anchors.add(match[1] ?? "")
+	}
+	return anchors
+}
+
+const docsPage = (path: string) =>
+	[`apps/docs${path}.mdx`, `apps/docs${path}/index.mdx`].find((candidate) =>
+		existsSync(join(root, candidate)),
+	)
+
+it("points every docs link with a section anchor at a heading that exists on its page", () => {
+	const anchored = /(?:\]\(|href=")((?:\/[^)\s"#]*)?#[^)\s"]+)[)"]/gu
+	const broken = tracked
+		.filter((file) => file.startsWith("apps/docs/"))
+		.flatMap((file) =>
+			[...readFileSync(join(root, file), "utf8").matchAll(anchored)].flatMap((match) => {
+				const [path = "", anchor = ""] = (match[1] ?? "").split("#")
+				const page = path === "" ? file : docsPage(path)
+				return page !== undefined && anchorsOf(readFileSync(join(root, page), "utf8")).has(anchor)
+					? []
+					: [`${file}: ${match[1]}`]
+			}),
+		)
+	expect(broken).toEqual([])
+})
