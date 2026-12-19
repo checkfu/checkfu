@@ -106,6 +106,13 @@ import {
 } from "./WorkspaceStorageProxy.ts"
 import { afterLocalWrite, localAhead, saveLocalWorkspace } from "./LocalWorkspaceSave.ts"
 import type { LocalSave } from "./LocalWorkspaceSave.ts"
+import {
+	PENDING_SAVE_RETRY_MS,
+	TURN_SAVE_BUDGET_MS,
+	boundedSave,
+	finishPendingSave,
+} from "./WorkspaceSave.ts"
+import type { WorkspaceSave, WorkspaceSaveStore } from "./WorkspaceSave.ts"
 import type {
 	WorkspaceStorageConfig,
 	WorkspaceStorageRepoPort,
@@ -162,6 +169,8 @@ const MACHINE_CREDENTIALS = "machine-credentials"
 const MOUNT_STATE = "mount-state"
 const STORAGE_SCOPE = "storage-scope"
 const SLEEP = "sleep"
+const FINISH_SAVE = "finish-save"
+const WORKSPACE_SAVE = "workspace-save"
 const MEMORY_ROOT = "/mnt/memory"
 const MEMORY_RECEIPTS = "memory-receipts"
 const TOKEN_PREFIX = "token:"
@@ -1381,6 +1390,51 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					return slept
 				}
+				const saves: WorkspaceSaveStore = {
+					get: () => storage.kv.get<WorkspaceSave>(WORKSPACE_SAVE),
+					put: (save) => storage.kv.put(WORKSPACE_SAVE, save),
+				}
+				const saveTurn = async (turn: number, signal: AbortSignal): Promise<void> => {
+					await syncActiveMemoryMounts(readPersistedMountState(storage.kv).snapshot, signal).catch(
+						(error: unknown) => {
+							if (!signal.aborted) {
+								void runPromise(
+									Effect.logWarning("Memory mount sync failed at checkpoint", sessionId, error),
+								)
+							}
+						},
+					)
+					await saveLocalFiles(turn)
+					await machine.checkpoint(signal)
+					await recordCommit(turn, signal)
+				}
+				// A newer turn's own save covers a pending one, so the fence refuses this one then.
+				const finishSave = Effect.promise(async () => {
+					const pending = saves.get()
+					if (pending?._tag !== "Pending" || storage.kv.get(DISCARDED) === true) {
+						return
+					}
+					const step = await fence.run({ turn: pending.turn }, (signal) =>
+						finishPendingSave(saves, (bounded) => saveTurn(pending.turn, bounded), signal),
+					)
+					if (step?._tag === "RetryLater") {
+						await runPromise(retrySaveLater)
+					} else if (step?.save._tag === "Failed") {
+						await runPromise(
+							Effect.logError("Workspace save failed", sessionId, pending.turn, step.save.message),
+						)
+					} else if (step?.save._tag === "Saved") {
+						await runPromise(
+							Effect.logInfo("Pending workspace save finished", sessionId, pending.turn),
+						)
+					}
+				})
+				const pendingSave = yield* makeCallback(FINISH_SAVE, (_: null) => finishSave)
+				const retrySaveLater = Effect.suspend(() =>
+					pendingSave
+						.schedule(FINISH_SAVE, { after: Duration.millis(PENDING_SAVE_RETRY_MS), payload: null })
+						.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie),
+				)
 				const idle = yield* makeCallback(SLEEP, (_: null) =>
 					Effect.suspend(() =>
 						machine.busy()
@@ -1430,40 +1484,26 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							if (storage.kv.get(DISCARDED) !== true) {
 								await fence.run(token, async (signal) => {
 									await machine.settledSetup()
-									if (!signal.aborted) {
-										const bounded = new AbortController()
-										const onAbort = () => bounded.abort(signal.reason)
-										signal.addEventListener("abort", onAbort, { once: true })
-										const timer = setTimeout(
-											() => bounded.abort(new Error("Workspace checkpoint timed out.")),
-											5000,
+									if (signal.aborted) {
+										return
+									}
+									const ended = await boundedSave(
+										(bounded) => saveTurn(token.turn, bounded),
+										TURN_SAVE_BUDGET_MS,
+										signal,
+									)
+									if (ended._tag === "Saved") {
+										saves.put({ _tag: "Saved" })
+									} else if (ended._tag === "TimedOut") {
+										saves.put({ _tag: "Pending", turn: token.turn, attempts: 0 })
+										await runPromise(
+											Effect.logWarning(
+												"Workspace save left pending after its budget",
+												sessionId,
+												token.turn,
+											),
 										)
-										try {
-											await syncActiveMemoryMounts(
-												readPersistedMountState(storage.kv).snapshot,
-												bounded.signal,
-											).catch((error: unknown) => {
-												if (!bounded.signal.aborted) {
-													void runPromise(
-														Effect.logWarning(
-															"Memory mount sync failed at checkpoint",
-															sessionId,
-															error,
-														),
-													)
-												}
-											})
-											await saveLocalFiles(token.turn)
-											await machine.checkpoint(bounded.signal)
-											await recordCommit(token.turn, bounded.signal)
-										} catch (error: unknown) {
-											if (!bounded.signal.aborted) {
-												throw error
-											}
-										} finally {
-											clearTimeout(timer)
-											signal.removeEventListener("abort", onAbort)
-										}
+										await runPromise(retrySaveLater)
 									}
 								})
 							}
@@ -1618,6 +1658,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							fence.stop()
 							yield* idle
 								.cancel(SLEEP)
+								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
+							yield* pendingSave
+								.cancel(FINISH_SAVE)
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 							yield* Effect.promise(() => fence.drain())
 							yield* Effect.promise(() => machine.settledSetup())
