@@ -22,6 +22,7 @@ export const screenModules = {
 	vaults: () => import("../pages/VaultsIndex.ts"),
 	integrationCatalog: () => import("../pages/IntegrationCatalog.ts"),
 	apiKeys: () => import("../pages/ApiKeys.ts"),
+	usage: () => import("../pages/Usage.ts"),
 	webhooks: () => import("../pages/Webhooks.ts"),
 }
 const Sessions = Component.lazy("Sessions", () =>
@@ -70,6 +71,7 @@ const Webhooks = Component.lazy("Webhooks", () =>
 const ApiKeys = Component.lazy("ApiKeys", () =>
 	screenModules.apiKeys().then(({ ApiKeys }) => ApiKeys),
 )
+const Usage = Component.lazy("Usage", () => screenModules.usage().then(({ Usage }) => Usage))
 const CreateResource = Component.lazy("CreateResource", () =>
 	import("../pages/CreateResource.ts").then(({ CreateResource }) => CreateResource),
 )
@@ -135,12 +137,14 @@ const sidebar: ReadonlyArray<SidebarEntry> = [
 	},
 	{ href: "/api-keys", title: "API keys" },
 	{ href: "/webhooks", title: "Webhooks" },
+	{ href: "/usage", title: "Usage" },
 ]
 
 export const coreSidebarGroups: ReadonlyArray<SidebarGroup> = [
 	{ label: "Work", entries: sidebar.slice(0, 4) },
 	{ label: "Resources", entries: sidebar.slice(4, 8) },
-	{ label: "Connections", entries: sidebar.slice(8) },
+	{ label: "Connections", entries: sidebar.slice(8, 11) },
+	{ label: "Workspace", entries: sidebar.slice(11) },
 ]
 
 export const coreSectionFor = (path: string): SidebarEntry | undefined =>
@@ -210,6 +214,8 @@ export const renderCoreRoute = <M>(
 		}
 		case "ApiKeys":
 			return ApiKeys(h, { props: route.search, fallback })
+		case "Usage":
+			return Usage(h, { props: route.search, fallback })
 		case "Webhooks":
 			return Webhooks(h, {
 				key: "directory",
