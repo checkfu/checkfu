@@ -2225,7 +2225,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 			return { started: true, turn: started.turn }
 		})
 
-	const sendUserMessage: SessionRunnerService["sendUserMessage"] = (input) =>
+	const submitUserMessage: SessionRunnerService["sendUserMessage"] = (input) =>
 		Effect.gen(function* () {
 			const outcome = yield* withSessionLock(
 				input.session_id,
@@ -2542,6 +2542,24 @@ export const makeSessionRunner = Effect.gen(function* () {
 				return { status: "ok" as const, event }
 			}),
 		)
+
+	// A message sent while the turn waits for answers ends that turn as an interrupt does, so its
+	// waiting calls never run, and then starts the next turn.
+	const sendUserMessage: SessionRunnerService["sendUserMessage"] = (input) =>
+		Effect.gen(function* () {
+			const first = yield* submitUserMessage(input)
+			if (first.status !== "queue_full" || first.awaiting_action !== true) {
+				return first
+			}
+			const stopped = yield* sendUserInterrupt({
+				session_id: input.session_id,
+				workspace_id: input.workspace_id,
+				...(input.event_id === undefined ? {} : { event_id: `${input.event_id}_interrupt` }),
+			})
+			return stopped.status === "ok" || stopped.status === "not_running"
+				? yield* submitUserMessage(input)
+				: first
+		})
 
 	const sendUserInterrupt: SessionRunnerService["sendUserInterrupt"] = (input) =>
 		Effect.gen(function* () {

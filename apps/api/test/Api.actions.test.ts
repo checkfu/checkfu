@@ -1448,19 +1448,41 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
-	it("refuses a message while the turn waits, and ends the waiting turn on interrupt", async () => {
+	it("ends the waiting turn when a message comes, and starts the next turn with it", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
 				const id = yield* session(call)
 				yield* send(call, id, [message("deploy")])
 				const paused = yield* until(call, id, waiting(1), "no pause")
 				const use = find(paused, "agent.mcp_tool_use")
-				const hurried = yield* send(call, id, [message("hurry")])
-				expect(hurried.status).toBe(409)
-				expect(hurried.body.error).toMatchObject({
-					type: "conflict_error",
-					code: "session_awaiting_action",
+				expect((yield* send(call, id, [message("hurry")])).status).toBe(200)
+				const all = yield* until(call, id, (e) => idles(e).length >= 3, "next turn did not end")
+				expect(
+					idles(all)
+						.filter(({ turn }) => turn === 1)
+						.at(-1),
+				).toMatchObject({
+					stop_reason: { type: "end_turn" },
+					cancelled_event_ids: [use.id],
 				})
+				expect(idles(all).at(-1)).toMatchObject({ turn: 2, stop_reason: { type: "end_turn" } })
+				expect(lastMessage(all)).toBe("echo hurry")
+				const hurry = all.filter(({ type }) => type === "user.message").at(1)
+				expect(find(all, "user.interrupt").seq).toBeLessThan(hurry?.seq ?? 0)
+				const late = yield* send(call, id, [confirm(use.tool_use_id, "allow")])
+				expect(late.status).toBe(409)
+				expect(ran).toEqual([])
+			}),
+		)
+	}, 30_000)
+
+	it("ends the waiting turn on interrupt", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				yield* send(call, id, [message("deploy")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const use = find(paused, "agent.mcp_tool_use")
 				expect((yield* send(call, id, [{ type: "user.interrupt" }])).status).toBe(200)
 				const all = yield* until(call, id, ended, "turn did not end")
 				expect(idles(all).at(-1)).toMatchObject({
