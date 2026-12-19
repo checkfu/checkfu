@@ -81,7 +81,12 @@ it.skipIf(!required && !chrome)(
 							const first = await owner.automations.run(automation.id, {
 								idempotencyKey: "write-first-report",
 							})
-							assert.ok(first.session_id)
+							const firstSession = first.session_id
+							if (typeof firstSession !== "string") {
+								throw new Error(
+									"The manual run of a single-agent automation did not name its session",
+								)
+							}
 							const runPath = (run: number) => `/automations/${automation.id}/runs/${run}`
 							const save = async (session: string, text: string, turn = 1) => {
 								world.workspaceFiles(session).set("/mnt/session/outputs/report.txt", text)
@@ -109,7 +114,7 @@ it.skipIf(!required && !chrome)(
 								if (
 									rejectReply &&
 									request.method === "GET" &&
-									url.pathname === `/v1/sessions/${first.session_id}/events` &&
+									url.pathname === `/v1/sessions/${firstSession}/events` &&
 									url.searchParams.getAll("types").includes("agent.message") &&
 									url.searchParams.get("limit") === "1"
 								) {
@@ -194,9 +199,9 @@ it.skipIf(!required && !chrome)(
 											"the pending first output",
 										)
 										const firstText = "First reading report, from the morning run."
-										const firstFile = await save(first.session_id, firstText)
+										const firstFile = await save(firstSession, firstText)
 										expect(await preview(firstFile.id, firstText)).toBe(
-											firstPath + "#run-files-" + first.session_id,
+											firstPath + "#run-files-" + firstSession,
 										)
 										expect(await evaluate<number>("performance.timeOrigin")).toBe(documentAge)
 										expect(await evaluate<string>("location.pathname")).toBe(firstPath)
@@ -204,7 +209,7 @@ it.skipIf(!required && !chrome)(
 										finish = Promise.withResolvers<void>()
 										running = Promise.withResolvers<void>()
 										replyText = "The follow-up changes are ready."
-										await owner.sessions.events.send(first.session_id, {
+										await owner.sessions.events.send(firstSession, {
 											events: [
 												{
 													type: "user.message",
@@ -214,12 +219,12 @@ it.skipIf(!required && !chrome)(
 										})
 										await running.promise
 										const revision = await save(
-											first.session_id,
+											firstSession,
 											"Separate report saved by the follow-up.",
 											2,
 										)
 										expect(revision.id).not.toBe(firstFile.id)
-										const captures = await owner.sessions.outputs.history(first.session_id)
+										const captures = await owner.sessions.outputs.history(firstSession)
 										expect(captures.data.map(({ turn, files }) => [turn, files[0]?.id])).toEqual([
 											[1, firstFile.id],
 											[2, revision.id],
@@ -241,7 +246,7 @@ it.skipIf(!required && !chrome)(
 										const second = await owner.automations.run(automation.id, {
 											idempotencyKey: "write-second-report",
 										})
-										assert.ok(second.session_id && second.session_id !== first.session_id)
+										assert.ok(second.session_id && second.session_id !== firstSession)
 										const secondText = "Second reading report, from the afternoon run."
 										await running.promise
 										const secondFile = await save(second.session_id, secondText)
@@ -350,7 +355,7 @@ it.skipIf(!required && !chrome)(
 										).toEqual([first.run, second.run])
 										expect(new Set(outputsRead.map(({ pathname }) => pathname))).toEqual(
 											new Set([
-												`/v1/sessions/${first.session_id}/outputs/history`,
+												`/v1/sessions/${firstSession}/outputs/history`,
 												`/v1/sessions/${second.session_id}/outputs/history`,
 											]),
 										)
@@ -361,7 +366,7 @@ it.skipIf(!required && !chrome)(
 
 										const controls = connectionControls(browser)
 										const sourceRun = firstPath + "?runs=completed"
-										const sourceFiles = sourceRun + "#run-files-" + first.session_id
+										const sourceFiles = sourceRun + "#run-files-" + firstSession
 										const reuse = `${panel} a[aria-label="Use in new session: report.txt"]`
 										const returnToFiles = (href: string, disclosure: string) =>
 											until(
@@ -401,7 +406,7 @@ it.skipIf(!required && !chrome)(
 										expect((await owner.sessions.retrieve(reusedSession)).resources).toEqual([
 											expect.objectContaining({ type: "file", file_id: firstFile.id }),
 										])
-										expect(reusedSession).not.toBe(first.session_id)
+										expect(reusedSession).not.toBe(firstSession)
 										await backToRun(first.run, sourceFiles, panel)
 										await preview(firstFile.id, firstText)
 
