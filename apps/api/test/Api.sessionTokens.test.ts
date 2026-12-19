@@ -200,4 +200,43 @@ describe("Session tokens", () => {
 			await closeAll()
 		}
 	})
+
+	it("refuses an empty scopes list, and gives every scope only when scopes is left out", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Done", 8, 4),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(SessionTokenSigningSecret, SECRET),
+					)
+					const session = yield* createIdleSession(apiFetch)
+					const mintWith = (body: unknown) =>
+						Effect.gen(function* () {
+							const res = yield* sendRequest(apiFetch, {
+								method: "POST",
+								path: `/v1/sessions/${session.id}/token`,
+								headers: AUTH_HEADERS,
+								body,
+							})
+							return {
+								status: res.status,
+								body: (yield* Effect.promise(() => res.json())) as {
+									readonly scopes?: ReadonlyArray<string>
+								},
+							}
+						})
+					expect((yield* mintWith({ scopes: [] })).status).toBe(400)
+					const defaulted = yield* mintWith({})
+					expect(defaulted.status).toBe(201)
+					expect(defaulted.body.scopes).toEqual(["events:read", "events:write", "actions:respond"])
+					const narrow = yield* mintWith({ scopes: ["events:read"] })
+					expect(narrow.body.scopes).toEqual(["events:read"])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
 })

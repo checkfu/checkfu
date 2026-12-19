@@ -3231,10 +3231,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const iat = Math.floor(nowMs / 1000)
 					const ttl = payload.ttl_seconds ?? 3600
 					const exp = iat + ttl
-					const scopes: ReadonlyArray<SessionTokenScope> =
-						payload.scopes !== undefined && payload.scopes.length > 0
-							? payload.scopes
-							: ["events:read", "events:write", "actions:respond"]
+					const scopes: ReadonlyArray<SessionTokenScope> = payload.scopes ?? [
+						"events:read",
+						"events:write",
+						"actions:respond",
+					]
 					const signingSecret = yield* resolveSessionTokenSecret()
 					if (signingSecret === null) {
 						yield* Effect.logError("Session token signing secret is not configured.")

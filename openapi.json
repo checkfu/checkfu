@@ -78840,7 +78840,8 @@
 											"type": "string",
 											"enum": ["events:read", "events:write", "actions:respond"]
 										},
-										"description": "Scoped capabilities granted to the browser-safe session token. Defaults to all session event scopes."
+										"minItems": 1,
+										"description": "Scoped capabilities granted to the browser-safe session token, at least one. Left out, all session event scopes."
 									},
 									"ttl_seconds": {
 										"type": "integer",
