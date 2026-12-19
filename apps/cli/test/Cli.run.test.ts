@@ -180,6 +180,44 @@ describe("checkfu run", () => {
 		),
 	)
 
+	it.live("keeps waiting through a gateway error and reads any other unknown status plainly", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const cli = yield* makeTestServer()
+				const env = { CHECKFU_API_KEY: TEST_API_KEY }
+				const initial = JSON.parse((yield* cli.run(["run", "first"], { env })).stdout) as RunOutput
+				const sessionPath = `/v1/sessions/${initial.session_id}`
+				const answering = (status: number) => {
+					let reads = 0
+					return (next: (request: Request) => Promise<Response>, request: Request) => {
+						if (request.method === "GET" && new URL(request.url).pathname === sessionPath) {
+							reads += 1
+							if (reads === 1) {
+								return Promise.resolve(new Response("upstream went away", { status }))
+							}
+						}
+						return next(request)
+					}
+				}
+
+				const through = yield* cli.run(["run", "--session", initial.session_id, "again"], {
+					env,
+					interceptFetch: answering(502),
+				})
+				expect(through.exitCode, through.stderr).toBe(0)
+				expect((JSON.parse(through.stdout) as RunOutput).text).toContain("again")
+
+				const teapot = yield* cli.run(["run", "--session", initial.session_id, "once more"], {
+					env,
+					interceptFetch: answering(418),
+				})
+				expect(teapot.exitCode).not.toBe(0)
+				expect(teapot.stderr).toContain("The API answered HTTP 418")
+				expect(teapot.stderr).not.toContain("undeclared status code")
+			}),
+		),
+	)
+
 	it.live("targets a specific agent by ID with --agent", () =>
 		Effect.scoped(
 			Effect.gen(function* () {

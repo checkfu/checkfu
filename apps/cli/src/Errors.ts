@@ -110,6 +110,20 @@ export const formatApiErrorEnvelope = (
 	return apiFailure(status, error.error.type, `${error.error.message}${detail}${requestId}`)
 }
 
+const GATEWAY_STATUS_TEXT = new Map([
+	[502, "Bad Gateway"],
+	[503, "Service Unavailable"],
+	[504, "Gateway Timeout"],
+])
+
+/** Whether a request met a gateway error (502, 503 or 504), which is worth asking again. */
+export const isGatewayError = (error: unknown): boolean =>
+	HttpClientError.isHttpClientError(error) &&
+	(error.reason._tag === "StatusCodeError" ||
+		error.reason._tag === "DecodeError" ||
+		error.reason._tag === "EmptyBodyError") &&
+	GATEWAY_STATUS_TEXT.has(error.reason.response.status)
+
 export const formatClientError = (
 	error:
 		| ApiError
@@ -134,7 +148,13 @@ export const formatClientError = (
 			(reason._tag === "DecodeError" || reason._tag === "EmptyBodyError") &&
 			reason.response.status >= 400
 		) {
-			return httpFailure(reason.response.status, error.message)
+			const status = reason.response.status
+			return httpFailure(
+				status,
+				reason._tag === "DecodeError" && reason.description === "undeclared status code"
+					? `The API answered HTTP ${status}${GATEWAY_STATUS_TEXT.has(status) ? ` ${GATEWAY_STATUS_TEXT.get(status)}` : ""}; try again.`
+					: error.message,
+			)
 		}
 		return failure(error.message)
 	}
