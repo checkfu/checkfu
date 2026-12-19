@@ -4,6 +4,7 @@ import { InboundBindingType } from "./InboundSources.ts"
 import * as Struct from "effect/Struct"
 import * as Tuple from "effect/Tuple"
 import { secretText } from "./Secret.ts"
+import { SessionStatusIdle, SessionStatusRunning } from "./SessionEventNames.ts"
 import { WEBHOOK_EVENT_TYPES } from "./WebhookEventTypes.ts"
 import {
 	MAX_IDENTIFIER_LENGTH,
@@ -2379,7 +2380,11 @@ export { WEBHOOK_EVENT_TYPES }
 export const WebhookEventType = Schema.Literals(WEBHOOK_EVENT_TYPES)
 export type WebhookEventType = typeof WebhookEventType.Type
 
-export const WebhookEventSubscription = Schema.Literals(["*", ...WEBHOOK_EVENT_TYPES])
+export const WebhookEventSubscription = Schema.Union([
+	Schema.Literals(["*", ...WEBHOOK_EVENT_TYPES]),
+	SessionStatusIdle,
+	SessionStatusRunning,
+])
 export type WebhookEventSubscription = typeof WebhookEventSubscription.Type
 
 export const WebhookEndpointStatus = Schema.Literals([

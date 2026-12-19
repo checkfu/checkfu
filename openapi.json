@@ -101092,7 +101092,8 @@
 															"memory_store.archived",
 															"memory_store.deleted",
 															"file.created",
-															"file.deleted"
+															"file.deleted",
+															"session.status_idle"
 														]
 													},
 													"dedupe": {
@@ -101289,7 +101290,8 @@
 																	"memory_store.archived",
 																	"memory_store.deleted",
 																	"file.created",
-																	"file.deleted"
+																	"file.deleted",
+																	"session.status_idle"
 																]
 															},
 															"dedupe": {
@@ -102384,7 +102386,8 @@
 														"memory_store.archived",
 														"memory_store.deleted",
 														"file.created",
-														"file.deleted"
+														"file.deleted",
+														"session.status_idle"
 													]
 												},
 												"dedupe": {
@@ -103137,7 +103140,8 @@
 																		"memory_store.archived",
 																		"memory_store.deleted",
 																		"file.created",
-																		"file.deleted"
+																		"file.deleted",
+																		"session.status_idle"
 																	]
 																},
 																"dedupe": {
@@ -103340,7 +103344,8 @@
 																				"memory_store.archived",
 																				"memory_store.deleted",
 																				"file.created",
-																				"file.deleted"
+																				"file.deleted",
+																				"session.status_idle"
 																			]
 																		},
 																		"dedupe": {
@@ -104442,7 +104447,8 @@
 															"memory_store.archived",
 															"memory_store.deleted",
 															"file.created",
-															"file.deleted"
+															"file.deleted",
+															"session.status_idle"
 														]
 													},
 													"dedupe": {
@@ -104639,7 +104645,8 @@
 																	"memory_store.archived",
 																	"memory_store.deleted",
 																	"file.created",
-																	"file.deleted"
+																	"file.deleted",
+																	"session.status_idle"
 																]
 															},
 															"dedupe": {
@@ -105714,7 +105721,8 @@
 															"memory_store.archived",
 															"memory_store.deleted",
 															"file.created",
-															"file.deleted"
+															"file.deleted",
+															"session.status_idle"
 														]
 													},
 													"dedupe": {
@@ -105911,7 +105919,8 @@
 																	"memory_store.archived",
 																	"memory_store.deleted",
 																	"file.created",
-																	"file.deleted"
+																	"file.deleted",
+																	"session.status_idle"
 																]
 															},
 															"dedupe": {
@@ -107042,7 +107051,8 @@
 														"memory_store.archived",
 														"memory_store.deleted",
 														"file.created",
-														"file.deleted"
+														"file.deleted",
+														"session.status_idle"
 													]
 												},
 												"dedupe": {
@@ -112818,7 +112828,8 @@
 															"memory_store.archived",
 															"memory_store.deleted",
 															"file.created",
-															"file.deleted"
+															"file.deleted",
+															"session.status_idle"
 														]
 													},
 													"dedupe": {
@@ -113015,7 +113026,8 @@
 																	"memory_store.archived",
 																	"memory_store.deleted",
 																	"file.created",
-																	"file.deleted"
+																	"file.deleted",
+																	"session.status_idle"
 																]
 															},
 															"dedupe": {
@@ -114092,7 +114104,8 @@
 															"memory_store.archived",
 															"memory_store.deleted",
 															"file.created",
-															"file.deleted"
+															"file.deleted",
+															"session.status_idle"
 														]
 													},
 													"dedupe": {
@@ -114289,7 +114302,8 @@
 																	"memory_store.archived",
 																	"memory_store.deleted",
 																	"file.created",
-																	"file.deleted"
+																	"file.deleted",
+																	"session.status_idle"
 																]
 															},
 															"dedupe": {
@@ -115376,7 +115390,8 @@
 															"memory_store.archived",
 															"memory_store.deleted",
 															"file.created",
-															"file.deleted"
+															"file.deleted",
+															"session.status_idle"
 														]
 													},
 													"dedupe": {
@@ -115573,7 +115588,8 @@
 																	"memory_store.archived",
 																	"memory_store.deleted",
 																	"file.created",
-																	"file.deleted"
+																	"file.deleted",
+																	"session.status_idle"
 																]
 															},
 															"dedupe": {
@@ -144688,7 +144704,9 @@
 												"inbound_channel.delivery_failed",
 												"budget.threshold_reached",
 												"budget.exceeded",
-												"webhook.test"
+												"webhook.test",
+												"session.status_idle",
+												"session.status_running"
 											]
 										},
 										"minItems": 1,
@@ -146526,7 +146544,9 @@
 												"inbound_channel.delivery_failed",
 												"budget.threshold_reached",
 												"budget.exceeded",
-												"webhook.test"
+												"webhook.test",
+												"session.status_idle",
+												"session.status_running"
 											]
 										},
 										"minItems": 1,
@@ -165319,7 +165339,8 @@
 										"memory_store.archived",
 										"memory_store.deleted",
 										"file.created",
-										"file.deleted"
+										"file.deleted",
+										"session.status_idle"
 									]
 								},
 								"dedupe": {
@@ -168623,7 +168644,8 @@
 										"memory_store.archived",
 										"memory_store.deleted",
 										"file.created",
-										"file.deleted"
+										"file.deleted",
+										"session.status_idle"
 									]
 								},
 								"dedupe": {

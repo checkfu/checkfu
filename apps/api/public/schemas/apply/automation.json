@@ -504,7 +504,8 @@
 							"memory_store.archived",
 							"memory_store.deleted",
 							"file.created",
-							"file.deleted"
+							"file.deleted",
+							"session.status_idle"
 						]
 					},
 					"dedupe": {
