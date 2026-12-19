@@ -546,6 +546,31 @@ describe("session workspace", () => {
 		]) {
 			expect(grepPatternRefusal(grep({ query: safe, regex: true })), safe).toBeUndefined()
 		}
+		for (const polynomial of [
+			String.raw`\d*\d*\d*\d*\d*x`,
+			".*.*.*x",
+			String.raw`\d+\d+x`,
+			String.raw`\d*,?\d*x`,
+			String.raw`.*\d+$`,
+			"[a-z]*[a-c]+!",
+			"(?:x*)x*",
+			"a.*?.*?b",
+		]) {
+			expect(grepPatternRefusal(grep({ query: polynomial, regex: true })), polynomial).toContain(
+				"two repeats in a row that can match the same characters",
+			)
+		}
+		for (const safe of [
+			".*foo.*bar",
+			String.raw`\w+\s+\w+`,
+			String.raw`^\s*=\s*\d+`,
+			"[a-z]*[0-9]*x",
+			String.raw`\d{4}-\d{2}`,
+			"a?a?a?b",
+			String.raw`\[.*\]`,
+		]) {
+			expect(grepPatternRefusal(grep({ query: safe, regex: true })), safe).toBeUndefined()
+		}
 		expect(grepPatternRefusal(grep({ query: "([a", regex: true }))).toBe(
 			"Invalid regular expression: /([a/: Unterminated character class. Fix the pattern, or search for the text as written without regex: true.",
 		)
