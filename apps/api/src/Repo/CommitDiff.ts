@@ -53,6 +53,15 @@ const wholeFilePatch = (path: string, text: string, added: boolean): string => {
 /** The path a tree entry has in the session's machine. */
 const machinePath = (treePath: string): string => `/${treePath}`
 
+/**
+ * The session's own files in its workspace: background processes' output and exit codes, and saved
+ * tool results. They are saved with the workspace but are no one's edit, so a diff leaves them out.
+ */
+export const SESSION_STATE_DIRECTORY = "/workspace/.checkfu"
+
+const isSessionState = (entry: DiffEntry): boolean =>
+	machinePath(entry.path).startsWith(`${SESSION_STATE_DIRECTORY}/`)
+
 /** The files changed between two commits of a lineage, and a unified diff of the text ones. */
 export const diffOfCommits = (
 	repo: Pick<RepoStub, "diffCommits" | "getBlob">,
@@ -66,7 +75,9 @@ export const diffOfCommits = (
 		const entries =
 			toCommitId === null || toCommitId === fromCommitId
 				? []
-				: yield* repo.diffCommits(fromCommitId, toCommitId)
+				: (yield* repo.diffCommits(fromCommitId, toCommitId)).filter(
+						(entry) => !isSessionState(entry),
+					)
 		const side = (sha256: string | null) =>
 			sha256 === null
 				? Effect.succeed("")
