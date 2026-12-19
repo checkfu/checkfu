@@ -18,6 +18,7 @@ import { COMMAND } from "../Invocation.ts"
 import { RootCommand } from "../RootCommand.ts"
 import { readSavedConnection } from "../SavedConnection.ts"
 import { DEFAULT_CONTAINER_LIMITS, dockerMachines } from "../SelfHosted/Docker.ts"
+import { sessionAllowlists } from "../SelfHosted/SessionAllowlists.ts"
 import { scopedRunnerEgressProxy } from "../SelfHosted/EgressProxy.ts"
 import { serve } from "../SelfHosted/Serve.ts"
 import { checkoutRoot } from "../Standalone.ts"
@@ -165,11 +166,12 @@ export const runnerCommand = Command.make(
 								.map((host) => host.trim())
 								.filter((host) => host !== "")
 						: []
+				const allowlists = sessionAllowlists(allowedHostsList)
 				const proxy = yield* scopedRunnerEgressProxy({
 					baseUrl,
 					environmentId,
 					runnerKey: key,
-					allowedHosts: () => allowedHostsList,
+					allowedHosts: allowlists.of,
 					host: flags.proxyHost,
 					port: flags.proxyPort,
 					containerHost: flags.containerProxyHost,
@@ -225,6 +227,7 @@ export const runnerCommand = Command.make(
 						retryAfter: "2 seconds",
 						stop: Deferred.await(stop),
 						log,
+						allowlists,
 					}),
 				)
 				yield* log("Runner stopped; its machines were removed.")

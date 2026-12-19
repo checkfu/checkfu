@@ -616,7 +616,8 @@ export interface RunnerEgressProxyOptions {
 	readonly baseUrl: string
 	readonly environmentId: string
 	readonly runnerKey: Redacted.Redacted<string>
-	readonly allowedHosts: () => ReadonlyArray<string> | null
+	/** Hosts the machine of the session the request authenticated as may reach. */
+	readonly allowedHosts: (sessionId: string | null) => ReadonlyArray<string> | null
 	readonly host?: string
 	readonly port?: number
 	readonly containerHost?: string
@@ -901,7 +902,7 @@ export const startRunnerEgressProxy = async (
 		}
 
 		const verdict = await resolveAndCheckEgress(
-			options.allowedHosts(),
+			options.allowedHosts(authResult.sessionId),
 			target.host,
 			target.hostname,
 		)
@@ -975,7 +976,7 @@ export const startRunnerEgressProxy = async (
 			return
 		}
 		const verdict = await resolveAndCheckEgress(
-			options.allowedHosts(),
+			options.allowedHosts(authResult.sessionId),
 			target.host,
 			target.hostname,
 		)

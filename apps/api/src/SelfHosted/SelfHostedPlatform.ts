@@ -86,9 +86,25 @@ const answered = (bodies: WorkBodyPort) => (outcome: WorkOutcome) => {
 	)
 }
 
-const lifecycle = (submit: SubmitWork, session: string, op: "start" | "remove") =>
+/** Hosts a session's machine may reach, or null for any public host. */
+export type AllowedHosts = () => ReadonlyArray<string> | null
+
+const lifecycle = (
+	submit: SubmitWork,
+	session: string,
+	op: "start" | "remove",
+	allowedHosts: AllowedHosts,
+) =>
 	Effect.flatMap(
-		submit({ session_id: session, op, argv: [], cwd: null, env: {}, ...noInput }),
+		submit({
+			session_id: session,
+			op,
+			argv: [],
+			cwd: null,
+			env: {},
+			...noInput,
+			allowed_hosts: allowedHosts(),
+		}),
 		(outcome) =>
 			outcome._tag === "failed"
 				? Effect.fail(failed(outcome.message))
@@ -104,9 +120,10 @@ const lifecycle = (submit: SubmitWork, session: string, op: "start" | "remove") 
 export const selfHostedPlatform = (
 	submit: SubmitWork,
 	bodies: WorkBodyPort,
+	allowedHosts: AllowedHosts,
 ): SandboxPlatform<SelfHostedWorkFailed> => ({
 	open: (session) =>
-		Effect.as(lifecycle(submit, session, "start"), {
+		Effect.as(lifecycle(submit, session, "start", allowedHosts), {
 			exec: (command, options: ExecOptions = {}) =>
 				Effect.acquireUseRelease(
 					inputOf(bodies, options.stdin),
@@ -119,6 +136,7 @@ export const selfHostedPlatform = (
 								cwd: options.cwd ?? null,
 								env: { ...options.env },
 								...input,
+								allowed_hosts: allowedHosts(),
 							}),
 							answered(bodies),
 						),
@@ -126,5 +144,5 @@ export const selfHostedPlatform = (
 						stdin_file === null ? Effect.void : Effect.ignore(bodies.drop(stdin_file)),
 				),
 		} satisfies SandboxExec<SelfHostedWorkFailed>),
-	remove: (session) => lifecycle(submit, session, "remove"),
+	remove: (session) => lifecycle(submit, session, "remove", allowedHosts),
 })

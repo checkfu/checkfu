@@ -289,11 +289,15 @@ describe("Runner work endpoints", () => {
 
 					const sandboxes = yield* makePlatformSandboxes(
 						Effect.succeed(
-							selfHostedPlatform((request) => local.submit(a, request), {
-								store: (bytes) => Effect.orDie(bodies.store(bytes)),
-								take: (id) => Effect.orDie(bodies.take(id)),
-								drop: (id) => Effect.orDie(bodies.drop(id)),
-							}),
+							selfHostedPlatform(
+								(request) => local.submit(a, request),
+								{
+									store: (bytes) => Effect.orDie(bodies.store(bytes)),
+									take: (id) => Effect.orDie(bodies.take(id)),
+									drop: (id) => Effect.orDie(bodies.drop(id)),
+								},
+								() => null,
+							),
 						),
 					).pipe(Effect.provideService(RuntimeContext, TEST_RUNTIME))
 					const sandbox = yield* sandboxes.open("sesn_big")

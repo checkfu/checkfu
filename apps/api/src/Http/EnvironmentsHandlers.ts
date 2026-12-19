@@ -33,9 +33,6 @@ import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
-const SELF_HOSTED_NETWORKING =
-	"A self_hosted environment needs unrestricted networking: its runner reaches the network from your own infrastructure."
-
 const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString(EnvironmentConfig))
 const decodeImportedConfig = Schema.decodeUnknownEffect(EnvironmentConfigInput)
 const utf8 = new TextEncoder()
@@ -45,12 +42,10 @@ const SELF_HOSTED_MACHINE =
 
 const refuseUnsupportedConfig = (config: EnvironmentConfig) => {
 	const problem =
-		config.type === "self_hosted" && config.networking.type !== "unrestricted"
-			? SELF_HOSTED_NETWORKING
-			: config.type === "self_hosted" && config.machine !== undefined
-				? SELF_HOSTED_MACHINE
-				: (browserNetworkingProblem(config.browser, config.networking) ??
-					setupNetworkingProblem(config))
+		config.type === "self_hosted" && config.machine !== undefined
+			? SELF_HOSTED_MACHINE
+			: (browserNetworkingProblem(config.browser, config.networking) ??
+				setupNetworkingProblem(config))
 	return problem === undefined ? Effect.void : reject(400, problem)
 }
 
