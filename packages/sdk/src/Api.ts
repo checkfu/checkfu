@@ -2945,9 +2945,19 @@ export const FileResource = Schema.Struct({
 	type: Schema.Literal("file"),
 	filename: FileName,
 	content_type: Schema.String,
-	mime_type: Schema.optionalKey(Schema.String),
+	mime_type: Schema.optionalKey(
+		Schema.String.annotate({
+			description: "Deprecated: the same value as content_type, which is the field to read.",
+			deprecated: true,
+		}),
+	),
 	size: NonNegativeInt.annotate({ description: "Size in bytes" }),
-	size_bytes: Schema.optionalKey(NonNegativeInt),
+	size_bytes: Schema.optionalKey(
+		NonNegativeInt.annotate({
+			description: "Deprecated: the same value as size, which is the field to read.",
+			deprecated: true,
+		}),
+	),
 	sha256: Sha256Hex,
 	origin: FileOrigin,
 	created_at: Schema.DateTimeUtc,

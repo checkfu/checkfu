@@ -44,6 +44,29 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(automation?.content).not.toContain('"authorization_token":')
 	})
 
+	it("marks a File's duplicate type and size fields deprecated in the OpenAPI document", () => {
+		const files: Array<Record<string, Json>> = []
+		JSON.parse(exportDeterministicOpenApiJson(), (key, value: Json) => {
+			if (
+				key === "properties" &&
+				value !== null &&
+				typeof value === "object" &&
+				"mime_type" in value &&
+				"content_type" in value
+			) {
+				files.push(value)
+			}
+			return value
+		})
+		const deprecated = (schema: Json | undefined): boolean =>
+			JSON.stringify(schema ?? null).includes('"deprecated":true')
+		expect(files.length).toBeGreaterThan(0)
+		for (const file of files) {
+			expect([deprecated(file["mime_type"]), deprecated(file["size_bytes"])]).toEqual([true, true])
+			expect([deprecated(file["content_type"]), deprecated(file["size"])]).toEqual([false, false])
+		}
+	})
+
 	it("exports a deterministic OpenAPI document that Forge resolves cleanly with no beta prefix", () => {
 		const openApiJson = exportDeterministicOpenApiJson()
 		const forge = parse(openApiJson)
