@@ -113,7 +113,12 @@ import {
 	makeWorkspaceStorageProxy,
 	workspaceAgentSaves,
 } from "./WorkspaceStorageProxy.ts"
-import { afterLocalWrite, localAhead, saveLocalWorkspace } from "./LocalWorkspaceSave.ts"
+import {
+	afterLocalWrite,
+	localAhead,
+	localIsWorkspace,
+	saveLocalWorkspace,
+} from "./LocalWorkspaceSave.ts"
 import type { LocalSave } from "./LocalWorkspaceSave.ts"
 import {
 	PENDING_SAVE_RETRY_MS,
@@ -810,6 +815,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				}
 				const localIsAhead = () =>
 					localAhead(storage.kv.get<LocalSave>(LOCAL_SAVE), storage.kv.get<string>(AGENT_COMMIT))
+				const filesInMachine = () =>
+					machine.engaged() ||
+					!localIsWorkspace(
+						storage.kv.get<LocalSave>(LOCAL_SAVE),
+						storage.kv.get<string>(AGENT_COMMIT),
+					)
 				const machine = makeWorkspaceMachine({
 					sandboxes,
 					key: sessionId,
@@ -969,7 +980,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						: Promise.resolve(false)
 				// The commit that saved the workspace by a turn's end is the session's state at that turn.
 				const noteLocalWrite = (): void => {
-					if (!machine.engaged()) {
+					if (!filesInMachine()) {
 						storage.kv.put(LOCAL_SAVE, afterLocalWrite(storage.kv.get<LocalSave>(LOCAL_SAVE)))
 					}
 				}
@@ -1205,7 +1216,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 
 				let wasInMachine = false
 				const onActive = async <A>(work: (on: Files) => Promise<A>): Promise<A> => {
-					const inMachine = machine.engaged()
+					const inMachine = filesInMachine()
 					if (wasInMachine && !inMachine) {
 						opened = undefined
 					}

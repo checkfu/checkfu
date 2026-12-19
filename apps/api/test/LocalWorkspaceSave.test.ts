@@ -4,6 +4,7 @@ import { makeRepoClientMemory } from "../src/Repo/RepoClientMemory.ts"
 import {
 	afterLocalWrite,
 	localAhead,
+	localIsWorkspace,
 	saveLocalWorkspace,
 } from "../src/Workspace/LocalWorkspaceSave.ts"
 import type { StoredFiles } from "../src/Workspace/WorkspaceMachine.ts"
@@ -154,5 +155,17 @@ describe("saving the files written before a machine starts", () => {
 		expect(afterLocalWrite(again)).toBe(again)
 		expect(localAhead(again, "commit_1")).toBe(true)
 		expect(localAhead(again, "commit_from_machine")).toBe(false)
+	})
+
+	it("is the whole workspace until a fork, a restore or a machine gives the ref another commit", () => {
+		expect(localIsWorkspace(undefined, undefined)).toBe(true)
+		expect(localIsWorkspace(afterLocalWrite(undefined), undefined)).toBe(true)
+		expect(localIsWorkspace(undefined, "commit_forked")).toBe(false)
+		expect(localIsWorkspace(afterLocalWrite(undefined), "commit_forked")).toBe(false)
+		const saved = { _tag: "Saved", commit: "commit_1" } as const
+		expect(localIsWorkspace(saved, "commit_1")).toBe(true)
+		expect(localIsWorkspace(afterLocalWrite(saved), "commit_1")).toBe(true)
+		expect(localIsWorkspace(saved, "commit_restored")).toBe(false)
+		expect(localIsWorkspace(afterLocalWrite(saved), "commit_from_machine")).toBe(false)
 	})
 })

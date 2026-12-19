@@ -26,6 +26,15 @@ export const afterLocalWrite = (save: LocalSave | undefined): LocalSave =>
 export const localAhead = (save: LocalSave | undefined, agentCommit: string | undefined) =>
 	save?._tag === "Unsaved" && (save.base ?? undefined) === agentCommit
 
+/**
+ * Whether the session object's own files are the whole workspace: the session has no commit yet,
+ * or its commit is the last local save or the one the local writes started from. After a fork's
+ * commit, a restore or a machine's save they are stale, and the file tools work in the machine.
+ */
+export const localIsWorkspace = (save: LocalSave | undefined, agentCommit: string | undefined) =>
+	agentCommit === undefined ||
+	(save !== undefined && (save._tag === "Saved" ? save.commit : save.base) === agentCommit)
+
 export interface LocalSaveRepo {
 	readonly unsentBlobs: (
 		refName: string,
