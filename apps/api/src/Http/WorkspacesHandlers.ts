@@ -124,6 +124,13 @@ const requireWorkspaceScope = (target: WorkspaceId) =>
 		}
 	})
 
+const requireRoot = (refusal: string) =>
+	Effect.gen(function* () {
+		if ((yield* ApiCaller) !== "root") {
+			return yield* reject(403, refusal)
+		}
+	})
+
 export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (handlers) =>
 	Effect.gen(function* () {
 		const tenants = yield* TenantClient
@@ -150,6 +157,18 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 			})
 
 		const retrieve = (id: WorkspaceId) => Effect.map(requireLive(id), workspaceResource)
+
+		/** A deleted workspace's keys stop being listed as active: nothing is left for them to reach. */
+		const archiveKeysPinnedTo = (id: WorkspaceId): Effect.Effect<void> =>
+			Effect.gen(function* () {
+				const page = yield* directory.listNamedApiKeys({ workspace_id: id, limit: 100 })
+				yield* Effect.forEach(page.data, (key) => directory.archiveNamedApiKey(key.id), {
+					discard: true,
+				})
+				if (page.next_cursor !== null) {
+					yield* archiveKeysPinnedTo(id)
+				}
+			})
 
 		return handlers
 			.handle("create", ({ headers, payload }) =>
@@ -388,7 +407,7 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 			)
 			.handle("archive", ({ params }) =>
 				Effect.andThen(
-					requireWorkspaceScope(params.workspace_id),
+					requireRoot("Only the deployment's root API key can archive or restore a workspace."),
 					handled(
 						Effect.gen(function* () {
 							const result = yield* directory.archiveWorkspace(params.workspace_id)
@@ -402,7 +421,7 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 			)
 			.handle("restore", ({ params }) =>
 				Effect.andThen(
-					requireWorkspaceScope(params.workspace_id),
+					requireRoot("Only the deployment's root API key can archive or restore a workspace."),
 					handled(
 						Effect.gen(function* () {
 							const result = yield* directory.restoreWorkspace(params.workspace_id)
@@ -416,7 +435,7 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 			)
 			.handle("delete", ({ params }) =>
 				Effect.andThen(
-					requireWorkspaceScope(params.workspace_id),
+					requireRoot("Only the deployment's root API key can delete a workspace."),
 					handled(
 						Effect.gen(function* () {
 							const existing =
@@ -433,6 +452,7 @@ export const WorkspacesLive = HttpApiBuilder.group(CheckfuApi, "workspaces", (ha
 							if (!begun.ok) {
 								return yield* rejectWorkspaceMutation(params.workspace_id, begun.error)
 							}
+							yield* archiveKeysPinnedTo(params.workspace_id)
 							if (begun.workspace.revision !== existing.revision) {
 								yield* appendWorkspaceAudit({
 									workspace_id: DEFAULT_WORKSPACE_ID,
