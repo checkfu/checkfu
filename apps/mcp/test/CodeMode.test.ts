@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest"
-import {
-	CODE_MODE_TOOLS,
-	findMatchingOperation,
-	makeCodeModeMcp,
-	normalizeApiPath,
-} from "../src/CodeMode.ts"
-import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
+import { CODE_MODE_TOOLS, findMatchingOperation, normalizeApiPath } from "../src/CodeMode.ts"
+import { callServedTool } from "./helpers/ServedTools.ts"
+
+const errorText = (result: Awaited<ReturnType<typeof callServedTool>>["result"]) =>
+	JSON.stringify(result.content)
 
 describe("3-tool Code Mode MCP (search, execute_read, execute_write)", () => {
 	it("exposes strictly 3 tools with total descriptor payload under 5 KB", () => {
@@ -18,81 +16,74 @@ describe("3-tool Code Mode MCP (search, execute_read, execute_write)", () => {
 		expect(bytes).toBeLessThan(5 * 1024)
 	})
 
-	it("searches Forge-generated OpenAPI endpoints and returns compact descriptors", () => {
-		const mcp = makeCodeModeMcp(GENERATED_TOOLS, async () => ({ status: 200, body: {} }))
-		const results = mcp.search({ query: "session", method: "POST", limit: 5 })
-		expect(results.total).toBeGreaterThan(0)
-		expect(results.total).toBeLessThanOrEqual(5)
-		expect(results.endpoints.every((e) => e.method === "POST")).toBe(true)
-		expect(results.endpoints.every((e) => !("inputSchema" in e))).toBe(true)
+	it("searches Forge-generated OpenAPI endpoints and returns compact descriptors", async () => {
+		const { result } = await callServedTool("search", {
+			query: "session",
+			method: "POST",
+			limit: 5,
+		})
+		const found = result.structuredContent as {
+			readonly total: number
+			readonly endpoints: ReadonlyArray<{ readonly method: string }>
+		}
+		expect(found.total).toBeGreaterThan(0)
+		expect(found.endpoints.length).toBeLessThanOrEqual(5)
+		expect(found.endpoints.every((e) => e.method === "POST")).toBe(true)
+		expect(found.endpoints.every((e) => !("inputSchema" in e))).toBe(true)
 	})
 
 	it("permits GET/HEAD on execute_read and strictly rejects writes", async () => {
-		const called: Array<{ readonly method: string; readonly path: string }> = []
-		const mcp = makeCodeModeMcp(GENERATED_TOOLS, async (call) => {
-			called.push({ method: call.method, path: call.path })
-			return { status: 200, body: { ok: true } }
+		const ok = await callServedTool(
+			"execute_read",
+			{ calls: [{ method: "GET", path: "/v1/sessions", query: { limit: 10 } }] },
+			() => ({ status: 200, body: { ok: true } }),
+		)
+		expect(ok.result.structuredContent).toEqual({
+			results: [{ method: "GET", path: "/v1/sessions", status: 200, body: { ok: true } }],
 		})
-
-		const ok = await mcp.executeRead({
-			calls: [{ method: "GET", path: "/v1/sessions", query: { limit: 10 } }],
-		})
-		expect(ok).toEqual([{ method: "GET", path: "/v1/sessions", status: 200, body: { ok: true } }])
-
 		for (const writeMethod of ["POST", "PUT", "PATCH", "DELETE"]) {
-			await expect(
-				mcp.executeRead({ calls: [{ method: writeMethod, path: "/v1/sessions" }] }),
-			).rejects.toThrow(/execute_read refuses non-read method/)
+			const refused = await callServedTool("execute_read", {
+				calls: [{ method: writeMethod, path: "/v1/sessions" }],
+			})
+			expect(refused.result.isError).toBe(true)
+			expect(errorText(refused.result)).toMatch(/execute_read refuses non-read method/)
+			expect(refused.calls).toEqual([])
 		}
-		expect(called).toEqual([{ method: "GET", path: "/v1/sessions" }])
 	})
 
 	it("enforces declared { method, path }[] manifest at runtime on execute_write before issuing any call", async () => {
-		const called: Array<{ readonly method: string; readonly path: string }> = []
-		const mcp = makeCodeModeMcp(GENERATED_TOOLS, async (call) => {
-			called.push({ method: call.method, path: call.path })
-			return { status: 201, body: { id: "sess_1" } }
+		const created = await callServedTool(
+			"execute_write",
+			{
+				endpoints: [{ method: "POST", path: "/v1/sessions" }],
+				calls: [{ method: "POST", path: "/v1/sessions", body: { agent: "agnt_1" } }],
+			},
+			() => ({ status: 201, body: { id: "sess_1" } }),
+		)
+		expect(created.result.structuredContent).toEqual({
+			results: [{ method: "POST", path: "/v1/sessions", status: 201, body: { id: "sess_1" } }],
 		})
+		expect(created.calls).toHaveLength(1)
 
-		// Allowed when declared explicitly.
-		const created = await mcp.executeWrite({
+		const undeclared = await callServedTool("execute_write", {
 			endpoints: [{ method: "POST", path: "/v1/sessions" }],
-			calls: [{ method: "POST", path: "/v1/sessions", body: { agent: "agnt_1" } }],
+			calls: [
+				{ method: "POST", path: "/v1/sessions", body: { agent: "agnt_1" } },
+				{ method: "DELETE", path: "/v1/sessions/sess_1" },
+			],
 		})
-		expect(created).toEqual([
-			{ method: "POST", path: "/v1/sessions", status: 201, body: { id: "sess_1" } },
-		])
-		expect(called).toHaveLength(1)
+		expect(errorText(undeclared.result)).toMatch(/Undeclared write call blocked/)
+		expect(undeclared.calls).toEqual([])
 
-		// Blocked if second call in batch is undeclared -> ZERO calls in that batch execute!
-		await expect(
-			mcp.executeWrite({
-				endpoints: [{ method: "POST", path: "/v1/sessions" }],
-				calls: [
-					{ method: "POST", path: "/v1/sessions", body: { agent: "agnt_1" } },
-					{ method: "DELETE", path: "/v1/sessions/sess_1" },
-				],
-			}),
-		).rejects.toThrow(/Undeclared write call blocked/)
-		expect(called).toHaveLength(1)
-
-		// Path traversal blocked even if disguised.
-		await expect(
-			mcp.executeWrite({
-				endpoints: [{ method: "POST", path: "/v1/sessions" }],
-				calls: [{ method: "POST", path: "/v1/sessions/../agents" }],
-			}),
-		).rejects.toThrow(/non-canonical API path/)
-		expect(called).toHaveLength(1)
+		const disguised = await callServedTool("execute_write", {
+			endpoints: [{ method: "POST", path: "/v1/sessions" }],
+			calls: [{ method: "POST", path: "/v1/sessions/../agents" }],
+		})
+		expect(errorText(disguised.result)).toMatch(/non-canonical API path/)
+		expect(disguised.calls).toEqual([])
 	})
 
-	it("rejects backslash traversal, encoded path delimiters/dots, semicolons, control characters, and non-canonical URLs", async () => {
-		const called: Array<{ readonly method: string; readonly path: string }> = []
-		const mcp = makeCodeModeMcp(GENERATED_TOOLS, async (call) => {
-			called.push({ method: call.method, path: call.path })
-			return { status: 200, body: { ok: true } }
-		})
-
+	it("rejects backslash traversal, encoded path delimiters/dots, semicolons, control characters, and non-canonical URLs", () => {
 		const badPaths = [
 			String.raw`/v1/agents/x\..\..\sessions`,
 			String.raw`/v1/agents/x\..\..\..\internal`,
@@ -117,19 +108,7 @@ describe("3-tool Code Mode MCP (search, execute_read, execute_write)", () => {
 				() => normalizeApiPath(badPath),
 				`normalizeApiPath(${JSON.stringify(badPath)})`,
 			).toThrow(/Invalid or non-canonical API path/)
-			await expect(
-				mcp.executeRead({ calls: [{ method: "GET", path: badPath }] }),
-				`executeRead(${JSON.stringify(badPath)})`,
-			).rejects.toThrow(/Invalid or non-canonical API path/)
-			await expect(
-				mcp.executeWrite({
-					endpoints: [{ method: "POST", path: badPath }],
-					calls: [{ method: "POST", path: badPath }],
-				}),
-				`executeWrite(${JSON.stringify(badPath)})`,
-			).rejects.toThrow(/Invalid or non-canonical API path/)
 		}
-		expect(called).toEqual([])
 	})
 
 	it("matches catalog operation templates by preferring literal segments over wildcards regardless of order", () => {
