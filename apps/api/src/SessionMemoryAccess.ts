@@ -71,12 +71,27 @@ export const readableMemoryStores = (resources: ReadonlyArray<MemoryStoreResourc
 		return resolved.filter((store) => store !== null)
 	})
 
-const rejection = (tag: string, path: string): MemoryOutcome => {
+const archivedMessage = (name: string) =>
+	`The memory store ${name} was archived, so changes to it are not saved.`
+
+type MemoryRejection =
+	| "MemoryStoreNotFound"
+	| "MemoryStoreArchived"
+	| "MemoryStoreFull"
+	| "MemoryPlacedElsewhere"
+	| "MemoryPathConflict"
+	| "MemoryNotFound"
+	| "MemoryAlreadyExists"
+	| "MemoryViewLagging"
+	| "MemoryLayoutChanged"
+	| "MemoryPreconditionFailed"
+
+const rejection = (tag: MemoryRejection, name: string, path: string): MemoryOutcome => {
 	switch (tag) {
 		case "MemoryStoreNotFound":
 			return refused("ENOENT", "The memory store no longer exists.")
 		case "MemoryStoreArchived":
-			return refused("EROFS", "The memory store is archived and read-only.")
+			return refused("EROFS", archivedMessage(name))
 		case "MemoryStoreFull":
 			return refused("ENOSPC", "The memory store is full; delete a memory first.")
 		case "MemoryPlacedElsewhere":
@@ -85,12 +100,18 @@ const rejection = (tag: string, path: string): MemoryOutcome => {
 		case "MemoryNotFound":
 			return refused("ENOENT", `No memory at ${path}.`)
 		case "MemoryAlreadyExists":
-			return refused("EEXIST", `${path} is already a memory.`)
+			return refused(
+				"EEXIST",
+				`${path} was created by someone else after this session read the store, so this change was not saved. Read it again.`,
+			)
 		case "MemoryViewLagging":
 		case "MemoryLayoutChanged":
 			return refused("EIO", MEMORY_BUSY_MESSAGE)
-		default:
-			return refused("EEXIST", `${path} changed while it was being moved.`)
+		case "MemoryPreconditionFailed":
+			return refused(
+				"EEXIST",
+				`${path} was changed by someone else after this session read it, so this change was not saved. Read it again.`,
+			)
 	}
 }
 
@@ -116,7 +137,11 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 			if (store === undefined) {
 				return refused("EROFS", `No memory store is mounted as ${name}.`)
 			}
-			if (accessOf(store, yield* statusOf(store)) === "read_only") {
+			const status = yield* statusOf(store)
+			if (status === "archived") {
+				return refused("EROFS", archivedMessage(name))
+			}
+			if (accessOf(store, status) === "read_only") {
 				return refused("EROFS", `The memory store ${name} is read-only.`)
 			}
 			return MemoryStoreId.make(store.memory_store_id)
@@ -182,7 +207,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 							error._tag === "MemoryPathConflict" &&
 								error.path.startsWith(`${error.conflicts_with}/`)
 								? refused("ENOTDIR", `A parent of ${path} is a memory file.`)
-								: rejection(error._tag, path),
+								: rejection(error._tag, name, path),
 						),
 					),
 				)
@@ -299,7 +324,7 @@ export const SessionMemoryAccess = Effect.gen(function* () {
 							content_sha256,
 							receipt: null,
 						})),
-						Effect.catch((error) => Effect.succeed(rejection(error._tag, path))),
+						Effect.catch((error) => Effect.succeed(rejection(error._tag, name, path))),
 					)
 			}),
 	}

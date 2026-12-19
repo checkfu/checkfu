@@ -544,3 +544,24 @@ export const workspaceExtension = (
 	tools: ReadonlyArray<WorkspaceTool>,
 	run: Parameters<typeof piWorkspaceExtension>[2],
 ): ReturnType<typeof piWorkspaceExtension> => piWorkspaceExtension(tools, WORKSPACE_PROMPT, run)
+
+/**
+ * Runs a command, then writes its memory changes back. A failed write-back follows the command's
+ * own output instead of replacing it, so what the command printed is never lost.
+ */
+export const commandThenMemory = async (
+	command: () => Promise<WorkspaceToolResult>,
+	writeBack: (result: WorkspaceToolResult) => Promise<WorkspaceToolResult>,
+	signal: AbortSignal,
+): Promise<WorkspaceToolResult> => {
+	const result = await command()
+	try {
+		return await writeBack(result)
+	} catch (error) {
+		if (signal.aborted) {
+			throw error
+		}
+		const unsaved = error instanceof Error ? error.message : String(error)
+		return { ...result, content: [...result.content, { type: "text", text: `\n${unsaved}` }] }
+	}
+}

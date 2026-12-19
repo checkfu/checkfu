@@ -6,6 +6,7 @@ import type { Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { WRITE_FILE } from "../src/Sandbox/WriteFile.ts"
 import { makeSandboxMount } from "../src/Workspace/SandboxMount.ts"
 import {
+	commandThenMemory,
 	ARTIFACT_TOOL,
 	BASH_TOOL,
 	MAX_BASH_SECONDS,
@@ -201,3 +202,41 @@ it.each(["stable", "replaced", "removed", "truncated", "rewritten"] as const)(
 		}
 	},
 )
+
+describe("a command whose memory changes cannot be written back", () => {
+	const printed = {
+		content: [{ type: "text" as const, text: "tmp-ms/a.md\nwrote" }],
+		isError: false,
+	}
+	const archived = new Error(
+		"Failed to write memory 'tmp-ms/b.md': Error: The memory store tmp-ms was archived, so changes to it are not saved.",
+	)
+
+	it("keeps what the command printed and adds why its memory changes were not saved", async () => {
+		expect(
+			await commandThenMemory(
+				() => Promise.resolve(printed),
+				() => Promise.reject(archived),
+				new AbortController().signal,
+			),
+		).toEqual({
+			content: [
+				{ type: "text", text: "tmp-ms/a.md\nwrote" },
+				{ type: "text", text: `\n${archived.message}` },
+			],
+			isError: false,
+		})
+	})
+
+	it("passes the failure on when the call was stopped", async () => {
+		const stopped = new AbortController()
+		stopped.abort()
+		await expect(
+			commandThenMemory(
+				() => Promise.resolve(printed),
+				() => Promise.reject(archived),
+				stopped.signal,
+			),
+		).rejects.toBe(archived)
+	})
+})
