@@ -55,6 +55,8 @@ A configured `permission_policy` (`always_allow`, `always_ask`, or `allow_read_o
 | `subagent`                                                 | Delegate parallel tasks when the Agent configures [subagents](/concepts/agents#subagents).                            |
 | `request_connection`                                       | Send a user a connect link in direct [channel](/concepts/channels#per-sender-vaults-and-connect-links) conversations. |
 
+MCP and OpenAPI tools are offered to the model only after `tool_search` loads them. A call made by name before that answers that the tool is not loaded yet and to call `tool_search` first; a `codemode` script can call them without loading.
+
 `grep` matches its `query` as written. Pass `regex: true` to read it as a JavaScript regular expression. An invalid pattern is refused with the parser's error. A pattern over 1,000 characters, or one that repeats a group which itself repeats, such as `(a+)+`, is refused too. So is one with two repeats in a row that can match the same characters and have nothing required between them, such as `\d*\d*x` or `.*.*x`. A regular-expression search returns as much as a literal one: the same byte, line and match limits apply.
 
 `codemode` sees only tools that run without approval; `always_ask` and custom tools are called directly by the model so the turn can pause cleanly.
