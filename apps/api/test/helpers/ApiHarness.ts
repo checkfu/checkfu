@@ -19,6 +19,7 @@ import {
 	readPiDurableToolEvents,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
+	withAskUser,
 } from "@checkfu/pi/testing/pi"
 import { makeSessionMcp } from "@checkfu/pi/mcp"
 import { decodeAgentTools } from "@checkfu/pi/session-protocol"
@@ -500,7 +501,7 @@ export const makePiDurableTestLayer = (
 			}
 			registry.install(
 				customToolsExtension(
-					declared().filter((tool): tool is CustomTool => tool.type === "custom"),
+					withAskUser(declared().filter((tool): tool is CustomTool => tool.type === "custom")),
 				),
 			)
 		}

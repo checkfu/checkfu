@@ -15,6 +15,12 @@ export {
 	verifyOutputExcerpt,
 } from "../Protocol/RunVerification.ts"
 export {
+	ASK_USER_TOOL,
+	AskUserAnswer,
+	AskUserInput,
+	askUserAnswerFault,
+} from "../Protocol/AskUser.ts"
+export {
 	AgentEffort,
 	HARNESS_IMAGE_MEDIA_TYPES,
 	HarnessActionAnswer,

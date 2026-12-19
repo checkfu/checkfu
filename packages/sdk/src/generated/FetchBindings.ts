@@ -4696,6 +4696,7 @@ export type JsonBuiltinToolName =
 	| "web_search"
 	| "search_history"
 	| "read_history"
+	| "ask_user"
 export type JsonAgentToolset = {
 	readonly type: "agent_toolset"
 	readonly default_config?: {
@@ -4810,6 +4811,7 @@ export type JsonBuiltinToolNameInput =
 	| "web_search"
 	| "search_history"
 	| "read_history"
+	| "ask_user"
 export type JsonBrowserToolNameInput = "browser" | "request_browser_handoff"
 export type JsonAgentToolInputInput =
 	| {
@@ -7250,6 +7252,13 @@ export type JsonSendSessionEventsBodyInput = {
 				readonly custom_tool_use_id: string
 				readonly content: ReadonlyArray<JsonInputBlockInput>
 				readonly is_error?: boolean | undefined
+		  }
+		| {
+				readonly id?: string | undefined
+				readonly type: "user.answer"
+				readonly question_id: string
+				readonly selection: ReadonlyArray<string>
+				readonly text?: string | undefined
 		  }
 	>
 }

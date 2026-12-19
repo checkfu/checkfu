@@ -1366,7 +1366,11 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
+<<<<<<< HEAD
 						"schemaHash": "1e552c11699179c75598ed970e49e611a7a09b08a92f07b25ba21b5918ebabeb"
+=======
+						"schemaHash": "153a8e03aeb137bd64f26e35b28ca462f16a4308c89fe3a65d5e44a8d03fab7b"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1457,7 +1461,11 @@
 							"updated_at",
 							"version"
 						],
+<<<<<<< HEAD
 						"schemaHash": "ac21518ed5c5d099209b1a220ea5c12578ddf73cad11a2501bef17c520f56e4d"
+=======
+						"schemaHash": "24dfcbab80495525405808d94e4768b3594b1e705901104775cc92cfa5cf522a"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1520,7 +1528,11 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
+<<<<<<< HEAD
 						"schemaHash": "f8fb2298d73a4d84c36357f61670e257a174c8a293b19645529b5ddfee2cec76"
+=======
+						"schemaHash": "0f4be28a5a5939aaafa9ccbc192f6acf87a64de4676d8a0121e97995dd017351"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -5763,7 +5775,11 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page", "prev_page"],
 						"requiredFields": ["data", "next_page"],
+<<<<<<< HEAD
 						"schemaHash": "b2c44ca0095a88b2b1ee6330108906cf4bcbb3db6deaf981536b4be40ea9644b"
+=======
+						"schemaHash": "dc5e29202adf517ecae3b716c258e56f2cf63741452135d7b56e11567dd26e34"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -5852,7 +5868,11 @@
 							"updated_at",
 							"usage"
 						],
+<<<<<<< HEAD
 						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
+=======
+						"schemaHash": "d423084a051e93fa43ffa66f65aaa77840f6970e2b1580c1c6144137a5cd4345"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7956,7 +7976,11 @@
 						"tools"
 					],
 					"requiredFields": ["model", "name"],
+<<<<<<< HEAD
 					"schemaHash": "a1342a84a2ae5f48c515259c99a542514cced9115ad78868924153b3f7c172a5"
+=======
+					"schemaHash": "557c78dd769ff8c3c609e912c73fb1f177ade1ed40b7e55e0a175904861fa5a3"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 				},
 				"responses": {
 					"201": {
@@ -7997,7 +8021,11 @@
 							"updated_at",
 							"version"
 						],
+<<<<<<< HEAD
 						"schemaHash": "ac21518ed5c5d099209b1a220ea5c12578ddf73cad11a2501bef17c520f56e4d"
+=======
+						"schemaHash": "24dfcbab80495525405808d94e4768b3594b1e705901104775cc92cfa5cf522a"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8070,7 +8098,11 @@
 						"version"
 					],
 					"requiredFields": [],
+<<<<<<< HEAD
 					"schemaHash": "ec30d7c92e6bdd354a7584f0986e3acfc35ac1232e7d34c583209eeb6dae56c8"
+=======
+					"schemaHash": "d93a16194ed748e405ee186a7fc81536562f04285af2210b01b175f1f4ffa7f4"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 				},
 				"responses": {
 					"200": {
@@ -8111,7 +8143,11 @@
 							"updated_at",
 							"version"
 						],
+<<<<<<< HEAD
 						"schemaHash": "ac21518ed5c5d099209b1a220ea5c12578ddf73cad11a2501bef17c520f56e4d"
+=======
+						"schemaHash": "24dfcbab80495525405808d94e4768b3594b1e705901104775cc92cfa5cf522a"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8210,7 +8246,11 @@
 							"updated_at",
 							"version"
 						],
+<<<<<<< HEAD
 						"schemaHash": "ac21518ed5c5d099209b1a220ea5c12578ddf73cad11a2501bef17c520f56e4d"
+=======
+						"schemaHash": "24dfcbab80495525405808d94e4768b3594b1e705901104775cc92cfa5cf522a"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13249,7 +13289,11 @@
 						"vault_ids"
 					],
 					"requiredFields": ["agent"],
+<<<<<<< HEAD
 					"schemaHash": "2211f33b386fe384863eed2b4929dde5546036ac8b63e34d4e58041ae119e8ce"
+=======
+					"schemaHash": "32e68972661f75b388ee8e45c29d9301b34ee8d1e183d7d94477258ff7a86828"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 				},
 				"responses": {
 					"201": {
@@ -13294,7 +13338,11 @@
 							"updated_at",
 							"usage"
 						],
+<<<<<<< HEAD
 						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
+=======
+						"schemaHash": "d423084a051e93fa43ffa66f65aaa77840f6970e2b1580c1c6144137a5cd4345"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13360,7 +13408,11 @@
 						"tools"
 					],
 					"requiredFields": [],
+<<<<<<< HEAD
 					"schemaHash": "b9628784acd03ef9465dc8264fe26db366766bbf71d2aa5c5783b122a6fb9d74"
+=======
+					"schemaHash": "94ab1483a5a7e9275d90f8117f77a64e171cc92333c42921db11445e5804a5ea"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 				},
 				"responses": {
 					"200": {
@@ -13405,7 +13457,11 @@
 							"updated_at",
 							"usage"
 						],
+<<<<<<< HEAD
 						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
+=======
+						"schemaHash": "d423084a051e93fa43ffa66f65aaa77840f6970e2b1580c1c6144137a5cd4345"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13502,7 +13558,11 @@
 							"updated_at",
 							"usage"
 						],
+<<<<<<< HEAD
 						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
+=======
+						"schemaHash": "d423084a051e93fa43ffa66f65aaa77840f6970e2b1580c1c6144137a5cd4345"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -13676,7 +13736,7 @@
 					"contentTypes": ["application/json"],
 					"fields": ["events"],
 					"requiredFields": ["events"],
-					"schemaHash": "81f9f3a48304f01caf695138dbfeb9130112254d8193c1412ff297daa2e75645"
+					"schemaHash": "6589f36e3b965a3f686bede80f22e0324ec3593d152160283b5c230bd47815d8"
 				},
 				"responses": {
 					"200": {
@@ -13793,6 +13853,7 @@
 							"updated_at",
 							"usage"
 						],
+<<<<<<< HEAD
 						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
 					},
 					"400": {
@@ -13860,6 +13921,9 @@
 						"fields": ["change", "changed", "session_id", "type"],
 						"requiredFields": ["change", "changed", "session_id", "type"],
 						"schemaHash": "a475f996044451da335c4c503646ce277b3a45727e3951ff1e06e0f731b70e94"
+=======
+						"schemaHash": "d423084a051e93fa43ffa66f65aaa77840f6970e2b1580c1c6144137a5cd4345"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -14260,7 +14324,11 @@
 							"updated_at",
 							"usage"
 						],
+<<<<<<< HEAD
 						"schemaHash": "b5ee9b869077bf48d53627a9b56da5bab7927b490d0f3a7d6d6356fdb850f230"
+=======
+						"schemaHash": "d423084a051e93fa43ffa66f65aaa77840f6970e2b1580c1c6144137a5cd4345"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -17567,6 +17635,11 @@
 				"fields": ["content", "id", "type"],
 				"required": ["content", "type"],
 				"schemaHash": "b04aff1507b57ba651ff126418ae414b3edc3bad73e03fb94c29c1be58f6ea31"
+			},
+			"user.answer": {
+				"fields": ["id", "question_id", "selection", "text", "type"],
+				"required": ["question_id", "selection", "type"],
+				"schemaHash": "02048655cd637f14a768fa51cc8f0aa4a4a3855280f2ba9094cf73bb08dd5c9c"
 			},
 			"user.custom_tool_result": {
 				"fields": ["content", "custom_tool_use_id", "id", "is_error", "type"],
@@ -28240,7 +28313,11 @@
 			],
 			"required": ["model", "name"],
 			"defs": [],
+<<<<<<< HEAD
 			"schemaHash": "f83c6ab9a3bf704953def22d8f163addc38e68c07f138e308089968083dfff8f"
+=======
+			"schemaHash": "7e5c9d3380d9fa9a6d03f816d7f851cc2f2e1ebb481db1cd759712988835a2cb"
+>>>>>>> 8b2b79c7c (ask_user: an agent asks a person a question with options, multi-select or text, and a user.answer event answers it (KIR-892))
 		},
 		"automation": {
 			"fields": [
