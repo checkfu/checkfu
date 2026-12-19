@@ -160,6 +160,15 @@ checkfu sessions:runs create --session-id "$SESSION_ID" --prompt "Summarize the 
 - **Structured output**: `output_schema` (up to 16,384 characters) validates the final reply (raw JSON or a single fenced JSON block), sets `run.output` and `run.output_grade`, and retries up to `output_schema_retries` (`0`–`5`) inside the same run when invalid. Cannot be combined with `while_running: "steer"`.
 - **Workspace diff**: `GET /v1/sessions/{session_id}/runs/{run_id}/diff` returns changed `files` and a unified `patch` for text files under 256 KiB (~500 changed lines; sets `patch_truncated` when trimmed).
 - **Trace pointers**: Runs include `text`, `usage`, up to 100 `tool_calls` (`tool_call_count` total), and `first_event_seq`..`last_event_seq`.
+- **Verify step**: `verify: {command, timeout_seconds?, cwd?, env?}` runs a command in the Session's machine after the agent's final reply, in the workspace the agent left. The run then carries `verification: {status, exit_code, duration_ms, output_excerpt}`, where `status` is `passed`, `failed`, `timed_out` or `error`. A failing check never changes how the run ended. A run without a verify step answers `verification: null`.
+
+### One request, no Session to keep
+
+`POST /v1/runs` takes an agent, a `prompt` and an optional `output_schema`. It runs the prompt on a Session made for the request, waits up to `timeout_ms` for the run to settle, and returns the run with its reply and parsed output. The Session is deleted when the request ends. An agent with `replies_only` set runs without a machine or file tools.
+
+### Compact or reset the context
+
+`POST /v1/sessions/{session_id}/compact` summarizes the older part of the model's context now and returns once the summary is in place. Pass optional `instructions` to say what the summary keeps. `POST /v1/sessions/{session_id}/reset-context` starts the context over, from an optional `summary`. Both answer `409` while a turn runs or waits for an action. Every event stays readable.
 
 ## Session tokens
 
@@ -215,6 +224,8 @@ Both file tools and `bash` read every mount directly. The file tools work only i
 - `GET /v1/sessions/{session_id}/workspace/files/content?path=...` — single file up to 1 MiB (`utf8` or `base64`)
 - `GET /v1/sessions/{session_id}/workspace/search?query=...` — text search
 - `GET /v1/sessions/{session_id}/workspace/commits` — commit log, newest first
+
+Write one file into `/workspace` with `POST /v1/sessions/{session_id}/workspace/files {path, content, encoding?, expected_commit?}`. It takes up to 1 MiB, as `utf8` or `base64`, and saves the file as a commit, so the agent's next command sees it and the commit log lists it. A write made while a run is going waits up to 30 seconds for the run to stop. A path outside `/workspace` answers `400`, and an `expected_commit` the workspace has moved on from answers `409`.
 
 Restore an idle Session to any saved commit with `POST /v1/sessions/{session_id}/workspace/restore` (creates a new commit so restores are reversible; returns `409` while running). Inside a turn, the agent has matching `workspace_history`, `workspace_diff`, and `workspace_restore` tools.
 

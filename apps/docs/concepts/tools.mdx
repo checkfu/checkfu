@@ -29,7 +29,7 @@ flowchart LR
 | :------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------- |
 | Built-in file, git, `bash`, `codemode`, workspace history, session history, `save_artifact`, `copy_file` | `always_allow`                                                          |
 | `send_channel_message`                                                                                   | `always_ask`                                                            |
-| `web_fetch`, `web_search`                                                                                | Disabled until enabled by name                                          |
+| `web_fetch`, `web_extract`, `web_search`, `ask_user`                                                     | Disabled until enabled by name                                          |
 | `browser` / `request_browser_handoff`                                                                    | `always_allow` / always waits                                           |
 | MCP server (curated catalog URL)                                                                         | `readOnlyHint: true` auto-allowed; all other tools ask                  |
 | MCP server (all other URLs)                                                                              | `always_ask`                                                            |
@@ -54,6 +54,8 @@ A configured `permission_policy` (`always_allow`, `always_ask`, or `allow_read_o
 | `tool_search`                                              | Search MCP and OpenAPI tools by name or purpose (added automatically when external toolsets are configured).          |
 | `subagent`                                                 | Delegate parallel tasks when the Agent configures [subagents](/concepts/agents#subagents).                            |
 | `request_connection`                                       | Send a user a connect link in direct [channel](/concepts/channels#per-sender-vaults-and-connect-links) conversations. |
+
+`grep` matches its `query` as written. Pass `regex: true` to read it as a JavaScript regular expression. An invalid pattern is refused with the parser's error. A pattern over 1,000 characters, or one that repeats a group which itself repeats, such as `(a+)+`, is refused too. A regular-expression search returns as much as a literal one: the same byte, line and match limits apply.
 
 `codemode` sees only tools that run without approval; `always_ask` and custom tools are called directly by the model so the turn can pause cleanly.
 
@@ -80,7 +82,7 @@ A built-in call that asks for approval emits `agent.mcp_tool_use` with `mcp_serv
 
 ## Web tools
 
-`web_fetch` (reads a URL as Markdown, JSON, or text in 20,000-character pages via `offset`) and `web_search` (returns up to 10 results) are off until explicitly enabled by name in `agent_toolset`:
+`web_fetch` (reads a URL as Markdown, JSON, or text in 20,000-character pages via `offset`), `web_extract` (reads only a page's main content: its `<main>` or `<article>`, without navigation, header, footer, sidebars, forms or scripts) and `web_search` (returns up to 10 results) are off until explicitly enabled by name in `agent_toolset`:
 
 ```json
 {
@@ -96,7 +98,7 @@ A built-in call that asks for approval emits `agent.mcp_tool_use` with `mcp_serv
 }
 ```
 
-- Under `limited` networking, `web_fetch` only follows `allowed_hosts` (rechecking redirects) and blocks `web_search`.
+- Under `limited` networking, `web_fetch` and `web_extract` only follow `allowed_hosts` (rechecking redirects) and blocks `web_search`.
 - `web_fetch` always rejects private/local addresses and `https` → `http` downgrades, and wraps fetched pages as untrusted content.
 - Both tools require the deployment's Workers AI binding (`CLOUDFLARE_GATEWAY_ID` without `CLOUDFLARE_AI_API_KEY`).
 
@@ -331,6 +333,18 @@ await client.sessions.events.send(sessionId, {
 	],
 })
 ```
+
+### Ask a person a question
+
+Turn on the `ask_user` built-in tool with `{ "name": "ask_user", "enabled": true }` in the Agent's `agent_toolset`. Then the model can ask `{question, options?, multi_select?, allow_text?}`, where each option is a `{label, value}` pair. The turn pauses with `requires_action` on the call's `agent.custom_tool_use` event, the same as a custom tool. Answer it with a `user.answer` event:
+
+```ts
+await client.sessions.events.send(sessionId, {
+	events: [{ type: "user.answer", question_id: askEventId, selection: ["email"] }],
+})
+```
+
+`selection` holds the values picked, and `text` holds the person's own words when the question allows them. The model reads `{selection, text?}` as the call's result. These answers are refused with `400`: a value that was not offered, a second value on a single-choice question, and text on a question that does not take it. An answer to a question that is not open is refused with `409`.
 
 ### Action timeout
 
