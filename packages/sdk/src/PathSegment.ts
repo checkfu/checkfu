@@ -47,8 +47,13 @@ export const isRelativeFileMountPath = (value: string): boolean =>
 	value.isWellFormed() &&
 	ARTIFACT_PATH.test(value)
 
+/** A mount path relative to the uploads directory; the full path a session reads back is accepted too. */
 export const relativeFileMountPath = (fileId: string, path?: string | null): string | undefined =>
-	path === null ? fileId : path?.replace(/^\//u, "")
+	path === null
+		? fileId
+		: path?.startsWith(`${FILE_MOUNT_ROOT}/`)
+			? path.slice(FILE_MOUNT_ROOT.length + 1)
+			: path?.replace(/^\//u, "")
 
 export const normalizeFileMount = <Id extends string>({
 	mount_path,
