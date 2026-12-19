@@ -4,6 +4,8 @@ sidebarTitle: "MCP"
 description: "Connect an MCP client to your Checkfu deployment using its 3-tool Code Mode server."
 ---
 
+import McpExcludedOperations from "/snippets/generated/mcp-excluded-operations.mdx"
+
 Every Checkfu deployment runs a Streamable HTTP MCP server at `/mcp` that exposes the HTTP API through three Code Mode tools: `search`, `execute_read`, and `execute_write`. Instead of loading dozens of per-endpoint schemas into your model's context, clients discover routes with `search` and execute validated batches against `ApiWorker`.
 
 ```mermaid
@@ -121,10 +123,15 @@ Signal waits use one-time tokens issued through the HTTP API or SDK and are not 
 
 Some HTTP routes are excluded from the MCP catalog (or unsuitable for JSON-RPC tool calls):
 
-| Operation                                                                                     | Use instead                                                                                                                                                                |
-| :-------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Streaming SSE session events                                                                  | Page `GET /v1/sessions/{session_id}/events` with `execute_read`, or use the [SDK](/reference/typescript-sdk) / [CLI](/reference/cli).                                      |
-| Raw binary File upload/download and Artifact `/content`                                       | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). Read small text/base64 Artifact files via `GET /v1/artifacts/{artifact_id}/versions/{version}/file`.     |
-| Creating or rotating secrets (Vault credentials, provider keys, repo tokens, signing secrets) | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api).                                                                                |
-| API key management and custody rewrap                                                         | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api) with the root key.                                                              |
-| Raw inbound binding/channel creation and signal tokens                                        | Use the [Dashboard](/dashboard) or [HTTP API](/reference/http-api). Custody-backed MCP event subscriptions and read-only binding inspection remain available via `search`. |
+| Operation                                                                                     | Use instead                                                                                                                                                                           |
+| :-------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Streaming SSE session events                                                                  | Page `GET /v1/sessions/{session_id}/events` with `execute_read`, or use the [SDK](/reference/typescript-sdk) / [CLI](/reference/cli).                                                 |
+| Raw binary File upload/download and Artifact `/content`                                       | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). Read small text/base64 Artifact files via `GET /v1/artifacts/{artifact_id}/versions/{version}/file`.                |
+| Creating or rotating secrets (Vault credentials, provider keys, repo tokens, signing secrets) | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api).                                                                                           |
+| API key management and custody rewrap                                                         | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api) with the root key.                                                                         |
+| Raw inbound binding/channel creation and signal tokens                                        | Use the [Dashboard](/dashboard) or [HTTP API](/reference/http-api). Custody-backed MCP event subscriptions and read-only binding inspection remain available via `search`.            |
+| Budget changes and audit export                                                               | Use the [Dashboard](/dashboard), [CLI](/reference/cli), or [HTTP API](/reference/http-api). Budgets, usage, the audit log and inbound channels can still be read with `execute_read`. |
+
+Every operation MCP refuses, generated from the API:
+
+<McpExcludedOperations />
