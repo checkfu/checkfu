@@ -9537,7 +9537,7 @@ const sessionsResourcesAddCommand = CommandMake(
 		),
 		mountPath: FlagString("mount-path").pipe(
 			FlagWithDescription(
-				"Path under /mnt/session/uploads, such as /reports/input.csv; the full path a session reads back, such as /mnt/session/uploads/reports/input.csv, names the same place. Omit it to use the filename, or send null to use the file ID.",
+				"Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.",
 			),
 			FlagOptional,
 		),
