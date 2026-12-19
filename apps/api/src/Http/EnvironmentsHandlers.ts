@@ -1,4 +1,6 @@
 import { EnvironmentId } from "@checkfu/domain/Environment"
+import { canonicalJson } from "@checkfu/sdk/Security"
+import { appendWorkspaceAudit } from "../Audit/AuditStore.ts"
 import { browserNetworkingProblem } from "@checkfu/pi/session-protocol"
 import { ARCHIVED, DELETED, LISTED, listingSearchKey } from "@checkfu/domain/Listing"
 import {
@@ -380,6 +382,18 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						[environmentListingRow(updated.environment, LISTED, false)],
 						[],
 					)
+					if (
+						config !== undefined &&
+						headConfig !== null &&
+						canonicalJson(headConfig.networking) !== canonicalJson(config.networking)
+					) {
+						yield* appendWorkspaceAudit({
+							workspace_id: workspaceId,
+							action: "environment.networking_changed",
+							resource_id: id,
+							detail: { from: headConfig.networking, to: config.networking },
+						})
+					}
 					yield* publishEvent({
 						event_type: "environment.updated",
 						resource_id: id,

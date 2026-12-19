@@ -1,3 +1,4 @@
+import type { WebhookPublicationEventType } from "@checkfu/domain/Webhook"
 import { AuditRecordId } from "@checkfu/sdk/Schemas"
 import type { WorkspaceId } from "@checkfu/sdk/Schemas"
 import type { CanonicalJsonValue } from "@checkfu/sdk/Security"
@@ -171,9 +172,36 @@ export const AuditActor = Context.Reference<string>("@checkfu/api/AuditActor", {
 	defaultValue: () => "",
 })
 
+/** Every change the audit log records: a vault's own events, and these. */
+export type AuditAction =
+	| WebhookPublicationEventType
+	| "api_key.archived"
+	| "api_key.created"
+	| "budget.archived"
+	| "budget.created"
+	| "budget.paused"
+	| "budget.resumed"
+	| "budget.updated"
+	| "custody.rewrapped"
+	| "environment.networking_changed"
+	| "provider_credential.created"
+	| "provider_credential.deleted"
+	| "provider_credential.updated"
+	| "vault_credential.updated"
+	| "webhook.created"
+	| "webhook.deleted"
+	| "webhook.secret_rotated"
+	| "webhook.updated"
+	| "workspace.created"
+	| "workspace.deleted"
+	| "workspace.limits_changed"
+	| "workspace.paused"
+	| "workspace.resumed"
+	| "workspace.stop_requested"
+
 export const appendWorkspaceAudit = (input: {
 	readonly workspace_id: WorkspaceId
-	readonly action: string
+	readonly action: AuditAction
 	readonly actor_id?: string
 	readonly resource_id: string
 	readonly detail?: Readonly<Record<string, CanonicalJsonValue>>
