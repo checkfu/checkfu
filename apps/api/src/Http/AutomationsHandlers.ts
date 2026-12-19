@@ -42,6 +42,7 @@ import {
 	listingCursor,
 	parseListingCursor,
 } from "@checkfu/domain/Listing"
+import type { ListingEntry } from "@checkfu/domain/Listing"
 import { EMPTY_RESOURCE_METADATA, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { SessionId } from "@checkfu/domain/Session"
 import { automationRunOutcome } from "@checkfu/sdk/AutomationRuns"
@@ -2777,52 +2778,92 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 								? outcome
 								: undefined)
 					const limit = query.limit ?? 20
-					const rows = yield* tenants.forTenant(workspaceId).pageListingRows(
-						{
-							kind: "deployment_run",
-							workspace_id: workspaceId,
-							include_archived: true,
-							agent_id: null,
-							...(runStatus === "waiting"
-								? { run_statuses: ["queued", "running", "waiting"] }
-								: runStatus === undefined
-									? {}
-									: { run_status: runStatus }),
-							...(automation_id === undefined ? {} : { deployment_id: automation_id }),
-							...(trigger_type === undefined ? {} : { trigger_type }),
-							...(has_error === undefined ? {} : { has_error }),
-							...range,
-							order: query.order ?? "desc",
-						},
-						afterEntry,
-						limit + 1,
+					const filter = {
+						kind: "deployment_run" as const,
+						workspace_id: workspaceId,
+						include_archived: true,
+						agent_id: null,
+						...(runStatus === "waiting"
+							? { run_statuses: ["queued", "running", "waiting"] as const }
+							: runStatus === undefined
+								? {}
+								: { run_status: runStatus }),
+						...(automation_id === undefined ? {} : { deployment_id: automation_id }),
+						...(trigger_type === undefined ? {} : { trigger_type }),
+						...(has_error === undefined ? {} : { has_error }),
+						...range,
+						order: query.order ?? "desc",
+					}
+					const matches = (resource: AutomationRun) =>
+						(runStatus === undefined || resource.status === runStatus) &&
+						(wait_kind === undefined ||
+							resource.wait?.kind === wait_kind ||
+							resource.branch_waits?.some(({ kind }) => kind === wait_kind) === true) &&
+						(has_error === undefined || (resource.error !== null) === has_error) &&
+						(outcome === undefined || automationRunOutcome(resource) === outcome)
+					// Listing rows hold a run's status, not its outcome or wait.
+					const readsPastRows =
+						wait_kind !== undefined || (outcome !== undefined && outcome !== runStatus)
+					const budget = RUN_HISTORY_BATCH_SIZE * RUN_HISTORY_MAX_BATCHES
+					const found: Array<{ readonly entry: ListingEntry; readonly run: AutomationRun }> = []
+					let after = afterEntry
+					let scanned = 0
+					let lastScanned: ListingEntry | undefined
+					let more = false
+					while (true) {
+						const wanted = limit - found.length
+						const take = Math.min(
+							readsPastRows ? Math.max(wanted, RUN_HISTORY_BATCH_SIZE) : wanted,
+							budget - scanned,
+						)
+						const rows = yield* tenants
+							.forTenant(workspaceId)
+							.pageListingRows(filter, after, take + 1)
+						const runs = yield* Effect.forEach(
+							rows,
+							(entry) =>
+								findRunById(entry.id, workspaceId).pipe(
+									Effect.map((resource) => (matches(resource) ? resource : null)),
+									Effect.orElseSucceed(() => null),
+								),
+							{ concurrency: 8 },
+						)
+						const window = rows.slice(0, take)
+						let index = 0
+						for (const entry of window) {
+							if (found.length === limit) {
+								break
+							}
+							const resource = runs[index] ?? null
+							index++
+							lastScanned = entry
+							if (resource !== null) {
+								found.push({ entry, run: resource })
+							}
+						}
+						scanned += index
+						const rest = runs.slice(index)
+						if (found.length === limit) {
+							more = rows.length > take || rest.some((resource) => resource !== null)
+							break
+						}
+						if (rows.length <= take) {
+							break
+						}
+						if (scanned >= budget) {
+							more = true
+							break
+						}
+						after = window.at(-1)
+					}
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(found, ({ run }) =>
+						Effect.succeed(run),
 					)
-					const hasMore = rows.length > limit
-					const slice = hasMore ? rows.slice(0, limit) : rows
-					const { data, lastHandled, firstOmitted } = yield* hydratePage(slice, (entry) =>
-						findRunById(entry.id, workspaceId).pipe(
-							Effect.orElseSucceed(() => null),
-							Effect.map((resource) => {
-								if (resource === null) {
-									return null
-								}
-								const matches =
-									(runStatus === undefined || resource.status === runStatus) &&
-									(wait_kind === undefined ||
-										resource.wait?.kind === wait_kind ||
-										resource.branch_waits?.some(({ kind }) => kind === wait_kind) === true) &&
-									(has_error === undefined || (resource.error !== null) === has_error) &&
-									(outcome === undefined || automationRunOutcome(resource) === outcome)
-								return matches ? resource : null
-							}),
-						),
-					)
-					const lastEntry = slice.at(-1)
 					const cursor =
 						firstOmitted !== undefined && lastHandled !== undefined
-							? listingCursor(lastHandled)
-							: hasMore && lastEntry !== undefined
-								? listingCursor(lastEntry)
+							? listingCursor(lastHandled.entry)
+							: more && lastScanned !== undefined
+								? listingCursor(lastScanned)
 								: null
 					return listPage(data, cursor)
 				}).pipe(handled),
