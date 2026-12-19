@@ -131,6 +131,7 @@ const makeSimulatedDoRpcClient = (getController: (sessionId: string) => SessionO
 				getMeta: w0("getMeta", c.getMeta),
 				getState: w0("getState", c.getState),
 				getSnapshot: w0("getSnapshot", c.getSnapshot),
+				slot: w0("slot", c.slot),
 				applyAction: w1("applyAction", c.applyAction),
 				submitUserInput: w1("submitUserInput", c.submitUserInput),
 				listPendingInputs: w0("listPendingInputs", c.listPendingInputs),

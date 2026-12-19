@@ -101,7 +101,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import { forkBackground } from "../CloudflareWaitUntil.ts"
 import { SessionClient } from "../Session/SessionClient.ts"
-import { keyedSessionId } from "../Session/SessionKey.ts"
+import { keyedSession } from "../Session/SessionKey.ts"
 import { SessionRunner } from "../Session/SessionRunner.ts"
 import { RECOVERY_TICK_INTERVAL_MS } from "../Session/SessionState.ts"
 import { RECOVERY_STRIKE_EXHAUSTED_MESSAGE } from "../Sqlite/RecoveryStrikes.ts"
@@ -1469,7 +1469,9 @@ export const makeAutomationRunExecutor = Effect.gen(function* () {
 		const sessionId =
 			sessionKey === undefined
 				? params.candidateSessionId
-				: yield* keyedSessionId(sessionKey, params.workspaceId)
+				: (yield* keyedSession(sessionKey, params.workspaceId, (id) =>
+						sessions.forSession(id).slot(),
+					).pipe(Effect.orDie)).id
 		if (sessionKey !== undefined) {
 			const existing = yield* sessionRunner.getSession(sessionId, params.workspaceId)
 			if (existing !== null && existing.status !== "terminated") {

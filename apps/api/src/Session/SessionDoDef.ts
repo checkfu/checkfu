@@ -38,6 +38,7 @@ import type {
 	SessionForkExportOptions,
 	SessionForkSnapshot,
 	SessionMeta,
+	SessionSlot,
 	SessionModelRequestPageItem,
 	SessionModelRequestRecord,
 	SessionOutputRecord,
@@ -222,6 +223,7 @@ export type SessionObjectShape = {
 	readonly getMeta: () => Effect.Effect<SessionMeta>
 	readonly getState: () => Effect.Effect<SessionCoreState>
 	readonly getSnapshot: () => Effect.Effect<SessionSnapshot | null>
+	readonly slot: () => Effect.Effect<SessionSlot>
 	readonly applyAction: (action: SessionAction) => Effect.Effect<SessionTransitionResult>
 	readonly submitUserInput: (input: SubmitUserInputRequest) => Effect.Effect<SubmitUserInputResult>
 	readonly listPendingInputs: () => Effect.Effect<ReadonlyArray<PendingInputRow>>

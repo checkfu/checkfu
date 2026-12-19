@@ -136,3 +136,93 @@ it(
 		}
 	},
 )
+
+it(
+	"gives a key a new session after its session is archived or deleted, and never reuses a deleted session's ID",
+	{ timeout: 30_000 },
+	async () => {
+		let providerCalls = 0
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) => {
+			providerCalls += 1
+			return makeAssistantReply(model, null, "Ready", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const source = yield* createIdleSession(fetch)
+					const json = <A>(response: Response) =>
+						Effect.promise(() => response.json()) as Effect.Effect<A>
+					const pinned = yield* json<Session>(
+						yield* sendRequest(fetch, {
+							method: "GET",
+							path: `/v1/sessions/${source.id}`,
+							headers: AUTH_HEADERS,
+						}),
+					)
+					const message = (text: string) => [
+						{ type: "user.message", content: [{ type: "text", text }] },
+					]
+					const create = (
+						body: {
+							readonly key?: string
+							readonly title?: string
+							readonly initial_events?: ReturnType<typeof message>
+						},
+						headers: { readonly "idempotency-key"?: string } = {},
+					) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path: "/v1/sessions",
+							headers: { ...AUTH_HEADERS, ...headers },
+							body: { agent: pinned.agent.id, environment_id: source.environment_id, ...body },
+						})
+					const act = (method: "POST" | "DELETE", path: string) =>
+						sendRequest(fetch, { method, path, headers: AUTH_HEADERS })
+					const byKey = (query: string) =>
+						Effect.flatMap(
+							sendRequest(fetch, {
+								method: "GET",
+								path: `/v1/sessions?${query}`,
+								headers: AUTH_HEADERS,
+							}),
+							(response) => json<{ readonly data: ReadonlyArray<Session> }>(response),
+						).pipe(Effect.map(({ data }) => data.map(({ id }) => id)))
+
+					const first = yield* json<Session>(yield* create({ key: "thread-1" }))
+					expect((yield* act("POST", `/v1/sessions/${first.id}/archive`)).status).toBe(200)
+
+					const second = yield* create({ key: "thread-1", initial_events: message("New") })
+					expect(second.status).toBe(201)
+					const reopened = yield* json<Session>(second)
+					expect(reopened.id).not.toBe(first.id)
+					expect(reopened.key).toBe("thread-1")
+					yield* waitForSession(fetch, reopened.id, (s) => s.status === "idle" && s.turn === 1)
+					expect(providerCalls).toBe(1)
+					expect(yield* byKey("key=thread-1")).toEqual([reopened.id])
+					expect(
+						(yield* json<Session>(yield* create({ key: "thread-1", title: "Again" }))).id,
+					).toBe(reopened.id)
+
+					expect((yield* act("DELETE", `/v1/sessions/${reopened.id}`)).status).toBe(200)
+					expect(yield* byKey("key=thread-1")).toEqual([])
+					expect(yield* byKey("key=thread-1&include_archived=true")).toEqual([first.id])
+					const third = yield* json<Session>(yield* create({ key: "thread-1" }))
+					expect([first.id, reopened.id]).not.toContain(third.id)
+					expect(yield* byKey("key=thread-1")).toEqual([third.id])
+
+					const keyed = { title: "Retried" }
+					const once = yield* json<Session>(
+						yield* create(keyed, { "idempotency-key": "create-once" }),
+					)
+					expect((yield* act("DELETE", `/v1/sessions/${once.id}`)).status).toBe(200)
+					const retried = yield* create(keyed, { "idempotency-key": "create-once" })
+					expect(retried.status).toBe(409)
+					expect((yield* act("POST", `/v1/sessions/${once.id}/archive`)).status).toBe(404)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	},
+)

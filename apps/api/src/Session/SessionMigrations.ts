@@ -87,4 +87,11 @@ export const SESSION_MIGRATIONS: ReadonlyArray<DoMigration> = [
 		name: "session_tool_callbacks",
 		statements: ["ALTER TABLE tool_confirmations ADD COLUMN callback_hash TEXT"],
 	},
+	{
+		version: 12,
+		name: "session_tombstone",
+		statements: [
+			"CREATE TABLE IF NOT EXISTS session_tombstone (id INTEGER PRIMARY KEY CHECK (id = 1), deleted_at INTEGER NOT NULL)",
+		],
+	},
 ]
