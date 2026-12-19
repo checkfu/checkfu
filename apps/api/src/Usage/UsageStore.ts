@@ -45,10 +45,19 @@ export interface UsageGroup extends UsageTotals {
 	readonly key: string
 }
 
+/** A workspace's stored bytes by kind, as counted once on one UTC day. */
+export interface UsageStorageCount {
+	readonly day_start_ms: number
+	readonly files_bytes: number
+	readonly artifacts_bytes: number
+	readonly memories_bytes: number
+}
+
 export interface UsageListResult {
 	readonly totals: UsageTotals
 	readonly machine_ms: number
 	readonly agent_ms: number
+	readonly storage: UsageStorageCount | null
 	readonly entries: ReadonlyArray<UsageLedgerRow>
 	readonly groups?: ReadonlyArray<UsageGroup>
 	readonly next_page: string | null
@@ -63,6 +72,7 @@ export interface UsageSeriesBucket {
 	readonly cost_micro_usd: number
 	readonly machine_ms: number
 	readonly agent_ms: number
+	readonly storage: UsageStorageCount | null
 }
 
 export interface UsageSeriesResult {
@@ -134,6 +144,7 @@ const buildSeries = (
 				cost_micro_usd: row.cost_micro_usd,
 				machine_ms: 0,
 				agent_ms: 0,
+				storage: null,
 			})
 		} else {
 			map.set(start, {
@@ -145,6 +156,7 @@ const buildSeries = (
 				cost_micro_usd: prev.cost_micro_usd + row.cost_micro_usd,
 				machine_ms: 0,
 				agent_ms: 0,
+				storage: null,
 			})
 		}
 	}
@@ -235,6 +247,7 @@ export const makeUsageStoreMemory = () => {
 					totals,
 					machine_ms: 0,
 					agent_ms: 0,
+					storage: null,
 					entries,
 					...(options?.group_by === undefined
 						? {}

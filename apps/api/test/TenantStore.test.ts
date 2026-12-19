@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 import { AuditExportResponse, WorkspaceId } from "@checkfu/sdk/Schemas"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
@@ -25,11 +26,13 @@ import {
 	TENANT_RETENTION_CONTINUATION_DELAY_MS,
 	TENANT_RETENTION_INTERVAL_MS,
 	TENANT_RETENTION_PRUNE_BATCH,
+	TENANT_STORAGE_COUNT_JOB_KIND,
 	USAGE_DAILY_RETENTION_DAYS,
 	USAGE_LEDGER_RETENTION_DAYS,
 	WEBHOOK_OUTCOME_DEDUP_RETENTION_MS,
 	WEBHOOK_SUBSCRIPTION_HISTORY_RETENTION_MS,
 	armTenantRetentionAlarm,
+	armTenantStorageCount,
 	makeTenantStore,
 	parseTenantApiKey,
 	runTenantAlarmJobs,
@@ -613,6 +616,123 @@ describe("TenantDO SQLite store", () => {
 			store.deleteUsageLedgerRowsByWorkspace("ws_1")
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).machine_ms).toBe(0)
 			expect(store.listUsageLedgerRows({ workspace_id: "ws_2" }).machine_ms).toBe(7)
+		} finally {
+			close()
+		}
+	})
+
+	it("counts each workspace's stored bytes once a day from the alarm, resumes a pass cut short, and answers the latest count and each day's", async () => {
+		const { sql, close } = makeTestDoSql()
+		const day = 86_400_000
+		const midnight = Date.UTC(2026, 11, 11)
+		let at = midnight + 15 * 3_600_000
+		try {
+			const store = makeTenantStore(sql, () => at)
+			const alarms = makeAlarmJobs(sql, { setAlarm: () => undefined, deleteAlarm: () => undefined })
+			for (const id of ["ws_1", "ws_2"]) {
+				store.createWorkspace({ id, name: id, description: "", metadata_json: "{}", now_ms: at })
+			}
+			const file = (id: string, workspace_id: string, size: number) => {
+				const reserved = store.reserveFile({ id, workspace_id, now_ms: at })
+				assert(reserved.status === "reserved")
+				store.createFile({
+					id,
+					workspace_id,
+					reservation: reserved.reservation,
+					filename: `${id}.bin`,
+					content_type: "application/octet-stream",
+					size,
+					sha256: "0".repeat(64),
+					origin_session_id: "",
+					origin_turn: 0,
+					origin_path: "",
+					expires_in_seconds: 0,
+					internal: false,
+					now_ms: at,
+				})
+			}
+			file("file_1", "ws_1", 1_048_576)
+			file("file_2", "ws_1", 10)
+			store.deleteFile("file_2", at)
+			file("file_3", "ws_2", 5)
+			const reserved = store.reserveArtifactV2({ id: "art_1", workspace_id: "ws_1", now_ms: at })
+			assert(reserved.status === "reserved")
+			store.createArtifactV2({
+				id: "art_1",
+				workspace_id: "ws_1",
+				reservation: reserved.reservation,
+				name: "Report",
+				manifest: "{}",
+				capabilities: "{}",
+				made_from: "{}",
+				creation_request: "",
+				file_count: 1,
+				total_bytes: 300,
+				now_ms: at,
+			})
+			store.createMemoryStoreV2({
+				id: "memstore_1",
+				workspace_id: "ws_1",
+				name: "Notes",
+				description: "",
+				metadata_json: "{}",
+				now_ms: at,
+			})
+			store.writeMemoryV2({
+				id: "mem_1",
+				workspace_id: "ws_1",
+				memory_store_id: "memstore_1",
+				path: "/a.md",
+				content: "hello",
+				content_sha256: "1".repeat(64),
+				content_size_bytes: 5,
+				precondition: { type: "none" },
+				max_memories: 10,
+				now_ms: at,
+			})
+			expect(await armTenantStorageCount(sql, alarms, at)).toBe(true)
+			expect(await armTenantStorageCount(sql, alarms, at)).toBe(false)
+			expect(alarms.list().map(({ kind, dueAt }) => [kind, dueAt])).toEqual([
+				[TENANT_STORAGE_COUNT_JOB_KIND, midnight + day],
+			])
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).storage).toBeNull()
+
+			at = midnight + day
+			await runTenantAlarmJobs(store, alarms, at, { storageBatchLimit: 1 })
+			expect(alarms.list()[0]?.dueAt).toBe(at + TENANT_RETENTION_CONTINUATION_DELAY_MS)
+			at += TENANT_RETENTION_CONTINUATION_DELAY_MS
+			await runTenantAlarmJobs(store, alarms, at, { storageBatchLimit: 1 })
+			expect(alarms.list()[0]?.dueAt).toBe(midnight + 2 * day)
+			const counted = {
+				day_start_ms: midnight + day,
+				files_bytes: 1_048_576,
+				artifacts_bytes: 300,
+				memories_bytes: 5,
+			}
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).storage).toEqual(counted)
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_2" }).storage).toMatchObject({
+				files_bytes: 5,
+			})
+			expect(
+				store.listUsageLedgerRows({ workspace_id: "ws_1", session_id: "sesn_1" }).storage,
+			).toBeNull()
+
+			file("file_4", "ws_1", 100)
+			at = midnight + 2 * day
+			await runTenantAlarmJobs(store, alarms, at)
+			expect(
+				store
+					.aggregateUsageLedgerSeries({ workspace_id: "ws_1", from_ms: midnight }, "day")
+					.buckets.map(({ bucket_start_ms, storage }) => [bucket_start_ms, storage?.files_bytes]),
+			).toEqual([
+				[midnight + day, 1_048_576],
+				[midnight + 2 * day, 1_048_676],
+			])
+			expect(
+				store.listUsageLedgerRows({ workspace_id: "ws_1", to_ms: midnight + 2 * day - 1 }).storage,
+			).toEqual(counted)
+			store.deleteUsageLedgerRowsByWorkspace("ws_1")
+			expect(store.listUsageLedgerRows({ workspace_id: "ws_1" }).storage).toBeNull()
 		} finally {
 			close()
 		}
@@ -1273,6 +1393,7 @@ describe("TenantDO SQLite store", () => {
 								...b,
 								machine_ms: 0,
 								agent_ms: 0,
+								storage: null,
 							})),
 					)
 					expect(daySeries.buckets).toHaveLength(3)
@@ -1287,6 +1408,7 @@ describe("TenantDO SQLite store", () => {
 								...b,
 								machine_ms: 0,
 								agent_ms: 0,
+								storage: null,
 							})),
 					)
 
