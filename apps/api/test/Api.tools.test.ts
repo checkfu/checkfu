@@ -15,6 +15,7 @@ import { LIST_PAGE_BYTES } from "../src/Http/Listing.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { conversationName } from "@checkfu/pi/session-protocol"
 import { blockAtGate, createPiTestRegistry } from "@checkfu/pi/testing/pi"
+import { piWorkspaceExtension } from "@checkfu/pi/workspace"
 import { recordSettledToolEvents } from "../src/Harness/SessionHarness.ts"
 import { HarnessLimits } from "../src/HarnessCall.ts"
 import { SessionClient } from "../src/Session/SessionClient.ts"
@@ -235,6 +236,57 @@ describe("Tool calls on the session log", () => {
 						truncated: true,
 					})
 					expect(turn[4]).toMatchObject({ content: [{ type: "text", text: "Both done." }] })
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("marks a workspace command's result truncated when the machine left part of its output out", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(
+			(model, context) =>
+				Promise.resolve(
+					toolResultCount(context) === 0
+						? callTools(model, [
+								{ id: "call-1", name: "bash", key: "long" },
+								{ id: "call-2", name: "bash", key: "short" },
+							])
+						: makeAssistantReply(model, null, "Both done.", 5, 4),
+				),
+			{
+				registry: () => {
+					const registry = createPiTestRegistry()
+					registry.install(
+						piWorkspaceExtension(
+							[{ name: "bash", description: "Run a command.", parameters: { type: "object" } }],
+							undefined,
+							async (call) =>
+								JSON.stringify(call.arguments).includes("long")
+									? {
+											content: [
+												{ type: "text", text: "1\n[90 bytes and about 30 lines omitted]\n40" },
+											],
+											isError: false,
+											truncated: true,
+										}
+									: { content: [{ type: "text", text: "ok" }], isError: false },
+						),
+					)
+					return registry
+				},
+			},
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					yield* sendAndSettle(apiFetch, session.id, ["run both"], 1)
+					const results = (yield* listEvents(apiFetch, session.id)).filter(
+						(event) => event["type"] === "agent.tool_result",
+					)
+					expect(results.map((event) => event["truncated"])).toEqual([true, undefined])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

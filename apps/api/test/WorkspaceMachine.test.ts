@@ -1323,7 +1323,7 @@ describe("workspace machine", () => {
 			isError: false,
 		})
 		const kept = "head\n[995 bytes and about 10 lines omitted]\nstderr: tail\n"
-		expect(await run({ exitCode: 2, stdout: kept, stderr: "1005 0" })).toEqual({
+		expect(await run({ exitCode: 2, stdout: kept, stderr: "1005 0 995" })).toEqual({
 			content: [
 				{
 					type: "text",
@@ -1331,6 +1331,11 @@ describe("workspace machine", () => {
 				},
 			],
 			isError: true,
+			truncated: true,
+		})
+		expect(await run({ exitCode: 0, stdout: "built\n", stderr: "6 0 0" })).toEqual({
+			content: [{ type: "text", text: "built" }],
+			isError: false,
 		})
 		expect(await run({ exitCode: 124, stdout: "", stderr: "Timed out after 35000 ms." })).toEqual({
 			content: [{ type: "text", text: "[Stopped after 5 seconds.]" }],

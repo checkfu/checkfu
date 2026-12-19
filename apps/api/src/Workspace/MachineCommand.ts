@@ -49,12 +49,24 @@ if [ $(($(wc -l <"$work/a") + $(wc -l <"$work/b"))) -gt "$lines" ]; then
 	tail -n $((lines / 2)) "$from" >"$work/b2"; head -n $((lines / 2)) "$work/a" >"$work/a2"; mv -f -- "$work/a2" "$work/a"; mv -f -- "$work/b2" "$work/b"
 fi
 left=$((total - $(cat "$work/a" "$work/b" | wc -c)))
-printf '%s %s\\n' "$total" "$deadline" >&2; cat "$work/a"
+printf '%s %s %s\\n' "$total" "$deadline" "$left" >&2; cat "$work/a"
 if [ "$left" -gt 0 ]; then
 	[ ! -s "$work/a" ] || [ -z "$(tail -c 1 "$work/a")" ] || echo
 	printf '[%s bytes and about %s lines omitted]\\n' "$left" $(($(cat "$work/count" 2>/dev/null || echo 0) - $(cat "$work/a" "$work/b" | wc -l)))
 fi
 cat "$work/b"; rm -rf -- "$work"; exit "$code"`
+
+/**
+ * How a command ended, from the line the command script writes to stderr: its output's size,
+ * whether its deadline stopped it, and how many bytes of output were left out.
+ */
+export const commandReport = (stderr: string) => {
+	const report = /^(\d+) ([01])(?: (\d+))?$/mu.exec(stderr.trimEnd())
+	return {
+		deadline: report === null ? undefined : report[2] === "1",
+		cut: Number(report?.[3] ?? 0) > 0,
+	}
+}
 
 const stopScript = (calls: string): string =>
 	`mkdir -p -m 0700 ${calls}; call=${calls}/$1; signal=$2; : >"$call.stop"
@@ -88,7 +100,7 @@ export const runMachineCommand = (
 		const name = yield* random.uuidV4()
 		const context = yield* Effect.context<never>()
 		if (signal?.aborted === true) {
-			return { exitCode: 143, stdout: "", stderr: "0 0", dispatched: false }
+			return { exitCode: 143, stdout: "", stderr: "0 0 0", dispatched: false }
 		}
 		const stopSignal = settings.killImmediately === true ? "KILL" : "TERM"
 		const stop = (): void => {
