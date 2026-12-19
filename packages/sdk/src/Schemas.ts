@@ -2773,7 +2773,7 @@ export const FileMountParams = Schema.Struct({
 	...StoredFileMountParams.fields,
 	mount_path: Schema.optionalKey(
 		Schema.NullOr(Schema.Union([RelativeFileMountPath, RootedFileMountPath])).annotate({
-			description: `Path under ${FILE_MOUNT_ROOT}, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.`,
+			description: `Path under ${FILE_MOUNT_ROOT}, such as /reports/input.csv; the full path a session reads back, such as ${FILE_MOUNT_ROOT}/reports/input.csv, names the same place. Omit it to use the filename, or send null to use the file ID.`,
 		}),
 	),
 })

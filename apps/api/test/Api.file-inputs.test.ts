@@ -249,6 +249,26 @@ describe("Files in a session", () => {
 			}),
 		))
 
+	it("places a file at the same mount when sent the mount path another session read back", () =>
+		withSessions((_apiFetch, { createSession, upload }) =>
+			Effect.gen(function* () {
+				const file = yield* upload("up.txt", "hello")
+				const first = yield* json<SessionBody>(
+					yield* createSession([{ type: "file", file_id: file.id, mount_path: "/q3/up.txt" }]),
+				)
+				const readBack = first.resources[0]?.mount_path
+				expect(readBack).toBe(`${UPLOADS}/q3/up.txt`)
+				const echoed = yield* createSession([
+					{ type: "file", file_id: file.id, mount_path: readBack },
+				])
+				expect(echoed.status).toBe(201)
+				const second = yield* json<SessionBody>(echoed)
+				expect(second.resources.map(({ mount_path }) => mount_path)).toEqual([
+					`${UPLOADS}/q3/up.txt`,
+				])
+			}),
+		))
+
 	it("shows an empty uploads directory to a session with no files", () =>
 		withSessions((apiFetch, { uploadedFiles, systems, onTurn, createSession }) =>
 			Effect.gen(function* () {

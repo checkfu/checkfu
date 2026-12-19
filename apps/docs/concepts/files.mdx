@@ -77,7 +77,7 @@ const resource = await client.sessions.resources.add(session.id, {
 await client.sessions.resources.delete(resource.id, { session_id: session.id })
 ```
 
-Mounted Files appear read-only at `/mnt/session/uploads/<mount_path>` (omitting `mount_path` uses the filename; `null` uses the File ID). Both the agent's file tools and `bash` read `/mnt/session/uploads` directly; use `copy_file` only when the agent needs a writable copy inside `/workspace`. Removing a mount keeps the File.
+Mounted Files appear read-only at `/mnt/session/uploads/<mount_path>` (omitting `mount_path` uses the filename; `null` uses the File ID). A resource reads back with the full path, and sending that full path names the same place, so a resource can be copied from one Session to another as it is. Both the agent's file tools and `bash` read `/mnt/session/uploads` directly; use `copy_file` only when the agent needs a writable copy inside `/workspace`. Removing a mount keeps the File.
 
 ## Files from Session outputs
 
