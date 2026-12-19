@@ -263,6 +263,7 @@ const collectMethodFlags = (
 	method: Method,
 	cliExt: CliExtension,
 	stdinOnly: Array<string> = [],
+	undescribed: Array<string> = [],
 ): ReadonlyArray<FlagSpec> => {
 	const flags: Array<FlagSpec> = []
 	const seenFlagNames = new Set<string>()
@@ -423,6 +424,9 @@ const collectMethodFlags = (
 			continue
 		}
 
+		if (!field.description) {
+			undescribed.push(`${method.httpMethod} ${method.path} ${field.wireName}`)
+		}
 		const literals = extractStringLiterals(field.type)
 		const flagName = resolveCliFlagName(field, "body", cliExt.versionFlag)
 		if (fileFields.has(field.wireName)) {
@@ -434,7 +438,7 @@ const collectMethodFlags = (
 				kind: "file-text",
 				required: false,
 				description: formatCliFlagDescription(
-					field.description || `Body field ${field.wireName}`,
+					field.description ?? "",
 					"file-text",
 				),
 			})
@@ -447,7 +451,7 @@ const collectMethodFlags = (
 				kind: "text-or-object",
 				required: false,
 				description: formatCliFlagDescription(
-					field.description || `Body field ${field.wireName}`,
+					field.description ?? "",
 					"text-or-object",
 				),
 			})
@@ -459,7 +463,7 @@ const collectMethodFlags = (
 				location: "body",
 				kind: "int",
 				required: false,
-				description: field.description || `Body field ${field.wireName}`,
+				description: field.description ?? "",
 			})
 		} else if (isBooleanScalar(field.type)) {
 			pushFlag({
@@ -469,7 +473,7 @@ const collectMethodFlags = (
 				location: "body",
 				kind: "boolean",
 				required: false,
-				description: field.description || `Body field ${field.wireName}`,
+				description: field.description ?? "",
 			})
 		} else if (literals !== undefined) {
 			pushFlag({
@@ -479,7 +483,7 @@ const collectMethodFlags = (
 				location: "body",
 				kind: "literals",
 				required: false,
-				description: field.description || `Body field ${field.wireName}`,
+				description: field.description ?? "",
 				literals,
 			})
 		} else if (isObjectOrComplexUnion(field.type) || isAnyJson(field.type)) {
@@ -491,7 +495,7 @@ const collectMethodFlags = (
 				kind: "structured",
 				required: false,
 				description: formatCliFlagDescription(
-					field.description || `Body field ${field.wireName}`,
+					field.description ?? "",
 					"structured",
 				),
 			})
@@ -503,7 +507,7 @@ const collectMethodFlags = (
 				location: "body",
 				kind: "string",
 				required: false,
-				description: field.description || `Body field ${field.wireName}`,
+				description: field.description ?? "",
 			})
 		}
 	}
@@ -555,6 +559,7 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 	const invokeGeneratedStream = runtimeMod.ident("invokeGeneratedStream")
 	const GeneratedOperationDescriptor = runtimeMod.ident("GeneratedOperationDescriptor").ty()
 
+	const undescribed: Array<string> = []
 	const operations = buildSurfaceCatalog(forge).operations.filter((op) => op.cliGroup !== "")
 	const groups = Map.groupBy(operations, (op) => op.group)
 
@@ -578,7 +583,7 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 				groupDescription = cliExt.groupDescription
 			}
 			const stdinOnly: Array<string> = []
-			const flags = collectMethodFlags(method, cliExt, stdinOnly)
+			const flags = collectMethodFlags(method, cliExt, stdinOnly, undescribed)
 			const varName = methodVarName(group, method)
 			const streaming = sse !== undefined
 			const descriptorVar = `${varName}Spec`
@@ -757,5 +762,10 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 	})
 	out("] as const")
 
+	if (undescribed.length > 0) {
+		throw new Error(
+			`Each request body field a CLI flag sends needs a description in packages/sdk/src. Missing:\n${undescribed.join("\n")}`,
+		)
+	}
 	return [{ path: "Commands.ts", content: cleanGeneratedHeader(out.content) }]
 }
