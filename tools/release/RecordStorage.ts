@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import * as Schema from "effect/Schema"
 
-// Records what this release's server stores, as packages/domain/test/fixtures/server-v<version>.json.
+// Records what this release's server stores, as packages/domain/test/fixtures/server-v<version>.json,
+// and the storage names its source reads, as apps/api/test/fixtures/storage-reads/v<version>.json.
 const root = new URL("../../", import.meta.url)
 const { version } = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
@@ -29,3 +30,6 @@ if (existsSync(fixture)) {
 	}
 	process.stdout.write(`Recorded the storage of server v${version} in ${fixture}.\n`)
 }
+
+const storageReads = fileURLToPath(new URL("apps/api/test/helpers/StorageReads.ts", root))
+execFileSync("bun", [storageReads, `v${version}`], { cwd: fileURLToPath(root), stdio: "inherit" })

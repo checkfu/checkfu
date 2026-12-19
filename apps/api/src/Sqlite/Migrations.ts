@@ -19,7 +19,11 @@ export interface DoMigration {
 	 */
 	readonly floor?: number
 	/** Marks a step that removes or renames something, and the release it may first ship in. */
-	readonly contract?: { readonly removes: string; readonly afterRelease: string }
+	readonly contract?: {
+		/** Each table or `table.column` the step removes or renames. */
+		readonly removes: ReadonlyArray<string>
+		readonly afterRelease: string
+	}
 }
 
 /** Result of running pending migrations against a Durable Object SQLite database. */

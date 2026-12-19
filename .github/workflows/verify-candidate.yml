@@ -308,7 +308,9 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: storage-fixture
-          path: packages/domain/test/fixtures/server-v*.json
+          path: |
+            packages/domain/test/fixtures/server-v*.json
+            apps/api/test/fixtures/storage-reads/v*.json
           if-no-files-found: error
           retention-days: 7
       - id: pr
@@ -319,7 +321,9 @@ jobs:
           base: main
           branch: storage-fixtures/${{ inputs.deployment_tag }}
           delete-branch: true
-          add-paths: packages/domain/test/fixtures/server-v*.json
+          add-paths: |
+            packages/domain/test/fixtures/server-v*.json
+            apps/api/test/fixtures/storage-reads/v*.json
           title: Record the storage of server ${{ inputs.deployment_tag }}
           commit-message: Record the storage of server ${{ inputs.deployment_tag }}
           body: |
