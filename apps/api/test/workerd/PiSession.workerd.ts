@@ -2398,6 +2398,22 @@ describe("PiSession real Durable Object under workerd", () => {
 			`/v1/sessions/${session.id}/workspace/files/content?path=${encodeURIComponent("/workspace/input/handoff.txt")}`,
 		)
 		expect(read.body.content).toBe("from the caller\n")
+		const refused = async (path: string) => {
+			const answer = await apiJson<{ readonly error: { readonly message: string } }>(
+				`/v1/sessions/${session.id}/workspace/files`,
+				{ method: "POST", body: { path, content: "x" } },
+			)
+			return { status: answer.status, message: answer.body.error.message }
+		}
+		expect(await refused("/workspace/input")).toEqual({
+			status: 409,
+			message: "/workspace/input is a directory, so a file cannot be written over it.",
+		})
+		expect(await refused("/workspace/input/handoff.txt/sub.txt")).toEqual({
+			status: 409,
+			message: "/workspace/input/handoff.txt is a file, so nothing can be written under it.",
+		})
+		expect(await commits()).toEqual(after)
 		expect(await turn("Look.")).toContain("handoff.txt\nfrom the caller")
 	}, 240_000)
 
