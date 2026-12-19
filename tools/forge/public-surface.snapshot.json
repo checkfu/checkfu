@@ -6982,11 +6982,11 @@
 					},
 					"404": {
 						"contentTypes": ["application/json"],
-						"schemaHash": "a8224a7f020f1e78e98ec172c47d31b9d5b338fb1f3d1c1b604d2a87790ba6db"
+						"schemaHash": "555bfbf576009f62c8c54845b8144564235e4ed493a06a477ed9c00d4f1ff6b7"
 					},
 					"409": {
 						"contentTypes": ["application/json"],
-						"schemaHash": "dd59a132ffaf024c8d3a915e312acb9e1ddc8f33a618e1c6d5fd56aa95c6bad3"
+						"schemaHash": "24687e530cb0b2c1ce24724afcd75bbb717de5be07a2685cb075c0224401c2d8"
 					},
 					"416": {
 						"contentTypes": [],
