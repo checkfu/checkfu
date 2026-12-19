@@ -8,6 +8,8 @@ import {
 	asLiteral,
 	grepPatternRefusal,
 	boundWorkspaceResult,
+	oversizedWorkspaceText,
+	savedWorkspaceResult,
 	workspaceExtension,
 	workspaceOutputLimits,
 	workspaceToolDeclarations,
@@ -195,6 +197,36 @@ describe("workspace tool output", () => {
 			isError: false,
 		})
 		expect(many.isError).toBe(true)
+	})
+
+	it("saves a read-only result over its limits whole and answers with its path and first lines, but never a failure", () => {
+		const { maxBytes } = workspaceOutputLimits("grep")
+		const matches = Array.from({ length: 5000 }, (_, index) => `src/f${index}.ts:1:needle ${index}`)
+		const whole = matches.join("\n")
+		expect(whole.length).toBeGreaterThan(maxBytes)
+		const result: WorkspaceToolResult = { content: [{ type: "text", text: whole }], isError: false }
+		expect(oversizedWorkspaceText("grep", result)).toBe(whole)
+		expect(oversizedWorkspaceText("grep", { ...result, isError: true })).toBeUndefined()
+		expect(oversizedWorkspaceText("write", result)).toBeUndefined()
+		expect(
+			oversizedWorkspaceText("grep", { content: [{ type: "text", text: "one" }], isError: false }),
+		).toBeUndefined()
+
+		const saved = savedWorkspaceResult(
+			"grep",
+			whole,
+			"/workspace/.checkfu/tool-results/1/3/grep.txt",
+		)
+		const [first, second, third, ...preview] = textOf(saved).split("\n")
+		expect(saved.isError).toBe(false)
+		expect(first).toContain("saved at /workspace/.checkfu/tool-results/1/3/grep.txt")
+		expect(second).toMatch(/^Or ask for less/u)
+		expect(third).toBe("It begins:")
+		expect(preview).toEqual(matches.slice(0, 40))
+
+		const oneLine = JSON.stringify({ matches })
+		const [, , , begins] = textOf(savedWorkspaceResult("grep", oneLine, "/p")).split("\n")
+		expect(begins).toBe(oneLine.slice(0, 4000))
 	})
 
 	it("tells Pi the same limits the workspace keeps to", async () => {

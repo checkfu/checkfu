@@ -150,6 +150,8 @@ import {
 	filePathRefusal,
 	grepPatternRefusal,
 	boundWorkspaceResult,
+	oversizedWorkspaceText,
+	savedWorkspaceResult,
 	decodeBashToolArguments,
 	decodeCopyFileArguments,
 	workspaceOutputLimits,
@@ -1317,6 +1319,19 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						return written?.kind === "tool" && written.value.isError === false ? refused : ended
 					})
 
+				// Inside the call's own fenced task, so it is saved before the call answers.
+				const saveWholeResult = async (
+					tool: string,
+					text: string,
+					turn: number,
+					taskId: number,
+				): Promise<WorkspaceToolResult> => {
+					const path = toolResultFilePath(turn, taskId, `${tool}.txt`)
+					noteLocalWrite()
+					await onActive((on) => writeFileIn(on.fs, path, text))
+					return savedWorkspaceResult(tool, text, path)
+				}
+
 				const askApi = call
 
 				const savedCommits = async (limit: number) => {
@@ -1694,8 +1709,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 									signal,
 									async () => {
 										await initializeWorkspace((await workspace()).fs)
-										const { content, isError } = await answer(call, signal, token.turn, taskId)
-										const value = boundWorkspaceResult(call.name, { content, isError })
+										const raw = await answer(call, signal, token.turn, taskId)
+										const whole = oversizedWorkspaceText(call.name, raw)
+										const value =
+											whole === undefined
+												? boundWorkspaceResult(call.name, raw)
+												: await saveWholeResult(call.name, whole, token.turn, taskId).catch(() =>
+														boundWorkspaceResult(call.name, raw),
+													)
 										const machine = machineTime()
 										return {
 											kind: "tool",
