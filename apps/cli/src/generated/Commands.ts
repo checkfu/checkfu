@@ -174,6 +174,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "defaultModelSpendLimitMicroUsd",
+			flagName: "default-model-spend-limit-micro-usd",
+			wireName: "default_model_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -259,6 +267,13 @@ const agentsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"The git identity the agent's sessions commit as. Without one they commit as Checkfu <agent@checkfu.com>. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		defaultModelSpendLimitMicroUsd: FlagInt("default-model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"The model spend limit in millionths of a US dollar that each new session of this agent starts with, unless the session is created with its own model_spend_limit_micro_usd. Pinned into each agent version; a session keeps the limit it started with.",
 			),
 			FlagOptional,
 		),
@@ -535,6 +550,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "defaultModelSpendLimitMicroUsd",
+			flagName: "default-model-spend-limit-micro-usd",
+			wireName: "default_model_spend_limit_micro_usd",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
 	],
 }
 
@@ -617,6 +640,13 @@ const agentsUpdateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Replacement git identity. null commits as Checkfu again. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		defaultModelSpendLimitMicroUsd: FlagInt("default-model-spend-limit-micro-usd").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"Replacement default model spend limit for new sessions, in millionths of a US dollar. null removes it.",
 			),
 			FlagOptional,
 		),

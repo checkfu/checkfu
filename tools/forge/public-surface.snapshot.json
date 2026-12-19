@@ -1366,7 +1366,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "ce3174ba8888a5f662994f22b75ae3a1f79c29fbea1daca30cfbf6ffd25c61b5"
+						"schemaHash": "c1967f7c5fb3447a52b0417503a010cf19f18324a542a95d2ea4e532ba49f9b1"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1424,6 +1424,7 @@
 						"fields": [
 							"archived_at",
 							"created_at",
+							"default_model_spend_limit_micro_usd",
 							"description",
 							"git_identity",
 							"harness",
@@ -1458,7 +1459,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "3b5bd1234ba4ba09840f3567442be3a5c46e0253118d474188f0669c0d5a5482"
+						"schemaHash": "683c9422be3b5cc3f68f37bfc48a78414a0d137a028cbc0035397f5755f74436"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1521,7 +1522,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "3298e49200450ed52728e2e7974302a6acc6c7996175887d355ebb8104864a70"
+						"schemaHash": "6e4c268971d644619f30e048f8dfe28a03064a7853c9757db7c4632d8f76c6bc"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7943,6 +7944,7 @@
 					"required": true,
 					"contentTypes": ["application/json"],
 					"fields": [
+						"default_model_spend_limit_micro_usd",
 						"description",
 						"git_identity",
 						"harness",
@@ -7958,7 +7960,7 @@
 						"tools"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "ba4ebd84a06a4f0558a11fb08b4d8926ef889b203cd583075ca87bf585b501b4"
+					"schemaHash": "96a7f5b015863768a7c6fed5525f1bdd8bda2ace399798d12220a77762c7e1a2"
 				},
 				"responses": {
 					"201": {
@@ -7966,6 +7968,7 @@
 						"fields": [
 							"archived_at",
 							"created_at",
+							"default_model_spend_limit_micro_usd",
 							"description",
 							"git_identity",
 							"harness",
@@ -8000,7 +8003,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "3b5bd1234ba4ba09840f3567442be3a5c46e0253118d474188f0669c0d5a5482"
+						"schemaHash": "683c9422be3b5cc3f68f37bfc48a78414a0d137a028cbc0035397f5755f74436"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8058,6 +8061,7 @@
 					"required": true,
 					"contentTypes": ["application/json"],
 					"fields": [
+						"default_model_spend_limit_micro_usd",
 						"description",
 						"git_identity",
 						"harness",
@@ -8074,7 +8078,7 @@
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "9f9ff86dda9d2c19d2ebf9b155d91868456009d8dea0d72387cd20efbe10e68b"
+					"schemaHash": "919c9ea7424de8e506c9dadf29e241f896903db05ab14ef20603558112e16bc3"
 				},
 				"responses": {
 					"200": {
@@ -8082,6 +8086,7 @@
 						"fields": [
 							"archived_at",
 							"created_at",
+							"default_model_spend_limit_micro_usd",
 							"description",
 							"git_identity",
 							"harness",
@@ -8116,7 +8121,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "3b5bd1234ba4ba09840f3567442be3a5c46e0253118d474188f0669c0d5a5482"
+						"schemaHash": "683c9422be3b5cc3f68f37bfc48a78414a0d137a028cbc0035397f5755f74436"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8182,6 +8187,7 @@
 						"fields": [
 							"archived_at",
 							"created_at",
+							"default_model_spend_limit_micro_usd",
 							"description",
 							"git_identity",
 							"harness",
@@ -8216,7 +8222,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "3b5bd1234ba4ba09840f3567442be3a5c46e0253118d474188f0669c0d5a5482"
+						"schemaHash": "683c9422be3b5cc3f68f37bfc48a78414a0d137a028cbc0035397f5755f74436"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -18962,6 +18968,7 @@
 					"addModelUsage",
 					"AGENT_EFFORTS",
 					"AGENT_HARNESSES",
+					"AgentDefaultModelSpendLimit",
 					"AgentDescription",
 					"AgentEffort",
 					"AgentGitIdentity",
@@ -20406,6 +20413,7 @@
 					"addModelUsage",
 					"AGENT_EFFORTS",
 					"AGENT_HARNESSES",
+					"AgentDefaultModelSpendLimit",
 					"AgentDescription",
 					"AgentEffort",
 					"AgentGitIdentity",
@@ -22302,6 +22310,12 @@
 			"args": [],
 			"flags": [
 				{
+					"name": "default-model-spend-limit-micro-usd",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "description",
 					"aliases": [],
 					"required": false,
@@ -22453,6 +22467,12 @@
 				},
 				{
 					"name": "current-version",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
+					"name": "default-model-spend-limit-micro-usd",
 					"aliases": [],
 					"required": false,
 					"type": "INT"
@@ -28382,6 +28402,7 @@
 		"agent": {
 			"fields": [
 				"$schema",
+				"default_model_spend_limit_micro_usd",
 				"description",
 				"git_identity",
 				"harness",
@@ -28399,7 +28420,7 @@
 			],
 			"required": ["model", "name"],
 			"defs": ["AgentGitIdentity"],
-			"schemaHash": "f0d66b66e7a49d0ceefcf91149dc4f455f97868b448353aaabf2209b94386b71"
+			"schemaHash": "71a81d12466ee79118b78232cabec6e23af3002bebefe9f63b2053cd33a295d3"
 		},
 		"automation": {
 			"fields": [
