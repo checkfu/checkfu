@@ -446,6 +446,12 @@ describe("Cloudflare Forge pipeline", () => {
 				httpMethod: "DELETE",
 				path: "/v1/environments/{environment_id}/runner_key",
 			},
+			{
+				group: "environments",
+				name: "import-dockerfile",
+				httpMethod: "POST",
+				path: "/v1/environments/import-dockerfile",
+			},
 			{ group: "environments", name: "list", httpMethod: "GET", path: "/v1/environments" },
 			{
 				group: "environments",
