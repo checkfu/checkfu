@@ -72,7 +72,7 @@ import * as Schema from "effect/Schema"
 import type { CreateSessionResource } from "./Api.ts"
 import { makeArtifactInputs } from "./ArtifactInputs.ts"
 import { isDefaultSessionInputs } from "./AutomationSessionInputs.ts"
-import { idempotentId, reject } from "./HttpHelpers.ts"
+import { idempotentId, reject, rejectArchived } from "./HttpHelpers.ts"
 
 const isFileMountPath = Schema.is(FileMountPath)
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
@@ -275,10 +275,10 @@ export const makeSessionInputs = Effect.gen(function* () {
 			const tenant = tenants.forTenant(workspaceId)
 			const head = yield* tenant.getAgentV2(agentId)
 			if (head === null || head.workspace_id !== workspaceId) {
-				return yield* reject(404, `Agent ${agentId} not found.`)
+				return yield* reject(404, `Agent ${agentId} not found.`, { resource_id: agentId })
 			}
 			if (head.status === "archived") {
-				return yield* reject(409, `Agent ${agentId} is archived.`)
+				return yield* rejectArchived(`Agent ${agentId} is archived.`, agentId)
 			}
 			const environment = yield* tenant.getEnvironmentV2(environmentId)
 			if (
@@ -286,10 +286,12 @@ export const makeSessionInputs = Effect.gen(function* () {
 				environment.status === "deleted" ||
 				environment.workspace_id !== workspaceId
 			) {
-				return yield* reject(404, `Environment ${environmentId} not found.`)
+				return yield* reject(404, `Environment ${environmentId} not found.`, {
+					resource_id: environmentId,
+				})
 			}
 			if (environment.status === "archived") {
-				return yield* reject(409, `Environment ${environmentId} is archived.`)
+				return yield* rejectArchived(`Environment ${environmentId} is archived.`, environmentId)
 			}
 			const pinned = agentVersion ?? head.version
 			if (pinned < 1 || pinned > head.version) {
@@ -409,7 +411,9 @@ export const makeSessionInputs = Effect.gen(function* () {
 				file.workspace_id !== workspaceId ||
 				(file.expires_at !== null && file.expires_at <= nowMs)
 			) {
-				return yield* reject(404, `File ${resource.file_id} not found.`)
+				return yield* reject(404, `File ${resource.file_id} not found.`, {
+					resource_id: resource.file_id,
+				})
 			}
 			const path = relativeFileMountPath(resource.file_id, resource.mount_path)
 			const mount_path = fileMountPath(path ?? file.filename)
@@ -451,16 +455,16 @@ export const makeSessionInputs = Effect.gen(function* () {
 		const storeId = MemoryStoreId.make(resource.memory_store_id)
 		const store = yield* tenants.forTenant(workspaceId).getMemoryStoreV2(storeId)
 		if (store === null || store.status === "deleted" || store.workspace_id !== workspaceId) {
-			return yield* reject(404, `Memory store ${storeId} not found.`)
+			return yield* reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId })
 		}
 		if (store.status !== "active") {
-			return yield* reject(
-				409,
-				`Memory store ${storeId} is archived.`,
-				purpose === "automation-create"
-					? { code: ERROR_CODES.automationMemoryStoreArchived }
-					: undefined,
-			)
+			return yield* reject(409, `Memory store ${storeId} is archived.`, {
+				code:
+					purpose === "automation-create"
+						? ERROR_CODES.automationMemoryStoreArchived
+						: ERROR_CODES.resourceArchived,
+				resource_id: storeId,
+			})
 		}
 		return {
 			type: resource.type,

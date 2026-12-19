@@ -105,7 +105,9 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 					return runs ||
 						AGENT_HARNESSES.some((harness) => suggested(harness).includes(params.model_id))
 						? describe(params.model_id, runs)
-						: yield* reject(404, `Model ${params.model_id} not found.`)
+						: yield* reject(404, `Model ${params.model_id} not found.`, {
+								resource_id: params.model_id,
+							})
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>

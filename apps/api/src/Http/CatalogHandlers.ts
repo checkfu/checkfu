@@ -68,7 +68,9 @@ export const CatalogLive = HttpApiBuilder.group(CheckfuApi, "catalog_entries", (
 				const { catalogChannelRequirements, catalogEntry } = yield* loadCatalog
 				const entry =
 					catalogEntry(params.catalog_entry_id) ??
-					(yield* reject(404, `Catalog entry ${params.catalog_entry_id} not found.`))
+					(yield* reject(404, `Catalog entry ${params.catalog_entry_id} not found.`, {
+						resource_id: params.catalog_entry_id,
+					}))
 				const channel = entry.kinds.includes("channel")
 					? yield* Effect.promise(() => catalogChannelRequirements(entry.id))
 					: undefined

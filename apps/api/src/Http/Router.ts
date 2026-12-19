@@ -30,7 +30,7 @@ import { AuthenticationLive } from "./ApiKeyAuth.ts"
 import { AuditLive } from "./AuditHandlers.ts"
 import { CustodyLive } from "./CustodyHandlers.ts"
 import { AutomationsLive } from "./AutomationsHandlers.ts"
-import { CheckfuApi, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
+import { CheckfuApi, ERROR_CODES, REQUEST_ID_HEADER, RequestId, apiError } from "./Api.ts"
 import { ArtifactsLive } from "./ArtifactsHandlers.ts"
 import { BudgetsLive, UsageLive } from "./BudgetsUsageHandlers.ts"
 import { FilesLive } from "./FilesHandlers.ts"
@@ -246,7 +246,9 @@ export const makeApiHandlerFor = Effect.fnUntraced(function* <A, E, R>(
 				const reason = HttpServerError.isHttpServerError(error) ? error.reason : undefined
 				if (reason?._tag === "RouteNotFound") {
 					return errorResponse(
-						apiError(404, `Route ${request.method} ${path} not found.`, requestId),
+						apiError(404, `Route ${request.method} ${path} not found.`, requestId, {
+							code: ERROR_CODES.routeNotFound,
+						}),
 					)
 				}
 				if (reason?._tag === "RequestParseError") {

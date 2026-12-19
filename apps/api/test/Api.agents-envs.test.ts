@@ -1557,6 +1557,8 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(yield* errorOf(missing)).toEqual({
 						type: "not_found_error",
 						message: "Environment does not exist.",
+						code: "resource_not_found",
+						resource_id: "env_never_created",
 					})
 
 					const stale = yield* update(env.id, { version: 1, name: "Stale" })
@@ -1716,6 +1718,8 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(yield* errorOf(missing)).toEqual({
 						type: "not_found_error",
 						message: "Agent does not exist.",
+						code: "resource_not_found",
+						resource_id: "agent_never_created",
 					})
 
 					const stale = yield* update(agent.id, { version: 1, name: "Stale" })

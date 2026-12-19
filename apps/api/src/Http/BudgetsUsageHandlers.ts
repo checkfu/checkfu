@@ -10,7 +10,7 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantWorkspaceBudgetRecord } from "../Tenant/TenantStore.ts"
 import { UsageStore, budgetPeriodKey } from "../Usage/UsageStore.ts"
 import { CheckfuApi } from "./Api.ts"
-import { handled, randomId, reject } from "./HttpHelpers.ts"
+import { handled, randomId, reject, rejectArchived } from "./HttpHelpers.ts"
 import { CurrentWorkspace } from "./WorkspaceContext.ts"
 
 const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): BudgetResource => {
@@ -46,9 +46,9 @@ const rejectBudgetMutation = (
 ) => {
 	switch (error) {
 		case "not_found":
-			return reject(404, `Budget ${id} not found.`)
+			return reject(404, `Budget ${id} not found.`, { resource_id: id })
 		case "archived":
-			return reject(409, `Budget ${id} is archived and cannot be modified.`)
+			return rejectArchived(`Budget ${id} is archived and cannot be modified.`, id)
 		case "already_exists":
 			return reject(409, `Budget ${id} already exists.`)
 		case "invalid":
@@ -65,7 +65,7 @@ export const BudgetsLive = HttpApiBuilder.group(CheckfuApi, "budgets", (handlers
 			Effect.gen(function* () {
 				const state = yield* tenants.forTenant(workspaceId).getWorkspaceBudget(id)
 				if (state === null || state.workspace_id !== workspaceId) {
-					return yield* reject(404, `Budget ${id} not found.`)
+					return yield* reject(404, `Budget ${id} not found.`, { resource_id: id })
 				}
 				return state
 			})

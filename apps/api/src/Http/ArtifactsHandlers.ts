@@ -177,7 +177,7 @@ export const artifactReads = Effect.gen(function* () {
 				state.status !== "active" ||
 				(workspaceId !== undefined && state.workspace_id !== workspaceId)
 			) {
-				return yield* reject(404, `Artifact ${id} not found.`)
+				return yield* reject(404, `Artifact ${id} not found.`, { resource_id: id })
 			}
 			return state
 		})
@@ -291,7 +291,9 @@ export const resolveFiles = (
 				(file.expires_at !== null && file.expires_at <= currentMs) ||
 				(workspaceId !== undefined && file.workspace_id !== workspaceId)
 			) {
-				return yield* reject(404, `File ${entry.file_id} not found.`)
+				return yield* reject(404, `File ${entry.file_id} not found.`, {
+					resource_id: entry.file_id,
+				})
 			}
 			sources.set(file.sha256, {
 				file_id: entry.file_id,
@@ -359,7 +361,7 @@ export const artifactWrites = Effect.gen(function* () {
 	) =>
 		Effect.gen(function* () {
 			if (unavailable !== undefined) {
-				return yield* reject(404, `File ${unavailable} not found.`)
+				return yield* reject(404, `File ${unavailable} not found.`, { resource_id: unavailable })
 			}
 			yield* Effect.forEach(
 				sources,
@@ -391,12 +393,12 @@ export const artifactWrites = Effect.gen(function* () {
 								: yield* stored(store.blobStream(source.artifact_id, sha256))
 						if (body === null) {
 							return "file_id" in source
-								? yield* reject(404, `${named} not found.`)
+								? yield* reject(404, `${named} not found.`, { resource_id: named })
 								: yield* missingBytes(source.artifact_id, { sha256 })
 						}
 						const copied = yield* stored(store.putBlob(id, sha256, body, size, reservation)).pipe(
 							Effect.catchTags({
-								ArtifactPurged: () => reject(404, `Artifact ${id} not found.`),
+								ArtifactPurged: () => reject(404, `Artifact ${id} not found.`, { resource_id: id }),
 							}),
 						)
 						if (copied === "mismatch") {
@@ -414,7 +416,7 @@ export const artifactWrites = Effect.gen(function* () {
 	const stage = (id: ArtifactId, built: BuiltArtifactVersion | null, reservation: number | null) =>
 		stored(store.stage(id, built, reservation)).pipe(
 			Effect.catchTags({
-				ArtifactPurged: () => reject(404, `Artifact ${id} not found.`),
+				ArtifactPurged: () => reject(404, `Artifact ${id} not found.`, { resource_id: id }),
 			}),
 		)
 
@@ -753,7 +755,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 					const id = params.artifact_id
 					const state = yield* tenant.getArtifactV2(id)
 					if (state === null || state.status === "" || state.workspace_id !== workspaceId) {
-						return yield* reject(404, `Artifact ${id} not found.`)
+						return yield* reject(404, `Artifact ${id} not found.`, { resource_id: id })
 					}
 					let deleteAttempted = state.status === "deleted"
 					let purged = false
@@ -821,7 +823,7 @@ export const ArtifactsLive = HttpApiBuilder.group(CheckfuApi, "artifacts", (hand
 						total_bytes: built.total_bytes,
 					})
 					if (added.status === "not_found") {
-						return yield* reject(404, `Artifact ${id} not found.`)
+						return yield* reject(404, `Artifact ${id} not found.`, { resource_id: id })
 					}
 					if (added.status === "version_conflict") {
 						const current = yield* tenant.getArtifactV2(id)

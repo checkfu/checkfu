@@ -103,7 +103,7 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 		const fileId = FileId.make(source.file_id)
 		const access = yield* MessageImageAccess
 		if (!(yield* access.canRead(fileId))) {
-			return yield* reject(404, `File ${fileId} not found.`)
+			return yield* reject(404, `File ${fileId} not found.`, { resource_id: fileId })
 		}
 		const state = yield* intake.tenants.forTenant(workspaceId).getFile(fileId)
 		if (
@@ -113,7 +113,9 @@ export const splitImages = Effect.fn("MessageImages.split")(function* (
 			state.workspace_id !== workspaceId ||
 			(state.expires_at !== null && state.expires_at <= nowMs)
 		) {
-			return yield* reject(404, `File ${source.file_id} not found.`)
+			return yield* reject(404, `File ${source.file_id} not found.`, {
+				resource_id: source.file_id,
+			})
 		}
 		const mediaType = state.content_type.split(";", 1)[0]?.trim().toLowerCase() ?? ""
 		if (!isImageMediaType(mediaType)) {

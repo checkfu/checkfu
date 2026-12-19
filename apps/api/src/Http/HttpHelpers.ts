@@ -133,14 +133,31 @@ export const toApiError = (err: unknown, request_id: RequestId): HandlerError =>
 	return apiError(500, "Internal server error.", request_id)
 }
 
+/** A refusal; a 404 without a code is a resource the request named that does not exist. */
 export const reject = <S extends ErrorStatus>(
 	status: S,
 	message: string,
 	extra?: Parameters<typeof apiError>[3],
 ) =>
 	Effect.flatMap(currentRequestId, (request_id) =>
-		Effect.fail(apiError(status, message, request_id, extra)),
+		Effect.fail(
+			apiError(
+				status,
+				message,
+				request_id,
+				status === 404 && extra?.code === undefined
+					? { ...extra, code: ERROR_CODES.resourceNotFound }
+					: extra,
+			),
+		),
 	)
+
+/** Refuses a change to, or use of, a resource that is archived. */
+export const rejectArchived = (message: string, resourceId?: string) =>
+	reject(409, message, {
+		code: ERROR_CODES.resourceArchived,
+		...(resourceId === undefined ? {} : { resource_id: resourceId }),
+	})
 
 /** Refuses a request that would start new work in a workspace its operator paused. */
 export const rejectWorkspacePaused = (workspaceId: string) =>
@@ -160,9 +177,12 @@ export const present = <A, S extends HandlerErrorStatus>(
 	result: Option.Option<A | null>,
 	status: S,
 	message: string,
+	resourceId?: string,
 ) => {
 	const value = Option.getOrNull(result)
-	return value === null ? reject(status, message) : Effect.succeed(value)
+	return value === null
+		? reject(status, message, resourceId === undefined ? undefined : { resource_id: resourceId })
+		: Effect.succeed(value)
 }
 
 export const recordCommandRejection = (error: unknown): Effect.Effect<void> => {
@@ -354,7 +374,7 @@ export const archiveAndRead = <Receipt, S, E1, R1, E2, R2, E3, R3>(
 ) =>
 	Effect.gen(function* () {
 		const result = yield* read(yield* archive).pipe(orCommitted(Effect.asSome(committed)))
-		return yield* present(result, 404, `${label} ${id} not found.`)
+		return yield* present(result, 404, `${label} ${id} not found.`, id)
 	})
 
 export const AgentBodyLimitLive = Layer.succeed(AgentBodyLimit, (httpEffect) =>

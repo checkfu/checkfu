@@ -1520,6 +1520,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						error: {
 							type: "not_found_error",
 							message: "Route GET // not found.",
+							code: "route_not_found",
 						},
 						request_id: doubleSlash.headers.get(REQUEST_ID_HEADER),
 					})
@@ -1535,6 +1536,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 						error: {
 							type: "not_found_error",
 							message: "Route GET //evil.example/v1/unknown not found.",
+							code: "route_not_found",
 						},
 						request_id: authorityLike.headers.get(REQUEST_ID_HEADER),
 					})

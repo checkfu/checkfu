@@ -26,7 +26,7 @@ import type { TenantEnvironmentRecord, TenantListingUpsertRow } from "../Tenant/
 import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { CheckfuApi } from "./Api.ts"
 import { checkAutomationArchiveConflict } from "./ArchiveInventory.ts"
-import { handled, recordedAt, reject, reusedKey } from "./HttpHelpers.ts"
+import { handled, recordedAt, reject, reusedKey, rejectArchived } from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, listPage, pageBytesWith } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
@@ -274,7 +274,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						record.status === "deleted" ||
 						record.workspace_id !== workspaceId
 					) {
-						return yield* reject(404, `Environment ${id} not found.`)
+						return yield* reject(404, `Environment ${id} not found.`, { resource_id: id })
 					}
 					return yield* environmentResource(record)
 				}).pipe(handled),
@@ -287,10 +287,10 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const { version, config: input, metadata: patch, ...changes } = payload
 					const head = yield* tenant.getEnvironmentV2(id)
 					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Environment does not exist.")
+						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					if (head.status !== "active") {
-						return yield* reject(409, "Environment is archived and cannot be modified.")
+						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
 					}
 					if (version !== undefined && head.version !== version) {
 						return yield* reject(409, "Environment version does not match.")
@@ -338,10 +338,10 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						...(metadata === undefined ? {} : { metadata_json: metadata }),
 					})
 					if (updated.status === "not_found") {
-						return yield* reject(404, "Environment does not exist.")
+						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					if (updated.status === "archived") {
-						return yield* reject(409, "Environment is archived and cannot be modified.")
+						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
 					}
 					if (updated.status === "version_conflict") {
 						return yield* reject(409, "Environment version does not match.")
@@ -378,11 +378,11 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const tenant = tenants.forTenant(workspaceId)
 					const head = yield* tenant.getEnvironmentV2(id)
 					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Environment does not exist.")
+						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					const deleted = yield* tenant.deleteEnvironmentV2(id)
 					if (deleted === null) {
-						return yield* reject(404, "Environment does not exist.")
+						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					yield* tenant.recordListingRows([environmentListingRow(deleted, DELETED, false)], [])
 					yield* publishEvent({
@@ -402,7 +402,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const tenant = tenants.forTenant(workspaceId)
 					const head = yield* tenant.getEnvironmentV2(id)
 					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Environment does not exist.")
+						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					if (head.status === "archived") {
 						return yield* environmentResource(head)
@@ -422,7 +422,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						expected_version: version ?? null,
 					})
 					if (archived.status === "not_found") {
-						return yield* reject(404, "Environment does not exist.")
+						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					if (archived.status === "version_conflict") {
 						return yield* reject(409, "Environment version does not match.")
@@ -460,14 +460,14 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const tenant = tenants.forTenant(workspaceId)
 					const head = yield* tenant.getEnvironmentV2(id)
 					if (head === null || head.status === "deleted" || head.workspace_id !== workspaceId) {
-						return yield* reject(404, "Environment does not exist.")
+						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					const config = Option.getOrNull(decodeEnvironmentConfig(head.config_json))
 					if (config === null || config.type !== "self_hosted") {
 						return yield* reject(400, "Only a self_hosted environment has a runner key.")
 					}
 					if (head.status !== "active") {
-						return yield* reject(409, "Environment is archived and cannot be modified.")
+						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
 					}
 					const key = yield* newRunnerKey(random)
 					const keyDigest = yield* runnerKeyDigest(digest, key)
@@ -477,10 +477,10 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						is_self_hosted: true,
 					})
 					if (updated.status === "not_found") {
-						return yield* reject(404, "Environment does not exist.")
+						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					if (updated.status === "archived") {
-						return yield* reject(409, "Environment is archived and cannot be modified.")
+						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
 					}
 					if (updated.status === "runner_key_needs_self_hosted") {
 						return yield* reject(400, "Only a self_hosted environment has a runner key.")
@@ -507,7 +507,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						current.status === "deleted" ||
 						current.workspace_id !== workspaceId
 					) {
-						return yield* reject(404, "Environment does not exist.")
+						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					const config = Option.getOrNull(decodeEnvironmentConfig(current.config_json))
 					if (config === null || config.type !== "self_hosted") {
@@ -522,10 +522,10 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 						is_self_hosted: true,
 					})
 					if (updated.status === "not_found") {
-						return yield* reject(404, "Environment does not exist.")
+						return yield* reject(404, "Environment does not exist.", { resource_id: id })
 					}
 					if (updated.status === "archived") {
-						return yield* reject(409, "Environment is archived and cannot be modified.")
+						return yield* rejectArchived("Environment is archived and cannot be modified.", id)
 					}
 					if (updated.status === "runner_key_needs_self_hosted") {
 						return yield* reject(400, "Only a self_hosted environment has a runner key.")

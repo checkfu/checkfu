@@ -144,7 +144,9 @@ export const RunnerLive = HttpApiBuilder.group(CheckfuApi, "runner", (handlers) 
 						.report(params.environment_id, runner_id, params.item_id, result)
 						.pipe(Effect.catchTag("HarnessCallFailed", unavailable))
 					if (receipt._tag === "unknown") {
-						return yield* reject(404, `Work item ${params.item_id} not found.`)
+						return yield* reject(404, `Work item ${params.item_id} not found.`, {
+							resource_id: params.item_id,
+						})
 					}
 					if (receipt._tag === "late") {
 						return yield* reject(409, receipt.message)

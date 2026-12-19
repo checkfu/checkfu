@@ -72,6 +72,7 @@ import {
 	recordedAt,
 	reject,
 	sha256Json,
+	rejectArchived,
 } from "./HttpHelpers.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 
@@ -262,13 +263,13 @@ export const CredentialCreator = Effect.gen(function* () {
 			.forTenant(workspaceId)
 			.rotateCredential({ vault_id, credential_id: id })
 		if (rotated.status === "not_found") {
-			return yield* reject(404, `Credential ${id} not found.`)
+			return yield* reject(404, `Credential ${id} not found.`, { resource_id: id })
 		}
 		if (rotated.status === "credential_archived") {
-			return yield* reject(409, "Credential is archived and cannot be modified.")
+			return yield* rejectArchived("Credential is archived and cannot be modified.", id)
 		}
 		if (rotated.status === "vault_archived") {
-			return yield* reject(409, "Vault is archived and cannot be modified.")
+			return yield* rejectArchived("Vault is archived and cannot be modified.", vault_id)
 		}
 	})
 	const store = Effect.fnUntraced(function* (
@@ -410,10 +411,10 @@ export const CredentialCreator = Effect.gen(function* () {
 					}),
 		})
 		if (created.status === "vault_not_found") {
-			return yield* reject(404, `Vault ${vaultId} not found.`)
+			return yield* reject(404, `Vault ${vaultId} not found.`, { resource_id: vaultId })
 		}
 		if (created.status === "vault_archived") {
-			return yield* reject(409, "Vault is archived and cannot be modified.")
+			return yield* rejectArchived("Vault is archived and cannot be modified.", vaultId)
 		}
 		if (created.status === "limit_reached") {
 			return yield* reject(
@@ -611,7 +612,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					committed.status === "deleted" ||
 					committed.workspace_id !== workspaceId
 				) {
-					return yield* reject(404, `Vault ${id} not found.`)
+					return yield* reject(404, `Vault ${id} not found.`, { resource_id: id })
 				}
 				return committed
 			})
@@ -650,7 +651,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					committed.status === "deleted" ||
 					committed.vault_id !== vaultId
 				) {
-					return yield* reject(404, `Credential ${id} not found.`)
+					return yield* reject(404, `Credential ${id} not found.`, { resource_id: id })
 				}
 				return committed
 			})
@@ -799,10 +800,10 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							: { metadata_json: metadata }),
 					})
 					if (updated.status === "not_found") {
-						return yield* reject(404, `Vault ${id} not found.`)
+						return yield* reject(404, `Vault ${id} not found.`, { resource_id: id })
 					}
 					if (updated.status === "archived") {
-						return yield* reject(409, "Vault is archived and cannot be modified.")
+						return yield* rejectArchived("Vault is archived and cannot be modified.", id)
 					}
 					if (updated.status === "configuration_conflict") {
 						return yield* reject(409, "The vault configuration changed.")
@@ -818,7 +819,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						.forTenant(workspaceId)
 						.deleteVault({ id, workspace_id: workspaceId })
 					if (result.status === "not_found") {
-						return yield* reject(404, `Vault ${id} not found.`)
+						return yield* reject(404, `Vault ${id} not found.`, { resource_id: id })
 					}
 					if (result.status === "ended") {
 						yield* publishEvent({
@@ -855,7 +856,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							: { expected_configuration_version: expected.configuration_version }),
 					})
 					if (result.status === "not_found") {
-						return yield* reject(404, `Vault ${id} not found.`)
+						return yield* reject(404, `Vault ${id} not found.`, { resource_id: id })
 					}
 					if (result.status === "configuration_conflict") {
 						return yield* reject(409, "The vault configuration changed.")
@@ -917,7 +918,10 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					const workspaceId = yield* CurrentWorkspace
 					const vault = yield* requireVault(params.vault_id)
 					if (vault.status === "archived") {
-						return yield* reject(409, "Vault is archived and cannot be modified.")
+						return yield* rejectArchived(
+							"Vault is archived and cannot be modified.",
+							params.vault_id,
+						)
 					}
 					const returnUrl =
 						payload.return_url === undefined ? null : parsePublicHttpsWebhookUrl(payload.return_url)
@@ -1006,10 +1010,10 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 								)
 					if (token !== undefined || oauth !== undefined) {
 						if (vault.status !== "active") {
-							return yield* reject(409, "Vault is archived and cannot be modified.")
+							return yield* rejectArchived("Vault is archived and cannot be modified.", vault_id)
 						}
 						if (committed.custody !== "held" && committed.custody !== "storing") {
-							return yield* reject(409, "Credential is archived and cannot be modified.")
+							return yield* rejectArchived("Credential is archived and cannot be modified.", id)
 						}
 						const storedAuth = yield* authorization(committed.auth_json)
 						const kind = oauthKind(committed.auth_json)
@@ -1059,13 +1063,13 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						...(metadata === undefined ? {} : { metadata_json: metadata }),
 					})
 					if (updated.status === "not_found") {
-						return yield* reject(404, `Credential ${id} not found.`)
+						return yield* reject(404, `Credential ${id} not found.`, { resource_id: id })
 					}
 					if (updated.status === "credential_archived") {
-						return yield* reject(409, "Credential is archived and cannot be modified.")
+						return yield* rejectArchived("Credential is archived and cannot be modified.", id)
 					}
 					if (updated.status === "vault_archived") {
-						return yield* reject(409, "Vault is archived and cannot be modified.")
+						return yield* rejectArchived("Vault is archived and cannot be modified.", vault_id)
 					}
 					yield* appendWorkspaceAudit({
 						workspace_id: workspaceId,
@@ -1081,14 +1085,16 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					const workspaceId = yield* CurrentWorkspace
 					const vault = yield* tenants.forTenant(workspaceId).getVault(params.vault_id)
 					if (vault === null || vault.workspace_id !== workspaceId) {
-						return yield* reject(404, `Vault ${params.vault_id} not found.`)
+						return yield* reject(404, `Vault ${params.vault_id} not found.`, {
+							resource_id: params.vault_id,
+						})
 					}
 					const id = params.credential_id
 					const result = yield* tenants
 						.forTenant(workspaceId)
 						.deleteCredential({ vault_id: params.vault_id, credential_id: id })
 					if (result.status === "not_found") {
-						return yield* reject(404, `Credential ${id} not found.`)
+						return yield* reject(404, `Credential ${id} not found.`, { resource_id: id })
 					}
 					if (result.status === "updated") {
 						yield* publishEvent({
@@ -1112,7 +1118,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						.forTenant(workspaceId)
 						.archiveCredential({ vault_id: params.vault_id, credential_id: id })
 					if (result.status === "not_found") {
-						return yield* reject(404, `Credential ${id} not found.`)
+						return yield* reject(404, `Credential ${id} not found.`, { resource_id: id })
 					}
 					if (result.status === "updated") {
 						yield* publishEvent({

@@ -26,7 +26,14 @@ import { TenantClient } from "../Tenant/TenantClient.ts"
 import type { TenantListingUpsertRow, TenantMemoryStoreRecord } from "../Tenant/TenantStore.ts"
 import { AutomationRunExecutor } from "../Workflow/AutomationRunExecutorService.ts"
 import { CheckfuApi } from "./Api.ts"
-import { canonicalJsonDigest, handled, recordedAt, reject, reusedKey } from "./HttpHelpers.ts"
+import {
+	canonicalJsonDigest,
+	handled,
+	recordedAt,
+	reject,
+	reusedKey,
+	rejectArchived,
+} from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
 import { createIdentity, workspaceCreationScope } from "./ResourceCreation.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
@@ -133,7 +140,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					committed.status === "deleted" ||
 					committed.workspace_id !== workspaceId
 				) {
-					return yield* reject(404, `Memory store ${id} not found.`)
+					return yield* reject(404, `Memory store ${id} not found.`, { resource_id: id })
 				}
 				return committed
 			})
@@ -188,8 +195,10 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					})
 					.pipe(
 						Effect.catchTags({
-							MemoryStoreNotFound: () => reject(404, `Memory store ${storeId} not found.`),
-							MemoryStoreArchived: () => reject(409, "Memory store is archived and read-only."),
+							MemoryStoreNotFound: () =>
+								reject(404, `Memory store ${storeId} not found.`, { resource_id: storeId }),
+							MemoryStoreArchived: () =>
+								rejectArchived("Memory store is archived and read-only.", storeId),
 							MemoryStoreFull: () =>
 								reject(409, "The memory store holds as many memories as it can."),
 							MemoryAlreadyExists: () => reject(409, "A memory already exists at this path."),
@@ -319,10 +328,10 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						...(encoded === undefined ? {} : { metadata_json: encoded }),
 					})
 					if (updated.status === "not_found") {
-						return yield* reject(404, `Memory store ${id} not found.`)
+						return yield* reject(404, `Memory store ${id} not found.`, { resource_id: id })
 					}
 					if (updated.status === "archived") {
-						return yield* reject(409, "Memory store is archived and read-only.")
+						return yield* rejectArchived("Memory store is archived and read-only.", id)
 					}
 					if (updated.status === "configuration_conflict") {
 						return yield* reject(409, "The memory configuration changed.")
@@ -348,7 +357,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 							: { expected_configuration_version: expected.configuration_version }),
 					})
 					if (archived.status === "not_found") {
-						return yield* reject(404, `Memory store ${id} not found.`)
+						return yield* reject(404, `Memory store ${id} not found.`, { resource_id: id })
 					}
 					if (archived.status === "configuration_conflict") {
 						return yield* reject(409, "The memory configuration changed.")
@@ -491,8 +500,11 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 						.pipe(
 							Effect.catchTags({
 								MemoryStoreNotFound: () =>
-									reject(404, `Memory store ${params.memory_store_id} not found.`),
-								MemoryStoreArchived: () => reject(409, "Memory store is archived and read-only."),
+									reject(404, `Memory store ${params.memory_store_id} not found.`, {
+										resource_id: params.memory_store_id,
+									}),
+								MemoryStoreArchived: () =>
+									rejectArchived("Memory store is archived and read-only.", params.memory_store_id),
 								MemoryNotFound: () => reject(404, "Memory does not exist."),
 								MemoryPreconditionFailed: () =>
 									reject(409, "The memory changed since it was read."),
