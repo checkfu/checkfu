@@ -804,76 +804,80 @@ const routingKey = (issue: SchemaIssue.Issue): readonly [PropertyKey, string] | 
 
 const formatIssue = SchemaIssue.makeFormatterDefault()
 
-const keyedUnion = <const Members extends ReadonlyArray<Schema.Top>>(
-	keys: { readonly [K in keyof Members]: string },
-	members: Members,
-	refusal: string,
-) => {
-	const route = (issue: SchemaIssue.Issue): SchemaIssue.Issue => {
-		if (issue._tag !== "AnyOf" || issue.issues.length !== keys.length) {
-			return issue
-		}
-		const chosen = issue.issues.filter((member, index) => {
-			const found = routingKey(member)
-			return !(
-				(found?.[1] === "MissingKey" && found[0] === keys[index]) ||
-				(found?.[1] === "UnexpectedKey" && keys.some((key) => key === found[0]))
-			)
-		})
-		const [first] = chosen
-		return first !== undefined &&
-			chosen.every((member) => formatIssue(member) === formatIssue(first))
-			? first
-			: new SchemaIssue.InvalidValue({ message: refusal })
-	}
-	return Schema.Union(members).pipe(
-		Schema.middlewareDecoding((decoded) => Effect.mapError(decoded, route)),
-		Schema.middlewareEncoding((encoded) => Effect.mapError(encoded, route)),
-	)
+// Of an openapi_toolset that failed each of its forms, the one form its keys pick, or one refusal.
+const OPENAPI_TOOLSET_FORM_KEYS = ["operations", "document", "document_url"] as const
+
+const pickOpenApiForm = (issues: ReadonlyArray<SchemaIssue.Issue>): SchemaIssue.Issue => {
+	const chosen = issues.filter((member, index) => {
+		const found = routingKey(member)
+		return !(
+			(found?.[1] === "MissingKey" && found[0] === OPENAPI_TOOLSET_FORM_KEYS[index]) ||
+			(found?.[1] === "UnexpectedKey" && OPENAPI_TOOLSET_FORM_KEYS.some((key) => key === found[0]))
+		)
+	})
+	const [first] = chosen
+	return first !== undefined && chosen.every((member) => formatIssue(member) === formatIssue(first))
+		? first
+		: new SchemaIssue.InvalidValue({
+				message: "An openapi_toolset needs exactly one of operations, document or document_url.",
+			})
 }
 
-const OpenApiToolsetInput = keyedUnion(
-	["operations", "document", "document_url"],
-	[
-		Schema.Struct({
-			operations: Schema.Array(
-				Schema.Struct({
-					...OpenApiOperation.fields,
-					input_schema: Schema.optionalKey(
-						Schema.JsonObject.annotate({
-							description:
-								"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
-						}),
-					),
-				}),
-			).check(
-				Schema.isMinLength(1),
-				Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),
-				distinct(
-					(operation: { readonly name: string }) => operation.name,
-					(name) => `An openapi_toolset has two operations named "${name}".`,
+// The union tries only the members of the tool's type: none for an unknown type, the three
+// openapi_toolset forms for that type, and one member for every other type.
+const routeToolIssue = (issue: SchemaIssue.Issue): SchemaIssue.Issue => {
+	if (issue._tag !== "AnyOf") {
+		return issue
+	}
+	if (issue.issues.length === 0) {
+		return new SchemaIssue.Pointer(
+			["type"],
+			new SchemaIssue.InvalidValue({ message: `Expected one of ${TOOL_TYPES.join(", ")}` }),
+		)
+	}
+	return issue.issues.length === OPENAPI_TOOLSET_FORM_KEYS.length
+		? pickOpenApiForm(issue.issues)
+		: issue
+}
+
+const OpenApiToolsetInputs = [
+	Schema.Struct({
+		operations: Schema.Array(
+			Schema.Struct({
+				...OpenApiOperation.fields,
+				input_schema: Schema.optionalKey(
+					Schema.JsonObject.annotate({
+						description:
+							"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
+					}),
 				),
+			}),
+		).check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),
+			distinct(
+				(operation: { readonly name: string }) => operation.name,
+				(name) => `An openapi_toolset has two operations named "${name}".`,
 			),
-			...Struct.omit(OpenApiToolset.fields, ["operations"]),
-			name: OpenApiName,
-			configs: openApiConfigs,
+		),
+		...Struct.omit(OpenApiToolset.fields, ["operations"]),
+		name: OpenApiName,
+		configs: openApiConfigs,
+	}),
+	Schema.Struct({
+		document: Schema.JsonObject.annotate({
+			description:
+				"The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created.",
 		}),
-		Schema.Struct({
-			document: Schema.JsonObject.annotate({
-				description:
-					"The API's Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document, read once when the version is created.",
-			}),
-			...OpenApiImportFields,
+		...OpenApiImportFields,
+	}),
+	Schema.Struct({
+		document_url: OpenApiDocumentUrl.annotate({
+			description: `A public HTTPS URL serving an Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document. The limit is ${MAX_OPENAPI_DOCUMENT_BYTES} bytes, or ${MAX_SELECTED_OPENAPI_DOCUMENT_BYTES} bytes with a nonempty include operation or tag selection. It is read once when the version is created.`,
 		}),
-		Schema.Struct({
-			document_url: OpenApiDocumentUrl.annotate({
-				description: `A public HTTPS URL serving an Swagger 2.0, OpenAPI 3.0, or OpenAPI 3.1 document. The limit is ${MAX_OPENAPI_DOCUMENT_BYTES} bytes, or ${MAX_SELECTED_OPENAPI_DOCUMENT_BYTES} bytes with a nonempty include operation or tag selection. It is read once when the version is created.`,
-			}),
-			...OpenApiImportFields,
-		}),
-	],
-	"An openapi_toolset needs exactly one of operations, document or document_url.",
-)
+		...OpenApiImportFields,
+	}),
+] as const
 
 const AgentToolsetInput = Schema.Struct({
 	...AgentToolset.fields,
@@ -899,14 +903,25 @@ const BrowserToolsetInput = Schema.Struct({
 	),
 })
 
+const TOOL_TYPES = [
+	McpToolsetInput,
+	CustomToolInput,
+	OpenApiToolsetInputs[0],
+	AgentToolsetInput,
+	BrowserToolsetInput,
+].map((member) => member.fields.type.literal)
+
 /** Schema for a single tool or toolset declaration accepted when creating or updating an agent. */
 export const AgentToolInput = Schema.Union([
 	McpToolsetInput,
 	CustomToolInput,
-	OpenApiToolsetInput,
+	...OpenApiToolsetInputs,
 	AgentToolsetInput,
 	BrowserToolsetInput,
-])
+]).pipe(
+	Schema.middlewareDecoding((decoded) => Effect.mapError(decoded, routeToolIssue)),
+	Schema.middlewareEncoding((encoded) => Effect.mapError(encoded, routeToolIssue)),
+)
 /** Decoded type for a single agent tool or toolset input declaration. */
 export type AgentToolInput = typeof AgentToolInput.Type
 
