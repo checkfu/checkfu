@@ -66,6 +66,20 @@ export const piSessionHelpers = (at: {
 		throw new Error(`Timed out waiting for ${resourcePath} (lastStatus=${lastStatus}): ${lastRaw}`)
 	}
 
+	/** The session a delivered run starts, read from the run once its workflow reaches an agent step. */
+	const runSession = async (runId: string, timeoutMs = 30_000, signal?: AbortSignal) => {
+		const run = await pollResourceReady<{ readonly session_id: string | null }>(
+			`/v1/automation_runs/${runId}`,
+			(resource) => resource.session_id !== null,
+			timeoutMs,
+			signal,
+		)
+		if (run.session_id === null) {
+			throw new Error(`Run ${runId} started no session.`)
+		}
+		return run.session_id
+	}
+
 	const createResource = async <T extends { readonly id: string }>(
 		collectionPath: string,
 		body: unknown,
@@ -264,6 +278,7 @@ export const piSessionHelpers = (at: {
 		apiFetch,
 		apiJson,
 		pollResourceReady,
+		runSession,
 		createResource,
 		createSession,
 		waitForSession,

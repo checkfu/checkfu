@@ -618,13 +618,13 @@ it(
 				.digest("hex")
 			const delivery = () =>
 				request("POST", binding.path, event, { "x-hub-signature-256": "sha256=" + signature })
-			expect(yield* delivery()).toMatchObject({
+			const accepted = yield* delivery()
+			expect(accepted).toMatchObject({
 				status: 200,
-				body: {
-					run_id: expect.stringMatching(/^arun_/u),
-					session_id: expect.stringMatching(/^sess_/u),
-				},
+				body: { run_id: expect.stringMatching(/^arun_/u) },
 			})
+			// The workflow decides later whether the run starts a session, so the answer names only the run.
+			expect(accepted.body).not.toHaveProperty("session_id")
 			expect(yield* request("DELETE", path)).toMatchObject({
 				status: 200,
 				body: { subscription_cleanup: "removed" },

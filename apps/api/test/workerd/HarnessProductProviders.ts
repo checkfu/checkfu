@@ -1130,10 +1130,8 @@ export const verifyAutomationTriggers = async (
 			const [accepted, duplicate] = await Promise.all([post(), post()])
 			check(accepted.status, await accepted.clone().text()).toBe(200)
 			check(duplicate.status, await duplicate.clone().text()).toBe(200)
-			const delivery = (await accepted.json()) as {
-				readonly run_id: string
-				readonly session_id: string
-			}
+			const delivery = (await accepted.json()) as { readonly run_id: string }
+			check(Object.keys(delivery)).toEqual(["run_id"])
 			check(await duplicate.json()).toEqual(delivery)
 			const inbound = await pollResourceReady<Run>(
 				`/v1/automation_runs/${delivery.run_id}`,
@@ -1141,7 +1139,6 @@ export const verifyAutomationTriggers = async (
 				30_000,
 				signal,
 			)
-			check(inbound.session_id).toBe(delivery.session_id)
 			check(await verifyRun(inbound, 2, automationWebhookPrompt, webhookCredential)).not.toBe(
 				scheduledSession,
 			)
