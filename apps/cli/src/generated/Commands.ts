@@ -10686,8 +10686,18 @@ const usageListCommandSpec: GeneratedOperationDescriptor = {
 const usageListCommand = CommandMake(
 	"list",
 	{
-		from: FlagString("from").pipe(FlagWithDescription("Query parameter from"), FlagOptional),
-		to: FlagString("to").pipe(FlagWithDescription("Query parameter to"), FlagOptional),
+		from: FlagString("from").pipe(
+			FlagWithDescription(
+				"Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
+			),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription(
+				"Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
+			),
+			FlagOptional,
+		),
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Filter to one agent ID."),
@@ -10780,8 +10790,18 @@ const usageSeriesCommandSpec: GeneratedOperationDescriptor = {
 const usageSeriesCommand = CommandMake(
 	"series",
 	{
-		from: FlagString("from").pipe(FlagWithDescription("Query parameter from"), FlagOptional),
-		to: FlagString("to").pipe(FlagWithDescription("Query parameter to"), FlagOptional),
+		from: FlagString("from").pipe(
+			FlagWithDescription(
+				"Inclusive start: an RFC 3339 UTC time such as 2026-12-18T00:00:00Z, or a date. Not after to.",
+			),
+			FlagOptional,
+		),
+		to: FlagString("to").pipe(
+			FlagWithDescription(
+				"Inclusive end: an RFC 3339 UTC time such as 2026-12-19T00:00:00Z, or a date. Not before from.",
+			),
+			FlagOptional,
+		),
 		agentId: FlagString("agent-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Filter to one agent ID."),
