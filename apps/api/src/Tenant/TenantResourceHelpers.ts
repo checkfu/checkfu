@@ -67,6 +67,15 @@ export const tenantAgentVersionToSnapshot = (
 		? {}
 		: { default_model_spend_limit_micro_usd: record.default_model_spend_limit_micro_usd }),
 	...agentMemoryStoresField(record.memory_stores),
+	...(record.turn_timeout_seconds === null
+		? {}
+		: { turn_timeout_seconds: record.turn_timeout_seconds }),
+	...(record.stream_idle_timeout_seconds === null
+		? {}
+		: { stream_idle_timeout_seconds: record.stream_idle_timeout_seconds }),
+	...(record.max_identical_tool_calls === null
+		? {}
+		: { max_identical_tool_calls: record.max_identical_tool_calls }),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.created_at),
 })
@@ -101,6 +110,15 @@ export const tenantAgentHeadToVersionSnapshot = (
 		? {}
 		: { default_model_spend_limit_micro_usd: record.default_model_spend_limit_micro_usd }),
 	...agentMemoryStoresField(record.memory_stores),
+	...(record.turn_timeout_seconds === null
+		? {}
+		: { turn_timeout_seconds: record.turn_timeout_seconds }),
+	...(record.stream_idle_timeout_seconds === null
+		? {}
+		: { stream_idle_timeout_seconds: record.stream_idle_timeout_seconds }),
+	...(record.max_identical_tool_calls === null
+		? {}
+		: { max_identical_tool_calls: record.max_identical_tool_calls }),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.updated_at),
 })

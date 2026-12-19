@@ -190,6 +190,30 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "turnTimeoutSeconds",
+			flagName: "turn-timeout-seconds",
+			wireName: "turn_timeout_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "streamIdleTimeoutSeconds",
+			flagName: "stream-idle-timeout-seconds",
+			wireName: "stream_idle_timeout_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "maxIdenticalToolCalls",
+			flagName: "max-identical-tool-calls",
+			wireName: "max_identical_tool_calls",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -289,6 +313,27 @@ const agentsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				'Memory stores mounted into every session of this agent, up to 8. {"type":"default"} is the agent\'s own store, made the first time a session needs it. A session\'s own mount of the same store replaces the agent\'s. (JSON, YAML, or @file)',
+			),
+			FlagOptional,
+		),
+		turnTimeoutSeconds: FlagInt("turn-timeout-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version.",
+			),
+			FlagOptional,
+		),
+		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version.",
+			),
+			FlagOptional,
+		),
+		maxIdenticalToolCalls: FlagInt("max-identical-tool-calls").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version.",
 			),
 			FlagOptional,
 		),
@@ -581,6 +626,30 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "turnTimeoutSeconds",
+			flagName: "turn-timeout-seconds",
+			wireName: "turn_timeout_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "streamIdleTimeoutSeconds",
+			flagName: "stream-idle-timeout-seconds",
+			wireName: "stream_idle_timeout_seconds",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "maxIdenticalToolCalls",
+			flagName: "max-identical-tool-calls",
+			wireName: "max_identical_tool_calls",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
 	],
 }
 
@@ -678,6 +747,23 @@ const agentsUpdateCommand = CommandMake(
 			FlagWithDescription(
 				"Replacement list of the agent's memory stores. [] removes them. (JSON, YAML, or @file)",
 			),
+			FlagOptional,
+		),
+		turnTimeoutSeconds: FlagInt("turn-timeout-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"Replacement turn time limit in seconds. null gives turns the deployment's limit again.",
+			),
+			FlagOptional,
+		),
+		streamIdleTimeoutSeconds: FlagInt("stream-idle-timeout-seconds").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Replacement stream idle timeout in seconds. null turns it off."),
+			FlagOptional,
+		),
+		maxIdenticalToolCalls: FlagInt("max-identical-tool-calls").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Replacement limit of identical tool calls in a row. null turns it off."),
 			FlagOptional,
 		),
 	},

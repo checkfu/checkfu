@@ -18,7 +18,8 @@ import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import { canonicalSessionOf } from "../Harness/RuntimeConversation.ts"
 import { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
-import { toolLimitLog } from "../Harness/ToolLimit.ts"
+import { REPEATED_CALLS_KEY, toolLimitLog } from "../Harness/ToolLimit.ts"
+import { repeatedCallsExtension } from "./PiRepeatedCalls.ts"
 import {
 	makeKeyedProviderUsageReceipts,
 	makeProviderUsageReceipts,
@@ -83,7 +84,7 @@ import { createCheckfuRegistry } from "./PiRefusals.ts"
 import { interruptPiRequestsOnOpen } from "./PiRequestRecovery.ts"
 import { turnCallLog } from "./PiTurnCalls.ts"
 import type { PiProviderRuntimeService } from "./Providers.ts"
-import { withStreamLoopGuard } from "./RunValidation.ts"
+import { LIVE_STREAM_LOOP_OPTIONS, withStreamLoopGuard } from "./RunValidation.ts"
 import { BROWSER_NOT_OPENED, browserExtension } from "./PiBrowser.ts"
 import type { PiBrowserBindings } from "./PiBrowser.ts"
 import { loadWebTools, webExtension } from "./PiWeb.ts"
@@ -433,6 +434,7 @@ export const makePiSession = (
 		const sessionHistory = options.history?.(sessionId)
 		const currentOperationId = (): string | null => admittedExecution()?.operationId ?? null
 		const toolLimit = toolLimitLog(rawCtx.storage.kv)
+		const repeatedCalls = toolLimitLog(rawCtx.storage.kv, REPEATED_CALLS_KEY)
 		const currentToolLimitReached = () => {
 			const operation = currentOperationId()
 			return operation !== null && toolLimit.reached(operation)
@@ -562,6 +564,7 @@ export const makePiSession = (
 			cachedStoredAddresses = undefined
 			catalog = undefined
 			toolLimit.clear()
+			repeatedCalls.clear()
 			turnCalls.reset()
 			fence.reset()
 		}
@@ -642,6 +645,13 @@ export const makePiSession = (
 			])) {
 				registry.install(extension)
 			}
+			registry.install(
+				repeatedCallsExtension({
+					limit: () => admittedExecution()?.maxIdenticalToolCalls,
+					operationId: currentOperationId,
+					reached: repeatedCalls.mark,
+				}),
+			)
 			registry.install(
 				subagentExtension({
 					config: () => admittedExecution()?.subagents,
@@ -735,7 +745,14 @@ export const makePiSession = (
 						retryTransientModelFailures(
 							dropRejectedImages(
 								recordModelRequests(
-									withStreamLoopGuard(capOutputTokens(harnessModels)),
+									withStreamLoopGuard(
+										capOutputTokens(harnessModels),
+										LIVE_STREAM_LOOP_OPTIONS,
+										() => {
+											const seconds = admittedExecution()?.streamIdleTimeoutSeconds
+											return seconds === undefined ? undefined : seconds * 1000
+										},
+									),
 									sessionId,
 									admittedTurn,
 									(model) =>
@@ -821,6 +838,7 @@ export const makePiSession = (
 			},
 			turnCalls,
 			toolLimitReached: toolLimit.reached,
+			repeatedCallsReached: repeatedCalls.reached,
 			publishMcp: async (request) => {
 				const execution = admittedExecution()
 				if (
@@ -828,6 +846,8 @@ export const makePiSession = (
 					(request.modelCredentialId !== undefined ||
 						request.builtins !== undefined ||
 						request.subagents !== undefined ||
+						request.streamIdleTimeoutSeconds !== undefined ||
+						request.maxIdenticalToolCalls !== undefined ||
 						(request.networking !== undefined && request.networking !== null))
 				) {
 					writeAdmittedExecution({
@@ -839,6 +859,12 @@ export const makePiSession = (
 								}),
 						...(request.builtins === undefined ? {} : { builtins: request.builtins }),
 						...(request.subagents === undefined ? {} : { subagents: request.subagents }),
+						...(request.streamIdleTimeoutSeconds === undefined
+							? {}
+							: { streamIdleTimeoutSeconds: request.streamIdleTimeoutSeconds }),
+						...(request.maxIdenticalToolCalls === undefined
+							? {}
+							: { maxIdenticalToolCalls: request.maxIdenticalToolCalls }),
 						...(request.networking === undefined || request.networking === null
 							? {}
 							: { networking: request.networking }),

@@ -7,10 +7,11 @@ export const PROVIDER_FAILURE_MESSAGE = "The model provider returned an error."
 
 export const MAX_PROVIDER_FAILURE_TEXT_LENGTH = 500
 
-type ProviderFailureType =
+export type ProviderFailureType =
 	| "model_rate_limited_error"
 	| "model_overloaded_error"
 	| "model_request_failed_error"
+	| "model_stream_idle"
 	| "billing_error"
 	| "model_authentication_error"
 
@@ -144,6 +145,7 @@ const FAILURE_TYPES: ReadonlySet<string> = new Set<ProviderFailureType>([
 	"model_rate_limited_error",
 	"model_overloaded_error",
 	"model_request_failed_error",
+	"model_stream_idle",
 	"billing_error",
 	"model_authentication_error",
 ])

@@ -1366,7 +1366,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "a82f6d5a0ca5304d3aadac732426c5a361eaec42943e80d9d5599fae7942dcec"
+						"schemaHash": "0dfd55b4355c48e87c93867adb6200c456e6d47dd0cfcc544ec983440c45617e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1429,6 +1429,7 @@
 							"git_identity",
 							"harness",
 							"id",
+							"max_identical_tool_calls",
 							"mcp_servers",
 							"memory_stores",
 							"metadata",
@@ -1437,9 +1438,11 @@
 							"replies_only",
 							"requires_action_timeout_seconds",
 							"skills",
+							"stream_idle_timeout_seconds",
 							"subagents",
 							"system",
 							"tools",
+							"turn_timeout_seconds",
 							"type",
 							"updated_at",
 							"version"
@@ -1460,7 +1463,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "413c4f19ac0c66d0c8ac65c0aaff68a781e8c272c892e1380b77bc8d83544212"
+						"schemaHash": "25dff7f21b219116b86709be77326212ba57366f891f828df9ea687973a04d2e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -1523,7 +1526,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "74d8d301c8a2f5f406371191ab3f116d9ee718ddcfb67493d0f0d004dba2ecf4"
+						"schemaHash": "32dc10c1f712198cd80f263b2b9705071c8487041a7b72a48a735851f1ab18b5"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8034,6 +8037,7 @@
 						"description",
 						"git_identity",
 						"harness",
+						"max_identical_tool_calls",
 						"mcp_servers",
 						"memory_stores",
 						"metadata",
@@ -8042,12 +8046,14 @@
 						"replies_only",
 						"requires_action_timeout_seconds",
 						"skills",
+						"stream_idle_timeout_seconds",
 						"subagents",
 						"system",
-						"tools"
+						"tools",
+						"turn_timeout_seconds"
 					],
 					"requiredFields": ["model", "name"],
-					"schemaHash": "67ab16bf3008ff4e1923e6661d67d719046a1a5ce70597c4d577b104a3a38d47"
+					"schemaHash": "77b3f05bbbe80d5565ba0d83ef7d51a95c757ec4d730aea49f6ab144299e9892"
 				},
 				"responses": {
 					"201": {
@@ -8060,6 +8066,7 @@
 							"git_identity",
 							"harness",
 							"id",
+							"max_identical_tool_calls",
 							"mcp_servers",
 							"memory_stores",
 							"metadata",
@@ -8068,9 +8075,11 @@
 							"replies_only",
 							"requires_action_timeout_seconds",
 							"skills",
+							"stream_idle_timeout_seconds",
 							"subagents",
 							"system",
 							"tools",
+							"turn_timeout_seconds",
 							"type",
 							"updated_at",
 							"version"
@@ -8091,7 +8100,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "413c4f19ac0c66d0c8ac65c0aaff68a781e8c272c892e1380b77bc8d83544212"
+						"schemaHash": "25dff7f21b219116b86709be77326212ba57366f891f828df9ea687973a04d2e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8153,6 +8162,7 @@
 						"description",
 						"git_identity",
 						"harness",
+						"max_identical_tool_calls",
 						"mcp_servers",
 						"memory_stores",
 						"metadata",
@@ -8161,13 +8171,15 @@
 						"replies_only",
 						"requires_action_timeout_seconds",
 						"skills",
+						"stream_idle_timeout_seconds",
 						"subagents",
 						"system",
 						"tools",
+						"turn_timeout_seconds",
 						"version"
 					],
 					"requiredFields": [],
-					"schemaHash": "dee1a2e920ca5c1e0b84352f2d16ea2f94219e969a249a7771777ba94cc66bcc"
+					"schemaHash": "32dade5ebee7227b3ac5775c2578fedc77b41511ffae293ae481db2a929f23be"
 				},
 				"responses": {
 					"200": {
@@ -8180,6 +8192,7 @@
 							"git_identity",
 							"harness",
 							"id",
+							"max_identical_tool_calls",
 							"mcp_servers",
 							"memory_stores",
 							"metadata",
@@ -8188,9 +8201,11 @@
 							"replies_only",
 							"requires_action_timeout_seconds",
 							"skills",
+							"stream_idle_timeout_seconds",
 							"subagents",
 							"system",
 							"tools",
+							"turn_timeout_seconds",
 							"type",
 							"updated_at",
 							"version"
@@ -8211,7 +8226,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "413c4f19ac0c66d0c8ac65c0aaff68a781e8c272c892e1380b77bc8d83544212"
+						"schemaHash": "25dff7f21b219116b86709be77326212ba57366f891f828df9ea687973a04d2e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -8282,6 +8297,7 @@
 							"git_identity",
 							"harness",
 							"id",
+							"max_identical_tool_calls",
 							"mcp_servers",
 							"memory_stores",
 							"metadata",
@@ -8290,9 +8306,11 @@
 							"replies_only",
 							"requires_action_timeout_seconds",
 							"skills",
+							"stream_idle_timeout_seconds",
 							"subagents",
 							"system",
 							"tools",
+							"turn_timeout_seconds",
 							"type",
 							"updated_at",
 							"version"
@@ -8313,7 +8331,7 @@
 							"updated_at",
 							"version"
 						],
-						"schemaHash": "413c4f19ac0c66d0c8ac65c0aaff68a781e8c272c892e1380b77bc8d83544212"
+						"schemaHash": "25dff7f21b219116b86709be77326212ba57366f891f828df9ea687973a04d2e"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19125,6 +19143,7 @@
 					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentId",
+					"AgentMaxIdenticalToolCalls",
 					"AgentMemoryStore",
 					"AgentMemoryStores",
 					"AgentModel",
@@ -19133,11 +19152,13 @@
 					"AgentResource",
 					"AgentSkills",
 					"AgentSnapshot",
+					"AgentStreamIdleTimeoutSeconds",
 					"AgentSubagents",
 					"AgentSystem",
 					"AgentTool",
 					"AgentTools",
 					"AgentToolset",
+					"AgentTurnTimeoutSeconds",
 					"AgentVersionId",
 					"APIConnectionError",
 					"APIConnectionTimeoutError",
@@ -19376,10 +19397,13 @@
 					"matchesAutomationArgumentTypes",
 					"matchesBinding",
 					"MAX_AGENT_DESCRIPTION_LENGTH",
+					"MAX_AGENT_IDENTICAL_TOOL_CALLS",
 					"MAX_AGENT_MEMORY_STORES",
 					"MAX_AGENT_NAME_LENGTH",
 					"MAX_AGENT_SKILLS",
+					"MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS",
 					"MAX_AGENT_SYSTEM_LENGTH",
+					"MAX_AGENT_TURN_TIMEOUT_SECONDS",
 					"MAX_API_KEY_ID_LENGTH",
 					"MAX_API_KEY_NAME_LENGTH",
 					"MAX_ARTIFACT_BODY_BYTES",
@@ -19552,6 +19576,9 @@
 					"memoryStoresOf",
 					"MessageText",
 					"MicroUsd",
+					"MIN_AGENT_IDENTICAL_TOOL_CALLS",
+					"MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS",
+					"MIN_AGENT_TURN_TIMEOUT_SECONDS",
 					"MIN_AUTOMATION_POLL_SECONDS",
 					"MIN_CREDENTIAL_SECRET_LENGTH",
 					"MIN_MACHINE_IDLE_TIMEOUT_SECONDS",
@@ -20604,6 +20631,7 @@
 					"AgentGitIdentity",
 					"AgentHarness",
 					"AgentId",
+					"AgentMaxIdenticalToolCalls",
 					"AgentMemoryStore",
 					"AgentMemoryStores",
 					"AgentModel",
@@ -20611,11 +20639,13 @@
 					"AgentName",
 					"AgentSkills",
 					"AgentSnapshot",
+					"AgentStreamIdleTimeoutSeconds",
 					"AgentSubagents",
 					"AgentSystem",
 					"AgentTool",
 					"AgentTools",
 					"AgentToolset",
+					"AgentTurnTimeoutSeconds",
 					"AgentVersionId",
 					"ApiKey",
 					"ApiKeyId",
@@ -20811,10 +20841,13 @@
 					"matchesAutomationArgumentTypes",
 					"matchesBinding",
 					"MAX_AGENT_DESCRIPTION_LENGTH",
+					"MAX_AGENT_IDENTICAL_TOOL_CALLS",
 					"MAX_AGENT_MEMORY_STORES",
 					"MAX_AGENT_NAME_LENGTH",
 					"MAX_AGENT_SKILLS",
+					"MAX_AGENT_STREAM_IDLE_TIMEOUT_SECONDS",
 					"MAX_AGENT_SYSTEM_LENGTH",
+					"MAX_AGENT_TURN_TIMEOUT_SECONDS",
 					"MAX_API_KEY_ID_LENGTH",
 					"MAX_API_KEY_NAME_LENGTH",
 					"MAX_ARTIFACT_BODY_BYTES",
@@ -20987,6 +21020,9 @@
 					"memoryStoresOf",
 					"MessageText",
 					"MicroUsd",
+					"MIN_AGENT_IDENTICAL_TOOL_CALLS",
+					"MIN_AGENT_STREAM_IDLE_TIMEOUT_SECONDS",
+					"MIN_AGENT_TURN_TIMEOUT_SECONDS",
 					"MIN_AUTOMATION_POLL_SECONDS",
 					"MIN_CREDENTIAL_SECRET_LENGTH",
 					"MIN_MACHINE_IDLE_TIMEOUT_SECONDS",
@@ -22562,6 +22598,12 @@
 					"type": "KEY"
 				},
 				{
+					"name": "max-identical-tool-calls",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "mcp-servers",
 					"aliases": [],
 					"required": false,
@@ -22610,6 +22652,12 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
+					"name": "stream-idle-timeout-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "subagents",
 					"aliases": [],
 					"required": false,
@@ -22626,6 +22674,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "turn-timeout-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
 				}
 			]
 		},
@@ -22724,6 +22778,12 @@
 					"type": "choice"
 				},
 				{
+					"name": "max-identical-tool-calls",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "mcp-servers",
 					"aliases": [],
 					"required": false,
@@ -22772,6 +22832,12 @@
 					"type": "JSON|YAML|@FILE"
 				},
 				{
+					"name": "stream-idle-timeout-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
+				},
+				{
 					"name": "subagents",
 					"aliases": [],
 					"required": false,
@@ -22788,6 +22854,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "JSON|YAML|@FILE"
+				},
+				{
+					"name": "turn-timeout-seconds",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
 				}
 			]
 		},
@@ -28670,6 +28742,7 @@
 				"description",
 				"git_identity",
 				"harness",
+				"max_identical_tool_calls",
 				"mcp_servers",
 				"memory_stores",
 				"metadata",
@@ -28678,14 +28751,16 @@
 				"replies_only",
 				"requires_action_timeout_seconds",
 				"skills",
+				"stream_idle_timeout_seconds",
 				"subagents",
 				"system",
 				"tools",
+				"turn_timeout_seconds",
 				"type"
 			],
 			"required": ["model", "name"],
 			"defs": ["AgentGitIdentity"],
-			"schemaHash": "d3fec21226c3ec63369d306339960efb82ec1462eb3e509c8c9545fb1153318f"
+			"schemaHash": "021da8a7f027c767291eb01e69d3a3976b9f9fe7f70f1fbb4065cabc94f40a67"
 		},
 		"automation": {
 			"fields": [

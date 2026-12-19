@@ -1395,6 +1395,24 @@
 			"maxItems": 8,
 			"description": "Memory stores mounted into every session of this agent, up to 8. {\"type\":\"default\"} is the agent's own store, made the first time a session needs it. A session's own mount of the same store replaces the agent's."
 		},
+		"turn_timeout_seconds": {
+			"type": "integer",
+			"minimum": 30,
+			"maximum": 3600,
+			"description": "How long each turn of the agent's sessions may run, in seconds (30 to 3600). Without it a turn takes the deployment's limit. Pinned into each agent version."
+		},
+		"stream_idle_timeout_seconds": {
+			"type": "integer",
+			"minimum": 5,
+			"maximum": 600,
+			"description": "A model stream that sends nothing for this many seconds (5 to 600) is ended, and the turn records a model_stream_idle failure. Off when left out. Pinned into each agent version."
+		},
+		"max_identical_tool_calls": {
+			"type": "integer",
+			"minimum": 2,
+			"maximum": 100,
+			"description": "A turn ends with stop reason refusal once the model makes the same tool call, with the same arguments and the same result, this many times in a row (2 to 100). Off when left out. Pinned into each agent version."
+		},
 		"type": {
 			"type": "string",
 			"enum": ["agent"]

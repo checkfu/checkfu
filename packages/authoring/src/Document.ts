@@ -97,6 +97,9 @@ export const agentDefinitionYaml = ({
 	git_identity,
 	default_model_spend_limit_micro_usd,
 	memory_stores,
+	turn_timeout_seconds,
+	stream_idle_timeout_seconds,
+	max_identical_tool_calls,
 }: CreateAgentBody): string =>
 	YAML.stringify(
 		{
@@ -122,6 +125,9 @@ export const agentDefinitionYaml = ({
 				? {}
 				: { default_model_spend_limit_micro_usd }),
 			...(memory_stores?.length ? { memory_stores } : {}),
+			...(turn_timeout_seconds === undefined ? {} : { turn_timeout_seconds }),
+			...(stream_idle_timeout_seconds === undefined ? {} : { stream_idle_timeout_seconds }),
+			...(max_identical_tool_calls === undefined ? {} : { max_identical_tool_calls }),
 		},
 		{ lineWidth: 0 },
 	)
