@@ -367,7 +367,7 @@ describe("session workspace", () => {
 		expect(readPersistedMountState(kv)).toEqual({ materialized: false, snapshot: undefined })
 	})
 
-	it("lets Pi run again only the tools that change nothing", () => {
+	it("lets Pi run again only the bounded reads, never a pattern search that can run until a reset", () => {
 		const tool = (name: string): WorkspaceTool => ({
 			name,
 			description: name,
@@ -394,8 +394,8 @@ describe("session workspace", () => {
 		expect(Object.fromEntries((tools ?? []).map(({ name, replay }) => [name, replay]))).toEqual({
 			read: "safe",
 			ls: "safe",
-			find: "safe",
-			grep: "safe",
+			find: "unsafe",
+			grep: "unsafe",
 			write: "unsafe",
 			edit: "unsafe",
 			delete: "unsafe",
