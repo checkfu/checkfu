@@ -1,6 +1,6 @@
 import { pollRequest, readPollPage } from "@checkfu/integrations/polling"
 import { CatalogPollPage } from "@checkfu/domain/Automation"
-import { API_CALL_TIMEOUT_MS, openApiAnswerOf } from "@checkfu/pi/openapi"
+import { API_CALL_TIMEOUT_MS, OPENAPI_USER_AGENT, openApiAnswerOf } from "@checkfu/pi/openapi"
 import { MAX_AUTOMATION_EACH_ITEMS } from "@checkfu/sdk/Schemas"
 import { parsePublicHttpsWebhookUrl } from "@checkfu/sdk/WebhookUrl"
 import * as Option from "effect/Option"
@@ -55,6 +55,9 @@ export const makeVaultCatalogPoll = (
 			}
 			const headers = new Headers(prepared.headers)
 			headers.set(CREDENTIAL_HEADER, credentialId)
+			if (!headers.has("user-agent")) {
+				headers.set("user-agent", OPENAPI_USER_AGENT)
+			}
 			const received = await send(
 				new Request(prepared, { headers, signal: deadline }),
 				"text",

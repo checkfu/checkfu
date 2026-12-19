@@ -496,6 +496,9 @@ describe("a catalog poll called with a vault credential", () => {
 		expect(JSON.stringify(page)).not.toContain(TOKEN)
 		await poll("vcrd_1", { ...options, cursor: page.cursor })
 		expect(sent).toHaveLength(3)
+		expect(sent.map((request) => request.headers.get("user-agent"))).toEqual(
+			Array.from({ length: 3 }, () => OPENAPI_USER_AGENT),
+		)
 		expect(
 			sent.every((request) => request.headers.get("authorization") === `Bearer ${TOKEN}`),
 		).toBe(true)
