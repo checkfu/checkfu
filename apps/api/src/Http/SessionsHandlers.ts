@@ -3328,10 +3328,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							)
 						}
 					}
-					const commandId =
-						idempotencyKey === undefined
-							? yield* randomId(random, "run")
-							: yield* idempotentCommandId(digest, "run", [params.session_id, idempotencyKey])
+					let commandId: string
+					if (idempotencyKey === undefined) {
+						commandId = yield* randomId(random, "run")
+					} else {
+						commandId = yield* idempotentCommandId(digest, "run", [
+							params.session_id,
+							idempotencyKey,
+						])
+						const claim = yield* sessions.forSession(params.session_id).claimIdempotency({
+							key_hash: commandId,
+							fingerprint: yield* sha256Json(digest, {
+								prompt: payload.prompt,
+								while_running: payload.while_running ?? null,
+								output_schema: outputSchema ?? null,
+								output_schema_retries: payload.output_schema_retries ?? null,
+							}),
+							result_json: "{}",
+						})
+						if (claim.status === "conflict") {
+							return yield* reusedKey
+						}
+					}
 					const eventId = submittedSessionEventId(params.session_id, commandId)
 					return yield* runSessionPrompt(runner, sessions, {
 						sessionId: params.session_id,
