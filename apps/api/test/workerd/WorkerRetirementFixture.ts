@@ -39,7 +39,7 @@ export class WorkerRetirementFixture extends Cloudflare.Worker<
 export default WorkerRetirementFixture.make(
 	{
 		main: import.meta.url,
-		compatibility: { date: COMPATIBILITY_DATE, flags: ["nodejs_compat"] },
+		compatibility: { date: COMPATIBILITY_DATE },
 		dev: { port: 17_987 },
 	},
 	Effect.gen(function* () {

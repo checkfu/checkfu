@@ -53,7 +53,7 @@ describe("Alchemy stack and worker entry", () => {
 	it.effect("loads ApiWorker and alchemy.run.ts without workerd and uses local state in dev", () =>
 		Effect.gen(function* () {
 			expect(ApiWorker).toBeDefined()
-			expect(API_WORKER_PROPS.compatibility.date >= "2026-11-17").toBe(true)
+			expect(API_WORKER_PROPS.compatibility.date).toBe("2026-11-17")
 			expect(ARTIFACT_BUCKET_PROPS).toEqual(BASE_BUCKET)
 			expect(API_WORKER_PROPS.compatibility.flags).toEqual(["global_fetch_strictly_public"])
 			expect(API_WORKER_PROPS.codeUpdateStrategy).toEqual({
@@ -65,7 +65,7 @@ describe("Alchemy stack and worker entry", () => {
 				issues: { enabled: true },
 				logs: { enabled: true, invocationLogs: false },
 			})
-			expect(SESSION_HOST_WORKER_PROPS.compatibility.date >= "2026-11-17").toBe(true)
+			expect(SESSION_HOST_WORKER_PROPS.compatibility.date).toBe("2026-11-17")
 			expect(SESSION_HOST_WORKER_PROPS.compatibility.flags).toEqual([
 				"global_fetch_strictly_public",
 			])
@@ -75,6 +75,7 @@ describe("Alchemy stack and worker entry", () => {
 			})
 			expect(SESSION_HOST_WORKER_PROPS.workersDev).toBe(false)
 			for (const props of [TENANT_WORKER_PROPS, REPO_WORKER_PROPS]) {
+				expect(props.compatibility.date).toBe("2026-11-17")
 				expect(props.compatibility.flags).toEqual(["global_fetch_strictly_public"])
 				expect(props.codeUpdateStrategy).toEqual({ mode: "deferred", maxDelay: "5 minutes" })
 				expect(props.workersDev).toBe(false)
