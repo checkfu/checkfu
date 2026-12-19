@@ -50,22 +50,3 @@ export const preloadScreens = async (
 		await ask(modules, key)
 	}
 }
-
-const whenIdle = (): Promise<void> =>
-	new Promise((resolve) => {
-		if (typeof requestIdleCallback === "function") {
-			requestIdleCallback(() => resolve(), { timeout: 2000 })
-		} else {
-			setTimeout(resolve, 200)
-		}
-	})
-
-/** Asks for every sidebar screen's chunks one after another, each when the browser is idle. */
-export const preloadAllScreens = async (
-	modules: typeof screenModules = screenModules,
-): Promise<void> => {
-	for (const key of new Set(Object.values(sectionScreens).flat())) {
-		await whenIdle()
-		await ask(modules, key)
-	}
-}
