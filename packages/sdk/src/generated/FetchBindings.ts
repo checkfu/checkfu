@@ -14147,6 +14147,8 @@ export interface PromiseOperationTypes {
 			readonly workspace_id: string
 			readonly granularity: JsonUsageSeriesGranularity
 			readonly totals: JsonUsageTotals
+			readonly machine: JsonUsageMachine
+			readonly agent: JsonUsageAgent
 			readonly buckets: ReadonlyArray<{
 				readonly bucket_start: string
 				readonly requests: number
@@ -14154,6 +14156,8 @@ export interface PromiseOperationTypes {
 				readonly output_tokens: number
 				readonly total_tokens: number
 				readonly cost_micro_usd: number
+				readonly machine: JsonUsageMachine
+				readonly agent: JsonUsageAgent
 			}>
 		}
 	}

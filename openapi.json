@@ -13820,6 +13820,34 @@
 											],
 											"additionalProperties": false
 										},
+										"machine": {
+											"type": "object",
+											"properties": {
+												"duration_ms": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Milliseconds the sessions' machines spent running tool calls"
+												}
+											},
+											"required": ["duration_ms"],
+											"additionalProperties": false,
+											"description": "Time the sessions' machines ran under the same filters as totals. The machine's setup is not counted yet."
+										},
+										"agent": {
+											"type": "object",
+											"properties": {
+												"duration_ms": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991,
+													"description": "Milliseconds the sessions' turns spent running"
+												}
+											},
+											"required": ["duration_ms"],
+											"additionalProperties": false,
+											"description": "Time the sessions' turns ran under the same filters as totals, from when each started running to when it stopped. Time a turn waited for an answer or to be admitted is not counted."
+										},
 										"buckets": {
 											"type": "array",
 											"items": {
@@ -13852,6 +13880,34 @@
 														"type": "integer",
 														"minimum": 0,
 														"maximum": 9007199254740991
+													},
+													"machine": {
+														"type": "object",
+														"properties": {
+															"duration_ms": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 9007199254740991,
+																"description": "Milliseconds the sessions' machines spent running tool calls"
+															}
+														},
+														"required": ["duration_ms"],
+														"additionalProperties": false,
+														"description": "Time the sessions' machines ran under the same filters as totals. The machine's setup is not counted yet."
+													},
+													"agent": {
+														"type": "object",
+														"properties": {
+															"duration_ms": {
+																"type": "integer",
+																"minimum": 0,
+																"maximum": 9007199254740991,
+																"description": "Milliseconds the sessions' turns spent running"
+															}
+														},
+														"required": ["duration_ms"],
+														"additionalProperties": false,
+														"description": "Time the sessions' turns ran under the same filters as totals, from when each started running to when it stopped. Time a turn waited for an answer or to be admitted is not counted."
 													}
 												},
 												"required": [

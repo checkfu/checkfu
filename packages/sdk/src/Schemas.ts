@@ -4067,6 +4067,8 @@ export const UsageSeriesPoint = Schema.Struct({
 	output_tokens: NonNegativeInt,
 	total_tokens: NonNegativeInt,
 	cost_micro_usd: NonNegativeInt,
+	machine: UsageMachine.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
+	agent: UsageAgent.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
 })
 export type UsageSeriesPoint = typeof UsageSeriesPoint.Type
 
@@ -4074,6 +4076,8 @@ export const UsageSeriesResponse = Schema.Struct({
 	workspace_id: WorkspaceId,
 	granularity: UsageSeriesGranularity,
 	totals: UsageTotals,
+	machine: UsageMachine.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
+	agent: UsageAgent.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ duration_ms: 0 }))),
 	buckets: Schema.Array(UsageSeriesPoint),
 })
 export type UsageSeriesResponse = typeof UsageSeriesResponse.Type

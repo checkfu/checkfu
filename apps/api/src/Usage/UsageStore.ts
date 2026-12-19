@@ -61,10 +61,14 @@ export interface UsageSeriesBucket {
 	readonly output_tokens: number
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
+	readonly machine_ms: number
+	readonly agent_ms: number
 }
 
 export interface UsageSeriesResult {
 	readonly totals: UsageTotals
+	readonly machine_ms: number
+	readonly agent_ms: number
 	readonly buckets: ReadonlyArray<UsageSeriesBucket>
 }
 
@@ -128,6 +132,8 @@ const buildSeries = (
 				output_tokens: row.output_tokens,
 				total_tokens: row.total_tokens,
 				cost_micro_usd: row.cost_micro_usd,
+				machine_ms: 0,
+				agent_ms: 0,
 			})
 		} else {
 			map.set(start, {
@@ -137,11 +143,13 @@ const buildSeries = (
 				output_tokens: prev.output_tokens + row.output_tokens,
 				total_tokens: prev.total_tokens + row.total_tokens,
 				cost_micro_usd: prev.cost_micro_usd + row.cost_micro_usd,
+				machine_ms: 0,
+				agent_ms: 0,
 			})
 		}
 	}
 	const buckets = [...map.values()].toSorted((a, b) => a.bucket_start_ms - b.bucket_start_ms)
-	return { totals: aggregateTotals(rows), buckets }
+	return { totals: aggregateTotals(rows), machine_ms: 0, agent_ms: 0, buckets }
 }
 
 const groupKey = (row: UsageLedgerRow, groupBy: UsageGroupBy): string =>

@@ -573,6 +573,39 @@ describe("TenantDO SQLite store", () => {
 				machine_ms: 1504,
 				agent_ms: 3000,
 			})
+			store.recordUsageSettlement({
+				id: "req_1",
+				workspace_id: "ws_1",
+				session_id: "sesn_9",
+				agent_id: "agnt_1",
+				model: "m",
+				input_tokens: 1,
+				output_tokens: 1,
+				total_tokens: 2,
+				cost_micro_usd: 9,
+				occurred_at_ms: at,
+			})
+			store.recordTimeUsage({
+				...time("evt_e", "ws_1", "sesn_9", 40),
+				occurred_at_ms: at + 3_600_000,
+			})
+			const hours = store.aggregateUsageLedgerSeries({ workspace_id: "ws_1" }, "hour")
+			expect(
+				hours.buckets.map((bucket) => [
+					bucket.bucket_start_ms,
+					bucket.requests,
+					bucket.machine_ms,
+					bucket.agent_ms,
+				]),
+			).toEqual([
+				[at, 1, 1504, 3000],
+				[at + 3_600_000, 0, 40, 0],
+			])
+			expect([hours.totals.requests, hours.machine_ms, hours.agent_ms]).toEqual([1, 1544, 3000])
+			expect(
+				store.aggregateUsageLedgerSeries({ workspace_id: "ws_1", session_id: "sesn_2" }, "day")
+					.machine_ms,
+			).toBe(500)
 			expect(
 				store.listUsageLedgerRows({ workspace_id: "ws_1", session_id: "sesn_1" }).machine_ms,
 			).toBe(1004)
@@ -1235,7 +1268,12 @@ describe("TenantDO SQLite store", () => {
 					expect(daySeries.buckets).toEqual(
 						[...expectedDayBuckets.entries()]
 							.toSorted(([a], [b]) => a - b)
-							.map(([bucket_start_ms, b]) => ({ bucket_start_ms, ...b })),
+							.map(([bucket_start_ms, b]) => ({
+								bucket_start_ms,
+								...b,
+								machine_ms: 0,
+								agent_ms: 0,
+							})),
 					)
 					expect(daySeries.buckets).toHaveLength(3)
 
@@ -1244,7 +1282,12 @@ describe("TenantDO SQLite store", () => {
 					expect(hourSeries.buckets).toEqual(
 						[...expectedHourBuckets.entries()]
 							.toSorted(([a], [b]) => a - b)
-							.map(([bucket_start_ms, b]) => ({ bucket_start_ms, ...b })),
+							.map(([bucket_start_ms, b]) => ({
+								bucket_start_ms,
+								...b,
+								machine_ms: 0,
+								agent_ms: 0,
+							})),
 					)
 
 					// Filtered series by agent_id and time range

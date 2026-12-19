@@ -357,11 +357,15 @@ export interface TenantUsageSeriesBucket {
 	readonly output_tokens: number
 	readonly total_tokens: number
 	readonly cost_micro_usd: number
+	readonly machine_ms: number
+	readonly agent_ms: number
 }
 
 /** Aggregated time-series buckets and overall totals returned by `TenantDO`. */
 export interface TenantUsageSeriesResult {
 	readonly totals: TenantUsageTotals
+	readonly machine_ms: number
+	readonly agent_ms: number
 	readonly buckets: ReadonlyArray<TenantUsageSeriesBucket>
 }
 
@@ -1201,26 +1205,55 @@ export const makeTenantStore = (sql: DoSql, now: () => number = Date.now) => {
 			ORDER BY bucket_start_ms ASC`,
 			...source.bindings,
 		)
-		let requests = 0
-		let input_tokens = 0
-		let output_tokens = 0
-		let total_tokens = 0
-		let cost_micro_usd = 0
-		const buckets: Array<TenantUsageSeriesBucket> = []
-		for (const row of rows) {
-			const bucket: TenantUsageSeriesBucket = {
-				bucket_start_ms: rowNumber(row, "bucket_start_ms"),
+		const bucketMs = granularity === "hour" ? HOUR_MS : DAY_MS
+		const where = hourly.clauses.join(" AND ")
+		const times = new Map(
+			sqlAll(
+				sql,
+				`SELECT bucket_start_ms, SUM(machine_ms) AS machine_ms, SUM(agent_ms) AS agent_ms FROM (
+					SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, duration_ms AS machine_ms, 0 AS agent_ms
+					FROM machine_usage WHERE ${where}
+					UNION ALL
+					SELECT ${bucketStartSql(bucketMs)} AS bucket_start_ms, 0 AS machine_ms, duration_ms AS agent_ms
+					FROM agent_usage WHERE ${where}
+				)
+				GROUP BY bucket_start_ms`,
+				...hourly.bindings,
+				...hourly.bindings,
+			).map((row) => [
+				rowNumber(row, "bucket_start_ms"),
+				{ machine_ms: rowNumber(row, "machine_ms"), agent_ms: rowNumber(row, "agent_ms") },
+			]),
+		)
+		const modelBuckets = rows.map((row) => {
+			const start = rowNumber(row, "bucket_start_ms")
+			return {
+				bucket_start_ms: start,
 				...decodeUsageTotals(row),
+				...(times.get(start) ?? { machine_ms: 0, agent_ms: 0 }),
 			}
-			buckets.push(bucket)
-			requests += bucket.requests
-			input_tokens += bucket.input_tokens
-			output_tokens += bucket.output_tokens
-			total_tokens += bucket.total_tokens
-			cost_micro_usd += bucket.cost_micro_usd
-		}
+		})
+		const seen = new Set(modelBuckets.map((bucket) => bucket.bucket_start_ms))
+		const buckets: ReadonlyArray<TenantUsageSeriesBucket> = [
+			...modelBuckets,
+			...[...times].flatMap(([start, time]) =>
+				seen.has(start)
+					? []
+					: [{ bucket_start_ms: start, ...decodeUsageTotals(undefined), ...time }],
+			),
+		].toSorted((a, b) => a.bucket_start_ms - b.bucket_start_ms)
+		const sum = (pick: (bucket: TenantUsageSeriesBucket) => number): number =>
+			buckets.reduce((total, bucket) => total + pick(bucket), 0)
 		return {
-			totals: { requests, input_tokens, output_tokens, total_tokens, cost_micro_usd },
+			totals: {
+				requests: sum((bucket) => bucket.requests),
+				input_tokens: sum((bucket) => bucket.input_tokens),
+				output_tokens: sum((bucket) => bucket.output_tokens),
+				total_tokens: sum((bucket) => bucket.total_tokens),
+				cost_micro_usd: sum((bucket) => bucket.cost_micro_usd),
+			},
+			machine_ms: sum((bucket) => bucket.machine_ms),
+			agent_ms: sum((bucket) => bucket.agent_ms),
 			buckets,
 		}
 	}
