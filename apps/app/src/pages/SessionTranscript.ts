@@ -71,6 +71,24 @@ interface ToolReview {
 	readonly request: number
 }
 
+type BudgetStop = NonNullable<
+	Extract<JsonSessionEvent, { readonly type: "session.status_idle" }>["budget_stop"]
+>
+
+const budgetStopDescription = ({ reason, budget }: BudgetStop): string => {
+	if (budget === null) {
+		return reason === "limit_reached"
+			? "This session's spend limit was reached. Raise the limit to continue."
+			: "A request of unknown price ran under this session's spend limit."
+	}
+	const named = `The ${budget.scope_kind} budget “${budget.name}”`
+	return `${
+		reason === "limit_reached"
+			? `${named} reached its hard limit.`
+			: `${named} stopped it: a request of unknown price settled under it this window.`
+	} Raise its hard limit or pause it to continue.`
+}
+
 const textOf = (
 	content: ReadonlyArray<{ readonly type: string; readonly text?: string }>,
 	separator = "",
@@ -276,13 +294,16 @@ function entry<M>(
 					: `Turn ${event.turn} failed after retries`
 				: `Turn ${event.turn} ended`
 			const description =
-				reason === "budget_reached"
-					? "This turn reached a budget limit. Review Model usage before continuing."
-					: reason === "budget_unavailable"
-						? "Model spend could not be confirmed. Review Model usage before continuing."
-						: reason === "end_turn" || failed
-							? null
-							: reason.replaceAll("_", " ")
+				event.budget_stop !== undefined &&
+				(reason === "budget_reached" || reason === "budget_unavailable")
+					? budgetStopDescription(event.budget_stop)
+					: reason === "budget_reached"
+						? "This turn reached a budget limit. Review Model usage before continuing."
+						: reason === "budget_unavailable"
+							? "Model spend could not be confirmed. Review Model usage before continuing."
+							: reason === "end_turn" || failed
+								? null
+								: reason.replaceAll("_", " ")
 			return h.p.attrs(sx(ui.controlHint, failed && ui.error)).children(
 				summary,
 				elapsed === undefined

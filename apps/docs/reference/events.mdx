@@ -89,17 +89,18 @@ Receipts preserve exact text-block boundaries; the model reads blocks joined wit
 
 ## Stop reasons
 
-| `stop_reason.type`   | Meaning                                                                                               |
-| :------------------- | :---------------------------------------------------------------------------------------------------- |
-| `end_turn`           | The turn finished normally or applied a user interrupt.                                               |
-| `requires_action`    | Paused. Answer every ID in `event_ids` (or wait for `requires_action_timeout_seconds` if configured). |
-| `interrupted`        | The runtime stopped the turn (earlier sessions also used this after user interrupts).                 |
-| `retries_exhausted`  | The turn failed; a `session.error` precedes it. The Session remains open for new messages.            |
-| `budget_reached`     | Known managed model spend reached or exceeded the Session's `model_spend_limit_micro_usd`.            |
-| `budget_unavailable` | A settled request had unavailable cost while a spend limit is active, blocking further model calls.   |
-| `refusal`            | The model refused the request.                                                                        |
+| `stop_reason.type`   | Meaning                                                                                                                      |
+| :------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| `end_turn`           | The turn finished normally or applied a user interrupt.                                                                      |
+| `requires_action`    | Paused. Answer every ID in `event_ids` (or wait for `requires_action_timeout_seconds` if configured).                        |
+| `interrupted`        | The runtime stopped the turn (earlier sessions also used this after user interrupts).                                        |
+| `retries_exhausted`  | The turn failed; a `session.error` precedes it. The Session remains open for new messages.                                   |
+| `budget_reached`     | Known model spend reached a blocking budget's `hard_limit` or the Session's `model_spend_limit_micro_usd`.                   |
+| `budget_unavailable` | A request of unknown price settled under a blocking spend budget or the Session's spend limit, blocking further model calls. |
+| `refusal`            | The model refused the request.                                                                                               |
 
 - Answering part of `requires_action.event_ids` emits a fresh `requires_action` with the remaining IDs; answering the last resumes the turn. If the Agent sets `requires_action_timeout_seconds`, unanswered calls time out, inform the model, and let the turn continue.
+- A budget stop carries `budget_stop`: its `reason` (`limit_reached` or `unpriced_request`) and the `budget` (`id`, `name`, `scope_kind`), or `budget: null` when the Session's own spend limit stopped the turn. Raising the budget's `hard_limit` or pausing it lets the next turn run. Older servers omit `budget_stop`.
 - A refusal or budget stop retains queued messages until a new turn starts. Both budget stops still capture [Session outputs](/concepts/files#files-from-session-outputs).
 
 ## `session.error`
