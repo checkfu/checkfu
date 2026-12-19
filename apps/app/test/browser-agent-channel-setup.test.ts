@@ -251,7 +251,8 @@ const journey = async (flow: "existing" | "pending") => {
 				]
 				await text("Connected — first message received")
 				await click("Channels")
-				await text("Finish setup at the vendor")
+				await text("Last message")
+				await text("Connected")
 			}),
 		apiKey,
 	)
