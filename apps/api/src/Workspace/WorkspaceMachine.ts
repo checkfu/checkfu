@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema"
 import { AGENT_UNIX_USER, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
 import { currentTurnSignal, unmetered } from "./CallSignal.ts"
-import { COMMAND_MARK, runMachineCommand } from "./MachineCommand.ts"
+import { COMMAND_MARK, commandReport, runMachineCommand } from "./MachineCommand.ts"
 import { hasSetup, runSetup, setupNotice } from "./MachineSetup.ts"
 import type { MachineSetupPlan, SetupOutcome } from "./MachineSetup.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
@@ -1048,10 +1048,10 @@ export const makeWorkspaceMachine = (options: {
 			if (settings.internal !== true && !interrupted() && ranIn !== undefined) {
 				await commitCommand(ranIn)
 			}
-			const deadline = /^\d+ ([01])$/mu.exec(stderr.trimEnd())?.[1]
+			const { deadline, cut } = commandReport(stderr)
 			const timedOut =
-				(exitCode === TIMED_OUT && deadline !== "0") ||
-				(exitCode === KILLED_EXIT_CODE && deadline === "1")
+				(exitCode === TIMED_OUT && deadline !== false) ||
+				(exitCode === KILLED_EXIT_CODE && deadline === true)
 			const text = [
 				...(stdout.trimEnd() === "" ? [] : [stdout.trimEnd()]),
 				...(interrupted()
@@ -1069,6 +1069,7 @@ export const makeWorkspaceMachine = (options: {
 			return {
 				content: [{ type: "text", text: [...notice, text || "(no output)"].join("\n") }],
 				isError: exitCode !== 0 || interrupted(),
+				...(cut ? { truncated: true as const } : {}),
 			}
 		},
 		/** Runs a verify step as the agent after a turn, without saving the workspace after it. */
@@ -1107,10 +1108,10 @@ export const makeWorkspaceMachine = (options: {
 						),
 					signal,
 				)
-				const deadline = /^\d+ ([01])$/mu.exec(stderr.trimEnd())?.[1]
+				const { deadline } = commandReport(stderr)
 				const timedOut =
-					(exitCode === TIMED_OUT && deadline !== "0") ||
-					(exitCode === KILLED_EXIT_CODE && deadline === "1")
+					(exitCode === TIMED_OUT && deadline !== false) ||
+					(exitCode === KILLED_EXIT_CODE && deadline === true)
 				return {
 					status: timedOut ? "timed_out" : exitCode === 0 ? "passed" : "failed",
 					exit_code: timedOut ? null : exitCode,

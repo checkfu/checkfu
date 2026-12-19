@@ -46,6 +46,12 @@ export const withMachineTime = (
 	[MACHINE_TIME_KEY]: machine,
 })
 
+const OUTPUT_CUT_KEY = "checkfu_output_cut"
+
+/** Whether a workspace tool reported in its result's details that it left part of its output out. */
+export const outputCutIn = (details: unknown): boolean =>
+	Predicate.hasProperty(details, OUTPUT_CUT_KEY) && details[OUTPUT_CUT_KEY] === true
+
 const INTERRUPTED: ToolExecutionResult = {
 	output: [{ type: "text", text: "The turn was interrupted before this call ran." }],
 	isError: true,
@@ -80,15 +86,20 @@ export const piWorkspaceExtension = (
 			if (context.abortSignal?.aborted === true) {
 				return INTERRUPTED
 			}
-			const { content, isError, machine } = await run(
+			const { content, isError, machine, truncated } = await run(
 				{ id: api.callId, name: tool.name, arguments: args },
 				context.abortSignal,
 				api.taskId,
 			)
+			const cut = truncated === true ? { [OUTPUT_CUT_KEY]: true } : undefined
 			return {
 				output: content,
 				isError,
-				...(machine === undefined ? {} : { details: withMachineTime(undefined, machine) }),
+				...(machine === undefined
+					? cut === undefined
+						? {}
+						: { details: cut }
+					: { details: withMachineTime(cut, machine) }),
 			}
 		},
 	})),
