@@ -269,12 +269,17 @@ const maybeSelectRuntime = (
 			.pipe(Effect.mapError(formatClientError))
 	})
 
+/**
+ * The outcome of the turn the message started: the first turn that starts after it. A turn that was already running
+ * when the message was queued ends after it too, so its reply is not this message's. Undefined while that turn has not
+ * started or ended yet.
+ */
 const collectTurnOutcomeAfterEvent = (
 	client: CheckfuClient,
 	sessionId: SessionId,
 	runEventId: string,
 	snapshotStatus: "idle" | "terminated",
-): Effect.Effect<SettledRun, CliFailure> =>
+): Effect.Effect<SettledRun | undefined, CliFailure> =>
 	Effect.gen(function* () {
 		const collected: Array<SessionEvent> = []
 		let page: string | undefined
@@ -306,17 +311,29 @@ const collectTurnOutcomeAfterEvent = (
 		let stopReason: string | null = null
 		let status: "idle" | "paused" | "terminated" = snapshotStatus
 		let error: SettledRun["error"] = null
+		let started = false
+		let ended = false
 		for (const event of collected.toReversed()) {
-			if (event.type === "session.error") {
+			if (!started) {
+				started = event.type === "session.status_running"
+			} else if (event.type === "session.error") {
 				error = { type: event.error.type, message: event.error.message }
 			} else if (event.type === "agent.message") {
 				text = event.content.map((block) => block.text).join("")
 			} else if (event.type === "session.status_idle") {
 				stopReason = event.stop_reason.type
 				status = stopReason === "requires_action" ? "paused" : "idle"
-			} else if (event.type === "session.status_terminated") {
-				status = "terminated"
+				ended = true
+				break
 			}
+			if (event.type === "session.status_terminated") {
+				status = "terminated"
+				ended = true
+				break
+			}
+		}
+		if (!ended && snapshotStatus !== "terminated") {
+			return undefined
 		}
 		return {
 			type: "session_run",
@@ -355,7 +372,15 @@ const executeRun = (
 				.get({ params: { session_id: sessionId } })
 				.pipe(Effect.mapError(formatClientError))
 			if (snapshot.status === "idle" || snapshot.status === "terminated") {
-				return yield* collectTurnOutcomeAfterEvent(client, sessionId, runEventId, snapshot.status)
+				const settled = yield* collectTurnOutcomeAfterEvent(
+					client,
+					sessionId,
+					runEventId,
+					snapshot.status,
+				)
+				if (settled !== undefined) {
+					return settled
+				}
 			}
 			const remainingMs = deadlineMs - (yield* Clock.currentTimeMillis)
 			if (remainingMs <= 0) {
