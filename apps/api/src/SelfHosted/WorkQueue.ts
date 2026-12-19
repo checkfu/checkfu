@@ -99,6 +99,9 @@ export const makeWorkQueue = (
 	Effect.sync(() => {
 		const entries = new Map<string, Entry>()
 		const runners = new Map<string, number>()
+		// A runner polls one lease at a time, so its newer poll means an older one still waiting was left by a runner
+		// that stopped: that one takes nothing, and ends empty when its wait runs out.
+		const polls = new Map<string, number>()
 		const bindings = new Map<string, string>()
 		let wake = Deferred.makeUnsafe<void>()
 		const notify = () => {
@@ -123,6 +126,7 @@ export const makeWorkQueue = (
 			for (const [runner, seen] of runners) {
 				if (now - seen > ms(timings.runnerSilence)) {
 					runners.delete(runner)
+					polls.delete(runner)
 					for (const [session, bound] of bindings) {
 						if (bound === runner) {
 							bindings.delete(session)
@@ -203,11 +207,13 @@ export const makeWorkQueue = (
 				const until =
 					(yield* now) + Math.min(ms(Duration.fromInputUnsafe(wait)), ms(MAX_LEASE_WAIT))
 				const limit = Math.max(1, Math.min(capacity, MAX_LEASE_CAPACITY))
+				const poll = (polls.get(runner) ?? 0) + 1
+				polls.set(runner, poll)
 				while (true) {
 					const at = yield* now
 					runners.set(runner, at)
 					sweep(at)
-					const taken = take(runner, limit, at)
+					const taken = polls.get(runner) === poll ? take(runner, limit, at) : []
 					if (taken.length > 0 || at >= until) {
 						return taken
 					}
