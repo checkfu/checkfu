@@ -72,4 +72,6 @@ await client.artifacts.create({
 })
 ```
 
+A new version doesn't inherit `made_from`. Send it again with the new content files to keep the type's files. A new version without `made_from` that leaves out any of the type's files returns `400`, so a slides or dashboard Artifact never turns into its bare content file by accident. To make the version stand on its own, send the type's files in `files` too.
+
 See [Limits](/reference/limits#artifacts) for file, byte, and version caps.
