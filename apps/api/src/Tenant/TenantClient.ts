@@ -315,6 +315,8 @@ const makeTenantClientLayer = <E, R>(
 						call("listWorkspaceBudgets", (s) => s.listWorkspaceBudgets(options)),
 					workspaceBudgetAdmission: (input) =>
 						call("workspaceBudgetAdmission", (s) => s.workspaceBudgetAdmission(input)),
+					blockingWorkspaceBudget: (input) =>
+						call("blockingWorkspaceBudget", (s) => s.blockingWorkspaceBudget(input)),
 					isRunawayOverWorkspaceBudget: (input) =>
 						call("isRunawayOverWorkspaceBudget", (s) => s.isRunawayOverWorkspaceBudget(input)),
 					settleWorkspaceBudgets: (input) =>
@@ -696,6 +698,13 @@ export const makeTenantClientFromStores = (
 			workspaceBudgetAdmission: (input) =>
 				Effect.map(Clock.currentTimeMillis, (nowMs) =>
 					s().workspaceBudgetAdmission({
+						...input,
+						now_ms: input.now_ms ?? nowMs,
+					}),
+				),
+			blockingWorkspaceBudget: (input) =>
+				Effect.map(Clock.currentTimeMillis, (nowMs) =>
+					s().blockingWorkspaceBudget({
 						...input,
 						now_ms: input.now_ms ?? nowMs,
 					}),

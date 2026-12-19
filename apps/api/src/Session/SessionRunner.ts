@@ -53,8 +53,13 @@ import type {
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
 import type { CustomToolResultSource, RunnerReturnCustomToolResultResult } from "./SessionDoDef.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
-import { DEFAULT_WORKSPACE_ID, MAX_AGENT_SYSTEM_LENGTH, WorkspaceId } from "@checkfu/sdk/Schemas"
-import type { ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
+import {
+	BudgetId,
+	DEFAULT_WORKSPACE_ID,
+	MAX_AGENT_SYSTEM_LENGTH,
+	WorkspaceId,
+} from "@checkfu/sdk/Schemas"
+import type { BudgetStop, ModelUsage, StopReason } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -545,6 +550,41 @@ const toPreloadedWebhookPage = (
 export const makeSessionRunner = Effect.gen(function* () {
 	const sessions = yield* SessionClient
 	const tenants = yield* TenantClient
+
+	// Names the budget a budget stop came from, read when the stop is written. None blocking means the
+	// session's own spend limit stopped the turn; a workspace that cannot answer names none.
+	const budgetStopOf = (
+		workspaceId: string,
+		agentId: string,
+		sessionId: SessionId,
+		stop: "budget_reached" | "budget_unavailable",
+	): Effect.Effect<BudgetStop | null> =>
+		tenants
+			.forTenant(WorkspaceId.make(workspaceId))
+			.blockingWorkspaceBudget({
+				workspace_id: workspaceId,
+				agent_id: agentId,
+				session_id: sessionId,
+			})
+			.pipe(
+				Effect.map((found): BudgetStop =>
+					found === null
+						? {
+								reason: stop === "budget_reached" ? "limit_reached" : "unpriced_request",
+								budget: null,
+							}
+						: {
+								reason: found.reason,
+								budget: {
+									id: BudgetId.make(found.budget.id),
+									name: found.budget.name,
+									scope_kind: found.budget.scope_kind,
+								},
+							},
+				),
+				Effect.catchDefect(() => Effect.succeed(null)),
+				Effect.orElseSucceed(() => null),
+			)
 	const bus = yield* SessionEventBus
 	const repoClientOpt = yield* Effect.serviceOption(RepoClient)
 	const harnessOpt = yield* Effect.serviceOption(Harness)
@@ -1651,6 +1691,9 @@ export const makeSessionRunner = Effect.gen(function* () {
 					const stopReason: StopReason = abortedForBudget
 						? { type: "budget_reached" }
 						: { type: "interrupted" }
+					const budgetStop = abortedForBudget
+						? yield* budgetStopOf(workspaceId, snapshot.meta.agentId, sessionId, "budget_reached")
+						: null
 					yield* stub.patchDetails({
 						open_model_request_id: null,
 						interrupted: false,
@@ -1668,6 +1711,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 							turn,
 							stop_reason: stopReason,
 							...(interruptedByUser ? { interrupted_by_user: true as const } : {}),
+							...(budgetStop === null ? {} : { budget_stop: budgetStop }),
 							...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
 							usage: nextExt.turn_usage,
 						},
@@ -1774,6 +1818,10 @@ export const makeSessionRunner = Effect.gen(function* () {
 					}))
 					const stopReason: StopReason =
 						budgetStop !== null ? { type: budgetStop } : { type: "retries_exhausted" }
+					const stoppedBy =
+						budgetStop !== null && !terminal
+							? yield* budgetStopOf(workspaceId, snapshot.meta.agentId, sessionId, budgetStop)
+							: null
 					yield* stub.patchDetails({
 						open_model_request_id: null,
 						interrupted: false,
@@ -1803,6 +1851,7 @@ export const makeSessionRunner = Effect.gen(function* () {
 									type: "session.status_idle",
 									turn,
 									stop_reason: stopReason,
+									...(stoppedBy === null ? {} : { budget_stop: stoppedBy }),
 									...(cancelledIds.length === 0 ? {} : { event_ids: cancelledIds }),
 									usage: nextExt.turn_usage,
 								},

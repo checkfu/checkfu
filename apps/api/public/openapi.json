@@ -8801,6 +8801,10 @@
 										"hard_threshold_reached": {
 											"type": "boolean"
 										},
+										"blocked_by_unpriced_request": {
+											"type": "boolean",
+											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -9555,6 +9559,10 @@
 													"hard_threshold_reached": {
 														"type": "boolean"
 													},
+													"blocked_by_unpriced_request": {
+														"type": "boolean",
+														"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
+													},
 													"created_at": {
 														"type": "string"
 													},
@@ -10134,6 +10142,10 @@
 										"hard_threshold_reached": {
 											"type": "boolean"
 										},
+										"blocked_by_unpriced_request": {
+											"type": "boolean",
+											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -10686,6 +10698,10 @@
 										},
 										"hard_threshold_reached": {
 											"type": "boolean"
+										},
+										"blocked_by_unpriced_request": {
+											"type": "boolean",
+											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
 										},
 										"created_at": {
 											"type": "string"
@@ -11372,6 +11388,10 @@
 										"hard_threshold_reached": {
 											"type": "boolean"
 										},
+										"blocked_by_unpriced_request": {
+											"type": "boolean",
+											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -11926,6 +11946,10 @@
 										"hard_threshold_reached": {
 											"type": "boolean"
 										},
+										"blocked_by_unpriced_request": {
+											"type": "boolean",
+											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -12479,6 +12503,10 @@
 										},
 										"hard_threshold_reached": {
 											"type": "boolean"
+										},
+										"blocked_by_unpriced_request": {
+											"type": "boolean",
+											"description": "A request of unknown price settled under this active blocking spend budget in the current window, so it admits no more requests until you raise its hard_limit, pause it or the window ends"
 										},
 										"created_at": {
 											"type": "string"
@@ -194109,6 +194137,48 @@
 										"type": "null"
 									}
 								]
+							},
+							"budget_stop": {
+								"type": "object",
+								"properties": {
+									"reason": {
+										"type": "string",
+										"enum": ["limit_reached", "unpriced_request"],
+										"description": "limit_reached: the budget's spend reached its hard_limit. unpriced_request: a request of unknown price settled under it this window."
+									},
+									"budget": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 128
+													},
+													"name": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 120
+													},
+													"scope_kind": {
+														"type": "string",
+														"enum": ["workspace", "agent", "session"]
+													}
+												},
+												"required": ["id", "name", "scope_kind"],
+												"additionalProperties": false
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "The workspace budget that stopped the turn. Null when the session's own spend limit stopped it."
+									}
+								},
+								"required": ["reason", "budget"],
+								"additionalProperties": false,
+								"description": "With stop_reason budget_reached or budget_unavailable, the budget that stopped the turn and why. Older servers and other stops omit it."
 							},
 							"cancelled_event_ids": {
 								"type": "array",

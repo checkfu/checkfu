@@ -8399,6 +8399,14 @@ export type JsonSessionStatusIdleEvent = {
 		readonly category: string | null
 		readonly explanation: string | null
 	} | null
+	readonly budget_stop?: {
+		readonly reason: "limit_reached" | "unpriced_request"
+		readonly budget: {
+			readonly id: string
+			readonly name: string
+			readonly scope_kind: JsonBudgetScopeKind
+		} | null
+	}
 	readonly cancelled_event_ids?: ReadonlyArray<string>
 	readonly usage?: {
 		readonly input_tokens: number
@@ -10411,6 +10419,7 @@ export interface PromiseOperationTypes {
 			readonly spent_units: number
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
+			readonly blocked_by_unpriced_request: boolean
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -10437,6 +10446,7 @@ export interface PromiseOperationTypes {
 			readonly spent_units: number
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
+			readonly blocked_by_unpriced_request: boolean
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -10469,6 +10479,7 @@ export interface PromiseOperationTypes {
 				readonly spent_units: number
 				readonly soft_threshold_reached: boolean
 				readonly hard_threshold_reached: boolean
+				readonly blocked_by_unpriced_request: boolean
 				readonly created_at: string
 				readonly updated_at: string
 				readonly archived_at: string | null
@@ -10497,6 +10508,7 @@ export interface PromiseOperationTypes {
 			readonly spent_units: number
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
+			readonly blocked_by_unpriced_request: boolean
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -10523,6 +10535,7 @@ export interface PromiseOperationTypes {
 			readonly spent_units: number
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
+			readonly blocked_by_unpriced_request: boolean
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -10549,6 +10562,7 @@ export interface PromiseOperationTypes {
 			readonly spent_units: number
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
+			readonly blocked_by_unpriced_request: boolean
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -10575,6 +10589,7 @@ export interface PromiseOperationTypes {
 			readonly spent_units: number
 			readonly soft_threshold_reached: boolean
 			readonly hard_threshold_reached: boolean
+			readonly blocked_by_unpriced_request: boolean
 			readonly created_at: string
 			readonly updated_at: string
 			readonly archived_at: string | null
@@ -13458,6 +13473,14 @@ export interface PromiseOperationTypes {
 							readonly category: string | null
 							readonly explanation: string | null
 						} | null
+						readonly budget_stop?: {
+							readonly reason: "limit_reached" | "unpriced_request"
+							readonly budget: {
+								readonly id: string
+								readonly name: string
+								readonly scope_kind: JsonBudgetScopeKind
+							} | null
+						}
 						readonly cancelled_event_ids?: ReadonlyArray<string>
 						readonly usage?: {
 							readonly input_tokens: number

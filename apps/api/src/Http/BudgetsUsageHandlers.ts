@@ -35,6 +35,8 @@ const budgetResource = (state: TenantWorkspaceBudgetRecord, nowMs: number): Budg
 		spent_units: spent,
 		soft_threshold_reached: spent >= state.soft_limit,
 		hard_threshold_reached: spent >= state.hard_limit,
+		blocked_by_unpriced_request:
+			state.status === "active" && state.unpriced_period_key === currentPeriod,
 		created_at: DateTime.makeUnsafe(state.created_at),
 		updated_at: DateTime.makeUnsafe(state.updated_at),
 		archived_at: state.status === "archived" ? DateTime.makeUnsafe(state.archived_at) : null,

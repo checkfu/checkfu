@@ -58,6 +58,7 @@ import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	AgentEffort,
+	BudgetStop,
 	DEFAULT_WORKSPACE_ID,
 	MAX_AGENT_SYSTEM_LENGTH,
 	MAX_SESSION_ARTIFACTS,
@@ -568,6 +569,14 @@ const extractMessageImages = (value: unknown): MessageImages | undefined => {
 	return filtered.length === 0 ? undefined : filtered
 }
 
+const decodeBudgetStop = Schema.decodeUnknownOption(BudgetStop)
+
+const budgetStopField = (value: unknown): { readonly budget_stop?: BudgetStop } =>
+	Option.match(decodeBudgetStop(value), {
+		onNone: () => ({}),
+		onSome: (budget_stop) => ({ budget_stop }),
+	})
+
 const extractModelUsage = (value: unknown): ModelUsage =>
 	Option.getOrElse(decodeModelUsage(value), (): ModelUsage => ({
 		input_tokens: 0,
@@ -707,6 +716,7 @@ export type DomainSessionEvent = {
 	readonly stop_reason?: unknown
 	readonly turn?: unknown
 	readonly interrupted_by_user?: unknown
+	readonly budget_stop?: unknown
 	readonly model_request_start_id?: unknown
 	readonly model_usage?: unknown
 	readonly is_error?: unknown
@@ -897,6 +907,7 @@ export const serializeSessionEvent = (
 						},
 						turn,
 						stop_details: null,
+						...budgetStopField(event.budget_stop),
 						...(unanswered.length === 0 ? {} : { cancelled_event_ids: unanswered }),
 						usage,
 					}
@@ -1164,6 +1175,7 @@ const storedEventOf = (
 				},
 				turn,
 				stop_details: null,
+				...budgetStopField(parsed.budget_stop),
 				...(eventIds.length === 0 ? {} : { cancelled_event_ids: eventIds }),
 				usage,
 			}
@@ -1258,6 +1270,7 @@ const storedEventOf = (
 				...(parsed.interrupted_by_user === undefined
 					? {}
 					: { interrupted_by_user: parsed.interrupted_by_user }),
+				...(parsed.budget_stop === undefined ? {} : { budget_stop: parsed.budget_stop }),
 				...(parsed.model_request_start_id === undefined
 					? {}
 					: { model_request_start_id: parsed.model_request_start_id }),
