@@ -16,6 +16,7 @@ export const API_WORKER_PROPS = {
 	},
 	main: import.meta.url,
 	assets: fileURLToPath(new URL(apiPublicDir, import.meta.url)),
+	dev: { port: 1337 },
 } satisfies Cloudflare.WorkerProps
 
 const loadRuntime = Effect.promise(() => import("./ApiWorkerRuntime.ts"))
