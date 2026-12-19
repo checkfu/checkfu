@@ -1,6 +1,7 @@
 import {
 	AgentId,
 	AgentVersionId,
+	decodeAgentGitIdentity,
 	decodeAgentSkills,
 	decodeAgentSubagents,
 } from "@checkfu/domain/Agent"
@@ -15,6 +16,11 @@ import type {
 	TenantAgentVersionRecord,
 	TenantEnvironmentRecord,
 } from "./TenantResourceStore.ts"
+
+const gitIdentityField = (text: string) => {
+	const identity = decodeAgentGitIdentity(text)
+	return identity === undefined ? {} : { git_identity: identity }
+}
 
 const decodeEnvironmentConfig = Schema.decodeUnknownOption(Schema.fromJsonString(EnvironmentConfig))
 
@@ -49,6 +55,7 @@ export const tenantAgentVersionToSnapshot = (
 	...(record.requires_action_timeout_seconds === 0
 		? {}
 		: { requires_action_timeout_seconds: record.requires_action_timeout_seconds }),
+	...gitIdentityField(record.git_identity),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.created_at),
 })
@@ -78,6 +85,7 @@ export const tenantAgentHeadToVersionSnapshot = (
 	...(record.requires_action_timeout_seconds === 0
 		? {}
 		: { requires_action_timeout_seconds: record.requires_action_timeout_seconds }),
+	...gitIdentityField(record.git_identity),
 	metadata: record.metadata_json,
 	created_at: DateTime.makeUnsafe(record.updated_at),
 })

@@ -12,6 +12,7 @@ import type { RunVerification, RunVerifyStep } from "@checkfu/pi/session-protoco
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
+import type { AgentGitIdentity } from "@checkfu/sdk/Schemas"
 import { AGENT_UNIX_USER, TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
 import { currentTurnSignal, unmetered } from "./CallSignal.ts"
@@ -22,7 +23,7 @@ import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./RepoWorkspaceDisk.ts"
 import type { Archive, WorkspaceCheckpointStore } from "./RepoWorkspaceDisk.ts"
 import type { WorkspaceAgentClient } from "./WorkspaceAgentBridge.ts"
-import { DEFAULT_GIT_IDENTITY } from "./WorkspacePolicy.ts"
+import { DEFAULT_GIT_IDENTITY, gitEnvironment } from "./WorkspacePolicy.ts"
 import { COMMAND_HEAD_BYTES, COMMAND_OUTPUT_LINES, COMMAND_TAIL_BYTES } from "./WorkspaceTools.ts"
 import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 
@@ -391,6 +392,8 @@ export const makeWorkspaceMachine = (options: {
 	readonly startPaused?: () => Promise<boolean>
 	readonly now?: () => number
 	readonly environment?: () => Readonly<Record<string, string>>
+	/** The identity the agent's own commits carry; without one they carry Checkfu's. */
+	readonly gitIdentity?: () => AgentGitIdentity | undefined
 	readonly onEvent?: (event: WorkspaceMachineEvent) => void
 }) => {
 	const extraDirectories = options.extraDirectories ?? []
@@ -1033,7 +1036,7 @@ export const makeWorkspaceMachine = (options: {
 											USER: AGENT_UNIX_USER,
 											LOGNAME: AGENT_UNIX_USER,
 											...options.environment?.(),
-											...DEFAULT_GIT_IDENTITY,
+											...gitEnvironment(options.gitIdentity?.()),
 											...settings.env,
 										},
 							...(settings.internal === true ? {} : { user: AGENT_UNIX_USER }),

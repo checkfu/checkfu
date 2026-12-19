@@ -36,7 +36,7 @@ export const SessionWorkspacesLive = Layer.effect(
 		const telemetry = yield* readTurnTelemetryReporter
 		const harness = yield* Workers.bindWorker(SessionHostWorker)
 		return {
-			prepareWorkspace: (sessionId, token, repositories, config, environmentId) =>
+			prepareWorkspace: (sessionId, token, repositories, config, environmentId, gitIdentity) =>
 				harnessCall(
 					traceRpcEffect(
 						telemetry,
@@ -44,7 +44,16 @@ export const SessionWorkspacesLive = Layer.effect(
 						"SessionHostWorker",
 						"prepareWorkspace",
 						Effect.suspend(() =>
-							harness.prepareWorkspace(sessionId, token, repositories, config, environmentId),
+							gitIdentity === undefined
+								? harness.prepareWorkspace(sessionId, token, repositories, config, environmentId)
+								: harness.prepareWorkspace(
+										sessionId,
+										token,
+										repositories,
+										config,
+										environmentId,
+										gitIdentity,
+									),
 						),
 					),
 				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),

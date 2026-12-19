@@ -260,6 +260,70 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
+	it("keeps an agent's git identity in its versions, and clears it with null", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const request = (path: string, body?: Schema.JsonObject) =>
+						Effect.flatMap(
+							sendRequest(fetch, {
+								method: body === undefined ? "GET" : "POST",
+								path,
+								headers: AUTH_HEADERS,
+								...(body === undefined ? {} : { body }),
+							}),
+							(response) =>
+								Effect.promise(async () => ({
+									status: response.status,
+									body: (await response.json()) as {
+										readonly id?: string
+										readonly git_identity?: object
+									},
+								})),
+						)
+					const identity = { name: "Ada Lovelace", email: "ada@example.com" }
+					for (const git_identity of [
+						{ name: "Ada", email: "not an email" },
+						{ name: "Ada <ada@example.com>", email: "ada@example.com" },
+						{ name: "", email: "ada@example.com" },
+					]) {
+						const refused = yield* request("/v1/agents", {
+							name: "Writer",
+							model: "gpt-4o-mini",
+							git_identity,
+						})
+						expect(refused.status).toBe(400)
+					}
+					const created = yield* request("/v1/agents", {
+						name: "Writer",
+						model: "gpt-4o-mini",
+						git_identity: identity,
+					})
+					expect(created.status).toBe(201)
+					expect(created.body).toMatchObject({ version: 1, git_identity: identity })
+					const path = `/v1/agents/${created.body.id ?? ""}`
+					const same = yield* request(path, { git_identity: identity })
+					expect(same.body).toMatchObject({ version: 1 })
+					const cleared = yield* request(path, { git_identity: null })
+					expect(cleared.body).toMatchObject({ version: 2 })
+					expect(cleared.body.git_identity).toBeUndefined()
+					expect((yield* request(`${path}?version=1`)).body).toMatchObject({
+						git_identity: identity,
+					})
+					expect((yield* request(`${path}?version=2`)).body.git_identity).toBeUndefined()
+					const plain = yield* request("/v1/agents", { name: "Plain", model: "gpt-4o-mini" })
+					expect(plain.body.git_identity).toBeUndefined()
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("accepts minimal cloud configuration while materializing and preserving networking", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),

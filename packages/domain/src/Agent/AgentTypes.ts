@@ -1,4 +1,5 @@
 import {
+	AgentGitIdentity,
 	AgentDescription,
 	AgentHarness,
 	AgentName,
@@ -57,6 +58,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 	skills: AgentSkills,
 	subagents: Schema.NullOr(AgentSubagents),
 	requires_action_timeout_seconds: Schema.optionalKey(PositiveInt),
+	git_identity: Schema.optionalKey(AgentGitIdentity),
 	metadata: AgentMetadata,
 	created_at: Schema.DateTimeUtc,
 })

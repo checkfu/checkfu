@@ -12,6 +12,18 @@ export const DEFAULT_GIT_IDENTITY = {
 	GIT_COMMITTER_EMAIL: "agent@checkfu.com",
 } as const
 
+export const gitEnvironment = (
+	identity: { readonly name: string; readonly email: string } | undefined,
+): Readonly<Record<keyof typeof DEFAULT_GIT_IDENTITY, string>> =>
+	identity === undefined
+		? DEFAULT_GIT_IDENTITY
+		: {
+				GIT_AUTHOR_NAME: identity.name,
+				GIT_AUTHOR_EMAIL: identity.email,
+				GIT_COMMITTER_NAME: identity.name,
+				GIT_COMMITTER_EMAIL: identity.email,
+			}
+
 export const SCRIPT_OUTPUT = {
 	cwd: WORKING_DIRECTORY,
 	directory: `${WORKING_DIRECTORY}/.scripts`,
