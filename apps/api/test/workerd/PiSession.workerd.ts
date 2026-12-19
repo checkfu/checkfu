@@ -1871,6 +1871,81 @@ describe("PiSession real Durable Object under workerd", () => {
 		])
 	}, 60_000)
 
+	it("shows a fork's file tools the files it inherited and saves what they write before its machine starts", async () => {
+		const steps = new Map<string, ReadonlyArray<FakeOpenAIAction>>(
+			Object.entries({
+				"Write p.": [
+					{
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: "/workspace/p.txt", content: "parent" },
+					},
+				],
+				"Read p, write c.": [
+					{ kind: "tool_call", name: "read", arguments: { path: "/workspace/p.txt" } },
+					{
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: "/workspace/c.txt", content: "child" },
+					},
+				],
+				"Show c.": [
+					{ kind: "tool_call", name: "bash", arguments: { command: "cat /workspace/c.txt" } },
+				],
+			}),
+		)
+		fakeOpenAI.setHandler(
+			(req) =>
+				steps.get(req.lastUserText)?.[req.toolOutputs.length] ?? { kind: "reply", text: "Done." },
+		)
+		const send = (id: string, text: string) =>
+			apiJson(`/v1/sessions/${id}/events`, {
+				method: "POST",
+				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+			})
+		const parent = await createSession()
+		expect((await send(parent.id, "Write p.")).status).toBe(200)
+		await waitForSession(parent.id, (s) => s.status === "idle" && s.turn === 1)
+		const forked = await apiJson<{ readonly id: string; readonly turn: number }>(
+			`/v1/sessions/${parent.id}/fork`,
+			{ method: "POST", body: {} },
+		)
+		expect(forked.status).toBe(201)
+		const fork = forked.body
+
+		expect((await send(fork.id, "Read p, write c.")).status).toBe(200)
+		await waitForSession(fork.id, (s) => s.status === "idle" && s.turn === fork.turn + 1)
+		const results = (await listAllEvents(fork.id)).filter((e) => e.type === "agent.tool_result")
+		const [read, wrote] = results.slice(-2)
+		expect(read?.is_error).toBe(false)
+		expect(read?.content?.map((block) => block.text).join("")).toContain("parent")
+		expect(wrote?.is_error).toBe(false)
+		const runs = await apiJson<{
+			readonly data: ReadonlyArray<{ readonly id: string; readonly turn: number }>
+		}>(`/v1/sessions/${fork.id}/runs`)
+		const run = runs.body.data.find((each) => each.turn === fork.turn + 1)
+		const diff = await apiJson<{
+			readonly files: ReadonlyArray<{ readonly path: string; readonly status: string }>
+		}>(`/v1/sessions/${fork.id}/runs/${run?.id}/diff`)
+		expect(diff.body.files.map(({ path, status }) => ({ path, status }))).toEqual([
+			{ path: "/workspace/c.txt", status: "added" },
+		])
+		const listed = await apiJson<{ readonly data: ReadonlyArray<{ readonly path: string }> }>(
+			`/v1/sessions/${fork.id}/workspace/files?path=/workspace`,
+		)
+		expect(listed.body.data.map(({ path }) => path).toSorted()).toEqual([
+			"/workspace/c.txt",
+			"/workspace/p.txt",
+		])
+
+		expect((await send(fork.id, "Show c.")).status).toBe(200)
+		await waitForSession(fork.id, (s) => s.status === "idle" && s.turn === fork.turn + 2)
+		const shown = (await listAllEvents(fork.id))
+			.filter((e) => e.type === "agent.tool_result")
+			.at(-1)
+		expect(shown?.content?.map((block) => block.text).join("")).toContain("child")
+	}, 180_000)
+
 	it("saves a file a tool wrote before any machine started as that run's change", async () => {
 		fakeOpenAI.setHandler((req) => {
 			if (req.toolOutputs.length > 0) {
