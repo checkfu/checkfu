@@ -1283,6 +1283,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		destructive: true,
 	},
 	{
+		name: "sessions_writeWorkspaceFile",
+		title: "Write a file into a session's workspace",
+		description:
+			"Write one file, up to 1048576 bytes, into the session's workspace and save it as a commit, so the agent's next command sees it and the commit log lists it. A write while a run is going waits up to 30 seconds for the run to stop, then answers 409. Folders on the way are made. A path outside /workspace answers 400.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/workspace/files",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+	},
+	{
 		name: "vaults_archiveCredential",
 		title: "Archive a credential",
 		description:

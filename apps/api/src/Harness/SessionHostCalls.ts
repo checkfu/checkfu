@@ -132,6 +132,10 @@ export const SessionHostCalls = {
 	},
 	interruptWorkspace: { args: Schema.Tuple([Schema.String, TurnToken]), result: Schema.Void },
 	checkpointWorkspace: { args: Schema.Tuple([Schema.String, TurnToken]), result: Schema.Void },
+	writeWorkspaceFile: {
+		args: Schema.Tuple([Schema.String, TurnToken, Schema.String, Schema.Uint8Array]),
+		result: Schema.UndefinedOr(Schema.String),
+	},
 	restoreWorkspace: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.Int]),
 		result: WorkspaceRestore,

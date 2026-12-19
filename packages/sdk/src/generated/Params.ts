@@ -253,6 +253,9 @@ export type SessionWorkspaceRestoreParams =
 /** Parameters for `sessions.workspace.search`. */
 export type SessionWorkspaceSearchParams =
 	PromiseOperationTypes["sessions.workspace.search"]["query"]
+/** Parameters for `sessions.workspace.writeFile`. */
+export type SessionWorkspaceWriteFileParams =
+	PromiseOperationTypes["sessions.workspace.writeFile"]["body"]
 /** Parameters for `usage.list`. */
 export type UsageListParams = PromiseOperationTypes["usage.list"]["query"]
 /** Parameters for `usage.series`. */
@@ -412,6 +415,7 @@ export interface ParamsByOperation {
 	readonly "sessions.workspace.readFile": SessionWorkspaceReadFileParams
 	readonly "sessions.workspace.restore": SessionWorkspaceRestoreParams
 	readonly "sessions.workspace.search": SessionWorkspaceSearchParams
+	readonly "sessions.workspace.writeFile": SessionWorkspaceWriteFileParams
 	readonly "usage.list": UsageListParams
 	readonly "usage.series": UsageSeriesParams
 	readonly "vaults.archive": VaultArchiveParams

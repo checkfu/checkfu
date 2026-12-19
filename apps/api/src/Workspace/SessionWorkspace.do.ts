@@ -361,6 +361,12 @@ export interface SessionWorkspaceShape {
 	readonly enter: (token: TurnToken) => Effect.Effect<boolean>
 	readonly interrupt: (token: TurnToken) => Effect.Effect<void>
 	readonly checkpoint: (token: TurnToken) => Effect.Effect<void>
+	/** Writes a file into the workspace under the turn's fence and saves it as a commit; a refusal says why. */
+	readonly writeFile: (
+		token: TurnToken,
+		path: string,
+		content: Uint8Array,
+	) => Effect.Effect<string | undefined>
 	readonly runTool: (
 		call: WorkspaceToolCall,
 		token: TurnToken,
@@ -1395,6 +1401,50 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					),
 				)
 
+				const checkpointAt = (token: TurnToken) =>
+					Effect.promise(async () => {
+						if (storage.kv.get(DISCARDED) !== true) {
+							await fence.run(token, async (signal) => {
+								await machine.settledSetup()
+								if (!signal.aborted) {
+									const bounded = new AbortController()
+									const onAbort = () => bounded.abort(signal.reason)
+									signal.addEventListener("abort", onAbort, { once: true })
+									const timer = setTimeout(
+										() => bounded.abort(new Error("Workspace checkpoint timed out.")),
+										5000,
+									)
+									try {
+										await syncActiveMemoryMounts(
+											readPersistedMountState(storage.kv).snapshot,
+											bounded.signal,
+										).catch((error: unknown) => {
+											if (!bounded.signal.aborted) {
+												void runPromise(
+													Effect.logWarning(
+														"Memory mount sync failed at checkpoint",
+														sessionId,
+														error,
+													),
+												)
+											}
+										})
+										await saveLocalFiles(token.turn)
+										await machine.checkpoint(bounded.signal)
+										await recordCommit(token.turn, bounded.signal)
+									} catch (error: unknown) {
+										if (!bounded.signal.aborted) {
+											throw error
+										}
+									} finally {
+										clearTimeout(timer)
+										signal.removeEventListener("abort", onAbort)
+									}
+								}
+							})
+						}
+					})
+
 				return {
 					fetch: Effect.gen(function* () {
 						const request = yield* HttpServerRequest.toWeb(
@@ -1421,49 +1471,21 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.sync(() => {
 							fence.interrupt(token)
 						}),
-					checkpoint: (token: TurnToken) =>
-						Effect.promise(async () => {
-							if (storage.kv.get(DISCARDED) !== true) {
-								await fence.run(token, async (signal) => {
-									await machine.settledSetup()
-									if (!signal.aborted) {
-										const bounded = new AbortController()
-										const onAbort = () => bounded.abort(signal.reason)
-										signal.addEventListener("abort", onAbort, { once: true })
-										const timer = setTimeout(
-											() => bounded.abort(new Error("Workspace checkpoint timed out.")),
-											5000,
-										)
-										try {
-											await syncActiveMemoryMounts(
-												readPersistedMountState(storage.kv).snapshot,
-												bounded.signal,
-											).catch((error: unknown) => {
-												if (!bounded.signal.aborted) {
-													void runPromise(
-														Effect.logWarning(
-															"Memory mount sync failed at checkpoint",
-															sessionId,
-															error,
-														),
-													)
-												}
-											})
-											await saveLocalFiles(token.turn)
-											await machine.checkpoint(bounded.signal)
-											await recordCommit(token.turn, bounded.signal)
-										} catch (error: unknown) {
-											if (!bounded.signal.aborted) {
-												throw error
-											}
-										} finally {
-											clearTimeout(timer)
-											signal.removeEventListener("abort", onAbort)
-										}
-									}
-								})
-							}
-						}),
+					checkpoint: checkpointAt,
+					writeFile: (
+						token: TurnToken,
+						path: string,
+						content: Uint8Array,
+					): Effect.Effect<string | undefined> =>
+						saveFiles(token, `script:api-write:${crypto.randomUUID()}`, (fs) =>
+							writeFileIn(fs, path, content),
+						).pipe(
+							Effect.flatMap((refused) =>
+								refused === undefined
+									? Effect.as(checkpointAt(token), undefined)
+									: Effect.succeed(refused),
+							),
+						),
 					restore: (commitId: string, turn: number): Effect.Effect<WorkspaceRestore> =>
 						Effect.promise((signal) => restoreTo(commitId, () => recordCommit(turn, signal))),
 					runTool: (call: WorkspaceToolCall, token: TurnToken, taskId: number) =>

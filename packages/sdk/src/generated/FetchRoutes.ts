@@ -325,6 +325,8 @@ export const sessionsWorkspaceRestore =
 	"sessions.workspace.restore POST /v1/sessions/{session_id}/workspace/restore 24" as SdkFetchRoute<"sessions.workspace.restore">
 export const sessionsWorkspaceSearch =
 	"sessions.workspace.search GET /v1/sessions/{session_id}/workspace/search 0 query! path limit" as SdkFetchRoute<"sessions.workspace.search">
+export const sessionsWorkspaceWriteFile =
+	"sessions.workspace.writeFile POST /v1/sessions/{session_id}/workspace/files 24" as SdkFetchRoute<"sessions.workspace.writeFile">
 export const usageList =
 	"usage.list GET /v1/usage 0 from to agent_id session_id automation_id limit page group_by" as SdkFetchRoute<"usage.list">
 export const usageSeries =

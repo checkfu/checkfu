@@ -1703,6 +1703,44 @@ export const SessionWorkspaceCommit = Schema.Struct({
 /** Decoded response type for a saved commit of a session's workspace. */
 export type SessionWorkspaceCommit = typeof SessionWorkspaceCommit.Type
 
+/** Largest file one request writes into a session's workspace. */
+export const MAX_WORKSPACE_WRITE_BYTES = 1024 * 1024
+
+/** Request body schema for writing one file into a session's workspace. */
+export const WriteWorkspaceFileBody = Schema.Struct({
+	path: WorkspacePath.annotate({
+		description: "Absolute path under /workspace, such as /workspace/input/data.json",
+	}),
+	content: Schema.String.annotate({
+		description: `The file's content, at most ${MAX_WORKSPACE_WRITE_BYTES} bytes once decoded.`,
+	}),
+	encoding: Schema.optionalKey(
+		Schema.Literals(["utf8", "base64"]).annotate({
+			description: "How content is written: utf8 (default) or base64 for binary files.",
+		}),
+	),
+	expected_commit: Schema.optionalKey(
+		Schema.String.annotate({
+			description:
+				"The workspace commit the caller last read. The write is refused with 409 when the workspace has moved on.",
+		}),
+	),
+})
+/** Decoded request body type for writing one file into a session's workspace. */
+export type WriteWorkspaceFileBody = typeof WriteWorkspaceFileBody.Type
+
+/** Response schema for a file written into a session's workspace. */
+export const SessionWorkspaceFileWritten = Schema.Struct({
+	type: Schema.Literal("session_workspace_file_written"),
+	path: Schema.String,
+	bytes: Schema.Int,
+	commit: Schema.NullOr(SessionWorkspaceCommit).annotate({
+		description: "The workspace commit that holds the file.",
+	}),
+})
+/** Decoded response type for a file written into a session's workspace. */
+export type SessionWorkspaceFileWritten = typeof SessionWorkspaceFileWritten.Type
+
 /** Request body schema for restoring a session's workspace to an earlier commit. */
 export const RestoreSessionWorkspaceBody = Schema.Struct({
 	commit_id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
@@ -6552,6 +6590,26 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "getWorkspaceFile" },
 				"x-checkfu-mcp": { name: "sessions_getWorkspaceFile" },
 			}),
+	)
+	.add(
+		HttpApiEndpoint.post("writeWorkspaceFile", "/v1/sessions/:session_id/workspace/files", {
+			params: sessionParams,
+			payload: WriteWorkspaceFileBody,
+			success: SessionWorkspaceFileWritten,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Write a file into a session's workspace")
+			.annotate(
+				OpenApi.Description,
+				`Write one file, up to ${MAX_WORKSPACE_WRITE_BYTES} bytes, into the session's workspace and save it as a commit, so the agent's next command sees it and the commit log lists it. A write while a run is going waits up to 30 seconds for the run to stop, then answers 409. Folders on the way are made. A path outside /workspace answers 400.`,
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.workspace",
+				"x-forge-method-name": "writeFile",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "writeWorkspaceFile" },
+				"x-checkfu-mcp": { name: "sessions_writeWorkspaceFile", destructive: true },
+			})
+			.middleware(SessionBodyLimit),
 	)
 	.add(
 		HttpApiEndpoint.get("searchWorkspace", "/v1/sessions/:session_id/workspace/search", {

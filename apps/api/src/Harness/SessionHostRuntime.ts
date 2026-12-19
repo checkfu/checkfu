@@ -274,6 +274,14 @@ export const sessionHostRoutes = (credentials?: ProviderCredentialAdminCalls) =>
 					"checkpoint",
 					Effect.orDie(workspace(sessionId).checkpoint(token)),
 				),
+			writeWorkspaceFile: (sessionId, token, path, content) =>
+				traceRpcEffect(
+					telemetry,
+					"SessionHostWorker",
+					"SessionWorkspace",
+					"writeFile",
+					Effect.orDie(workspace(sessionId).writeFile(token, path, content)),
+				),
 			restoreWorkspace: (sessionId, commitId, turn) =>
 				traceRpcEffect(
 					telemetry,

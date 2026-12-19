@@ -980,6 +980,11 @@ export const makePiDurableTestLayer = (
 					workspaceCalls.push(`interrupt ${sessionId} ${token.turn}`)
 				}),
 			checkpointWorkspace: () => Effect.void,
+			writeWorkspaceFile: (sessionId, token, path, content) =>
+				Effect.sync(() => {
+					workspaceCalls.push(`write ${sessionId} ${token.turn} ${path} ${content.byteLength}`)
+					return undefined
+				}),
 			restoreWorkspace: (sessionId, commitId, turn) =>
 				Effect.promise(async () => {
 					const session = sessionClientMem.storeFor(sessionId)
