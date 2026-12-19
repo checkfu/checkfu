@@ -1946,6 +1946,52 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect(shown?.content?.map((block) => block.text).join("")).toContain("child")
 	}, 180_000)
 
+	it("refuses a file tool's path outside the directories it shares with the machine", async () => {
+		const outside =
+			"is outside the directories the file tools share with the machine (/workspace, /mnt/session/outputs, /mnt/session/uploads, /mnt/skills, /mnt/artifacts, /mnt/memory). Use bash for other paths on the machine."
+		const steps = new Map<string, FakeOpenAIAction>(
+			Object.entries({
+				"Write tmp.": {
+					kind: "tool_call",
+					name: "write",
+					arguments: { path: "/tmp/a.txt", content: "a" },
+				},
+				"Make tmp.": {
+					kind: "tool_call",
+					name: "bash",
+					arguments: { command: "echo t > /tmp/t.txt; cat /tmp/a.txt" },
+				},
+				"Read tmp.": { kind: "tool_call", name: "read", arguments: { path: "/tmp/t.txt" } },
+			}),
+		)
+		fakeOpenAI.setHandler((req) =>
+			req.toolOutputs.length > 0
+				? { kind: "reply", text: "Done." }
+				: (steps.get(req.lastUserText) ?? { kind: "reply", text: "Done." }),
+		)
+		const session = await createSession()
+		const results: Array<{ readonly text: string; readonly error: boolean | undefined }> = []
+		for (const [turn, text] of ["Write tmp.", "Make tmp.", "Read tmp."].entries()) {
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+			})
+			expect(sent.status).toBe(200)
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === turn + 1)
+			const result = (await listAllEvents(session.id))
+				.filter((e) => e.type === "agent.tool_result")
+				.at(-1)
+			results.push({
+				text: result?.content?.map((block) => block.text).join("") ?? "",
+				error: result?.is_error,
+			})
+		}
+		const [wrote, made, read] = results
+		expect(wrote).toEqual({ text: `/tmp/a.txt ${outside}`, error: true })
+		expect(made?.text).toContain("No such file or directory")
+		expect(read).toEqual({ text: `/tmp/t.txt ${outside}`, error: true })
+	}, 180_000)
+
 	it("saves a file a tool wrote before any machine started as that run's change", async () => {
 		fakeOpenAI.setHandler((req) => {
 			if (req.toolOutputs.length > 0) {

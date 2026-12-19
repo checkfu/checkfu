@@ -147,6 +147,7 @@ import {
 	RESTORE_TOOL,
 	WORKSPACE_TOOL_OPTIONS,
 	asLiteral,
+	filePathRefusal,
 	grepPatternRefusal,
 	boundWorkspaceResult,
 	decodeBashToolArguments,
@@ -1425,6 +1426,10 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 							return failed(messageOf(error))
 						})
+					}
+					const outside = filePathRefusal(call)
+					if (outside !== undefined) {
+						return failed(outside)
 					}
 					if (!REPLAY_SAFE_WORKSPACE_TOOLS.has(call.name)) {
 						if (cachedLocalWrites !== true) {
