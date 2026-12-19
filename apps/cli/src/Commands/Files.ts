@@ -1,6 +1,11 @@
 import { decodeFileContentResponse } from "@checkfu/sdk/FileTransfer"
-import { MAX_FILE_LIFETIME_SECONDS, MIN_FILE_LIFETIME_SECONDS } from "@checkfu/sdk/Limits"
-import { ArtifactContentType, FileId, FileName, MAX_FILE_BYTES } from "@checkfu/sdk/Schemas"
+import {
+	MAX_FILE_LIFETIME_SECONDS,
+	MAX_MULTIPART_FILE_BYTES,
+	MAX_PART_UPLOAD_FILE_BYTES,
+	MIN_FILE_LIFETIME_SECONDS,
+} from "@checkfu/sdk/Limits"
+import { ArtifactContentType, FileId, FileName } from "@checkfu/sdk/Schemas"
 import { cancelResponseBody, streamResponseBody } from "@checkfu/sdk/Transport"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
@@ -9,8 +14,10 @@ import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
+import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import { createHash } from "node:crypto"
 import { formatClientError, usageError } from "../Errors.ts"
 import { ensureIdempotencyKeyHeader, validateIdempotencyKeyHeader } from "../Hooks.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
@@ -78,28 +85,76 @@ const uploadCommand = Command.make(
 				return yield* usageError(`${input.path}: expected a file.`)
 			}
 			const size = Number(stat.size)
-			if (size > MAX_FILE_BYTES) {
-				return yield* usageError(`${input.path}: a file may be at most ${MAX_FILE_BYTES} bytes.`)
-			}
-			const bytes = new Uint8Array(size)
-			let offset = 0
-			yield* fs.stream(input.path, { bytesToRead: size + 1 }).pipe(
-				Stream.mapError((error) => usageError(`${input.path}: ${error.message}`)),
-				Stream.runForEach((chunk) => {
-					if (chunk.byteLength > size - offset) {
-						return usageError(`${input.path}: the file grew while it was being read. Try again.`)
-					}
-					bytes.set(chunk, offset)
-					offset += chunk.byteLength
-					return Effect.void
-				}),
-			)
-			if (offset !== size) {
+			if (size > MAX_PART_UPLOAD_FILE_BYTES) {
 				return yield* usageError(
-					`${input.path}: the file shrank while it was being read. Try again.`,
+					`${input.path}: a file may be at most ${MAX_PART_UPLOAD_FILE_BYTES} bytes.`,
 				)
 			}
+			const readRange = (start: number, length: number) =>
+				Effect.gen(function* () {
+					const bytes = new Uint8Array(length)
+					const last = start + length === size
+					let offset = 0
+					yield* fs
+						.stream(input.path, { offset: start, bytesToRead: last ? length + 1 : length })
+						.pipe(
+							Stream.mapError((error) => usageError(`${input.path}: ${error.message}`)),
+							Stream.runForEach((chunk) => {
+								if (chunk.byteLength > length - offset) {
+									return usageError(
+										`${input.path}: the file grew while it was being read. Try again.`,
+									)
+								}
+								bytes.set(chunk, offset)
+								offset += chunk.byteLength
+								return Effect.void
+							}),
+						)
+					if (offset !== length) {
+						return yield* usageError(
+							`${input.path}: the file shrank while it was being read. Try again.`,
+						)
+					}
+					return bytes
+				})
 			const client = yield* getClient
+			if (size > MAX_MULTIPART_FILE_BYTES) {
+				if (idempotencyKey !== undefined) {
+					return yield* usageError(
+						`--idempotency-key applies to files of up to ${MAX_MULTIPART_FILE_BYTES} bytes; a larger file is sent in parts, each retried on its own.`,
+					)
+				}
+				const upload = yield* client.api.files
+					.createUpload({
+						payload: {
+							filename,
+							size,
+							...(contentType === undefined ? {} : { content_type: contentType }),
+							...(expiresInSeconds === undefined ? {} : { expires_in_seconds: expiresInSeconds }),
+						},
+					})
+					.pipe(Effect.mapError(formatClientError))
+				const hash = createHash("sha256")
+				for (let part = 1; part <= upload.parts; part++) {
+					const start = (part - 1) * upload.part_size
+					const bytes = yield* readRange(start, Math.min(upload.part_size, size - start))
+					hash.update(bytes)
+					yield* client.api.files
+						.uploadPart({ params: { file_id: upload.id, part_number: part }, payload: bytes })
+						.pipe(
+							Effect.retry({ times: 3, schedule: Schedule.exponential("500 millis") }),
+							Effect.mapError(formatClientError),
+						)
+				}
+				const file = yield* client.api.files
+					.completeUpload({
+						params: { file_id: upload.id },
+						payload: { sha256: hash.digest("hex") },
+					})
+					.pipe(Effect.mapError(formatClientError))
+				return yield* renderOutput(file)
+			}
+			const bytes = yield* readRange(0, size)
 			const headers = yield* ensureIdempotencyKeyHeader(
 				client,
 				idempotencyKey === undefined ? {} : { "idempotency-key": idempotencyKey },
