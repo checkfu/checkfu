@@ -3,10 +3,18 @@ import { getIndexedCost } from "./CatalogCapabilities.ts"
 import { getOpenRouterCatalogEntry, PI_CATALOG_SOURCE } from "./CatalogIndex.ts"
 import { isFreeVariantId, resolveProviderModelPlan } from "./ModelResolution.ts"
 import { allProviders } from "./Providers.ts"
+import { refreshedRates } from "../Protocol/Pricing.ts"
+import type { RefreshedModelRates } from "../Protocol/Pricing.ts"
 import type { ProviderRuntimeConfig } from "./Types.ts"
 
 export type ModelPriceEvidence =
-	| { readonly type: "catalog"; readonly source: string; readonly explicitlyFree: boolean }
+	| {
+			readonly type: "catalog"
+			readonly source: string
+			readonly explicitlyFree: boolean
+			/** Rates a refreshed price table gives the model, in place of the catalog's. */
+			readonly refreshed?: RefreshedModelRates
+	  }
 	| {
 			readonly type: "unknown"
 			readonly reason: "custom_provider" | "unlisted_model" | "price_unavailable"
@@ -16,7 +24,7 @@ const zeroTokenRates = ({ input, output, cacheRead, cacheWrite }: Model<Api>["co
 	input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0
 
 export const modelPriceEvidence = (
-	config: Pick<ProviderRuntimeConfig, "customProviders" | "minContextWindow">,
+	config: Pick<ProviderRuntimeConfig, "customProviders" | "minContextWindow" | "refreshedPrices">,
 	model: Pick<Model<Api>, "provider" | "id">,
 ): ModelPriceEvidence => {
 	const spec = allProviders(config.customProviders).find((item) => item.id === model.provider)
@@ -27,6 +35,16 @@ export const modelPriceEvidence = (
 		return { type: "unknown", reason: "custom_provider" }
 	}
 	const plan = resolveProviderModelPlan(spec, model.id, config.minContextWindow)
+	const refreshed = refreshedRates(config.refreshedPrices, model.provider, model.id)
+	if (refreshed !== undefined) {
+		const { input, output, cache_read, cache_write } = refreshed.rates
+		return {
+			type: "catalog",
+			source: refreshed.source,
+			explicitlyFree: input === 0 && output === 0 && cache_read === 0 && cache_write === 0,
+			refreshed: refreshed.rates,
+		}
+	}
 	if (plan === undefined || plan.kind === "synthesized" || !plan.cataloged) {
 		return { type: "unknown", reason: "unlisted_model" }
 	}

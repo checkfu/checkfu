@@ -11,6 +11,6 @@ export type {
 export { catalogModelFacts } from "../Pi/PiModelFacts.ts"
 export type { CatalogModelFacts } from "../Pi/PiModelFacts.ts"
 export { openRouterReplyCost } from "../Pi/PiRequestPricing.ts"
-export { ModelPricingSnapshot } from "../Protocol/Pricing.ts"
+export { ModelPricingSnapshot, RefreshedPriceTable } from "../Protocol/Pricing.ts"
 export { TokenCounts, UsageJson, emptyTokenCounts } from "../Protocol/Usage.ts"
 export { beginModelUsageInput, settleModelUsageInput } from "../Protocol/UsageRpc.ts"

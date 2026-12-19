@@ -268,6 +268,48 @@ describe("PiSession real Durable Object under workerd", () => {
 		90_000,
 	)
 
+	it("prices a session's requests from a refreshed price table in the bucket", async () => {
+		const bucket = artifactBucketName(workerStage)
+		const table = {
+			source: "workerd-test",
+			refreshed_at: "2026-12-19T00:00:00.000Z",
+			prices: {
+				openai: { "gpt-4o-mini": { input: 5, output: 11, cache_read: 1, cache_write: 2 } },
+			},
+		}
+		const stored = await localR2(
+			baseUrl,
+			"PUT",
+			bucket,
+			"prices/refreshed.json",
+			JSON.stringify(table),
+		)
+		expect(stored.status).toBe(200)
+		fakeOpenAI.setHandler((request) => ({ kind: "reply", text: `Echo: ${request.lastUserText}` }))
+		try {
+			const session = await createSession()
+			const prompt = "Answer at the refreshed price."
+			expect(await replyAfterTurn(session.id, prompt, 1)).toBe(`Echo: ${prompt}`)
+			const requests = await apiJson<{
+				readonly data: ReadonlyArray<{
+					readonly pricing: {
+						readonly type: string
+						readonly source?: string
+						readonly per_million_tokens?: { readonly input: number; readonly output: number }
+					}
+				}>
+			}>(`/v1/sessions/${session.id}/usage/requests`)
+			expect(requests.status).toBe(200)
+			expect(requests.body.data[0]?.pricing).toMatchObject({
+				type: "catalog",
+				source: "workerd-test@2026-12-19T00:00:00.000Z",
+				per_million_tokens: { input: 5, output: 11, cache_read: 1, cache_write: 2 },
+			})
+		} finally {
+			await localR2(baseUrl, "DELETE", bucket, "prices/refreshed.json")
+		}
+	}, 120_000)
+
 	it("retries a 503 that came before any output and answers once", async () => {
 		const session = await createSession()
 		const prompt = "Answer after one unavailable response."

@@ -11,9 +11,12 @@ import type {
 import type { SessionBrowserLiveView } from "@checkfu/pi/session-protocol"
 import { makeModelUsageRecorder } from "@checkfu/pi/usage"
 import type { PiHarness } from "agents/harness/pi"
+import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import { ApiWorker, bindApiAs } from "../Api.ts"
+import { ArtifactBucket } from "../Artifacts/ArtifactBucket.ts"
 import { Connection } from "../Connection/Connection.do.ts"
 import { allowLoopbackMcp, makeMcpNetwork } from "../Connection/McpDestination.ts"
 import { makeProviderCredentialClient } from "../Connection/ProviderCredentialClient.ts"
@@ -43,7 +46,13 @@ import { readWebBindings } from "./PiWebBindings.ts"
 import { codemodeSandboxes } from "./PiCodemode.ts"
 import { toProviderRuntimeConfig } from "./PiModels.ts"
 import type { ProviderApiKeysInput } from "./PiModels.ts"
-import { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime.ts"
+import {
+	PiProviderRuntime,
+	loadEnvProviderConfig,
+	staticPiProviderRuntime,
+} from "./PiProviderRuntime.ts"
+import type { PiProviderRuntimeService } from "./PiProviderRuntime.ts"
+import { readRefreshedPrices } from "./RefreshedPrices.ts"
 
 export { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime.ts"
 export type { PiProviderRuntimeService, PiSessionProviders } from "./PiProviderRuntime.ts"
@@ -178,15 +187,22 @@ export class PiSession extends Cloudflare.DurableObject<PiSession, ErasableHarne
 	"PiSession",
 ) {}
 
+const envProvidersAt = Effect.gen(function* () {
+	const config = yield* loadEnvProviderConfig
+	const bucket = yield* Cloudflare.R2.ReadBucket(yield* Effect.orDie(ArtifactBucket))
+	return (runtime: RuntimeContext["Service"]): PiProviderRuntimeService =>
+		staticPiProviderRuntime(config, readRefreshedPrices(bucket, runtime))
+})
+
 /** Live Durable Object handler wiring `PiSession` to workspace, MCP, codemode, and usage RPCs. */
 export const PiSessionLive = PiSession.make(
 	Effect.gen(function* () {
 		const { raw } = yield* Cloudflare.DurableObjectState
 		const telemetry = yield* readTurnTelemetryReporter
 		const injectedRuntime = yield* Effect.serviceOption(PiProviderRuntime)
-		const providers = Option.isSome(injectedRuntime)
-			? injectedRuntime.value
-			: yield* loadEnvPiProviderRuntime
+		const providersAt = Option.isSome(injectedRuntime)
+			? (): PiProviderRuntimeService => injectedRuntime.value
+			: yield* envProvidersAt
 		const workspaces = yield* SessionWorkspace
 		const connections = yield* Connection
 		const sessions = yield* SessionDO.from(Cloudflare.Worker.ref(ApiWorker))
@@ -225,6 +241,7 @@ export const PiSessionLive = PiSession.make(
 
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
+				const providers = providersAt(yield* RuntimeContext)
 				const run = Effect.runPromiseWith(yield* Effect.context<never>())
 				const instrumentedState = instrumentPiDurableObjectState("PiSession", raw, telemetry)
 				const session = yield* makePiSession({
@@ -397,4 +414,4 @@ export const PiSessionLive = PiSession.make(
 			}),
 		)
 	}),
-)
+).pipe(Layer.provide(Cloudflare.R2.ReadBucketBinding))

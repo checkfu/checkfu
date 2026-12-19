@@ -6,7 +6,11 @@ import {
 	requestCost,
 	snapshotRequestPricing,
 } from "../src/Pi/PiRequestPricing.ts"
+import * as Effect from "effect/Effect"
+import { staticPiProviderRuntime } from "../src/Pi/Providers.ts"
 import { MAX_QUERY_INTEGER } from "../src/Protocol/Limits.ts"
+import type { RefreshedPriceTable } from "../src/Protocol/Pricing.ts"
+import { PI_CATALOG_SOURCE } from "../src/Providers/CatalogIndex.ts"
 
 const makeModel = (costOverrides: Partial<Model<Api>["cost"]> = {}): Model<Api> => ({
 	id: "test-model",
@@ -239,5 +243,51 @@ describe("PiRequestPricing usage accounting", () => {
 			micro_usd: null,
 		})
 		expect(openRouterReplyCost(undefined)).toEqual({ type: "unknown", micro_usd: null })
+	})
+})
+
+describe("refreshed prices", () => {
+	it("prices the next request from a refreshed table and leaves an earlier snapshot as it was", async () => {
+		let table: RefreshedPriceTable | null = null
+		const runtime = staticPiProviderRuntime(
+			{ env: {} },
+			Effect.sync(() => table),
+		)
+		const model = { ...makeModel(), id: "gpt-4o-mini", provider: "openai" }
+		const usage = makeUsage({ input: 1_000_000, output: 1_000_000 })
+
+		const before = await Effect.runPromise(runtime.forSession({ sessionId: "s" }))
+		const first = snapshotRequestPricing(model, before.pricingFor(model))
+		expect(first).toMatchObject({ type: "catalog", source: PI_CATALOG_SOURCE })
+		const firstJson = JSON.stringify(first)
+		const firstCost = requestCost(first, usage)
+
+		table = {
+			source: "openrouter",
+			refreshed_at: "2026-12-19T00:00:00.000Z",
+			prices: {
+				openai: { "gpt-4o-mini": { input: 5, output: 11, cache_read: 1, cache_write: 2 } },
+			},
+		}
+		const after = await Effect.runPromise(runtime.forSession({ sessionId: "s" }))
+		const second = snapshotRequestPricing(model, after.pricingFor(model))
+		expect(second).toEqual({
+			type: "catalog",
+			currency: "USD",
+			source: "openrouter@2026-12-19T00:00:00.000Z",
+			per_million_tokens: { input: 5, output: 11, cache_read: 1, cache_write: 2 },
+			tiers: [],
+			image_output_per_million_tokens: null,
+			long_cache_write_input_multiplier: 2,
+		})
+		expect(requestCost(second, usage)).toEqual({ type: "catalog_estimate", micro_usd: 16_000_000 })
+		expect(JSON.stringify(first)).toBe(firstJson)
+		expect(requestCost(first, usage)).toEqual(firstCost)
+		expect(firstCost).not.toEqual(requestCost(second, usage))
+
+		const other = { ...model, id: "gpt-4o" }
+		expect(snapshotRequestPricing(other, after.pricingFor(other))).toMatchObject({
+			source: PI_CATALOG_SOURCE,
+		})
 	})
 })

@@ -27,3 +27,30 @@ export const ModelPricingSnapshot = Schema.Union([
 	}),
 ])
 export type ModelPricingSnapshot = typeof ModelPricingSnapshot.Type
+
+/** Per-million-token USD rates of one model in a refreshed price table. */
+export const RefreshedModelRates = Schema.Struct(Rates)
+export type RefreshedModelRates = typeof RefreshedModelRates.Type
+
+/**
+ * Prices refreshed after a release, keyed by provider then model id. A request dispatched while a
+ * table holds its model is priced from the table; the catalog prices every other request.
+ */
+export const RefreshedPriceTable = Schema.Struct({
+	source: Schema.String.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64)),
+	refreshed_at: Schema.String.check(Schema.isMinLength(1)).check(Schema.isMaxLength(64)),
+	prices: Schema.Record(Schema.String, Schema.Record(Schema.String, RefreshedModelRates)),
+})
+export type RefreshedPriceTable = typeof RefreshedPriceTable.Type
+
+/** The rates a refreshed table gives a model, with the source a pricing snapshot records for them. */
+export const refreshedRates = (
+	table: RefreshedPriceTable | null | undefined,
+	provider: string,
+	model: string,
+): { readonly source: string; readonly rates: RefreshedModelRates } | undefined => {
+	const rates = table?.prices[provider]?.[model]
+	return table === null || table === undefined || rates === undefined
+		? undefined
+		: { source: `${table.source}@${table.refreshed_at}`, rates }
+}

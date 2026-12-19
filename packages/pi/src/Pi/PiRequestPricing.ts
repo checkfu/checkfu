@@ -27,16 +27,21 @@ export const snapshotRequestPricing = (
 		return evidence
 	}
 
+	const refreshed = evidence.refreshed
 	const prices = {
 		type: "catalog" as const,
 		currency: "USD" as const,
 		source: evidence.source,
-		per_million_tokens: rate(model.cost),
-		tiers: (model.cost.tiers ?? []).map((tier) => ({
-			input_tokens_above: tier.inputTokensAbove,
-			...rate(tier),
-		})),
-		image_output_per_million_tokens: model.cost.imageOutput ?? null,
+		per_million_tokens: refreshed === undefined ? rate(model.cost) : { ...refreshed },
+		tiers:
+			refreshed === undefined
+				? (model.cost.tiers ?? []).map((tier) => ({
+						input_tokens_above: tier.inputTokensAbove,
+						...rate(tier),
+					}))
+				: [],
+		image_output_per_million_tokens:
+			refreshed === undefined ? (model.cost.imageOutput ?? null) : null,
 		long_cache_write_input_multiplier: 2,
 	}
 	const values = [

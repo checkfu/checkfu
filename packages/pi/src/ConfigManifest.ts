@@ -226,6 +226,15 @@ export const WORKER_CONFIG_MANIFEST: ReadonlyArray<WorkerConfigEntry> = [
 		description: "Idle shutdown duration for hosted sandbox containers.",
 	},
 	{
+		name: "CHECKFU_PRICE_REFRESH",
+		kind: "var",
+		required: false,
+		category: "deploy",
+		workers: ["ApiWorker"],
+		description:
+			"Set to openrouter to refresh model prices daily from OpenRouter's published list into the artifact bucket (default off).",
+	},
+	{
 		name: "CHECKFU_DEPLOY_SOURCE_REVISION",
 		kind: "var",
 		required: false,
