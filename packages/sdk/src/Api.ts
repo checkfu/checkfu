@@ -280,6 +280,7 @@ import {
 	Workspace,
 	WorkspaceAdmissionReason,
 	WorkspaceDescription,
+	WorkspaceEventArchiveAfterTurns,
 	WorkspaceId,
 	WorkspaceName,
 	WorkspaceMaxRunningSessions,
@@ -9643,6 +9644,7 @@ export const UpdateWorkspaceBody = Schema.Struct({
 				"Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change.",
 		}),
 	),
+	event_archive_after_turns: Schema.optionalKey(WorkspaceEventArchiveAfterTurns),
 })
 /** Decoded request body type for updating a workspace. */
 export type UpdateWorkspaceBody = typeof UpdateWorkspaceBody.Type

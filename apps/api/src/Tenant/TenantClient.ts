@@ -92,6 +92,8 @@ export interface TenantClientService {
 export interface TenantWorkspaceAdmission {
 	readonly paused: boolean
 	readonly max_running_sessions: number
+	/** Settled turns a session keeps inline before older ones move to the archive; null keeps all. */
+	readonly event_archive_after_turns: number | null
 }
 
 /** Effect service tag for accessing `TenantDO` stubs and directory lookups. */
@@ -142,6 +144,7 @@ const makeClientService = (forTenant: (tenantId: string) => TenantStub): TenantC
 				paused: workspace?.paused === true,
 				max_running_sessions:
 					workspace?.max_running_sessions ?? DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
+				event_archive_after_turns: workspace?.event_archive_after_turns ?? null,
 			})),
 		getWebhookById: (webhookId) =>
 			Effect.flatMap(resolveWebhookWorkspace(webhookId), (workspaceId) =>

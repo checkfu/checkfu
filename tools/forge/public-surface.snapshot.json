@@ -7752,7 +7752,7 @@
 						"contentTypes": ["application/json"],
 						"fields": ["data", "next_page"],
 						"requiredFields": ["data", "next_page"],
-						"schemaHash": "bb5df7ad5addee44532d233d8401f2ab3935149b8f4003ba4f1b636a315855f2"
+						"schemaHash": "f8c4fccecba3dd916bde18696e8f2e7d525dbf3b427147ced330f301c56596ae"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -7806,6 +7806,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"event_archive_after_turns",
 							"id",
 							"is_default",
 							"limits",
@@ -7829,7 +7830,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "f6d0969fc624ec5b817d3937bf5dcc1a9cf7aa6b948549773c8dc663d429b86e"
+						"schemaHash": "e296ba5f0186d40e661bdab69a4336cc30744f0c440091522ebe31ba584f7bb3"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15393,6 +15394,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"event_archive_after_turns",
 							"id",
 							"is_default",
 							"limits",
@@ -15416,7 +15418,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "f6d0969fc624ec5b817d3937bf5dcc1a9cf7aa6b948549773c8dc663d429b86e"
+						"schemaHash": "e296ba5f0186d40e661bdab69a4336cc30744f0c440091522ebe31ba584f7bb3"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15473,9 +15475,16 @@
 				"requestBody": {
 					"required": true,
 					"contentTypes": ["application/json"],
-					"fields": ["admission", "description", "limits", "metadata", "name"],
+					"fields": [
+						"admission",
+						"description",
+						"event_archive_after_turns",
+						"limits",
+						"metadata",
+						"name"
+					],
 					"requiredFields": [],
-					"schemaHash": "0755ee91ca59ecc218875089df6eec3e549c93a1ad8a0af7303c2c95a4c26568"
+					"schemaHash": "a9312c12fb678420b0b4bfba3f8b57438cd4743be6cc7c1935a30a42436f11fb"
 				},
 				"responses": {
 					"200": {
@@ -15485,6 +15494,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"event_archive_after_turns",
 							"id",
 							"is_default",
 							"limits",
@@ -15508,7 +15518,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "f6d0969fc624ec5b817d3937bf5dcc1a9cf7aa6b948549773c8dc663d429b86e"
+						"schemaHash": "e296ba5f0186d40e661bdab69a4336cc30744f0c440091522ebe31ba584f7bb3"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15570,6 +15580,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"event_archive_after_turns",
 							"id",
 							"is_default",
 							"limits",
@@ -15593,7 +15604,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "f6d0969fc624ec5b817d3937bf5dcc1a9cf7aa6b948549773c8dc663d429b86e"
+						"schemaHash": "e296ba5f0186d40e661bdab69a4336cc30744f0c440091522ebe31ba584f7bb3"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -15647,6 +15658,7 @@
 							"archived_at",
 							"created_at",
 							"description",
+							"event_archive_after_turns",
 							"id",
 							"is_default",
 							"limits",
@@ -15670,7 +15682,7 @@
 							"type",
 							"updated_at"
 						],
-						"schemaHash": "f6d0969fc624ec5b817d3937bf5dcc1a9cf7aa6b948549773c8dc663d429b86e"
+						"schemaHash": "e296ba5f0186d40e661bdab69a4336cc30744f0c440091522ebe31ba584f7bb3"
 					},
 					"400": {
 						"contentTypes": ["application/json"],
@@ -19123,6 +19135,7 @@
 					"WorkspaceAdmission",
 					"WorkspaceAdmissionReason",
 					"WorkspaceDescription",
+					"WorkspaceEventArchiveAfterTurns",
 					"WorkspaceId",
 					"WorkspaceLimits",
 					"WorkspaceMaxRunningSessions",
@@ -19822,6 +19835,7 @@
 					"MAX_AUTOMATION_ID_LENGTH",
 					"MAX_CUSTOM_TOOL_RESULT_LENGTH",
 					"MAX_DENY_MESSAGE_LENGTH",
+					"MAX_EVENT_ARCHIVE_AFTER_TURNS",
 					"MAX_EVENTS_BODY_BYTES",
 					"MAX_FILE_BYTES",
 					"MAX_FILE_LIFETIME_SECONDS",
@@ -20465,6 +20479,7 @@
 					"WorkspaceAdmission",
 					"WorkspaceAdmissionReason",
 					"WorkspaceDescription",
+					"WorkspaceEventArchiveAfterTurns",
 					"WorkspaceId",
 					"WorkspaceLimits",
 					"WorkspaceMaxRunningSessions",
@@ -27739,6 +27754,12 @@
 					"aliases": [],
 					"required": false,
 					"type": "string"
+				},
+				{
+					"name": "event-archive-after-turns",
+					"aliases": [],
+					"required": false,
+					"type": "INT"
 				},
 				{
 					"name": "limits",

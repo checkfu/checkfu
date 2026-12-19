@@ -180,6 +180,16 @@ export const RESPONSE_DEFAULTS: DefaultsByOperation = {
 	"sessions.runs.retrieve": { object: { verification: { default: null } } },
 	"sessions.selectRuntime": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
 	"sessions.update": { object: { vault_ids: { default: [] }, metadata: { default: {} } } },
+	"workspaces.archive": { object: { event_archive_after_turns: { default: null } } },
+	"workspaces.create": { object: { event_archive_after_turns: { default: null } } },
+	"workspaces.list": {
+		object: {
+			data: { plan: { array: { object: { event_archive_after_turns: { default: null } } } } },
+		},
+	},
+	"workspaces.restore": { object: { event_archive_after_turns: { default: null } } },
+	"workspaces.retrieve": { object: { event_archive_after_turns: { default: null } } },
+	"workspaces.update": { object: { event_archive_after_turns: { default: null } } },
 }
 
 /** The same for each event a session event stream sends. */

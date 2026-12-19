@@ -2214,6 +2214,7 @@ import {
 	MAX_TITLE_LENGTH as TITLE_LENGTH_LIMIT,
 	MAX_DENY_MESSAGE_LENGTH as DENY_MESSAGE_LENGTH_LIMIT,
 	MAX_WORKSPACE_RUNNING_SESSIONS,
+	MAX_EVENT_ARCHIVE_AFTER_TURNS,
 	WORKSPACE_REQUESTS_PER_MINUTE,
 	MAX_AUTOMATION_ID_LENGTH,
 	MAX_WORKSPACE_ID_LENGTH,
@@ -3321,6 +3322,13 @@ export const WorkspaceLimits = Schema.Struct({
 })
 export type WorkspaceLimits = typeof WorkspaceLimits.Type
 
+export const WorkspaceEventArchiveAfterTurns = Schema.NullOr(
+	Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_EVENT_ARCHIVE_AFTER_TURNS })),
+).annotate({
+	description:
+		"Settled turns each session keeps inline. When a turn ends, the tool calls, tool results and thinking of older turns move to cheaper storage, a few turns at a time; every event is still listed and read by sequence, and messages stay searchable. Null keeps every event inline.",
+})
+
 export const Workspace = Schema.Struct({
 	id: WorkspaceId,
 	type: Schema.Literal("workspace"),
@@ -3330,6 +3338,9 @@ export const Workspace = Schema.Struct({
 	is_default: Schema.Boolean,
 	admission: WorkspaceAdmission,
 	limits: WorkspaceLimits,
+	event_archive_after_turns: WorkspaceEventArchiveAfterTurns.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(null)),
+	),
 	metadata: ResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,

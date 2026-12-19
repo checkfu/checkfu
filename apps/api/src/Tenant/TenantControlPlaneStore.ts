@@ -4,7 +4,7 @@ import {
 	WORKSPACE_REQUESTS_PER_MINUTE,
 } from "@checkfu/sdk/Limits"
 import type { WorkspaceRequestsPerMinute } from "@checkfu/sdk/Limits"
-import { rowNumber, rowString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
+import { rowNullableNumber, rowNumber, rowString, sqlAll, sqlOne } from "../Sqlite/SqlStorage.ts"
 import type { DoSql, SqlBinding, SqlRow } from "../Sqlite/SqlStorage.ts"
 
 /** Default workspace identifier used as the directory `TenantDO` key. */
@@ -55,6 +55,8 @@ export type TenantWorkspaceRecord = {
 	readonly requests_per_minute: WorkspaceRequestsPerMinute
 	/** Sessions that may run a turn at once. */
 	readonly max_running_sessions: number
+	/** Settled turns a session keeps inline before older ones move to the archive; null keeps all. */
+	readonly event_archive_after_turns: number | null
 	readonly revision: number
 	readonly created_at: number
 	readonly updated_at: number
@@ -363,6 +365,7 @@ const decodeWorkspace = (row: SqlRow): TenantWorkspaceRecord => {
 		stop_completed_at: rowNumber(row, "stop_completed_at"),
 		requests_per_minute: decodeRequestsPerMinute(rowNumber(row, "requests_per_minute")),
 		max_running_sessions: rowNumber(row, "max_running_sessions"),
+		event_archive_after_turns: rowNullableNumber(row, "event_archive_after_turns"),
 		revision: rowNumber(row, "revision"),
 		created_at: rowNumber(row, "created_at"),
 		updated_at: rowNumber(row, "updated_at"),
@@ -498,7 +501,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 	const getWorkspace = (id: string): TenantWorkspaceRecord | null => {
 		const row = sqlOne(
 			sql,
-			"SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, revision, created_at, updated_at, archived_at FROM workspaces WHERE id = ?",
+			"SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, event_archive_after_turns, revision, created_at, updated_at, archived_at FROM workspaces WHERE id = ?",
 			id,
 		)
 		return row === undefined ? null : decodeWorkspace(row)
@@ -598,6 +601,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					stop_completed_at: 0,
 					requests_per_minute: DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE,
 					max_running_sessions: DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS,
+					event_archive_after_turns: null,
 					revision: 1,
 					created_at: ts,
 					updated_at: ts,
@@ -617,6 +621,8 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			readonly requests_per_minute?: WorkspaceRequestsPerMinute
 			readonly max_running_sessions?: number
 		}
+		/** Undefined keeps the setting; null turns the archive off. */
+		readonly event_archive_after_turns?: number | null
 		readonly now_ms?: number
 	}): TenantWorkspaceMutationResult =>
 		sql.transaction(() => {
@@ -641,13 +647,18 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const admitted = paused === existing.paused && reason === existing.admission_reason
 			const requestsPerMinute = input.limits?.requests_per_minute ?? existing.requests_per_minute
 			const maxRunningSessions = input.limits?.max_running_sessions ?? existing.max_running_sessions
+			const archiveAfterTurns =
+				input.event_archive_after_turns === undefined
+					? existing.event_archive_after_turns
+					: input.event_archive_after_turns
 			if (
 				nextName === existing.name &&
 				nextDescription === existing.description &&
 				nextMetadata === existing.metadata_json &&
 				admitted &&
 				requestsPerMinute === existing.requests_per_minute &&
-				maxRunningSessions === existing.max_running_sessions
+				maxRunningSessions === existing.max_running_sessions &&
+				archiveAfterTurns === existing.event_archive_after_turns
 			) {
 				return { ok: true as const, workspace: existing }
 			}
@@ -657,7 +668,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 			const stopCompletedAt = paused ? existing.stop_completed_at : 0
 			const nextRevision = existing.revision + 1
 			sql.exec(
-				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, stop_requested_at = ?, stop_completed_at = ?, requests_per_minute = ?, max_running_sessions = ?, revision = ?, updated_at = ? WHERE id = ?",
+				"UPDATE workspaces SET name = ?, name_search = ?, description = ?, metadata_json = ?, admission = ?, admission_reason = ?, admission_changed_at = ?, stop_requested_at = ?, stop_completed_at = ?, requests_per_minute = ?, max_running_sessions = ?, event_archive_after_turns = ?, revision = ?, updated_at = ? WHERE id = ?",
 				nextName,
 				normalizeSearchKey(nextName),
 				nextDescription,
@@ -669,6 +680,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 				stopCompletedAt,
 				requestsPerMinute,
 				maxRunningSessions,
+				archiveAfterTurns,
 				nextRevision,
 				ts,
 				input.id,
@@ -687,6 +699,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 					stop_completed_at: stopCompletedAt,
 					requests_per_minute: requestsPerMinute,
 					max_running_sessions: maxRunningSessions,
+					event_archive_after_turns: archiveAfterTurns,
 					revision: nextRevision,
 					updated_at: ts,
 				},
@@ -903,7 +916,7 @@ export const makeTenantControlPlaneStore = (sql: DoSql, now: () => number = Date
 		bindings.push(limit + 1)
 		const rows = sqlAll(
 			sql,
-			`SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, revision, created_at, updated_at, archived_at
+			`SELECT id, status, name, description, metadata_json, is_default, admission, admission_reason, admission_changed_at, stop_requested_at, stop_completed_at, requests_per_minute, max_running_sessions, event_archive_after_turns, revision, created_at, updated_at, archived_at
 			 FROM workspaces WHERE ${clauses.join(" AND ")}
 			 ORDER BY created_at ${sqlOrder}, id ${sqlOrder} LIMIT ?`,
 			...bindings,

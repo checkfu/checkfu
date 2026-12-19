@@ -52,4 +52,6 @@ export type WorkspaceRequestsPerMinute = (typeof WORKSPACE_REQUESTS_PER_MINUTE)[
 export const DEFAULT_WORKSPACE_REQUESTS_PER_MINUTE: WorkspaceRequestsPerMinute = 3000
 export const MAX_WORKSPACE_RUNNING_SESSIONS = 10_000
 export const DEFAULT_WORKSPACE_MAX_RUNNING_SESSIONS = 100
+/** The most settled turns a workspace can keep inline before older ones move to the archive. */
+export const MAX_EVENT_ARCHIVE_AFTER_TURNS = 100_000
 export const MAX_CUSTOM_TOOL_RESULT_LENGTH = 16_384

@@ -12495,6 +12495,14 @@ const workspacesUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "eventArchiveAfterTurns",
+			flagName: "event-archive-after-turns",
+			wireName: "event_archive_after_turns",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
 	],
 }
 
@@ -12528,6 +12536,13 @@ const workspacesUpdateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Change the workspace's request rate or concurrent running-session ceiling. Root API key only. An omitted field keeps its value. The default workspace's request rate cannot change. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		eventArchiveAfterTurns: FlagInt("event-archive-after-turns").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"Settled turns each session keeps inline. When a turn ends, the tool calls, tool results and thinking of older turns move to cheaper storage, a few turns at a time; every event is still listed and read by sequence, and messages stay searchable. Null keeps every event inline.",
 			),
 			FlagOptional,
 		),
